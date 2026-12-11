@@ -48,6 +48,7 @@ type OpenPill = "activity" | "usage" | "context" | null
 
 export interface FloatingStatusHudProps {
   variant: "composer" | "floating"
+  goalHud?: () => JSX.Element
 }
 
 function activeConversationSessionTarget(): { sessionID: string; directory: string } | null {
@@ -281,6 +282,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   )
 
   const hasAnyPill = createMemo(() => showActivityPill() || showUsagePill() || showContextMeter())
+  const shouldRenderDock = createMemo(() => Boolean(props.goalHud) || hasAnyPill())
 
   const usageTotalCompact = createMemo(() => {
     const total = snapshot().kv.totalAllTokens > 0 ? snapshot().kv.totalAllTokens : snapshot().totalTokens
@@ -340,6 +342,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       role="region"
       aria-label={t("floating_hud.region_aria")}
     >
+      {/* 0. Continuous Goal Pill — single-source owner control mounted in composer HUD */}
+      {props.goalHud?.()}
+
       {/* 1. Activity Pill — exact dsh ActivityPill (`gauge` icon + turns/steps + running pulse) */}
       <Show when={showActivityPill()}>
         <Popover.Root
@@ -672,7 +677,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   )
 
   return (
-    <Show when={hasAnyPill()}>
+    <Show when={shouldRenderDock()}>
       <Show when={props.variant === "floating"} fallback={dockContent()}>
         <div class="oc-global-dock-layer">{dockContent()}</div>
       </Show>

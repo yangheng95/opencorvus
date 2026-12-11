@@ -56,9 +56,26 @@
 
 ---
 
-## 二、实施与验收标准
+## 二、持续目标（Continuous Goal）集成至悬浮 HUD（2026-12-11 增量）
+
+- **用户要求**：“把goal也做到hud上，点击展开和编辑goal”
+- **单源架构约束（严格遵循 `specs/current/architecture/continuous-goal.md`）**：
+  - 主对话与首页仅保留**唯一** `ContinuousGoalControl` 实例、唯一 HTTP 投影（`loadContinuousGoal` + `listenContinuousGoalRefresh`）与唯一表单草稿状态，绝不复制第二份 Goal Store。
+  - 为 `ContinuousGoalControl` 新增 `presentation="hud"` 模式：由 `App.tsx` 构造唯一的 `ContinuousGoalControl` 实例并通过 `composer(openGoalForm, goalHud)` 传入 `ChatComposer` → `FloatingStatusHud`，直接以首枚胶囊形态呈现于输入框正上方的 `.oc-composer-dock` 内；同步移除顶部标题栏与首页中重复的独立“持续目标”入口及顶栏全宽横幅（`SideChatPanel` 维持自身独立 `compact` 模式不受影响；`/goal`、`+` 菜单与 `Ctrl/Cmd+K` 均继续触发同一 HUD 弹层展开）。
+- **静息胶囊与点击展开编辑体验**：
+  - **静息态（`.oc-goal-pill`，与其余三枚 HUD 控件完全等高同基线）**：
+    - 未设置目标：`[goals]` `持续目标`（柔和三级灰，与其余 HUD 控件浑然一体）。
+    - 已存在目标：展示目标图标、状态标签（`进行中` / `已暂停` / `已阻塞` / `达预算` / `已完成`）与紧凑进度或目标摘要（`active` 轻点主题色、`blocked`/`budget_limited` 轻点警告色、`complete` 轻点成功色）。
+  - **点击原位向上展开编辑浮窗（`.oc-goal-popover`，`placement="top"`, `gutter={8}`，绝不遮挡输入框）**：
+    - 无目标时直接呈现**内联创建表单**（目标描述 `AutoGrowTextarea` + 可选 Token/自动轮次预算 + `开始执行目标`）。
+    - 已有目标时直接呈现**详情与内联编辑面板**（完整目标正文、原因/证据、更新时间、累计用量、一键暂停/恢复、内联编辑 Token 与自动轮次预算、保存后恢复复选框、切换标记完成与填写完成证据、已完成态发起新目标、内置“了解目标”说明切换）。
+    - 后端契约保持不变：目标正文创建后不可变，预算/状态/完成证据均在弹层内直接编辑提交，保留乐观锁冲突审阅与原生表单校验。
+
+---
+
+## 三、实施与验收标准
 
 1. 在 `Icon.lucide.ts` 注册 `database` 与 `gauge`；扩展 `UsageAggregate` 增补 `turnCount` 与 `stepCount`（单源 O(depth) 增量维护）。
-2. 在 `floating-status-telemetry.ts` 完整移植 `dsh` 的诚实 `formatCacheHitPercent` 算法与精确千分位/紧凑计数逻辑，并覆盖正向单元测试。
-3. 重构 `FloatingStatusHud.tsx` 与 `floating-status-hud.css` 为上述 `dsh` 三胶囊 + 轻浮 `<dl>` 弹层 + 14px SVG 环形仪表体系，挂载于 `ChatComposer.tsx`（主对话与首页）及 `App.tsx`（仅非对话页底部居中兜底）。
-4. 通过 `check:css-tokens`、`check:i18n`、`typecheck`、单元测试、`build` 与真实可见 Chrome 暗色/浅色 × 中英双语逐帧视觉复核。
+2. 在 `floating-status-telemetry.ts` 完整移植 `dsh` 的诚实 `formatCacheHitPercent` 算法与精确千分位/紧凑计数逻辑；在 `continuous-goal-presentation.ts` 增补 HUD 目标胶囊摘要纯函数，并覆盖正向单元测试。
+3. 重构 `FloatingStatusHud.tsx`、`ContinuousGoalControl.tsx`、`ChatComposer.tsx`、`Conversation.tsx`、`App.tsx` 与 `floating-status-hud.css`，实现输入框正上方四控件一体 HUD（`Goal` + `Activity` + `Usage/KV` + `ContextRing`）及原位向上展开编辑弹层。
+4. 通过 `check:css-tokens`、`check:i18n`、`typecheck`、单元测试、`build` 与真实可见 Chrome 暗色/浅色 × 中英双语（覆盖无目标创建、已存在目标展开编辑、暂停/恢复交互）逐帧视觉复核。

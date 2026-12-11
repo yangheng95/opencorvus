@@ -467,8 +467,8 @@ export interface AppProps {
   mailbox: JSX.Element
   primarySurface: () => "conversation" | "mission-board"
   missionBoard: JSX.Element
-  conversation: (container: HTMLDivElement, onGoal: () => void, onFiles: () => void, filesAvailable: () => boolean) => JSX.Element
-  composer: (onGoal: () => void) => JSX.Element
+  conversation: (container: HTMLDivElement, onFiles: () => void, filesAvailable: () => boolean) => JSX.Element
+  composer: (onGoal: () => void, goalHud: () => JSX.Element) => JSX.Element
   homeActive: boolean
   rightDock: JSX.Element
   logViewer: JSX.Element
@@ -532,6 +532,45 @@ export function App(props: AppProps) {
       setStartingGoal(false)
     }
   }
+  const renderGoalHud = () => (
+    <Show
+      when={props.homeActive}
+      fallback={
+        <ContinuousGoalControl
+          presentation="hud"
+          readOnly={goalReadOnly()}
+          openRequest={goalOpenRequest()}
+          ownerLabel={props.conversationTitle()}
+          composerDraftKey={props.composerDraftKey}
+          hasStagedAttachments={props.hasStagedAttachments}
+          createRequest={goalFormRequest()}
+          onCreateHandled={() => setGoalFormRequest(undefined)}
+          selectionEpoch={boardStore.selectEpoch}
+          owner={(() => {
+            const item = props.conversationItem()
+            return item
+              ? {
+                  kind: item.kind,
+                  id: item.kind === "task" ? item.id : item.sessionID,
+                  directory: item.directory,
+                }
+              : undefined
+          })()}
+        />
+      }
+    >
+      <ContinuousGoalControl
+        presentation="hud"
+        home
+        openRequest={goalOpenRequest()}
+        selectionEpoch={boardStore.selectEpoch}
+        composerDraftKey={props.composerDraftKey}
+        hasStagedAttachments={props.hasStagedAttachments}
+        starting={startingGoal()}
+        onStartGoal={startGoal}
+      />
+    </Show>
+  )
   let chatScroll!: HTMLDivElement
   let mailboxHoverOpenTimer: number | undefined
   let mailboxHoverCloseTimer: number | undefined
@@ -783,21 +822,6 @@ export function App(props: AppProps) {
                               </div>
                               <div class="chat-header-meta oc-surface-header__actions">
                                 <div class="chat-header-actions" data-no-drag="true">
-                                  <Show when={!props.homeActive && props.conversationItem()}>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      tone="neutral"
-                                      disabled={!appStore.connected}
-                                      aria-label={t("continuous_goal.open")}
-                                      title={t("continuous_goal.open")}
-                                      onClick={openGoalForm}
-                                    >
-                                      <Icon name="goals" size="compact" />
-                                      {t("continuous_goal.title")}
-                                    </Button>
-                                  </Show>
                                   <Show when={boardStore.selectedSource}>
                                     <Button
                                       variant="ghost"
@@ -837,28 +861,6 @@ export function App(props: AppProps) {
                                 </div>
                               </div>
                             </header>
-                            <Show when={!props.homeActive}>
-                              <ContinuousGoalControl
-                                readOnly={goalReadOnly()}
-                                openRequest={goalOpenRequest()}
-                                ownerLabel={props.conversationTitle()}
-                                composerDraftKey={props.composerDraftKey}
-                                hasStagedAttachments={props.hasStagedAttachments}
-                                createRequest={goalFormRequest()}
-                                onCreateHandled={() => setGoalFormRequest(undefined)}
-                                selectionEpoch={boardStore.selectEpoch}
-                                owner={(() => {
-                                  const item = props.conversationItem()
-                                  return item
-                                    ? {
-                                        kind: item.kind,
-                                        id: item.kind === "task" ? item.id : item.sessionID,
-                                        directory: item.directory,
-                                      }
-                                    : undefined
-                                })()}
-                              />
-                            </Show>
                             <div class="chat-content-frame" id="chatContentFrame">
                               <div class="chat-message-pane" id="chatMessagePane">
                                 <Show when={props.conversationItem()?.archived !== undefined}>
@@ -935,25 +937,14 @@ export function App(props: AppProps) {
                                       tabIndex={0}
                                       ref={chatScroll}
                                     >
-                                      {props.conversation(chatScroll, openGoalForm, openProjectFiles, filesAvailable)}
+                                      {props.conversation(chatScroll, openProjectFiles, filesAvailable)}
                                     </div>
                                     <div class="chat-home-composition" id="chatHomeComposition">
                                       <div id="solidChatHomePromptMount" />
                                       <div id="solidChatComposer">
-                                        {props.composer(openGoalForm)}
+                                        {props.composer(openGoalForm, renderGoalHud)}
                                       </div>
                                       <div id="solidChatHomeAfterMount" />
-                                      <Show when={props.homeActive}>
-                                        <ContinuousGoalControl
-                                          home
-                                          openRequest={goalOpenRequest()}
-                                          selectionEpoch={boardStore.selectEpoch}
-                                          composerDraftKey={props.composerDraftKey}
-                                          hasStagedAttachments={props.hasStagedAttachments}
-                                          starting={startingGoal()}
-                                          onStartGoal={startGoal}
-                                        />
-                                      </Show>
                                     </div>
                                   </div>
                                 </div>

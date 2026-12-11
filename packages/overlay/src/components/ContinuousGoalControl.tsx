@@ -34,7 +34,8 @@ import { workLedgerProject } from "../services/work-ledger"
 import { projectDisplayName } from "../utils/project-directory"
 import { randomUUID } from "../utils/random-id"
 import { localeTag, t } from "../utils/i18n"
-import { continuousGoalReasonLabel } from "../utils/continuous-goal-presentation"
+import { formatCompactTokens } from "../utils/floating-status-telemetry"
+import { continuousGoalReasonLabel, summarizeContinuousGoalHud } from "../utils/continuous-goal-presentation"
 import { AutoGrowTextarea } from "./ui/AutoGrowTextarea"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -43,6 +44,7 @@ import { Dialog } from "./ui/Dialog"
 import { Disclosure } from "./ui/Disclosure"
 import { Feedback } from "./ui/Feedback"
 import { Icon } from "./ui/Icon"
+import { Popover } from "./ui/Popover"
 import { TextField } from "./ui/TextField"
 
 const REFRESH_MS = 5_000
@@ -111,6 +113,7 @@ export function ContinuousGoalControl(props: {
   readOnly?: boolean
   compact?: boolean
   home?: boolean
+  presentation?: "bar" | "hud"
   openRequest: number
   onStartGoal?: (input: ContinuousGoalCreateInput, context: GoalLaunchContext) => Promise<void>
   starting?: boolean
@@ -120,6 +123,7 @@ export function ContinuousGoalControl(props: {
   composerDraftKey?: string
   hasStagedAttachments?: boolean
 }) {
+  const isHud = () => props.presentation === "hud"
   const formID = `continuous-goal-${createUniqueId()}`
   const launchProjectName = () => {
     const directory = activeDirectory().trim()
@@ -372,7 +376,7 @@ export function ContinuousGoalControl(props: {
     if (request === handledOpenRequest || initialLoading()) return
     handledOpenRequest = request
     if (busy() || props.starting) return
-    open(goal() && goal()!.status !== "complete" ? "details" : "create")
+    open((isHud() && projection.error) || (goal() && goal()!.status !== "complete") ? "details" : "create")
   })
   createEffect(() => {
     const requested = props.createRequest
@@ -416,6 +420,7 @@ export function ContinuousGoalControl(props: {
   }
   async function mutate(
     input: Omit<ContinuousGoalCreateInput, "requestID"> | Omit<ContinuousGoalUpdateInput, "requestID">,
+    options?: { keepOpen?: boolean },
   ) {
     const current = source()
     if (!current || busy() || props.readOnly) return
@@ -436,7 +441,12 @@ export function ContinuousGoalControl(props: {
       }
       if ("objective" in body) setCreateDraft(undefined)
       attempt = undefined
-      setMode(null)
+      if (options?.keepOpen) {
+        setEditing(saved)
+        setResume(false)
+      } else {
+        setMode(null)
+      }
       noticeState = `${saved.id}:${saved.status}`
       setNotice(`continuous_goal.saved.${saved.status}`)
       await refetch()
@@ -448,20 +458,24 @@ export function ContinuousGoalControl(props: {
       if (owns(current.key)) setBusy(false)
     }
   }
-  function changeStatus(status: "active" | "paused") {
+  function changeStatus(status: "active" | "paused", options?: { keepOpen?: boolean }) {
     const current = goal()
     if (!current) return
     if (status === "active" && (current.status === "budget_limited" || needsBudgetIncrease(current))) {
-      open("details")
+      if (mode() !== "details") open("details")
       setResume(true)
+      setEditedBudgetOptionsOpen(true)
       return
     }
-    void mutate({
-      goalID: current.id,
-      expectedRevision: current.revision,
-      status,
-      reason: status === "active" ? "user_resumed" : "user_paused",
-    })
+    void mutate(
+      {
+        goalID: current.id,
+        expectedRevision: current.revision,
+        status,
+        reason: status === "active" ? "user_resumed" : "user_paused",
+      },
+      options,
+    )
   }
   function budget(value: string, previous?: number): number | undefined {
     if (!value.trim()) {
@@ -554,408 +568,774 @@ export function ContinuousGoalControl(props: {
     editing()?.id === goal()?.id &&
     goal()?.status !== "complete"
 
-  return (
-    <section
-      ref={root}
-      class="continuous-goal"
-      classList={{
-        "continuous-goal--compact": props.compact,
-        "continuous-goal--complete": goal()?.status === "complete",
-        "continuous-goal--idle": !goal() && (!error() || !!mode()),
-      }}
-      aria-label={t("continuous_goal.title")}
-      data-ui="continuous-goal-control"
-    >
-      <Show when={!props.home && goal()}>
-        <div class="continuous-goal__row">
-          <Icon name="goals" size="standard" />
-          <strong class="continuous-goal__name">{t("continuous_goal.title")}</strong>
-          <Show when={goal()}>
-            {(current) => (
+  const hudSummary = createMemo(() => {
+    const current = goal()
+    return current ? summarizeContinuousGoalHud(current) : null
+  })
+  const hudBudgetText = createMemo(() => {
+    const progress = hudSummary()?.budgetProgress
+    if (!progress) return null
+    return progress.kind === "turns"
+      ? t("floating_hud.goal_turns_progress", { used: number(progress.used), limit: number(progress.limit) })
+      : t("floating_hud.goal_tokens_progress", {
+          used: formatCompactTokens(progress.used),
+          limit: formatCompactTokens(progress.limit),
+        })
+  })
+  const hudHasError = () => Boolean(error()) && !mode()
+  const hudLoadError = () => isHud() && !!projection.error && !goal() && mode() === "details"
+  const activeHeaderGoal = () => goal() ?? editing()
+  const modalTitle = () =>
+    t(
+      !hasForm()
+        ? "continuous_goal.learn"
+        : mode() === "complete"
+          ? "continuous_goal.complete_title"
+          : mode() === "create"
+            ? "continuous_goal.create_title"
+            : "continuous_goal.details_title",
+    )
+
+  function handleHudOpenChange(next: boolean) {
+    if (next) {
+      if (busy() || props.starting || initialLoading()) return
+      if (projection.error) {
+        open("details")
+        return
+      }
+      open(goal() ? "details" : "create")
+      return
+    }
+    if (!busy()) {
+      setMode(null)
+      setGuideReturn(undefined)
+    }
+  }
+
+  function renderFormContent() {
+    return (
+      <Show
+        when={hasForm()}
+        fallback={
+          <div class="continuous-goal__intro">
+            <p>{t("continuous_goal.about")}</p>
+            <Show when={!props.readOnly} fallback={<p>{t("continuous_goal.guide.archived")}</p>}>
+              <GoalGuideSteps />
+              <Disclosure.Root>
+                <Disclosure.Trigger>{t("continuous_goal.guide.shortcuts.title")}</Disclosure.Trigger>
+                <Disclosure.Content>
+                  <p>
+                    {t("continuous_goal.guide.shortcuts.body", {
+                      createLabel: t("continuous_goal.title"),
+                      openLabel: t("continuous_goal.open"),
+                    })}
+                  </p>
+                </Disclosure.Content>
+              </Disclosure.Root>
+              <p>{t("continuous_goal.pause_hint")}</p>
+            </Show>
+          </div>
+        }
+      >
+        <form
+          id={formID}
+          class="continuous-goal__form"
+          onSubmit={(event) => {
+            event.preventDefault()
+            save()
+          }}
+        >
+          <Show when={props.owner}>
+            <p class="continuous-goal__scope">
+              {t(props.owner ? `continuous_goal.scope.${props.owner.kind}` : "continuous_goal.scope.new_chat")}
+              <Show when={props.owner && props.ownerLabel}>
+                <strong class="continuous-goal__scope-owner">{props.ownerLabel}</strong>
+              </Show>
+            </p>
+          </Show>
+          <Show
+            when={mode() === "create"}
+            fallback={
+              <div class="continuous-goal__definition">
+                <Show when={!isHud()}>
+                  <Badge tone={tones[goal()?.status ?? editing()?.status ?? "paused"]}>
+                    {t(`continuous_goal.status.${goal()?.status ?? editing()?.status ?? "paused"}`)}
+                  </Badge>
+                </Show>
+                <p ref={(element) => { detailsObjective = element }} tabIndex={0} aria-label={t("continuous_goal.objective")}>
+                  {objective()}
+                </p>
+                <Show when={currentReason()}>
+                  <p class="continuous-goal__evidence">{currentReason()}</p>
+                </Show>
+                <Show when={goal()?.updatedAt}>
+                  <small>
+                    {t("continuous_goal.updated", {
+                      time: new Intl.DateTimeFormat(localeTag(), { dateStyle: "medium", timeStyle: "short" }).format(
+                        goal()!.updatedAt,
+                      ),
+                    })}
+                  </small>
+                </Show>
+              </div>
+            }
+          >
+            <p class="continuous-goal__create-intro">{t(props.home ? "continuous_goal.home_intro" : "continuous_goal.create_intro")}</p>
+            <Show when={props.home}>
+              <dl class="continuous-goal__launch-context">
+                <dt>{t("continuous_goal.launch_project")}</dt>
+                <dd title={activeDirectory().trim()}>{launchProjectName()}</dd>
+                <dt>{t("continuous_goal.launch_model")}</dt>
+                <dd>{appStore.composerModel || t("model_selector.model_inherit")}</dd>
+              </dl>
+            </Show>
+            <Show when={pendingComposerContext()}>
+              <p class="continuous-goal__hint">{t("continuous_goal.pending_context_hint")}</p>
+            </Show>
+            <TextField.Root as="label" variant="multiline" invalid={!!objectiveError()}>
+              <TextField.Label>{t("continuous_goal.objective")}</TextField.Label>
+              <AutoGrowTextarea
+                ref={(element) => { objectiveField = element }}
+                value={objective()}
+                onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.objective"))}
+                onInput={(e) => {
+                  e.currentTarget.setCustomValidity("")
+                  setValidation("")
+                  setObjective(e.currentTarget.value)
+                }}
+                required
+                maxLength={OBJECTIVE_MAX_LENGTH}
+                rows={3}
+                disabled={busy()}
+                placeholder={t("continuous_goal.objective_placeholder")}
+                readOnly={props.readOnly}
+              />
+              <Show when={objectiveError()}>
+                {(key) => (
+                  <TextField.ErrorMessage role="alert">
+                    {t(key(), { limit: number(OBJECTIVE_MAX_LENGTH) })}
+                  </TextField.ErrorMessage>
+                )}
+              </Show>
+            </TextField.Root>
+          </Show>
+          <Show
+            when={mode() === "complete"}
+            fallback={
               <>
-                <Badge tone={tones[current().status]} size="sm" aria-live="polite">
-                  {t(`continuous_goal.status.${current().status}`)}
-                </Badge>
-                <span class="continuous-goal__objective" title={current().objective}>
-                  {current().objective}
-                </span>
-                <Show when={current().status !== "complete" && !props.readOnly}>
-                  <span class="continuous-goal__usage" title={t("continuous_goal.usage_hint")}>
-                    {number(current().tokensUsed)}
-                    {current().tokenBudget === undefined ? "" : ` / ${number(current().tokenBudget!)}`}{" "}
-                    {t("continuous_goal.tokens_short")} · {number(current().turnsAccepted)}
-                    {current().turnBudget === undefined ? "" : ` / ${number(current().turnBudget!)}`}{" "}
-                    {t("continuous_goal.turns_short")}
-                  </span>
+                <Show when={editing()}>
+                  {(active) => (
+                    <Show
+                      when={isHud()}
+                      fallback={
+                        <>
+                          <div class="continuous-goal__totals">
+                            <span>
+                              {t("continuous_goal.tokens_used", {
+                                count: number(goal()?.tokensUsed ?? active().tokensUsed),
+                              })}
+                            </span>
+                            <span>
+                              {t("continuous_goal.turns_used", {
+                                count: number(goal()?.turnsAccepted ?? active().turnsAccepted),
+                              })}
+                            </span>
+                          </div>
+                          <p class="continuous-goal__hint">{t("continuous_goal.usage_hint")}</p>
+                        </>
+                      }
+                    >
+                      <div class="oc-goal-popover__status-bar">
+                        <div class="oc-goal-popover__metrics" title={t("continuous_goal.usage_hint")}>
+                          <span>
+                            {t("continuous_goal.tokens_used", {
+                              count: number(goal()?.tokensUsed ?? active().tokensUsed),
+                            })}
+                          </span>
+                          <span>
+                            {t("continuous_goal.turns_used", {
+                              count: number(goal()?.turnsAccepted ?? active().turnsAccepted),
+                            })}
+                          </span>
+                        </div>
+                        <Show when={(goal()?.status ?? active().status) !== "complete" && !props.readOnly}>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            tone="neutral"
+                            disabled={disabled()}
+                            onClick={() => {
+                              const current = goal() ?? active()
+                              changeStatus(current.status === "active" ? "paused" : "active", { keepOpen: true })
+                            }}
+                          >
+                            {t(
+                              (goal() ?? active()).status === "active"
+                                ? "continuous_goal.pause"
+                                : (goal() ?? active()).status === "budget_limited" || needsBudgetIncrease(goal() ?? active())
+                                  ? "continuous_goal.adjust_resume"
+                                  : "continuous_goal.resume",
+                            )}
+                          </Button>
+                        </Show>
+                      </div>
+                      <Show when={notice()}>
+                        <div class="oc-goal-popover__notice" role="status">
+                          <Icon name="check" size="compact" />
+                          <span>{t(notice())}</span>
+                        </div>
+                      </Show>
+                    </Show>
+                  )}
+                </Show>
+                <Disclosure.Root
+                  class="continuous-goal__budget-options"
+                  open={budgetOptionsOpen()}
+                  onOpenChange={setBudgetOptionsOpen}
+                  size="md"
+                >
+                  <Disclosure.Trigger>
+                    {t("continuous_goal.budget_options")}
+                    <span class="continuous-goal__budget-summary">
+                      {tokens().trim() || turns().trim()
+                        ? t("continuous_goal.budget_summary", {
+                            tokens: budgetSummaryValue(tokens()),
+                            turns: budgetSummaryValue(turns()),
+                          })
+                        : t("continuous_goal.unlimited")}
+                    </span>
+                  </Disclosure.Trigger>
+                  <Disclosure.Content>
+                    <div class="continuous-goal__budgets">
+                      <TextField.Root as="label">
+                        <TextField.Label>{t("continuous_goal.token_budget")}</TextField.Label>
+                        <TextField.Input
+                          type="number"
+                          min="1"
+                          max={Number.MAX_SAFE_INTEGER}
+                          step="1"
+                          required={editing()?.tokenBudget !== undefined}
+                          value={tokens()}
+                          disabled={props.readOnly || busy() || editing()?.status === "complete"}
+                          onInvalid={(e) => {
+                            setBudgetOptionsOpen(true)
+                            e.currentTarget.setCustomValidity(t(
+                              e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
+                              { max: number(Number.MAX_SAFE_INTEGER) },
+                            ))
+                          }}
+                          onInput={(e) => {
+                            e.currentTarget.setCustomValidity("")
+                            setValidation("")
+                            setTokens(e.currentTarget.value)
+                          }}
+                          placeholder={t("continuous_goal.unlimited")}
+                        />
+                        <TextField.Description>{t("continuous_goal.token_hint")}</TextField.Description>
+                      </TextField.Root>
+                      <TextField.Root as="label">
+                        <TextField.Label>{t("continuous_goal.turn_budget")}</TextField.Label>
+                        <TextField.Input
+                          type="number"
+                          min="1"
+                          max={Number.MAX_SAFE_INTEGER}
+                          step="1"
+                          required={editing()?.turnBudget !== undefined}
+                          value={turns()}
+                          disabled={props.readOnly || busy() || editing()?.status === "complete"}
+                          onInvalid={(e) => {
+                            setBudgetOptionsOpen(true)
+                            e.currentTarget.setCustomValidity(t(
+                              e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
+                              { max: number(Number.MAX_SAFE_INTEGER) },
+                            ))
+                          }}
+                          onInput={(e) => {
+                            e.currentTarget.setCustomValidity("")
+                            setValidation("")
+                            setTurns(e.currentTarget.value)
+                          }}
+                          placeholder={t("continuous_goal.unlimited")}
+                        />
+                        <TextField.Description>{t("continuous_goal.turn_hint")}</TextField.Description>
+                      </TextField.Root>
+                    </div>
+                    <p class="continuous-goal__hint">{t(mode() === "create" ? "continuous_goal.create_budget_hint" : "continuous_goal.budget_hint")}</p>
+                    <Show when={mode() === "create"}>
+                      <p class="continuous-goal__hint">{t("continuous_goal.objective_hint")}</p>
+                    </Show>
+                    <p class="continuous-goal__hint">{t("continuous_goal.pause_hint")}</p>
+                  </Disclosure.Content>
+                </Disclosure.Root>
+                <Show when={!props.readOnly && editing() && ["paused", "blocked", "budget_limited"].includes(editing()!.status)}>
+                  <Checkbox checked={resume()} onChange={setResume} disabled={busy()}>
+                    {t("continuous_goal.resume_on_save")}
+                  </Checkbox>
+                </Show>
+                <Show when={!isHud() && editing() && editing()!.status !== "complete"}>
+                  <div class="continuous-goal__secondary" hidden={props.readOnly}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      tone="neutral"
+                      disabled={busy()}
+                      onClick={() => open("complete")}
+                    >
+                      {t("continuous_goal.mark_complete")}
+                    </Button>
+                  </div>
+                </Show>
+              </>
+            }
+          >
+            <TextField.Root as="label" variant="multiline" invalid={completionInvalid()}>
+              <TextField.Label>{t("continuous_goal.evidence")}</TextField.Label>
+              <AutoGrowTextarea
+                ref={(element) => { completionField = element }}
+                value={reason()}
+                onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.reason"))}
+                onInput={(e) => {
+                  e.currentTarget.setCustomValidity("")
+                  setValidation("")
+                  setReason(e.currentTarget.value)
+                }}
+                required
+                maxLength={4000}
+                rows={4}
+                disabled={busy()}
+                placeholder={t("continuous_goal.evidence_placeholder")}
+              />
+              <Show when={completionInvalid()}>
+                <TextField.ErrorMessage role="alert">{t("continuous_goal.validation.reason")}</TextField.ErrorMessage>
+              </Show>
+              <TextField.Description>{t("continuous_goal.complete_hint")}</TextField.Description>
+            </TextField.Root>
+          </Show>
+          <Show when={validation() && !objectiveError() && !completionInvalid()}>
+            <Feedback ref={(element) => { validationFeedback = element }} tabIndex={-1}
+              tone="error" title={t("continuous_goal.validation.title")}>
+              {t(validation(), { max: number(Number.MAX_SAFE_INTEGER) })}
+            </Feedback>
+          </Show>
+          <Show when={error()}>
+            <Feedback
+              tone="error"
+              title={errorSummary(error())}
+              details={formatErrorDetails(error())}
+              actions={
+                <Show when={canReviewCurrentRevision()}>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     tone="neutral"
-                    disabled={disabled()}
-                    onClick={() => changeStatus(current().status === "active" ? "paused" : "active")}
+                    disabled={busy() || projection.loading}
+                    onClick={() => {
+                      setEditing(goal()!)
+                      setFailure(undefined)
+                      attempt = undefined
+                    }}
                   >
+                    {t("continuous_goal.review_current")}
+                  </Button>
+                </Show>
+              }
+            >
+              {t("continuous_goal.error.review")}
+              <Show when={canReviewCurrentRevision() && goal()}>
+                {(current) => (
+                  <div class="continuous-goal__current-limits">
+                    <strong>{t("continuous_goal.current_limits")}</strong>
+                    <dl class="continuous-goal__budgets">
+                      <div>
+                        <dt>{t("continuous_goal.token_budget")}</dt>
+                        <dd>
+                          {current().tokenBudget === undefined ? t("continuous_goal.unlimited") : number(current().tokenBudget!)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{t("continuous_goal.turn_budget")}</dt>
+                        <dd>
+                          {current().turnBudget === undefined ? t("continuous_goal.unlimited") : number(current().turnBudget!)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+              </Show>
+            </Feedback>
+          </Show>
+        </form>
+      </Show>
+    )
+  }
+
+  return (
+    <Show
+      when={isHud()}
+      fallback={
+        <section
+          ref={root}
+          class="continuous-goal"
+          classList={{
+            "continuous-goal--compact": props.compact,
+            "continuous-goal--complete": goal()?.status === "complete",
+            "continuous-goal--idle": !goal() && (!error() || !!mode()),
+          }}
+          aria-label={t("continuous_goal.title")}
+          data-ui="continuous-goal-control"
+        >
+          <Show when={!props.home && goal()}>
+            <div class="continuous-goal__row">
+              <Icon name="goals" size="standard" />
+              <strong class="continuous-goal__name">{t("continuous_goal.title")}</strong>
+              <Show when={goal()}>
+                {(current) => (
+                  <>
+                    <Badge tone={tones[current().status]} size="sm" aria-live="polite">
+                      {t(`continuous_goal.status.${current().status}`)}
+                    </Badge>
+                    <span class="continuous-goal__objective" title={current().objective}>
+                      {current().objective}
+                    </span>
+                    <Show when={current().status !== "complete" && !props.readOnly}>
+                      <span class="continuous-goal__usage" title={t("continuous_goal.usage_hint")}>
+                        {number(current().tokensUsed)}
+                        {current().tokenBudget === undefined ? "" : ` / ${number(current().tokenBudget!)}`}{" "}
+                        {t("continuous_goal.tokens_short")} · {number(current().turnsAccepted)}
+                        {current().turnBudget === undefined ? "" : ` / ${number(current().turnBudget!)}`}{" "}
+                        {t("continuous_goal.turns_short")}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        tone="neutral"
+                        disabled={disabled()}
+                        onClick={() => changeStatus(current().status === "active" ? "paused" : "active")}
+                      >
+                        {t(
+                          current().status === "active"
+                            ? "continuous_goal.pause"
+                            : current().status === "budget_limited" || needsBudgetIncrease(current())
+                              ? "continuous_goal.adjust_resume"
+                              : "continuous_goal.resume",
+                        )}
+                      </Button>
+                    </Show>
+                  </>
+                )}
+              </Show>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                disabled={busy() || initialLoading() || !!projection.error}
+                onClick={() => open("details")}
+                data-ui="continuous-goal-settings"
+              >
+                {t("continuous_goal.details")}
+              </Button>
+            </div>
+          </Show>
+          <Show when={goal() && goal()!.status !== "active" && goal()!.status !== "complete" && currentReason()}>
+            <p class="continuous-goal__reason">{currentReason()}</p>
+          </Show>
+          <Show when={notice()}>
+            <span class="continuous-goal__notice" role="status">
+              {t(notice())}
+            </span>
+          </Show>
+          <Show when={error() && !mode()}>
+            <Feedback
+              tone="error"
+              title={errorSummary(error())}
+              details={formatErrorDetails(error())}
+              actions={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  disabled={busy() || initialLoading() || (!source() && !props.home)}
+                  onClick={() => {
+                    if (saveFailed()) {
+                      open(goal() ? "details" : "create")
+                      return
+                    }
+                    void refetch()
+                  }}
+                >
+                  {t(saveFailed() ? "continuous_goal.review_goal" : "common.retry")}
+                </Button>
+              }
+            >
+              {t(saveFailed() ? "continuous_goal.error.save_inline" : "continuous_goal.error.inline")}
+            </Feedback>
+          </Show>
+          <Dialog
+            ref={(element) => { dialog = element }}
+            open={mode() !== null}
+            title={modalTitle()}
+            onClose={() => {
+              if (!busy()) {
+                setMode(null)
+                setGuideReturn(undefined)
+              }
+            }}
+            backdropClose={!busy()}
+            class="continuous-goal-dialog"
+            formClass="continuous-goal-dialog__frame"
+            footer={
+              <>
+                <Show when={mode() !== "about"}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    class="continuous-goal__footer-guide"
+                    disabled={busy()}
+                    onClick={() => open("about")}
+                  >
+                    {t("continuous_goal.learn")}
+                  </Button>
+                </Show>
+                <Show when={mode() === "about" && guideReturn()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tone="neutral"
+                    class="continuous-goal__footer-guide"
+                    disabled={busy()}
+                    onClick={() => open(guideReturn()!)}
+                  >
+                    {t("continuous_goal.back_to_form")}
+                  </Button>
+                </Show>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  tone="neutral"
+                  disabled={busy()}
+                  onClick={() => {
+                    setMode(null)
+                    setGuideReturn(undefined)
+                  }}
+                  ref={(element) => { closeControl = element }}
+                >
+                  {t("common.close")}
+                </Button>
+                <Show when={!props.readOnly && hasForm() && mode() === "details" && editing()?.status === "complete"}>
+                  <Button type="button" variant="solid" size="sm" tone="accent" disabled={busy()}
+                    onClick={() => open("create")}>
+                    {t("continuous_goal.new")}
+                  </Button>
+                </Show>
+                <Show when={!props.readOnly && hasForm() && (source() || props.home) && (editing()?.status !== "complete" || mode() === "create")}>
+                  <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
+                    disabled={props.home ? busy() || props.starting || !appStore.connected || !ownsLaunch() : disabled()}>
                     {t(
-                      current().status === "active"
-                        ? "continuous_goal.pause"
-                        : current().status === "budget_limited" || needsBudgetIncrease(current())
-                          ? "continuous_goal.adjust_resume"
-                          : "continuous_goal.resume",
+                      busy()
+                        ? "continuous_goal.saving"
+                        : mode() === "create"
+                          ? CREATE_ACTION_LABEL_KEY
+                          : mode() === "complete"
+                            ? "continuous_goal.mark_complete"
+                            : resume()
+                              ? "continuous_goal.save_resume"
+                              : editing()?.status === "budget_limited"
+                                ? "continuous_goal.save_paused"
+                                : "common.save",
                     )}
                   </Button>
                 </Show>
               </>
-            )}
-          </Show>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            tone="neutral"
-            disabled={busy() || initialLoading() || !!projection.error}
-            onClick={() => open("details")}
-            data-ui="continuous-goal-settings"
+            }
           >
-            {t("continuous_goal.details")}
-          </Button>
-        </div>
-      </Show>
-      <Show when={goal() && goal()!.status !== "active" && goal()!.status !== "complete" && currentReason()}>
-        <p class="continuous-goal__reason">{currentReason()}</p>
-      </Show>
-      <Show when={notice()}>
-        <span class="continuous-goal__notice" role="status">
-          {t(notice())}
-        </span>
-      </Show>
-      <Show when={error() && !mode()}>
-        <Feedback
-          tone="error"
-          title={errorSummary(error())}
-          details={formatErrorDetails(error())}
-          actions={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              tone="neutral"
-              disabled={busy() || initialLoading() || (!source() && !props.home)}
-              onClick={() => {
-                if (saveFailed()) {
-                  open(goal() ? "details" : "create")
-                  return
-                }
-                void refetch()
-              }}
-            >
-              {t(saveFailed() ? "continuous_goal.review_goal" : "common.retry")}
-            </Button>
-          }
-        >
-          {t(saveFailed() ? "continuous_goal.error.save_inline" : "continuous_goal.error.inline")}
-        </Feedback>
-      </Show>
-      <Dialog
-        ref={(element) => { dialog = element }}
-        open={mode() !== null}
-        title={t(
-          !hasForm()
-            ? "continuous_goal.learn"
-            : mode() === "complete"
-              ? "continuous_goal.complete_title"
-              : mode() === "create"
-                ? "continuous_goal.create_title"
-                : "continuous_goal.details_title",
-        )}
-        onClose={() => {
-          if (!busy()) {
-            setMode(null)
-            setGuideReturn(undefined)
-          }
-        }}
-        backdropClose={!busy()}
-        class="continuous-goal-dialog"
-        formClass="continuous-goal-dialog__frame"
-        footer={
-          <>
-            <Show when={mode() !== "about"}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                class="continuous-goal__footer-guide"
-                disabled={busy()}
-                onClick={() => open("about")}
-              >
-                {t("continuous_goal.learn")}
-              </Button>
-            </Show>
-            <Show when={mode() === "about" && guideReturn()}>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                tone="neutral"
-                class="continuous-goal__footer-guide"
-                disabled={busy()}
-                onClick={() => open(guideReturn()!)}
-              >
-                {t("continuous_goal.back_to_form")}
-              </Button>
-            </Show>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              tone="neutral"
-              disabled={busy()}
-              onClick={() => {
-                setMode(null)
-                setGuideReturn(undefined)
-              }}
-              ref={(element) => { closeControl = element }}
-            >
-              {t("common.close")}
-            </Button>
-            <Show when={!props.readOnly && hasForm() && mode() === "details" && editing()?.status === "complete"}>
-              <Button type="button" variant="solid" size="sm" tone="accent" disabled={busy()}
-                onClick={() => open("create")}>
-                {t("continuous_goal.new")}
-              </Button>
-            </Show>
-            <Show when={!props.readOnly && hasForm() && (source() || props.home) && (editing()?.status !== "complete" || mode() === "create")}>
-              <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
-                disabled={props.home ? busy() || props.starting || !appStore.connected || !ownsLaunch() : disabled()}>
-                {t(
-                  busy()
-                    ? "continuous_goal.saving"
-                    : mode() === "create"
-                      ? CREATE_ACTION_LABEL_KEY
-                      : mode() === "complete"
-                        ? "continuous_goal.mark_complete"
-                        : resume()
-                          ? "continuous_goal.save_resume"
-                          : editing()?.status === "budget_limited"
-                            ? "continuous_goal.save_paused"
-                            : "common.save",
-                )}
-              </Button>
-            </Show>
-          </>
-        }
-      >
-        <Show
-          when={hasForm()}
-          fallback={
-            <div class="continuous-goal__intro">
-              <p>{t("continuous_goal.about")}</p>
-              <Show when={!props.readOnly} fallback={<p>{t("continuous_goal.guide.archived")}</p>}>
-                <GoalGuideSteps />
-                <Disclosure.Root>
-                  <Disclosure.Trigger>{t("continuous_goal.guide.shortcuts.title")}</Disclosure.Trigger>
-                  <Disclosure.Content>
-                    <p>
-                      {t("continuous_goal.guide.shortcuts.body", {
-                        createLabel: t("continuous_goal.title"),
-                        openLabel: t("continuous_goal.open"),
-                      })}
-                    </p>
-                  </Disclosure.Content>
-                </Disclosure.Root>
-                <p>{t("continuous_goal.pause_hint")}</p>
-              </Show>
-            </div>
-          }
-        >
-          <form
-            id={formID}
-            class="continuous-goal__form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              save()
-            }}
+            {renderFormContent()}
+          </Dialog>
+        </section>
+      }
+    >
+      <Show when={props.home || !!props.owner}>
+        <span ref={root} class="oc-goal-hud" data-ui="continuous-goal-control">
+          <Popover.Root
+            open={mode() !== null}
+            onOpenChange={handleHudOpenChange}
+            placement="top"
+            gutter={8}
           >
-            <Show when={props.owner}>
-              <p class="continuous-goal__scope">
-                {t(props.owner ? `continuous_goal.scope.${props.owner.kind}` : "continuous_goal.scope.new_chat")}
-                <Show when={props.owner && props.ownerLabel}>
-                  <strong class="continuous-goal__scope-owner">{props.ownerLabel}</strong>
-                </Show>
-              </p>
-            </Show>
-            <Show
-              when={mode() === "create"}
-              fallback={
-                <div class="continuous-goal__definition">
-                  <Badge tone={tones[goal()?.status ?? editing()?.status ?? "paused"]}>
-                    {t(`continuous_goal.status.${goal()?.status ?? editing()?.status ?? "paused"}`)}
-                  </Badge>
-                  <p ref={(element) => { detailsObjective = element }} tabIndex={0} aria-label={t("continuous_goal.objective")}>
-                    {objective()}
-                  </p>
-                  <Show when={currentReason()}>
-                    <p class="continuous-goal__evidence">{currentReason()}</p>
-                  </Show>
-                  <Show when={goal()?.updatedAt}>
-                    <small>
-                      {t("continuous_goal.updated", {
-                        time: new Intl.DateTimeFormat(localeTag(), { dateStyle: "medium", timeStyle: "short" }).format(
-                          goal()!.updatedAt,
-                        ),
-                      })}
-                    </small>
-                  </Show>
-                </div>
+            <Popover.Trigger
+              as="button"
+              type="button"
+              class="oc-stat-pill oc-goal-pill"
+              data-ui="floating-status-hud-goal"
+              data-has-goal={String(Boolean(goal()))}
+              data-tone={hudHasError() ? "bad" : (hudSummary()?.tone ?? "idle")}
+              disabled={(!appStore.connected && !goal()) || props.starting}
+              title={goal()?.objective ?? t("continuous_goal.open")}
+              aria-label={
+                hudHasError()
+                  ? errorSummary(error())
+                  : hudSummary()
+                    ? t("floating_hud.goal_aria_active", {
+                        status: t(hudSummary()!.statusKey),
+                        objective: goal()!.objective,
+                      })
+                    : t("floating_hud.goal_aria_idle")
               }
             >
-              <p class="continuous-goal__create-intro">{t(props.home ? "continuous_goal.home_intro" : "continuous_goal.create_intro")}</p>
-              <Show when={props.home}>
-                <dl class="continuous-goal__launch-context">
-                  <dt>{t("continuous_goal.launch_project")}</dt>
-                  <dd title={activeDirectory().trim()}>{launchProjectName()}</dd>
-                  <dt>{t("continuous_goal.launch_model")}</dt>
-                  <dd>{appStore.composerModel || t("model_selector.model_inherit")}</dd>
-                </dl>
-              </Show>
-              <Show when={pendingComposerContext()}>
-                <p class="continuous-goal__hint">{t("continuous_goal.pending_context_hint")}</p>
-              </Show>
-              <TextField.Root as="label" variant="multiline" invalid={!!objectiveError()}>
-                <TextField.Label>{t("continuous_goal.objective")}</TextField.Label>
-                <AutoGrowTextarea
-                  ref={(element) => { objectiveField = element }}
-                  value={objective()}
-                  onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.objective"))}
-                  onInput={(e) => {
-                    e.currentTarget.setCustomValidity("")
-                    setValidation("")
-                    setObjective(e.currentTarget.value)
-                  }}
-                  required
-                  maxLength={OBJECTIVE_MAX_LENGTH}
-                  rows={3}
-                  disabled={busy()}
-                  placeholder={t("continuous_goal.objective_placeholder")}
-                  readOnly={props.readOnly}
-                />
-                <Show when={objectiveError()}>
-                  {(key) => (
-                    <TextField.ErrorMessage role="alert">
-                      {t(key(), { limit: number(OBJECTIVE_MAX_LENGTH) })}
-                    </TextField.ErrorMessage>
-                  )}
-                </Show>
-              </TextField.Root>
-            </Show>
-            <Show
-              when={mode() === "complete"}
-              fallback={
-                <>
-                  <Show when={editing()}>
-                    <div class="continuous-goal__totals">
-                      <span>
-                        {t("continuous_goal.tokens_used", {
-                          count: number(goal()?.tokensUsed ?? editing()!.tokensUsed),
-                        })}
-                      </span>
-                      <span>
-                        {t("continuous_goal.turns_used", {
-                          count: number(goal()?.turnsAccepted ?? editing()!.turnsAccepted),
-                        })}
-                      </span>
-                    </div>
-                    <p class="continuous-goal__hint">{t("continuous_goal.usage_hint")}</p>
-                  </Show>
-                  <Disclosure.Root
-                    class="continuous-goal__budget-options"
-                    open={budgetOptionsOpen()}
-                    onOpenChange={setBudgetOptionsOpen}
-                    size="md"
+              <Icon name="goals" size="standard" />
+              <span class="oc-stat-pill__label oc-goal-pill__label">
+                <Show
+                  when={!hudHasError()}
+                  fallback={<span class="oc-goal-pill__status">{t("floating_hud.goal_error")}</span>}
+                >
+                  <Show
+                    when={hudSummary()}
+                    fallback={<span>{t("floating_hud.goal_idle")}</span>}
                   >
-                    <Disclosure.Trigger>
-                      {t("continuous_goal.budget_options")}
-                      <span class="continuous-goal__budget-summary">
-                        {tokens().trim() || turns().trim()
-                          ? t("continuous_goal.budget_summary", {
-                              tokens: budgetSummaryValue(tokens()),
-                              turns: budgetSummaryValue(turns()),
-                            })
-                          : t("continuous_goal.unlimited")}
-                      </span>
-                    </Disclosure.Trigger>
-                    <Disclosure.Content>
-                      <div class="continuous-goal__budgets">
-                        <TextField.Root as="label">
-                          <TextField.Label>{t("continuous_goal.token_budget")}</TextField.Label>
-                          <TextField.Input
-                            type="number"
-                            min="1"
-                            max={Number.MAX_SAFE_INTEGER}
-                            step="1"
-                            required={editing()?.tokenBudget !== undefined}
-                            value={tokens()}
-                            disabled={props.readOnly || busy() || editing()?.status === "complete"}
-                            onInvalid={(e) => {
-                              setBudgetOptionsOpen(true)
-                              e.currentTarget.setCustomValidity(t(
-                                e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
-                                { max: number(Number.MAX_SAFE_INTEGER) },
-                              ))
-                            }}
-                            onInput={(e) => {
-                              e.currentTarget.setCustomValidity("")
-                              setValidation("")
-                              setTokens(e.currentTarget.value)
-                            }}
-                            placeholder={t("continuous_goal.unlimited")}
-                          />
-                          <TextField.Description>{t("continuous_goal.token_hint")}</TextField.Description>
-                        </TextField.Root>
-                        <TextField.Root as="label">
-                          <TextField.Label>{t("continuous_goal.turn_budget")}</TextField.Label>
-                          <TextField.Input
-                            type="number"
-                            min="1"
-                            max={Number.MAX_SAFE_INTEGER}
-                            step="1"
-                            required={editing()?.turnBudget !== undefined}
-                            value={turns()}
-                            disabled={props.readOnly || busy() || editing()?.status === "complete"}
-                            onInvalid={(e) => {
-                              setBudgetOptionsOpen(true)
-                              e.currentTarget.setCustomValidity(t(
-                                e.currentTarget.validity.valueMissing ? "continuous_goal.validation.keep_budget" : "continuous_goal.validation.budget",
-                                { max: number(Number.MAX_SAFE_INTEGER) },
-                              ))
-                            }}
-                            onInput={(e) => {
-                              e.currentTarget.setCustomValidity("")
-                              setValidation("")
-                              setTurns(e.currentTarget.value)
-                            }}
-                            placeholder={t("continuous_goal.unlimited")}
-                          />
-                          <TextField.Description>{t("continuous_goal.turn_hint")}</TextField.Description>
-                        </TextField.Root>
-                      </div>
-                      <p class="continuous-goal__hint">{t(mode() === "create" ? "continuous_goal.create_budget_hint" : "continuous_goal.budget_hint")}</p>
-                      <Show when={mode() === "create"}>
-                        <p class="continuous-goal__hint">{t("continuous_goal.objective_hint")}</p>
-                      </Show>
-                      <p class="continuous-goal__hint">{t("continuous_goal.pause_hint")}</p>
-                    </Disclosure.Content>
-                  </Disclosure.Root>
-                  <Show when={!props.readOnly && editing() && ["paused", "blocked", "budget_limited"].includes(editing()!.status)}>
-                    <Checkbox checked={resume()} onChange={setResume} disabled={busy()}>
-                      {t("continuous_goal.resume_on_save")}
-                    </Checkbox>
+                    {(summary) => (
+                      <>
+                        <span class="oc-goal-pill__status">{t(summary().statusKey)}</span>
+                        <Show when={summary().objectivePreview}>
+                          {(preview) => (
+                            <>
+                              <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                              <span class="oc-goal-pill__objective">{preview()}</span>
+                            </>
+                          )}
+                        </Show>
+                        <Show when={hudBudgetText()}>
+                          {(progress) => (
+                            <>
+                              <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                              <span class="oc-goal-pill__progress">{progress()}</span>
+                            </>
+                          )}
+                        </Show>
+                      </>
+                    )}
                   </Show>
-                  <Show when={editing() && editing()!.status !== "complete"}>
-                    <div class="continuous-goal__secondary" hidden={props.readOnly}>
+                </Show>
+              </span>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                ref={(element) => { dialog = element }}
+                class="oc-goal-popover"
+                data-ui="floating-status-hud-goal-popover"
+              >
+                <div class="oc-goal-popover__header">
+                  <span class="oc-goal-popover__title">
+                    <Icon name="goals" size="standard" />
+                    <span>{modalTitle()}</span>
+                  </span>
+                  <div class="oc-goal-popover__tools">
+                    <Show when={(mode() === "details" || mode() === "complete") && activeHeaderGoal()}>
+                      {(current) => (
+                        <Badge tone={tones[current().status]} size="sm" aria-live="polite">
+                          {t(`continuous_goal.status.${current().status}`)}
+                        </Badge>
+                      )}
+                    </Show>
+                    <button
+                      type="button"
+                      class="oc-goal-popover__icon-btn"
+                      disabled={busy()}
+                      aria-pressed={mode() === "about"}
+                      aria-label={mode() === "about" && guideReturn() ? t("continuous_goal.back_to_form") : t("continuous_goal.learn")}
+                      title={mode() === "about" && guideReturn() ? t("continuous_goal.back_to_form") : t("continuous_goal.learn")}
+                      onClick={() => open(mode() === "about" && guideReturn() ? guideReturn()! : "about")}
+                    >
+                      <Icon name="info-circle" size="compact" />
+                    </button>
+                    <button
+                      type="button"
+                      class="oc-goal-popover__icon-btn"
+                      disabled={busy()}
+                      aria-label={t("common.close")}
+                      title={t("common.close")}
+                      onClick={() => {
+                        setMode(null)
+                        setGuideReturn(undefined)
+                      }}
+                      ref={(element) => { closeControl = element }}
+                    >
+                      <Icon name="close" size="compact" />
+                    </button>
+                  </div>
+                </div>
+                <div class="oc-goal-popover__body">
+                  <Show
+                    when={!hudLoadError()}
+                    fallback={
+                      <Feedback
+                        tone="error"
+                        title={errorSummary(projection.error)}
+                        details={formatErrorDetails(projection.error)}
+                        actions={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            tone="neutral"
+                            disabled={busy() || initialLoading() || !source()}
+                            onClick={() => {
+                              void Promise.resolve(refetch()).then(() => {
+                                if (!projection.error && mode() === "details") {
+                                  open(goal() ? "details" : "create")
+                                }
+                              })
+                            }}
+                          >
+                            {t("common.retry")}
+                          </Button>
+                        }
+                      >
+                        {t("continuous_goal.error.inline")}
+                      </Feedback>
+                    }
+                  >
+                    {renderFormContent()}
+                  </Show>
+                </div>
+                <div class="oc-goal-popover__footer">
+                  <div class="oc-goal-popover__footer-start">
+                    <Show when={mode() === "about" && guideReturn()}>
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
+                        size="sm"
+                        tone="neutral"
+                        disabled={busy()}
+                        onClick={() => open(guideReturn()!)}
+                      >
+                        {t("continuous_goal.back_to_form")}
+                      </Button>
+                    </Show>
+                    <Show when={mode() === "complete"}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        tone="neutral"
+                        disabled={busy()}
+                        onClick={() => open("details")}
+                      >
+                        {t("floating_hud.goal_back")}
+                      </Button>
+                    </Show>
+                    <Show when={!props.readOnly && !hudLoadError() && mode() === "details" && editing() && editing()!.status !== "complete"}>
+                      <Button
+                        type="button"
+                        variant="ghost"
                         size="sm"
                         tone="neutral"
                         disabled={busy()}
@@ -963,91 +1343,53 @@ export function ContinuousGoalControl(props: {
                       >
                         {t("continuous_goal.mark_complete")}
                       </Button>
-                    </div>
-                  </Show>
-                </>
-              }
-            >
-              <TextField.Root as="label" variant="multiline" invalid={completionInvalid()}>
-                <TextField.Label>{t("continuous_goal.evidence")}</TextField.Label>
-                <AutoGrowTextarea
-                  ref={(element) => { completionField = element }}
-                  value={reason()}
-                  onInvalid={(e) => e.currentTarget.setCustomValidity(t("continuous_goal.validation.reason"))}
-                  onInput={(e) => {
-                    e.currentTarget.setCustomValidity("")
-                    setValidation("")
-                    setReason(e.currentTarget.value)
-                  }}
-                  required
-                  maxLength={4000}
-                  rows={4}
-                  disabled={busy()}
-                  placeholder={t("continuous_goal.evidence_placeholder")}
-                />
-                <Show when={completionInvalid()}>
-                  <TextField.ErrorMessage role="alert">{t("continuous_goal.validation.reason")}</TextField.ErrorMessage>
-                </Show>
-                <TextField.Description>{t("continuous_goal.complete_hint")}</TextField.Description>
-              </TextField.Root>
-            </Show>
-            <Show when={validation() && !objectiveError() && !completionInvalid()}>
-              <Feedback ref={(element) => { validationFeedback = element }} tabIndex={-1}
-                tone="error" title={t("continuous_goal.validation.title")}>
-                {t(validation(), { max: number(Number.MAX_SAFE_INTEGER) })}
-              </Feedback>
-            </Show>
-            <Show when={error()}>
-              <Feedback
-                tone="error"
-                title={errorSummary(error())}
-                details={formatErrorDetails(error())}
-                actions={
-                  <Show when={canReviewCurrentRevision()}>
+                    </Show>
+                  </div>
+                  <div class="oc-goal-popover__footer-end">
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       tone="neutral"
-                      disabled={busy() || projection.loading}
+                      disabled={busy()}
                       onClick={() => {
-                        setEditing(goal()!)
-                        setFailure(undefined)
-                        attempt = undefined
+                        setMode(null)
+                        setGuideReturn(undefined)
                       }}
                     >
-                      {t("continuous_goal.review_current")}
+                      {t("common.close")}
                     </Button>
-                  </Show>
-                }
-              >
-                {t("continuous_goal.error.review")}
-                <Show when={canReviewCurrentRevision() && goal()}>
-                  {(current) => (
-                    <div class="continuous-goal__current-limits">
-                      <strong>{t("continuous_goal.current_limits")}</strong>
-                      <dl class="continuous-goal__budgets">
-                        <div>
-                          <dt>{t("continuous_goal.token_budget")}</dt>
-                          <dd>
-                            {current().tokenBudget === undefined ? t("continuous_goal.unlimited") : number(current().tokenBudget!)}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>{t("continuous_goal.turn_budget")}</dt>
-                          <dd>
-                            {current().turnBudget === undefined ? t("continuous_goal.unlimited") : number(current().turnBudget!)}
-                          </dd>
-                        </div>
-                      </dl>
-                    </div>
-                  )}
-                </Show>
-              </Feedback>
-            </Show>
-          </form>
-        </Show>
-      </Dialog>
-    </section>
+                    <Show when={!props.readOnly && !hudLoadError() && hasForm() && mode() === "details" && editing()?.status === "complete"}>
+                      <Button type="button" variant="solid" size="sm" tone="accent" disabled={busy()}
+                        onClick={() => open("create")}>
+                        {t("continuous_goal.new")}
+                      </Button>
+                    </Show>
+                    <Show when={!props.readOnly && !hudLoadError() && hasForm() && (source() || props.home) && (editing()?.status !== "complete" || mode() === "create")}>
+                      <Button type="submit" form={formID} variant="solid" size="sm" tone="accent"
+                        disabled={props.home ? busy() || props.starting || !appStore.connected || !ownsLaunch() : disabled()}>
+                        {t(
+                          busy()
+                            ? "continuous_goal.saving"
+                            : mode() === "create"
+                              ? CREATE_ACTION_LABEL_KEY
+                              : mode() === "complete"
+                                ? "continuous_goal.mark_complete"
+                                : resume()
+                                  ? "continuous_goal.save_resume"
+                                  : editing()?.status === "budget_limited"
+                                    ? "continuous_goal.save_paused"
+                                    : "common.save",
+                        )}
+                      </Button>
+                    </Show>
+                  </div>
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        </span>
+      </Show>
+    </Show>
   )
 }

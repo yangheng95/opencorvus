@@ -469,7 +469,6 @@ export function Conversation(props: {
   selectionReadFailed: boolean
   homeActive: boolean
   launcherIntent: ComposerIntent
-  onGoal: () => void
   onFiles: () => void
   filesAvailable: () => boolean
   acceptedSubmissionRevision: number
@@ -1157,22 +1156,8 @@ export function Conversation(props: {
               <p class="chat-home-prompt__subtitle">
                 {t("chat.home_subtitle")}
               </p>
-              <div class="chat-home-actions">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  tone="neutral"
-                  class="chat-home-action"
-                  disabled={!appStore.connected}
-                  aria-label={t("continuous_goal.open")}
-                  title={t("continuous_goal.open")}
-                  onClick={props.onGoal}
-                >
-                  <Icon name="goals" size="compact" />
-                  {t("continuous_goal.open")}
-                </Button>
-                <Show when={props.filesAvailable()}>
+              <Show when={props.filesAvailable()}>
+                <div class="chat-home-actions">
                   <Button
                     type="button"
                     variant="outline"
@@ -1184,8 +1169,8 @@ export function Conversation(props: {
                     <Icon name="folder" size="compact" />
                     {t("explorer.browse_project_files")}
                   </Button>
-                </Show>
-              </div>
+                </div>
+              </Show>
             </div>
           </Portal>
         )}

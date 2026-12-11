@@ -207,6 +207,7 @@ export interface ChatComposerProps {
   resolveAttachmentDirectory: (selectionEpoch: number, authority: ApiAuthority) => ComposerProjectOperation
   onSideChat?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
   onGoal: () => void
+  goalHud?: () => JSX.Element
   formID?: string
   textareaID?: string
   sendID?: string
@@ -1596,7 +1597,7 @@ export function ChatComposer(props: ChatComposerProps) {
 
   return (
     <div class="chat-composer-stack">
-      <FloatingStatusHud variant="composer" />
+      <FloatingStatusHud variant="composer" goalHud={props.goalHud} />
       <Show when={appStore.composerModelIssue}>
         {(issue) => (
           <Feedback

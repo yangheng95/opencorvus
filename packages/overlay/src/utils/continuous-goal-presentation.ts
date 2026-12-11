@@ -1,3 +1,4 @@
+import type { ContinuousGoal } from "../services/continuous-goal"
 import { t } from "./i18n"
 
 const systemReasons = new Set([
@@ -14,6 +15,91 @@ const systemReasons = new Set([
   "budget_updated",
   "budget_updated_and_resumed",
 ])
+
+export type ContinuousGoalHudTone = "neutral" | "accent" | "warn" | "good"
+
+export type ContinuousGoalBudgetProgress =
+  | { kind: "turns"; used: number; limit: number }
+  | { kind: "tokens"; used: number; limit: number }
+
+export interface ContinuousGoalHudSummary {
+  tone: ContinuousGoalHudTone
+  statusKey: `continuous_goal.status.${ContinuousGoal["status"]}`
+  objectivePreview: string
+  budgetProgress: ContinuousGoalBudgetProgress | null
+}
+
+const HUD_OBJECTIVE_MAX_UNITS = 24
+
+function visualUnits(char: string): number {
+  const code = char.codePointAt(0) ?? 0
+  // Treat CJK, fullwidth forms, and wide symbols as 2 visual columns so zh-CN and en-US pills balance cleanly.
+  if (
+    (code >= 0x1100 && code <= 0x115f) ||
+    (code >= 0x2e80 && code <= 0x9fff) ||
+    (code >= 0xac00 && code <= 0xd7a3) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xfe10 && code <= 0xfe6f) ||
+    (code >= 0xff00 && code <= 0xff60) ||
+    (code >= 0xffe0 && code <= 0xffe6) ||
+    code >= 0x1f300
+  ) {
+    return 2
+  }
+  return 1
+}
+
+export function continuousGoalHudTone(status: ContinuousGoal["status"]): ContinuousGoalHudTone {
+  switch (status) {
+    case "active":
+      return "accent"
+    case "blocked":
+    case "budget_limited":
+      return "warn"
+    case "complete":
+      return "good"
+    case "paused":
+      return "neutral"
+  }
+}
+
+export function compactGoalObjectivePreview(objective: string, maxUnits = HUD_OBJECTIVE_MAX_UNITS): string {
+  const normalized = objective.replace(/\s+/g, " ").trim()
+  if (!normalized) return ""
+  const chars = Array.from(normalized)
+  let totalUnits = 0
+  for (const ch of chars) totalUnits += visualUnits(ch)
+  if (totalUnits <= maxUnits) return normalized
+  const budget = Math.max(2, maxUnits - 1)
+  let used = 0
+  let out = ""
+  for (const ch of chars) {
+    const w = visualUnits(ch)
+    if (used + w > budget) break
+    out += ch
+    used += w
+  }
+  return `${out.trimEnd()}…`
+}
+
+export function summarizeContinuousGoalHud(
+  goal: Pick<ContinuousGoal, "status" | "objective" | "tokensUsed" | "tokenBudget" | "turnsAccepted" | "turnBudget">,
+): ContinuousGoalHudSummary {
+  let budgetProgress: ContinuousGoalBudgetProgress | null = null
+  if (goal.status !== "complete") {
+    if (goal.turnBudget !== undefined && goal.turnBudget > 0) {
+      budgetProgress = { kind: "turns", used: goal.turnsAccepted, limit: goal.turnBudget }
+    } else if (goal.tokenBudget !== undefined && goal.tokenBudget > 0) {
+      budgetProgress = { kind: "tokens", used: goal.tokensUsed, limit: goal.tokenBudget }
+    }
+  }
+  return {
+    tone: continuousGoalHudTone(goal.status),
+    statusKey: `continuous_goal.status.${goal.status}`,
+    objectivePreview: compactGoalObjectivePreview(goal.objective),
+    budgetProgress,
+  }
+}
 
 /** Completed reasons are authored evidence, including text matching a code. */
 export function continuousGoalReasonLabel(status: string | undefined, reason: string | undefined): string | undefined {

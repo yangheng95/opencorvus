@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import {
+  compactGoalObjectivePreview,
+  summarizeContinuousGoalHud,
+} from "../src/utils/continuous-goal-presentation"
+import {
   aggregateUsageAcrossSessions,
   combineUsageAggregates,
   emptyUsageAggregate,
@@ -216,5 +220,47 @@ describe("dsh-aligned honest cache hit and token formatters", () => {
     })
     expect(kvZero.hitRateCompact).toBeNull()
     expect(kvZero.hitRateDetailed).toBeNull()
+  })
+})
+
+describe("continuous goal HUD summary presentation", () => {
+  test("maps status tone, visual-width objective preview, and active budget progress", () => {
+    const activeTurn = summarizeContinuousGoalHud({
+      status: "active",
+      objective: "  Build   an isometric dungeon crawler with full test coverage  ",
+      tokensUsed: 12_500,
+      tokenBudget: 100_000,
+      turnsAccepted: 3,
+      turnBudget: 10,
+    })
+    expect(activeTurn.tone).toBe("accent")
+    expect(activeTurn.statusKey).toBe("continuous_goal.status.active")
+    expect(activeTurn.budgetProgress).toEqual({ kind: "turns", used: 3, limit: 10 })
+    expect(activeTurn.objectivePreview).toBe("Build an isometric dung…")
+
+    const budgetLimitedTokens = summarizeContinuousGoalHud({
+      status: "budget_limited",
+      objective: "完成论文排版与全部矢量图表并核验构建产物",
+      tokensUsed: 50_000,
+      tokenBudget: 50_000,
+      turnsAccepted: 2,
+    })
+    expect(budgetLimitedTokens.tone).toBe("warn")
+    expect(budgetLimitedTokens.budgetProgress).toEqual({ kind: "tokens", used: 50_000, limit: 50_000 })
+    expect(budgetLimitedTokens.objectivePreview).toBe("完成论文排版与全部矢量…")
+
+    const completed = summarizeContinuousGoalHud({
+      status: "complete",
+      objective: "Ship release",
+      tokensUsed: 42_000,
+      tokenBudget: 100_000,
+      turnsAccepted: 4,
+      turnBudget: 10,
+    })
+    expect(completed.tone).toBe("good")
+    expect(completed.budgetProgress).toBeNull()
+    expect(completed.objectivePreview).toBe("Ship release")
+
+    expect(compactGoalObjectivePreview("  Keep   concise ")).toBe("Keep concise")
   })
 })

@@ -3175,7 +3175,7 @@ function OverlayRoot() {
         />
       }
       mailbox={<MailboxPanel onSelectTask={selectTaskWithUILifecycle} />}
-      conversation={(container, onGoal, onFiles, filesAvailable) => (
+      conversation={(container, onFiles, filesAvailable) => (
         <QuotationSelection onQuote={quoteInMain} onSideChat={(quotation) => requestSideChat(quotation)}>
           <Conversation
             container={container}
@@ -3183,7 +3183,6 @@ function OverlayRoot() {
             selectionReadFailed={!!selectionReadError()}
             homeActive={homeActive()}
             launcherIntent={composerIntent()}
-            onGoal={onGoal}
             onFiles={onFiles}
             filesAvailable={filesAvailable}
             acceptedSubmissionRevision={acceptedComposerSubmissionRevision()}
@@ -3196,9 +3195,10 @@ function OverlayRoot() {
         </QuotationSelection>
       )}
       homeActive={homeActive()}
-      composer={(onGoal) => (
+      composer={(onGoal, goalHud) => (
         <ChatComposer
           onGoal={onGoal}
+          goalHud={goalHud}
           onAcceptedSubmit={() => setAcceptedComposerSubmissionRevision((revision) => revision + 1)}
           onSideChat={async (prompt, sourceDraft) => requestSideChat(undefined, prompt, sourceDraft)}
           availability={
