@@ -32,7 +32,8 @@ export function assertResolvedTaskPathInWorkspace(input: {
 }
 
 function isMissingPathError(error: unknown): error is NodeJS.ErrnoException {
-  return error instanceof Error && "code" in error && error.code === "ENOENT"
+  const code = error instanceof Error && "code" in error ? error.code : undefined
+  return code === "ENOENT" || code === "ENOTDIR"
 }
 
 async function resolveThroughExistingAncestor(target: string): Promise<string> {
@@ -49,15 +50,6 @@ async function resolveThroughExistingAncestor(target: string): Promise<string> {
       current = parent
     }
   }
-}
-
-async function projectContainsResolvedPath(target: string): Promise<boolean> {
-  const [candidate, directory, worktree] = await Promise.all([
-    resolveThroughExistingAncestor(target),
-    realpath(Instance.directory),
-    realpath(Instance.worktree),
-  ])
-  return Filesystem.contains(directory, candidate) || Filesystem.contains(worktree, candidate)
 }
 
 export async function assertBuildWriteDirectory(
@@ -87,13 +79,18 @@ export async function assertBuildWriteDirectory(
     session = undefined
   }
   if (!session || session.kind !== "build") return
-  if (Filesystem.contains(session.directory, target)) return
+  const anchoredTarget = path.isAbsolute(target) ? target : path.resolve(session.directory, target)
+  const [resolvedSessionDir, resolvedTarget] = await Promise.all([
+    resolveThroughExistingAncestor(session.directory),
+    resolveThroughExistingAncestor(anchoredTarget),
+  ])
+  if (Filesystem.contains(resolvedSessionDir, resolvedTarget)) return
   throw new Error(
     `build session ${ctx.sessionID} cannot write outside its assigned directory ${session.directory}: ${target}`,
   )
 }
 
-export async function assertExternalDirectory(ctx: Tool.Context, target?: string, options?: Options) {
+export async function assertExternalDirectory(ctx: Tool.Context, target?: string, _options?: Options) {
   if (!target) return
 
   const executionAuthority = Tool.requireExecutionAuthority(ctx)
@@ -105,11 +102,5 @@ export async function assertExternalDirectory(ctx: Tool.Context, target?: string
       binding.protocol === TASK_NATIVE_PROCESS_BINDING_PROTOCOL ? binding.workspace_root : binding.workspace.root,
     )
     assertResolvedTaskPathInWorkspace({ taskID: taskID!, candidate, root })
-    return
   }
-
-  if (options?.bypass) return
-
-  if (await projectContainsResolvedPath(target)) return
-
 }

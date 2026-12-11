@@ -17,6 +17,7 @@ import { YAMLException } from "js-yaml"
 import { parseFrontmatter } from "../util/frontmatter"
 import { readHttpResponseBody, disposeHttpResponseBody, fetchHttpResponseOwner } from "../util/http-response-body"
 import { decodeUtf8Prefix } from "../util/utf8"
+import { isHttpWebpageUrl } from "../util/web-url"
 
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5MB
 const DEFAULT_TIMEOUT = 30 * 1000 // 30 seconds
@@ -82,7 +83,7 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     assertTaskNetworkCapability({ taskID: executionAuthority.taskID, capability: "webfetch" })
   }
   // Validate URL
-  if (!params.url.startsWith("http://") && !params.url.startsWith("https://")) {
+  if (!isHttpWebpageUrl(params.url)) {
     throw new Error("URL must start with http:// or https://")
   }
 
@@ -150,8 +151,8 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
       throw error
     }
     const oversized = () => new Error("Response too large (exceeds 5MB limit)")
-    const contentLength = response.headers.get("content-length")
-    const parsedContentLength = contentLength ? Number.parseInt(contentLength, 10) : Number.NaN
+    const contentLength = response.headers.get("content-length")?.trim() ?? ""
+    const parsedContentLength = /^\d+$/.test(contentLength) ? Number(contentLength) : Number.NaN
     if (Number.isFinite(parsedContentLength) && parsedContentLength > MAX_RESPONSE_SIZE) {
       const error = oversized()
       await disposeHttpResponseBody(owner, error)
@@ -193,15 +194,16 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     }
 
     const content = decodeFetchedText(arrayBuffer, mediaType)
-    const documentTitle = fetchedDocumentTitle(mime, content)
+    const htmlDocument = isHtmlMime(mime) ? createDocument(content) : undefined
+    const documentTitle = htmlDocument ? htmlDocument.title.trim() || undefined : fetchedMarkdownTitle(mime, content)
     if (documentTitle) source.title = documentTitle
     const formatted =
       params.format === "text"
         ? isHtmlMime(mime)
           ? extractTextFromHTML(content)
           : content
-        : params.format === "markdown" && isHtmlMime(mime)
-          ? convertHTMLToMarkdown(content, source.url)
+        : params.format === "markdown" && htmlDocument
+          ? convertHTMLDocumentToMarkdown(htmlDocument, source.url)
           : content
     const excerptText = isHtmlMime(mime) ? extractSourceTextFromHTML(content).replace(/\n{3,}/g, "\n\n") : content
     const externalized = externalizeEmbeddedDataUrls([formatted, excerptText])
@@ -233,8 +235,7 @@ function isHtmlMime(mime: string): boolean {
   return mime === "text/html" || mime === "application/xhtml+xml"
 }
 
-function fetchedDocumentTitle(mime: string, content: string): string | undefined {
-  if (isHtmlMime(mime)) return createDocument(content).title.trim() || undefined
+function fetchedMarkdownTitle(mime: string, content: string): string | undefined {
   if (mime !== "text/markdown" && mime !== "text/x-markdown") return undefined
   // Remote metadata is YAML data. A language marker could select a script
   // engine in the frontmatter library, so only the default delimiter is read.
@@ -324,8 +325,7 @@ function formatFetchedText(
   }
 }
 
-function convertHTMLToMarkdown(html: string, responseUrl: string): string {
-  const document = createDocument(html)
+function convertHTMLDocumentToMarkdown(document: ReturnType<typeof createDocument>, responseUrl: string): string {
   const baseHref = document.querySelector("base[href]")?.getAttribute("href")
   const declaredBase = typeof baseHref === "string" ? URL.parse(baseHref, responseUrl) : null
   // HTML uses the document address when its first base URL is invalid or uses

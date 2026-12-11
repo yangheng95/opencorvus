@@ -96,3 +96,34 @@ test("JSON-RPC failures preserve their exact error contract", () => {
     }),
   )
 })
+
+test("blank SSE keepalive frames are skipped and malformed JSON/schema responses map to ExaMcpFailure invalid_response", () => {
+  const payload = { jsonrpc: "2.0", id: 1, result }
+  const sseWithKeepalive = `data:   \n\nevent: message\ndata: ${JSON.stringify(payload)}\n\n`
+  expect(decodeExaMcpResponse(sseWithKeepalive, "text/event-stream", "web_search_exa", "Web search")).toEqual({
+    result,
+    text: "actual first\n\nactual second",
+  })
+
+  for (const [body, contentType, expectedMessage] of [
+    ["{not-json", "application/json", "Web search: malformed JSON MCP response"],
+    ["data: {bad-sse-json\n\n", "text/event-stream", "Web search: malformed JSON MCP response"],
+    [JSON.stringify({ invalid: true }), "application/json", "Web search: invalid JSON-RPC MCP message"],
+    [
+      JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: "not-an-array" } }),
+      "application/json",
+      "Web search: invalid MCP tool result payload",
+    ],
+  ] as const) {
+    let caught: unknown
+    try {
+      decodeExaMcpResponse(body, contentType, "web_search_exa", "Web search")
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toMatchObject({
+      name: "ExaMcpFailure",
+      data: { code: "invalid_response", toolName: "web_search_exa", message: expectedMessage },
+    })
+  }
+})

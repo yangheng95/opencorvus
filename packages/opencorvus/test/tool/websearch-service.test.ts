@@ -3,6 +3,7 @@ import {
   parseExaWebSearchText,
   renderWebSearchResults,
   webSearchSources,
+  WebSearchService,
   ExaSearchResultFormatError,
 } from "../../src/tool/websearch-service"
 
@@ -107,5 +108,19 @@ describe("current Exa search result contracts", () => {
   test("an unknown search record returns its typed original-text error", () => {
     const text = "Current provider diagnostic without a search record"
     expect(() => parseExaWebSearchText(text)).toThrow(new ExaSearchResultFormatError({ text }))
+  })
+
+  test("malformed URL lines map to ExaSearchResultFormatError and invalid numResults reject with RangeError", async () => {
+    const malformedUrlBlock = "Title: Bad URL\nURL: https://[invalid-host\nPublished: N/A\nAuthor: N/A"
+    expect(() => parseExaWebSearchText(malformedUrlBlock)).toThrow(
+      new ExaSearchResultFormatError({ text: malformedUrlBlock }),
+    )
+
+    const authority = { kind: "conversation" as const, sessionID: "s1", projectID: "p1", directory: process.cwd() }
+    for (const numResults of [0, -3, 1.5, Number.NaN]) {
+      await expect(
+        WebSearchService.search({ query: "opencorvus", numResults, executionAuthority: authority }),
+      ).rejects.toThrow(RangeError)
+    }
   })
 })

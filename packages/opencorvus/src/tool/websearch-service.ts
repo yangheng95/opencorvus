@@ -45,9 +45,15 @@ export function parseExaWebSearchText(text: string): WebSearchResult[] {
     )
     if (!match) throw new ExaSearchResultFormatError({ text: block })
     const [, title, url, publishedAt, author, highlights] = match
+    let normalizedUrl: string
+    try {
+      normalizedUrl = new URL(url.trim()).toString()
+    } catch {
+      throw new ExaSearchResultFormatError({ text: block })
+    }
     return {
       title: title.trim(),
-      url: new URL(url.trim()).toString(),
+      url: normalizedUrl,
       snippet: highlights?.trim() || undefined,
       publishedAt: optionalExaField(publishedAt),
       author: optionalExaField(author),
@@ -64,6 +70,9 @@ export const WebSearchService = {
     executionAuthority: SessionExecutionAuthority
     signal?: AbortSignal
   }): Promise<WebSearchResponse> {
+    if (!Number.isInteger(input.numResults) || input.numResults <= 0) {
+      throw new RangeError(`WebSearchService.search: numResults must be a positive integer, got ${input.numResults}`)
+    }
     const response = await exaMcpCall({
       executionAuthority: input.executionAuthority,
       name: EXA_MCP_TOOLS.webSearch,

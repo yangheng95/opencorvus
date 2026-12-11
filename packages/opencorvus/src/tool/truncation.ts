@@ -186,6 +186,12 @@ export namespace Truncate {
   export async function output(text: string, options: Options = {}, surface?: ToolExecutionSurface): Promise<Result> {
     const maxLines = options.maxLines ?? MAX_LINES
     const maxBytes = options.maxBytes ?? MAX_BYTES
+    if (!Number.isInteger(maxLines) || maxLines <= 0) {
+      throw new RangeError(`Truncate.output: maxLines must be a positive integer, got ${maxLines}`)
+    }
+    if (!Number.isInteger(maxBytes) || maxBytes <= 0) {
+      throw new RangeError(`Truncate.output: maxBytes must be a positive integer, got ${maxBytes}`)
+    }
     const direction = options.direction ?? "tail"
     const lines = text.split("\n")
     const totalBytes = Buffer.byteLength(text, "utf-8")

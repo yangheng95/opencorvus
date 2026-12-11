@@ -37,25 +37,37 @@ export function createToolExecutionDeadline(input: {
   const timeoutReason = new DOMException(`Tool execution deadline ${deadlineAt} exceeded`, "TimeoutError")
   let timer: ReturnType<typeof setTimeout> | undefined
   let disposed = false
+  const stopTimer = () => {
+    disposed = true
+    clearTimeout(timer)
+    timer = undefined
+  }
   const arm = () => {
-    if (disposed) return
+    if (disposed || input.signal.aborted) {
+      stopTimer()
+      return
+    }
     const remaining = deadlineAt - Date.now()
     if (remaining <= 0) {
       controller.abort(timeoutReason)
       return
     }
     timer = setTimeout(arm, Math.min(remaining, 2_147_483_647))
+    timer.unref?.()
   }
-  arm()
+  if (!input.signal.aborted) {
+    input.signal.addEventListener("abort", stopTimer, { once: true })
+    arm()
+  }
   const value: ToolExecutionDeadline = Object.freeze({
     deadlineAt,
     settlementDeadlineAt,
     timeoutReason,
     signal: AbortSignal.any([input.signal, controller.signal]),
     [Symbol.dispose]() {
-      disposed = true
+      input.signal.removeEventListener("abort", stopTimer)
+      stopTimer()
       armed.delete(value)
-      clearTimeout(timer)
     },
   })
   armed.add(value)

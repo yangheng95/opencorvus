@@ -19,6 +19,8 @@ export const EXA_MCP_TOOLS = { webSearch: "web_search_exa", codeSearch: "get_cod
 const endpoint = new URL("https://mcp.exa.ai/mcp")
 endpoint.searchParams.set("tools", Object.values(EXA_MCP_TOOLS).join(","))
 const EXA_MCP_URL = endpoint.toString()
+const MAX_EXA_RESPONSE_BYTES = 5 * 1024 * 1024
+const MAX_EXA_ERROR_BYTES = 256 * 1024
 
 export interface ExaMcpResult {
   result: CallToolResult
@@ -44,9 +46,28 @@ export function decodeExaMcpResponse(
 ): ExaMcpResult | null {
   const messages: unknown[] = []
   const mediaType = contentType.split(";", 1)[0].trim().toLowerCase()
-  if (mediaType === "application/json") messages.push(JSON.parse(responseText))
+  const parseJsonPayload = (raw: string): unknown => {
+    try {
+      return JSON.parse(raw)
+    } catch (error) {
+      throw new ExaMcpFailure(
+        {
+          code: "invalid_response",
+          toolName,
+          message: `${label}: malformed JSON MCP response`,
+        },
+        { cause: error },
+      )
+    }
+  }
+  if (mediaType === "application/json") messages.push(parseJsonPayload(responseText))
   else if (mediaType === "text/event-stream") {
-    const parser = createParser({ onEvent: (event) => messages.push(JSON.parse(event.data)) })
+    const parser = createParser({
+      onEvent: (event) => {
+        if (!event.data.trim()) return
+        messages.push(parseJsonPayload(event.data))
+      },
+    })
     parser.feed(responseText)
   } else {
     throw new ExaMcpFailure({
@@ -56,7 +77,18 @@ export function decodeExaMcpResponse(
     })
   }
   for (const input of messages) {
-    const message = JSONRPCMessageSchema.parse(input)
+    const parsedMessage = JSONRPCMessageSchema.safeParse(input)
+    if (!parsedMessage.success) {
+      throw new ExaMcpFailure(
+        {
+          code: "invalid_response",
+          toolName,
+          message: `${label}: invalid JSON-RPC MCP message`,
+        },
+        { cause: parsedMessage.error },
+      )
+    }
+    const message = parsedMessage.data
     const failure = JSONRPCErrorResponseSchema.safeParse(message)
     if (failure.success)
       throw new ExaMcpFailure({
@@ -67,7 +99,18 @@ export function decodeExaMcpResponse(
       })
     const response = JSONRPCResultResponseSchema.safeParse(message)
     if (!response.success) continue
-    const result = CallToolResultSchema.parse(response.data.result)
+    const parsedResult = CallToolResultSchema.safeParse(response.data.result)
+    if (!parsedResult.success) {
+      throw new ExaMcpFailure(
+        {
+          code: "invalid_response",
+          toolName,
+          message: `${label}: invalid MCP tool result payload`,
+        },
+        { cause: parsedResult.error },
+      )
+    }
+    const result = parsedResult.data
     const text = result.content.flatMap((item) => (item.type === "text" ? [item.text] : [])).join("\n\n")
     const rateLimited = result._meta?.["ai.exa/rateLimited"] === true
     if (rateLimited || result.isError === true)
@@ -147,11 +190,26 @@ export async function exaMcpCall(opts: {
     const { response } = owner
 
     if (!response.ok) {
-      const errorText = new TextDecoder().decode(await readHttpResponseBody(owner))
+      const errorText = new TextDecoder().decode(
+        await readHttpResponseBody(owner, {
+          maxBytes: MAX_EXA_ERROR_BYTES,
+          error: () => new Error(`${opts.label} error (${response.status}): response body exceeded 256KB limit`),
+        }),
+      )
       throw new Error(`${opts.label} error (${response.status}): ${errorText}`)
     }
 
-    const responseText = new TextDecoder().decode(await readHttpResponseBody(owner))
+    const responseText = new TextDecoder().decode(
+      await readHttpResponseBody(owner, {
+        maxBytes: MAX_EXA_RESPONSE_BYTES,
+        error: () =>
+          new ExaMcpFailure({
+            code: "invalid_response",
+            toolName: opts.name,
+            message: `${opts.label}: response exceeded 5MB limit`,
+          }),
+      }),
+    )
     return decodeExaMcpResponse(responseText, response.headers.get("content-type") ?? "", opts.name, opts.label)
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
