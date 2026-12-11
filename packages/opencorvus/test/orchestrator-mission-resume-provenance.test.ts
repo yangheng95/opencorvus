@@ -15,8 +15,16 @@ afterEach(() => {
   ;(ProtocolStore.requireEvent as { mockRestore?: () => void }).mockRestore?.()
 })
 
-test("Mission acceptance resume projects current message authority and real-decision obligation", () => {
+test("Mission acceptance resume projects the exact message, Task observation and repair obligation", () => {
   const messageID = "msg_mission_acceptance_gap"
+  const taskID = "tsk_current_acceptance"
+  const reviewedTaskObservation = {
+    taskID,
+    latestIngressID: "ingress_current_acceptance",
+    latestArtifactRevision: 1,
+    latestOrchestratorMessageID: "msg_reviewed_acceptance",
+    settled: true,
+  }
   const event = OrchestratorEventSchema.parse({
     missionAcceptanceResume: {
       missionID: "mission-current-acceptance",
@@ -25,15 +33,11 @@ test("Mission acceptance resume projects current message authority and real-deci
       panelMessageID: "msg_panel_current_acceptance",
       toolCallID: "call_resume_current_acceptance",
       toolPartID: "prt_resume_current_acceptance",
-      reviewedTerminalLifecycleReference: {
-        terminalEventID: "pev_reviewed_terminal_occurrence",
-      },
+      reviewedTaskObservation,
       acceptanceLedgerRevisionArtifactID: "art_acceptance_ledger_revision",
       acceptanceGap: {
         gap_id: "gap-current-acceptance",
-        reviewed_terminal_lifecycle_reference: {
-          terminalEventID: "pev_reviewed_terminal_occurrence",
-        },
+        reviewed_task_observation: reviewedTaskObservation,
         criteria: [
           {
             criterion_id: "audit-receipt",
@@ -66,18 +70,18 @@ test("Mission acceptance resume projects current message authority and real-deci
     },
   })
 
-  const notice = renderWakeProvenanceNotice(event, "tsk_current_acceptance", "art_current_acceptance_wake")
+  const notice = renderWakeProvenanceNotice(event, taskID, "art_current_acceptance_wake")
 
   expect(notice).toContain("Current durable wake occurrence=art_current_acceptance_wake")
   expect(notice).toContain("mission_id=mission-current-acceptance")
-  expect(notice).toContain("reviewed_terminal_event=pev_reviewed_terminal_occurrence")
+  expect(notice).toContain(`reviewed_task_observation=${JSON.stringify(reviewedTaskObservation)}`)
   expect(notice).toContain(`message_id=${messageID}`)
   expect(notice).toContain("acceptance_ledger_revision_artifact_id=art_acceptance_ledger_revision")
   expect(notice).toContain('"gap_id":"gap-current-acceptance"')
-  expect(notice).toContain("record at least one current scheduling or lifecycle decision")
-  expect(notice).toContain("matching real tool call")
-  expect(notice).toContain("consume this gap through the corresponding initial or continuation Turn")
-  expect(notice).toContain("complete/fail lifecycle decision")
+  expect(notice).toContain("Continue existing responsible or verifying nodes in their original lineage")
+  expect(notice).toContain("has never committed an occurrence uses its initial Turn")
+  expect(notice).toContain("Every such Turn names the current gap and its scoped criteria")
+  expect(notice).toContain("Address the gap through the corresponding worker Turn(s) or explain the evidence-backed result directly")
   expect(notice).toContain(
     "New contradictory evidence may invalidate an earlier acceptance, including one outside this selection.",
   )
@@ -94,14 +98,12 @@ test("Mission acceptance resume projects current message authority and real-deci
     },
   ])
 
-  // An operator message reopening a terminal Task carries no separate intent
-  // vocabulary: it is an ordinary operator root message, and the reopen is a
-  // durable lifecycle fact rather than something the prompt has to announce.
+  // A subsequent operator message retains its own root input identity.
   const operatorNotice = renderWakeProvenanceNotice(
     OrchestratorEventSchema.parse({
       rootMessage: { messageID: "msg_operator_resume", kind: "operator" },
     }),
-    "tsk_current_acceptance",
+    taskID,
     "art_current_operator_wake",
   )
   expect(operatorNotice).toContain("Current durable wake occurrence=art_current_operator_wake")

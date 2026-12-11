@@ -189,15 +189,6 @@ describe("immutable agent coordination reduction", () => {
         interaction_id: Identifier.ascending("interaction"),
         interaction_status: "answered",
       },
-      fail_task: {
-        task_id: operator.task_id,
-        task_status: "failed",
-        terminal_event_id: Identifier.ascending("protocol_event"),
-      },
-      acknowledge_terminal: {
-        terminal_lifecycle_reference: { terminalEventID: Identifier.ascending("protocol_event") },
-        terminal_ingress_id: Identifier.ascending("artifact"),
-      },
       cancel_worker: completed.result,
     } as const
     for (const [action, result] of Object.entries(completedReceipts)) {
@@ -207,7 +198,7 @@ describe("immutable agent coordination reduction", () => {
         action,
         result,
       }
-      expect(AgentCoordinationActionOutcomeFactSchema.safeParse(fact).success).toBe(true)
+      expect(AgentCoordinationActionOutcomeFactSchema.parse(fact)).toEqual(fact)
       expect(
         AgentCoordinationActionOutcomeFactSchema.safeParse({
           ...fact,
@@ -215,30 +206,6 @@ describe("immutable agent coordination reduction", () => {
         }),
       ).toMatchObject({ success: false })
     }
-    expect(
-      AgentCoordinationActionOutcomeFactSchema.safeParse({
-        ...completed,
-        outcome_id: Identifier.ascending("artifact"),
-        action: "acknowledge_terminal",
-        result: {
-          ...completedReceipts.acknowledge_terminal,
-          terminal_lifecycle_reference: {
-            ...completedReceipts.acknowledge_terminal.terminal_lifecycle_reference,
-            unverified_presentation_metadata: "must not enter nested authority",
-          },
-        },
-      }),
-    ).toMatchObject({
-      success: false,
-      error: {
-        issues: expect.arrayContaining([
-          expect.objectContaining({
-            path: ["result", "terminal_lifecycle_reference"],
-            message: expect.stringContaining("Unrecognized key"),
-          }),
-        ]),
-      },
-    })
   })
 
   test("retries a failed attempt by appending a new frontier without changing earlier facts", () => {

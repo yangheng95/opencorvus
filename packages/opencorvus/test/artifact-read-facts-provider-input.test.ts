@@ -7,6 +7,8 @@ import {
   resolvePanelArtifactLocatorReferenceBeforeRead,
   resolvePanelArtifactReadReferencesBeforeAction,
 } from "@/agent/artifact-read-facts"
+import { Bus } from "@/bus"
+import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
@@ -25,6 +27,7 @@ describe("Artifact read facts from provider Tool input", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
         const session = await Session.create({
           kind: "mission",
           title: "Provider read facts",
@@ -39,11 +42,15 @@ describe("Artifact read facts from provider Tool input", () => {
           },
         })
         const now = Date.now()
-        const taskID = "task-provider-read-facts"
+        const taskID = Identifier.ascending("task")
         const locatorRef = "al_1234567890abcdef"
         const readRef = "ar_1234567890abcdef"
-        const terminalReference = {
-          terminalEventID: "evt_provider_read_fact",
+        const taskObservation = {
+          taskID,
+          latestIngressID: "ingress_provider_read_fact",
+          latestArtifactRevision: 7,
+          latestOrchestratorMessageID: Identifier.ascending("message"),
+          settled: true,
         }
         const locator = {
           source: "engine_artifact" as const,
@@ -110,7 +117,7 @@ describe("Artifact read facts from provider Tool input", () => {
             },
             output: JSON.stringify({
               taskID,
-              terminal_lifecycle_reference: terminalReference,
+              task_observation: taskObservation,
               artifact_transport_version: 2,
               artifact_locator_ref: locatorRef,
               artifact_read_ref: readRef,
@@ -157,7 +164,7 @@ describe("Artifact read facts from provider Tool input", () => {
                 request_index: index,
                 value: {
                   taskID,
-                  terminal_lifecycle_reference: terminalReference,
+                  task_observation: taskObservation,
                   artifact_transport_version: 2,
                   artifact_locator_ref: batchInputs[index]!.artifact_locator_ref,
                   artifact_read_ref: batchReferences[index],
@@ -184,7 +191,7 @@ describe("Artifact read facts from provider Tool input", () => {
         const deferredPartID = Identifier.ascending("part")
         const deferredOutput = JSON.stringify({
           taskID,
-          terminal_lifecycle_reference: terminalReference,
+          task_observation: taskObservation,
           artifact_transport_version: 2,
           artifact_locator_ref: locatorRef,
           artifact_read_ref: deferredReadRef,
@@ -225,18 +232,30 @@ describe("Artifact read facts from provider Tool input", () => {
           output: deferredOutput,
           metadata: { truncated: false },
         }
-        expect(await PermissionAuthority.authorizeAndExecute({
-          projectID: Instance.project.id,
-          sessionID: session.id,
-          messageID: readMessage.id,
-          toolCallID: deferredCallID,
-          toolPartID: deferredPartID,
-          providerKind: "projected",
-          providerID: "provider-read-facts",
-          providerDigest: "provider-read-facts",
-          toolName: "panel_read_task_artifact",
-          args: deferredInput,
-        }, async () => deferredResult)).toEqual(deferredResult)
+        const unsubscribe = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) =>
+          PermissionAuthority.reply({
+            requestID: properties.id,
+            decision: "allow_once",
+            actorID: "artifact-read-fixture",
+            autoReply: false,
+          }).then(() => undefined),
+        )
+        try {
+          expect(await PermissionAuthority.authorizeAndExecute({
+            projectID: Instance.project.id,
+            sessionID: session.id,
+            messageID: readMessage.id,
+            toolCallID: deferredCallID,
+            toolPartID: deferredPartID,
+            providerKind: "projected",
+            providerID: "provider-read-facts",
+            providerDigest: "provider-read-facts",
+            toolName: "panel_read_task_artifact",
+            args: deferredInput,
+          }, async () => deferredResult)).toEqual(deferredResult)
+        } finally {
+          unsubscribe()
+        }
         const permissionHistory = await PermissionAuthority.history()
         const permissionRequestID = permissionHistory.find((event) => event.tool_call_id === deferredCallID)!.request_id
         const execution = permissionHistory.find((event) =>
@@ -245,7 +264,7 @@ describe("Artifact read facts from provider Tool input", () => {
         expect(execution.outcome_slot).toBe(permissionAttemptID)
         expect(permissionHistory.filter((event) => event.request_id === permissionRequestID)
           .map((event) => event.event_type)).toEqual([
-          "stale", "execution_succeeded", "execution_started", "allowed_once", "requested",
+          "execution_succeeded", "execution_started", "allowed_once", "requested",
         ])
         await Session.updatePart({
           id: deferredPartID,
@@ -312,10 +331,7 @@ describe("Artifact read facts from provider Tool input", () => {
               },
               output: JSON.stringify({
                 taskID,
-                terminal_lifecycle_reference: active ? null : terminalReference,
-                ...(active
-                  ? { active_execution_reference: { openedEventID: "pev_active_read", executionEpoch: 1 } }
-                  : {}),
+                task_observation: { ...taskObservation, settled: !active },
                 artifact_transport_version: 2,
                 artifact_locator_ref: locatorRef,
                 artifact_read_ref: reference,
@@ -384,9 +400,9 @@ describe("Artifact read facts from provider Tool input", () => {
             sessionID: session.id,
             assistantMessageID: mutationMessage.id,
             toolPartID: mutationPart.id,
-            acceptances: [{ taskID, terminalLifecycleReference: terminalReference, references: [activeReadRef] }],
+            acceptances: [{ taskID, taskObservation, references: [activeReadRef] }],
           }),
-        ).toThrow("Artifact read does not belong to the accepted Task terminal occurrence")
+        ).toThrow("Artifact read does not belong to the accepted Task observation")
         let locatorError: unknown
         try {
           resolvePanelArtifactLocatorReferenceBeforeRead({
@@ -406,7 +422,7 @@ describe("Artifact read facts from provider Tool input", () => {
             assistantMessageID: mutationMessage.id,
             toolPartID: mutationPart.id,
             taskID,
-            observation: { terminal_lifecycle_reference: terminalReference },
+            observation: { task_observation: taskObservation },
             references: [terminalPartialRef],
           })
         } catch (error) { partialReadError = error }
@@ -423,7 +439,7 @@ describe("Artifact read facts from provider Tool input", () => {
             acceptances: [
               {
                 taskID,
-                terminalLifecycleReference: terminalReference,
+                taskObservation,
                 references: [deferredReadRef],
               },
             ],
@@ -434,7 +450,7 @@ describe("Artifact read facts from provider Tool input", () => {
             sessionID: session.id,
             assistantMessageID: mutationMessage.id,
             toolPartID: mutationPart.id,
-            acceptances: [{ taskID, terminalLifecycleReference: terminalReference, references: batchReferences }],
+            acceptances: [{ taskID, taskObservation, references: batchReferences }],
           }),
         ).toEqual([{ taskID, evidenceLocators: batchLocators }])
         expect(
@@ -442,7 +458,7 @@ describe("Artifact read facts from provider Tool input", () => {
             sessionID: session.id,
             assistantMessageID: mutationMessage.id,
             toolPartID: mutationPart.id,
-            acceptances: [{ taskID, terminalLifecycleReference: terminalReference, references: [batchReferences[1]!] }],
+            acceptances: [{ taskID, taskObservation, references: [batchReferences[1]!] }],
           }),
         ).toEqual([{ taskID, evidenceLocators: [batchLocators[1]] }])
         const nextInput = await Session.updateMessage({ id: Identifier.ascending("message"), sessionID: session.id,
@@ -459,7 +475,7 @@ describe("Artifact read facts from provider Tool input", () => {
           state: { status: "running", input: {}, time: { start: now + 7 } } })
         expect(resolveMissionArtifactReadAcceptancesBeforeCompletion({
           sessionID: session.id, assistantMessageID: later.id, toolPartID: laterPart.id,
-          acceptances: [{ taskID, terminalLifecycleReference: terminalReference, references: batchReferences }],
+          acceptances: [{ taskID, taskObservation, references: batchReferences }],
         })).toEqual([{ taskID, evidenceLocators: batchLocators }])
       },
     })

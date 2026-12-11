@@ -1,5 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { recordEngineArtifact } from "@/engine/artifact"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import { currentTaskAcceptanceRepairInTransaction } from "@/mission/acceptance-ledger"
 import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { DispatchTurnSchema } from "@/orchestrator/dispatch-turn-projection"
 import { DelegatedWorkerAgent } from "@/delegated-worker/agent"
@@ -239,7 +241,7 @@ test.each([false, true])(
           }
           const gap = {
             gap_id: "gap-first-worker",
-            reviewed_terminal_lifecycle_reference: { terminalEventID: "pev_reviewed" },
+            reviewed_task_observation: currentTaskObservationAnchor(taskID),
             criteria: [criterion],
         }
           const ledgerID = recordEngineArtifact({
@@ -247,15 +249,20 @@ test.each([false, true])(
             kind: "task_acceptance_ledger",
             label: "current acceptance obligation",
             payload: {
-              protocol: "task-acceptance-ledger-v2",
+              protocol: "task-acceptance-ledger-v3",
               revision: 1,
               task_id: taskID,
-              execution_epoch: 1,
+              base_settlement_event_id: null,
               previous_revision_artifact_id: null,
               gap,
               time_recorded: now,
             },
             timeCreated: now,
+          })
+          expect(Database.use((db) => currentTaskAcceptanceRepairInTransaction(db, taskID))).toMatchObject({
+            artifactID: ledgerID,
+            ledgerRevision: 1,
+            revision: { gap },
           })
           turn = DispatchTurnSchema.parse({
             ...baseTurn,
@@ -263,7 +270,7 @@ test.each([false, true])(
             acceptance_repair: {
               gap_id: gap.gap_id,
               ledger_revision_artifact_id: ledgerID,
-              execution_epoch: 1,
+              ledger_revision: 1,
               criteria: [criterion],
               checkpoint_required: false,
             },
