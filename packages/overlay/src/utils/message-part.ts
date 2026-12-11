@@ -69,11 +69,9 @@ export function assistantMessageFailure(info: any): { reason: string; details?: 
     const reason = [error?.data?.message, error?.message, error?.name]
       .find((value) => typeof value === "string" && value.trim())?.trim()
     if (reason) {
-      const responseBody = error?.data?.responseBody
       const cancelled = isMessageAbortedError(error)
       return {
-        ...messageFailurePresentation(reason, cancelled ? JSON.stringify(error, null, 2)
-          : typeof responseBody === "string" ? responseBody : undefined),
+        ...messageFailurePresentation(reason, JSON.stringify(error, null, 2)),
         cancelled,
       }
     }

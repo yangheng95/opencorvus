@@ -5848,3 +5848,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [工具历史压缩后的原始复制保真调查](records/2026-12/2026-12-11-tool-original-copy-fidelity.md)
 
 - [历史对话检索接手、查询脱敏与真实验收](records/2026-12/2026-12-11-conversation-history-search-memory.md)
+
+- [压缩拒绝的语义、本地化和原始诊断](records/2026-12/2026-12-11-compaction-rejection-display.md)

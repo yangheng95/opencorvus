@@ -2803,3 +2803,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [工具原始复制保真、JSON 可读显示与真实业务复核](2026-12-11-tool-original-copy-fidelity-review.zip)
 
 - [历史检索、压缩后回查与双语工具动作人工复核](2026-12-11-conversation-history-search-review.zip)
+
+- [压缩拒绝的双语提示、原始诊断与续轮视觉复核](2026-12-11-compaction-rejection-display-review.zip)

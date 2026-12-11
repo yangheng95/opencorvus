@@ -6,6 +6,7 @@ import { useNowTick } from "../services/clock"
 import { cardDurationMs } from "../utils/card-timing"
 import { formatCostUSD, formatTokenCount } from "../utils/format-usage"
 import { localeTag, t } from "../utils/i18n"
+import { assistantFailureDisplay } from "../utils/assistant-error-display"
 import { formatDuration, stamp } from "../utils/time"
 import { copyText } from "../services/clipboard"
 import { Icon } from "./ui/Icon"
@@ -17,6 +18,7 @@ function stopMetaClick(event: MouseEvent): void {
 }
 
 export function CardErrorReasonIndicator(props: { reason: string; details?: string; cancelled?: boolean }) {
+  const display = () => assistantFailureDisplay(props.reason, props.details)
   const [copyFeedback, setCopyFeedback] = createSignal<"copied" | "failed" | null>(null)
   let copyFeedbackTimer: number | undefined
 
@@ -67,8 +69,8 @@ export function CardErrorReasonIndicator(props: { reason: string; details?: stri
       <Tooltip.Portal>
         <Tooltip.Content class={props.cancelled ? undefined : "card-error-reason-tooltip"} data-ui="card-error-reason-tooltip">
           <Show when={!props.cancelled}>
-            <strong>{t("card.error_reason_title")}</strong>
-            <pre>{props.reason}</pre>
+            <strong>{t(display().titleKey ?? "card.error_reason_title")}</strong>
+            <pre>{display().reason}</pre>
           </Show>
           <span data-copy-feedback={copyFeedback() ?? undefined} aria-live="polite">
             {feedbackText()}

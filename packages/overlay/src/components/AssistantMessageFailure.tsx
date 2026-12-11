@@ -1,5 +1,6 @@
 import { Show } from "solid-js"
 import { t } from "../utils/i18n"
+import { assistantFailureDisplay } from "../utils/assistant-error-display"
 import { CardErrorReasonIndicator } from "./CardHeaderChrome"
 import { Disclosure } from "./ui/Disclosure"
 
@@ -11,6 +12,7 @@ export function AssistantMessageFailure(props: {
   messageID?: string
   cancelled?: boolean
 }) {
+  const display = () => assistantFailureDisplay(props.reason, props.details)
   const diagnostic = () => props.cancelled
     ? [props.reason, props.details].filter(Boolean).join("\n\n")
     : props.details
@@ -23,7 +25,7 @@ export function AssistantMessageFailure(props: {
       role={props.cancelled ? "status" : "alert"}
     >
       <div class="msg-assistant-error__heading">
-        <strong>{t(props.cancelled ? "card.cancelled_reason_title" : "card.response_failed_title")}</strong>
+        <strong>{t(props.cancelled ? "card.cancelled_reason_title" : display().titleKey ?? "card.response_failed_title")}</strong>
         <Show when={props.messageID}>
           <CardErrorReasonIndicator reason={props.reason} details={props.details} cancelled={props.cancelled} />
         </Show>
@@ -31,7 +33,7 @@ export function AssistantMessageFailure(props: {
       <Show when={!props.cancelled}>
         <pre class="msg-assistant-error__reason" role="region" tabIndex={0}
           aria-label={t("card.error_reason_title")}>
-          {props.reason}
+          {display().reason}
         </pre>
       </Show>
       <Show when={diagnostic()}>

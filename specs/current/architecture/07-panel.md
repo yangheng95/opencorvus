@@ -9452,3 +9452,21 @@ inputs started after cancellation retain their own execution. Historical
 boundaries survive Task reopening, and the selected Task identity scopes the
 projection. Reading this display never publishes a lifecycle event or rewrites
 an assistant, Provider outcome, or cancellation control path.
+
+
+### Assistant error diagnostics and compaction rejection
+
+Assistant failure projection retains its original reason and the complete canonical
+NamedError JSON in the existing diagnostic-details channel, including an original
+Provider response body when present. Main, historical Message, Side Chat and member
+views consume that same projection. Search and export retain the original reason
+and Message data. Copy retains the original reason and complete diagnostic.
+
+Failure cards and their error indicators share one read-only display projection.
+A canonical CompactionSummaryInvalidError uses its structured reason to distinguish
+a replacement that would not shorten context from an incomplete summary. Its
+localized explanation and optional original token estimates follow the current
+interface language at render time. The original diagnostic remains in Details;
+rendering does not publish a summary, change a control outcome or alter messages.
+Other Provider error reasons remain directly readable. Cancellation keeps its
+existing neutral display and original diagnostic format.
