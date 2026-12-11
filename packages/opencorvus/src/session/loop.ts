@@ -3547,33 +3547,30 @@ export namespace SessionLoop {
                   control: compactionControl,
                   sessionID,
                   run: async (leaseSignal) =>
-                    SessionCompaction.process(
-                      {
-                        messages: await Message.filterCompacted(MessageStore.stream(sessionID)),
-                        parentID: sourceUserMessageID,
-                        abort: AbortSignal.any([abort, leaseSignal]),
-                        sessionID,
-                        auto: compactionControl.kind === "compaction_request",
-                        overflow: compactionControl.payload.overflow === true,
-                        focus:
-                          typeof compactionControl.payload.focus === "string"
-                            ? compactionControl.payload.focus
-                            : undefined,
-                        model:
-                          compactionControl.payload.model &&
-                          typeof compactionControl.payload.model === "object" &&
-                          !Array.isArray(compactionControl.payload.model) &&
-                          typeof (compactionControl.payload.model as { providerID?: unknown }).providerID ===
-                            "string" &&
-                          typeof (compactionControl.payload.model as { modelID?: unknown }).modelID === "string"
-                            ? {
-                                providerID: (compactionControl.payload.model as { providerID: string }).providerID,
-                                modelID: (compactionControl.payload.model as { modelID: string }).modelID,
-                              }
-                            : undefined,
-                      },
-                      { prepareProviderTool, createStructuredOutputTool, structuredOutputToolChoice },
-                    ),
+                    SessionCompaction.process({
+                      messages: await Message.filterCompacted(MessageStore.stream(sessionID)),
+                      parentID: sourceUserMessageID,
+                      abort: AbortSignal.any([abort, leaseSignal]),
+                      sessionID,
+                      auto: compactionControl.kind === "compaction_request",
+                      overflow: compactionControl.payload.overflow === true,
+                      focus:
+                        typeof compactionControl.payload.focus === "string"
+                          ? compactionControl.payload.focus
+                          : undefined,
+                      model:
+                        compactionControl.payload.model &&
+                        typeof compactionControl.payload.model === "object" &&
+                        !Array.isArray(compactionControl.payload.model) &&
+                        typeof (compactionControl.payload.model as { providerID?: unknown }).providerID ===
+                          "string" &&
+                        typeof (compactionControl.payload.model as { modelID?: unknown }).modelID === "string"
+                          ? {
+                              providerID: (compactionControl.payload.model as { providerID: string }).providerID,
+                              modelID: (compactionControl.payload.model as { modelID: string }).modelID,
+                            }
+                          : undefined,
+                    }),
                 })
                 if (typeof result === "object") {
                   const observedOrderKey = msgs.reduce((latest, message) => {

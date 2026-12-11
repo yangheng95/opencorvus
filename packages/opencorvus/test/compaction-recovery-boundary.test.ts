@@ -83,18 +83,15 @@ for (const overflow of [false, true]) {
                 sessionID: session.id,
                 control,
                 run: async (signal) =>
-                  SessionCompaction.process(
-                    {
-                      sessionID: session.id,
-                      parentID: source.id,
-                      messages: await Message.filterCompacted(MessageStore.stream(session.id)),
-                      abort: signal,
-                      auto: true,
-                      overflow,
-                      model: target,
-                    },
-                    { prepareProviderTool: SessionLoop.prepareProviderTool },
-                  ),
+                  SessionCompaction.process({
+                    sessionID: session.id,
+                    parentID: source.id,
+                    messages: await Message.filterCompacted(MessageStore.stream(session.id)),
+                    abort: signal,
+                    auto: true,
+                    overflow,
+                    model: target,
+                  }),
               })
               expect(SessionControl.get(control.id)).toMatchObject({ status: "consumed" })
               return SessionControl.get(control.id)!.payload.result_summary_message_id as string

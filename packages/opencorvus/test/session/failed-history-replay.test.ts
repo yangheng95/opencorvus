@@ -39,7 +39,15 @@ test("real streamed Session replay and compaction retain a failed attempt's evid
       const body = (await request.json()) as any
       requests.push({ key, body })
       console.log(JSON.stringify({ scenario: "failed-history-wire", key, request: requests.length, model: body.model }))
-      if (body.tools?.some((tool: any) => tool.function?.name === "ReadCompactionEvidence")) {
+      const isCompactionRequest =
+        !(body.tools?.length) &&
+        Array.isArray(body.messages) &&
+        body.messages.some((msg: any) =>
+          (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
+            "You write a concise, self-contained natural-language continuation summary",
+          ),
+        )
+      if (isCompactionRequest) {
         state.summaryStarted.resolve()
         if (state.overlap) await state.releaseSummary.promise
       }

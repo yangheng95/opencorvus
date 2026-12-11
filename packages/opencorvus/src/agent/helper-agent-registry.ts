@@ -14,7 +14,7 @@ const definitions = {
   compaction: {
     name: "compaction",
     hidden: true,
-    steps: 20,
+    steps: 1,
     prompt: PROMPT_COMPACTION,
     options: {},
   },

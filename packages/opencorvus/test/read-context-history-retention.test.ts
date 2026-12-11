@@ -296,15 +296,11 @@ test("uses the same exact failure occurrence and convergence evidence in normal 
   expect(diagnostics(await Message.toModelMessages(history, model))).toEqual(expected)
   expect(
     diagnostics(
-      SessionCompaction.TestHooks.createCompactionTranscript(history, {
-        id: "msg_compactor_context",
-        sessionID: assistant.info.sessionID,
-      }).render({
+      SessionCompaction.TestHooks.createCompactionTranscript(history).render({
         system: [],
-        tools: {},
         promptText: "Summarize the failure.",
         maxTokens: 2_000,
-      }),
+      }).messages,
     ),
   ).toEqual(expected)
 })

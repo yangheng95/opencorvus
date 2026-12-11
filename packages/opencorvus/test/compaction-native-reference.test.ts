@@ -84,7 +84,7 @@ async function exercise(
       requests.push(body)
       if (mode === "matrix") {
         if (body.input.at(-1).type === "compaction_trigger") return response("native")
-        if (body.tools.some((tool: any) => tool.name === "ReadCompactionEvidence"))
+        if (!Array.isArray(body.tools) || body.tools.length === 0)
           return response("text", { text: corpus!.update, action: corpus!.expected })
         return response("action", { action: corpus!.expected })
       }

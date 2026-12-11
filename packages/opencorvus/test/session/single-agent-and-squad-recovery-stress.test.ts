@@ -135,14 +135,17 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
         const body = (await request.json()) as any
         const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
         const reqID = `single-${normalStep}-${compactionCalls}`
+        const isCompactionRequest =
+          tools.length === 0 &&
+          Array.isArray(body.messages) &&
+          body.messages.some((msg: any) =>
+            (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
+              "You write a concise, self-contained natural-language continuation summary",
+            ),
+          )
 
-        // Title generation or helper call with no tools.
-        if (tools.length === 0) {
-          return sseText(reqID, target.modelID, "Single-agent stress session")
-        }
-
-        // Real automatic compaction checkpoint request.
-        if (tools.includes("ReadCompactionEvidence")) {
+        // Real automatic compaction checkpoint request (zero-tool single-step summary).
+        if (isCompactionRequest) {
           compactionCalls += 1
           return sseText(
             reqID,
@@ -154,6 +157,11 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
               "- Continue with active user directives and preserve exact trace and cursor.",
             ].join("\n"),
           )
+        }
+
+        // Title generation or helper call with no tools.
+        if (tools.length === 0) {
+          return sseText(reqID, target.modelID, "Single-agent stress session")
         }
 
         normalStep += 1
@@ -411,13 +419,17 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
         const body = (await request.json()) as any
         const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
         const reqID = `squad-${orchestratorStep}-${workerCallCount}-${compactionCalls}`
+        const isCompactionRequest =
+          tools.length === 0 &&
+          Array.isArray(body.messages) &&
+          body.messages.some((msg: any) =>
+            (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
+              "You write a concise, self-contained natural-language continuation summary",
+            ),
+          )
 
-        if (tools.length === 0) {
-          return sseText(reqID, target.modelID, "Parallel squad stress task")
-        }
-
-        // Orchestrator auto-compaction request.
-        if (tools.includes("ReadCompactionEvidence")) {
+        // Orchestrator auto-compaction request (zero-tool single-step summary).
+        if (isCompactionRequest) {
           compactionCalls += 1
           return sseText(
             reqID,
@@ -430,6 +442,10 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
               "- Next remaining workflow node: base-tester verification, then complete_task. Do not re-dispatch completed workers.",
             ].join("\n"),
           )
+        }
+
+        if (tools.length === 0) {
+          return sseText(reqID, target.modelID, "Parallel squad stress task")
         }
 
         taskID ||= Database.use((db) => db.select().from(EngineTaskTable).get())!.id

@@ -10,7 +10,7 @@ import { MessageStore } from "@/session/message-store"
 import { Database } from "@/storage/db"
 import { PermissionAuthority } from "@/permission/authority"
 import { Config } from "@/config/config"
-import { CompactionEvidenceReader } from "@/session/compaction-evidence-reader"
+import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(async () => {
@@ -162,9 +162,10 @@ test.each(["conversation", "task"] as const)(
           const part = messages.flatMap((message) => message.parts).find((part) => part.type === "tool")
           if (!part || part.type !== "tool" || part.state.status !== "completed")
             throw new Error("Canonical retained Tool required")
-          expect(
-            await CompactionEvidenceReader.authoritativeOutput(part as CompactionEvidenceReader.CompletedToolPart),
-          ).toEqual({ source: "truncation-file", output: full })
+          expect(await authoritativeToolOutput(part as CompletedToolPart)).toEqual({
+            source: "truncation-file",
+            output: full,
+          })
         }
       },
     })

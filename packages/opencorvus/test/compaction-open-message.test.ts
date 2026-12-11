@@ -122,18 +122,15 @@ for (const { kind, completed } of (["assistant", "mission"] as const).flatMap((k
               control,
               sessionID: session.id,
               run: async () =>
-                SessionCompaction.process(
-                  {
-                    sessionID: session.id,
-                    parentID: source.id,
-                    messages: await Message.filterCompacted(MessageStore.stream(session.id)),
-                    abort: new AbortController().signal,
-                    auto: true,
-                    overflow: false,
-                    model: target,
-                  },
-                  { prepareProviderTool: SessionLoop.prepareProviderTool },
-                ),
+                SessionCompaction.process({
+                  sessionID: session.id,
+                  parentID: source.id,
+                  messages: await Message.filterCompacted(MessageStore.stream(session.id)),
+                  abort: new AbortController().signal,
+                  auto: true,
+                  overflow: false,
+                  model: target,
+                }),
             })
             expect(SessionControl.get(control.id)).toMatchObject({ status: "consumed" })
             return SessionControl.get(control.id)!.payload.result_summary_message_id as string

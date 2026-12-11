@@ -8,7 +8,7 @@ import { assertTaskEvidenceLocators } from "@/engine/evidence-locator"
 import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import { ProviderError } from "@/provider/error"
 import { Session } from "@/session"
-import { CompactionEvidenceReader } from "@/session/compaction-evidence-reader"
+import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
 import type { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import type { JSONSchema7 } from "@ai-sdk/provider"
@@ -599,9 +599,7 @@ export async function readAgentMessages(taskID: string, rawInput: unknown) {
         source = "message-part-input"
         output = JSON.stringify(part.state.input) ?? "null"
       } else if (read.field === "output" && part.state.status === "completed") {
-        const resolved = await CompactionEvidenceReader.authoritativeOutput(
-          part as CompactionEvidenceReader.CompletedToolPart,
-        )
+        const resolved = await authoritativeToolOutput(part as CompletedToolPart)
         source = resolved.source
         output = resolved.output
       } else if (read.field === "failure" && part.state.status === "error") {

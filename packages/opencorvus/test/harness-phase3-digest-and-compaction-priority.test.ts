@@ -139,27 +139,22 @@ describe("Harness Phase 3: compact settlement digest and priority compaction tra
       },
     ]
 
-    const transcript = SessionCompaction.TestHooks.createCompactionTranscript(messages, {
-      id: "msg_compaction",
-      sessionID: "ses_1",
-    })
+    const transcript = SessionCompaction.TestHooks.createCompactionTranscript(messages)
     // Compute minimal budget (no field expansion) vs constrained budget that can expand only high-priority fields.
     const minimal = transcript.render({
       system: [],
-      tools: {},
       promptText: "Summarize",
       maxTokens: 100_000,
       expandFields: false,
     })
-    const minimalChars = JSON.stringify(minimal).length
+    const minimalChars = JSON.stringify(minimal.messages).length
     const tightBudgetTokens = Math.ceil(minimalChars / 4) + 260
     const rendered = transcript.render({
       system: [],
-      tools: {},
       promptText: "Summarize",
       maxTokens: tightBudgetTokens,
     })
-    const serialized = JSON.stringify(rendered)
+    const serialized = JSON.stringify(rendered.messages)
     expect(serialized).toContain("PRIMARY_USER_REQUIREMENT")
     expect(serialized).toContain("CRITICAL_TOOL_FAILURE_SIGNAL")
     expect(serialized).toContain("RECENT_CONCLUSION_SIGNAL")

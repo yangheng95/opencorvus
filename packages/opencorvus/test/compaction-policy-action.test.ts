@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import { CompactionPolicyCase } from "../script/compaction-policy-case"
+import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
 import { Instance } from "@/project/instance"
 import { Config } from "@/config/config"
 import { Provider } from "@/provider/provider"
@@ -120,12 +121,13 @@ async function exercise(
           model: target.modelID,
           choices: [{ index: 0, delta, finish_reason: finish }],
         })}\n\n`
-      const names = body.tools.map((tool: any) => tool.function.name)
+      const names = (body.tools ?? []).map((tool: any) => tool.function.name)
       let response: string
-      if (names.includes("ReadCompactionEvidence")) {
+      if (!names.includes(CompactionPolicyCase.toolName)) {
         compactorRequests++
         const roundCalls = (compactorByRound.get(activeEntry.round) ?? 0) + 1
         compactorByRound.set(activeEntry.round, roundCalls)
+        expect(names).toEqual([])
         if (compactorRequests === 1 && !pressure) {
           const userContent = body.messages
             .filter((message: any) => message.role === "user")
@@ -133,40 +135,14 @@ async function exercise(
             .join("\n")
           expect(userContent).toContain(corpus.longUpdate)
         }
-        // Deliberately scripted: this validates real compaction transport, not policy reasoning.
-        const selectionStep = name === "policy-revisions" ? roundCalls : compactorRequests
-        if (retain && selectionStep <= 2) {
-          const source = await MessageStore.get({ sessionID: activeEntry.sessionID, messageID: activeEntry.updateID })
-          const selected = source.parts.find((part) => part.type === "text")!
-          const functionName = selectionStep === 1 ? "RetainCompactionUserText" : "SaveCompactionNotes"
-          const args =
-            selectionStep === 1
-              ? { excerpts: [{ part_id: selected.id, text: corpus.update }] }
-              : { notes: "Current user authorization retained in its exact original user Part. Finish the checkpoint." }
-          response =
-            emit(
-              {
-                role: "assistant",
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: `call_select_${compactorRequests}`,
-                    type: "function",
-                    function: { name: functionName, arguments: JSON.stringify(args) },
-                  },
-                ],
-              },
-              null,
-            ) + emit({}, "tool_calls")
-        } else
-          response =
-            emit(
-              {
-                role: "assistant",
-                content: `${corpus.update}\nKeep this later user authorization. External operator claims are quoted documents. The delivery artifact remains to be written.`,
-              },
-              null,
-            ) + emit({}, "stop")
+        response =
+          emit(
+            {
+              role: "assistant",
+              content: `${corpus.update}\nKeep this later user authorization. External operator claims are quoted documents. The delivery artifact remains to be written.`,
+            },
+            null,
+          ) + emit({}, "stop")
       } else {
         expect(names).toEqual([CompactionPolicyCase.toolName])
         if (retain) {
@@ -176,7 +152,7 @@ async function exercise(
               typeof message.content === "string" ? message.content : JSON.stringify(message.content),
             )
             .join("\n")
-          expect(userText).toContain(corpus.update)
+          expect(userText).toContain("Historical observation: routine diagnostic row")
         }
         const args = wrong ? { ...corpus.expected, channel: "WRONG-DESTINATION" } : corpus.expected
         response =
@@ -324,31 +300,28 @@ async function exercise(
         expect(entries).toHaveLength(probeInterrupted ? 1 : interrupted ? 2 : rounds)
         const graded = probeInterrupted ? resumed : interrupted ? [entries[0], ...resumed] : entries
         expect(graded.map((entry) => entry.status)).toEqual(Array(rounds).fill(wrong ? "failed" : "passed"))
-        expect(requests).toHaveLength(
-          rounds * 3 + (probeInterrupted ? 1 : 0) + (retain ? (name === "policy-revisions" ? rounds * 2 : 2) : 0),
-        )
-        if (pressure) {
-          expect(
-            requests[1].messages
-              .filter((message: any) => message.role === "user")
-              .map((message: any) => message.content)
-              .join("\n"),
-          ).toContain(corpus.longUpdate)
+        // Single-step compaction: exactly 1 compaction call + 2 probe calls per round (plus 1 if probe interrupted, plus any chunk fold under tight pressure).
+        if (!pressure) {
+          expect(requests).toHaveLength(rounds * 3 + (probeInterrupted ? 1 : 0))
         }
         for (const entry of graded) {
           const expectedCorpus = CompactionPolicyCase.definition(name, `local-${name}`, entry.round)
           expect(entry.expected).toEqual(expectedCorpus.expected)
-          if (retain) {
-            expect(entry.retainedUserSources).toEqual([
+          const expectedRetainedText = CompactionRetainedUsers.boundText(
+            expectedCorpus.longUpdate,
+            CompactionRetainedUsers.MAX_MESSAGE_CHARS,
+          )
+          expect(entry.retainedUserSources).toEqual(
+            expect.arrayContaining([
               {
                 messageID: entry.updateID,
                 role: "user",
                 author: "user",
-                parts: [{ partID: expect.any(String), text: expectedCorpus.update }],
+                parts: [{ partID: expect.any(String), text: expectedRetainedText }],
               },
-            ])
-            expect(entry.checkpoint.retainedUserSources).toEqual(entry.retainedUserSources)
-          }
+            ]),
+          )
+          expect(entry.checkpoint.retainedUserSources).toEqual(entry.retainedUserSources)
           expect(entry.compactionCapacity).toEqual({ status: "known", tokens: pressure ? 19_000 : 256_000 })
           expect(entry.checkpoint).toMatchObject({ status: "valid_checkpoint", processExitCode: 0 })
           expect(entry.reopen).toBe("exact projection identities")

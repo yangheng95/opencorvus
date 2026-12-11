@@ -61,6 +61,18 @@ for (const trigger of [
         const sessionID = request.headers.get("x-opencorvus-session") ?? ""
         requests.push({ sessionID, body: structuredClone(body) })
         const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
+        const messageText = (body.messages ?? [])
+          .flatMap((msg: any) =>
+            typeof msg?.content === "string"
+              ? [msg.content]
+              : Array.isArray(msg?.content)
+                ? msg.content.map((part: any) => (typeof part?.text === "string" ? part.text : ""))
+                : [],
+          )
+          .join("\n")
+        const isCompactionRequest =
+          tools.length === 0 &&
+          messageText.includes("You write a concise, self-contained natural-language continuation summary")
         const event = (delta: unknown, finish: string | null) =>
           `data: ${JSON.stringify({
             id: `task-${requests.length}`,
@@ -71,27 +83,31 @@ for (const trigger of [
             ...(finish
               ? {
                   usage:
-                    !tools.includes("ReadCompactionEvidence") && taskSteps === 2 && trigger.startsWith("usage-")
+                    !isCompactionRequest && taskSteps === 2 && trigger.startsWith("usage-")
                       ? { prompt_tokens: 240_000, completion_tokens: 7, total_tokens: 240_007 }
                       : { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
                 }
               : {}),
           })}\n\n`
         let chunks: string
-        if (tools.length === 0) {
-          return new Response(event({role:"assistant",content:"Isolated follow-up evidence review"},null)+event({},"stop")+"data: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}})
-        }
-        if (tools.includes("ReadCompactionEvidence")) {
+        if (isCompactionRequest) {
           compactions++
           chunks =
             event(
               {
                 role: "assistant",
                 content:
-                "Continue the accepted Task input and preserve original evidence and later Tool traces.",
+                  "Continue the accepted Task input and preserve original evidence and later Tool traces.",
               },
               null,
             ) + event({}, "stop")
+        } else if (tools.length === 0) {
+          return new Response(
+            event({ role: "assistant", content: "Isolated follow-up evidence review" }, null) +
+              event({}, "stop") +
+              "data: [DONE]\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          )
         } else {
           taskSteps++
           await Instance.provide({

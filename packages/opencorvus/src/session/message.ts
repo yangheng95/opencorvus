@@ -23,7 +23,7 @@ import { decodeDataUrlBase64Bytes, decodeTextBytes } from "./text-mime"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
-import { CompactionUserText } from "./compaction-user-text"
+import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1667,15 +1667,21 @@ export namespace Message {
       }
       result.splice(result.findIndex((message) => message.info.id === marker.info.id) + 1, 0, ...suffixes)
       const chronological = [...sources.values()].reverse()
-      const selected = CompactionUserText.project(CompactionUserText.selection(chronological, marker.info.id), chronological)
       const positions = new Map(chronological.map((message, index) => [message.info.id, index]))
       const existing = new Set(result.map((message) => message.info.id))
+      const selected = CompactionRetainedUsers.select({
+        chronological,
+        anchorID: part?.anchor_id,
+        cutoffMessageID: marker.info.role === "assistant" ? marker.info.parentID : marker.info.id,
+        alreadyIncludedIDs: existing,
+      })
       for (const source of selected) {
         if (existing.has(source.info.id)) continue
         const sourcePosition = positions.get(source.info.id)!
         const summaryPosition = result.findIndex((message) => message.info.id === marker.info.id)
-        const next = result.findIndex((message, index) => index > summaryPosition &&
-          (positions.get(message.info.id) ?? -1) > sourcePosition)
+        const next = result.findIndex(
+          (message, index) => index > summaryPosition && (positions.get(message.info.id) ?? -1) > sourcePosition,
+        )
         result.splice(next < 0 ? result.length : next, 0, source)
         existing.add(source.info.id)
       }
