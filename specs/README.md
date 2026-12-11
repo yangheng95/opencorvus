@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [对话导出的工具诊断交接](records/2026-12/2026-12-11-conversation-error-export.md)
+
 - [Harness 收敛重构 Step 06b：将 Doom-Loop 改造为“软警告可恢复 + 硬阈值熔断”两级机制](records/2026-12/2026-12-11-harness-step06b-two-tier-doom-loop-breaker.md)
 - [Harness 收敛重构 Step 08：重写 Compaction 为“Host 确定性保原文 + 单步流式摘要”原语](records/2026-12/2026-12-11-harness-step08-single-step-streaming-compaction.md)
 - [Harness 收敛重构 Step 05b-1：从 `continuousGoalSystem` 剥离逐轮易变用量计数，消除 Continuous Goal 提示词前缀漂移](records/2026-12/2026-12-11-harness-step05b1-stable-continuous-goal-system-prompt.md)

@@ -1,5 +1,6 @@
 import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
-import { joinServerBaseUrl } from "@opencorvus-ai/transport-protocol"
+import { joinServerBaseUrl, ToolFailureCause, renderToolFailureCause } from "@opencorvus-ai/transport-protocol"
+import stripAnsi from "strip-ansi"
 import { parse, postprocess, preprocess } from "micromark"
 import { Lexer } from "marked"
 import { decodeHTMLStrict } from "entities"
@@ -34,6 +35,7 @@ export type ConversationExportLabels = {
   empty: string
   stopped: string
   failed: string
+  toolFailure: string
 }
 
 // Leave space for the download directory, browser metadata, and duplicate names.
@@ -97,6 +99,18 @@ function messageMarkdown(part: Record<string, unknown>): string | undefined {
   return undefined
 }
 
+function toolFailureMarkdown(part: Record<string, unknown>, labels: ConversationExportLabels): string | undefined {
+  if (part.type !== "tool" || typeof part.tool !== "string" || !part.state || typeof part.state !== "object" || Array.isArray(part.state)) return undefined
+  const state = part.state as Record<string, unknown>
+  if (state.status !== "error") return undefined
+  const failure = ToolFailureCause.safeParse(state.failure)
+  if (!failure.success) return undefined
+  const cancelled = failure.data.kind === "MessageAbortedError" && failure.data.name === "MessageAbortedError"
+  const diagnostic = stripAnsi(renderToolFailureCause(failure.data))
+  const fence = markdownBacktickFence(diagnostic, 3)
+  return `### ${heading(cancelled ? labels.stopped : labels.toolFailure)}: ${code(part.tool)}\n\n${fence}text\n${diagnostic}\n${fence}`
+}
+
 export function conversationAttachmentUrls(exported: ExportSessionResponse, sessionID: string): string[] {
   const { messages } = readConversationSnapshot(exported, sessionID)
   return [...new Set(messages.flatMap((message) => message.parts.flatMap((part) => {
@@ -150,6 +164,8 @@ export function conversationExport(exported: ExportSessionResponse, options: Con
     for (const part of message.parts) {
       const text = messageMarkdown(part)
       if (text !== undefined) sections.push(exportedMessageText(text, options.attachmentDestination))
+      const toolFailure = toolFailureMarkdown(part, labels)
+      if (toolFailure !== undefined) sections.push(toolFailure)
     }
     const structured = assistantStructuredResponseText(message.info)
     if (structured !== undefined) {

@@ -10,7 +10,7 @@ import type { StoredAttachmentReference } from "../src/services/attachment-refer
 const now = Date.UTC(2026, 10, 29, 4)
 const options = {
   sessionID: "ses_bundle", locale: "en-US", timeZone: "UTC",
-  labels: { sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated", sessionData: "Original session data", messageData: "Original message data", structuredResponse: "Structured response", empty: "This conversation has no messages.", stopped: "Stopped", failed: "Response incomplete" },
+  labels: { sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated", sessionData: "Original session data", messageData: "Original message data", structuredResponse: "Structured response", empty: "This conversation has no messages.", stopped: "Stopped", failed: "Response incomplete", toolFailure: "Tool failed" },
 }
 function resource(filename: string, values: number[], mime = "application/octet-stream") {
   const bytes = Uint8Array.from(values)

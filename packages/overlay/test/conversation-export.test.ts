@@ -6,7 +6,7 @@ import { attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 const labels: ConversationExportLabels = {
   sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated",
   sessionData: "Original session data", messageData: "Original message data", empty: "This conversation has no messages.",
-  stopped: "Stopped", failed: "Response incomplete", structuredResponse: "Structured response",
+  stopped: "Stopped", failed: "Response incomplete", toolFailure: "Tool failed", structuredResponse: "Structured response",
 }
 const now = Date.UTC(2026, 9, 28, 4)
 const options = { sessionID: "ses_export", attachmentDestination: { kind: "server" as const, url: "https://review.example.test/corvus" }, locale: "en-US", timeZone: "UTC", labels }
@@ -88,6 +88,43 @@ test("JSON returns the complete original snapshot and current canonical title fi
   expect(conversationExport(original, { ...options, format: "json" })).toEqual({
     filename: "交接 _说明_ _draft_ - ses_export.json", mime: "application/json;charset=utf-8", text: JSON.stringify(original, null, 2) + "\n",
   })
+})
+
+test.each(["Tool failed", "工具执行失败"])("Markdown exports the complete readable canonical tool diagnostic with captured label %s", toolFailure => {
+  const message = "\u001b[31m完整诊断\u001b[0m\n`````json\n<angle>& [示例](/attachment/project/example.txt)\n`````\n尾标🚀"
+  const failure = { kind: "tool-execution", name: "Error", originSite: "session.processor.tool-error", classification: "tool-execution", message, data: { toolCallId: "call_original" } }
+  const file = { type: "file", url: "/attachment/project/report.csv", mime: "text/csv" }
+  const record = { ...original.messages[1], info: { ...original.messages[1].info, error: undefined }, parts: [
+    { type: "text", text: "原始正文" }, { type: "tool", tool: "run_script", state: { status: "error", failure } }, file,
+  ] }
+  const snapshot = { session: original.session, messages: [record] }
+  const markdown = conversationExport(snapshot, { ...options, labels: { ...labels, toolFailure }, format: "markdown" })
+  const tokens = lexer(markdown.text)
+  expect(tokens.filter(token => token.type === "code" && token.lang === "text").map(token => token.text)).toEqual([
+    'tool-execution/Error at session.processor.tool-error: 完整诊断\n`````json\n<angle>& [示例](/attachment/project/example.txt)\n`````\n尾标🚀; data={"toolCallId":"call_original"}',
+  ])
+  expect(tokens.filter(token => token.type === "heading" && token.depth === 3).map(token => token.text)).toEqual([`${toolFailure}: \` run_script \``])
+  expect(tokens.filter(token => token.type === "code" && token.lang === "json").map(token => JSON.parse(token.text))).toEqual([snapshot.session, JSON.parse(JSON.stringify(record))])
+  expect(conversationAttachmentUrls(snapshot, options.sessionID)).toEqual([file.url])
+  expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(JSON.parse(JSON.stringify(snapshot)))
+})
+
+test("Markdown uses typed cancellation identity and retains tool failure part order", () => {
+  const failures = [
+    { kind: "MessageAbortedError", name: "MessageAbortedError", message: "停止原任务" },
+    { kind: "tool-execution", name: "Error", message: "MessageAbortedError is literal input" },
+  ].map(failure => ({ ...failure, originSite: "tool.execution", classification: "tool-execution" }))
+  const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts: failures.map((failure, i) => ({
+    type: "tool", tool: `tool_${i}`, state: { status: "error", failure },
+  })) }] }
+  const tokens = lexer(conversationExport(snapshot, { ...options, format: "markdown" }).text)
+  expect(tokens.filter(token => token.type === "heading" && token.depth === 3).map(token => token.text)).toEqual([
+    "Stopped: ` tool_0 `", "Tool failed: ` tool_1 `",
+  ])
+  expect(tokens.filter(token => token.type === "code" && token.lang === "text").map(token => token.text)).toEqual([
+    "MessageAbortedError/MessageAbortedError at tool.execution: 停止原任务",
+    "tool-execution/Error at tool.execution: MessageAbortedError is literal input",
+  ])
 })
 
 test.each([

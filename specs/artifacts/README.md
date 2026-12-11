@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [对话导出双语言工具诊断与真实附件交接复核](2026-12-11-conversation-error-export-review.zip)
+
 - [MCP错误状态、图片与历史压缩验收](2026-12-11-mcp-error-context-projection-review.zip)
 
 - [工具结果预览、真实业务状态与完整原件复核](2026-12-11-tool-preview-outcome-neutrality-review.zip)
