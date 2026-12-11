@@ -59,15 +59,27 @@ export function errorDiagnostic(value: unknown, depth = 0, seen = new Set<unknow
     }
     if (value instanceof AggregateError) {
       const rawErrors = readProperty(value, "errors")
-      if (rawErrors && typeof (rawErrors as { [Symbol.iterator]?: unknown })[Symbol.iterator] === "function") {
+      if (Array.isArray(rawErrors)) {
+        diagnostic.errors = rawErrors
+          .slice(0, MAX_AGGREGATE_CHILDREN)
+          .map((child) => errorDiagnostic(child, depth + 1, seen))
+        if (rawErrors.length > MAX_AGGREGATE_CHILDREN) {
+          diagnostic.truncatedErrors = rawErrors.length - MAX_AGGREGATE_CHILDREN
+        }
+      } else if (rawErrors && typeof (rawErrors as { [Symbol.iterator]?: unknown })[Symbol.iterator] === "function") {
         try {
-          const children = Array.from(rawErrors as Iterable<unknown>)
-          diagnostic.errors = children
-            .slice(0, MAX_AGGREGATE_CHILDREN)
-            .map((child) => errorDiagnostic(child, depth + 1, seen))
-          if (children.length > MAX_AGGREGATE_CHILDREN) {
-            diagnostic.truncatedErrors = children.length - MAX_AGGREGATE_CHILDREN
+          const collected: ErrorDiagnostic[] = []
+          let truncated = 0
+          for (const child of rawErrors as Iterable<unknown>) {
+            if (collected.length < MAX_AGGREGATE_CHILDREN) {
+              collected.push(errorDiagnostic(child, depth + 1, seen))
+            } else {
+              truncated += 1
+              break
+            }
           }
+          diagnostic.errors = collected
+          if (truncated > 0) diagnostic.truncatedErrors = truncated
         } catch {
           // Hostile iterable must never crash fatal error diagnostics.
         }

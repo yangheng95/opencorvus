@@ -68,16 +68,28 @@ export type LogSupportBundle = {
 const RAW_ROOT = "logs/raw"
 const FORMATTED_ROOT = "logs/formatted"
 
+function compareCodePoints(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 function archivePath(root: string, name: string): string {
   return `${root}/${name}`.replace(/\\/g, "/")
 }
 
 function increment(counts: LevelCounts, value: string): void {
-  counts[value] = (counts[value] ?? 0) + 1
+  counts[value] = (Object.hasOwn(counts, value) ? counts[value]! : 0) + 1
+}
+
+function sortLevelCounts(counts: LevelCounts): LevelCounts {
+  const sorted: LevelCounts = Object.create(null)
+  for (const key of Object.keys(counts).sort(compareCodePoints)) {
+    sorted[key] = counts[key]!
+  }
+  return sorted
 }
 
 function stringField(record: Record<string, unknown>, key: string): string | undefined {
-  const value = record[key]
+  const value = Object.hasOwn(record, key) ? record[key] : undefined
   return typeof value === "string" && value.length > 0 ? value : undefined
 }
 
@@ -86,8 +98,8 @@ function timestampField(record: Record<string, unknown>): string | undefined {
 }
 
 function sortedDetails(record: Record<string, unknown>): Record<string, unknown> {
-  const details: Record<string, unknown> = {}
-  for (const key of Object.keys(record).sort()) {
+  const details: Record<string, unknown> = Object.create(null)
+  for (const key of Object.keys(record).sort(compareCodePoints)) {
     if (key === "time" && typeof record.time === "string") continue
     if (key === "level" || key === "service" || key === "message") continue
     details[key] = record[key]
@@ -99,7 +111,7 @@ function formatLog(raw: string): FormattedLog {
   const lines = raw.split(/\r?\n/)
   if (lines.at(-1) === "") lines.pop()
   const formatted: string[] = []
-  const levelCounts: LevelCounts = {}
+  const levelCounts: LevelCounts = Object.create(null)
   const services = new Set<string>()
   const timestamps: string[] = []
   let parsedLineCount = 0
@@ -141,8 +153,8 @@ function formatLog(raw: string): FormattedLog {
     lineCount: lines.length,
     parsedLineCount,
     unparsedLineCount,
-    levelCounts,
-    services: [...services].sort(),
+    levelCounts: sortLevelCounts(levelCounts),
+    services: [...services].sort(compareCodePoints),
     firstTimestamp: timestamps[0] ?? null,
     lastTimestamp: timestamps.at(-1) ?? null,
   }
@@ -150,7 +162,7 @@ function formatLog(raw: string): FormattedLog {
 
 function mergeCounts(target: LevelCounts, source: LevelCounts): void {
   for (const [level, count] of Object.entries(source)) {
-    target[level] = (target[level] ?? 0) + count
+    target[level] = (Object.hasOwn(target, level) ? target[level]! : 0) + count
   }
 }
 
@@ -186,26 +198,39 @@ export async function buildLogSupportBundle(): Promise<LogSupportBundle> {
   await Log.flush()
   const files = await Log.files()
   const exportedAt = new Date().toISOString()
+  const loaded = await Promise.all(
+    files.map(async (file) => {
+      let bytes: Uint8Array
+      try {
+        bytes = new Uint8Array(await fs.readFile(file.path))
+      } catch (error) {
+        if (!file.current && (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+          return undefined
+        }
+        throw error
+      }
+      const formatted = formatLog(new TextDecoder().decode(bytes))
+      return { file, bytes, formatted }
+    }),
+  )
+  const snapshots = loaded.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
+  const mergedLevelCounts: LevelCounts = Object.create(null)
   const totals: LogSupportBundleManifest["totals"] = {
-    fileCount: files.length,
+    fileCount: snapshots.length,
     byteCount: 0,
     lineCount: 0,
     parsedLineCount: 0,
     unparsedLineCount: 0,
-    levelCounts: {},
+    levelCounts: mergedLevelCounts,
   }
-  const snapshots = await Promise.all(
-    files.map(async (file) => {
-      const bytes = new Uint8Array(await fs.readFile(file.path))
-      const formatted = formatLog(new TextDecoder().decode(bytes))
-      totals.byteCount += bytes.byteLength
-      totals.lineCount += formatted.lineCount
-      totals.parsedLineCount += formatted.parsedLineCount
-      totals.unparsedLineCount += formatted.unparsedLineCount
-      mergeCounts(totals.levelCounts, formatted.levelCounts)
-      return { file, bytes, formatted }
-    }),
-  )
+  for (const snapshot of snapshots) {
+    totals.byteCount += snapshot.bytes.byteLength
+    totals.lineCount += snapshot.formatted.lineCount
+    totals.parsedLineCount += snapshot.formatted.parsedLineCount
+    totals.unparsedLineCount += snapshot.formatted.unparsedLineCount
+    mergeCounts(mergedLevelCounts, snapshot.formatted.levelCounts)
+  }
+  totals.levelCounts = sortLevelCounts(mergedLevelCounts)
   const manifest: LogSupportBundleManifest = {
     schema: "opencorvus.log-support-bundle.v1",
     exportedAt,

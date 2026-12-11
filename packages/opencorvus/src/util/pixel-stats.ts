@@ -43,16 +43,36 @@ export function contentPixelRatio(
   img: DecodedPNG,
   region?: { x: number; y: number; width: number; height: number },
 ): number {
-  const x0 = region ? Math.max(0, Math.min(img.width, region.x)) : 0
-  const y0 = region ? Math.max(0, Math.min(img.height, region.y)) : 0
-  const x1 = region ? Math.max(0, Math.min(img.width, region.x + region.width)) : img.width
-  const y1 = region ? Math.max(0, Math.min(img.height, region.y + region.height)) : img.height
+  if (!Number.isSafeInteger(img.width) || !Number.isSafeInteger(img.height) || img.width <= 0 || img.height <= 0) {
+    return 0
+  }
+  let x0 = 0
+  let y0 = 0
+  let x1 = img.width
+  let y1 = img.height
+  if (region) {
+    if (
+      !Number.isFinite(region.x) ||
+      !Number.isFinite(region.y) ||
+      !Number.isFinite(region.width) ||
+      !Number.isFinite(region.height) ||
+      region.width <= 0 ||
+      region.height <= 0
+    ) {
+      return 0
+    }
+    x0 = Math.max(0, Math.min(img.width, Math.floor(region.x)))
+    y0 = Math.max(0, Math.min(img.height, Math.floor(region.y)))
+    x1 = Math.max(0, Math.min(img.width, Math.ceil(region.x + region.width)))
+    y1 = Math.max(0, Math.min(img.height, Math.ceil(region.y + region.height)))
+  }
   if (x1 <= x0 || y1 <= y0) return 0
 
   const counts = new Map<number, number>()
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const idx = (y * img.width + x) * 4
+      if (idx + 3 >= img.data.length) continue
       if (img.data[idx + 3] < 16) continue
       const key = ((img.data[idx] >> 4) << 8) | ((img.data[idx + 1] >> 4) << 4) | (img.data[idx + 2] >> 4)
       counts.set(key, (counts.get(key) ?? 0) + 1)
@@ -77,6 +97,7 @@ export function contentPixelRatio(
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
       const idx = (y * img.width + x) * 4
+      if (idx + 3 >= img.data.length) continue
       total++
       if (img.data[idx + 3] < 16) continue
       const distance = Math.max(
@@ -96,7 +117,7 @@ export function contentPixelRatio(
  */
 export function uniqueColorBucketCount(img: DecodedPNG): number {
   const buckets = new Set<number>()
-  for (let i = 0; i < img.data.length; i += 4) {
+  for (let i = 0; i + 3 < img.data.length; i += 4) {
     if (img.data[i + 3] < 16) continue
     const r = img.data[i] >> 4
     const g = img.data[i + 1] >> 4

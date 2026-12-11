@@ -90,12 +90,36 @@ export namespace Identifier {
   const COMPACT_TASK_BODY_LENGTH =
     1 + COMPACT_TASK_TIMESTAMP_LENGTH + COMPACT_TASK_SEQUENCE_LENGTH + COMPACT_TASK_RANDOM_LENGTH
 
-  const ascendingStates = new Map<Kind, { timestamp: bigint; sequence: bigint }>()
-  const descendingStates = new Map<Kind, { timestamp: bigint; sequence: bigint }>()
-  let lastAscendingTaskTimestamp = -1n
-  let ascendingTaskSequence = 0n
-  let lastDescendingTaskTimestamp = -1n
-  let descendingTaskSequence = 0n
+  type CounterState = { timestamp: bigint; sequence: bigint }
+  const ascendingStates = new Map<Kind, CounterState>()
+  const descendingStates = new Map<Kind, CounterState>()
+  const ascendingTaskState: CounterState = { timestamp: -1n, sequence: 0n }
+  const descendingTaskState: CounterState = { timestamp: -1n, sequence: 0n }
+
+  function advanceCounter(
+    current: CounterState,
+    wallTimestamp: bigint,
+    maxSequence: bigint,
+    maxTimestamp: bigint,
+    overflowPrefix: string,
+  ): CounterState {
+    let nextTimestamp = current.timestamp
+    let nextSequence = current.sequence
+    if (wallTimestamp > nextTimestamp) {
+      nextTimestamp = wallTimestamp
+      nextSequence = 0n
+    } else {
+      nextSequence += 1n
+      if (nextSequence > maxSequence) {
+        nextTimestamp += 1n
+        nextSequence = 0n
+      }
+    }
+    if (nextTimestamp > maxTimestamp) {
+      throw new Error(`${overflowPrefix}: ${nextTimestamp}`)
+    }
+    return { timestamp: nextTimestamp, sequence: nextSequence }
+  }
 
   export function ascending(prefix: keyof typeof prefixes, given?: string) {
     return generateID(prefix, false, given)
@@ -129,11 +153,18 @@ export namespace Identifier {
     return given
   }
 
+  const BASE62_UNBIASED_LIMIT = Math.floor(256 / BASE62_ALPHABET.length) * BASE62_ALPHABET.length
+
   function randomBase62(length: number): string {
     let result = ""
-    const bytes = randomBytes(length)
-    for (let i = 0; i < length; i++) {
-      result += BASE62_ALPHABET[bytes[i] % BASE62_ALPHABET.length]
+    while (result.length < length) {
+      const remaining = length - result.length
+      const bytes = randomBytes(Math.max(remaining * 2, 16))
+      for (let i = 0; i < bytes.length && result.length < length; i++) {
+        const byte = bytes[i]!
+        if (byte >= BASE62_UNBIASED_LIMIT) continue
+        result += BASE62_ALPHABET[byte % BASE62_ALPHABET.length]
+      }
     }
     return result
   }
@@ -148,21 +179,17 @@ export namespace Identifier {
     if (prefix === "task") return createCompactTaskID(descending, wallTimestamp)
 
     const states = descending ? descendingStates : ascendingStates
-    const state = states.get(prefix) ?? { timestamp: -1n, sequence: 0n }
-    if (wallTimestamp > state.timestamp) {
-      state.timestamp = wallTimestamp
-      state.sequence = 0n
-    } else {
-      state.sequence += 1n
-      if (state.sequence > COMPACT_SEQUENCE_MAX) {
-        state.timestamp += 1n
-        state.sequence = 0n
-      }
-    }
-    states.set(prefix, state)
-    if (state.timestamp > COMPACT_TIMESTAMP_MAX) throw new Error(`ID timestamp exceeds compact field: ${state.timestamp}`)
-    const logicalTimestamp = descending ? COMPACT_TIMESTAMP_MAX - state.timestamp : state.timestamp
-    const sequence = descending ? COMPACT_SEQUENCE_MAX - state.sequence : state.sequence
+    const current = states.get(prefix) ?? { timestamp: -1n, sequence: 0n }
+    const next = advanceCounter(
+      current,
+      wallTimestamp,
+      COMPACT_SEQUENCE_MAX,
+      COMPACT_TIMESTAMP_MAX,
+      "ID timestamp exceeds compact field",
+    )
+    states.set(prefix, next)
+    const logicalTimestamp = descending ? COMPACT_TIMESTAMP_MAX - next.timestamp : next.timestamp
+    const sequence = descending ? COMPACT_SEQUENCE_MAX - next.sequence : next.sequence
 
     const fixedLength = prefixes[prefix].length + 1 + 1 + COMPACT_TIMESTAMP_LENGTH + COMPACT_SEQUENCE_LENGTH
     const randomLength = MAX_LENGTH - fixedLength
@@ -197,49 +224,18 @@ export namespace Identifier {
   }
 
   function createCompactTaskID(descending: boolean, wallTimestamp: bigint): string {
-    let logicalTimestamp: bigint
-    let sequence: bigint
-    if (descending) {
-      let nextTimestamp = lastDescendingTaskTimestamp
-      let nextSequence = descendingTaskSequence
-      if (wallTimestamp > nextTimestamp) {
-        nextTimestamp = wallTimestamp
-        nextSequence = 0n
-      } else {
-        nextSequence += 1n
-        if (nextSequence > COMPACT_TASK_SEQUENCE_MAX) {
-          nextTimestamp += 1n
-          nextSequence = 0n
-        }
-      }
-      if (nextTimestamp > MAX_FIELD_VALUE) {
-        throw new Error(`Task ID timestamp exceeds the 48-bit field: ${nextTimestamp}`)
-      }
-      lastDescendingTaskTimestamp = nextTimestamp
-      descendingTaskSequence = nextSequence
-      logicalTimestamp = MAX_FIELD_VALUE - nextTimestamp
-      sequence = COMPACT_TASK_SEQUENCE_MAX - nextSequence
-    } else {
-      let nextTimestamp = lastAscendingTaskTimestamp
-      let nextSequence = ascendingTaskSequence
-      if (wallTimestamp > nextTimestamp) {
-        nextTimestamp = wallTimestamp
-        nextSequence = 0n
-      } else {
-        nextSequence += 1n
-        if (nextSequence > COMPACT_TASK_SEQUENCE_MAX) {
-          nextTimestamp += 1n
-          nextSequence = 0n
-        }
-      }
-      if (nextTimestamp > MAX_FIELD_VALUE) {
-        throw new Error(`Task ID timestamp exceeds the 48-bit field: ${nextTimestamp}`)
-      }
-      lastAscendingTaskTimestamp = nextTimestamp
-      ascendingTaskSequence = nextSequence
-      logicalTimestamp = nextTimestamp
-      sequence = nextSequence
-    }
+    const taskState = descending ? descendingTaskState : ascendingTaskState
+    const next = advanceCounter(
+      taskState,
+      wallTimestamp,
+      COMPACT_TASK_SEQUENCE_MAX,
+      MAX_FIELD_VALUE,
+      "Task ID timestamp exceeds the 48-bit field",
+    )
+    taskState.timestamp = next.timestamp
+    taskState.sequence = next.sequence
+    const logicalTimestamp = descending ? MAX_FIELD_VALUE - next.timestamp : next.timestamp
+    const sequence = descending ? COMPACT_TASK_SEQUENCE_MAX - next.sequence : next.sequence
 
     return (
       prefixes.task +

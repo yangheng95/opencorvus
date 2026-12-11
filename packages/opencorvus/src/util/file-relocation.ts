@@ -88,7 +88,11 @@ export async function verifyRelocationTargets(input: {
   const parent = path.dirname(target),
     targetKey = filePositionKey(target),
     retired = input.retire && filePositionKey(input.retire.position)
-  const contains = (base: string, value: string) => value === base || value.startsWith(base + path.sep)
+  const contains = (base: string, value: string) => {
+    if (value === base) return true
+    const prefix = base.endsWith(path.sep) ? base : base + path.sep
+    return value.startsWith(prefix)
+  }
   const witness = new Map<string, { entry: FileEntry; text?: string }>()
   const children = new Map<string, Map<string, Member>>()
   for (const member of tree.members.values()) {

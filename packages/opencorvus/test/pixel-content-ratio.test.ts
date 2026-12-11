@@ -83,4 +83,17 @@ describe("content pixel ratio", () => {
     expect(contentPixelRatio(banded, { x: 0, y: 0, width: 40, height: 10 })).toBe(0)
     expect(contentPixelRatio(banded, { x: 0, y: 10, width: 40, height: 10 })).toBe(0)
   })
+
+  test("snaps fractional region coordinates to integer pixels and guards invalid regions and truncated buffers", () => {
+    const banded = withBand(WHITE, INK)
+    const fractionalRatio = contentPixelRatio(banded, { x: 0.4, y: 0.4, width: 39.2, height: 29.2 })
+    expect(fractionalRatio).toBeCloseTo(1 / 3, 5)
+
+    expect(contentPixelRatio(banded, { x: Number.NaN, y: 0, width: 40, height: 30 })).toBe(0)
+    expect(contentPixelRatio(banded, { x: 1.5, y: 1.5, width: 0, height: 10 })).toBe(0)
+
+    const truncated = { width: 10, height: 10, data: Buffer.from([255, 0, 0, 255, 255, 0]) }
+    expect(contentPixelRatio(truncated)).toBe(0)
+    expect(uniqueColorBucketCount(truncated)).toBe(1)
+  })
 })
