@@ -37,6 +37,7 @@ import { publishSubagentConversationUpdate } from "./subagent-conversation"
 import { isBrowserPreviewUpdateEvent, observeBrowserPreviewUpdateEvent } from "./browser-preview"
 import { bumpFileWorkbenchRevision } from "./file-workbench"
 import { conversationEventOwner, isBoardInvalidatingEventType, isRouterConsumedNoopEventType } from "./event-policy"
+import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
 import { markSelectedLiveEventConsumed } from "./selected-stream-cursor"
 import type { SelectedTaskRecoveryOptions, SelectedTaskRecoveryScheduler } from "./selected-task-recovery"
 
@@ -288,6 +289,16 @@ export function routeSSEEvent(event: any, recovery: SelectedTaskRecoverySchedule
       if (selectedTaskID !== undefined && board?.kind === "session" && board.sessionID === sessionID) {
         setBoardStore("board", { ...board, selectedTaskID })
       }
+    }
+    advanceHandledSelectedTaskSequence(event)
+    markHandledSelectedLiveEvent(event)
+    return true
+  }
+
+  if (type === "session.inbox.updated") {
+    const properties = record(event?.properties) ? event.properties : record(event?.payload) ? event.payload : {}
+    if (isSessionInboxView(properties.view)) {
+      applySessionInboxView(properties.view)
     }
     advanceHandledSelectedTaskSequence(event)
     markHandledSelectedLiveEvent(event)

@@ -21,6 +21,8 @@ import conversationUserSearch from "./0017-conversation-user-search.sql" with { 
 import conversationUserSearchGuards from "./0017-conversation-user-search-guards.sql" with { type: "text" }
 import conversationUserSearchKeyed from "./0018-conversation-user-search-keyed.sql" with { type: "text" }
 import conversationUserSearchKeyedGuards from "./0018-conversation-user-search-keyed-guards.sql" with { type: "text" }
+import sessionInbox from "./0019-session-inbox.sql" with { type: "text" }
+import sessionInboxGuards from "./0019-session-inbox-guards.sql" with { type: "text" }
 import { indexHistoricalMemoryTitles } from "./0015-memory-search-titles"
 import { indexHistoricalConversationUserInputs } from "./0017-conversation-user-search"
 import { rebuildKeyedConversationUserSearchIndex } from "./0018-conversation-user-search-keyed"
@@ -52,4 +54,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 16, name: "Immutable pressure-triggered tool context pruning decisions", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}` },
   { version: 17, name: "Derived full-text search index for historical user conversation inputs", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}`, migrate: indexHistoricalConversationUserInputs },
   { version: 18, name: "Rowid-keyed historical user search index with live Session Project scoping", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}\n${conversationUserSearchKeyed}\n${conversationUserSearchKeyedGuards}`, migrate: rebuildKeyedConversationUserSearchIndex },
+  { version: 19, name: "Append-only dual-lane Session inbox items and lifecycle events", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}\n${conversationUserSearchKeyed}\n${conversationUserSearchKeyedGuards}\n${sessionInbox}\n${sessionInboxGuards}` },
 ]

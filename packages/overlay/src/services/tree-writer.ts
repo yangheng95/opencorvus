@@ -243,6 +243,7 @@ function refreshMetadataProjectionForCard(cardID: string): void {
     if (message) owners.push(message)
   }
   setCardTreeStore("cards", cardID, "pendingInputCount", countPendingUserInputs(owners))
+  setCardTreeStore("cards", cardID, "steered", owners.some((owner) => owner.role === "user" && owner.deliveryLane === "next_step"))
 }
 
 /** A part's exact display target: which card owns it and at which index in
@@ -413,11 +414,14 @@ function retireIncomingFullMessage(info: any): void {
 function actualMessageQualificationFacts(info: any): Pick<
   ProjectedMessageFacts,
   "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse"
-> & { pendingDelivery: boolean } {
+> & { pendingDelivery: boolean; deliveryLane?: "next_turn" | "next_step" } {
   const accepted = info.acceptedInputMessageIDs
   const completed = info.time?.completed
+  const deliveryLane =
+    info.deliveryLane === "next_step" ? "next_step" : info.deliveryLane === "next_turn" ? "next_turn" : undefined
   return {
     pendingDelivery: info.pendingDelivery === true,
+    deliveryLane,
     acceptedInputMessageIDs:
       Array.isArray(accepted) && accepted.every((id) => typeof id === "string" && id.length > 0)
         ? [...accepted]
@@ -432,6 +436,8 @@ function actualMessageQualificationFacts(info: any): Pick<
 interface MessageInfo extends ProjectedMessageFacts {
   /** Canonical pending-delivery fact, retained only for card presentation. */
   pendingDelivery?: boolean
+  /** Canonical SessionInbox admission lane (`next_turn` or mid-turn `next_step`). */
+  deliveryLane?: "next_turn" | "next_step"
   stepParts?: readonly ProjectedStepPartFacts[]
   toolParts?: readonly ProjectedToolPartFacts[]
   /** Actual facts retained without a dedicated message-body row. */
@@ -2966,6 +2972,7 @@ function projectedCardIsUnchanged(
     messageFailures: NonNullable<CardNode["messageFailures"]>
     structuredResponses: NonNullable<CardNode["structuredResponses"]>
     pendingInputCount: number
+    steered: boolean
   },
   parts: readonly any[],
 ): boolean {
@@ -2986,7 +2993,8 @@ function projectedCardIsUnchanged(
     current.terminalReason !== fields.terminalReason ||
     current.errorReason !== fields.errorReason ||
     current.errorDetails !== fields.errorDetails ||
-    (current.pendingInputCount ?? 0) !== fields.pendingInputCount
+    (current.pendingInputCount ?? 0) !== fields.pendingInputCount ||
+    Boolean(current.steered) !== fields.steered
   ) {
     return false
   }
@@ -3251,6 +3259,7 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
         text: message.structuredResponse,
       }] : []),
       pendingInputCount: countPendingUserInputs(segment.messages),
+      steered: segment.messages.some((message) => message.role === "user" && message.deliveryLane === "next_step"),
     }
 
     // The part index is authoritative for live updates and was just cleared for

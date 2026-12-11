@@ -211,6 +211,12 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 | GET | `/session/{sessionID}/diff` | Get message diff | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
 | POST | `/session/{sessionID}/fork` | Fork session Body: `messageID`, `purpose`; Errors: `BadRequestError`, `MissionSessionAuthorityError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
+| DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.clear` |
+| GET | `/session/{sessionID}/inbox` | Get session inbox queue Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.get` |
+| POST | `/session/{sessionID}/inbox` | Enqueue session inbox message Body: `agent`, `lane`, `model`, `parts`, `requestID`, `wakeup`; Errors: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionInboxRequestConflictError`. | `session.inbox.enqueue` |
+| POST | `/session/{sessionID}/inbox/resume` | Resume parked session inbox Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.resume` |
+| DELETE | `/session/{sessionID}/inbox/{itemID}` | Remove pending session inbox item Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `SessionInboxItemNotPendingError`. | `session.inbox.remove` |
+| PATCH | `/session/{sessionID}/inbox/{itemID}` | Update pending session inbox item Body: `kind`, `text`, `toIndex`; Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `SessionInboxItemNotPendingError`, `SessionInboxSteerUnavailableError`. | `session.inbox.update` |
 | POST | `/session/{sessionID}/init` | Initialize session Body: `messageID`, `modelID`, `providerID`; Errors: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionPromptIdentityConflictError`. | `session.init` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact Errors: `BadRequestError`, `InteractiveArtifactCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes Errors: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |

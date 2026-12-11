@@ -1117,6 +1117,7 @@ export type Event =
   | EventSessionDeleted
   | EventSessionDiff
   | EventSessionError
+  | EventSessionInboxUpdated
   | EventSessionUpdated
   | EventSideChatDeleted
   | EventTaskPlanUpdated
@@ -1894,6 +1895,15 @@ export type EventSessionError = {
     summary?: string
   }
   type: "session.error"
+}
+
+export type EventSessionInboxUpdated = {
+  properties: {
+    sessionID: string
+    updatedAt: number
+    view: SessionInboxView
+  }
+  type: "session.inbox.updated"
 }
 
 export type EventSessionUpdated = {
@@ -5485,6 +5495,7 @@ export type SessionConversationConnectionSnapshot = {
     oldestOrderKey: string | null
     oldestTimestamp: number | null
   }
+  inbox?: SessionInboxView
   pendingPermissions: Array<{
     choices: Array<PermissionDecision>
     effectClass: string
@@ -5816,6 +5827,48 @@ export type SessionDeleteResult =
       status: "physically_deleted_with_residue"
     }
 
+export type SessionInboxCapabilities = {
+  clear: boolean
+  edit: boolean
+  enqueue: boolean
+  remove: boolean
+  reorder: boolean
+  resume: boolean
+  steer: boolean
+}
+
+export type SessionInboxEntry = {
+  agent: string
+  attachmentCount: number
+  author: string
+  editable: boolean
+  id: string
+  lane: "next_turn" | "next_step"
+  metadata?: {
+    [key: string]: unknown
+  }
+  model?: {
+    modelID: string
+    providerID: string
+  }
+  parts: Array<TextPartInput | FilePartInput>
+  requestID?: string
+  sessionID: string
+  sourceKind: "user" | "mission" | "goal_controller" | "subagent" | "tool_context"
+  textPreview: string
+  timeCreated: number
+  timeUpdated: number
+}
+
+export type SessionInboxView = {
+  capabilities: SessionInboxCapabilities
+  nextStep: Array<SessionInboxEntry>
+  nextTurn: Array<SessionInboxEntry>
+  parked: boolean
+  revision: number
+  sessionID: string
+}
+
 export type SessionProtocolEvent = {
   emittedAt: number
   event_id: string
@@ -5851,6 +5904,7 @@ export type SessionProtocolEvent = {
     | "session.diff"
     | "session.error"
     | "session.heartbeat"
+    | "session.inbox.updated"
 }
 
 export type SessionResolvedQuestion = {
@@ -6162,6 +6216,7 @@ export type TaskMessageUserInfo = {
   author: string
   channel: string
   copySources?: MessageCopyEvidence
+  deliveryLane?: "next_turn" | "next_step"
   extra?: {
     [key: string]: unknown
   }
@@ -6624,6 +6679,7 @@ export type VisibleMessage =
       agent: string
       author: string
       copySources?: MessageCopyEvidence
+      deliveryLane?: "next_turn" | "next_step"
       extra?: {
         [key: string]: unknown
       }
@@ -31644,6 +31700,381 @@ export type SessionForkResponses = {
 }
 
 export type SessionForkResponse = SessionForkResponses[keyof SessionForkResponses]
+
+export type SessionInboxClearData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/inbox"
+}
+
+export type SessionInboxClearErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type SessionInboxClearError = SessionInboxClearErrors[keyof SessionInboxClearErrors]
+
+export type SessionInboxClearResponses = {
+  /**
+   * Cleared count and empty session inbox projection
+   */
+  200: {
+    accepted: true
+    removedCount: number
+    view: SessionInboxView
+  }
+}
+
+export type SessionInboxClearResponse = SessionInboxClearResponses[keyof SessionInboxClearResponses]
+
+export type SessionInboxGetData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/inbox"
+}
+
+export type SessionInboxGetErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type SessionInboxGetError = SessionInboxGetErrors[keyof SessionInboxGetErrors]
+
+export type SessionInboxGetResponses = {
+  /**
+   * Current session inbox projection
+   */
+  200: SessionInboxView
+}
+
+export type SessionInboxGetResponse = SessionInboxGetResponses[keyof SessionInboxGetResponses]
+
+export type SessionInboxEnqueueData = {
+  body: {
+    agent?: string
+    lane?: "next_turn" | "next_step"
+    model?: {
+      modelID: string
+      providerID: string
+    }
+    parts: Array<TextPartInput | FilePartInput>
+    requestID?: string
+    wakeup?: boolean
+  }
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/inbox"
+}
+
+export type SessionInboxEnqueueErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+  /**
+   * Request ID conflicts with a different inbox payload or Mission session is not currently open
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxRequestConflictError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "MissionSessionAuthorityError"
+      }
+}
+
+export type SessionInboxEnqueueError = SessionInboxEnqueueErrors[keyof SessionInboxEnqueueErrors]
+
+export type SessionInboxEnqueueResponses = {
+  /**
+   * Accepted inbox entry and updated projection
+   */
+  200: {
+    accepted: true
+    deduplicated: boolean
+    item: SessionInboxEntry
+    position: number
+    view: SessionInboxView
+  }
+}
+
+export type SessionInboxEnqueueResponse = SessionInboxEnqueueResponses[keyof SessionInboxEnqueueResponses]
+
+export type SessionInboxResumeData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/inbox/resume"
+}
+
+export type SessionInboxResumeErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type SessionInboxResumeError = SessionInboxResumeErrors[keyof SessionInboxResumeErrors]
+
+export type SessionInboxResumeResponses = {
+  /**
+   * Resume status and updated inbox projection
+   */
+  200: {
+    accepted: true
+    resumed: boolean
+    view: SessionInboxView
+  }
+}
+
+export type SessionInboxResumeResponse = SessionInboxResumeResponses[keyof SessionInboxResumeResponses]
+
+export type SessionInboxRemoveData = {
+  body?: never
+  path: {
+    sessionID: string
+    itemID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/inbox/{itemID}"
+}
+
+export type SessionInboxRemoveErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+  /**
+   * Queued item is no longer pending
+   */
+  409: {
+    data: {
+      [key: string]: unknown
+    }
+    name: "SessionInboxItemNotPendingError"
+  }
+}
+
+export type SessionInboxRemoveError = SessionInboxRemoveErrors[keyof SessionInboxRemoveErrors]
+
+export type SessionInboxRemoveResponses = {
+  /**
+   * Updated session inbox projection
+   */
+  200: {
+    accepted: true
+    view: SessionInboxView
+  }
+}
+
+export type SessionInboxRemoveResponse = SessionInboxRemoveResponses[keyof SessionInboxRemoveResponses]
+
+export type SessionInboxUpdateData = {
+  body:
+    | {
+        kind: "edit"
+        text: string
+      }
+    | {
+        kind: "move"
+        toIndex: number
+      }
+    | {
+        kind: "steer"
+      }
+    | {
+        kind: "send_now"
+      }
+  path: {
+    sessionID: string
+    itemID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/inbox/{itemID}"
+}
+
+export type SessionInboxUpdateErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+  /**
+   * Queued item is no longer pending or steering is unavailable
+   */
+  409:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxItemNotPendingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxSteerUnavailableError"
+      }
+}
+
+export type SessionInboxUpdateError = SessionInboxUpdateErrors[keyof SessionInboxUpdateErrors]
+
+export type SessionInboxUpdateResponses = {
+  /**
+   * Updated session inbox projection
+   */
+  200: {
+    accepted: true
+    view: SessionInboxView
+  }
+}
+
+export type SessionInboxUpdateResponse = SessionInboxUpdateResponses[keyof SessionInboxUpdateResponses]
 
 export type SessionInitData = {
   body: {

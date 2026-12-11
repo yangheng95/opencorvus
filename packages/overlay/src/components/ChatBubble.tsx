@@ -59,6 +59,11 @@ function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean; hideDura
       <span class="chat-bubble__title" title={participant()}>
         {identityLabel()}
       </span>
+      <Show when={props.node.steered}>
+        <Badge tone="accent" size="sm" title={t("chat.steered_hint")}>
+          {t("chat.steered_badge")}
+        </Badge>
+      </Show>
       <Show when={pendingInputCount() > 0}>
         <Badge tone="muted" size="sm" title={t("chat.pending_input_hint")}
           aria-label={`${pendingInputLabel()}. ${t("chat.pending_input_hint")}`}>
@@ -285,7 +290,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
   })
 
   const showIdentityRow = () =>
-    !(isUser() && !messageParticipant(props.node) && !errorReason() && !(props.node.pendingInputCount ?? 0))
+    !(isUser() && !messageParticipant(props.node) && !errorReason() && !(props.node.pendingInputCount ?? 0) && !props.node.steered)
 
   return (
     <article

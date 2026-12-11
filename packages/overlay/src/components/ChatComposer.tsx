@@ -75,6 +75,14 @@ import { ComposerModelSelector } from "./ComposerModelSelector"
 import { ComposerPermissionControl } from "./ComposerPermissionControl"
 import { ComposerAttachmentPreview } from "./ComposerAttachmentPreview"
 import { FloatingStatusHud } from "./FloatingStatusHud"
+import { QueueDock } from "./QueueDock"
+import {
+  busyEnterBehavior,
+  laneForBusyEnterBehavior,
+  sessionInboxView,
+  setBusyEnterBehavior,
+  type SessionInboxLane,
+} from "../store/session-inbox"
 import { appStore } from "../store/app"
 import { currentProjectConfigRequestOptions, patchConfig } from "../services/config"
 import {
@@ -161,6 +169,7 @@ export interface ComposerSkillOption {
 export interface ComposerSubmitDirectives {
   expertSquadIDs: string[]
   missionSkillNames: string[]
+  queueLane?: SessionInboxLane
 }
 
 export interface ComposerSubmissionCallbacks {
@@ -237,6 +246,8 @@ export interface ChatComposerProps {
   composerIntent: ComposerIntent
   activeComposerContext?: { kind: WorkLedgerKind; productPillar?: ProductPillar }
   onComposerIntentChange: (intent: ComposerIntent) => void
+  /** Active interactive Session supporting durable QueueDock & busy queue/steer lanes. */
+  sessionInbox?: { sessionID: string; directory: string }
 }
 
 function composerDialogErrorMessage(error: unknown): string {
@@ -597,6 +608,15 @@ function utf8ByteLength(value: string): number {
 
 export function ChatComposer(props: ChatComposerProps) {
   const busy = () => props.stopAction !== undefined
+  const sessionInboxParked = createMemo(() => {
+    const target = props.sessionInbox
+    if (!target) return false
+    const view = sessionInboxView(target.sessionID)
+    return Boolean(view?.parked && (view.nextTurn.length > 0 || view.nextStep.length > 0))
+  })
+  const busyQueueModeActive = createMemo(() => Boolean(props.sessionInbox && busy()))
+  const activeBusyLane = createMemo<SessionInboxLane>(() => laneForBusyEnterBehavior(busyEnterBehavior(), false))
+  let pendingSubmitLane: SessionInboxLane | undefined
   const composerEnabled = createMemo(() => props.availability === "ready")
   let textareaRef!: HTMLTextAreaElement
   let mentionPresentationRef: HTMLDivElement | undefined
@@ -1188,6 +1208,12 @@ export function ChatComposer(props: ChatComposerProps) {
         return
       }
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())
+      const requestedLane = pendingSubmitLane
+      pendingSubmitLane = undefined
+      const queueLane: SessionInboxLane | undefined =
+        props.sessionInbox && (busy() || sessionInboxParked())
+          ? requestedLane ?? (busy() ? activeBusyLane() : "next_turn")
+          : undefined
       const submission: ComposerSubmissionCallbacks = {
         onScope: (key, epoch) => {
           if (!owns()) throw new DOMException("Composer submission retired", "AbortError")
@@ -1243,6 +1269,7 @@ export function ChatComposer(props: ChatComposerProps) {
         {
           expertSquadIDs: directives.squadIDs,
           missionSkillNames: directives.missionSkillNames,
+          queueLane,
         },
         submission,
         authority,
@@ -1299,9 +1326,18 @@ export function ChatComposer(props: ChatComposerProps) {
       e.preventDefault()
       return
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
+      const hasPrimaryModifier = e.ctrlKey || e.metaKey
+      if (hasPrimaryModifier && !busyQueueModeActive()) return
       e.preventDefault()
       if (!composerEnabled() || primaryAction() === "stop") return
+      if (busyQueueModeActive()) {
+        pendingSubmitLane = laneForBusyEnterBehavior(busyEnterBehavior(), hasPrimaryModifier)
+      } else if (props.sessionInbox && sessionInboxParked()) {
+        pendingSubmitLane = "next_turn"
+      } else {
+        pendingSubmitLane = undefined
+      }
       formRef?.requestSubmit()
     }
   }
@@ -1435,10 +1471,20 @@ export function ChatComposer(props: ChatComposerProps) {
     if (reason === "unavailable") return props.unavailableReason ?? t("chat.disabled_unavailable")
     if (reason === "model-required") return t("chat.disabled_model_required")
     if (reason === "empty") return t("chat.disabled_empty")
-    return t(localCommand()?.kind === "goal" ? "continuous_goal.open" : "chat.send_title")
+    if (localCommand()?.kind === "goal") return t("continuous_goal.open")
+    if (busyQueueModeActive()) {
+      return t(activeBusyLane() === "next_step" ? "chat.busy_send_steer_title" : "chat.busy_send_queue_title")
+    }
+    return t("chat.send_title")
   }
-  const sendAriaLabel = () =>
-    stopMode() ? stopLabel() : t(localCommand()?.kind === "goal" ? "continuous_goal.open" : "chat.send_label")
+  const sendAriaLabel = () => {
+    if (stopMode()) return stopLabel()
+    if (localCommand()?.kind === "goal") return t("continuous_goal.open")
+    if (busyQueueModeActive()) {
+      return t(activeBusyLane() === "next_step" ? "chat.busy_send_steer_label" : "chat.busy_send_queue_label")
+    }
+    return t("chat.send_label")
+  }
   const sendLabel = sendAriaLabel
   const productPillarOptions = createMemo<ComposerIntentOption<ProductPillar>[]>(() => [
     {
@@ -1740,6 +1786,17 @@ export function ChatComposer(props: ChatComposerProps) {
         </div>
       </Show>
 
+      <Show when={props.sessionInbox}>
+        {(inbox) => (
+          <QueueDock
+            sessionID={inbox().sessionID}
+            directory={inbox().directory}
+            busy={busy()}
+            disabled={!composerEnabled()}
+          />
+        )}
+      </Show>
+
       <form
         ref={formRef}
         id={props.formID ?? "chatForm"}
@@ -1808,7 +1865,13 @@ export function ChatComposer(props: ChatComposerProps) {
                 props.availability === "submitting"
                   ? t("chat.placeholder_submitting")
                   : composerEnabled()
-                    ? props.placeholder?.trim() || t("chat.placeholder")
+                    ? busyQueueModeActive()
+                      ? t(
+                          busyEnterBehavior() === "steer"
+                            ? "chat.placeholder_busy_steer"
+                            : "chat.placeholder_busy_queue",
+                        )
+                      : props.placeholder?.trim() || t("chat.placeholder")
                     : props.unavailableReason ?? t("chat.placeholder_disabled")
               }
               title={t("chat.tip")}
@@ -1916,6 +1979,40 @@ export function ChatComposer(props: ChatComposerProps) {
             </Show>
           </div>
           <div class="chat-compose-meta-right">
+            <Show when={busyQueueModeActive()}>
+              <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport>
+                <Tooltip.Trigger
+                  as={Button}
+                  type="button"
+                  variant="ghost"
+                  size="mini"
+                  tone={busyEnterBehavior() === "steer" ? "accent" : "neutral"}
+                  class="composer-busy-mode-toggle"
+                  data-ui="composer-busy-mode-toggle"
+                  data-behavior={busyEnterBehavior()}
+                  aria-label={t(
+                    busyEnterBehavior() === "steer"
+                      ? "chat.busy_mode_steer_aria"
+                      : "chat.busy_mode_queue_aria",
+                  )}
+                  onClick={() => setBusyEnterBehavior(busyEnterBehavior() === "queue" ? "steer" : "queue")}
+                >
+                  <Icon name={busyEnterBehavior() === "steer" ? "arrow-up-right" : "inbox"} size="compact" />
+                  <span>
+                    {t(busyEnterBehavior() === "steer" ? "chat.busy_mode_steer" : "chat.busy_mode_queue")}
+                  </span>
+                </Tooltip.Trigger>
+                <Tooltip.Portal>
+                  <Tooltip.Content>
+                    {t(
+                      busyEnterBehavior() === "steer"
+                        ? "chat.busy_mode_steer_hint"
+                        : "chat.busy_mode_queue_hint",
+                    )}
+                  </Tooltip.Content>
+                </Tooltip.Portal>
+              </Tooltip.Root>
+            </Show>
             <Show when={busy() && !stopMode()}>
               <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport>
                 <Tooltip.Trigger

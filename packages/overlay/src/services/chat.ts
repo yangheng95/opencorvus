@@ -31,6 +31,8 @@ import { requestTaskCancellation } from "./task-cancellation"
 import { abortMission, wakeMission } from "./mission"
 import { workLedgerSessionExecution, type WorkLedgerMissionRow } from "./work-ledger"
 import { randomUUID } from "../utils/random-id"
+import { enqueueSessionInbox } from "./session-inbox"
+import type { SessionInboxLane } from "../store/session-inbox"
 
 // ── Types ──
 
@@ -234,9 +236,28 @@ export async function promptSessionMessage(input: {
   onDispatch?: () => void
   onAccepted?: () => void
   composerDraftKey?: string
+  queueLane?: SessionInboxLane
 }): Promise<any> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
+  if (input.queueLane) {
+    if (input.promptProfile) {
+      await setSessionExpertSquadActive(input.sessionID, input.promptProfile, input.directory, authority)
+    }
+    return await enqueueSessionInbox({
+      authority,
+      sessionID: input.sessionID,
+      directory: input.directory,
+      text: input.text,
+      attachments: input.attachments,
+      metadata: input.metadata,
+      model: input.model,
+      lane: input.queueLane,
+      wakeup: true,
+      onDispatch: input.onDispatch,
+      onAccepted: input.onAccepted,
+    })
+  }
   const epoch = boardStore.selectEpoch
   const ownsProjection = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch
   const requestID = randomUUID()
@@ -338,7 +359,12 @@ export async function panelMessage(
   attachmentsOrMeta: any[] | Record<string, any> = [],
   metadata: any = {},
   onDispatch?: () => void,
-  options: { authority?: ApiAuthority; onAccepted?: () => void; composerDraftKey?: string } = {},
+  options: {
+    authority?: ApiAuthority
+    onAccepted?: () => void
+    composerDraftKey?: string
+    queueLane?: SessionInboxLane
+  } = {},
 ): Promise<any> {
   const authority = options.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
@@ -369,6 +395,7 @@ export async function panelMessage(
       onDispatch,
       onAccepted: options.onAccepted,
       composerDraftKey: options.composerDraftKey,
+      queueLane: options.queueLane,
     })
   }
 

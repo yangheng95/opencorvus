@@ -159,6 +159,16 @@ const CONTROL_STATE_INVENTORY = {
     input: ["directory"],
     lease: ["time_acquired"],
   }),
+  SessionInboxItemTable: inventory({
+    identity: ["id", "session_id", "request_id"],
+    input: ["agent", "model", "parts", "metadata"],
+    fact: ["source_kind", "author", "time_created"],
+  }),
+  SessionInboxEventTable: inventory({
+    identity: ["id", "session_id"],
+    causal: ["seq"],
+    fact: ["kind", "payload", "time_created"],
+  }),
   AutomationTable: inventory({
     identity: ["id", "definition_id", "revision", "project_id", "session_id"],
     input: [
@@ -398,6 +408,8 @@ try {
     key === "SessionControlRecordTable" ||
     key === "SessionControlEventTable" ||
     key === "SessionPromptOwnerTable" ||
+    key === "SessionInboxItemTable" ||
+    key === "SessionInboxEventTable" ||
     key === "MessageTable" ||
     key === "PartTable" ||
     key === "ToolPartRequestTable" ||

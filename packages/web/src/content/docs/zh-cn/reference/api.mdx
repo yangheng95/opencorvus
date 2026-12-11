@@ -211,6 +211,12 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | GET | `/session/{sessionID}/diff` | Get message diff | `session.diff` |
 | GET | `/session/{sessionID}/events` | Subscribe to session events | `session.events` |
 | POST | `/session/{sessionID}/fork` | Fork session 请求体: `messageID`, `purpose`; 错误: `BadRequestError`, `MissionSessionAuthorityError`, `SideChatSourceError`, `TaskBoundSessionForkError`. | `session.fork` |
+| DELETE | `/session/{sessionID}/inbox` | Clear pending session inbox 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.clear` |
+| GET | `/session/{sessionID}/inbox` | Get session inbox queue 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.get` |
+| POST | `/session/{sessionID}/inbox` | Enqueue session inbox message 请求体: `agent`, `lane`, `model`, `parts`, `requestID`, `wakeup`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `SessionInboxRequestConflictError`. | `session.inbox.enqueue` |
+| POST | `/session/{sessionID}/inbox/resume` | Resume parked session inbox 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.inbox.resume` |
+| DELETE | `/session/{sessionID}/inbox/{itemID}` | Remove pending session inbox item 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `SessionInboxItemNotPendingError`. | `session.inbox.remove` |
+| PATCH | `/session/{sessionID}/inbox/{itemID}` | Update pending session inbox item 请求体: `kind`, `text`, `toIndex`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`, `SessionInboxItemNotPendingError`, `SessionInboxSteerUnavailableError`. | `session.inbox.update` |
 | POST | `/session/{sessionID}/init` | Initialize session 请求体: `messageID`, `modelID`, `providerID`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionPromptIdentityConflictError`. | `session.init` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}` | Read session interactive artifact 错误: `BadRequestError`, `InteractiveArtifactCorruptionError`, `LogFileNotFoundError`, `NotFoundError`. | `interactiveArtifact.readSessionArtifact` |
 | GET | `/session/{sessionID}/interactive-artifact/{artifactID}/mcp-app/events` | Subscribe to MCP App capability changes 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `interactiveArtifact.eventsMcpApp` |

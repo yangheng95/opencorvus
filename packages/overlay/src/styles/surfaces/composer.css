@@ -190,6 +190,7 @@
    while carrying its own radius token and inner padding. */
 .chat-input {
   position: relative;
+  z-index: var(--ui-z-raised);
   display: flex;
   flex-direction: column;
   gap: var(--ui-gap-sm);

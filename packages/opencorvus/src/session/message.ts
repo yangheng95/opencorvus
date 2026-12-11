@@ -615,6 +615,8 @@ export namespace Message {
      *  assembly until the loop delivers it at the next Turn boundary; every
      *  other reader (UI, API, exports) sees the Message immediately. */
     pendingDelivery: z.boolean().optional(),
+    /** Durable inbox lane that admitted this user Message (`next_step` marks mid-turn steering). */
+    deliveryLane: z.enum(["next_turn", "next_step"]).optional(),
     format: Format.optional(),
     summary: z
       .object({

@@ -155,6 +155,8 @@ export interface CardNode {
   structuredResponses?: Array<{ messageID: string; text: string }>
   /** Number of this card's canonical user inputs still awaiting delivery. */
   pendingInputCount?: number
+  /** True when any canonical user input in this card was admitted via mid-turn next_step steering. */
+  steered?: boolean
   /** Terminal artifacts authored for the exact user/assistant turn represented
    * by this card. The backend resolves immutable completion locators; the
    * renderer never infers ownership from the currently selected Task. */

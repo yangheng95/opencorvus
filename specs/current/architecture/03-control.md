@@ -550,3 +550,13 @@ Worktree collection uses the current Project physical Git predicate after root a
 Backend diagnostic records use one Pino producer: International Organization for Standardization (ISO) 8601 event `time`, method `level` and explicit `message`, optional explicit logger `service`, and actual SessionContext-owned `logDomain`/`sessionID`. Caller tags and extra fields merge as structured `data`; extra wins within that subject namespace. A caller sessionID remains subject data and does not create an ambient Session. Immediate and initialization-buffered records share the same prepared bindings/attributes dispatcher, capturing ambient identity once. Buffered event time retains Pino's drain-time semantics.
 
 Entity lifecycle times remain under `data.time`; diagnostic event time does not replace durable Task, Mission, Session, queue, lease or occurrence chronology. Error serializers and existing redaction run on original method attributes before the library nests them. Empty subject data may be omitted. Raw log read/tail/file/export transport retains its current string/byte contracts. Historical ambiguous timestamps remain unknown and their original raw data is retained; no lifecycle-time, timestamp/ts or plaintext parser reconstructs a current clock.
+
+## Session 交互消息队列（SessionInbox）
+
+普通交互会话（`assistant`）与开放中的 `mission` 会话通过唯一持久化的 `SessionInbox`（`src/session/inbox.ts`、`src/session/inbox-admission.ts`、`src/session/inbox-runner.ts`）承接运行期提交的未准入消息，不再把运行期排队输入提前写入 `MessageTable` 的可变 `pendingDelivery` 行（内部宿主预物化唤醒如调度器 `SessionWake` 与 Task 根消息迁移保持原预绑定身份契约不变）：
+
+- **双车道模型**：`next_turn`（按一次发送一轮 `one-send-one-turn` 顺序排队）与 `next_step`（安全步边界中途引导，不强杀在途 LLM 流或运行中工具，在最近 `SessionLoop` 步边界原子认领并物化为带 `deliveryLane: "next_step"` 标记的规范用户消息）。
+- **原子准入与崩溃自愈**：`claimAndAdmitSessionInbox` 先按当前 `SessionPromptOwner` 代次认领，再在同一 SQLite immediate transaction 内写入规范用户 `Message`/`Part` 并追加 `admitted` 事件；准入前若取消或失败则追加 `returned` 将原条目归还 `next_turn` 队头；若持有认领的进程异常退出，后续读/唤醒通过 `SessionPromptOwner.observation === "dead_or_reused"` 确定性回收认领。
+- **停止即驻留（Park on Stop）**：`POST /session/:sessionID/abort` 默认保留队列（`clearInbox !== true`），取消当前执行后未准入条目进入 `parked: true` 驻留态，不自动续跑，等待用户在队列面板或 API 显式执行单条立即发送（`send_now`）、恢复全部（`POST /session/:sessionID/inbox/resume`）或清空（`DELETE /session/:sessionID/inbox`）；若取消收尾窗口内到达新的主动提交，通过 `wakingAfterAbort` 锁存并在旧执行真正释放后重放一次唤醒。
+- **Continuous Goal 礼让**：当目标会话 `SessionInbox.hasPending(sessionID)` 为真时，`goalContinuationFrontier` 暂缓自动续轮，避免自主目标循环抢跑人类排队或驻留输入。
+- **传输与快照一致**：`session.connected` 快照内联 `conversationSnapshot.inbox`，后续状态变化通过 `SessionInbox.Event.Updated` 经 `session-mirror` 以临时协议事件 `session.inbox.updated` 推送给连接端，前端以单调递增的 `revision` 守卫防止乱序覆盖。

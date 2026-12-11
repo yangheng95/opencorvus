@@ -25,6 +25,8 @@ import { SessionCompaction } from "./compaction"
 import { pruneToolContext } from "./tool-context-pruning-store"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
+import { SessionInbox } from "./inbox"
+import { claimAndAdmitSessionInbox } from "./inbox-admission"
 import { acquireControlLease, currentControlLease, releaseControlLeaseOnErrorPath, renewControlLease } from "@/engine/control-lease"
 import { controlPromptProjection, controlToolContext } from "@/control/prompt"
 import { resolveSessionExecutionAuthority, taskIDForSession } from "@/engine/task-session-lineage"
@@ -3184,7 +3186,8 @@ export namespace SessionLoop {
         !abort.aborted &&
         (SessionPromptState.hasCallbacksBeyondResult(sessionID, result, directory, mode, summaryControlID) ||
           SessionControl.pending(sessionID).some(isActionableSessionControl) ||
-          SessionRuntimeContractStore.hasPendingWake(sessionID))
+          SessionRuntimeContractStore.hasPendingWake(sessionID) ||
+          ((session.kind === "assistant" || session.kind === "mission") && SessionInbox.hasPending(sessionID)))
       // This decision and callback publication are synchronous. A caller that
       // immediately continues after its result either joins retained work or
       // waits for this exact owner's existing reusable receipt.
@@ -3253,7 +3256,12 @@ export namespace SessionLoop {
         }
       }
       if (!abort) return firstResult
-      if (!resume_existing) await terminalizeRecoveredIncompleteAssistant(sessionID)
+      if (!resume_existing) {
+        await terminalizeRecoveredIncompleteAssistant(sessionID)
+        if (session.kind === "assistant" || session.kind === "mission") {
+          SessionInbox.recoverDeadOwnerClaim(sessionID)
+        }
+      }
     } catch (error) {
       if (abort && !resume_existing) SessionPromptState.beginTermination(sessionID, abort, directory)
       SessionRuntimeContractStore.failConsumedWake(sessionID, error)
@@ -3380,7 +3388,8 @@ export namespace SessionLoop {
               const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
               const { visible, deliver } = partitionPendingDelivery(durableMessages, attachedTargets)
               const msgs = visible
-              const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = collectLoopState(msgs)
+              const ownerGeneration = state(directory)[sessionID]?.durableOwner.generation
+              const inboxEligibleSession = session.kind === "assistant" || session.kind === "mission"
               const pendingControls = SessionControl.pending(sessionID)
               for (const control of pendingControls) {
                 if (isActionableSessionControl(control)) continue
@@ -3393,6 +3402,30 @@ export namespace SessionLoop {
               const controls = pendingControls.filter(isActionableSessionControl)
               const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
               const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
+              if (!msgs.some((message) => message.info.role === "user")) {
+                if (
+                  inboxEligibleSession &&
+                  !abort.aborted &&
+                  ownerGeneration &&
+                  controls.length === 0 &&
+                  !runRuntimeContractTurn &&
+                  SessionInbox.hasPending(sessionID)
+                ) {
+                  const admittedBatch = await claimAndAdmitSessionInbox({
+                    session,
+                    target: "next_turn",
+                    ownerGeneration,
+                    abort,
+                  })
+                  if (admittedBatch) {
+                    acceptedInputMessageIDs = undefined
+                    step = 0
+                    continue
+                  }
+                }
+                break
+              }
+              const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = collectLoopState(msgs)
               if (
                 runRuntimeContractTurn &&
                 currentRuntimeContract?.identity.identityKind === "projected-scheduler" &&
@@ -3403,6 +3436,33 @@ export namespace SessionLoop {
                   `Orchestrator wake ${currentRuntimeContract.identity.taskIngressID ?? "<unknown>"} is bound to input ` +
                     `${currentRuntimeContract.identity.inputMessageID}, but Session ${sessionID} current input is ${lastUser.id}`,
                 )
+              }
+              const lastUserAlreadySettled =
+                lastAssistant !== undefined &&
+                Message.acceptsInputMessage(lastAssistant, lastUser.id) &&
+                lastAssistant.time.completed !== undefined
+              if (
+                inboxEligibleSession &&
+                !abort.aborted &&
+                ownerGeneration &&
+                !runRuntimeContractTurn &&
+                controls.length === 0 &&
+                lastUserAlreadySettled &&
+                input.retry_failed_reply !== true &&
+                !attachedTargets.has(lastUser.id) &&
+                SessionInbox.hasPending(sessionID)
+              ) {
+                const admittedBatch = await claimAndAdmitSessionInbox({
+                  session,
+                  target: "next_turn",
+                  ownerGeneration,
+                  abort,
+                })
+                if (admittedBatch) {
+                  acceptedInputMessageIDs = undefined
+                  step = 0
+                  continue
+                }
               }
               if (!runRuntimeContractTurn && controls.length === 0 && shouldEnterStandby({ lastUser, lastAssistant })) {
                 if (!lastAssistant) break
@@ -3643,6 +3703,24 @@ export namespace SessionLoop {
               // once the tool landed use this hook to fire their deferred-stop
               // signal.
               await fireStepHook(sessionID, { step, turn })
+              if (
+                inboxEligibleSession &&
+                !abort.aborted &&
+                ownerGeneration &&
+                !pendingCompaction &&
+                SessionInbox.hasPendingNextStep(sessionID)
+              ) {
+                const steeredBatch = await claimAndAdmitSessionInbox({
+                  session,
+                  target: "next_step",
+                  ownerGeneration,
+                  abort,
+                })
+                if (steeredBatch) {
+                  acceptedInputMessageIDs = undefined
+                  continue
+                }
+              }
               if (turn === "stop") {
                 if (await finalizePrompt(lastUser.id)) {
                   acceptedInputMessageIDs = undefined
@@ -3722,6 +3800,13 @@ export namespace SessionLoop {
         try {
           if (s?.abort.signal === abort) await finish(sessionID, abort, directory)
           SessionRuntimeContractStore.settleConsumedWake(sessionID)
+          if (session.kind === "assistant" || session.kind === "mission") {
+            SessionInbox.recoverDeadOwnerClaim(sessionID)
+            const replayed = SessionInbox.replayPostCancelWakeIfLatched(sessionID, directory)
+            if (!replayed && SessionInbox.hasPending(sessionID)) {
+              SessionInbox.publishCurrentView(sessionID, { activeExecution: false })
+            }
+          }
         } catch (error) {
           SessionRuntimeContractStore.failConsumedWake(sessionID, error)
           log.error("session prompt resources failed to settle", {
@@ -3759,6 +3844,7 @@ export namespace SessionLoop {
       let unsubscribeMessage = () => {}
       let unsubscribeRuntimeWake = () => {}
       let unsubscribeControlWake = () => {}
+      let unsubscribeInboxWake = () => {}
       let wakeTimer: ReturnType<typeof setTimeout> | undefined
       let durablePollTimer: ReturnType<typeof setTimeout> | undefined
       const observedRuntimeWake =
@@ -3773,6 +3859,7 @@ export namespace SessionLoop {
         unsubscribeMessage()
         unsubscribeRuntimeWake()
         unsubscribeControlWake()
+        unsubscribeInboxWake()
         if (wakeTimer !== undefined) clearTimeout(wakeTimer)
         if (durablePollTimer !== undefined) clearTimeout(durablePollTimer)
         abort.removeEventListener("abort", onAbort)
@@ -3796,6 +3883,7 @@ export namespace SessionLoop {
         if (hasUnobservedRuntimeWake()) settle()
       })
       unsubscribeControlWake = SessionControl.subscribeWake(sessionID, settle)
+      unsubscribeInboxWake = SessionInbox.subscribeWake(sessionID, settle)
       abort.addEventListener("abort", onAbort, { once: true })
       if (options?.wakeAt !== undefined) {
         wakeTimer = setTimeout(settle, Math.max(0, options.wakeAt - Date.now()))
@@ -3809,7 +3897,8 @@ export namespace SessionLoop {
             (options?.ignoredActionableControlID !== undefined &&
               (SessionControl.get(options.ignoredActionableControlID)?.status !== "pending" ||
                 (currentControlLease("session_control", options.ignoredActionableControlID)?.expires_at ?? 0) <= Date.now())) ||
-            (options?.ignoredActionableControlID === undefined && MessageStore.hasPendingInput(sessionID)) ||
+            (options?.ignoredActionableControlID === undefined &&
+              (MessageStore.hasPendingInput(sessionID) || SessionInbox.hasPending(sessionID))) ||
             SessionControl.pending(sessionID).some(
               (control) => isActionableSessionControl(control) && control.id !== options?.ignoredActionableControlID,
             )

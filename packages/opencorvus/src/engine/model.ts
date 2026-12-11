@@ -22,6 +22,7 @@ import {
   VisibleComposerReferences,
 } from "@opencorvus-ai/transport-protocol"
 import { BusEvent } from "@/bus/bus-event"
+import { SessionInbox } from "@/session/inbox"
 import {
   TaskCancelledPayload,
   TaskCancellationProjection,
@@ -1103,6 +1104,7 @@ export const SessionConversationConnectionSnapshot = z
     view: TaskConversationView,
     agentView: TaskConversationAgentView,
     history: TaskConversationHistoryState,
+    inbox: SessionInbox.View.optional(),
   })
   .meta({ ref: "SessionConversationConnectionSnapshot" })
 
@@ -1134,6 +1136,7 @@ export const SessionProtocolEventType = z.enum([
   "session.diff",
   "session.error",
   "session.heartbeat",
+  "session.inbox.updated",
 ])
 
 export const SessionProtocolEvent = SessionEventEnvelope.extend({

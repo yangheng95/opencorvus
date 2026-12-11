@@ -1,0 +1,224 @@
+/* ── Session Message Queue Dock ──
+ * Docked directly above the composer card inside `.chat-composer-stack`.
+ * Styled after DeepSeek Harness (`dsh`) `QueueDock.module.css` using
+ * OpenCorvus's canonical Corvus Satin radius, spacing, elevation, and surface tokens. */
+
+.oc-queue-dock {
+  box-sizing: border-box;
+  /* Inset strictly inside `.chat-input`'s 22px (`--oc-radius-2xl`) top corner curve
+     so the square bottom edge tucks cleanly into the flat top border below. */
+  width: calc(100% - var(--ui-gap-4xl) - var(--ui-gap-md));
+  margin: 0 auto calc(0px - var(--ui-gap-sm) - var(--ui-gap-xs));
+  position: relative;
+  z-index: var(--ui-z-decoration);
+}
+
+.oc-queue-dock__panel {
+  position: relative;
+  overflow: hidden;
+  padding-bottom: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-medium) var(--oc-radius-medium) 0 0;
+  background: color-mix(in srgb, var(--surface-elevated) 92%, var(--surface-inset));
+  border: var(--oc-border-width) solid var(--border-strong);
+  border-bottom: 0;
+  box-shadow: var(--shadow-canvas);
+}
+
+.oc-queue-dock__header-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-height: calc(34px * var(--ui-scale));
+  padding: var(--ui-gap-3xs) var(--ui-gap-md);
+}
+
+.oc-queue-dock__header-toggle {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: calc(28px * var(--ui-scale));
+  padding: 0;
+  border: 0;
+  border-radius: var(--oc-radius-soft);
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.oc-queue-dock__header-toggle:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.oc-queue-dock__header-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 var(--oc-border-width) var(--accent-ring);
+}
+
+.oc-queue-dock__header-toggle:disabled {
+  cursor: default;
+}
+
+.oc-queue-dock__lead {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.oc-queue-dock__count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.oc-queue-dock__chevron {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.oc-queue-dock[data-parked="true"] .oc-queue-dock__chevron {
+  margin-left: 0;
+}
+
+.oc-queue-dock__parked-actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  margin-left: auto;
+}
+
+.oc-queue-dock__error {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm) var(--ui-gap-xs) var(--ui-gap-md);
+  border-top: var(--oc-border-width) solid var(--border);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+  color: var(--bad);
+  font-size: var(--ui-font-caption);
+}
+
+.oc-queue-dock__error > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.oc-queue-dock__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: calc(184px * var(--ui-scale));
+  overflow-y: auto;
+}
+
+.oc-queue-dock__list[hidden] {
+  display: none;
+}
+
+.oc-queue-dock__header-bar + .oc-queue-dock__list {
+  border-top: var(--oc-border-width) solid var(--border);
+}
+
+.oc-queue-dock__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  min-height: calc(36px * var(--ui-scale));
+  padding: var(--ui-gap-xs) var(--ui-gap-sm) var(--ui-gap-xs) var(--ui-gap-md);
+}
+
+.oc-queue-dock__row + .oc-queue-dock__row {
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.oc-queue-dock__row--pending {
+  opacity: var(--ui-opacity-dim);
+}
+
+.oc-queue-dock__content {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.oc-queue-dock__preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-font-secondary);
+  color: var(--text-soft);
+}
+
+.oc-queue-dock__lane-badge,
+.oc-queue-dock__parked-badge,
+.oc-queue-dock__attachment-badge {
+  flex: none;
+}
+
+.oc-queue-dock__attachment-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+}
+
+.oc-queue-dock__editor {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--oc-density-chip-height);
+  padding: 0 var(--ui-gap-md);
+  border: var(--oc-border-width) solid var(--accent-ring);
+  border-radius: var(--oc-radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--ui-font-secondary);
+  outline: none;
+}
+
+.oc-queue-dock__actions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-gap-3xs);
+}
+
+.oc-queue-dock__action.oc-button {
+  --oc-button-height: var(--oc-density-chip-height);
+  width: var(--oc-density-chip-height);
+  min-width: var(--oc-density-chip-height);
+  height: var(--oc-density-chip-height);
+}
+
+.oc-queue-dock__status {
+  flex: none;
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
+  white-space: nowrap;
+  padding-right: var(--ui-gap-xs);
+}
+
+/* Composer busy-mode pill in the composer footer right toolbar */
+.composer-busy-mode-toggle.oc-button {
+  gap: var(--ui-gap-3xs);
+  padding-inline: var(--ui-gap-md);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  white-space: nowrap;
+}

@@ -4,6 +4,7 @@ import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { ProtocolStore } from "@/protocol/store"
 import { Question } from "@/question"
 import { Message, Session } from "@/session"
+import { SessionInbox } from "@/session/inbox"
 import { isStandaloneInteractionSession, sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
 import { originSourceFromMessageExtra, overlayMeta } from "./message-identity"
 import { Database, eq } from "@/storage/db"
@@ -283,6 +284,14 @@ function mapSessionBusEvent(
     return {
       type: "config.changed",
       summary: "Session config changed",
+      payload,
+    }
+  }
+  if (event.type === SessionInbox.Event.Updated.type) {
+    const payload = stampSessionEventPayload(sessionID, props)
+    return {
+      type: "session.inbox.updated",
+      summary: "Session inbox updated",
       payload,
     }
   }

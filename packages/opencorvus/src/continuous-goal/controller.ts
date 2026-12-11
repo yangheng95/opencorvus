@@ -1,6 +1,7 @@
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { MessageTable } from "@/session/session.sql"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionInbox } from "@/session/inbox"
 import { SessionWake } from "@/session/wake"
 import { Message } from "@/session/message"
 import { Identifier } from "@/id/id"
@@ -60,7 +61,8 @@ function latestUser(sessionID: string) {
 
 /** Ready frontiers are facts, never process-local spinner state. */
 export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
-  if (goalScopeSessionIDs(owner).some((id) => SessionPromptOwner.activeExecution(id))) return undefined
+  const scopeIDs = goalScopeSessionIDs(owner)
+  if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id))) return undefined
   if (owner.kind === "task") {
     if ((pendingInteractionCounts([owner.id]).get(owner.id) ?? 0) > 0) return undefined
     if (listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length) return undefined

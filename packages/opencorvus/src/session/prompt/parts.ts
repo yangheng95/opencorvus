@@ -121,6 +121,10 @@ export type UserMessagePersistenceHooks = {
   preflightBundle?: (message: Message.User, parts: Message.Part[]) => void
   /** Register post-commit ownership effects before Message visibility effects. */
   beforeVisibilityEffects?: (message: Message.User, parts: Message.Part[]) => void
+  /** Durable inbox lane admitting this message (`next_step` marks mid-turn steering). */
+  deliveryLane?: "next_turn" | "next_step"
+  /** Inbox-admitted messages are already delivered at the current turn/step boundary. */
+  skipPendingDelivery?: boolean
 }
 
 export type MaterializedUserMessage = {
@@ -729,7 +733,7 @@ export async function persistMaterializedUserMessage(
   materialized: MaterializedUserMessage,
   persistence: Omit<UserMessagePersistenceHooks, "prepared"> = {},
 ) {
-  const { info, parts } = consumeMaterializedUserMessageForPersistence(materialized)
+  const { info, parts } = consumeMaterializedUserMessageForPersistence(materialized, persistence)
 
   // Persist the message atomically so no observer can ever see a header-only
   // message if the process dies between the message row and its parts.
@@ -759,15 +763,19 @@ export async function persistMaterializedUserMessage(
   return persistedUserMessageReceipt(materialized, persisted)
 }
 
-function consumeMaterializedUserMessageForPersistence(materialized: MaterializedUserMessage) {
+function consumeMaterializedUserMessageForPersistence(
+  materialized: MaterializedUserMessage,
+  persistence?: Pick<UserMessagePersistenceHooks, "deliveryLane" | "skipPendingDelivery">,
+) {
   if (!materializedUserMessages.has(materialized)) {
     throw new Error("Unrecognized materialized user message")
   }
   materializedUserMessages.delete(materialized)
   // The materialized snapshot is deep-frozen; the persistence copy is where
-  // write-time facts like pendingDelivery may still be stamped.
+  // write-time facts like pendingDelivery or deliveryLane may still be stamped.
   const info = { ...materialized.info }
-  markPendingDeliveryIfTurnInFlight(info)
+  if (persistence?.deliveryLane) info.deliveryLane = persistence.deliveryLane
+  if (persistence?.skipPendingDelivery !== true) markPendingDeliveryIfTurnInFlight(info)
   return { info, parts: materialized.parts }
 }
 
@@ -801,7 +809,7 @@ export function persistMaterializedUserMessageInTransaction(
     commitBundle: NonNullable<UserMessagePersistenceHooks["commitBundle"]>
   },
 ) {
-  const { info, parts } = consumeMaterializedUserMessageForPersistence(materialized)
+  const { info, parts } = consumeMaterializedUserMessageForPersistence(materialized, persistence)
 
   const bundle = {
     info,

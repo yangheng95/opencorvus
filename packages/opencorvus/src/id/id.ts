@@ -41,6 +41,8 @@ export namespace Identifier {
     protocol_event: "pev",
     protocol_inbox: "pib",
     session_control: "sctl",
+    session_inbox_item: "inb",
+    session_inbox_event: "ibe",
     worker_turn_descriptor: "wtd",
     decision_log: "dlog",
     metric_spec: "mts",

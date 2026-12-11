@@ -48,6 +48,7 @@ import {
 import { formatErrorDetails } from "./diagnostics"
 import { AppLog } from "../utils/log"
 import { isSubagentActivityRecord } from "../utils/subagent-presentation"
+import { applySessionInboxView, isSessionInboxView } from "../store/session-inbox"
 import { conversationEventOwner } from "./event-policy"
 import { conversationHistoryPath } from "./conversation-history-path"
 import { captureMainReadingPosition } from "../store/conversation-ui"
@@ -516,6 +517,9 @@ export function mergeSessionConnectionSnapshot(
       commitPreparedConversationView(preparedConversation)
       hydrateConversationAgentView(sourceKey(source), agentView, { validated: true })
     })
+    if (isSessionInboxView(snapshot.inbox)) {
+      applySessionInboxView(snapshot.inbox, { force: true })
+    }
   })
   historySource = source
   historyState = history

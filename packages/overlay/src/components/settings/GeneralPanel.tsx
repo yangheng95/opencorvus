@@ -6,7 +6,9 @@ import { ensureDesktopNotificationPermission } from "../../services/desktop-noti
 import { logExportOutcome, startLogSupportBundleExport } from "../../services/log-export"
 import { appStore } from "../../store/app"
 import { Button } from "../ui/Button"
+import { SegmentedControl } from "../ui/SegmentedControl"
 import { Switch } from "../ui/Switch"
+import { busyEnterBehavior, setBusyEnterBehavior, type BusyEnterBehavior } from "../../store/session-inbox"
 import { PermissionsSettingsGroup } from "./PermissionsPanel"
 import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
 import { inSecureContext } from "../../utils/secure-context"
@@ -154,6 +156,23 @@ export default function GeneralPanel() {
         <Show when={gitPreferenceError()}>
           <Feedback tone="error">{gitPreferenceError()}</Feedback>
         </Show>
+        <SettingsRow
+          title={t("settings.busy_enter_behavior")}
+          desc={t("settings.busy_enter_behavior_hint")}
+          align="center"
+          actions={
+            <SegmentedControl<BusyEnterBehavior>
+              size="sm"
+              options={[
+                { value: "queue", label: t("settings.busy_enter_queue") },
+                { value: "steer", label: t("settings.busy_enter_steer") },
+              ]}
+              value={busyEnterBehavior()}
+              ariaLabel={t("settings.busy_enter_behavior")}
+              onChange={(value) => setBusyEnterBehavior(value)}
+            />
+          }
+        />
         <SettingsRow
           title={t("settings.log_export_label")}
           desc={t("settings.log_export_hint")}

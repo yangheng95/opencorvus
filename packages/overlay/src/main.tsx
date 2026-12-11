@@ -3263,6 +3263,15 @@ function OverlayRoot() {
           conversationExperience={conversationSourceExperience()}
           composerIntent={composerIntent()}
           activeComposerContext={activeComposerContext()}
+          sessionInbox={(() => {
+            const sessionID = activeSessionID()
+            const source = boardStore.selectedSource
+            if (!sessionID || source?.kind !== "session" || source.id !== sessionID || selectedArchived() || selectionReadError()) {
+              return undefined
+            }
+            const directory = (optionalConversationSourceDirectory(source) ?? activeDirectory()).trim()
+            return directory ? { sessionID, directory } : undefined
+          })()}
           onComposerIntentChange={(intent) =>
             runUserNavigation("composer.mode-change", () => handleComposerIntentChange(intent))
           }
@@ -3403,6 +3412,7 @@ function OverlayRoot() {
               authority,
               composerDraftKey: panelComposerDraftKey(),
               onAccepted: submission.onAccepted,
+              queueLane: directives.queueLane,
             })
             if (!isApiAuthorityCurrent(authority)) return result
             if (refreshMissionLedger) refreshWorkLedgerViews()

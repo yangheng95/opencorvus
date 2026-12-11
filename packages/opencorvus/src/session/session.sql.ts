@@ -480,6 +480,87 @@ export const SessionPromptOwnerTable = sqliteTable(
   (table) => [index("session_prompt_owner_project_idx").on(table.project_id)],
 )
 
+export type SessionInboxSourceKind = "user" | "mission" | "goal_controller" | "subagent" | "tool_context"
+
+export type SessionInboxLane = "next_turn" | "next_step"
+
+export type SessionInboxEventKind =
+  | "enqueued"
+  | "edited"
+  | "moved"
+  | "promoted"
+  | "removed"
+  | "cleared"
+  | "claimed"
+  | "admitted"
+  | "returned"
+
+/** Immutable submitted interactive/steerable message item staged in a Session's durable inbox. */
+export const SessionInboxItemTable = sqliteTable(
+  "session_inbox_item",
+  {
+    id: text().primaryKey(),
+    session_id: text()
+      .notNull()
+      .references(() => SessionTable.id, { onDelete: "cascade" }),
+    request_id: text(),
+    source_kind: text().notNull().$type<SessionInboxSourceKind>(),
+    author: text().notNull(),
+    agent: text().notNull(),
+    model: text({ mode: "json" }).$type<{ providerID: string; modelID: string } | null>(),
+    parts: text({ mode: "json" }).notNull().$type<Record<string, unknown>[]>(),
+    metadata: text({ mode: "json" }).$type<Record<string, unknown> | null>(),
+    time_created: integer().notNull(),
+  },
+  (table) => [
+    index("session_inbox_item_session_idx").on(table.session_id, table.time_created, table.id),
+    uniqueIndex("session_inbox_item_request_idx")
+      .on(table.session_id, table.request_id)
+      .where(sql`${table.request_id} IS NOT NULL`),
+    check(
+      "session_inbox_item_shape",
+      sql`
+      ${table.source_kind} IN ('user', 'mission', 'goal_controller', 'subagent', 'tool_context')
+      AND length(trim(${table.author})) > 0
+      AND length(trim(${table.agent})) > 0
+      AND json_type(${table.parts}) = 'array'
+      AND (${table.model} IS NULL OR (
+        json_type(${table.model}) = 'object'
+        AND json_type(${table.model}, '$.providerID') = 'text'
+        AND json_type(${table.model}, '$.modelID') = 'text'
+      ))
+      AND (${table.metadata} IS NULL OR json_type(${table.metadata}) = 'object')
+    `,
+    ),
+  ],
+)
+
+/** Append-only ordered inbox transition fact log; active queue order and claims are pure projections. */
+export const SessionInboxEventTable = sqliteTable(
+  "session_inbox_event",
+  {
+    id: text().primaryKey(),
+    session_id: text()
+      .notNull()
+      .references(() => SessionTable.id, { onDelete: "cascade" }),
+    seq: integer().notNull(),
+    kind: text().notNull().$type<SessionInboxEventKind>(),
+    payload: text({ mode: "json" }).notNull().$type<Record<string, unknown>>(),
+    time_created: integer().notNull(),
+  },
+  (table) => [
+    uniqueIndex("session_inbox_event_session_seq_idx").on(table.session_id, table.seq),
+    check(
+      "session_inbox_event_shape",
+      sql`
+      ${table.seq} >= 1
+      AND ${table.kind} IN ('enqueued', 'edited', 'moved', 'promoted', 'removed', 'cleared', 'claimed', 'admitted', 'returned')
+      AND json_type(${table.payload}) = 'object'
+    `,
+    ),
+  ],
+)
+
 export const WorkerTurnDescriptorTable = sqliteTable(
   "worker_turn_descriptor",
   {

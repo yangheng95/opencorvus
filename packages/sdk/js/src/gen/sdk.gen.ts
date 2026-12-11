@@ -515,6 +515,18 @@ import type {
   SessionForkResponses,
   SessionGetErrors,
   SessionGetResponses,
+  SessionInboxClearErrors,
+  SessionInboxClearResponses,
+  SessionInboxEnqueueErrors,
+  SessionInboxEnqueueResponses,
+  SessionInboxGetErrors,
+  SessionInboxGetResponses,
+  SessionInboxRemoveErrors,
+  SessionInboxRemoveResponses,
+  SessionInboxResumeErrors,
+  SessionInboxResumeResponses,
+  SessionInboxUpdateErrors,
+  SessionInboxUpdateResponses,
   SessionInitErrors,
   SessionInitResponses,
   SessionListGlobalErrors,
@@ -12609,6 +12621,237 @@ export class Conversation2 extends HeyApiClient {
   }
 }
 
+export class Inbox extends HeyApiClient {
+  /**
+   * Clear pending session inbox
+   *
+   * Explicitly cancel and remove all pending queued and steering items from the session inbox.
+   */
+  public clear<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<SessionInboxClearResponses, SessionInboxClearErrors, ThrowOnError>({
+      url: "/session/{sessionID}/inbox",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Get session inbox queue
+   *
+   * Return the durable dual-lane inbox projection (next_turn follow-ups, next_step steers, parked state, and capabilities) for a session.
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionInboxGetResponses, SessionInboxGetErrors, ThrowOnError>({
+      url: "/session/{sessionID}/inbox",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Enqueue session inbox message
+   *
+   * Persist an interactive follow-up (next_turn) or mid-turn steering (next_step) message into the session's durable inbox and wake the driver without blocking on turn completion.
+   */
+  public enqueue<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+      agent?: string
+      lane?: "next_turn" | "next_step"
+      model?: {
+        modelID: string
+        providerID: string
+      }
+      parts: Array<TextPartInput | FilePartInput>
+      requestID?: string
+      wakeup?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+            { in: "body", key: "agent" },
+            { in: "body", key: "lane" },
+            { in: "body", key: "model" },
+            { in: "body", key: "parts" },
+            { in: "body", key: "requestID" },
+            { in: "body", key: "wakeup" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionInboxEnqueueResponses, SessionInboxEnqueueErrors, ThrowOnError>(
+      {
+        url: "/session/{sessionID}/inbox",
+        ...options,
+        ...params,
+        headers: {
+          "Content-Type": "application/json",
+          ...options?.headers,
+          ...params.headers,
+        },
+      },
+    )
+  }
+
+  /**
+   * Resume parked session inbox
+   *
+   * Wake the session driver to resume draining parked inbox items (for example after Stop).
+   */
+  public resume<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<SessionInboxResumeResponses, SessionInboxResumeErrors, ThrowOnError>({
+      url: "/session/{sessionID}/inbox/resume",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Remove pending session inbox item
+   *
+   * Cancel and remove a single pending item from the session inbox.
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      itemID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "itemID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).delete<SessionInboxRemoveResponses, SessionInboxRemoveErrors, ThrowOnError>(
+      {
+        url: "/session/{sessionID}/inbox/{itemID}",
+        ...options,
+        ...params,
+      },
+    )
+  }
+
+  /**
+   * Update pending session inbox item
+   *
+   * Edit text, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.
+   */
+  public update<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      itemID: string
+      directory?: string
+      body:
+        | {
+            kind: "edit"
+            text: string
+          }
+        | {
+            kind: "move"
+            toIndex: number
+          }
+        | {
+            kind: "steer"
+          }
+        | {
+            kind: "send_now"
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "path", key: "itemID" },
+            { in: "query", key: "directory" },
+            { key: "body", map: "body" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).patch<SessionInboxUpdateResponses, SessionInboxUpdateErrors, ThrowOnError>({
+      url: "/session/{sessionID}/inbox/{itemID}",
+      ...options,
+      ...params,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+        ...params.headers,
+      },
+    })
+  }
+}
+
 export class Session4 extends HeyApiClient {
   /**
    * List sessions
@@ -13662,6 +13905,11 @@ export class Session4 extends HeyApiClient {
   private _conversation?: Conversation2
   get conversation2(): Conversation2 {
     return (this._conversation ??= new Conversation2({ client: this.client }))
+  }
+
+  private _inbox?: Inbox
+  get inbox(): Inbox {
+    return (this._inbox ??= new Inbox({ client: this.client }))
   }
 }
 

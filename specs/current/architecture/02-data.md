@@ -103,7 +103,7 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 ## 数据库版本化迁移
 
-当前版本为 18，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
+当前版本为 19，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
 `src/storage/migrations/index.ts`，每版保存完整、不可改写的目标 SQL；后续结构或持久
 payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一已完成版本，当前
 `SCHEMA_DDL` 与 typed schema 继续定义唯一业务 reader/writer。`check:database-migrations`
@@ -155,6 +155,8 @@ payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一�
 版本 17 追加只读派生的历史用户输入全文索引 `conversation_user_fts(content, part_id, message_id, project_id)` 与 `AFTER DELETE ON part` 级联清理触发器。迁移沿既有自动备份与独占事务回填当前非 `system`、未软删会话中真实用户输入（`role='user'`、`author='user'`、`copySources IS NULL`、`type='text'`、非 `context`/`control`/`system`）的脱敏文本，复用版本 14 的确定性汉字码点边界转换，不修改任何 `session`、`message` 或 `part` 权威行。`Session` 规范 Part 写入在同一事务同步该派生索引，会话改名、归档与 Task 根消息跨会话移动在查询期直连权威表读取最新元数据，不存在双源正文。
 
 版本 18 在不改写已交付版本 17 的前提下重建派生索引 `conversation_user_fts(content, part_id, message_id)`，以 `part.rowid` 作为 FTS5 主键 `rowid`，并将 `AFTER DELETE ON part` 触发器升级为按 `OLD.rowid` 精确删除（避免删除/同步 Part 时全表扫描 FTS5 占住写锁）。同时移除易在 `ProjectIdentityConvergence` 后失真的派生 `project_id` 列，统一由实时 `session.project_id` 判定项目归属；迁移按 `part.rowid` 500 行分批流式回填并对派生投影做 NUL 字符安全规范化，权威 `session`/`message`/`part` 表行字节保持不变。
+
+版本 19 追加会话级交互消息队列的两张纯追加表：`session_inbox_item`（不可变提交载体，含按 `(session_id, request_id)` 唯一幂等键与原始 `parts`/`model`/`metadata`）和 `session_inbox_event`（按 `(session_id, seq)` 严格单调的入队/编辑/排序/升级引导/删除/清空/认领/准入/归还生命周期事件），并附加 SQLite 不可变更新拦截触发器及已软删 Session（存在 `session.deleted` 协议事件）写入围栏。迁移复用既有 WAL 独占锁自动备份与单事务升级，不改写任何历史表行；队列当前视图（`nextTurn` / `nextStep` / `activeClaim` / `revision`）由纯归约器从追加事实确定性推导，不存在可变状态列或影子位序表。
 
 所有 CLI、服务及子执行进程经 `Database.Client` 在业务访问/恢复前进入同一个迁移器。
 旧版文件升级要求实际 Write-Ahead Logging（WAL，预写日志）模式，在原连接上取得
