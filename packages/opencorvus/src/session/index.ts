@@ -36,6 +36,7 @@ import { copyMessageInteractiveArtifactsInTransaction } from "@/interactive-arti
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
+import { SessionEventLog } from "./event-log"
 import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
@@ -1615,6 +1616,41 @@ export namespace Session {
         })
         .onConflictDoUpdate({ target: MessageTable.id, set: { data } })
         .run()
+      if (!existing && persistedMessage.role === "user") {
+        SessionEventLog.appendInTransaction(db, {
+          sessionID,
+          kind: "user_input",
+          refID: id,
+          payload: {
+            message_id: id,
+            role: "user",
+            author: persistedMessage.author,
+            agent: persistedMessage.agent,
+          },
+          timeCreated: time_created,
+        })
+      } else if (
+        persistedMessage.role === "assistant" &&
+        (!existing ||
+          (existing.data.role === "assistant" &&
+            !("completed" in existing.data.time && existing.data.time.completed !== undefined) &&
+            persistedMessage.time.completed !== undefined))
+      ) {
+        SessionEventLog.appendInTransaction(db, {
+          sessionID,
+          kind: "assistant_turn",
+          refID: id,
+          payload: {
+            message_id: id,
+            role: "assistant",
+            parent_id: persistedMessage.parentID,
+            agent: persistedMessage.agent,
+            ...(persistedMessage.finish ? { finish: persistedMessage.finish } : {}),
+            ...(persistedMessage.time.completed !== undefined ? { completed_at: persistedMessage.time.completed } : {}),
+          },
+          timeCreated: persistedMessage.time.completed ?? time_created,
+        })
+      }
       commit?.(db)
       if (persistedMessage.role === "assistant" && persistedMessage.time.completed !== undefined) {
         PermissionAuthority.retireMessageContinuations({ sessionID, messageID: id })
@@ -2436,6 +2472,18 @@ export namespace Session {
             time_created: time,
             data: request,
           }).run()
+          SessionEventLog.appendInTransaction(db, {
+            sessionID,
+            kind: "tool_call",
+            refID: id,
+            payload: {
+              part_id: id,
+              message_id: messageID,
+              call_id: request.callID,
+              tool: request.tool,
+            },
+            timeCreated: time,
+          })
           wrotePart = true
         }
         let outcome = toolOutcomeData(part)
@@ -2493,6 +2541,18 @@ export namespace Session {
               data: outcome,
               time_created: time,
             }).run()
+            SessionEventLog.appendInTransaction(db, {
+              sessionID,
+              kind: "tool_result",
+              refID: id,
+              payload: {
+                outcome_id: outcomeID,
+                part_id: id,
+                message_id: messageID,
+                outcome: outcome.outcome,
+              },
+              timeCreated: time,
+            })
             wrotePart = true
           }
         }
@@ -2556,6 +2616,19 @@ export namespace Session {
         partData: data as PartData,
         isNewPart,
       })
+      if (isNewPart && part.type === "compaction") {
+        SessionEventLog.appendInTransaction(db, {
+          sessionID,
+          kind: "compaction_checkpoint",
+          refID: id,
+          payload: {
+            part_id: id,
+            message_id: messageID,
+            auto: part.auto,
+          },
+          timeCreated: time,
+        })
+      }
       wrotePart = true
       if (publishAfterCommit) publishPartUpdated()
     }

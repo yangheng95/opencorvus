@@ -7,6 +7,7 @@ import toolContextPruningGuards from "./migrations/0016-tool-context-pruning-gua
 import conversationUserSearchKeyed from "./migrations/0018-conversation-user-search-keyed.sql" with { type: "text" }
 import conversationUserSearchKeyedGuards from "./migrations/0018-conversation-user-search-keyed-guards.sql" with { type: "text" }
 import sessionInboxGuards from "./migrations/0019-session-inbox-guards.sql" with { type: "text" }
+import sessionEventLogGuards from "./migrations/0021-session-event-log-guards.sql" with { type: "text" }
 
 type Column = ReturnType<typeof getTableConfig>["columns"][number]
 type IndexColumn = ReturnType<typeof getTableConfig>["indexes"][number]["config"]["columns"][number]
@@ -4758,4 +4759,4 @@ WHEN EXISTS (SELECT 1 FROM engine_task WHERE id=OLD.task_id)
 BEGIN SELECT RAISE(ABORT, 'engine_progress_snapshot: immutable authored checkpoint'); END;
 `
 
-export const SCHEMA_DDL = `${generatedSchemaDdl()}\n\n${STORAGE_EXTENSION_DDL}\n\n${taskOperatorMessageRequest}\n\n${toolContextPruningGuards}\n\n${conversationUserSearchKeyed}\n\n${conversationUserSearchKeyedGuards}\n\n${sessionInboxGuards}`
+export const SCHEMA_DDL = `${generatedSchemaDdl()}\n\n${STORAGE_EXTENSION_DDL}\n\n${taskOperatorMessageRequest}\n\n${toolContextPruningGuards}\n\n${conversationUserSearchKeyed}\n\n${conversationUserSearchKeyedGuards}\n\n${sessionInboxGuards}\n\n${sessionEventLogGuards}`

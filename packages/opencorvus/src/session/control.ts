@@ -2,12 +2,8 @@ import z from "zod"
 import { and, asc, eq, isNull } from "@/storage/db"
 import { Database } from "@/storage/db"
 import { Identifier } from "@/id/id"
-import {
-  SessionControlEventTable,
-  SessionControlRecordTable,
-  type SessionControlKind,
-  type SessionControlStatus,
-} from "./session.sql"
+import { SessionEventLog } from "./event-log"
+import { SessionControlEventTable, SessionControlRecordTable, type SessionControlKind, type SessionControlStatus } from "./session.sql"
 import { isDeepStrictEqual } from "node:util"
 import { assertControlLeaseInTransaction, releaseControlLeaseInTransaction } from "@/engine/control-lease"
 
@@ -136,6 +132,17 @@ export namespace SessionControl {
         .onConflictDoNothing()
         .run()
     }
+    SessionEventLog.appendInTransaction(db, {
+      sessionID: input.sessionID,
+      kind: "session_control",
+      refID: id,
+      payload: {
+        control_id: id,
+        control_kind: input.kind,
+        action: input.status && input.status !== "pending" ? input.status : "created",
+      },
+      timeCreated: now,
+    })
     return project(db, persisted)
   }
 
@@ -288,6 +295,20 @@ export namespace SessionControl {
           ownerOccurrenceID: input.lease.ownerOccurrenceID,
           now: input.lease.now,
         })
+      SessionEventLog.appendInTransaction(db, {
+        sessionID: input.sessionID,
+        kind: "session_control",
+        refID: input.id,
+        payload: {
+          control_id: input.id,
+          control_kind: current.kind,
+          action: input.kind,
+        },
+        timeCreated: now,
+      })
+      Database.effect(() => {
+        for (const wake of [...(wakeWaiters.get(input.sessionID) ?? [])]) wake()
+      })
       return project(db, current)
     })
   }

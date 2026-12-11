@@ -103,12 +103,18 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 ## 数据库版本化迁移
 
-当前版本为 19，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
+当前版本为 21，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
 `src/storage/migrations/index.ts`，每版保存完整、不可改写的目标 SQL；后续结构或持久
 payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一已完成版本，当前
 `SCHEMA_DDL` 与 typed schema 继续定义唯一业务 reader/writer。`check:database-migrations`
 在 typecheck 和正式构建中实例化两份内存 SQLite，比较当前对象与最后迁移目标的实际结构。
 它不依赖可变源码摘要。
+
+### Append-Only `session_event` 事件日志与事件驱动待机唤醒（版本 21）
+
+- **不可变纯追加事件流**：`session_event`（`SessionEventTable`，主键 `(session_id, seq)` 严格单调递增）随 `MessageTable`、`ToolPartRequestTable`、`ToolPartOutcomeTable`、`PartTable`（`compaction`）与 `SessionControl` 在同一 SQLite 写事务内原子追加 `user_input`、`assistant_turn`、`tool_call`、`tool_result`、`compaction_checkpoint`、`permission_decision`、`session_control` 事实；触发器 `session_event_no_update`、`session_event_no_delete`（存活会话禁止单行删除，整会话删除仍级联）与 `deleted_session_event_no_insert` 强制保障不可变性。版本 21 迁移（`0021-session-event-log`）在备份与独占事务内将存量活跃会话历史无损回填进 `session_event`，不修改任何既有表数据。
+- **JSONL Rollout 导出/导入与纯函数投影**：`src/session/event-log.ts`（`SessionEventLog`）提供 `exportJsonl` / `parseJsonl` / `importJsonl` 与纯函数投影 `projectSummary`，支持离线调试、重放与审计。
+- **事件驱动待机唤醒（消除 `pollDurableWake` 轮询）**：`SessionLoop` 的 `waitForUserMessage` 彻底移除 100ms–500ms 定时 SQLite 轮询循环，改由同进程提交后事件回调（`SessionEventLog.subscribeWake`、`SessionControl.subscribeWake`、`SessionInbox.subscribeWake`、`subscribeControlLeaseRelease`、`Bus`、`SessionRuntimeContractStore.subscribeWake`）、单次 `wakeAt` 截止定时器，以及基于 OS 文件变更通知 + `PRAGMA data_version` 的跨进程唤醒（`SessionEventLog.subscribeExternalDatabaseWake`）驱动。
 
 构建入口必须在求值运行模块前绑定唯一仓库专用
 `.scratch/package-runtime`，不能继承应用的 `OPENCORVUS_HOME` 作为构建数据目录。

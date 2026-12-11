@@ -169,6 +169,11 @@ const CONTROL_STATE_INVENTORY = {
     causal: ["seq"],
     fact: ["kind", "payload", "time_created"],
   }),
+  SessionEventTable: inventory({
+    identity: ["session_id", "ref_id"],
+    causal: ["seq"],
+    fact: ["kind", "payload", "time_created"],
+  }),
   AutomationTable: inventory({
     identity: ["id", "definition_id", "revision", "project_id", "session_id"],
     input: [
@@ -410,6 +415,7 @@ try {
     key === "SessionPromptOwnerTable" ||
     key === "SessionInboxItemTable" ||
     key === "SessionInboxEventTable" ||
+    key === "SessionEventTable" ||
     key === "MessageTable" ||
     key === "PartTable" ||
     key === "ToolPartRequestTable" ||
@@ -486,6 +492,7 @@ try {
     "engine_interaction_outcome_no_update", "engine_interaction_outcome_no_delete",
     "session_control_record_no_update", "session_control_record_no_delete",
     "session_control_event_no_update", "session_control_event_no_delete",
+    "session_event_no_update", "session_event_no_delete",
     "engine_build_observation_cleanup_no_update", "engine_build_observation_cleanup_no_delete",
     "engine_build_observation_cleanup_receipt_no_update", "engine_build_observation_cleanup_receipt_no_delete",
     "permission_policy_no_update", "permission_policy_no_delete",

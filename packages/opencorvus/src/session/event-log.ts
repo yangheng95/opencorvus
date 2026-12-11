@@ -1,0 +1,326 @@
+import fs from "node:fs"
+import path from "node:path"
+import z from "zod"
+import { Database, and, asc, desc, eq, gt, inArray } from "@/storage/db"
+import { SessionEventTable, type SessionEventKind } from "./session.sql"
+import { Log } from "@/util/log"
+
+const log = Log.create({ service: "session.event-log" })
+
+export const SessionEventKindSchema = z.enum([
+  "user_input",
+  "assistant_turn",
+  "tool_call",
+  "tool_result",
+  "compaction_checkpoint",
+  "permission_decision",
+  "session_control",
+])
+
+export const SessionEventRecordSchema = z
+  .object({
+    session_id: z.string().min(1),
+    seq: z.number().int().positive(),
+    kind: SessionEventKindSchema,
+    ref_id: z.string().min(1),
+    payload: z.record(z.string(), z.unknown()),
+    time_created: z.number().int(),
+  })
+  .strict()
+
+export type SessionEventRecord = z.infer<typeof SessionEventRecordSchema>
+
+export const SessionEventRolloutLineSchema = z
+  .object({
+    version: z.literal(1),
+    session_id: z.string().min(1),
+    seq: z.number().int().positive(),
+    kind: SessionEventKindSchema,
+    ref_id: z.string().min(1),
+    time_created: z.number().int(),
+    payload: z.record(z.string(), z.unknown()),
+  })
+  .strict()
+
+export type SessionEventRolloutLine = z.infer<typeof SessionEventRolloutLineSchema>
+
+export interface SessionEventSummary {
+  readonly totalEvents: number
+  readonly latestSeq: number
+  readonly counts: Readonly<Record<SessionEventKind, number>>
+  readonly toolCallCounts: Readonly<Record<string, number>>
+  readonly lastCompactionSeq?: number
+}
+
+export interface AppendSessionEventInput {
+  readonly sessionID: string
+  readonly kind: SessionEventKind
+  readonly refID: string
+  readonly payload: Record<string, unknown>
+  readonly timeCreated?: number
+}
+
+const wakeWaiters = new Map<string, Set<() => void>>()
+
+function notifyWake(sessionID: string): void {
+  const listeners = wakeWaiters.get(sessionID)
+  if (!listeners || listeners.size === 0) return
+  for (const listener of [...listeners]) {
+    try {
+      listener()
+    } catch (error) {
+      log.warn("session event-log wake listener failed", {
+        sessionID,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+}
+
+function readDataVersion(): number | undefined {
+  try {
+    const rows = Database.allFinalized<{ data_version: number }>("PRAGMA data_version")
+    return rows[0]?.data_version
+  } catch {
+    return undefined
+  }
+}
+
+function mapRow(row: typeof SessionEventTable.$inferSelect): SessionEventRecord {
+  return {
+    session_id: row.session_id,
+    seq: row.seq,
+    kind: row.kind,
+    ref_id: row.ref_id,
+    payload: row.payload,
+    time_created: row.time_created,
+  }
+}
+
+export namespace SessionEventLog {
+  /**
+   * Appends one immutable event with strictly monotonic `(session_id, seq)`
+   * inside the caller's active SQLite write transaction and registers a
+   * post-commit in-process wake notification.
+   */
+  export function appendInTransaction(
+    db: Database.TxOrDb,
+    input: AppendSessionEventInput,
+  ): SessionEventRecord {
+    const latest = db
+      .select({ seq: SessionEventTable.seq })
+      .from(SessionEventTable)
+      .where(eq(SessionEventTable.session_id, input.sessionID))
+      .orderBy(desc(SessionEventTable.seq))
+      .limit(1)
+      .get()
+    const seq = (latest?.seq ?? 0) + 1
+    const timeCreated = input.timeCreated ?? Date.now()
+    const row = {
+      session_id: input.sessionID,
+      seq,
+      kind: input.kind,
+      ref_id: input.refID,
+      payload: input.payload,
+      time_created: timeCreated,
+    }
+    db.insert(SessionEventTable).values(row).run()
+    Database.effect(() => notifyWake(input.sessionID))
+    return row
+  }
+
+  export function append(input: AppendSessionEventInput): SessionEventRecord {
+    return Database.immediateTransaction((db) => appendInTransaction(db, input))
+  }
+
+  export function latestSeq(sessionID: string): number {
+    return Database.use((db) => {
+      const row = db
+        .select({ seq: SessionEventTable.seq })
+        .from(SessionEventTable)
+        .where(eq(SessionEventTable.session_id, sessionID))
+        .orderBy(desc(SessionEventTable.seq))
+        .limit(1)
+        .get()
+      return row?.seq ?? 0
+    })
+  }
+
+  export function list(
+    sessionID: string,
+    options?: {
+      afterSeq?: number
+      kinds?: readonly SessionEventKind[]
+      limit?: number
+    },
+  ): SessionEventRecord[] {
+    return Database.use((db) => {
+      const conditions = [eq(SessionEventTable.session_id, sessionID)]
+      if (options?.afterSeq !== undefined) {
+        conditions.push(gt(SessionEventTable.seq, options.afterSeq))
+      }
+      if (options?.kinds && options.kinds.length > 0) {
+        conditions.push(inArray(SessionEventTable.kind, [...options.kinds]))
+      }
+      const query = db
+        .select()
+        .from(SessionEventTable)
+        .where(and(...conditions))
+        .orderBy(asc(SessionEventTable.seq))
+      const rows = options?.limit !== undefined ? query.limit(options.limit).all() : query.all()
+      return rows.map(mapRow)
+    })
+  }
+
+  /** Exports a Session's ordered append-only event log as JSONL Rollout text. */
+  export function exportJsonl(sessionID: string): string {
+    const events = list(sessionID)
+    return events
+      .map((event) =>
+        JSON.stringify({
+          version: 1,
+          session_id: event.session_id,
+          seq: event.seq,
+          kind: event.kind,
+          ref_id: event.ref_id,
+          time_created: event.time_created,
+          payload: event.payload,
+        }),
+      )
+      .join("\n")
+  }
+
+  /** Parses and validates JSONL Rollout text line by line. */
+  export function parseJsonl(jsonl: string): SessionEventRolloutLine[] {
+    const trimmed = jsonl.trim()
+    if (!trimmed) return []
+    const lines = trimmed.split(/\r?\n/)
+    const parsed: SessionEventRolloutLine[] = []
+    for (let index = 0; index < lines.length; index++) {
+      const raw = lines[index]!.trim()
+      if (!raw) continue
+      let json: unknown
+      try {
+        json = JSON.parse(raw)
+      } catch (error) {
+        throw new Error(
+          `Invalid JSONL rollout on line ${index + 1}: ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+      const result = SessionEventRolloutLineSchema.safeParse(json)
+      if (!result.success) {
+        throw new Error(`Invalid session_event rollout schema on line ${index + 1}: ${result.error.message}`)
+      }
+      parsed.push(result.data)
+    }
+    return parsed
+  }
+
+  /** Imports validated JSONL Rollout lines into `targetSessionID` atomically. */
+  export function importJsonl(targetSessionID: string, jsonl: string): SessionEventRecord[] {
+    const lines = parseJsonl(jsonl)
+    if (lines.length === 0) return []
+    return Database.immediateTransaction((db) => {
+      const inserted: SessionEventRecord[] = []
+      for (const line of lines) {
+        inserted.push(
+          appendInTransaction(db, {
+            sessionID: targetSessionID,
+            kind: line.kind,
+            refID: line.ref_id,
+            payload: line.payload,
+            timeCreated: line.time_created,
+          }),
+        )
+      }
+      return inserted
+    })
+  }
+
+  /** Pure-function projection summarizing session execution facts from its event log. */
+  export function projectSummary(events: readonly SessionEventRecord[]): SessionEventSummary {
+    const counts: Record<SessionEventKind, number> = {
+      user_input: 0,
+      assistant_turn: 0,
+      tool_call: 0,
+      tool_result: 0,
+      compaction_checkpoint: 0,
+      permission_decision: 0,
+      session_control: 0,
+    }
+    const toolCallCounts: Record<string, number> = {}
+    let latestSeq = 0
+    let lastCompactionSeq: number | undefined
+    for (const event of events) {
+      counts[event.kind] += 1
+      if (event.seq > latestSeq) latestSeq = event.seq
+      if (event.kind === "compaction_checkpoint") {
+        lastCompactionSeq = event.seq
+      }
+      if (event.kind === "tool_call" && typeof event.payload.tool === "string") {
+        toolCallCounts[event.payload.tool] = (toolCallCounts[event.payload.tool] ?? 0) + 1
+      }
+    }
+    return {
+      totalEvents: events.length,
+      latestSeq,
+      counts,
+      toolCallCounts,
+      ...(lastCompactionSeq !== undefined ? { lastCompactionSeq } : {}),
+    }
+  }
+
+  /** Subscribes to same-process post-commit event-log appends for one Session. */
+  export function subscribeWake(sessionID: string, listener: () => void): () => void {
+    let listeners = wakeWaiters.get(sessionID)
+    if (!listeners) {
+      listeners = new Set()
+      wakeWaiters.set(sessionID, listeners)
+    }
+    listeners.add(listener)
+    return () => {
+      const current = wakeWaiters.get(sessionID)
+      current?.delete(listener)
+      if (current?.size === 0) wakeWaiters.delete(sessionID)
+    }
+  }
+
+  /**
+   * Subscribes to cross-process SQLite commits using OS filesystem watch events
+   * on the database/WAL directory gated by `PRAGMA data_version`, avoiding
+   * repeating timer-based SQLite polling while a session sits in standby.
+   */
+  export function subscribeExternalDatabaseWake(listener: () => void): () => void {
+    const dbPath = Database.Path()
+    if (!dbPath || dbPath === ":memory:") return () => {}
+    const directory = path.dirname(dbPath)
+    const baseName = path.basename(dbPath)
+    let lastVersion = readDataVersion()
+    let closed = false
+    let watcher: fs.FSWatcher | undefined
+    try {
+      watcher = fs.watch(directory, { persistent: false }, (_eventType, filename) => {
+        if (closed) return
+        if (filename && !String(filename).startsWith(baseName)) return
+        const nextVersion = readDataVersion()
+        if (nextVersion !== undefined && nextVersion !== lastVersion) {
+          lastVersion = nextVersion
+          listener()
+        }
+      })
+      watcher.on("error", () => {
+        // Ignore transient OS watch errors; same-process event subscriptions remain authoritative.
+      })
+    } catch {
+      return () => {}
+    }
+    return () => {
+      closed = true
+      try {
+        watcher?.close()
+      } catch {
+        // Best-effort watcher cleanup.
+      }
+    }
+  }
+}

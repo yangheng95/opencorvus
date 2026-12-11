@@ -8,6 +8,36 @@ import {
 } from "./engine.sql"
 
 const log = Log.create({ service: "control-lease" })
+const releaseWaiters = new Map<string, Set<() => void>>()
+
+function releaseWaiterKey(target: EngineControlActivationTarget, targetID: string): string {
+  return `${target}\0${targetID}`
+}
+
+export function subscribeControlLeaseRelease(
+  target: EngineControlActivationTarget,
+  targetID: string,
+  listener: () => void,
+): () => void {
+  const key = releaseWaiterKey(target, targetID)
+  let waiters = releaseWaiters.get(key)
+  if (!waiters) {
+    waiters = new Set()
+    releaseWaiters.set(key, waiters)
+  }
+  waiters.add(listener)
+  return () => {
+    const current = releaseWaiters.get(key)
+    current?.delete(listener)
+    if (current?.size === 0) releaseWaiters.delete(key)
+  }
+}
+
+function notifyControlLeaseReleased(target: EngineControlActivationTarget, targetID: string): void {
+  const waiters = releaseWaiters.get(releaseWaiterKey(target, targetID))
+  if (!waiters || waiters.size === 0) return
+  for (const listener of [...waiters]) listener()
+}
 
 /**
  * The exact lease this caller held is no longer current. Distinct from every
@@ -167,6 +197,7 @@ export function releaseControlLeaseInTransaction(db: Database.TxOrDb, input: Rel
     .set({ expires_at: input.now })
     .where(eq(EngineControlActivationLeaseTable.id, current.id))
     .run()
+  Database.effect(() => notifyControlLeaseReleased(input.target, input.targetID))
   return true
 }
 

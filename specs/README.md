@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [交互进程跨轮继续与 Unicode 输出完整性](records/2026-12/2026-12-12-interactive-process-turns.md)
+
 - [上游收敛：真实业务、页面与交付证据](artifacts/2026-12-12-upstream-convergence-review.zip)
 
 - [对话流过程披露、焦点态、间距分组与来源行统一修复方案](records/2026-12/2026-12-12-transcript-disclosure-clarity.md)
@@ -14,6 +16,7 @@
 - [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](records/2026-12/2026-12-11-stateless-squad-task-architecture.md)
 - [文件修改汇总与单条比较的统计语义](records/2026-12/2026-12-11-change-evidence-review.md)
 
+- [Harness 收敛重构 Step 13：引入 Append-Only `session_event` 事件日志（版本化无损迁移 `0021`）并消除 `pollDurableWake` 轮询](records/2026-12/2026-12-12-harness-step13-session-event-log-and-event-driven-wake.md)
 - [Harness 收敛重构 Step 12：收敛多 Agent 执行底座为统一 `SubagentRuntime` 原语与声明式 `AgentProfile`](records/2026-12/2026-12-12-harness-step12-subagent-runtime-and-agent-profile.md)
 - [Harness 收敛重构 Step 07b-2：收敛文件编辑工具面为 `edit` + `write` 单一事实源](records/2026-12/2026-12-12-harness-step07b2-converge-file-edit-surface.md)
 - [Harness 收敛重构 Step 07b-1：为 `process` 工具补齐 `action: "input"`（后台进程 `stdin` 交互与 EOF 控制）](records/2026-12/2026-12-12-harness-step07b1-process-stdin-input.md)

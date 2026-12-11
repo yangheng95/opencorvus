@@ -9,10 +9,12 @@ import type { Tool as AITool } from "ai"
 import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
+import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import {
   acquireControlLease,
   currentControlLease,
+  subscribeControlLeaseRelease,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
@@ -1733,11 +1735,13 @@ export namespace SessionLoop {
 
       let settled = false
       let unsubscribeMessage = () => {}
+      let unsubscribeEventLog = () => {}
       let unsubscribeRuntimeWake = () => {}
       let unsubscribeControlWake = () => {}
       let unsubscribeInboxWake = () => {}
+      let unsubscribeLeaseRelease = () => {}
+      let unsubscribeExternalDB = () => {}
       let wakeTimer: ReturnType<typeof setTimeout> | undefined
-      let durablePollTimer: ReturnType<typeof setTimeout> | undefined
       const observedRuntimeWake =
         shouldRunRuntimeContractTurn(sessionID) &&
         SessionRuntimeContractStore.get(sessionID) === options?.observedRuntimeContract
@@ -1748,43 +1752,23 @@ export namespace SessionLoop {
         if (settled) return
         settled = true
         unsubscribeMessage()
+        unsubscribeEventLog()
         unsubscribeRuntimeWake()
         unsubscribeControlWake()
         unsubscribeInboxWake()
+        unsubscribeLeaseRelease()
+        unsubscribeExternalDB()
         if (wakeTimer !== undefined) clearTimeout(wakeTimer)
-        if (durablePollTimer !== undefined) clearTimeout(durablePollTimer)
         abort.removeEventListener("abort", onAbort)
         if (error === undefined) resolve()
         else reject(error)
       }
 
-      unsubscribeMessage = Bus.subscribe(Message.Event.Updated, (event) => {
-        if (
-          event.properties.info.role === "user" &&
-          event.properties.info.sessionID === sessionID &&
-          compareTimelineOrderKeys(event.properties.info.orderKey, afterOrderKey) > 0
-        ) {
-          settle()
-        }
-      })
       const hasUnobservedRuntimeWake = () =>
         shouldRunRuntimeContractTurn(sessionID) &&
         SessionRuntimeContractStore.get(sessionID) !== observedRuntimeWake
-      unsubscribeRuntimeWake = SessionRuntimeContractStore.subscribeWake(sessionID, () => {
-        if (hasUnobservedRuntimeWake()) settle()
-      })
-      unsubscribeControlWake = SessionControl.subscribeWake(sessionID, settle)
-      unsubscribeInboxWake = SessionInbox.subscribeWake(sessionID, settle)
-      abort.addEventListener("abort", onAbort, { once: true })
-      if (options?.wakeAt !== undefined) {
-        wakeTimer = setTimeout(settle, Math.max(0, options.wakeAt - Date.now()))
-      }
 
-      const DURABLE_POLL_INITIAL_MS = 100
-      const DURABLE_POLL_MAX_MS = 500
-      let durablePollDelayMs = DURABLE_POLL_INITIAL_MS
-
-      const pollDurableWake = async () => {
+      const checkWakeCondition = () => {
         if (settled) return
         try {
           if (
@@ -1801,20 +1785,53 @@ export namespace SessionLoop {
             MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)
           ) {
             settle()
-            return
-          }
-          if (!settled) {
-            const delayMs = durablePollDelayMs
-            durablePollDelayMs = Math.min(DURABLE_POLL_MAX_MS, durablePollDelayMs * 2)
-            durablePollTimer = setTimeout(() => void pollDurableWake(), delayMs)
-            durablePollTimer.unref()
           }
         } catch (error) {
           settle(error)
         }
       }
 
-      void pollDurableWake()
+      unsubscribeMessage = Bus.subscribe(Message.Event.Updated, (event) => {
+        if (
+          event.properties.info.role === "user" &&
+          event.properties.info.sessionID === sessionID &&
+          compareTimelineOrderKeys(event.properties.info.orderKey, afterOrderKey) > 0
+        ) {
+          settle()
+        }
+      })
+      unsubscribeEventLog = SessionEventLog.subscribeWake(sessionID, checkWakeCondition)
+      unsubscribeRuntimeWake = SessionRuntimeContractStore.subscribeWake(sessionID, () => {
+        if (hasUnobservedRuntimeWake()) settle()
+      })
+      unsubscribeControlWake = SessionControl.subscribeWake(sessionID, checkWakeCondition)
+      unsubscribeInboxWake = SessionInbox.subscribeWake(sessionID, checkWakeCondition)
+      if (options?.ignoredActionableControlID !== undefined) {
+        unsubscribeLeaseRelease = subscribeControlLeaseRelease(
+          "session_control",
+          options.ignoredActionableControlID,
+          checkWakeCondition,
+        )
+      }
+      unsubscribeExternalDB = SessionEventLog.subscribeExternalDatabaseWake(checkWakeCondition)
+      abort.addEventListener("abort", onAbort, { once: true })
+
+      const scheduleWakeDeadline = () => {
+        if (settled || options?.wakeAt === undefined) return
+        const remaining = options.wakeAt - Date.now()
+        if (remaining <= 0) {
+          settle()
+          return
+        }
+        wakeTimer = setTimeout(() => {
+          wakeTimer = undefined
+          if (Date.now() >= options.wakeAt!) settle()
+          else scheduleWakeDeadline()
+        }, remaining)
+      }
+      scheduleWakeDeadline()
+
+      checkWakeCondition()
     })
   }
 

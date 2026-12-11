@@ -24,10 +24,13 @@ import conversationUserSearchKeyedGuards from "./0018-conversation-user-search-k
 import sessionInbox from "./0019-session-inbox.sql" with { type: "text" }
 import sessionInboxGuards from "./0019-session-inbox-guards.sql" with { type: "text" }
 import statelessSquadTask from "./0020-stateless-squad-task.sql" with { type: "text" }
+import sessionEventLog from "./0021-session-event-log.sql" with { type: "text" }
+import sessionEventLogGuards from "./0021-session-event-log-guards.sql" with { type: "text" }
 import { indexHistoricalMemoryTitles } from "./0015-memory-search-titles"
 import { indexHistoricalConversationUserInputs } from "./0017-conversation-user-search"
 import { rebuildKeyedConversationUserSearchIndex } from "./0018-conversation-user-search-keyed"
 import { migrateHistoricalStatelessSquadTasks } from "./0020-stateless-squad-task"
+import { backfillHistoricalSessionEvents } from "./0021-session-event-log"
 import type { SchemaMigration } from "../schema-migration"
 
 /** Published entries are immutable. Append a revision for every schema or stored-data change. */
@@ -58,4 +61,10 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 18, name: "Rowid-keyed historical user search index with live Session Project scoping", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}\n${conversationUserSearchKeyed}\n${conversationUserSearchKeyedGuards}`, migrate: rebuildKeyedConversationUserSearchIndex },
   { version: 19, name: "Append-only dual-lane Session inbox items and lifecycle events", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}\n${conversationUserSearchKeyed}\n${conversationUserSearchKeyedGuards}\n${sessionInbox}\n${sessionInboxGuards}` },
   { version: 20, name: "Stateless Squad Task wave-stop fence and natural-reply ingress settlement", ddl: statelessSquadTask, migrate: migrateHistoricalStatelessSquadTasks },
+  {
+    version: 21,
+    name: "Append-only Session event log and lossless historical backfill",
+    ddl: `${statelessSquadTask}\n\n${sessionEventLog}\n\n${sessionEventLogGuards}`,
+    migrate: backfillHistoricalSessionEvents,
+  },
 ]

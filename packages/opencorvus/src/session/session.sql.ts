@@ -495,6 +495,15 @@ export type SessionInboxEventKind =
   | "admitted"
   | "returned"
 
+export type SessionEventKind =
+  | "user_input"
+  | "assistant_turn"
+  | "tool_call"
+  | "tool_result"
+  | "compaction_checkpoint"
+  | "permission_decision"
+  | "session_control"
+
 /** Immutable submitted interactive/steerable message item staged in a Session's durable inbox. */
 export const SessionInboxItemTable = sqliteTable(
   "session_inbox_item",
@@ -555,6 +564,35 @@ export const SessionInboxEventTable = sqliteTable(
       sql`
       ${table.seq} >= 1
       AND ${table.kind} IN ('enqueued', 'edited', 'moved', 'promoted', 'removed', 'cleared', 'claimed', 'admitted', 'returned')
+      AND json_type(${table.payload}) = 'object'
+    `,
+    ),
+  ],
+)
+
+/** Append-only immutable per-Session event log ordered by strictly monotonic `(session_id, seq)`. */
+export const SessionEventTable = sqliteTable(
+  "session_event",
+  {
+    session_id: text()
+      .notNull()
+      .references(() => SessionTable.id, { onDelete: "cascade" }),
+    seq: integer().notNull(),
+    kind: text().notNull().$type<SessionEventKind>(),
+    ref_id: text().notNull(),
+    payload: text({ mode: "json" }).notNull().$type<Record<string, unknown>>(),
+    time_created: integer().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.session_id, table.seq] }),
+    index("session_event_kind_idx").on(table.session_id, table.kind, table.seq),
+    index("session_event_ref_idx").on(table.session_id, table.ref_id),
+    check(
+      "session_event_shape",
+      sql`
+      ${table.seq} >= 1
+      AND ${table.kind} IN ('user_input', 'assistant_turn', 'tool_call', 'tool_result', 'compaction_checkpoint', 'permission_decision', 'session_control')
+      AND length(trim(${table.ref_id})) > 0
       AND json_type(${table.payload}) = 'object'
     `,
     ),
