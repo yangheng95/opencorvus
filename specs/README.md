@@ -16,6 +16,7 @@
 
 - [工具完整原件的只读入口](records/2026-12/2026-12-11-tool-original-navigation.md)
 
+- [工具结果结构化阅读体验重构与 Skill 加载自动完全收起方案](records/2026-12/2026-12-11-tool-payload-readability-and-skill-collapse.md)
 - [多 Agent 子代理失败卡、持续目标弹层、命令面板键帽、顶部菜单与全局基础控件第十五轮深度对比改进方案（Corvus Satin Round 15）](records/2026-12/2026-12-11-multiagent-corners-round15-audit.md)
 - [多 Agent 专家团详情模态框、收件箱、会话内查找与内联创建表单第十四轮深度对比改进方案（Corvus Satin Round 14）](records/2026-12/2026-12-11-multiagent-corners-round14-audit.md)
 - [运行态多 Agent 浮层、侧边对话、工具明细与深层弹层角落第十三轮深度对比改进方案（Corvus Satin Round 13）](records/2026-12/2026-12-11-multiagent-corners-round13-audit.md)

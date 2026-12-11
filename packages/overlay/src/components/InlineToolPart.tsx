@@ -16,7 +16,6 @@ import {
 import { extToLang, renderCodeBlock } from "../utils/markdown"
 import { boardStore, selectedConversationDirectory } from "../store/board"
 import { TodoListPart, extractTodos } from "./TodoListPart"
-import { StaticTextPart } from "./TextPart"
 import { FilePart } from "./FilePart"
 import { toolFileChangesFromState, type ToolFileChange } from "../utils/tool-file-changes"
 import { STREAMING_ACTIVE_TEXT_LIMIT, visibleStreamingText } from "./text-part-model"
@@ -37,6 +36,7 @@ import { Feedback } from "./ui/Feedback"
 import { localeTag, t, tc } from "../utils/i18n"
 import { ComputerControlSurface } from "./ComputerControlSurface"
 import { ToolPayload } from "./ToolPayload"
+import { shouldCollapseCompletedToolOutput, unwrapSkillToolOutput } from "../utils/tool-payload-format"
 import { conversationDeferredToolState, conversationToolIdentity } from "@opencorvus-ai/transport-protocol"
 
 // Same tool-kind sets used to drive code rendering below.
@@ -289,8 +289,13 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   const toolName = () => part().tool || "unknown"
   const input = () => state().input || {}
   const display = createMemo(() => describeToolCall(toolName(), input(), state(), selectedConversationDirectory()))
-  const collapseOutput = () => display().status === "completed" &&
-    conversationToolIdentity(toolName(), input(), state().metadata)?.kind === "capability_search"
+  const toolIdentity = createMemo(() => conversationToolIdentity(toolName(), input(), state().metadata))
+  const collapseOutput = () =>
+    shouldCollapseCompletedToolOutput({
+      toolKey: toolNameKey(toolName()),
+      status: display().status,
+      identityKind: toolIdentity()?.kind,
+    })
   // Result availability follows the original call lifecycle. MCP can return a
   // completed protocol result whose execution is displayed as an error.
   const status = () => normalizeToolStatus(state().status) || "pending"
@@ -424,6 +429,13 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     if (commandOutput === result) return
     return commandOutput || t("tool.command_no_output")
   })
+  const readableOutputText = createMemo(() => {
+    const shellReadable = readableShellOutput()
+    if (shellReadable !== undefined) return shellReadable
+    if (toolIdentity()?.kind === "mcp") return undefined
+    if (key() === "skill" || key() === "missionskill") return unwrapSkillToolOutput(output())
+    return undefined
+  })
   const visibleShellCommand = createMemo(() => {
     if (status() === "pending" || !SHELL_TOOLS.has(key())) return ""
     return toolInputCommand(input())
@@ -449,7 +461,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   )
   const bodyReady = () => !persistedPart.loading && !persistedPart.error && (!deferredSource() || !!persistedPart())
   const inputPayload = () => (status() === "pending" && raw() ? raw() : toolPayloadText(state().input))
-  const payloadStateKey = (section: "input" | "metadata" | "output" | "read-note") =>
+  const payloadStateKey = (section: "input" | "metadata" | "output" | "read-note" | "read-reminder") =>
     JSON.stringify([part().sessionID, part().messageID, part().id, section])
   const hasReadOutputBody = () =>
     status() === "completed" &&
@@ -671,12 +683,15 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                       )}
                     </Show>
                     <Show when={readView()?.reminder}>
-                      <section class="msg-read-reminder">
-                        <div class="msg-read-reminder__label">{t("tool.loaded_instructions")}</div>
-                        <div class="msg-read-reminder__body">
-                          <StaticTextPart text={readView()!.reminder!} />
-                        </div>
-                      </section>
+                      {(reminder) => (
+                        <ToolPayload
+                          stateKey={payloadStateKey("read-reminder")}
+                          messageID={part().messageID}
+                          label={t("tool.loaded_instructions")}
+                          value={reminder()}
+                          collapsed
+                        />
+                      )}
                     </Show>
                   </section>
                 </Show>
@@ -714,7 +729,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     messageID={part().messageID}
                     label={t("tool.output")}
                     value={output()}
-                    readableText={readableShellOutput()}
+                    readableText={readableOutputText()}
                     collapsed={collapseOutput()}
                   />
                 </Show>

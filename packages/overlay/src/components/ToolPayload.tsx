@@ -3,58 +3,218 @@ import { conversationUiStore, setToolPayloadDisplayState, toolPayloadDisplayStat
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { captureTextReadingAnchor, resolveTextReadingTop } from "../utils/conversation-reading-anchor"
 import { t, tc } from "../utils/i18n"
+import {
+  formatScalarToken,
+  isInlineEmptyCollection,
+  isInlineScalarArray,
+  isPlainObject,
+  payloadInitialLimit,
+  shouldAutoExpandPayloadNode,
+  summarizePayloadNode,
+  type ToolPayloadScalar,
+} from "../utils/tool-payload-format"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { Feedback } from "./ui/Feedback"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 
-function PayloadValue(props: { value: unknown; depth: number; stateKey: string; path: string[] }) {
+function scalarDataType(value: unknown): string {
+  if (value === null) return "null"
+  if (value === "") return "empty"
+  return typeof value
+}
+
+function PayloadScalar(props: { value: unknown }) {
+  const multiline = () => typeof props.value === "string" && /[\r\n]/.test(props.value)
+  return (
+    <Show
+      when={multiline()}
+      fallback={
+        <span class="msg-tool-value" data-type={scalarDataType(props.value)}>
+          {props.value === null || typeof props.value === "string" || typeof props.value === "number" || typeof props.value === "boolean"
+            ? formatScalarToken(props.value as ToolPayloadScalar)
+            : String(props.value)}
+        </span>
+      }
+    >
+      <pre class="msg-tool-value">{String(props.value)}</pre>
+    </Show>
+  )
+}
+
+function PayloadEntries(props: {
+  value: unknown
+  items: [string, unknown][]
+  depth: number
+  stateKey: string
+  path: string[]
+  limit: number
+  onShowMore: () => void
+}) {
+  const isArray = () => Array.isArray(props.value)
+  const visibleItems = () => props.items.slice(0, props.limit)
+  return (
+    <>
+      <Show
+        when={isArray()}
+        fallback={
+          <dl class="msg-tool-fields">
+            <For each={visibleItems()}>
+              {([fieldKey, fieldValue]) => (
+                <div class="msg-tool-field">
+                  <dt>{fieldKey}</dt>
+                  <dd>
+                    <PayloadValue
+                      value={fieldValue}
+                      depth={props.depth + 1}
+                      stateKey={props.stateKey}
+                      path={[...props.path, fieldKey]}
+                    />
+                  </dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        }
+      >
+        <ol class="msg-tool-array">
+          <For each={visibleItems()}>
+            {([indexKey, itemValue], index) => {
+              const nestedObject = () => isPlainObject(itemValue) && isInlineEmptyCollection(itemValue) === null
+              return (
+                <li
+                  class="msg-tool-array__item"
+                  data-item-kind={nestedObject() ? "object" : "value"}
+                >
+                  <span class="msg-tool-array__index" aria-label={`[${indexKey}]`}>
+                    {indexKey}
+                  </span>
+                  <div class="msg-tool-array__body">
+                    <PayloadValue
+                      value={itemValue}
+                      depth={props.depth + 1}
+                      stateKey={props.stateKey}
+                      path={[...props.path, indexKey]}
+                      inArray
+                      indexInParent={index()}
+                    />
+                  </div>
+                </li>
+              )
+            }}
+          </For>
+        </ol>
+      </Show>
+      <Show when={props.items.length > props.limit}>
+        <Button variant="outline" tone="neutral" size="mini" class="msg-tool-more" onClick={props.onShowMore}>
+          {t("tool.more_items", { count: props.items.length - props.limit })}
+        </Button>
+      </Show>
+    </>
+  )
+}
+
+function PayloadValue(props: {
+  value: unknown
+  depth: number
+  stateKey: string
+  path: string[]
+  inArray?: boolean
+  indexInParent?: number
+}) {
+  const emptyLiteral = createMemo(() => isInlineEmptyCollection(props.value))
+  const inlineArray = createMemo(() => (isInlineScalarArray(props.value) ? props.value : null))
   const entries = createMemo(() =>
     props.value !== null && typeof props.value === "object" ? Object.entries(props.value) : null,
   )
   const key = () => JSON.stringify([props.stateKey, props.path])
-  const open = () => toolPayloadDisplayState(key())?.expanded ?? props.depth < 1
-  const limit = () => toolPayloadDisplayState(key())?.limit ?? 30
-  const multiline = () => typeof props.value === "string" && /[\r\n]/.test(props.value)
+  const defaultOpen = createMemo(() =>
+    shouldAutoExpandPayloadNode({
+      value: props.value,
+      depth: props.depth,
+      inArray: props.inArray,
+      indexInParent: props.indexInParent,
+    }),
+  )
+  const open = () => toolPayloadDisplayState(key())?.expanded ?? defaultOpen()
+  const limit = () => toolPayloadDisplayState(key())?.limit ?? payloadInitialLimit(props.depth, Array.isArray(props.value))
+  const preview = createMemo(() => (open() ? "" : summarizePayloadNode(props.value)))
+  const showMore = () => setToolPayloadDisplayState(key(), { limit: limit() + 100 })
+
   return (
     <Show
-      when={entries()}
+      when={emptyLiteral() === null}
       fallback={
-        <Show when={multiline()} fallback={
-          <span class="msg-tool-value" data-type={typeof props.value}>
-            {props.value === null ? "null" : String(props.value)}
-          </span>
-        }>
-          <pre class="msg-tool-value">{String(props.value)}</pre>
-        </Show>
+        <span class="msg-tool-value" data-type="empty">
+          {emptyLiteral()}
+        </span>
       }
     >
-      {(items) => (
-        <details class="msg-tool-object" open={open()} onToggle={(event) => {
-          if (open() !== event.currentTarget.open) setToolPayloadDisplayState(key(), { expanded: event.currentTarget.open })
-        }}>
-          <summary>{tc(Array.isArray(props.value) ? "tool.items" : "tool.fields", items().length)}</summary>
-          <Show when={open()}>
-            <dl>
-              <For each={items().slice(0, limit())}>
-                {([key, value]) => (
-                  <div class="msg-tool-field">
-                    <dt>{key}</dt>
-                    <dd>
-                      <PayloadValue value={value} depth={props.depth + 1} stateKey={props.stateKey} path={[...props.path, key]} />
-                    </dd>
-                  </div>
-                )}
-              </For>
-            </dl>
-            <Show when={items().length > limit()}>
-              <Button variant="outline" tone="neutral" size="mini" onClick={() => setToolPayloadDisplayState(key(), { limit: limit() + 100 })}>
-                {t("tool.more_items", { count: items().length - limit() })}
-              </Button>
+      <Show
+        when={!inlineArray()}
+        fallback={
+          <div class="msg-tool-scalar-list" role="list">
+            <For each={inlineArray()!}>
+              {(item) => (
+                <span class="msg-tool-scalar-chip" role="listitem" data-type={scalarDataType(item)}>
+                  {formatScalarToken(item)}
+                </span>
+              )}
+            </For>
+          </div>
+        }
+      >
+        <Show when={entries()} fallback={<PayloadScalar value={props.value} />}>
+          {(items) => (
+            <Show
+              when={props.depth > 0}
+              fallback={
+                <div class="msg-tool-root">
+                  <PayloadEntries
+                    value={props.value}
+                    items={items()}
+                    depth={props.depth}
+                    stateKey={props.stateKey}
+                    path={props.path}
+                    limit={limit()}
+                    onShowMore={showMore}
+                  />
+                </div>
+              }
+            >
+              <details
+                class="msg-tool-object"
+                open={open()}
+                onToggle={(event) => {
+                  if (open() !== event.currentTarget.open) {
+                    setToolPayloadDisplayState(key(), { expanded: event.currentTarget.open })
+                  }
+                }}
+              >
+                <summary class="msg-tool-object__summary">
+                  <span class="msg-tool-object__count">
+                    {tc(Array.isArray(props.value) ? "tool.items" : "tool.fields", items().length)}
+                  </span>
+                  <Show when={preview()}>
+                    {(summaryText) => <span class="msg-tool-object__preview">{summaryText()}</span>}
+                  </Show>
+                </summary>
+                <Show when={open()}>
+                  <PayloadEntries
+                    value={props.value}
+                    items={items()}
+                    depth={props.depth}
+                    stateKey={props.stateKey}
+                    path={props.path}
+                    limit={limit()}
+                    onShowMore={showMore}
+                  />
+                </Show>
+              </details>
             </Show>
-          </Show>
-        </details>
-      )}
+          )}
+        </Show>
+      </Show>
     </Show>
   )
 }
