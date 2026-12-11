@@ -65,30 +65,34 @@ export namespace SessionProcessor {
   const DOOM_LOOP_THRESHOLD = 3
 
   /**
-   * Consecutive byte-identical Tool calls tolerated across assistant messages.
+   * Consecutive byte-identical Tool calls (or cycles) tolerated across steps
+   * before emitting a recoverable soft warning Tool error (Tier 1).
    *
-   * `DOOM_LOOP_THRESHOLD` only inspects parts of the *current* assistant
-   * message, so it never fires for a model that emits one Tool call per
-   * message — which is the common shape. Observed 2026-08-17 on Mission
-   * ses_-zUXWiACkzzlEtt8eqES: 40+ `panel read_task_artifact` calls, alternating
-   * two locators, each returning `complete: true, next_offset: null`, one call
-   * per message, every ~12s until the operator aborted. Every call succeeded,
-   * so nothing failed and nothing surfaced it.
+   * Re-reading the same Artifact once or twice (e.g. across a compaction
+   * boundary) is legitimate; starting on the 4th consecutive identical call
+   * (`count > REPEATED_CALL_SOFT_THRESHOLD`), execution is skipped and a
+   * structured Tool error is returned to the model without terminating the
+   * assistant turn so it can recover cleanly.
+   */
+  const REPEATED_CALL_SOFT_THRESHOLD = 3
+
+  /**
+   * Hard circuit-breaker ceiling (Tier 2) across assistant steps/turns.
    *
-   * The bound is deliberately looser than the in-message one: re-reading the
-   * same Artifact once or twice while deciding is legitimate, spinning on it is
-   * not. Tripping it raises a Tool error the model reads, so the loop breaks
-   * with feedback rather than being silently killed.
+   * If the model ignores the recoverable soft warnings and continues repeating
+   * past this ceiling (`count > REPEATED_CALL_ACROSS_TURNS_THRESHOLD`), the
+   * runaway assistant turn is halted with a hard error after settling the
+   * Tool part cleanly.
    */
   const REPEATED_CALL_ACROSS_TURNS_THRESHOLD = 6
 
   /**
    * Live background-process polling (`process(action: "output" | "list")` while
    * the observed process is still `status: "running"`) legitimately observes
-   * evolving state over time and must not trip the 6-call pure-input threshold
-   * after only a few seconds. Keep a higher safety ceiling so tight runaway
-   * polling is still bounded with actionable wait_ms guidance.
+   * evolving state over time. Allow up to 25 polls before issuing recoverable
+   * `wait_ms` soft warnings (calls 26–30), and hard-break past 30 polls.
    */
+  const REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD = 25
   const REPEATED_LIVE_PROCESS_POLL_THRESHOLD = 30
 
   /**
@@ -117,21 +121,47 @@ export namespace SessionProcessor {
     cycleLength: number
   }
 
+  export type RepeatedToolCallDecision = {
+    action: "allow" | "soft_warn" | "hard_break"
+    count: number
+    cycleLength: number
+    sameStepCount: number
+    softThreshold: number
+    hardThreshold: number
+    liveProcessPoll: boolean
+    message?: string
+  }
+
+  class RepeatedToolCallSoftWarningError extends Error {
+    constructor(message: string) {
+      super(message)
+      this.name = "RepeatedToolCallSoftWarningError"
+    }
+  }
+
+  class RepeatedToolCallHardBreakerError extends Error {
+    constructor(message: string) {
+      super(message)
+      this.name = "RepeatedToolCallHardBreakerError"
+    }
+  }
+
   /** Per-session bounded history of recent Tool calls. Process-local: a loop
    *  that matters is a live one, and a restart already breaks it. */
-  const repeatedCallRuns = new Map<string, Array<{ signature: string; at: number }>>()
+  const repeatedCallRuns = new Map<string, Array<{ signature: string; at: number; stepKey?: string }>>()
 
-  function observeRepeatedToolCallDetail(
+  function observeRepeatedToolCallRecord(
     sessionID: string,
     toolName: string,
     input: unknown,
     now = Date.now(),
-  ): RepeatedToolCallObservation {
+    stepKey?: string,
+  ): RepeatedToolCallObservation & { sameStepCount: number } {
     const signature = `${toolName} :: ${JSON.stringify(input) ?? ""}`
     const previous = repeatedCallRuns.get(sessionID)
     const entries =
       previous && previous.length > 0 && now - previous.at(-1)!.at <= REPEATED_CALL_RUN_IDLE_MS ? previous : []
-    entries.push({ signature, at: now })
+    entries.push({ signature, at: now, stepKey })
     if (entries.length > REPEATED_CALL_HISTORY_LIMIT) {
       entries.splice(0, entries.length - REPEATED_CALL_HISTORY_LIMIT)
     }
@@ -152,6 +182,26 @@ export namespace SessionProcessor {
         cycleLength = period
       }
     }
+
+    let sameStepCount = 1
+    if (stepKey !== undefined) {
+      for (let index = entries.length - 2; index >= 0; index--) {
+        const entry = entries[index]!
+        if (entry.stepKey !== stepKey || entry.signature !== signature) break
+        sameStepCount += 1
+      }
+    }
+
+    return { count, cycleLength, sameStepCount }
+  }
+
+  function observeRepeatedToolCallDetail(
+    sessionID: string,
+    toolName: string,
+    input: unknown,
+    now = Date.now(),
+  ): RepeatedToolCallObservation {
+    const { count, cycleLength } = observeRepeatedToolCallRecord(sessionID, toolName, input, now)
     return { count, cycleLength }
   }
 
@@ -180,6 +230,85 @@ export namespace SessionProcessor {
     const liveProcessPoll = isActiveBackgroundProcessPoll(sessionID, toolName, input)
     return {
       threshold: liveProcessPoll ? REPEATED_LIVE_PROCESS_POLL_THRESHOLD : REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+      liveProcessPoll,
+    }
+  }
+
+  function evaluateRepeatedToolCall(
+    sessionID: string,
+    toolName: string,
+    input: unknown,
+    now = Date.now(),
+    stepKey?: string,
+  ): RepeatedToolCallDecision {
+    const { count, cycleLength, sameStepCount } = observeRepeatedToolCallRecord(
+      sessionID,
+      toolName,
+      input,
+      now,
+      stepKey,
+    )
+    const { threshold: hardThreshold, liveProcessPoll } = repeatedCallThreshold(sessionID, toolName, input)
+    const softThreshold = liveProcessPoll ? REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD : REPEATED_CALL_SOFT_THRESHOLD
+
+    if (count > hardThreshold) {
+      const message = liveProcessPoll
+        ? `${toolName} was polled ${count} times in a row while the background process is still running. ` +
+          `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung.`
+        : cycleLength === 1
+          ? `${toolName} was called ${count} times in a row with byte-identical input and no other Tool call in between. ` +
+            `The result will not change; repeating it cannot make progress. ` +
+            `Use the result you already have to take the next decision, or call a different Tool.`
+          : `A ${cycleLength}-call Tool loop ending with ${toolName} repeated ${count} times in a row with byte-identical inputs. ` +
+            `Repeating the same cycle cannot make progress. ` +
+            `Use the results you already have to take the next decision, or change your inputs or approach.`
+      return {
+        action: "hard_break",
+        count,
+        cycleLength,
+        sameStepCount,
+        softThreshold,
+        hardThreshold,
+        liveProcessPoll,
+        message,
+      }
+    }
+
+    const sameStepDuplicate = stepKey !== undefined && sameStepCount >= DOOM_LOOP_THRESHOLD
+    if (count > softThreshold || sameStepDuplicate) {
+      const message = liveProcessPoll
+        ? `${toolName} was polled ${count} times in a row while the background process is still running; execution was skipped for this call. ` +
+          `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung. ` +
+          `Continuing identical tight polls past ${hardThreshold} calls will halt this turn.`
+        : sameStepDuplicate && count <= softThreshold
+          ? `${toolName} was called ${sameStepCount} times in the same step with byte-identical input; execution was skipped to prevent duplicate work. ` +
+            `Reuse the result you already have, adjust your parameters, or call a different Tool.`
+          : cycleLength === 1
+            ? `${toolName} was called ${count} times in a row with byte-identical input; execution was skipped because repeating it cannot make progress. ` +
+              `Reuse the result you already have to take the next decision, adjust your inputs, or call a different Tool. ` +
+              `Continuing to repeat past ${hardThreshold} calls will halt this turn.`
+            : `A ${cycleLength}-call Tool loop ending with ${toolName} repeated ${count} times in a row with byte-identical inputs; execution was skipped because repeating the same cycle cannot make progress. ` +
+              `Use the results you already have to take the next decision, or change your inputs or approach. ` +
+              `Continuing to repeat past ${hardThreshold} cycles will halt this turn.`
+      return {
+        action: "soft_warn",
+        count,
+        cycleLength,
+        sameStepCount,
+        softThreshold,
+        hardThreshold,
+        liveProcessPoll,
+        message,
+      }
+    }
+
+    return {
+      action: "allow",
+      count,
+      cycleLength,
+      sameStepCount,
+      softThreshold,
+      hardThreshold,
       liveProcessPoll,
     }
   }
@@ -228,10 +357,14 @@ export namespace SessionProcessor {
   export const RepeatedCallTestHooks = {
     observeRepeatedToolCall,
     observeRepeatedToolCallDetail,
+    evaluateRepeatedToolCall,
     isActiveBackgroundProcessPoll,
     repeatedCallThreshold,
     forgetRepeatedToolCalls,
+    DOOM_LOOP_THRESHOLD,
+    REPEATED_CALL_SOFT_THRESHOLD,
     REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+    REPEATED_LIVE_PROCESS_POLL_SOFT_THRESHOLD,
     REPEATED_LIVE_PROCESS_POLL_THRESHOLD,
     REPEATED_CALL_MAX_CYCLE_LENGTH,
     REPEATED_CALL_RUN_IDLE_MS,
@@ -1102,12 +1235,16 @@ export namespace SessionProcessor {
                 // The SDK stringifies input errors before tool-error. Preserve the
                 // preceding validation fact; dynamic alone also describes MCP execution.
                 const invalidToolCalls = new Set<string>()
+                const observedRepeatedCallIDs = new Set<string>()
+                const hardRepeatedToolErrors = new Map<string, RepeatedToolCallHardBreakerError>()
                 type PreparedStepState = {
+                  stepKey: string
                   snapshot: string | undefined
                   snapshotTracked: boolean
                   snapshotPromise?: Promise<string | undefined>
                 }
                 const preparedSteps: PreparedStepState[] = []
+                let nextStepSequence = 0
                 let activeStepState: PreparedStepState | undefined
                 let currentStepState: PreparedStepState | undefined
                 let preparation: Promise<unknown> | undefined
@@ -1206,6 +1343,41 @@ export namespace SessionProcessor {
                               }
                             }
                             const targetStep = activeStepState ?? currentStepState
+                            const persistedInputForLoop = cloneToolInputForPersistence(args[0])
+                            observedRepeatedCallIDs.add(toolCallID)
+                            const doomLoop = evaluateRepeatedToolCall(
+                              input.sessionID,
+                              name,
+                              persistedInputForLoop,
+                              Date.now(),
+                              targetStep?.stepKey,
+                            )
+                            if (doomLoop.action === "soft_warn") {
+                              log.warn("repeated identical tool call soft warning", {
+                                sessionID: input.sessionID,
+                                tool: name,
+                                consecutiveCalls: doomLoop.count,
+                                cycleLength: doomLoop.cycleLength,
+                                sameStepCount: doomLoop.sameStepCount,
+                                liveProcessPoll: doomLoop.liveProcessPoll,
+                              })
+                              settle()
+                              return Promise.reject(new RepeatedToolCallSoftWarningError(doomLoop.message!))
+                            }
+                            if (doomLoop.action === "hard_break") {
+                              log.warn("repeated identical tool call hard circuit breaker", {
+                                sessionID: input.sessionID,
+                                tool: name,
+                                consecutiveCalls: doomLoop.count,
+                                cycleLength: doomLoop.cycleLength,
+                                sameStepCount: doomLoop.sameStepCount,
+                                liveProcessPoll: doomLoop.liveProcessPoll,
+                              })
+                              const breakerError = new RepeatedToolCallHardBreakerError(doomLoop.message!)
+                              hardRepeatedToolErrors.set(toolCallID, breakerError)
+                              settle()
+                              return Promise.reject(breakerError)
+                            }
                             const mayMutate =
                               mcpAppToolLifecycles.has(name) || !isWorkspaceReadOnlyBuiltin(name, args[0])
                             if (mayMutate && targetStep && !targetStep.snapshotTracked) {
@@ -1242,6 +1414,7 @@ export namespace SessionProcessor {
                         type: "step-start",
                       })
                       const stepState: PreparedStepState = {
+                        stepKey: `${input.assistantMessage.id}:${run.attempt}:${nextStepSequence++}`,
                         snapshot: undefined,
                         snapshotTracked: false,
                       }
@@ -1473,55 +1646,29 @@ export namespace SessionProcessor {
                           mcpAppCalls.set(value.toolCallId, mcpAppLifecycle)
                         }
 
-                        const parts = await MessageStore.parts(input.assistantMessage.id)
-                        const lastThree = parts.slice(-DOOM_LOOP_THRESHOLD)
-
-                        const exactMatch =
-                          lastThree.length === DOOM_LOOP_THRESHOLD &&
-                          lastThree.every(
-                            (p) =>
-                              p.type === "tool" &&
-                              p.tool === value.toolName &&
-                              p.state.status !== "pending" &&
-                              JSON.stringify(p.state.input) === JSON.stringify(persistedToolInput),
+                        if (
+                          !streamInput.tools[value.toolName]?.execute &&
+                          !observedRepeatedCallIDs.has(value.toolCallId)
+                        ) {
+                          observedRepeatedCallIDs.add(value.toolCallId)
+                          const doomLoop = evaluateRepeatedToolCall(
+                            input.sessionID,
+                            value.toolName,
+                            persistedToolInput,
+                            Date.now(),
+                            (currentStepState ?? activeStepState)?.stepKey,
                           )
-
-                        if (exactMatch) {
-                          throw new Error(
-                            `Repeated identical Tool call detected for ${value.toolName}; execution stopped before a duplicate effect.`,
-                          )
-                        }
-
-                        const repeatedRun = observeRepeatedToolCallDetail(
-                          input.sessionID,
-                          value.toolName,
-                          persistedToolInput,
-                        )
-                        const { threshold: repeatedLimit, liveProcessPoll } = repeatedCallThreshold(
-                          input.sessionID,
-                          value.toolName,
-                          persistedToolInput,
-                        )
-                        if (repeatedRun.count > repeatedLimit) {
-                          log.warn("repeated identical tool call across turns", {
-                            sessionID: input.sessionID,
-                            tool: value.toolName,
-                            consecutiveCalls: repeatedRun.count,
-                            cycleLength: repeatedRun.cycleLength,
-                            liveProcessPoll,
-                          })
-                          throw new Error(
-                            liveProcessPoll
-                              ? `${value.toolName} was polled ${repeatedRun.count} times in a row while the background process is still running. ` +
-                                  `Pass a longer wait_ms (15000–30000) to avoid tight polling, or inspect/stop the process if it is hung.`
-                              : repeatedRun.cycleLength === 1
-                                ? `${value.toolName} was called ${repeatedRun.count} times in a row with byte-identical input and no other Tool call in between. ` +
-                                    `The result will not change; repeating it cannot make progress. ` +
-                                    `Use the result you already have to take the next decision, or call a different Tool.`
-                                : `A ${repeatedRun.cycleLength}-call Tool loop ending with ${value.toolName} repeated ${repeatedRun.count} times in a row with byte-identical inputs. ` +
-                                    `Repeating the same cycle cannot make progress. ` +
-                                    `Use the results you already have to take the next decision, or change your inputs or approach.`,
-                          )
+                          if (doomLoop.action === "hard_break") {
+                            log.warn("repeated identical tool call hard circuit breaker", {
+                              sessionID: input.sessionID,
+                              tool: value.toolName,
+                              consecutiveCalls: doomLoop.count,
+                              cycleLength: doomLoop.cycleLength,
+                              sameStepCount: doomLoop.sameStepCount,
+                              liveProcessPoll: doomLoop.liveProcessPoll,
+                            })
+                            throw new RepeatedToolCallHardBreakerError(doomLoop.message!)
+                          }
                         }
                         semanticChunkAccepted = true
                         break
@@ -1590,11 +1737,17 @@ export namespace SessionProcessor {
                             const classification = invalidToolCalls.delete(value.toolCallId)
                               ? "tool-input-invalid"
                               : "tool-execution"
+                            const kind =
+                              value.error instanceof RepeatedToolCallSoftWarningError
+                                ? "repeated-tool-call-warning"
+                                : value.error instanceof RepeatedToolCallHardBreakerError
+                                  ? "repeated-tool-call-hard-break"
+                                  : classification
                             const failure = toolFailureCauseFromUnknown({
                               error: value.error,
                               originSite: "session.processor.tool-error",
                               classification,
-                              kind: classification,
+                              kind,
                               data: {
                                 toolCallId: value.toolCallId,
                                 toolName: value.toolName,
@@ -1618,6 +1771,11 @@ export namespace SessionProcessor {
                         })
                         mcpAppCalls.delete(value.toolCallId)
                         semanticChunkAccepted = toolErrorAccepted
+                        const hardLoopError = hardRepeatedToolErrors.get(value.toolCallId)
+                        if (hardLoopError) {
+                          hardRepeatedToolErrors.delete(value.toolCallId)
+                          throw hardLoopError
+                        }
                         break
                       }
                       case "error":
