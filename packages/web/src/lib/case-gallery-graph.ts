@@ -35,6 +35,43 @@ function renderLinearGraph(input: {
 export function caseGalleryGraph(id: GalleryCaseID, locale: PublicLocale): string {
   const zh = locale === "zh-cn"
 
+  if (id === "meridian-quant") {
+    return renderLinearGraph({
+      id: "meridian-quant-graph",
+      zh,
+      height: 360,
+      title: zh
+        ? "Meridian Systematic 多专家团一键项目落地与对抗审计协作图"
+        : "Meridian Systematic multi-squad one-click landing and adversarial audit graph",
+      desc: zh
+        ? "单份 MISSION_BRIEF.md 驱动 6 小时 31 分跨专家团闭环（42 会话 / 2,411 轮 / 3.12 亿 token / 94.8% KV Cache / 18/18 Compaction 0 错 / 132 process 0 误杀）：阶段 1 由 Research Studio 冻结 14 ETF + 4 FRED 真实市场数据并做离线字节复现；阶段 2 自主改派 Advanced 构建规范 Python 量化引擎与防前视测试；阶段 3 三路并行产出 449 KB 零 CDN 交互回测终端（1.78e-15 对齐）、628,442 活公式 Excel 与 15 页投委会 PPTX；阶段 4 四路独立风控审计抓出 CPCV 状态泄漏（MR-GOV-01），触发上游三方定点整改并通过全套独立复验。"
+        : "One MISSION_BRIEF.md driving a 6h 31m multi-squad loop (42 sessions, 2,411 turns, 312.06M tokens, 94.8% KV cache, 18/18 compactions, 132 process calls with 0 false kills): Stage 1 Research Studio freezes 14 ETFs + 4 FRED series with byte-identical offline replay; Stage 2 autonomously reroutes to Advanced for the canonical Python engine & anti-lookahead checks; Stage 3 delivers the 449 KB zero-CDN interactive terminal (1.78e-15 parity), 628,442-formula Excel, and 15-slide IC PPTX in parallel; Stage 4 four-role independent adversarial audit catches CPCV split-state leakage (MR-GOV-01), triggers upstream remediation, and publishes verified deliverables.",
+      nodes: [
+        { id: "freeze", x: 26, y: 52, label: zh ? "14 ETF + 4 FRED 冻结" : "14 ETF + 4 FRED Freeze" },
+        { id: "route", x: 280, y: 52, label: zh ? "自主跨团改派工程团" : "Autonomous Reroute", highlight: true },
+        { id: "py", x: 534, y: 52, label: zh ? "Python 引擎 + 防前视" : "Python + Anti-Lookahead" },
+        { id: "term", x: 788, y: 52, label: zh ? "零CDN终端 (1.78e-15)" : "Live Terminal (1.78e-15)", highlight: true },
+        { id: "office", x: 1044, y: 52, label: zh ? "628K公式表 + 15页PPT" : "628K XLSX + 15p PPTX" },
+        { id: "audit4", x: 26, y: 224, label: zh ? "4 角色独立风控审计" : "4-Role Adversarial Audit", highlight: true },
+        { id: "catch", x: 280, y: 224, label: zh ? "抓出 CPCV 跨折泄漏" : "Caught MR-GOV-01 Leak" },
+        { id: "fix", x: 534, y: 224, label: zh ? "上游三方并行定点整改" : "3-Team Upstream Fix", highlight: true },
+        { id: "recheck", x: 788, y: 224, label: zh ? "94.8% KV · 16测全绿" : "94.8% KV · Re-Verified" },
+        { id: "live", x: 1044, y: 224, label: zh ? "五件套平台上线交付" : "Live Platform & Files", highlight: true },
+      ],
+      paths: [
+        ["freeze", "route", "M232 91 H280"],
+        ["route", "py", "M486 91 H534"],
+        ["py", "term", "M740 91 H788"],
+        ["term", "office", "M994 91 H1044"],
+        ["office", "audit4", "M1147 130 V168 H129 V224"],
+        ["audit4", "catch", "M232 263 H280"],
+        ["catch", "fix", "M486 263 H534"],
+        ["fix", "recheck", "M740 263 H788"],
+        ["recheck", "live", "M994 263 H1044"],
+      ],
+    })
+  }
+
   if (id === "self-paper") {
     return renderLinearGraph({
       id: "self-paper-graph",

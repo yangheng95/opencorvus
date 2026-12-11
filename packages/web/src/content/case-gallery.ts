@@ -1,6 +1,6 @@
 import type { PublicLocale } from "./public-market"
 
-export type GalleryCaseID = "obsidian-bastion" | "self-paper"
+export type GalleryCaseID = "meridian-quant" | "obsidian-bastion" | "self-paper"
 
 export type GalleryCaseMediaView = {
   readonly id: string
@@ -41,6 +41,157 @@ export type GalleryCaseEntry = {
 export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] {
   const zh = locale === "zh-cn"
   return [
+    {
+      id: "meridian-quant",
+      badge: zh
+        ? "一键项目落地 · 在线量化终端 + 628K 活公式 Excel + 15 页投委会 PPTX"
+        : "One-Click Project Landing · Live Quant Terminal + 628K-Formula Excel + 15-Slide IC Deck",
+      title: zh
+        ? "Meridian Systematic：跨资产机构量化投研到上线平台一键落地"
+        : "Meridian Systematic: End-to-End Institutional Quant Research & Platform Landing",
+      model: "GPT-6.2 Sol",
+      inputLabel: zh
+        ? "单份机构级委托书驱动多专家团 6.5 小时闭环（市场数据冻结 → 防过拟合 Python 引擎 → 终端/Excel/PPTX 并行交付 → 四路独立风控对抗审计与上游整改）"
+        : "One institutional brief driving a 6.5h multi-squad loop (Live Market Data Freeze → Anti-Overfitting Python Engine → Parallel Terminal/Excel/PPTX → 4-Role Independent Adversarial Audit & Upstream Remediation)",
+      query: zh
+        ? "交付一份严禁虚构价格、严禁前视偏差的机构买方委托书 MISSION_BRIEF.md，让修复四项底层 Bug 后的 OpenCorvus（openai/gpt-6.2-sol · Full access）在单次长程多专家团 Mission 中，端到端打通五个割裂部门：\n\n1. 真实公开市场数据冻结（Research Studio）：抓取 14 只机构跨资产 ETF 十年复权日频行情（Yahoo Finance，2,513 交易日 / 35,182 条 K 线）与 4 项美联储 FRED 宏观利率序列，严格执行 T+2 纽约证交所交易日宏观滞后、零向后填补与字节级离线复现；\n2. 规范 Python 量化引擎与防过拟合统计（Advanced）：交付 MA-SysFactor 四因子风控引擎、Walk-Forward 滚动样本外、CPCV/CSCV PBO、DSR/PSR、9 组参数高原、0–50 bps 成本衰减与 16 项未来价格扰动防前视测试（max_abs_diff = 0.0）；\n3. 三路并行生产级交付：449 KB 零 CDN 在线交互回测终端（Python–TypeScript 逐日对齐误差 1.78e-15，中英双语/暗浅主题/CSV+JSON 导出）、12.34 MB 含 628,442 条活公式的 7 工作表 Excel 归因模型、以及 15 页可编辑投委会 PPTX（12 表 / 6 原生图表 / 1,400 数值点 1e-12 对齐）；\n4. 独立风控对抗审计（Internal Audit）：四名审计专家现场抓出 CPCV 跨折状态泄漏（MR-GOV-01），自动触发上游量化/Excel/终端三方定点整改并向投委会出具诚实否决结论（DO NOT ALLOCATE）。"
+        : "Hand upgraded OpenCorvus (openai/gpt-6.2-sol · Full access) one zero-fabrication institutional mandate (MISSION_BRIEF.md) and let a single multi-squad Mission bridge five siloed buy-side departments end-to-end:\n\n1. Real public market-data freeze (Research Studio): capture 10 years of adjusted daily OHLCV for 14 liquid cross-asset ETFs (2,513 XNYS sessions / 35,182 bars) plus 4 official FRED macro series with strict two-session macro lag, zero backfill, and byte-identical offline rebuilds;\n2. Canonical anti-overfitting Python engine (Advanced): build the MA-SysFactor multi-factor engine, Walk-Forward OOS, CPCV/CSCV PBO, DSR/PSR, 9-cell parameter plateau, 0–50 bps cost decay, and 16 future-price lookahead shock checks (max_abs_diff = 0.0);\n3. Three-way parallel delivery: a 449 KB zero-CDN interactive browser backtesting terminal (1.78e-15 Python–TypeScript daily parity, EN/ZH, dark/light, CSV/JSON export), a 12.34 MB 7-sheet Excel workbook with 628,442 live formulas, and an editable 15-slide Investment Committee PPTX (12 native tables, 6 native charts, 1,400 points reconciled at 1e-12);\n4. Independent adversarial risk audit (Internal Audit): four parallel auditors caught real CPCV split-state leakage (MR-GOV-01), automatically triggered upstream Python/Excel/Terminal remediation, and delivered an honest 'DO NOT ALLOCATE' committee verdict.",
+      outputs: zh
+        ? [
+            "6 小时 31 分（42 个 Agent 会话、2,411 轮、3.12 亿输入 token）：全量 KV Cache 命中率 94.8%（稳态 95.3%）、18/18 次 Compaction 0 报错、132 次后台 process 轮询 0 误杀、36/54 次 capability_search 一步自动激活、0 异常中止",
+            "在线零 CDN 交互量化终端（/demos/meridian-quant/）：5 大视图实时调参回测（中位 4.94 ms / p95 8.29 ms / 最大 10.81 ms），2,513 交易日 × 5 预设 Python–TypeScript 最大误差 1.78e-15，支持中英/暗浅切换与 CSV/JSON 导出",
+            "12.34 MB 活公式 Excel（628,442 条公式零错误，Excel 16.0 COM 实测 4→14→4 bps 联动误差 3e-16）+ 15 页投委会 PPTX（1,400 点 1e-12 对齐，封面诚实给出 DO NOT ALLOCATE）",
+            "27 KB 独立风控对抗审计报告：现场抓出 CPCV 跨折状态泄漏（MR-GOV-01），自动唤醒上游提交 d7bc7be 完成分区隔离修复并通过 16 项 Python 测试与 17 项子测试全绿",
+          ]
+        : [
+            "6h 31m across 42 agent sessions, 2,411 turns, and 312.06M input tokens: 94.8% overall KV prompt-cache hit rate (95.3% steady-state), 18/18 compactions with 0 errors, 132 background process polls with 0 false kills, 36/54 one-step capability auto-reveals, and 0 aborts",
+            "Live zero-CDN interactive quant terminal (/demos/meridian-quant/): 5 views with live factor/cost/lag controls (median 4.94 ms, p95 8.29 ms, max 10.81 ms), 1.78e-15 max Python–TypeScript diff across 5 presets × 2,513 sessions, EN/ZH, dark/light, and CSV/JSON export",
+            "12.34 MB live-formula Excel workbook (628,442 formulas, 0 errors, Excel 16.0 COM live 4→14→4 bps recalc matched to 3e-16) + 15-slide IC PPTX (1,400 points reconciled at 1e-12; honest 'DO NOT ALLOCATE' cover)",
+            "27 KB independent adversarial risk audit: caught real CPCV split-state leakage (MR-GOV-01), automatically triggered upstream commit d7bc7be partition isolation, and verified 16 passed Python tests / 17 subtests",
+          ],
+      evidence: zh ? "/zh-cn/cases/meridian-quant/" : "/cases/meridian-quant/",
+      evidenceLabel: zh ? "查看 6.5 小时全链路遥测、审计发现与五件套档案" : "Inspect 6.5h telemetry, audit findings & 5-deliverable archive",
+      actions: [
+        {
+          label: zh ? "立即打开在线量化回测终端（零 CDN）" : "Launch Live Quant Terminal (Zero CDN)",
+          href: "/demos/meridian-quant/",
+          primary: true,
+          external: true,
+        },
+        {
+          label: zh ? "下载 15 页投委会 PPTX" : "Download 15-Slide IC Deck (.pptx)",
+          href: "/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx",
+          external: true,
+        },
+        {
+          label: zh ? "下载 628K 活公式 Excel" : "Download 628K-Formula Excel (.xlsx)",
+          href: "/demos/meridian-quant/deliverables/Meridian-Quant-Attribution-Model.xlsx",
+          external: true,
+        },
+        {
+          label: zh ? "阅读 94.8% KV Cache 与对抗审计实录" : "Read the 94.8% KV Cache & Audit Story",
+          href: zh ? "/zh-cn/blog/meridian-quant/" : "/blog/meridian-quant/",
+        },
+        {
+          label: zh ? "查看完整技术档案" : "Full Case Archive",
+          href: zh ? "/zh-cn/cases/meridian-quant/" : "/cases/meridian-quant/",
+        },
+      ],
+      showcase: [
+        {
+          id: "overview",
+          label: zh ? "实时交互终端 · 总览与悬停十字线" : "Live Terminal · Overview & Crosshair",
+          src: zh ? "/media/showcase/case-meridian-overview-light-zh.png" : "/media/showcase/case-meridian-overview-dark-en.png",
+          href: "/demos/meridian-quant/",
+          hrefLabel: zh ? "在线交互调参体验" : "Launch live terminal",
+          alt: zh
+            ? "Meridian Systematic 量化研究终端浅色中文界面：左侧实时调整四因子权重、目标波动率、单只 ETF 上限、再平衡频率与 25 bps 单边成本，右侧实时绘制滚动样本外净值曲线与历史压力区间水下回撤图"
+            : "Meridian Systematic Obsidian dark terminal overview showing live factor sliders, 18.7 ms core replay across 2,196 scored sessions, interactive equity crosshair hover, and underwater drawdown chart with shaded crises",
+          caption: zh
+            ? "零 CDN 浏览器实跑回测终端（中英双语 + 黑曜石/浅色切换）：拖动因子权重、波动率目标、交易成本或执行滞后即可在约 5–18 ms 内重算全部 2,513 个纽约证交所交易日并实时对比四大基准。"
+            : "Zero-CDN live browser backtesting terminal (EN/ZH + Obsidian/Light): adjust factor weights, target vol, bps costs, or execution lag to recompute 2,513 XNYS sessions in ~5–18 ms against four institutional benchmarks.",
+        },
+        {
+          id: "governance",
+          label: zh ? "过拟合治理 · DSR / PBO / 样本外与成本衰减" : "Overfitting Governance · DSR / PBO / Cost Decay",
+          src: zh ? "/media/showcase/case-meridian-governance-zh.png" : "/media/showcase/case-meridian-governance-en.png",
+          href: "/demos/meridian-quant/",
+          hrefLabel: zh ? "在终端查看治理面板" : "Inspect Governance view",
+          alt: zh
+            ? "Meridian Systematic 过拟合治理面板：明确披露 2,196 个计分交易日内两项策略净年化收益与净夏普均低于 60/40 但最大回撤更浅，展示 DSR 61.30%、PSR 63.72%、PBO 15.00%、留出期净夏普 -1.54、滚动样本内外表与参数平台热力图"
+            : "Meridian Systematic Overfitting Governance view displaying honest 60/40 comparison banner, DSR 61.30%, PSR 63.72%, PBO 15.00%, Holdout net Sharpe -1.54, Walk-Forward IS vs OOS table, and 2D Parameter Plateau",
+          caption: zh
+            ? "独立审计触发上游整改后的过拟合治理视图：正面披露 DSR 61.30%（单侧 p=0.387）、PBO 15.00%、10 折 Walk-Forward 样本外退化、参数高原与零成本仍跑输 60/40 的实证边界。"
+            : "Post-audit Overfitting Governance panel: surfaces DSR 61.30% (p=0.387), PBO 15.00%, 10-fold Walk-Forward IS/OOS degradation, 2D parameter plateau, and the explicit disclosure that both presets trail 60/40 even at 0 bps.",
+        },
+        {
+          id: "ic-cover",
+          label: zh ? "投委会 15 页 PPTX · 诚实否决封面" : "15-Slide IC Deck · Honest 'Do Not Allocate' Cover",
+          src: "/media/showcase/case-meridian-ic-cover.png",
+          href: "/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx",
+          hrefLabel: zh ? "下载完整 15 页 PPTX" : "Download 15-slide PPTX",
+          alt: zh
+            ? "Meridian Systematic 投委会演示文稿第 1 页封面：标题 Lower drawdowns. Weaker net returns.，直接给出 DECISION / DO NOT ALLOCATE，并列明 MA 1.0x vs 60/40 年化收益 3.13% vs 8.53%、最大回撤 -11.43% vs -21.29%"
+            : "Meridian Systematic Investment Committee deck Slide 1 cover: 'Lower drawdowns. Weaker net returns.' with headline 'DECISION / DO NOT ALLOCATE' and MA 1.0x vs 60/40 trade-off (3.13% vs 8.53% CAGR, -11.43% vs -21.29% max drawdown)",
+          caption: zh
+            ? "拒绝报喜不报忧的机构级投委会路演稿（15 页可编辑 PPTX / 12 张原生表 / 6 张嵌入式图表 / 1,400 点 1e-12 对齐）：封面直接基于实证数据给出 DECISION: DO NOT ALLOCATE。"
+            : "Institutional Investment Committee deck refusing cherry-picked hype (15 editable slides, 12 native tables, 6 embedded charts, 1,400 points reconciled at 1e-12): leads on Slide 1 with 'DECISION / DO NOT ALLOCATE'.",
+        },
+        {
+          id: "anatomy",
+          label: zh ? "组合剖析 · 资产敞口与 14-ETF 贡献瀑布" : "Portfolio Anatomy · Weights & 14-ETF Waterfall",
+          src: "/media/showcase/case-meridian-anatomy-zh.png",
+          href: "/demos/meridian-quant/",
+          hrefLabel: zh ? "打开组合剖析视图" : "Open Portfolio Anatomy",
+          alt: zh
+            ? "Meridian Systematic 组合剖析界面：上方为股票/利率/信用债/实物资产四大类持仓总敞口堆叠面积图，下方为 14 只 ETF 与现金、费用、融资组成的净收益贡献瀑布图"
+            : "Meridian Systematic Portfolio Anatomy view showing stacked asset-class gross exposure over time and 14-ETF plus cash, fees, and financing net-return contribution waterfall bridge",
+          caption: zh
+            ? "逐日持仓与收益分解剖析：实时渲染四大资产大类堆叠敞口、14 只 ETF + 现金/费用/融资瀑布桥接图、因子收益分解与 14×14 已实现相关系数矩阵。"
+            : "Daily holdings and P&L decomposition: stacked asset-class exposure, 14-ETF + cash/fee/financing attribution waterfall, factor return breakdown, and 14×14 realized Pearson correlation heatmap.",
+        },
+        {
+          id: "calendar",
+          label: zh ? "日历与历史危机压力测试矩阵" : "Monthly Calendar & Crisis Stress Matrix",
+          src: "/media/showcase/case-meridian-calendar-zh.png",
+          href: "/demos/meridian-quant/",
+          hrefLabel: zh ? "查看压力测试矩阵" : "Open Calendar & Stress",
+          alt: zh
+            ? "Meridian Systematic 日历与压力测试视图：上方为按年按月着色的月度净收益热力表，下方为 2018 Q4、COVID-19、2022 通胀熊市与 2023-2026 高利率维持期四大历史危机对比矩阵"
+            : "Meridian Systematic Calendar and Stress view showing color-coded monthly return heatmap and 4-regime historical crisis stress matrix across 2018 Q4, COVID-19, 2022 Inflation Bear, and Higher for Longer",
+          caption: zh
+            ? "全样本月度收益热力日历与 4 大历史危机压力矩阵（2018 Q4、2020 COVID-19、2022 通胀熊市、2023–2026 高利率期），量化展示回撤保护与牛市机会成本的真实权衡。"
+            : "Monthly return heatmap and four-regime historical stress matrix (2018 Q4, COVID-19, 2022 Inflation Bear, Higher for Longer) quantifying downside protection vs. bull-market opportunity cost.",
+        },
+        {
+          id: "ic-cost",
+          label: zh ? "成本衰减实证 · 0 bps 仍跑输 60/40" : "Economics · Trailing 60/40 Even at 0 bps",
+          src: "/media/showcase/case-meridian-ic-cost.png",
+          href: "/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx",
+          hrefLabel: zh ? "下载 PPTX 查看第 6 页" : "Download PPTX (Slide 6)",
+          alt: zh
+            ? "投委会演示文稿第 6 页：标题 Zero trading cost does not close the gap，展示 0/5/10/25/50 bps 成本扫描柱状图及 MA 1.0x (-5.34 pp) 与 MA 1.25x (-5.95 pp) 在 0 bps 下已落后 60/40 的交易与融资拖累表"
+            : "Investment Committee deck Slide 6 ('Zero trading cost does not close the gap'): 0–50 bps cost sweep bar chart and annual trading/funding drag table showing -5.34 pp and -5.95 pp gaps at zero cost",
+          caption: zh
+            ? "投委会第 6 页实证图：0/5/10/25/50 bps 双向成本扫描证明策略落后并非手续费所致——即便 0 bps 交易费，MA 1.0x 与 1.25x 仍分别落后同价重估的 60/40 达 5.34 与 5.95 个百分点。"
+            : "IC Deck Slide 6: 0–50 bps matched cost sweep proving underperformance is structural rather than fee-driven—even at 0 bps, MA 1.0x and 1.25x trail equally repriced 60/40 by 5.34 pp and 5.95 pp.",
+        },
+        {
+          id: "workbench",
+          label: zh ? "修复版 Harness 工作台实拍（Cache hit 96%）" : "Upgraded Harness Workbench (Cache hit 96%)",
+          src: "/media/showcase/case-meridian-workbench-en.png",
+          href: "/demos/meridian-quant/deliverables/independent-risk-audit.md",
+          hrefLabel: zh ? "阅读 27 KB 独立风险审计报告" : "Read 27 KB independent audit",
+          alt: zh
+            ? "OpenCorvus Corvus Satin 工作台实拍：左侧展开 meridian-quant-v2 8 项跨专家团任务树，中央展示独立审计验证分区隔离后 PBO 保持 15%（3/20）的结论，底部状态栏实时显示 Cache hit 96% 与 7.1M tok"
+            : "OpenCorvus Corvus Satin workbench showing the 8-task meridian-quant-v2 multi-squad tree, independent PBO partition-isolation verification summary, and live telemetry bar displaying Cache hit 96% across 7.1M tokens",
+          caption: zh
+            ? "四项 Harness 根因修复后的实时工作台：左侧完整追踪 8 项跨专家团接力任务，底部状态栏实测单轮长程任务 KV Cache 命中率高达 96%（全 42 会话 3.12 亿 token 总命中 94.8%）。"
+            : "Inside the upgraded Corvus Satin workbench after our four harness root-cause fixes: 8 coordinated cross-squad tasks in the left rail and live telemetry displaying Cache hit 96% (94.8% across all 42 sessions / 312.06M tokens).",
+        },
+      ],
+      image: null,
+    },
     {
       id: "obsidian-bastion",
       badge: zh ? "一次运行 · 104 KB 在线可玩游戏 + 46/46 单测" : "One Run · 104 KB Playable Game + 46/46 Tests",
