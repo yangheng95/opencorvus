@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [Harness 收敛重构 Step 01：净化通用 System Prompt 与消除 `routineToolPrompt` 工具描述双源](2026-12-11-harness-step01-prompt-and-routine-tools-hygiene.md)
 - [对标 DeepSeek Harness（`dsh`）对话界面重构方案](2026-12-11-dsh-conversation-ui-parity.md)
 - [MCP错误事实在历史工具结果压缩中的投影](2026-12-11-mcp-error-context-projection.md)
 
