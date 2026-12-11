@@ -109,7 +109,7 @@ test("concurrent Task writers return committed rewind counts and preserve artifa
       kept: 100,
       contents: Array.from({ length: 100 }, (_, index) => `Task file ${index}`),
     })
-    await read(spawn("completion-seed"))
+    await read(spawn("runtime-seed"))
     for (const mode of [
       "rewind",
       "artifact",
@@ -121,7 +121,6 @@ test("concurrent Task writers return committed rewind counts and preserve artifa
       "file-replay",
       "file-artifact",
       "file-replace",
-      "completion",
       "shutdown",
       "ingress",
     ]) {
@@ -175,13 +174,6 @@ test("concurrent Task writers return committed rewind counts and preserve artifa
           new Set(results.flatMap((result) => result.handoffs.map((handoff: { wakeID: string }) => handoff.wakeID)))
             .size,
         ).toBe(100)
-      }
-      if (mode === "completion") {
-        expect(results.map((result) => result.closures)).toEqual(
-          Array.from({ length: 4 }, (_, worker) =>
-            Array.from({ length: 25 }, () => ({ ownerID: `completion-${worker}`, released: true })),
-          ),
-        )
       }
       if (mode.startsWith("file-")) {
         expect(results.flatMap((result) => result.references)).toEqual(

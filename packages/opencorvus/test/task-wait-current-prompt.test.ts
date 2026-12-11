@@ -163,40 +163,40 @@ async function createWaitBatch(input: {
   return projections
 }
 
-test("Task prompt renders the ordered SQL-bounded waits from only the current reopened epoch", async () => {
+test("Task prompt renders the five earliest active waits after a stop and follow-up in the same epoch", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const task = await establishedTask()
-      const epochOneIngress = Database.use((db) =>
+      const creationIngress = Database.use((db) =>
         db
-          .select({ id: EngineTaskRootIngressTable.id })
+          .select()
           .from(EngineTaskRootIngressTable)
           .where(eq(EngineTaskRootIngressTable.task_id, task.taskID))
           .orderBy(asc(EngineTaskRootIngressTable.sequence), asc(EngineTaskRootIngressTable.id))
           .get(),
       )
-      if (!epochOneIngress) throw new Error("Expected the established Task creation ingress")
-      const epochOneRows = await createWaitBatch({
+      if (!creationIngress) throw new Error("Expected the established Task creation ingress")
+      const originalWaits = await createWaitBatch({
         taskID: task.taskID,
         sessionID: task.scheduler.id,
-        executionEpoch: 1,
-        creatorIngressID: epochOneIngress.id,
+        executionEpoch: creationIngress.execution_epoch,
+        creatorIngressID: creationIngress.id,
         now: task.now + 20,
         waits: Array.from({ length: 6 }, (_, index) => ({
           duration: 800_000 + index * 10_000,
-          reason: `epoch-one-history-${index + 1}`,
+          reason: `original-wait-${index + 1}`,
         })),
       })
-      const epochTwoNow = task.now + 200
-      const epochTwoIngress = Database.immediateTransaction((db) => {
+      const followUpTime = task.now + 200
+      Database.immediateTransaction(() => {
         const stopReq = EngineProtocol.emitInTransaction(
           Event.TaskStopRequested,
           {
             taskID: task.taskID,
-            stopped_through_epoch: 1,
-            stopped_through_sequence: 1,
+            stopped_through_epoch: creationIngress.execution_epoch,
+            stopped_through_sequence: creationIngress.sequence,
             actor: "user",
             surface: "api",
             reason: "stop wave one",
@@ -208,8 +208,8 @@ test("Task prompt renders the ordered SQL-bounded waits from only the current re
           Event.TaskStopSettled,
           {
             taskID: task.taskID,
-            stopped_through_epoch: 1,
-            stopped_through_sequence: 1,
+            stopped_through_epoch: creationIngress.execution_epoch,
+            stopped_through_sequence: creationIngress.sequence,
             reason: "stop wave one",
             summary: "Task stopped",
           },
@@ -221,31 +221,40 @@ test("Task prompt renders the ordered SQL-bounded waits from only the current re
             emittedAt: task.now + 101,
           },
         )
-        return acceptTaskRootIngressInTransaction(db, {
+      })
+      expect(listTaskWaits(task.taskID).map(({ id, status }) => ({ id, status }))).toEqual(
+        originalWaits.map(({ id }) => ({ id, status: "terminal_inapplicable" })),
+      )
+      const followUpIngress = Database.immediateTransaction((db) =>
+        acceptTaskRootIngressInTransaction(db, {
           taskID: task.taskID,
-          executionEpoch: 1,
+          executionEpoch: creationIngress.execution_epoch,
           source: "inline",
-          sourceID: "current-wait-prompt-epoch-two",
+          sourceID: "current-wait-prompt-follow-up",
           inlinePayload: { purpose: "Current Task wait prompt evidence" },
           semanticTurnLimit: 1,
           activationLimit: 1,
-          now: epochTwoNow,
-        })
+          now: followUpTime,
+        }),
+      )
+      expect(followUpIngress).toMatchObject({
+        execution_epoch: creationIngress.execution_epoch,
+        sequence: creationIngress.sequence + 1,
       })
-      const epochTwoRows = await createWaitBatch({
+      const currentWaits = await createWaitBatch({
         taskID: task.taskID,
         sessionID: task.scheduler.id,
-        executionEpoch: 1,
-        creatorIngressID: epochTwoIngress.id,
-        now: epochTwoNow + 20,
+        executionEpoch: followUpIngress.execution_epoch,
+        creatorIngressID: followUpIngress.id,
+        now: followUpTime + 20,
         waits: [
-          { duration: 700_000, reason: "epoch-two-seven" },
-          { duration: 100_000, reason: "epoch-two-one-a" },
-          { duration: 600_000, reason: "epoch-two-six" },
-          { duration: 100_000, reason: "epoch-two-one-b" },
-          { duration: 500_000, reason: "epoch-two-five" },
-          { duration: 300_000, reason: "epoch-two-three" },
-          { duration: 400_000, reason: "epoch-two-four" },
+          { duration: 700_000, reason: "follow-up-seven" },
+          { duration: 100_000, reason: "follow-up-one-a" },
+          { duration: 600_000, reason: "follow-up-six" },
+          { duration: 100_000, reason: "follow-up-one-b" },
+          { duration: 500_000, reason: "follow-up-five" },
+          { duration: 300_000, reason: "follow-up-three" },
+          { duration: 400_000, reason: "follow-up-four" },
         ],
       })
 
@@ -254,32 +263,25 @@ test("Task prompt renders the ordered SQL-bounded waits from only the current re
       const promptWaitLines = prompt.split("\n").filter((line) => line.startsWith("- pending job="))
       const promptWaitReasons = promptWaitLines.map((line) => line.slice(line.lastIndexOf(": ") + 2))
       const history = listTaskWaits(task.taskID)
-      const expectedCurrentRows = [...epochTwoRows]
-        .sort((left, right) => left.dueAt - right.dueAt || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
-        .slice(0, 5)
+      const orderedCurrentWaits = currentWaits.toSorted(
+        (left, right) => left.dueAt - right.dueAt || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+      )
+      const expectedCurrentRows = orderedCurrentWaits.slice(0, 5)
 
       expect({
-        completeHistory: {
-          count: history.length,
-          epochOne: history
-            .filter((wait) => wait.executionEpoch === 1)
-            .map((wait) => ({ reason: wait.reason, status: wait.status })),
-          epochTwoCount: history.filter((wait) => wait.executionEpoch === 2).length,
-        },
+        completeHistory: history.map(({ id, executionEpoch, status, ingressID }) => ({
+          id, executionEpoch, status, ingressID,
+        })),
         promptWaits: description.task_scheduled_waits?.map((wait) => ({
           reason: wait.reason,
           nextRun: wait.next_run,
         })),
         promptWaitReasons,
       }).toEqual({
-        completeHistory: {
-          count: 13,
-          epochOne: epochOneRows.map((row) => ({
-            reason: row.reason,
-            status: "terminal_inapplicable",
-          })),
-          epochTwoCount: epochTwoRows.length,
-        },
+        completeHistory: [
+          ...orderedCurrentWaits.map(({ id, executionEpoch }) => ({ id, executionEpoch, status: "scheduled", ingressID: undefined })),
+          ...originalWaits.map(({ id, executionEpoch }) => ({ id, executionEpoch, status: "superseded", ingressID: followUpIngress.id })),
+        ],
         promptWaits: expectedCurrentRows.map((row) => ({ reason: row.reason, nextRun: row.dueAt })),
         promptWaitReasons: expectedCurrentRows.map((row) => row.reason),
       })

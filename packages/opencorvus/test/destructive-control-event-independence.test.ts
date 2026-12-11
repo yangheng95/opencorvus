@@ -156,10 +156,12 @@ function seedUnrelatedInvalidSchedulerWake(sessionID: string) {
 function destructiveControlProjection(taskID: string, providerRequestID: string) {
   return Database.use((db) => {
     const row = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
+    const deleted = taskDeletedInTransaction(db, taskID)
     return {
-      activity: row ? projectTaskRowInTransaction(db, row).activity_status : undefined,
+      activity: row && !deleted ? projectTaskRowInTransaction(db, row).activity_status : undefined,
+      retainedTaskID: row?.id,
       archivedAt: row?.time_archived,
-      deleted: taskDeletedInTransaction(db, taskID),
+      deleted,
       stopSettledBoundaries: db
         .select({ id: ProtocolEventTable.id })
         .from(ProtocolEventTable)
@@ -237,7 +239,8 @@ describe("destructive control event independence", () => {
         }).toEqual({
           deleted: true,
           publicTask: undefined,
-          activity: "inactive",
+          activity: undefined,
+          retainedTaskID: fixture.taskID,
           archivedAt: null,
           deleted: true,
           stopSettledBoundaries: 1,

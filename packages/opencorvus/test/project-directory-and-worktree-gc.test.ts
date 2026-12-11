@@ -15,12 +15,7 @@ import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { SessionProcessor } from "@/session/processor"
 import { SessionStatus } from "@/session/status"
 import { Database, eq } from "@/storage/db"
-import {
-  EngineArtifactTable,
-  EngineTaskRootIngressPolicyTable,
-  EngineTaskRootIngressTable,
-  EngineTaskTable,
-} from "@/engine/engine.sql"
+import { EngineArtifactTable, EngineTaskTable } from "@/engine/engine.sql"
 import { PermissionLedgerTable, PermissionPolicyTable } from "@/permission/permission.sql"
 import { permissionDescriptor } from "@/permission/invocation"
 import { permissionRequestIdentity } from "@/permission/ledger-facts"
@@ -31,7 +26,7 @@ import { insertEngineInteractionRequest } from "@/engine/interaction-request"
 import { findInteraction } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { ProjectDirectoryAdmissionTable, ProjectMaintenanceFenceTable, ProjectTable } from "@/project/project.sql"
-import { deleteProject } from "@/project/delete"
+import { deleteProject, ProjectDeleteTestHooks } from "@/project/delete"
 import { closeProjectDeletionRegistryAdmission } from "@/project/deletion-registry"
 import { recoverProjectMaintenanceFences } from "@/project/deletion-registry"
 import {
@@ -1052,8 +1047,6 @@ describe("Project directory integrity", () => {
         const assistantMessageID = Identifier.ascending("message")
         const toolPartID = Identifier.ascending("part")
         const toolCallID = Identifier.ascending("call")
-        const creatorIngressID = Identifier.ascending("artifact")
-        const creatorPolicyID = Identifier.ascending("artifact")
         const taskCreatorToolPartID = Identifier.ascending("part")
         const taskCreatorToolCallID = Identifier.ascending("call")
         const taskCreatorToolInput = { request: taskRequest }
@@ -1174,23 +1167,16 @@ describe("Project directory integrity", () => {
             }),
             timeCreated: now + 2,
           })
-          db.insert(EngineTaskRootIngressPolicyTable)
-            .values({ id: creatorPolicyID, semantic_turn_limit: 1, activation_limit: 1, time_created: now })
-            .run()
-          db.insert(EngineTaskRootIngressTable)
-            .values({
-              id: creatorIngressID,
-              task_id: taskID,
-              project_id: projectID,
-              execution_epoch: 1,
-              sequence: 0,
-              source: "inline",
-              source_id: creatorIngressID,
-              inline_payload: { purpose: "Project deletion dispatch creator" },
-              policy_id: creatorPolicyID,
-              time_accepted: now,
-            })
-            .run()
+          acceptTaskRootIngressInTransaction(db, {
+            taskID,
+            executionEpoch: 1,
+            source: "inline",
+            sourceID: assistantMessageID,
+            inlinePayload: { purpose: "Project deletion dispatch creator" },
+            semanticTurnLimit: 1,
+            activationLimit: 1,
+            now,
+          })
           insertTaskPackageRevisionBinding({ db, taskID, packageRevision, timeCreated: now })
           db.insert(PermissionPolicyTable)
             .values({
@@ -1431,7 +1417,10 @@ describe("Project directory integrity", () => {
         },
       } as any
     })
-    holdDeletionProbeDisposal = new Promise<void>((resolve) => (releaseDeletionProbeDisposal = resolve))
+    let terminalLifecycle: ReturnType<typeof ProtocolStore.latestTaskEvent>
+    using _stopEvidence = ProjectDeleteTestHooks.replaceBeforeDatabaseCommit(() => {
+      terminalLifecycle = ProtocolStore.latestTaskEvent(taskID, "task.stop.settled")
+    })
     let deletion: Promise<Awaited<ReturnType<typeof deleteProject>>> | undefined
     let setup: Promise<void> | undefined
     try {
@@ -1453,17 +1442,21 @@ describe("Project directory integrity", () => {
         directory: project.path,
         init: InstanceBootstrap,
         fn: async () => {
-          deletionProbeState()
-          const created = await Session.create({ kind: "root", title: "Project deletion cancellation" })
+          const root = await Session.create({ kind: "root", title: "Project deletion cancellation" })
+          const created = await Session.create({ kind: "assistant", parentID: root.id, title: "Prompt to cancel" })
           const firstPrompt = SessionPrompt.prompt({
             sessionID: created.id,
             author: "user",
             agent: "chat",
             model: sessionLoopDeletionModel,
+            includeMcpTools: false,
             parts: [{ type: "text", text: "Run until Project deletion cancels this physical loop." }],
           })
           await Promise.race([
             processorRunning,
+            firstPrompt.then(() => {
+              throw new Error("Project deletion SessionLoop settled before entering its cancelable processor")
+            }),
             Bun.sleep(5_000).then(() => {
               throw new Error("Project deletion SessionLoop processor did not start")
             }),
@@ -1477,7 +1470,7 @@ describe("Project directory integrity", () => {
               .values({
                 id: taskID,
                 project_id: registered.project.id,
-                session_id: created.id,
+                session_id: root.id,
                 source: "test",
                 product_pillar: "work",
                 title: "Project deletion cancellation",
@@ -1487,7 +1480,7 @@ describe("Project directory integrity", () => {
               })
               .run(),
           )
-          appendFixtureTaskLifecycle({ taskID, sessionID: created.id, now, terminal: false })
+          appendFixtureTaskLifecycle({ taskID, sessionID: root.id, now, terminal: false })
           publishSession({ created, firstInputMessageID, firstPrompt })
         },
       }).catch((error) => {
@@ -1503,6 +1496,7 @@ describe("Project directory integrity", () => {
         requestID: "request_delete_project_active_session_loop",
         reason: "Delete Project after its active physical SessionLoop settles",
       })
+      void deletion.catch(() => undefined)
       const cancellationReason = await Promise.race([
         processorCancellation,
         Bun.sleep(10_000).then(() => {
@@ -1518,12 +1512,7 @@ describe("Project directory integrity", () => {
           throw new Error("Project deletion SessionLoop prompt did not expose its cancellation settlement")
         }),
       ])
-      const lifecycleDeadline = Date.now() + 5_000
-      let terminalLifecycle = ProtocolStore.listTaskEvents(taskID).find((event) => event.type === "task.cancelled")
-      while (!terminalLifecycle && Date.now() < lifecycleDeadline) {
-        await Bun.sleep(10)
-        terminalLifecycle = ProtocolStore.listTaskEvents(taskID).find((event) => event.type === "task.cancelled")
-      }
+      const result = await deletion
       expect({
         cancellation: isExecutionCancellationError(cancellationReason)
           ? {
@@ -1550,20 +1539,14 @@ describe("Project directory integrity", () => {
           sessionID: session.created.id,
         },
         lifecycle: {
-          type: "task.cancelled",
+          type: "task.stop.settled",
           taskID,
           payload: {
-            execution_epoch: 1,
+            stopped_through_epoch: 1,
+            stopped_through_sequence: 1,
           },
         },
       })
-      releaseDeletionProbeDisposal?.()
-      const result = await Promise.race([
-        deletion,
-        Bun.sleep(10_000).then(() => {
-          throw new Error("Project deletion did not settle after its held State disposer was released")
-        }),
-      ])
       await setup
 
       expect({
@@ -1592,7 +1575,6 @@ describe("Project directory integrity", () => {
         },
       })
     } finally {
-      releaseDeletionProbeDisposal?.()
       if (deletion) {
         await Promise.race([deletion.catch(() => undefined), Bun.sleep(2_000)])
       }

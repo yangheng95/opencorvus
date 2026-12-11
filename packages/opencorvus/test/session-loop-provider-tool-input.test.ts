@@ -294,18 +294,23 @@ describe("SessionLoop provider Tool execution input", () => {
     })
   })
 
-  test("materializes a completed cross-Task source without any copied Artifact locator", async () => {
+  test("preserves the exact cross-Task Artifact locator through provider Tool input", async () => {
+    const artifactSources = [{
+      authority: "task_artifact",
+      source_task_id: "task-completed-source",
+      locator: {
+        source: "engine_artifact",
+        artifact_id: "art_h7FGa4dozd4J1VYgsM2q",
+        catalog_revision: 1,
+        expected_sha256: "1bf3add5b5fb1130d6681ef6491d24132a15f28db5f1caef38d0e8bea9f7afdf",
+      },
+    }]
     const result = await preparedMissionPanelTool("create_task").execute(
       {
         title: "Analyze completed evidence",
         request: "Analyze the predecessor's declared delivery closure.",
         promptProfile: "evolution-lab",
-        artifact_sources: [
-          {
-            authority: "completion_decision",
-            source_task_id: "task-completed-source",
-          },
-        ],
+        artifact_sources: artifactSources,
       },
       executionOptions,
     )
@@ -315,12 +320,7 @@ describe("SessionLoop provider Tool execution input", () => {
       title: "Analyze completed evidence",
       request: "Analyze the predecessor's declared delivery closure.",
       promptProfile: "evolution-lab",
-      artifact_sources: [
-        {
-          authority: "completion_decision",
-          source_task_id: "task-completed-source",
-        },
-      ],
+      artifact_sources: artifactSources,
     })
   })
 

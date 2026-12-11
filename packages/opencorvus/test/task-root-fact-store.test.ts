@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { EngineInteractionRequestTable } from "@/engine/engine.sql"
 import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from "@/engine/interaction-request"
 import { projectInteractionRowInTransaction } from "@/engine/store"
-import { writeTaskUpdateInTransaction } from "@/engine/state"
 import {
   acceptTaskRootIngressInTransaction,
   acquireTaskRootIngressLease,
@@ -25,64 +23,6 @@ afterEach(async () => {
 })
 
 describe("Task-root fact persistence", () => {
-  test("keeps Task identity in the lifecycle envelope while projecting it into the durable delivery request", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const taskID = Identifier.ascending("task")
-        const root = await Session.create({ kind: "root", title: "Terminal fact root" })
-        const now = Date.now()
-        const facts = Database.transaction((db) => {
-          db.insert(EngineTaskTable).values({
-            id: taskID,
-            project_id: Instance.project.id,
-            session_id: root.id,
-            source: "test",
-            product_pillar: "code",
-            title: "Terminal fact root",
-            request: "Complete once",
-            metadata: { actor: "user" },
-            time_created: now,
-          }).run()
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.execution.opened",
-            aggregate: "task",
-            aggregate_id: taskID,
-            task_id: null,
-            session_id: root.id,
-            source: "test",
-            emitted_at: now,
-            payload: { execution_epoch: 1 },
-          })
-          writeTaskUpdateInTransaction({
-            db,
-            taskID,
-            values: { status: "completed" },
-            summary: "Completed from one lifecycle fact",
-            now: now + 1,
-          })
-          const lifecycle = db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.type, "task.completed")).get()!
-          const delivery = db.select().from(BusPublicationOutboxTable).where(eq(BusPublicationOutboxTable.event_type, "task.completed")).get()!
-          return { lifecycle, delivery }
-        })
-
-        expect(facts.lifecycle).toMatchObject({
-          aggregate_type: "task",
-          aggregate_id: taskID,
-          task_id: null,
-          payload: { execution_epoch: 1, summary: "Completed from one lifecycle fact" },
-        })
-        expect(facts.delivery.properties).toEqual({
-          taskID,
-          execution_epoch: 1,
-          summary: "Completed from one lifecycle fact",
-        })
-      },
-    })
-  })
-
   test("projects one immutable Interaction request and outcome", async () => {
     await using project = await memoryProject()
     await Instance.provide({

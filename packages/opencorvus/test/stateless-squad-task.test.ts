@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Auth } from "@/auth"
+import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Config } from "@/config/config"
+import { readTaskDurableActivityScope } from "@/engine/durable-activity"
 import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
@@ -174,6 +176,36 @@ describe("Stateless Squad Task architecture contract", () => {
             taskID,
             type: "task.settled",
           })
+          const persistedSettlement = Database.use((db) => ({
+            lifecycle: db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.id, firstSettled.id)).get(),
+            delivery: db
+              .select({ properties: BusPublicationOutboxTable.properties })
+              .from(BusPublicationOutboxTable)
+              .where(and(
+                eq(BusPublicationOutboxTable.project_id, Instance.project.id),
+                eq(BusPublicationOutboxTable.event_type, "task.settled"),
+              ))
+              .all(),
+          }))
+          const settlementPayload = {
+            ingressID: expect.any(String),
+            dispositionID: expect.any(String),
+            assistantMessageID: expect.any(String),
+            summary: expect.stringContaining(taskID),
+          }
+          expect(persistedSettlement.lifecycle).toMatchObject({
+            aggregate_type: "task",
+            aggregate_id: taskID,
+            task_id: null,
+            payload: settlementPayload,
+          })
+          expect(persistedSettlement.delivery).toEqual([
+            { properties: { taskID, ...persistedSettlement.lifecycle?.payload } },
+          ])
+          const settledActivity = Database.use((db) =>
+            readTaskDurableActivityScope(db, requireTask(taskID)).activity.find((entry) => entry.source === "task"),
+          )
+          expect(settledActivity).toMatchObject({ id: taskID, time_updated: persistedSettlement.lifecycle?.emitted_at })
           expect(requireTask(taskID).activity_status).toBe("inactive")
           expect(listRecoverableTaskIDs({ projectID: Instance.project.id })).toEqual([])
 

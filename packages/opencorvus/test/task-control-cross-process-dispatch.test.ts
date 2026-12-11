@@ -18,11 +18,13 @@ import {
   observeProcessLiveness,
 } from "../src/engine/process-liveness"
 import { requireTask } from "../src/engine/store"
+import { Event } from "../src/engine/model"
+import { EngineProtocol } from "../src/engine/protocol"
 import { selectedWorkflowBinding } from "../src/engine/workflow-binding"
 import { taskRequestSHA256 } from "../src/orchestrator/dispatch-turn-projection"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { reconcileSettledDispatchDelivery, reconcileTaskControlPlane, taskControlDriverSnapshot, TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
-import { findPendingTaskStopWave } from "../src/engine/task-stop-fence"
+import { findPendingTaskStopWave, latestTaskIngressFrontierInTransaction } from "../src/engine/task-stop-fence"
 import { detachDispatchExecution, waitForDetachedDispatchPipelinesForTest } from "../src/orchestrator/dispatch-agent-tool"
 import { PromptProfileResolver } from "../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../src/id/id"
@@ -204,15 +206,17 @@ describe("cross-process dispatch abandonment", () => {
           failedOperation: "persist_domain_artifact",
         })
         const settlement = settleDispatchOrReturnExisting({ taskID, dispatchID, outcome })
-        const cancellation = await ProtocolStore.appendEvent({
-          kind: "event",
-          type: "task.cancellation.requested",
-          aggregate: "task",
-          aggregate_id: taskID,
-          task_id: null,
-          session_id: requireTask(taskID).session_id!,
-          source: "test.detached-cancellation",
-          payload: { execution_epoch: 1, actor: "user", surface: "api", reason: "Cancel active worker" },
+        const cancellation = Database.immediateTransaction((db) => {
+          const frontier = latestTaskIngressFrontierInTransaction(db, taskID)
+          return EngineProtocol.emitInTransaction(Event.TaskStopRequested, {
+            taskID,
+            stopped_through_epoch: frontier.epoch,
+            stopped_through_sequence: frontier.sequence,
+            actor: "user",
+            surface: "api",
+            reason: "Cancel active worker",
+            summary: "Cancel active worker",
+          }, { taskID, source: "task.stop", correlationID: `stop-${taskID}` })
         })
         // Exercise the real transaction-local delivery before supervising it,
         // so the red baseline exposes the precise admission error.

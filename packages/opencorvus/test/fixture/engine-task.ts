@@ -7,7 +7,10 @@ import {
 import { expertSquadPackageRevisionBinding } from "../../src/engine/expert-squad-package-revision-binding"
 import { persistTask, type PersistTaskInput } from "../../src/engine/pipeline"
 import { EngineTaskRootIngressTable } from "../../src/engine/engine.sql"
+import { Event } from "../../src/engine/model"
 import { recordTaskInfrastructureErrorInTransaction } from "../../src/engine/persist"
+import { EngineProtocol } from "../../src/engine/protocol"
+import { acceptTaskRootIngressInTransaction } from "../../src/engine/task-root-fact-store"
 import {
   recordTaskRootIngressDispositionInTransaction,
   taskRootIngressDispositionInTransaction,
@@ -90,13 +93,14 @@ export function persistEstablishedTask(input: Omit<PersistTaskInput, "creationCo
   })
 }
 
-export function settleEstablishedTaskIdle(taskID: string, now = Date.now()): void {
-  Database.immediateTransaction((db) => {
+export function settleEstablishedTaskIdle(taskID: string, now = Date.now()) {
+  return Database.immediateTransaction((db) => {
     const ingresses = db
       .select({ id: EngineTaskRootIngressTable.id, executionEpoch: EngineTaskRootIngressTable.execution_epoch })
       .from(EngineTaskRootIngressTable)
       .where(eq(EngineTaskRootIngressTable.task_id, taskID))
       .all()
+    const settled: Array<{ ingressID: string; dispositionID: string }> = []
     for (const ingress of ingresses) {
       if (taskRootIngressDispositionInTransaction(db, { taskID, ingressID: ingress.id })) continue
       const gateID = Identifier.deterministic("artifact", `fixture-settled-idle\0${taskID}\0${ingress.id}`)
@@ -109,7 +113,7 @@ export function settleEstablishedTaskIdle(taskID: string, now = Date.now()): voi
         context: { ingressID: ingress.id, state: "exhausted", gateReason: "fixture_settled" },
         now,
       })
-      recordTaskRootIngressDispositionInTransaction(db, {
+      const dispositionID = recordTaskRootIngressDispositionInTransaction(db, {
         taskID,
         ingressID: ingress.id,
         executionEpoch: ingress.executionEpoch,
@@ -117,6 +121,28 @@ export function settleEstablishedTaskIdle(taskID: string, now = Date.now()): voi
         evidenceIDs: [gateID],
         now: now + 1,
       })
+      settled.push({ ingressID: ingress.id, dispositionID })
     }
+    return settled
+  })
+}
+
+export function seedSchedulerTaskSettlement(taskID: string, summary: string) {
+  return Database.immediateTransaction((db) => {
+    const now = Date.now()
+    const ingress = acceptTaskRootIngressInTransaction(db, {
+      taskID,
+      executionEpoch: 1,
+      source: "task",
+      sourceID: taskID,
+      semanticTurnLimit: 1,
+      activationLimit: 1,
+      now,
+    })
+    const settlement = settleEstablishedTaskIdle(taskID, now).find(({ ingressID }) => ingressID === ingress.id)
+    if (!settlement) throw new Error(`Expected a newly settled Task ingress ${ingress.id}`)
+    return EngineProtocol.emitInTransaction(Event.TaskSettled, { taskID, ...settlement, summary }, {
+      taskID, source: "test.scheduler", emittedAt: now + 1,
+    })
   })
 }

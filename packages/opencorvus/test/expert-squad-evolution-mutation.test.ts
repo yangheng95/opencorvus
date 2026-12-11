@@ -15,7 +15,7 @@ import { EffectiveConfig } from "../src/config/effective"
 import { exactEngineArtifactLocator } from "../src/artifact-catalog"
 import { requireEngineArtifactByLocator } from "../src/engine/engine-artifact-version-facts"
 import { recordEngineArtifact, updateEngineArtifact } from "../src/engine/artifact"
-import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
+import { persistEstablishedTask as persistTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { requireTaskPackageRevisionBinding } from "../src/engine/task-package-revision-binding"
 import {
@@ -35,8 +35,6 @@ import { PromptProfileResolver } from "../src/expert-squad/prompt-profile-resolv
 import { ExpertSquadRegistry } from "../src/expert-squad/registry"
 import { Global } from "../src/global"
 import { Database } from "../src/storage/db"
-import { terminalTask } from "../src/engine/state"
-import { requireTask } from "../src/engine/store"
 import { resolveCrossTaskArtifactSources, prepareCrossTaskArtifactSourceImports, persistPreparedCrossTaskArtifactImports, listCrossTaskArtifactImportMappings } from "../src/engine/cross-task-artifact-import"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
@@ -607,9 +605,7 @@ describe("authorized expert squad evolution mutation", () => {
             sources: comparisonSources,
           })
           if (importedEvidence) {
-            await terminalTask(requireTask(operationTask.taskID), {
-              status: "failed", error: "Deterministic fixture retains its published comparison for another Task",
-            }, "Preserve the original measured evidence", { preExecutionInfrastructureFailure: true, terminalAt: Date.now() })
+            settleEstablishedTaskIdle(operationTask.taskID)
             const importEvidence = async (sources: typeof comparisonSources, title: string) => {
               const receiving = await createTask({ title, mission, revision: {
                 namespace: baselineRevision.namespace, id: baselineRevision.id,
@@ -618,7 +614,7 @@ describe("authorized expert squad evolution mutation", () => {
               const importer = { missionID: mission!.id, sessionID: mission!.sessionID,
                 messageID: Identifier.ascending("message"), toolCallID: `call-${receiving.taskID}` }
               const resolved = resolveCrossTaskArtifactSources({
-                sources: sources.map((locator) => ({ authority: "terminal_lifecycle" as const,
+                sources: sources.map((locator) => ({ authority: "task_artifact" as const,
                   source_task_id: operationTask.taskID, locator })), projectID: Instance.project.id, importer,
               })
               const prepared = await prepareCrossTaskArtifactSourceImports({ resolved, projectID: Instance.project.id,
@@ -666,13 +662,11 @@ describe("authorized expert squad evolution mutation", () => {
             expect(missingError).toMatchObject({ code: "missing_source" })
             let consumedAlias: typeof campaign | undefined
             if (scenario === "imported-candidate-alias") {
-              await terminalTask(requireTask(incomplete.taskID), {
-                status: "failed", error: "Retain a second authorized predecessor path",
-              }, "Preserve the transported Candidate", { preExecutionInfrastructureFailure: true, terminalAt: Date.now() })
+              settleEstablishedTaskIdle(incomplete.taskID)
               const importer = { missionID: mission!.id, sessionID: mission!.sessionID,
                 messageID: Identifier.ascending("message"), toolCallID: "call-second-candidate-path" }
               const resolved = resolveCrossTaskArtifactSources({ projectID: Instance.project.id, importer,
-                sources: [{ authority: "terminal_lifecycle", source_task_id: incomplete.taskID,
+                sources: [{ authority: "task_artifact", source_task_id: incomplete.taskID,
                   locator: incomplete.mapped(candidateArtifact) }] })
               const prepared = await prepareCrossTaskArtifactSourceImports({ resolved, projectID: Instance.project.id,
                 targetProjectDirectory: project.path, targetTaskID: complete.taskID, importer })

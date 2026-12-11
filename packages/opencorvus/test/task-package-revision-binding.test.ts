@@ -350,7 +350,7 @@ describe("Task package revision binding", () => {
           timeStarted: firstTask.time_started,
           ingress: firstCreationIngress,
         }).toMatchObject({
-          status: "active",
+          status: "running",
           timeStarted: expect.any(Number),
           ingress: { source: "task", source_id: firstTaskID, inline_payload: null },
         })
@@ -415,7 +415,7 @@ describe("Task package revision binding", () => {
         const channelTaskID = await EngineService.createTask(channelInput, { actor: "user" })
         expect(await EngineService.createTask(channelInput, { actor: "user" })).toBe(channelTaskID)
         expect([firstTaskID, acceptedRetryTaskID, channelTaskID].map((id) => viewTask(requireTask(id)).status)).toEqual(
-          ["active", "active", "active"],
+          ["running", "running", "running"],
         )
         for (const conflictingInput of [
           { ...channelInput, promptProfile: "advanced" },

@@ -39,6 +39,7 @@ import {
 } from "@/protocol/scheduler-message"
 import { ProtocolInboxTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
+import { seedSchedulerTaskSettlement } from "./fixture/engine-task"
 import { TaskRootMessageProvenance } from "@/protocol/task-root-message-schema"
 import { ExecutionCapacityTestHooks } from "@/runtime/execution-capacity"
 import { Session } from "@/session"
@@ -216,16 +217,7 @@ describe("scheduler Task-root Message protocol", () => {
           project.path,
           "Fresh Mission cancellation source",
         )
-        const terminal = Database.immediateTransaction(() =>
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.completed",
-            aggregate: "task",
-            aggregate_id: taskID,
-            source: "test.scheduler-fresh-cancellation",
-            payload: { execution_epoch: 1, summary: "Notify the owning Mission." },
-          }),
-        )
+        const settlement = seedSchedulerTaskSettlement(taskID, "Notify the owning Mission.")
         const activated = Promise.withResolvers<void>()
         const cancelled = Promise.withResolvers<void>()
         const release = Promise.withResolvers<void>()
@@ -263,7 +255,7 @@ describe("scheduler Task-root Message protocol", () => {
             session_id: mission.id,
           },
           subject: "Fresh Mission wake cancellation",
-          sourceTerminalEventID: terminal.id,
+          sourceSettlementEventID: settlement.id,
         })
         const outcome = Promise.allSettled([drainSchedulerMessagesForProject()])
         let disposal: Promise<void> | undefined
@@ -825,7 +817,6 @@ describe("scheduler Task-root Message protocol", () => {
           inboxID: receipt.inboxID,
           sequence: delivery.event.sequence,
           threadID: invocationID,
-          targetTaskExecutionEpoch: 1,
         }
         const persisted = Database.use((db) =>
           db.select({ data: MessageTable.data }).from(MessageTable).where(eq(MessageTable.id, messageID)).get(),

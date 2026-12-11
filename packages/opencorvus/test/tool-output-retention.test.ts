@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Identifier } from "@/id/id"
+import { Bus } from "@/bus"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Truncate } from "@/tool/truncation"
@@ -11,6 +12,7 @@ import { Database } from "@/storage/db"
 import { PermissionAuthority } from "@/permission/authority"
 import { Config } from "@/config/config"
 import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
+import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(async () => {
@@ -18,7 +20,7 @@ afterAll(async () => {
 })
 
 async function publishRecoveryReceipt(sessionID: string, outputPath: string, beforeResult?: () => Promise<void>) {
-  await Config.updateProjectPatch({ permission_mode: "full_access" })
+  await Config.updateProjectPatch({ permission_mode: "ask" })
   const source = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID,
@@ -30,13 +32,18 @@ async function publishRecoveryReceipt(sessionID: string, outputPath: string, bef
   })
   const bytes = await fs.readFile(outputPath)
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response(bytes) })
+  const toolCallID = Identifier.ascending("call")
+  const asked = Promise.withResolvers<PermissionAuthority.Request>()
+  const unsubscribe = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
+    if (properties.sessionID === sessionID && properties.toolCallID === toolCallID) asked.resolve(properties)
+  })
   try {
-    return await PermissionAuthority.authorizeAndExecute(
+    const execution = PermissionAuthority.authorizeAndExecute(
       {
         projectID: Instance.project.id,
         sessionID,
         messageID: source.id,
-        toolCallID: Identifier.ascending("call"),
+        toolCallID,
         providerKind: "builtin",
         providerID: "builtin",
         toolName: "webfetch",
@@ -52,7 +59,12 @@ async function publishRecoveryReceipt(sessionID: string, outputPath: string, bef
         }
       },
     )
+    void execution.catch(asked.reject)
+    const request = await withTimeout(asked.promise, 10_000, "Tool output retention permission request")
+    await PermissionAuthority.reply({ requestID: request.id, decision: "allow_once", actorID: "operator", autoReply: false })
+    return await execution
   } finally {
+    unsubscribe()
     await server.stop(true)
   }
 }

@@ -8,65 +8,18 @@ import { readTaskRootIngressEvidence, reconcileTaskControlPlane, TestHooks } fro
 import { latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
-import { Message } from "@/session/message"
+import { withTimeout } from "@/util/await-with-timeout"
 import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-
-async function settleNaturalReplyInput(input: {
-  taskID: string
-  wakeID: string
-  activationID: string
-  directory: string
-}) {
-  const rootSessionID = requireTask(input.taskID).session_id
-  if (!rootSessionID) throw new Error(`Task ${input.taskID} has no root session`)
-  const orchestrator = await Session.create({
-    kind: "orchestrator",
-    parentID: rootSessionID,
-    title: "Scripted natural reply",
-  })
-  const now = Date.now()
-  const messageID = Identifier.ascending("message")
-  const info: Message.Assistant = {
-    id: messageID,
-    sessionID: orchestrator.id,
-    parentID: Identifier.ascending("message"),
-    role: "assistant",
-    author: "orchestrator",
-    time: { created: now, completed: now + 1 },
-    agent: "orchestrator",
-    providerID: "test",
-    modelID: "local-protocol-model",
-    path: { cwd: input.directory, root: input.directory },
-    cost: 0,
-    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-    finish: "stop",
-    taskIngress: { id: input.wakeID, kind: "task_creation", activationID: input.activationID },
-  }
-  await Session.persistMessage({
-    info,
-    parts: [
-      {
-        id: Identifier.ascending("part"),
-        sessionID: orchestrator.id,
-        messageID,
-        type: "text",
-        text: "Settled naturally without lifecycle tool.",
-      },
-    ],
-  })
-  return { messageID }
-}
+import { persistNaturalTaskReply } from "./fixture/task-root-reply"
 
 afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
 
-// Local protocol driver: Session/Tool requests are explicit scripted test inputs.
-// Tool outputs and Task/ingress/lease facts come from production writers. No
-// Provider response, Task status, ledger mutation, or decision output is invented.
-test("public inputs queue behind a real activation and advance after the actual Tool receipt", async () => {
+// The scripted reply uses the same Message and activation authority as the real runner.
+test("public inputs queue behind a real activation and advance after its persisted reply", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -76,6 +29,8 @@ test("public inputs queue behind a real activation and advance after the actual 
       const releaseFirst = Promise.withResolvers<void>()
       const secondFinished = Promise.withResolvers<void>()
       const activated: string[] = []
+      const finalMessageIDs: string[] = []
+      let orchestratorSessionID: string | undefined
       using _runner = TestHooks.replaceTaskIngressRunner({
         runner: async (input) => {
           const { taskID, event, wakeID, activationID, predecessorID } = input
@@ -86,12 +41,18 @@ test("public inputs queue behind a real activation and advance after the actual 
             firstStarted.resolve(wakeID)
             await releaseFirst.promise
           }
-          const result = await settleNaturalReplyInput({
+          const rootSessionID = requireTask(taskID).session_id
+          if (!rootSessionID) throw new Error(`Task ${taskID} has no root Session`)
+          orchestratorSessionID ??= (await Session.create({ kind: "orchestrator", parentID: rootSessionID })).id
+          const result = await persistNaturalTaskReply({
             taskID,
             wakeID,
             activationID,
-            directory: project.path,
+            predecessorID,
+            projectPath: project.path,
+            orchestratorSessionID,
           })
+          finalMessageIDs.push(result.finalMessageID)
           if (activated.length === 2) secondFinished.resolve()
           return result
         },
@@ -109,7 +70,7 @@ test("public inputs queue behind a real activation and advance after the actual 
           },
           { actor: "user" },
         )
-        const firstID = await firstStarted.promise
+        const firstID = await withTimeout(firstStarted.promise, 20_000, "first Task input activation")
         const followup = await EngineService.handleTaskMessage(taskID, {
           text: "LOCAL PROTOCOL TEST: report status for this second input.",
           source: "api",
@@ -134,15 +95,12 @@ test("public inputs queue behind a real activation and advance after the actual 
           state: "leased",
         })
         releaseFirst.resolve()
-        await secondFinished.promise
+        await withTimeout(secondFinished.promise, 20_000, "queued Task input settlement")
         await reconcileTaskControlPlane(taskID)
         expect(activated).toEqual([firstID, secondID])
         expect(
           [firstID, secondID].map((id) => projectTaskRootIngress(id, Date.now(), readTaskRootIngressEvidence)),
-        ).toEqual([
-          { state: "resolved", decisionIDs: [expect.any(String)] },
-          { state: "resolved", decisionIDs: [expect.any(String)] },
-        ])
+        ).toEqual(finalMessageIDs.map((id) => ({ state: "resolved", decisionIDs: [id] })))
         expect(requireTask(taskID).activity_status).toBe("inactive")
       } finally {
         releaseFirst.resolve()

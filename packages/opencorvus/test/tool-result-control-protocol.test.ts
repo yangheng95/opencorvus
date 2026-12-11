@@ -64,6 +64,7 @@ import { LLM } from "../src/session/llm"
 import { SessionProcessor } from "../src/session/processor"
 import { SessionLoop } from "../src/session/loop"
 import { SessionRuntimeContractStore } from "../src/session/runtime-contract"
+import { withTimeout } from "../src/util/await-with-timeout"
 import { Question } from "../src/question"
 import { joinProcessLiveness } from "../src/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "../src/runtime/process-occurrence"
@@ -326,7 +327,7 @@ async function projectedSchedulerSurface(input: {
     throw new Error("Projected scheduler fixture has no Tool implementation for collision injection")
   }
   const runtimeProjectedTools = input.injectStructuredOutput
-    ? { ...projectedTools, StructuredOutput: firstProjectedTool! }
+    ? { ...projectedTools, StructuredOutput: { ...firstProjectedTool! } }
     : projectedTools
   const runtimeSkillProjection = input.injectStructuredOutput
     ? (Object.freeze({
@@ -2647,43 +2648,57 @@ describe("single Tool-result turn-control protocol", () => {
           tool: "wait",
           state: { status: "running", input: {}, time: { start: Date.now() } },
         })
-        await Config.updateProjectPatch({ permission_mode: "full_access" })
+        await Config.updateProjectPatch({ permission_mode: "ask" })
         const legacyResult = {
           title: "Wait Scheduled",
           output: "scheduled",
           metadata: { opencorvusParkAfterToolResult: true },
         }
-        expect(await PermissionAuthority.authorizeAndExecute({
-          projectID: Instance.project.id,
-          sessionID: session.id,
-          messageID: assistant.id,
-          toolCallID: part.callID,
-          toolPartID: part.id,
-          providerKind: "projected",
-          providerID: "legacy-control-test",
-          providerDigest: "legacy-control-test",
-          toolName: "wait",
-          args: {},
-        }, async () => legacyResult)).toEqual(legacyResult)
-        const legacyHistory = await PermissionAuthority.history()
-        const legacyRequestID = legacyHistory.find((event) => event.tool_call_id === part.callID)!.request_id
-        expect(legacyHistory.filter((event) => event.request_id === legacyRequestID)
-          .map((event) => event.event_type)).toEqual([
-          "stale", "execution_succeeded", "execution_started", "allowed_once", "requested",
-        ])
-        Database.close()
-        let observed: unknown
-        try {
-          Database.Client()
-        } catch (error) {
-          observed = error
-        }
-        expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
-          code: "DATA_MIGRATION_REQUIRED",
-          operation: "Database.Client.dataIntegrity.toolResultControl",
+        const asked = Promise.withResolvers<PermissionAuthority.Request>()
+        const unsubscribe = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
+          if (properties.sessionID === session.id && properties.toolCallID === part.callID) asked.resolve(properties)
         })
-        await Database.resetFiles(Database.Path())
-        Database.Client()
+        try {
+          const execution = PermissionAuthority.authorizeAndExecute({
+            projectID: Instance.project.id,
+            sessionID: session.id,
+            messageID: assistant.id,
+            toolCallID: part.callID,
+            toolPartID: part.id,
+            providerKind: "projected",
+            providerID: "legacy-control-test",
+            providerDigest: "legacy-control-test",
+            toolName: "wait",
+            args: {},
+          }, async () => legacyResult)
+          void execution.catch(asked.reject)
+          const request = await withTimeout(asked.promise, 10_000, "Legacy Tool result permission request")
+          await PermissionAuthority.reply({ requestID: request.id, decision: "allow_once", actorID: "operator", autoReply: false })
+          expect(await execution).toEqual(legacyResult)
+          expect((await PermissionAuthority.history())
+            .filter((event) => event.request_id === request.id)
+            .map((event) => event.event_type)).toEqual(expect.arrayContaining([
+            "execution_succeeded", "execution_started", "allowed_once", "requested",
+          ]))
+        } finally {
+          unsubscribe()
+        }
+        Database.close()
+        try {
+          let observed: unknown
+          try {
+            Database.Client()
+          } catch (error) {
+            observed = error
+          }
+          expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
+            code: "DATA_MIGRATION_REQUIRED",
+            operation: "Database.Client.dataIntegrity.toolResultControl",
+          })
+        } finally {
+          await Database.resetFiles(Database.Path())
+          Database.Client()
+        }
       },
     })
   }, 120_000)

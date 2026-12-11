@@ -82,7 +82,7 @@ async function persistCrashedProviderActivityTask(input: { projectPath: string; 
       sourceID: `${input.label}-source`,
       inlinePayload: { note: "provider killed mid-call" },
       semanticTurnLimit: 1,
-      activationLimit: 3,
+      activationLimit: 1,
       now: startedAt + 1,
     })
   })
@@ -246,9 +246,8 @@ describe("interrupted Provider activity recovery", () => {
           outcomes: outcomes.map((outcome) => outcome.data),
           evidenceOutcomes: evidence.activityOutcomes.map((outcome) => outcome.outcome),
           crashedIngress: projectTaskRootIngress(fixture.ingress.id, Date.now(), readTaskRootIngressEvidence),
-          // Recovery settles the abandoned Turn; it never replays it. The only
-          // activation belongs to the operator's own ingress, which is the
-          // whole point: the Task accepts Messages again.
+          // The abandoned execution used its only physical activation. The
+          // operator's new ingress can still activate on the same Task.
           activatedWakeIDs,
         }).toEqual({
           completed: expect.any(Number),
@@ -265,7 +264,7 @@ describe("interrupted Provider activity recovery", () => {
             },
           ],
           evidenceOutcomes: ["failed"],
-          crashedIngress: { state: "exhausted", reason: "semantic_limit" },
+          crashedIngress: { state: "exhausted", reason: "activation_limit" },
           activatedWakeIDs: [operatorIngressID],
         })
       },

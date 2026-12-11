@@ -2,7 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
+import { persistEstablishedTask as persistTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
+import { acceptTaskRootIngressInTransaction } from "../src/engine/task-root-fact-store"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
@@ -27,7 +28,6 @@ import type { TaskToolExecutionScope } from "../src/tool/task-tool-execution-sco
 import { hostGit } from "../src/util/git"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { ArtifactSnapshotTool } from "../src/tool/artifact-catalog"
-import { ProtocolStore } from "../src/protocol/store"
 import { requireTask } from "../src/engine/store"
 import { Database } from "../src/storage/db"
 import { asSchema } from "ai"
@@ -78,15 +78,13 @@ async function watchDirectory(directory: string) {
 /**
  * Establish a projected-scheduler snapshot execution over one input file.
  *
- * `terminal` appends a real `task.completed` fact for the current epoch, which
- * is how a continued occurrence presents: the old execution's terminal fact is
- * history, and the physical publication scope is unchanged by it.
+ * A continued occurrence starts after the prior ingress settled on the same Task.
  */
 async function establishProjectedSchedulerSnapshot(input: {
   projectPath: string
   file: string
   contents: string
-  terminal?: boolean
+  continued?: boolean
 }) {
   await fs.mkdir(path.dirname(path.join(input.projectPath, input.file)), { recursive: true })
   await fs.writeFile(path.join(input.projectPath, input.file), input.contents)
@@ -117,18 +115,18 @@ async function establishProjectedSchedulerSnapshot(input: {
       timeCreated: now,
     }),
   })
-  if (input.terminal) {
-    Database.transaction(() => {
-      ProtocolStore.appendEventInTransaction({
-        kind: "event",
-        type: "task.completed",
-        aggregate: "task",
-        aggregate_id: taskID,
-        task_id: null,
-        session_id: rootSession.id,
-        source: "test",
-        emitted_at: now + 5,
-        payload: { execution_epoch: 1 },
+  if (input.continued) {
+    settleEstablishedTaskIdle(taskID, now + 1)
+    Database.immediateTransaction((db) => {
+      acceptTaskRootIngressInTransaction(db, {
+        taskID,
+        executionEpoch: 1,
+        source: "inline",
+        sourceID: "continued-artifact-publication",
+        inlinePayload: { purpose: "Publish the current file from the continued occurrence" },
+        semanticTurnLimit: 1,
+        activationLimit: 1,
+        now: now + 5,
       })
     })
   }
@@ -408,7 +406,7 @@ describe("Task Artifact immutable Git commit publication", () => {
           projectPath: project.path,
           file,
           contents: expected,
-          terminal: true,
+          continued: true,
         })
         const publication = await publishTaskArtifactProjectFiles({
           scope,
@@ -446,7 +444,7 @@ describe("Task Artifact immutable Git commit publication", () => {
           path: publication.artifacts[0]!.path,
           movedRoot,
         }).toEqual({
-          activityStatus: "inactive",
+          activityStatus: "running",
           published: expected,
           path: file,
           movedRoot: "TaskArtifactStore: Task project root changed",

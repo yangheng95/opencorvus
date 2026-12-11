@@ -76,14 +76,14 @@ try {
         fs.writeFileSync(inputPath, JSON.stringify({ taskID, sessionID: session.id, artifacts }))
         return
       }
-      const { taskID, sessionID, artifacts, files, completionTasks } = JSON.parse(
+      const { taskID, sessionID, artifacts, files, runtimeTasks } = JSON.parse(
         fs.readFileSync(inputPath, "utf8"),
       ) as {
         taskID: string
         sessionID: string
         artifacts: string[]
         files?: TaskFileRef[]
-        completionTasks?: Array<{ taskID: string; sessionID: string }>
+        runtimeTasks?: Array<{ taskID: string; sessionID: string }>
       }
       if (mode === "interaction-seed") {
         const interactions = Array.from({ length: 100 }, (_, index) =>
@@ -104,8 +104,8 @@ try {
         console.log(JSON.stringify(interactions))
         return
       }
-      if (mode === "completion-seed") {
-        const completionTasks = []
+      if (mode === "runtime-seed") {
+        const runtimeTasks = []
         for (let index = 0; index < 4; index++) {
           const root = await Session.create({ kind: "root", title: `Completion writer ${index}` })
           const id = Identifier.ascending("task")
@@ -124,9 +124,9 @@ try {
               })
               .run()
           })
-          completionTasks.push({ taskID: id, sessionID: root.id })
+          runtimeTasks.push({ taskID: id, sessionID: root.id })
         }
-        fs.writeFileSync(inputPath, JSON.stringify({ taskID, sessionID, artifacts, files, completionTasks }))
+        fs.writeFileSync(inputPath, JSON.stringify({ taskID, sessionID, artifacts, files, runtimeTasks }))
         return
       }
       if (mode === "file-seed") {
@@ -342,7 +342,7 @@ try {
         return
       }
       if (mode === "ingress") {
-        const task = completionTasks?.[Number(label)]
+        const task = runtimeTasks?.[Number(label)]
         if (!task) throw new Error("Ingress writer requires its seeded Task")
         const accepted = []
         for (let replay = 0; replay < 2; replay++) {
@@ -380,7 +380,7 @@ try {
         return
       }
       if (mode === "shutdown") {
-        const task = completionTasks?.[Number(label)]
+        const task = runtimeTasks?.[Number(label)]
         if (!task) throw new Error("Shutdown writer requires its seeded Task")
         const handoffs = Array.from({ length: 25 }, (_, index) => {
           const reason = `shutdown-${label}-${index}`

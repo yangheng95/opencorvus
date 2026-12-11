@@ -16,14 +16,13 @@ import { joinProcessLiveness } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { taskRootIngressWakeInstant } from "@/engine/task-root-ingress-reducer"
 import { restartTaskControlProjectFrontier } from "@/engine/task-root-ingress-disposition"
-import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
-import { Message } from "@/session/message"
 import { Database, eq, sql } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { persistNaturalTaskReply } from "./fixture/task-root-reply"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -36,88 +35,6 @@ async function waitUntil(predicate: () => boolean, label: string): Promise<void>
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${label}`)
     await Bun.sleep(1)
   }
-}
-
-/** Commit one exact decision receipt for the activated ingress. */
-async function commitDecision(input: {
-  projectPath: string
-  orchestratorSessionID: string
-  taskID: string
-  wakeID: string
-  activationID: string
-  predecessorID: string
-  beforeAssistant?: (controlMessageID: string) => Promise<void>
-}) {
-  const control = currentOrchestratorControlMessage(
-    { note: input.wakeID },
-    input.taskID,
-    input.wakeID,
-    input.predecessorID,
-  )
-  if (!control) throw new Error("Expected an Orchestrator control occurrence")
-  await Session.persistMessage({
-    info: {
-      id: control.messageID,
-      sessionID: input.orchestratorSessionID,
-      role: "user",
-      author: "orchestrator",
-      time: { created: Date.now() },
-      agent: "orchestrator",
-      model: { providerID: "openai", modelID: "gpt-5.6-terra" },
-      extra: control.extra,
-    },
-    parts: [
-      {
-        id: control.partID,
-        sessionID: input.orchestratorSessionID,
-        messageID: control.messageID,
-        type: "text",
-        text: control.text,
-        kind: "control",
-        source: "system",
-      } satisfies Message.TextPart,
-    ],
-  })
-  await input.beforeAssistant?.(control.messageID)
-  let assistant = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID: input.orchestratorSessionID,
-    parentID: control.messageID,
-    role: "assistant",
-    author: "orchestrator",
-    time: { created: Date.now() },
-    agent: "orchestrator",
-    providerID: "openai",
-    modelID: "gpt-5.6-terra",
-    path: { cwd: input.projectPath, root: input.projectPath },
-    cost: 0,
-    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-    finish: "tool-calls",
-    activationID: input.activationID,
-  })
-  const stateInput = { action: "inspect" }
-  const request = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: input.orchestratorSessionID,
-    messageID: assistant.id,
-    type: "tool",
-    callID: `call_${input.wakeID}`,
-    tool: "manage_task",
-    state: { status: "running", input: stateInput, time: { start: Date.now() } },
-  })
-  await Session.updatePart({
-    ...request,
-    state: {
-      status: "completed",
-      input: stateInput,
-      output: "decision committed",
-      title: "Manage Task",
-      metadata: {},
-      time: { start: request.state.time.start, end: Date.now() },
-    },
-  })
-  assistant = await Session.updateMessage({ ...assistant, finish: "stop", time: { ...assistant.time, completed: Date.now() } })
-  return { finalMessageID: assistant.id }
 }
 
 describe("Task-control liveness", () => {
@@ -139,7 +56,7 @@ describe("Task-control liveness", () => {
       using _runner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async ({ wakeID, activationID, predecessorID }) => {
         await held
         if (!wakeID || !activationID || !predecessorID) throw new Error("Expected canonical activation")
-        return commitDecision({ projectPath: project.path, orchestratorSessionID: orchestrator.id, taskID, wakeID, activationID, predecessorID })
+        return persistNaturalTaskReply({ projectPath: project.path, orchestratorSessionID: orchestrator.id, taskID, wakeID, activationID, predecessorID })
       } })
       let timeout: ReturnType<typeof setTimeout> | undefined
       try {
@@ -215,7 +132,7 @@ describe("Task-control liveness", () => {
             runner: async ({ wakeID, activationID, predecessorID }) => {
               if (!wakeID || !activationID || !predecessorID) throw new Error("Expected canonical activation")
               activated.push(wakeID)
-              return commitDecision({
+              return persistNaturalTaskReply({
                 projectPath: project.path,
                 orchestratorSessionID: orchestrator.id,
                 taskID,
@@ -328,7 +245,7 @@ describe("Task-control liveness", () => {
               )
               blockedRequests.push(await reconcileTaskControlPlane(taskID))
             }
-            return commitDecision({
+            return persistNaturalTaskReply({
               projectPath: project.path,
               orchestratorSessionID: orchestrator.id,
               taskID,
@@ -407,7 +324,7 @@ describe("Task-control compaction coexistence", () => {
             // same control Message, and only then does the real activation
             // assistant append. The fence must refuse a second *turn*, not a
             // system-authored summary.
-            const decision = await commitDecision({
+            const decision = await persistNaturalTaskReply({
               projectPath: project.path,
               orchestratorSessionID: orchestrator.id,
               taskID,

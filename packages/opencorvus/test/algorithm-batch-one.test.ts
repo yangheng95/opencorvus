@@ -1675,7 +1675,7 @@ describe("prompt ownership termination", () => {
           handle: "test.delayed-subtree-settlement",
           origin: {
             actor: "runtime",
-            source: "task.lifecycle",
+            source: "task.stop",
             surface: "test",
             requestID: Identifier.ascending("message"),
             reason: "verify delayed cancellation settlement",

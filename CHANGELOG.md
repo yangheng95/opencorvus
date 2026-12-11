@@ -44,6 +44,8 @@
 - 流式会话在可恢复的中断后按已有工具事实继续，保留取消及重试上限；脱离当前唤醒的工作进程不再误继承该唤醒的中止。
 - 统一子代理的启动、继续、分叉与取消。单轮中止作用于所属会话，任务级停止或显式级联会按子会话归属清理。
 - 项目实例关闭时按注册顺序逆序清理插件和钩子的订阅。后台进程输出保留分片边界处的完整 Unicode 字符，并按实际 UTF-8 字节数报告输出大小。
+- 支持从已登记但已缺失的项目目录删除任务及关联会话，保持该目录的缺失状态。删除 Mission 期间的唤醒返回明确的已关闭错误，Mission 活动游标根据已提交的执行进展更新。
+- 文件编辑工具明确标记新建与修改，让文件差异面板展示正确状态。
 - 避免同一来源反复触发压缩，收敛编排上下文引用；修正文件检查点的并发与同毫秒顺序，以及文件回退重复应用。
 - 待机会话在持久消息、控制请求或租约状态发生变化时收到唤醒，减少空闲时的数据库轮询。
 - 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
@@ -117,6 +119,8 @@
 - Resume recoverable streaming-session interruptions from existing tool facts, honoring cancellation and bounded retries. Detached workers no longer inherit cancellation from the wake they have left.
 - Unify subagent launch, resume, fork and cancellation. A single-turn abort applies to its owning session. Task-level stops and explicit cascading stops apply to the associated child sessions.
 - Clean up plugin and hook subscriptions in reverse registration order when a project instance closes. Background process output preserves complete Unicode characters across chunk boundaries and reports the actual UTF-8 byte count.
+- Delete tasks and associated sessions even after the registered project directory has disappeared, leaving the directory absent. Report a closed Mission when a wake races with deletion, and update the Mission activity cursor from committed execution progress.
+- Report whether the edit tool created or modified a file so the file diff shows the correct status.
 - Stop repeated compaction of the same source and bound orchestrator context references. Correct concurrent checkpoint capture, same-millisecond ordering and overlapping file rewinds.
 - Wake standby sessions when durable messages, control requests or leases change, reducing idle database polling.
 - Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.

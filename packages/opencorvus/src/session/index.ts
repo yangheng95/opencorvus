@@ -1912,8 +1912,10 @@ export namespace Session {
       }
     }
     Database.immediateTransaction((db) => {
-      assertSessionDeletionAdmissionInTransaction(db, input.info.sessionID)
+      // Let the caller report its exact admission boundary before the shared
+      // deletion fence. Both guards run before the bundle is persisted.
       preflightBundle?.()
+      assertSessionDeletionAdmissionInTransaction(db, input.info.sessionID)
       const existing = db
         .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
         .from(MessageTable)

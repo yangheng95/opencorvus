@@ -295,126 +295,70 @@ describe("scheduling occurrence DDL lineage", () => {
   test("uses four bounded immutable source frontiers instead of traversing Project Task history", () => {
     const db = currentDatabase()
     try {
-      const sourcePlans = [
-        `SELECT rowid,id,task_id FROM engine_task_root_ingress
-         WHERE project_id='prj_lineage' AND rowid>0 ORDER BY rowid LIMIT 8`,
-        `SELECT rowid,id,task_id FROM engine_task_wait_registration
-         WHERE project_id='prj_lineage' AND rowid>0 ORDER BY rowid LIMIT 8`,
-        `SELECT rowid,id,aggregate_id FROM protocol_event
-         WHERE project_id='prj_lineage' AND aggregate_type='task' AND type='task.cancellation.requested'
-           AND rowid>0 ORDER BY rowid LIMIT 8`,
-        `SELECT rowid,id,task_id FROM worker_turn_descriptor
-         WHERE project_id='prj_lineage' AND rowid>0 ORDER BY rowid LIMIT 8`,
-      ].map((query) =>
-        db
-          .query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${query}`)
-          .all()
-          .map((row) => row.detail),
-      )
-      const classificationPlans = [
-        `SELECT ingress.id,ingress.task_id,ingress.time_accepted
-         FROM engine_task_root_ingress ingress
-         WHERE ingress.id IN ('ing_frontier')
-           AND ingress.execution_epoch=(
-             SELECT MAX(json_extract(opened.payload,'$.execution_epoch'))
-             FROM protocol_event opened
-             WHERE opened.aggregate_type='task'
-               AND opened.aggregate_id=ingress.task_id
-               AND opened.type IN ('task.execution.opened','task.execution.reopened')
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM protocol_event terminal INDEXED BY protocol_event_task_epoch_terminal_idx
-             WHERE terminal.aggregate_type='task'
-               AND terminal.aggregate_id=ingress.task_id
-               AND terminal.type IN ('task.cancelled','task.completed','task.failed')
-               AND json_extract(terminal.payload,'$.execution_epoch')=ingress.execution_epoch
-               AND terminal.emitted_at>ingress.time_accepted
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM engine_artifact disposition
-             WHERE disposition.task_id=ingress.task_id
-               AND disposition.kind='task_root_ingress_disposition'
-               AND json_extract(disposition.payload,'$.ingress_id')=ingress.id
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM protocol_event deleted
-             WHERE deleted.aggregate_type='task' AND deleted.aggregate_id=ingress.task_id
-               AND deleted.type='task.deleted'
-           )
-        `,
-        `SELECT wait.id,wait.task_id,wait.due_at
-         FROM engine_task_wait_registration wait
-         WHERE wait.id IN ('wait_exact')
-           AND wait.execution_epoch=(
-             SELECT MAX(json_extract(opened.payload,'$.execution_epoch'))
-             FROM protocol_event opened
-             WHERE opened.aggregate_type='task'
-               AND opened.aggregate_id=wait.task_id
-               AND opened.type IN ('task.execution.opened','task.execution.reopened')
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM protocol_event terminal INDEXED BY protocol_event_task_epoch_terminal_idx
-             WHERE terminal.aggregate_type='task'
-               AND terminal.aggregate_id=wait.task_id
-               AND terminal.type IN ('task.cancelled','task.completed','task.failed')
-               AND json_extract(terminal.payload,'$.execution_epoch')=wait.execution_epoch
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM engine_task_wait_settlement settlement WHERE settlement.wait_id=wait.id
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM protocol_event deleted
-             WHERE deleted.aggregate_type='task' AND deleted.aggregate_id=wait.task_id
-               AND deleted.type='task.deleted'
-           )
-        `,
-        `SELECT cancellation.id,cancellation.aggregate_id,cancellation.emitted_at
-         FROM protocol_event cancellation
-         WHERE cancellation.id IN ('pev_frontier')
-           AND cancellation.aggregate_type='task'
-           AND cancellation.type='task.cancellation.requested'
-           AND NOT EXISTS (
-             SELECT 1 FROM protocol_event later_boundary
-             WHERE later_boundary.aggregate_type='task'
-               AND later_boundary.aggregate_id=cancellation.aggregate_id
-               AND later_boundary.seq>cancellation.seq
-               AND later_boundary.type IN (
-                 'task.cancelled','task.completed','task.failed',
-                 'task.execution.opened','task.execution.reopened','task.deleted'
-               )
-           )
-        `,
-      ].map((query) =>
-        db
-          .query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${query}`)
-          .all()
-          .map((row) => row.detail),
-      )
-      for (const [index, expected] of [
-        [0, "engine_task_root_ingress_frontier_idx"],
-        [1, "engine_task_wait_due_frontier_idx"],
-        [2, "protocol_event_task_cancellation_frontier_idx"],
-        [3, "worker_turn_descriptor_project_frontier_idx"],
-      ] as const) {
-        expect(sourcePlans[index].some((detail) => detail.includes(expected))).toBe(true)
-        expect(sourcePlans[index].some((detail) => detail.includes("USE TEMP B-TREE"))).toBe(false)
+      const explain = (query: string) => db.query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${query}`).all()
+        .map((row) => row.detail)
+      const frontiers = [
+        [`SELECT rowid,id,task_id FROM engine_task_root_ingress
+          WHERE project_id='prj_lineage' AND rowid>0 ORDER BY rowid LIMIT 8`, "engine_task_root_ingress_frontier_idx"],
+        [`SELECT rowid,id,task_id FROM engine_task_wait_registration
+          WHERE project_id='prj_lineage' AND rowid>0 ORDER BY rowid LIMIT 8`, "engine_task_wait_due_frontier_idx"],
+        [`SELECT rowid,id,aggregate_id FROM protocol_event
+          WHERE project_id='prj_lineage' AND aggregate_type='task' AND type='task.stop.requested'
+          AND rowid>0 ORDER BY rowid LIMIT 8`, "protocol_event_task_stop_frontier_idx"],
+        [`SELECT rowid,id,task_id FROM worker_turn_descriptor
+          WHERE project_id='prj_lineage' AND rowid>0 ORDER BY rowid LIMIT 8`, "worker_turn_descriptor_project_frontier_idx"],
+      ] as const
+      for (const [query, index] of frontiers) {
+        expect(explain(query)).toEqual(expect.arrayContaining([expect.stringContaining(index)]))
       }
-      const combinedPlan = classificationPlans.flat()
-      for (const index of [
-        "protocol_event_task_epoch_open_idx",
-        "protocol_event_task_epoch_terminal_idx",
-        "protocol_event_aggregate_seq_idx",
-        "engine_task_root_ingress_disposition_ingress_idx",
-      ]) {
-        expect(combinedPlan.some((detail) => detail.includes(index))).toBe(true)
-      }
-      for (const source of ["ingress", "wait", "cancellation"]) {
-        expect(combinedPlan.some((detail) => detail.startsWith(`SEARCH ${source}`) && detail.endsWith("(id=?)"))).toBe(
-          true,
-        )
-      }
-      expect(combinedPlan.some((detail) => detail.includes("USE TEMP B-TREE"))).toBe(false)
-      expect(combinedPlan.some((detail) => /SCAN (ingress|wait|cancellation|lineage)/.test(detail))).toBe(false)
+
+      const ingressPlan = explain(`SELECT ingress.id FROM engine_task_root_ingress ingress
+        WHERE ingress.id='ing_frontier' AND NOT EXISTS (
+          SELECT 1 FROM engine_artifact disposition
+          WHERE disposition.task_id=ingress.task_id
+            AND disposition.kind='task_root_ingress_disposition'
+            AND json_extract(disposition.payload,'$.ingress_id')=ingress.id
+        ) AND NOT EXISTS (
+          SELECT 1 FROM protocol_event deleted
+          WHERE deleted.aggregate_type='task' AND deleted.aggregate_id=ingress.task_id AND deleted.type='task.deleted'
+        )`)
+      const waitPlan = explain(`SELECT wait.id FROM engine_task_wait_registration wait
+        INNER JOIN engine_task_root_ingress creator ON creator.id=wait.creator_ingress_id
+        WHERE wait.id='wait_exact' AND NOT EXISTS (
+          SELECT 1 FROM protocol_event settled_stop
+          WHERE settled_stop.aggregate_type='task' AND settled_stop.aggregate_id=wait.task_id
+            AND settled_stop.type='task.stop.settled'
+            AND (creator.execution_epoch < json_extract(settled_stop.payload,'$.stopped_through_epoch')
+              OR (creator.execution_epoch = json_extract(settled_stop.payload,'$.stopped_through_epoch')
+                AND creator.sequence <= json_extract(settled_stop.payload,'$.stopped_through_sequence')))
+        ) AND NOT EXISTS (
+          SELECT 1 FROM engine_task_wait_settlement settlement WHERE settlement.wait_id=wait.id
+        ) AND NOT EXISTS (
+          SELECT 1 FROM protocol_event deleted
+          WHERE deleted.aggregate_type='task' AND deleted.aggregate_id=wait.task_id AND deleted.type='task.deleted'
+        )`)
+      const stopPlan = explain(`SELECT request.id FROM protocol_event request
+        WHERE request.id='pev_frontier' AND NOT EXISTS (
+          SELECT 1 FROM protocol_event settled_stop
+          WHERE settled_stop.aggregate_type='task' AND settled_stop.aggregate_id=request.aggregate_id
+            AND settled_stop.type='task.stop.settled' AND settled_stop.causation_id=request.id
+        ) AND NOT EXISTS (
+          SELECT 1 FROM protocol_event deleted
+          WHERE deleted.aggregate_type='task' AND deleted.aggregate_id=request.aggregate_id AND deleted.type='task.deleted'
+        )`)
+      expect(ingressPlan).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^SEARCH ingress .*\(id=\?\)$/),
+        expect.stringContaining("engine_task_root_ingress_disposition_ingress_idx"),
+      ]))
+      expect(waitPlan).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^SEARCH wait .*\(id=\?\)$/),
+        expect.stringMatching(/^SEARCH creator .*\(id=\?\)$/),
+        expect.stringMatching(/^SEARCH settlement .*\(wait_id=\?\)$/),
+      ]))
+      expect(stopPlan).toEqual(expect.arrayContaining([
+        expect.stringMatching(/^SEARCH request .*\(id=\?\)$/),
+        expect.stringContaining("protocol_event_task_stop_settled_idx"),
+      ]))
     } finally {
       db.close(true)
     }

@@ -3,6 +3,7 @@ import { EngineGit } from "@/engine/git"
 import { Event } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { requireTask } from "@/engine/store"
+import { latestTaskIngressFrontierInTransaction } from "@/engine/task-stop-fence"
 import {
   TestHooks as TaskControlTestHooks,
   waitForIngressDeliveryHooksForTest,
@@ -137,27 +138,30 @@ for (const source of ["user", "mission", "provider", "standby"] as const) {
           if (source === "provider") throw new Error(reason)
           const origin = createExecutionCancellationOrigin({
             actor: source === "mission" ? "mission" : "user",
-            source: source === "mission" ? "mission.abort" : "task.cancel",
+            source: source === "mission" ? "mission.abort" : "task.stop",
             surface: "runtime",
             reason,
             taskID,
             requestID: `${taskID}:original-cancel`,
             ...(source === "mission" ? { missionID: "mission-lifecycle-contract" } : {}),
           })
-          const requested = Database.immediateTransaction(() =>
-            EngineProtocol.emitInTransaction(
-              Event.TaskCancellationRequested,
+          const requested = Database.immediateTransaction((db) => {
+            const frontier = latestTaskIngressFrontierInTransaction(db, taskID)
+            return EngineProtocol.emitInTransaction(
+              Event.TaskStopRequested,
               {
+                taskID,
                 actor: origin.actor,
                 surface: origin.surface,
                 reason,
                 summary: reason,
-                execution_epoch: 1,
+                stopped_through_epoch: frontier.epoch,
+                stopped_through_sequence: frontier.sequence,
                 ...(origin.missionID ? { missionID: origin.missionID } : {}),
               },
               { taskID, source: origin.source, correlationID: origin.requestID },
-            ),
-          )
+            )
+          })
           const cancellation = new ExecutionCancellationError({
             source: "session_prompt",
             sessionID,

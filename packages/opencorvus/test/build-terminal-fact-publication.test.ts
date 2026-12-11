@@ -15,10 +15,11 @@ import { Identifier } from "@/id/id"
 import { Session } from "@/session"
 import { Instance } from "@/project/instance"
 import { InstanceBootstrap } from "@/project/bootstrap"
-import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
+import { persistEstablishedTask as persistTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { createBuildTool, type BuildToolDependencies } from "@/orchestrator/build-tool"
+import { detachDispatchExecution } from "@/orchestrator/dispatch-agent-tool"
 import type { DispatchAdapterExecutionContext } from "@/orchestrator/dispatch-adapter-execution-context"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
@@ -41,7 +42,6 @@ import {
 } from "@/engine/build-observation-cleanup"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { EngineService } from "@/task-api"
-import { writeTaskUpdateInTransaction } from "@/engine/state"
 import { findArtifact, findTask, viewBuildHostObservationArtifact } from "@/engine/store"
 import { readBuildObservationContentRange } from "@/engine/build-observation-content"
 import { listPendingAgentCoordinationRequests } from "@/engine/agent-coordination"
@@ -205,7 +205,7 @@ afterEach(async () => {
   }
 })
 
-async function createProductionFixture(
+async function createProductionTask(
   projectPath: string,
   title: string,
   agentID = "base-planner",
@@ -281,6 +281,12 @@ async function createProductionFixture(
     }),
     attachments,
   })
+  return { taskID, root, projectedAgent, workflow }
+}
+
+async function createProductionFixture(...args: Parameters<typeof createProductionTask>) {
+  const { taskID, root, projectedAgent, workflow } = await createProductionTask(...args)
+  const agentID = projectedAgent.identity.agentID
   const dispatchID = Identifier.ascending("artifact")
   const childSessionID = Identifier.deterministic("session", `build-terminal-fact\0${dispatchID}`)
   const turn = {
@@ -340,7 +346,7 @@ async function createProductionFixture(
     signal: dispatchSignal,
     toolOptions: {},
   }
-  return { taskID, root, dispatchID, context }
+  return { taskID, root, dispatchID, lineageArtifactID: lineage.artifactID, childSessionID, context }
 }
 
 function terminalFacts(taskID: string) {
@@ -350,19 +356,6 @@ function terminalFacts(taskID: string) {
       .from(EngineArtifactTable)
       .where(and(eq(EngineArtifactTable.task_id, taskID), eq(EngineArtifactTable.label, "git-workspace")))
       .all(),
-  )
-}
-
-function completeTask(taskID: string) {
-  const now = Date.now()
-  Database.transaction((db) =>
-    writeTaskUpdateInTransaction({
-    db,
-    taskID,
-    values: { status: "completed" },
-    summary: "Build terminal publication test completed",
-    now,
-    }),
   )
 }
 
@@ -427,18 +420,35 @@ async function executeProductionBuild(input: {
     terminalFactCleanup: input.cleanup,
     terminalFactProvenance: input.provenance,
   }).build
-  if (!adapter.execute) throw new Error("Build adapter has no executor")
-  const outcome = await adapter.execute(
-    { goal_ids: [], reason: "Publish terminal fact", worktreeUsage: input.worktreeUsage ?? "current_project" },
-    input.fixture.context as never,
-  )
-  if (input.recordSettlement !== false) {
-    recordDispatchSettlement({
-      taskID: input.fixture.taskID,
-      dispatchID: input.fixture.dispatchID,
-      outcome: outcome as never,
-    })
-  }
+  const execute = adapter.execute
+  if (!execute) throw new Error("Build adapter has no executor")
+  const completion = Promise.withResolvers<Awaited<ReturnType<typeof detachDispatchExecution>>>()
+  const runInFixture = <T>(run: () => Promise<T>) => run()
+  const settled = await detachDispatchExecution({
+    execute: async () => await execute(
+      { goal_ids: [], reason: "Publish terminal fact", worktreeUsage: input.worktreeUsage ?? "current_project" },
+      input.fixture.context as never,
+    ),
+    runDetached: runInFixture,
+    runDetachedRecovery: runInFixture,
+    committedLineage: Promise.resolve({
+      sessionID: input.fixture.childSessionID,
+      artifactID: input.fixture.lineageArtifactID,
+    }),
+    async deliver({ outcome, executionError }) {
+      if (!outcome) {
+        completion.reject(executionError)
+        return
+      }
+      if (input.recordSettlement !== false) {
+        recordDispatchSettlement({ taskID: input.fixture.taskID, dispatchID: input.fixture.dispatchID, outcome })
+      }
+      completion.resolve(outcome)
+    },
+    onDeliveryFailure: ({ error }) => completion.reject(error),
+    onPipelineOwnerCleanupFailure: ({ error }) => completion.reject(error),
+  })
+  const outcome = settled.kind === "accepted" ? await completion.promise : settled
   return { outcome, workflow: (await describeTask(input.fixture.taskID)).dispatch_execution }
 }
 
@@ -951,7 +961,7 @@ describe.serial("Build terminal-fact publication", () => {
       ).rejects.toThrow("remains pending")
       expect(movedGit).toBe(true)
       expect(buildObservationCleanupRowsForTask(taskID)[0]).toMatchObject({ status: "pending", attempts: 1 })
-      completeTask(taskID)
+      settleEstablishedTaskIdle(taskID)
     })
     await Instance.disposeAll()
     await Instance.provide({
@@ -972,11 +982,11 @@ describe.serial("Build terminal-fact publication", () => {
     await using project = await memoryProject()
     await withBootstrappedProject(project.path, async () => {
       using _spies = await installPhysicalBuildSpies()
-      const fixture = await createProductionFixture(project.path, "Build retained cleanup deletion")
+      const fixture = await createProductionTask(project.path, "Build retained cleanup deletion")
       await createTaskDeletionObservation({ projectPath: project.path, taskID: fixture.taskID, retained: true })
       const owner = buildObservationCleanupRowsForTask(fixture.taskID)[0]!
       expect(owner.status).toBe("retained")
-      completeTask(fixture.taskID)
+      settleEstablishedTaskIdle(fixture.taskID)
       expect(await EngineService.deleteTask(fixture.taskID)).toBe(true)
       expect({
         retainedTask: Database.use((db) =>
@@ -994,10 +1004,10 @@ describe.serial("Build terminal-fact publication", () => {
     await using project = await memoryProject()
     await withBootstrappedProject(project.path, async () => {
       using _spies = await installPhysicalBuildSpies()
-      const fixture = await createProductionFixture(project.path, "Build deletion cleanup recovery")
+      const fixture = await createProductionTask(project.path, "Build deletion cleanup recovery")
       await createTaskDeletionObservation({ projectPath: project.path, taskID: fixture.taskID, retained: false })
       const owner = buildObservationCleanupRowsForTask(fixture.taskID)[0]!
-      completeTask(fixture.taskID)
+      settleEstablishedTaskIdle(fixture.taskID)
       const gitDirectory = path.join(project.path, ".git")
       const unavailableGitDirectory = path.join(project.path, ".git-unavailable")
       await fs.rename(gitDirectory, unavailableGitDirectory)
@@ -1039,8 +1049,8 @@ describe.serial("Build terminal-fact publication", () => {
     let secondCleanupDirectory = ""
     await withBootstrappedProject(project.path, async () => {
       using _spies = await installPhysicalBuildSpies()
-      const first = await createProductionFixture(project.path, "Project Build child cleanup first")
-      const second = await createProductionFixture(project.path, "Project Build child cleanup second")
+      const first = await createProductionTask(project.path, "Project Build child cleanup first")
+      const second = await createProductionTask(project.path, "Project Build child cleanup second")
       projectID = Instance.project.id
       firstTaskID = first.taskID
       secondTaskID = second.taskID
@@ -1056,8 +1066,8 @@ describe.serial("Build terminal-fact publication", () => {
       firstObservationID = buildObservationCleanupRowsForTask(firstTaskID)[0]!.observation_id
       const secondOwner = buildObservationCleanupRowsForTask(secondTaskID)[0]!
       secondObservationID = secondOwner.observation_id
-      completeTask(firstTaskID)
-      completeTask(secondTaskID)
+      settleEstablishedTaskIdle(firstTaskID)
+      settleEstablishedTaskIdle(secondTaskID)
     })
     const first = await deleteProject(Project.get(projectID)!, {
       actor: "user",

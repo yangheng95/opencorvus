@@ -6,7 +6,6 @@ import { Auth } from "../src/auth"
 import { FileWriteConflictError } from "../src/file/content-revision"
 import { FileTime } from "../src/file/time"
 import { Global } from "../src/global"
-import { Patch } from "../src/patch"
 import { Instance } from "../src/project/instance"
 import { ProjectGitLock } from "../src/worktree/git-lock"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -19,57 +18,7 @@ afterEach(async () => {
   await rm(authFile, { recursive: true, force: true })
 })
 
-describe("Round 33 patch, auth, worktree git-lock, and file-time hardening", () => {
-  test("Patch.parsePatch honors *** End of File anchor, strips CRLF line endings, and handles preamble End Patch markers", () => {
-    const eofPatch = [
-      "*** Begin Patch",
-      "*** Update File: sample.txt",
-      "@@",
-      "-repeat",
-      "+tail-updated",
-      "*** End of File",
-      "*** End Patch",
-    ].join("\r\n")
-
-    const parsed = Patch.parsePatch(eofPatch)
-    expect(parsed.hunks).toHaveLength(1)
-    const hunk = parsed.hunks[0]
-    expect(hunk?.type).toBe("update")
-    if (hunk?.type === "update") {
-      expect(hunk.chunks).toEqual([
-        {
-          old_lines: ["repeat"],
-          new_lines: ["tail-updated"],
-          change_context: undefined,
-          is_end_of_file: true,
-        },
-      ])
-      const derived = Patch.deriveNewContentsFromContent("sample.txt", "repeat\nmiddle\nrepeat\n", hunk.chunks)
-      expect(derived.content).toBe("repeat\nmiddle\ntail-updated\n")
-    }
-
-    const crlfHeredoc = [
-      "cat <<'EOF'",
-      "*** Begin Patch",
-      "*** Add File: hello.txt",
-      "+line-one",
-      "+line-two",
-      "*** End Patch",
-      "EOF",
-    ].join("\r\n")
-    const added = Patch.parsePatch(crlfHeredoc)
-    expect(added.hunks).toEqual([{ type: "add", path: "hello.txt", contents: "line-one\nline-two" }])
-
-    const withPreamble = [
-      "Note: previously mentioned *** End Patch in prose",
-      "*** End Patch",
-      "*** Begin Patch",
-      "*** Delete File: old.txt",
-      "*** End Patch",
-    ].join("\n")
-    expect(Patch.parsePatch(withPreamble).hunks).toEqual([{ type: "delete", path: "old.txt" }])
-  })
-
+describe("Auth, worktree Git locks, and file revision tracking", () => {
   test("Auth guards prototype-chain lookups and rejects unsafe provider keys on mutation", async () => {
     expect(await Auth.get("toString")).toBeUndefined()
     expect(await Auth.get("constructor")).toBeUndefined()

@@ -1,5 +1,5 @@
-import { asc, Database, eq, inArray } from "@/storage/db"
-import { EngineArtifactTable, EngineInteractionRequestTable, EngineTaskTable } from "./engine.sql"
+import { and, asc, Database, desc, eq, inArray } from "@/storage/db"
+import { EngineArtifactTable, EngineInteractionRequestTable, EngineTaskRootIngressTable, EngineTaskTable } from "./engine.sql"
 import { listAllMissionTasks, projectInteractionRowInTransaction, projectTaskRowInTransaction, type TaskRow } from "./store"
 import {
   MessageTable,
@@ -13,15 +13,12 @@ import { DurableActivityCursorSchema, type DurableActivityCursor } from "@openco
 import z from "zod"
 import { createHash } from "node:crypto"
 import { projectToolPartInTransaction } from "@/session/tool-part-facts"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
 type ActivityRow = DurableActivityCursor & { revision: string }
 
 function revisionDigest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex")
-}
-
-function taskExecutionActivityTime(task: TaskRow) {
-  return Math.max(task.time_created, task.time_started, task.time_updated)
 }
 
 function latestActivity(rows: readonly ActivityRow[]): DurableActivityCursor {
@@ -144,17 +141,31 @@ export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow)
     .from(EngineInteractionRequestTable)
     .orderBy(asc(EngineInteractionRequestTable.time_created), asc(EngineInteractionRequestTable.id))
     .all().map((row) => projectInteractionRowInTransaction(db, row)).filter((row) => row.task_id === task.id)
+  const latestIngress = db
+    .select({ id: EngineTaskRootIngressTable.id, timeAccepted: EngineTaskRootIngressTable.time_accepted })
+    .from(EngineTaskRootIngressTable)
+    .where(eq(EngineTaskRootIngressTable.task_id, task.id))
+    .orderBy(desc(EngineTaskRootIngressTable.execution_epoch), desc(EngineTaskRootIngressTable.sequence))
+    .get()
+  const latestExecutionBoundary = db
+    .select({ id: ProtocolEventTable.id, emittedAt: ProtocolEventTable.emitted_at })
+    .from(ProtocolEventTable)
+    .where(and(
+      eq(ProtocolEventTable.aggregate_type, "task"),
+      eq(ProtocolEventTable.aggregate_id, task.id),
+      inArray(ProtocolEventTable.type, ["task.settled", "task.stop.requested", "task.stop.settled"]),
+    ))
+    .orderBy(desc(ProtocolEventTable.seq))
+    .get()
   const activity: ActivityRow[] = [
     {
       source: "task",
       id: task.id,
-      time_updated: taskExecutionActivityTime(task),
+      time_updated: Math.max(task.time_created, latestIngress?.timeAccepted ?? 0, latestExecutionBoundary?.emittedAt ?? 0),
       revision: revisionDigest({
         time_created: task.time_created,
-        time_started: task.time_started,
-        time_updated: task.time_updated,
-        activity_status: task.activity_status,
-        stopping: task.stopping,
+        latestIngress,
+        latestExecutionBoundary,
       }),
     },
     ...sessionTree.sessions.map((session) => ({

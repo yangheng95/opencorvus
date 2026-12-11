@@ -1815,6 +1815,14 @@ export namespace Worktree {
             return { projectID: project.id, primaryWorktreeDir: project.worktree }
           })()
     if (!target) return
+    // All ownership markers live under this root. Taking a lease for an absent
+    // root would recreate the Project directory just to release an empty set.
+    try {
+      await fs.lstat(target.primaryWorktreeDir)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+      throw error
+    }
     await withGitLock(async () => {
       options?.signal?.throwIfAborted()
       Ownership.Worktree.requireCompleteRelease(

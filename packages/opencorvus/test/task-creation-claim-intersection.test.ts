@@ -8,9 +8,9 @@ import { EngineService } from "@/task-api"
 import { TaskCreationIdentityConflictError } from "@/engine/task-creation-contract"
 import { TaskChannelBindingProjectConflictError } from "@/engine/task-project-error"
 import { EngineChannelBindingTable, EngineTaskTable } from "@/engine/engine.sql"
-import { ProtocolStore } from "@/protocol/store"
 import { Database, eq } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { Server } from "@/server/server"
 
 beforeAll(async () => {
@@ -64,20 +64,12 @@ describe("Task creation identity intersection", () => {
           db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, acceptedBody.task_id)).get(),
         )
         if (!task?.session_id) throw new Error("Accepted route Task has no root Session")
-        Database.immediateTransaction(() => {
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.completed",
-            aggregate: "task",
-            aggregate_id: task.id,
-            task_id: null,
-            session_id: task.session_id,
-            source: "test.route-retention",
-            emitted_at: Date.now(),
-            payload: { execution_epoch: 1 },
-          })
+        const deleted = await Server.App().request(`/task/${task.id}`, {
+          method: "DELETE",
+          headers: { "content-type": "application/json", "x-opencorvus-directory": project.path },
+          body: JSON.stringify({ surface: "api", reason: "Delete the accepted route Task" }),
         })
-        expect(await EngineService.deleteTask(task.id, { projectID: Instance.project.id })).toBe(true)
+        expect({ status: deleted.status, body: await deleted.json() }).toEqual({ status: 200, body: true })
         const replay = await send()
         expect({ status: replay.status, body: await replay.json() }).toMatchObject({
           status: 410,
@@ -123,19 +115,7 @@ describe("Task creation identity intersection", () => {
               .get()?.sessionID,
         )
         if (!rootSessionID) throw new Error("Accepted claim test Task has no root Session")
-        Database.immediateTransaction(() => {
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.cancelled",
-            aggregate: "task",
-            aggregate_id: requestWinner,
-            task_id: null,
-            session_id: rootSessionID,
-            source: "test.claim-retention",
-            emitted_at: Date.now(),
-            payload: { execution_epoch: 1, error: "seeded terminal" },
-          })
-        })
+        settleEstablishedTaskIdle(requestWinner)
         expect(
           await EngineService.createTask({ ...input, requestID, channelBinding: channel }, { actor: "user" }),
         ).toBe(requestWinner)

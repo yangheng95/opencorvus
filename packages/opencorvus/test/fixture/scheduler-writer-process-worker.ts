@@ -7,7 +7,7 @@ import { ensureMissionSession } from "@/mission/session"
 import { openMissionExecutionWithWake, missionOperatorWakeReason } from "@/mission/execution-closure"
 import { Instance } from "@/project/instance"
 import { ProtocolEventTable, ProtocolInboxTable } from "@/protocol/protocol.sql"
-import { ProtocolStore } from "@/protocol/store"
+import { seedSchedulerTaskSettlement } from "./engine-task"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { Session } from "@/session"
 import { SessionWake } from "@/session/wake"
@@ -22,16 +22,7 @@ try {
     fn: async () => {
       if (mode === "seed") {
         const { missionID, mission, root, taskID } = await establishMissionTask(Instance.directory, "Scheduler writer")
-        const terminal = Database.immediateTransaction(() =>
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.completed",
-            aggregate: "task",
-            aggregate_id: taskID,
-            source: "test.scheduler-writer",
-            payload: { execution_epoch: 1, summary: "Notify owning Mission" },
-          }),
-        )
+        const settlement = seedSchedulerTaskSettlement(taskID, "Notify owning Mission")
         const message = {
           kind: "notification" as const,
           source: {
@@ -46,7 +37,7 @@ try {
             mission_id: missionID,
             session_id: mission.id,
           },
-          sourceTerminalEventID: terminal.id,
+          sourceSettlementEventID: settlement.id,
         }
         await fs.writeFile(path.join(directory, "input.json"), JSON.stringify(message))
         return { taskID }
