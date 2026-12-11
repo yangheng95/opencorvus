@@ -63,8 +63,10 @@ export const EditTool = Tool.define("edit", {
     let contentOld = ""
     let contentNew = ""
     let formatting = ""
+    let status: "added" | "modified" = "modified"
     await FileTime.withLock(filePath, async () => {
       if (params.oldString === "") {
+        status = "added"
         const existing = await files.lstat(filePath).catch((error: NodeJS.ErrnoException) => {
           if (error.code === "ENOENT") return undefined
           throw error
@@ -150,6 +152,7 @@ export const EditTool = Tool.define("edit", {
       file: filePath,
       before: contentOld,
       after: contentNew,
+      status,
       additions: 0,
       deletions: 0,
     }
