@@ -12,6 +12,7 @@ export interface BackgroundProcessSnapshot {
   outputBytes: number
   retainedBytes: number
   droppedBytes: number
+  canAcceptInput: boolean
 }
 
 export interface BackgroundProcessReadResult {
@@ -29,6 +30,7 @@ export interface RegisterBackgroundProcessInput {
   description: string
   cwd: string
   stop: (reason: string) => Promise<number | null>
+  writeInput?: (data: string, options?: { eof?: boolean }) => Promise<void>
 }
 
 interface ManagedBackgroundProcess {
@@ -49,6 +51,8 @@ interface ManagedBackgroundProcess {
   /** Byte offset of buffer[0] within totalBytes stream. */
   bufferStartOffset: number
   stopFn: (reason: string) => Promise<number | null>
+  writeInputFn?: (data: string, options?: { eof?: boolean }) => Promise<void>
+  stdinClosed: boolean
   waiters: Set<() => void>
 }
 
@@ -80,6 +84,7 @@ function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot 
     outputBytes: entry.totalBytes,
     retainedBytes: entry.buffer.length,
     droppedBytes: entry.bufferStartOffset,
+    canAcceptInput: entry.status === "running" && Boolean(entry.writeInputFn) && !entry.stdinClosed,
   }
 }
 
@@ -119,6 +124,8 @@ export function register(input: RegisterBackgroundProcessInput) {
     totalBytes: 0,
     bufferStartOffset: 0,
     stopFn: input.stop,
+    writeInputFn: input.writeInput,
+    stdinClosed: !input.writeInput,
     waiters: new Set(),
   }
   byID.set(entry.id, entry)
@@ -228,6 +235,38 @@ export async function readOutput(input: {
   }
 }
 
+export async function writeInput(input: {
+  sessionID: string
+  processID: string | number
+  data: string
+  eof?: boolean
+  waitMs?: number
+  maxChars?: number
+  abort?: AbortSignal
+}): Promise<BackgroundProcessReadResult | undefined> {
+  const entry = find(input.sessionID, input.processID)
+  if (!entry) return undefined
+  if (entry.status !== "running") {
+    throw new Error(
+      `Background process '${entry.id}' is not running (status=${entry.status}, exit=${entry.exitCode ?? "n/a"}) and cannot accept stdin input.`,
+    )
+  }
+  if (!entry.writeInputFn || entry.stdinClosed) {
+    throw new Error(`Background process '${entry.id}' stdin is closed or unavailable.`)
+  }
+  const beforeCursor = entry.totalBytes
+  await entry.writeInputFn(input.data, { eof: input.eof })
+  if (input.eof) entry.stdinClosed = true
+  return readOutput({
+    sessionID: input.sessionID,
+    processID: entry.id,
+    cursor: beforeCursor,
+    maxChars: input.maxChars,
+    waitMs: input.waitMs,
+    abort: input.abort,
+  })
+}
+
 export async function stop(input: {
   sessionID: string
   processID: string | number
@@ -278,6 +317,7 @@ export const BackgroundProcessRegistry = {
   list,
   find,
   readOutput,
+  writeInput,
   stop,
   disposeSession,
 }

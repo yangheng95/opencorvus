@@ -159,3 +159,97 @@ test("two Projects own parallel background snapshots and each exact physical cle
     }
   } finally { await Promise.all([first, second].map(project => ProcessSupervisor.disposeLiveProcessesUnder(project.path))) }
 }, 30_000)
+
+test("process action='input' streams interactive stdin lines, supports EOF exit, and rejects writes to exited or foreign processes", async () => {
+  await using project = await memoryProject()
+  await fs.writeFile(
+    path.join(project.path, "repl.cjs"),
+    [
+      "const readline = require('readline');",
+      "process.stdout.write('REPL_READY\\n');",
+      "const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });",
+      "rl.on('line', (line) => {",
+      "  process.stdout.write(`ECHO:${line.toUpperCase()}\\n`);",
+      "});",
+      "rl.on('close', () => {",
+      "  process.stdout.write('REPL_BYE\\n');",
+      "  process.exit(0);",
+      "});",
+    ].join("\n"),
+  )
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      try {
+        const ctx = await context("conversation")
+        const foreignCtx = await context("conversation")
+        const bash = await BashTool.init()
+        const proc = await ProcessTool.init()
+
+        const started = await bash.execute(
+          { command: command("repl.cjs"), description: "Start interactive REPL", background: true, timeout: 10_000 },
+          ctx,
+        )
+        const processID = started.metadata.process_id!
+        expect(processID).toBeDefined()
+        expect(started.output).toContain("REPL_READY")
+
+        const listed = await proc.execute({ action: "list" }, ctx)
+        expect(listed.metadata.processes?.[0]).toMatchObject({
+          id: processID,
+          status: "running",
+          canAcceptInput: true,
+        })
+
+        // Cross-session isolation rejects foreign session stdin write
+        await expect(
+          proc.execute({ action: "input", process_id: processID, input: "hack\n" }, foreignCtx),
+        ).rejects.toThrow("was not found in session")
+
+        // First interactive line produces immediate response
+        const first = await proc.execute(
+          { action: "input", process_id: processID, input: "hello world\n", wait_ms: 5_000 },
+          ctx,
+        )
+        expect(first.output).toContain("ECHO:HELLO WORLD")
+        expect(first.metadata.snapshot).toMatchObject({ id: processID, status: "running", canAcceptInput: true })
+
+        // Second line + EOF triggers graceful close and exit 0
+        const closing = await proc.execute(
+          { action: "input", process_id: processID, input: "final line\n", eof: true, wait_ms: 5_000 },
+          ctx,
+        )
+        expect(closing.output).toContain("ECHO:FINAL LINE")
+        let finalOutput = closing.output
+        let currentCursor = closing.metadata.nextCursor
+        let finalStatus = closing.metadata.snapshot?.status
+        let finalExitCode = closing.metadata.snapshot?.exitCode
+        let finalCanAcceptInput = closing.metadata.snapshot?.canAcceptInput
+        for (let i = 0; i < 4 && (finalStatus === "running" || !finalOutput.includes("REPL_BYE")); i++) {
+          const tail = await proc.execute(
+            { action: "output", process_id: processID, cursor: currentCursor, wait_ms: 3_000 },
+            ctx,
+          )
+          finalOutput += tail.output
+          currentCursor = tail.metadata.nextCursor
+          finalStatus = tail.metadata.snapshot?.status
+          finalExitCode = tail.metadata.snapshot?.exitCode
+          finalCanAcceptInput = tail.metadata.snapshot?.canAcceptInput
+        }
+        expect({ status: finalStatus, exitCode: finalExitCode, canAcceptInput: finalCanAcceptInput }).toEqual({
+          status: "exited",
+          exitCode: 0,
+          canAcceptInput: false,
+        })
+        expect(finalOutput).toContain("REPL_BYE")
+
+        // Writing to an exited process returns an explicit error
+        await expect(
+          proc.execute({ action: "input", process_id: processID, input: "late\n" }, ctx),
+        ).rejects.toThrow("cannot accept stdin input")
+      } finally {
+        await ProcessSupervisor.disposeLiveProcessesUnder(project.path)
+      }
+    },
+  })
+}, 30_000)

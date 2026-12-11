@@ -69,6 +69,39 @@ const ProcessParams = z.discriminatedUnion("action", [
   z
     .object({
       action: z
+        .literal("input")
+        .describe(
+          "Write UTF-8 text to stdin of a running background process started with bash(background: true), optionally closing stdin (eof) and waiting for resulting output.",
+        ),
+      process_id: z
+        .union([z.string().min(1), z.number().int().positive()])
+        .describe("Background process ID (e.g. bg_...) or numeric PID returned by bash(background: true)."),
+      input: z
+        .string()
+        .describe("Exact UTF-8 text to write to stdin (include '\\n' when submitting a line to a REPL or CLI prompt)."),
+      eof: z
+        .boolean()
+        .optional()
+        .describe("When true, close stdin (EOF) after writing input so commands reading until EOF can finish."),
+      wait_ms: z
+        .number()
+        .int()
+        .min(0)
+        .max(30_000)
+        .optional()
+        .describe("Milliseconds to wait for new stdout/stderr or process exit after writing stdin (default 1000, max 30000)."),
+      max_chars: z
+        .number()
+        .int()
+        .min(256)
+        .max(65_536)
+        .optional()
+        .describe("Maximum output characters to return (default 65536)."),
+    })
+    .strict(),
+  z
+    .object({
+      action: z
         .literal("stop")
         .describe("Terminate a running background process tree cleanly via ProcessSupervisor and return its final output."),
       process_id: z
@@ -80,7 +113,7 @@ const ProcessParams = z.discriminatedUnion("action", [
 
 export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata>("process", {
   description:
-    "Inspect, stream incremental logs from, or cleanly stop background shell processes launched with bash(background: true) in the current session.",
+    "Inspect, stream incremental logs from, write interactive stdin input to, or cleanly stop background shell processes launched with bash(background: true) in the current session.",
   parameters: ProcessParams,
   repeatCallPolicy({ sessionID, toolName, args }) {
     if (!isActiveBackgroundProcessPoll(sessionID, args)) return undefined
@@ -143,6 +176,45 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       return {
         title: `Output ${result.snapshot.id}`,
         output: result.output ? `${header}\n\n${result.output}` : `${header}\n\n${emptyNote}`,
+        metadata: {
+          snapshot: result.snapshot,
+          nextCursor: result.nextCursor,
+          truncated: result.truncated,
+        },
+      }
+    }
+
+    if (params.action === "input") {
+      const result = await BackgroundProcessRegistry.writeInput({
+        sessionID: ctx.sessionID,
+        processID: params.process_id,
+        data: params.input,
+        eof: params.eof,
+        waitMs: params.wait_ms ?? 1_000,
+        maxChars: params.max_chars,
+        abort: ctx.abort,
+      })
+      if (!result) {
+        throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
+      }
+      const elapsedMs = Math.max(0, (result.snapshot.endedAt ?? Date.now()) - result.snapshot.startedAt)
+      const header = [
+        `process_id: ${result.snapshot.id}`,
+        `pid: ${result.snapshot.pid ?? "unknown"}`,
+        `status: ${result.snapshot.status}`,
+        `exit_code: ${result.snapshot.exitCode ?? "running"}`,
+        `stdin_open: ${result.snapshot.canAcceptInput}`,
+        `next_cursor: ${result.nextCursor}`,
+        `elapsed_ms: ${elapsedMs}`,
+      ].join(" | ")
+      const note = result.output
+        ? result.output
+        : result.snapshot.status === "running"
+          ? "(stdin written; no new output within wait_ms — call action='output' with wait_ms if more output is expected)"
+          : "(stdin written; process settled with no additional output)"
+      return {
+        title: `Input ${result.snapshot.id}`,
+        output: `${header}\n\n${note}`,
         metadata: {
           snapshot: result.snapshot,
           nextCursor: result.nextCursor,

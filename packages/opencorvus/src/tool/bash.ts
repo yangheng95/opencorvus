@@ -487,6 +487,7 @@ export const BashTool = Tool.define("bash", async () => {
         command: effectiveCommand,
         shell,
         env: childEnv,
+        stdin: params.background ? ("pipe" as const) : ("ignore" as const),
         terminateChildrenOnRootExit: !params.background,
       }
       const supervisor = await (executionAuthority.kind === "task"
@@ -575,6 +576,49 @@ export const BashTool = Tool.define("bash", async () => {
 
       if (params.background) {
         backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
+        const writeBackgroundStdin = async (data: string, options?: { eof?: boolean }) => {
+          const stdin = supervisor.stdin
+          if (!stdin || !stdin.writable || (stdin as { destroyed?: boolean }).destroyed) {
+            throw new Error(`Background process '${backgroundProcessID}' stdin is closed or unavailable.`)
+          }
+          if (data.length > 0) {
+            await new Promise<void>((resolve, reject) => {
+              let settled = false
+              const onError = (err: Error) => {
+                if (settled) return
+                settled = true
+                stdin.off("error", onError)
+                reject(err)
+              }
+              stdin.once("error", onError)
+              stdin.write(data, "utf8", (err) => {
+                if (settled) return
+                settled = true
+                stdin.off("error", onError)
+                if (err) reject(err)
+                else resolve()
+              })
+            })
+          }
+          if (options?.eof) {
+            await new Promise<void>((resolve, reject) => {
+              let settled = false
+              const onError = (err: Error) => {
+                if (settled) return
+                settled = true
+                stdin.off("error", onError)
+                reject(err)
+              }
+              stdin.once("error", onError)
+              stdin.end(() => {
+                if (settled) return
+                settled = true
+                stdin.off("error", onError)
+                resolve()
+              })
+            })
+          }
+        }
         backgroundHandle = BackgroundProcessRegistry.register({
           id: backgroundProcessID,
           sessionID: ctx.sessionID,
@@ -582,6 +626,7 @@ export const BashTool = Tool.define("bash", async () => {
           command: params.command,
           description: params.description,
           cwd,
+          writeInput: supervisor.stdin ? writeBackgroundStdin : undefined,
           stop: async (reason) => {
             try {
               const code = await requestBackgroundDispose(reason)
