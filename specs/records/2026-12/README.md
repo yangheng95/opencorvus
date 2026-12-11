@@ -511,3 +511,5 @@
 - [原生展开续轮复核与误判更正](2026-12-11-native-disclosure-continuation.md)
 
 - [历史检索响应预算覆盖元数据](2026-12-11-history-metadata-budget.md)
+
+- [停止收尾期间新输入的队列交接](2026-12-11-stop-queue-handoff.md)

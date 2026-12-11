@@ -79,6 +79,7 @@ import { QueueDock } from "./QueueDock"
 import {
   busyEnterBehavior,
   laneForBusyEnterBehavior,
+  sessionInboxHasPending,
   sessionInboxView,
   setBusyEnterBehavior,
   type SessionInboxLane,
@@ -1211,7 +1212,7 @@ export function ChatComposer(props: ChatComposerProps) {
       const requestedLane = pendingSubmitLane
       pendingSubmitLane = undefined
       const queueLane: SessionInboxLane | undefined =
-        props.sessionInbox && (busy() || sessionInboxParked())
+        props.sessionInbox && (busy() || stopping() || sessionInboxHasPending(props.sessionInbox.sessionID))
           ? requestedLane ?? (busy() ? activeBusyLane() : "next_turn")
           : undefined
       const submission: ComposerSubmissionCallbacks = {

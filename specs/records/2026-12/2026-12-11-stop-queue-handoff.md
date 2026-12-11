@@ -1,0 +1,89 @@
+# 停止收尾期间新输入的队列交接
+
+## Recall
+
+用户要求持续本人分批调查UI（User Interface，用户界面）、功能与缺陷，先根因和影响分析落盘，再修复、保持可见GUI（Graphical User Interface，图形用户界面）的Browser Use真实交互与原始截图人工复核、聚焦正向合同、准确GPT-6.1 Sol流式端到端验收、清晰提交、上游普通合并和正常push。不使用子agent、额外分支/工作树、桌面操作或UI自动化测试。现有Provider凭据和完整模型目录已授权，不限模型请求；全部原始凭据内容排除日志/spec/提交。
+
+上一批6729b7072、b54baa683、f26dc959a已在origin/main核对，修复取消等待超时后原回执结算及历史证据完整元数据预算；25项正向后端合同、真实长/短标题检索与停止后续聊通过。40个数据库源+1份文件档案/3000条规范消息永久只读，不重开、迁移、克隆、重复冻结或访问原生产API。只复用辅助代码和公开任务输入，新阶段使用空源。当前起点f26dc959a0d8e856207e60e26e6ff6c2dc3f6912，395条工作区状态，已保存完整status/index以及拟涉文件原件和差异；inbox-runner/inbox/原session-inbox后端测试/03-control均无差异，loop.ts含7091字节无关变动，必须保留。原171项用户删除保持。
+
+已读当前AGENTS、benchmark-debug-template技能、上批Recall和最终保护/交付事实、SessionInbox原方案Recall及执行结果、当前03-control/02-data队列契约、inbox-runner全文、inbox唤醒订阅与post-cancel latch、SessionLoop最终清理和旧双车道测试。全仓检索scheduleDrain/enqueueAndWake/resumeParked/abortSession/replayPostCancelWakeIfLatched/consumePostCancelWakeLatch、两个公开入口、Chat/Work/Task/Mission/退出取消调用点和测试。只读检查其它尚未跟踪的恢复stress文件作为线索，不运行、不修改或纳入提交。检索到的QueueDock/service为产品UI，不新增或运行DOM（Document Object Model，文档对象模型）/组件/快照/浏览器fixture测试。
+
+## 实施前根因与影响分析
+
+观察线索：上一批停止完全收尾之后的下一轮可以正常运行，但尚未覆盖停止收尾窗口内已受理的新主动输入。本批审查这一明确窗口，不能以已有普通续聊通过代替。
+
+代码事实：enqueueAndWake在owner已aborted/terminating时把新wakeup输入置于next_turn并登记现有postCancelWakeLatch；SessionLoop在finish之后调用replayPostCancelWakeIfLatched，删除该latch并调用全局Runner handler。handler调用scheduleDrain，而scheduleDrain发现activeDrains已有同Session的旧run Promise就直接返回；旧run要等SessionPrompt.loop的首次结果、物理waitForFinish及独立Project收尾，最后才删除activeDrains。若replay发生于该删除之前，请求已被消费但新run没有产生。这是具体控制流风险，当前尚未由真实顺序证实，禁止提前宣称已复现或已有唯一根因。
+
+直接触发条件为新主动提交落在真实取消受理之后、旧drain完全收尾之前。数据可能仍完整存在于不可变Inbox条目/事件中，但用户要求自动执行的新输入可能变为parked并要求再次Resume。已有旧测试只验证完全停止后显式Resume，没有在取消物理收尾期间追加新waking输入；上一批超时结算修复接的是原receipt.finished→终态/reuse，未改变Runner的唤醒接收与物理run释放顺序，因此不能假定其已修复或造成此风险。
+
+这是调度/唤醒共享机制，立即进行横向审计：普通Chat/Work的message/inbox公开入口、侧栏取消与主composer取消、Mission交互、Task及宿主预物化唤醒、Continuous Goal礼让、项目删除/retention、取消/正常终态、重试与重启恢复、串并行与多项目隔离。必须区分Session原物理owner、当前输入occurrence（执行轮次）、Inbox未准入条目及独立drain原Promise，不把parked标签、模型自述或单次短例当根因。完成代码、持久化与真实运行核对之前不降为局部问题。
+
+当前范围以Runner的同一原Promise交接、相关正向后端合同和03-control公开契约为候选；不改数据库结构/迁移、角色权限、模型协议、配置、DeepSeek式历史上下文剪枝、UI产品文件或无关loop变动。若必须触及上述范围，先补分析。产品修改方案须在真实基线与全入口核对后进一步落盘，当前不开始修复。
+
+风险：必须保持“只有Stop而没有新waking输入时，已有队列驻留”的用户意图；新主动提交应按现有FIFO（First In First Out，先进先出）和one-send-one-turn一次发送一轮顺序恢复，不能凭宿主状态门重选LLM工具或重放旧已取消输入。不能以轮询/定时重试/第二个影子队列绕过交接。物理或唤醒错误须真实保留。不同Session/Project不可互相阻塞或消费。重启仅按原durable Inbox与显式恢复合同，不自动复用进程内旧Promise。
+
+## 真实验收方案
+
+用当前源码Node官方构建，仅开发/ui服务，专用可见IAB页面。空源成对复制auth/models；预检credential usable、准确gpt-6.1-sol已投影、所有实际LLM请求stream=true，目标模型完全一致。按真实物理字节活动使用180秒无活动诊断，不把总时长当失败，不因观察超时重开源。
+
+公开输入：第一项公开数据质量任务通过真实脚本产生逐行诊断与CSV（Comma-Separated Values，逗号分隔数据）交付，观察真实LLM/Tool/compaction执行。在其活动期间原生排队B；只点击一次Stop后立即从同一真实页面发送新主动请求C。逐项保存HTTP受理、Inbox追加事实、原规范消息与工具、原Provider读取器、取消receipt以及原drain Promise的准确顺序和截图。B/C应按既有队列顺序在旧执行释放后各自自然准入并完成，原已取消输入保持其终态，不要求第二次Resume。另验证只Stop时B驻留，显式Resume后按序完成；串并行/两个Project由聚焦合同与真实入口事实共同覆盖。
+
+若UI明确禁止停止中提交，则记录真实控件行为，并在保持可见GUI下用现有公开HTTP入口验收支持的同一并发合同，不把API操作称为原生页面Send。观察器只在私有helper记录原方法入口/原返回对象与原Promise完成，不调用会启动重试的额外getter，不伪造用户/模型/Tool消息，不改变路由或决策。
+
+后端聚焦合同使用正式bun run test（隔离host、原声明60秒单例窗口），保持GUI可见；先取得旧实现准确失败，再修复并重跑。模拟Provider/Processor仅证明局部合同，不冒称端到端。被触及旧测试中以undefined/no pending/缺少额外执行为核心的补充断言按当前规则删除，保留正向原文顺序、受理/claim/admitted事件、明确队列驻留状态与真正完成的下一轮输出。
+
+每阶段正常停止、原句柄实际join、成对授权副本退役并核对原来源字节，再一次冻结；下一阶段为空源。结束全链只读核对旧40源及新源，原始JPEG（Joint Photographic Experts Group，图片编码）不编辑/转换，公开checker事实与截图归档，更新spec索引并执行当前docs:check。只提交本批文件与共享README中的本批条目，保留全部其它改动；提交后fresh fetch、普通upstream merge、完整待推集合审查和正常push，不发布版本。
+
+## 真实基线纠正与已完成根因分析（产品修改前）
+
+Node构建原77164/54bbbb实际0；空运行原26973、PID46016、端口56107、可见IAB页55。01启动页已本人查看后放行成对预检，准确Sol/stream=true实际通过。Work会话ses_hWnyIRtKq35PyLZtB2ni原生发送A583，活动中原生Queue B583；在C583仍只是输入框草稿时只点击一次Stop，然后通过原生Enter立即发送C。原图02为真实待处理B，03是尚未提交的C草稿，04是停止中提交后的界面，05实际显示先READY-C583、后PARKED-B583。
+
+规范消息准确顺序为原A用户msg_26e6089d-2e8c-48f1-8f7a-26c4b35c22c4、C用户msg_2446bbd9-7f3a-4254-a814-9eb391964483、B用户msg_g0VdTZ4ws00U3y20I84g；两个自然完成助手依次回答READY-C583/PARKED-B583。B在1796973266863即通过Inbox enqueued（inb_g0VdTYhI700TZIPlWrqo），直到1796973357774/3357840才claimed/admitted；C直接走规范消息路径并先完成。私有checker核对规范原文、助手parent/finish/顺序及原方法记录，明确为FIFO顺序违反，不能用最终两者都完成掩盖。
+
+本次初始A从普通idle prompt入口开始，未创建InboxRunner drain；整个原生案例只有B调用enqueueAndWake，C没有调用它，replayPostCancelWakeIfLatched真实返回false。因此最初猜测的activeDrains丢唤醒不能解释此基线，不能作为本批已证实根因。原有enterLoop也明确等待取消receipt.reusable，排除“新输入绕过物理复用结算”作为这次顺序反转的原因。没有观察到本次需要第二次Resume；实际问题是后来输入抢先。
+
+已核对共享数据流：ChatComposer.busy仅由props.stopAction是否存在推导；stopChatRequest先同步abortChatRequest移除本地请求，再await远端物理取消。此时composerStopping仍为true，真实Inbox里B仍pending，但handleSubmit仅在busy或parked时提供queueLane。既有Inbox view在原owner清理期间parked仍false，故C的queueLane为undefined；共享promptSessionMessage于是选择直接规范prompt路径，将C提前持久化，先于尚未物化的B被下一轮接受。接收/执行先后来自两个不同准入路径，不是模型违反用户顺序。
+
+调用与影响面：main.tsx为选中的普通Session/Work/开放Mission提供同一sessionInbox目标，三个体验共用ChatComposer→panelMessage→promptSessionMessage，修复必须基于该目标的真实pending事实；Task/host预物化wake、Mission的域关闭权、项目删除/恢复、物理取消完成链和服务端Inbox FIFO均不改。SessionInbox store已有唯一sessionInboxHasPending，合并规范view两车道和同Session optimistic submissions；不用新增影子队列或全局busy标志。其它Session/Project待处理数据不能影响当前Session。现有键盘steer仅在真正busy时允许，停止或驻留期间保持next_turn，不把已取消执行当可中途引导的目标。
+
+用户已明确当前inbox-runner.ts有其他修改者，必须完整保留；该文件在本批开始后新增15/13行循环变更已单独保存，本人不修改、提交或回退它。loop.ts原无关变动同样保留。空drain会话仅已创建，尚无用户消息或执行，停止进一步针对受保护Runner行为的试改；这是明确用户约束，不把未验证假设包装成修复。相关旧后端文件不修改、不运行其以缺失为核心的补充断言，本批不进行旁支清理。
+
+## 唯一实施方案与聚焦验收
+
+仅修改ChatComposer的提交准入选择：当当前Session支持Inbox，且真正busy、正在停止，或该Session的唯一store里已有待处理输入时，使用现有enqueueSessionInbox路径；默认next_turn，保留真正busy时用户已有queue/steer选择。完全idle且无pending时仍是立即准入的普通prompt，Task等非Inbox体验不变。复用sessionInboxHasPending，不新增持久状态/迁移/错误/权限/配置/轮询/重试或宿主LLM流程门。架构03-control补充该输入准入契约。
+
+这是共享输入框的UI行为修复，不新增、运行或修改任何UI自动化测试；按规则直接进行新空候选的原生操作和原图人工复核。重复原生A运行→Queue B→Stop→立即C，要求Inbox enqueued/claimed/admitted及规范用户/助手均为B、C原顺序，各一次真实完成，准确Sol wire反映原消息身份。另验证只Stop保留B、切换独立Project完成其自然输入、返回后B仍驻留且由原生Resume恢复，覆盖普通续轮、驻留/恢复与多项目隔离。当前后端HTTP合同可作局部辅助证据，但不能替代上述UI/Provider事实，也不对其他修改者的Runner循环作未经验证的结论。
+
+
+## 候选真实页面、持久化与准确模型结果
+
+候选Node官方构建48689/9029ba实际0；空源原33120、PID12140、端口60863，原页面56在后续工具核对时已不在IAB inventory，原服务仍ready，故只为仍在线的同一候选取得页57；没有重启服务、重开任何退役源或重冻结。当前两个源现均已退出并永久只读。
+
+候选ses_hVDiuce20aBtJk3IxsnR原生发送相同A583，排队B583（inb_g0VdTdzCc001vqm8V4A5），C草稿准备后原生一次Stop紧接Enter。C进入同一Inbox（inb_g0VdTeS6l00fZ9hHIfLQ），与基线直接规范prompt路径不同。原事件准确为enqueued B、enqueued C、claimed B、admitted B、claimed C、admitted C；规范用户准确为原A、msg_g0VdTeU5O00dytBTNM0q、msg_g0VdTeq7p00FnkwNbfqE，两个助手按原parent自然完成PARKED-B583、READY-C583。真实postCancel latch登记、旧物理释放后replay返回true，后续原drain自然执行；不追加第二次Stop/Resume。原A保留MessageAbortedError。
+
+候选A实际调用bash/apply_patch/bash/read并产生原诊断与CSV后被有意取消，期间有两次自然compaction；Stop发生在第一次compaction之后的Work读取步骤，不能声称停止在compaction内部，也不能声称与基线是同一个物理步骤。此公开A是触发场景，并未作为完整业务交付通过。B/C全文分别在真实Sol preparedInput中核对；规范Message ID来自原库，不宣称Provider协议携带内部ID。
+
+另建同项目会话ses_hvm18ksMMfw6OzDvsXfm，原生发送A584，运行中排队B584（inb_g0VdThc9600IThNFU9di），只按一次Stop，不追加主动输入。真实页面在物理结清后显示Stopped、1 queued Paused、Resume all；规范原A保持MessageAbortedError，B只有enqueued事件，仍为未准入条目。
+
+切换独立目录q与独立Project prj_hDlnxtGuNiiSw0K1MNhX的会话ses_hjH9J19lSsyr2saX0a8e，原生发送D584并自然回复OTHER-D584；其原parent为msg_65a950b8-67cc-44b7-821b-c01790734d34。此时只读主项目原库仍只有B的enqueued事件和原A规范用户，返回原页面仍明确Paused。然后只原生点击一次Resume all：B追加claimed/admitted，准入msg_g0VdTiCzt00fZkqRm5gT，自然完成PARKED-B584；原A仍保留Stopped。独立项目不能消费主项目的pending事实，显式恢复仍沿现有单源入口。
+
+共享机制核对覆盖main.tsx的普通Session/Work/开放Mission到唯一ChatComposer，server/routes/session.ts的两个enqueueAndWake公开入口、resumeParked及abortSession；server直接prompt、control/message、agent/runner、orchestrator/agent及session/wake保留各自原有owner capture，Task和宿主预物化唤醒并不从本输入框queueLane选择，未修改其调度。取消终态、物理reusable、已有队列、随后新输入、显式恢复和两项目隔离已有原日志、原库与真实执行事实；进程内activeDrains丢唤醒及重启恢复没有由本例证实，不宣称本批修复或新增自动恢复语义。无需schema或持久格式演进、发布或迁移。本批不重启已经退役的任何源。
+
+## 聚焦检查、截图复核与源保留
+
+- 正式命令`bun run test ./test/server/session-inbox-routes.test.ts`原16284/74e6a6实际0，1项/21个正向断言，覆盖真实Hono/SQLite收件箱与SSE（Server-Sent Events，服务端事件）契约；其中Provider/Processor模拟只作局部辅助，不能替代真实模型和页面。原旧session-inbox.test.ts未改、未运行。
+- overlay的`bun run typecheck`原82696/973f6b实际0；基线/候选Node构建均实际0；docs:check调查阶段及最终文档f7775b均实际0。未新增、修改或运行UI自动化测试。
+- 原始16张JPEG已本人查看，无编辑、裁剪、拼接或转换。候选02、03有一帧绘制滞后：02仍为B草稿，03为B排队且输入框为空，不能按文件名宣称02已清空或03可见C；04实际显示C草稿，05为停止后B已准入而C排队，06实际完整显示B后C。07是Stop收尾瞬时画面，08明确Stopped与Paused，09独立项目完成，10返回仍Paused，11一次Resume后B完成。全部仅桌面端可见IAB交互，未进行桌面/用户窗口操作。
+- 基线原26973/d634c1实际0，成对授权副本退役、原来源auth/models字节相等；仅一次冻结101表/280文件/610trace/9规范消息。候选原33120/2b2f55实际0，同样成对退役与原来源字节相等，仅一次冻结101表/333文件/693trace/20规范消息。
+- 基线9次物理请求为8个EOF（End Of File，流结束）和1个HTTP200已结算aborted；5个逻辑活动为4done/1aborted。候选21次为20个EOF和1个HTTP200已结算aborted；13个逻辑活动为11done/2aborted，无逻辑retry。两源全部物理reader已结算；不把有意取消的业务或流包装成成功。30次真实请求均准确gpt-6.1-sol且stream=true。
+- 原76054/fb4e2e实际0全链只读核对原40源与本批2源：42个数据库源、1份文件档案、3029条规范消息，schema/全部行/文件/目录/Git索引与refs/原trace逐项等于各自原冻结事实，不使用可变源码摘要作为门槛。旧源未启动、迁移、克隆或重冻结。
+
+公开证据：[停止期间队列保序验收原图与事实](../../artifacts/2026-12-11-stop-queue-handoff-review.zip)，1223889字节、33个条目、16张原图。完整原库、Provider preparedInput、物理/逻辑trace及授权目录只在私有证据目录保留；ZIP只包含公开任务、真实提取事实、原图和聚焦检查日志。
+
+## 交付范围与已知限制
+
+唯一产品改动是ChatComposer复用既有sessionInboxHasPending，加上正在停止这一真实状态选择Inbox准入；架构03-control同步其公开行为。无后备协议、轮询、重试、影子队列、迁移、权限、模型配置或工具选择门。页面仍使用当前语言的现有控件，本批无新增文案。
+
+当前候选服务从共享工作区启动，含另一修改者的inbox-runner.ts循环变动以及原loop.ts工作区差异；本人没有修改、暂存、提交或回退这些文件，验收不能作为其独立交付证明。本批真实基线与候选提供前端是否走Inbox的直接事实，后端保持工作区当时实际路径；未在清空这些并行改动的环境另行运行。用户明确要求保留，禁止为获得干净工作区回退或额外分支/工作树。
+
+提交只包含本批产品文件、对应架构、此记录、单份原图ZIP及三个共享README中的本批条目；原171项用户删除及全部无关改动保留。提交后按当前分支upstream执行fresh fetch、普通合并、完整待推集合核对、必要验证和正常push，不创建Release/tag/PR。此记录中的执行证据不代表站立迭代目标已完成，推送后继续下一批。
