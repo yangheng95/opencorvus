@@ -45,7 +45,7 @@ test("retains full stdout, structured result and stderr in their original sectio
   await inProject(async (tool, ctx) => {
     const lines = Array.from({ length: 1600 }, (_, index) => `${index}:公开🙂输出记录${"·".repeat(30)}`)
     const stderr = "诊断🚀".repeat(20000) + "END-DIAGNOSTIC"
-    const result = await tool.execute({ code: 'for(let i=0;i<1600;i++)console.log(`${i}:公开🙂输出记录${"·".repeat(30)}`);process.stderr.write("诊断🚀".repeat(20000)+"END-DIAGNOSTIC");return {records:1600,complete:true};' }, ctx)
+    const result = await tool.execute({ code: 'for(let i=0;i<1600;i++)console.log(`${i}:公开🙂输出记录${"·".repeat(30)}`);console.error("诊断🚀".repeat(20000)+"END-DIAGNOSTIC");return {records:1600,complete:true};' }, ctx)
     const metadata = result.metadata as Record<string, unknown>
     expect(metadata).toMatchObject({ hasResult: true, truncated: true })
     const original = await fs.readFile(String(metadata.outputPath), "utf8")
@@ -69,17 +69,97 @@ test("executes the declared TypeScript body through the worker runtime", async (
   })
 })
 
-for (const exitCode of [0, 9]) {
-  test(`maps worker exit ${exitCode} to its explicit protocol error and captured diagnostic`, async () => {
-    await inProject(async (tool, ctx) => {
-      await expect(tool.execute({ code: `console.error("worker-exit-${exitCode}");process.exit(${exitCode});` }, ctx))
-        .rejects.toMatchObject({ name: "RunScriptWorkerError", data: {
-          reason: exitCode === 0 ? "worker_result" : "worker_exit", exitCode,
-          message: expect.stringContaining(`worker-exit-${exitCode}`),
-        } })
+test("isolates scripts inside QuickJS WASM without host process, require, Bun, fetch, or module loader access", async () => {
+  await inProject(async (tool, ctx) => {
+    const probes = await tool.execute(
+      {
+        code: `
+          let dynamicImportError = "";
+          try {
+            await import("node:fs");
+          } catch (err) {
+            dynamicImportError = String(err);
+          }
+          return {
+            processType: typeof process,
+            requireType: typeof require,
+            bunType: typeof Bun,
+            fetchType: typeof fetch,
+            toolsFrozen: Object.isFrozen(tools),
+            toolNames: Object.keys(tools).sort(),
+            dynamicImportBlocked: dynamicImportError.length > 0,
+          };
+        `,
+      },
+      ctx,
+    )
+    const parsed = JSON.parse(probes.output.slice("Result:\n".length))
+    expect(parsed).toEqual({
+      processType: "undefined",
+      requireType: "undefined",
+      bunType: "undefined",
+      fetchType: "undefined",
+      toolsFrozen: true,
+      toolNames: ["code_intel", "glob", "list", "read", "search_code"],
+      dynamicImportBlocked: true,
+    })
+
+    await expect(
+      tool.execute({ code: 'console.error("escape-attempt"); return require("node:fs").readFileSync("x");' }, ctx),
+    ).rejects.toThrow("escape-attempt")
+  })
+})
+
+test("interrupts synchronous infinite loops cleanly at the configured timeout_ms", async () => {
+  await inProject(async (tool, ctx) => {
+    await expect(tool.execute({ code: "while (true) {}", timeout_ms: 500 }, ctx)).rejects.toThrow(
+      "PTC run_script timed out after 500ms",
+    )
+  })
+})
+
+test("maps an unsettled deadlocked promise to the explicit worker_result error without hanging", async () => {
+  await inProject(async (tool, ctx) => {
+    await expect(tool.execute({ code: "await new Promise(() => {});", timeout_ms: 10000 }, ctx)).rejects.toMatchObject({
+      name: "RunScriptWorkerError",
+      data: { reason: "worker_result", exitCode: 0 },
     })
   })
-}
+})
+
+test("enforces QuickJS sandbox memory limit cleanly without crashing or poisoning the host", async () => {
+  await inProject(async (tool, ctx) => {
+    await expect(
+      tool.execute({ code: 'const chunks = []; for (let i = 0; i < 200; i++) chunks.push("x".repeat(1024 * 1024)); return chunks.length;' }, ctx),
+    ).rejects.toThrow("out of memory")
+    // Subsequent script execution in the same host process recovers cleanly.
+    const recovered = await tool.execute({ code: "return { recovered: true };" }, ctx)
+    expect(recovered.output).toBe(`Result:\n${JSON.stringify({ recovered: true }, null, 2)}`)
+  })
+})
+
+test("supports concurrent Promise.all host-tool calls across multiple workspace files", async () => {
+  await inProject(async (tool, ctx) => {
+    await fs.writeFile(path.join(Instance.directory, "alpha.txt"), "ALPHA_VALUE", "utf8")
+    await fs.writeFile(path.join(Instance.directory, "beta.txt"), "BETA_VALUE", "utf8")
+    const result = await tool.execute(
+      {
+        code: `
+          const [a, b] = await Promise.all([
+            tools.read({ filePath: "alpha.txt", limit: 1 }),
+            tools.read({ filePath: "beta.txt", limit: 1 }),
+          ]);
+          return { a: a.output.trim(), b: b.output.trim() };
+        `,
+      },
+      ctx,
+    )
+    expect(result.metadata).toMatchObject({ rpcCalls: 2, hasResult: true, truncated: false })
+    const parsed = JSON.parse(result.output.slice("Result:\n".length))
+    expect(parsed.a).toContain("ALPHA_VALUE")
+    expect(parsed.b).toContain("BETA_VALUE")
+  })
+})
 
 test("maps an unserializable function result to the explicit result-frame error", async () => {
   await inProject(async (tool, ctx) => {

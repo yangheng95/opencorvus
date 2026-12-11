@@ -82,13 +82,14 @@ lineage；Delivery Slice 不记录、复用或回收 workspace。
 Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、权限 invocation、
 结果物化、取消及生命周期所有者保持不变。
 
-`run_script` 的 JavaScript/TypeScript 正文在同一 CommonJS TypeScript（`.cts`）
-worker 中执行；Bun 宿主使用当前可执行文件的解释器模式，sandbox 包装复用同一
-启动参数。worker 在成功或错误结果帧、标准错误队列的实际写入完成后才关闭输入
-reader 并退出，保留脚本正文返回后结束 worker 的语义。工具在真实进程退出和
-两个输出流读取结束后验证私有结果帧，只有退出码
-为零且具有合法成功帧才返回成功。未成帧退出、无法读取的输出和无效结果以
-`RunScriptWorkerError` 保留 `reason` 与 `exitCode`，沿既有工具错误合同持久化。
+`run_script` 的 JavaScript/TypeScript 正文通过纯 JS TypeScript 擦除（`sucrase`）编译后，
+在进程内纯内存 QuickJS WebAssembly 沙箱（`quickjs-emscripten-core` +
+`@jitl/quickjs-singlefile-cjs-release-sync`）中执行，在 Windows、macOS 与 Linux 上保持
+一致的最小能力隔离：沙箱内不暴露文件系统、子进程、环境变量、网络或模块加载器，仅注入
+冻结的 `tools`（5 个经 `PermissionAuthority` 校验的只读宿主工具）、冻结的 `console` 与
+有界 `setTimeout`/`clearTimeout`，并受 64 MiB 内存上限、1 MiB 栈上限与 `setInterruptHandler`
+CPU 中断保护。不可序列化返回值或未结算 Promise 以 `RunScriptWorkerError`（`reason: "worker_result"`,
+`exitCode: 0`）沿既有工具错误合同持久化；脚本异常、超时与取消保留完整诊断输出。
 完整日志和返回值直接交给 `Tool.define` 的统一 `Truncate.output` 保存原件并生成
 预览；历史上下文压缩仅改变后续模型投影，不截断此原件，不增加持久格式或第二套
 输出策略。历史上已在 producer 丢失的内容不能由保存路径恢复。

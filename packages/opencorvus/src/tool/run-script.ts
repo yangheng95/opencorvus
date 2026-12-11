@@ -1,34 +1,40 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import os from "node:os"
-import path from "node:path"
+import releaseVariant from "@jitl/quickjs-singlefile-cjs-release-sync"
+import {
+  newQuickJSWASMModuleFromVariant,
+  newVariant,
+  type QuickJSContext,
+  type QuickJSHandle,
+  type QuickJSWASMModule,
+} from "quickjs-emscripten-core"
+import { transform as transformTypeScript } from "sucrase"
 import z from "zod"
-import { EffectiveConfig } from "@/config/effective"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
-import { Sandbox } from "@/sandbox"
-import { sanitizeShellEnvironment } from "@/shell/environment"
-import { Process } from "@/util/process"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { Tool } from "./tool"
-import { ReadTool } from "./read"
+import { CodeIntelTool } from "./code-intel"
 import { GlobTool } from "./glob"
 import { SearchCodeTool } from "./grep"
 import { ListTool } from "./ls"
-import { CodeIntelTool } from "./code-intel"
+import { ReadTool } from "./read"
+import { Tool } from "./tool"
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 120_000
 const MAX_RPC_CALLS = 100
-const WorkerResult = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), value: z.unknown().refine((value) => value !== undefined) }).strict(),
-  z.object({ ok: z.literal(false), error: z.string() }).strict(),
-])
+const MAX_ACTIVE_TIMERS = 256
+const MAX_SANDBOX_MEMORY_BYTES = 64 * 1024 * 1024
+const SANDBOX_WASM_MEMORY_PAGES = MAX_SANDBOX_MEMORY_BYTES / (64 * 1024)
+const MAX_SANDBOX_STACK_BYTES = 1024 * 1024
+
 const WorkerFailureReason = z.enum(["worker_exit", "worker_result", "output_read"])
-const RunScriptWorkerError = NamedError.create("RunScriptWorkerError", z.object({
-  reason: WorkerFailureReason,
-  exitCode: z.number().int().nullable(),
-  message: z.string(),
-}))
+const RunScriptWorkerError = NamedError.create(
+  "RunScriptWorkerError",
+  z.object({
+    reason: WorkerFailureReason,
+    exitCode: z.number().int().nullable(),
+    message: z.string(),
+  }),
+)
 
 const PTC_ALLOWED_TOOLS = {
   read: ReadTool,
@@ -45,7 +51,7 @@ const RunScriptParams = z.object({
     .string()
     .min(1)
     .describe(
-      "Async JavaScript/TypeScript body executed in an isolated sandboxed child process. Access host read-only tools via `await tools.read(...)`, `await tools.glob(...)`, `await tools.search_code(...)`, `await tools.list(...)`, `await tools.code_intel(...)`, and return a JSON-serializable value or log via console.log().",
+      "Async JavaScript/TypeScript body executed inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access). Access host read-only tools via `await tools.read(...)`, `await tools.glob(...)`, `await tools.search_code(...)`, `await tools.list(...)`, `await tools.code_intel(...)`, and return a JSON-serializable value or log via console.log().",
     ),
   timeout_ms: z
     .number()
@@ -57,76 +63,211 @@ const RunScriptParams = z.object({
   description: z.string().min(1).max(200).optional().describe("Short summary of what this script computes."),
 })
 
-const RPC_PREFIX = "__OC_PTC_RPC__:"
-const RESULT_PREFIX = "__OC_PTC_RESULT__:"
+let quickJSModulePromise: Promise<QuickJSWASMModule> | undefined
 
-function buildWorkerHarness(userCode: string): string {
-  return `
-const readline = require("node:readline");
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-let nextId = 1;
-const pending = new Map();
-
-rl.on("line", (line) => {
-  if (!line.trim()) return;
-  let msg;
-  try { msg = JSON.parse(line); } catch { return; }
-  const entry = pending.get(msg.id);
-  if (!entry) return;
-  pending.delete(msg.id);
-  if (msg.error) entry.reject(new Error(msg.error));
-  else entry.resolve(msg.result);
-});
-
-function callTool(name, args) {
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    process.stdout.write(${JSON.stringify(RPC_PREFIX)} + JSON.stringify({ id, tool: name, args: args ?? {} }) + "\\n");
-  });
+function getQuickJSModule(): Promise<QuickJSWASMModule> {
+  if (!quickJSModulePromise) {
+    // Fixed initial === maximum linear WebAssembly.Memory (64 MiB virtual pages, demand-paged by the OS):
+    // 1. Enforces a real hard ceiling against cumulative multi-chunk allocations (since Emscripten lacks malloc_usable_size);
+    // 2. Prevents mid-execution memory.grow(), avoiding QuickJS Emscripten GC teardown assertions on growth.
+    const boundedVariant = newVariant(releaseVariant, {
+      wasmMemory: new WebAssembly.Memory({
+        initial: SANDBOX_WASM_MEMORY_PAGES,
+        maximum: SANDBOX_WASM_MEMORY_PAGES,
+      }),
+    })
+    quickJSModulePromise = newQuickJSWASMModuleFromVariant(boundedVariant).catch((error) => {
+      quickJSModulePromise = undefined
+      throw error
+    })
+  }
+  return quickJSModulePromise
 }
 
-const tools = Object.freeze({
-  read: (args) => callTool("read", args),
-  glob: (args) => callTool("glob", args),
-  search_code: (args) => callTool("search_code", args),
-  list: (args) => callTool("list", args),
-  code_intel: (args) => callTool("code_intel", args),
-});
-
-function writeOutput(stream, text) {
-  return new Promise((resolve, reject) => {
-    stream.write(text, (error) => error ? reject(error) : resolve());
-  });
+function compileSandboxUserFunction(userCode: string): string {
+  const wrapped = `(async (tools) => {\n${userCode}\n})`
+  try {
+    return transformTypeScript(wrapped, { transforms: ["typescript"] }).code
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(`PTC run_script failed: SyntaxError: ${detail}`)
+  }
 }
 
-(async () => {
-  let frame;
-  let exitCode = 0;
-  try {
-    const fn = async (tools) => {
-${userCode}
-    };
-    const value = await fn(tools);
-    frame = ${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: true, value: value === undefined ? null : value }) + "\\n";
-  } catch (err) {
-    exitCode = 1;
-    const message = err instanceof Error ? (err.stack || err.message) : String(err);
-    frame = ${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: false, error: message }) + "\\n";
+const SANDBOX_BOOTSTRAP_JS = `
+(function(__host) {
+  function __formatArg(value) {
+    if (typeof value === "string") return value;
+    if (value instanceof Error) {
+      const header = (value.name || "Error") + (value.message ? ": " + value.message : "");
+      return value.stack ? (value.stack.startsWith(header) ? value.stack : header + "\\n" + value.stack) : header;
+    }
+    if (typeof value === "object" && value !== null) {
+      try {
+        return JSON.stringify(value);
+      } catch {
+        return String(value);
+      }
+    }
+    return String(value);
   }
-  try {
-    await Promise.all([
-      writeOutput(process.stdout, frame),
-      writeOutput(process.stderr, ""),
-    ]);
-  } catch {
-    exitCode = 1;
-  } finally {
-    rl.close();
-    process.exit(exitCode);
+
+  function __formatArgs(args) {
+    const out = [];
+    for (let i = 0; i < args.length; i++) out.push(__formatArg(args[i]));
+    return out.join(" ");
   }
-})();
+
+  function __formatError(err) {
+    if (err instanceof Error) {
+      const name = err.name || "Error";
+      const msg = err.message || "";
+      const header = msg ? name + ": " + msg : name;
+      const stack = typeof err.stack === "string" ? err.stack.trimEnd() : "";
+      if (!stack) return header;
+      return stack.startsWith(header) ? stack : header + "\\n" + stack;
+    }
+    return String(err);
+  }
+
+  globalThis.console = Object.freeze({
+    log: (...args) => __host.logStdout(__formatArgs(args)),
+    info: (...args) => __host.logStdout(__formatArgs(args)),
+    debug: (...args) => __host.logStdout(__formatArgs(args)),
+    warn: (...args) => __host.logStderr(__formatArgs(args)),
+    error: (...args) => __host.logStderr(__formatArgs(args)),
+  });
+
+  let __nextTimerId = 1;
+  const __timers = new Map();
+
+  globalThis.setTimeout = function setTimeout(callback, delayMs) {
+    if (typeof callback !== "function") {
+      throw new TypeError("setTimeout callback must be a function");
+    }
+    const id = __nextTimerId++;
+    __timers.set(id, callback);
+    try {
+      __host.scheduleTimer(id, Number(delayMs) || 0);
+    } catch (err) {
+      __timers.delete(id);
+      throw err;
+    }
+    return id;
+  };
+
+  globalThis.clearTimeout = function clearTimeout(id) {
+    const numeric = Number(id);
+    if (!Number.isFinite(numeric)) return;
+    __timers.delete(numeric);
+    __host.cancelTimer(numeric);
+  };
+
+  let __nextRpcId = 1;
+  const __pendingRpcs = new Map();
+
+  function __callTool(name, args) {
+    return new Promise((resolve, reject) => {
+      let argsJson;
+      try {
+        argsJson = JSON.stringify(args === undefined ? {} : args);
+      } catch (err) {
+        reject(new Error("Tool '" + name + "' arguments must be JSON-serializable: " + __formatError(err)));
+        return;
+      }
+      if (argsJson === undefined) {
+        argsJson = "{}";
+      }
+      const id = __nextRpcId++;
+      __pendingRpcs.set(id, { resolve, reject });
+      __host.startRpc(id, name, argsJson);
+    });
+  }
+
+  const tools = Object.freeze({
+    read: (args) => __callTool("read", args),
+    glob: (args) => __callTool("glob", args),
+    search_code: (args) => __callTool("search_code", args),
+    list: (args) => __callTool("list", args),
+    code_intel: (args) => __callTool("code_intel", args),
+  });
+
+  function settleRpc(id, ok, payload) {
+    const entry = __pendingRpcs.get(id);
+    if (!entry) return;
+    __pendingRpcs.delete(id);
+    if (ok) {
+      try {
+        entry.resolve(JSON.parse(payload));
+      } catch (err) {
+        entry.reject(new Error("Failed to decode host tool response: " + __formatError(err)));
+      }
+      return;
+    }
+    entry.reject(new Error(payload));
+  }
+
+  function fireTimer(id) {
+    const callback = __timers.get(id);
+    if (!callback) return;
+    __timers.delete(id);
+    callback();
+  }
+
+  function runUserFn(userFn) {
+    const promise = Promise.resolve().then(() => userFn(tools));
+    promise.then(
+      (value) => {
+        if (value === undefined) {
+          __host.resolveEmpty();
+          return;
+        }
+        let serialized;
+        try {
+          serialized = JSON.stringify(value);
+        } catch (err) {
+          __host.unserializable(__formatError(err));
+          return;
+        }
+        if (serialized === undefined) {
+          __host.unserializable("Return value of type '" + typeof value + "' is not JSON-serializable");
+          return;
+        }
+        __host.resolveJson(serialized);
+      },
+      (err) => {
+        __host.reject(err);
+      },
+    );
+    return promise;
+  }
+
+  return { settleRpc, fireTimer, runUserFn };
+})
 `
+
+function formatQuickJSErrorHandle(vm: QuickJSContext, errorHandle: QuickJSHandle): string {
+  // Temporarily lift memory limit before formatting an exception so OOM errors can be read cleanly.
+  vm.runtime.setMemoryLimit(-1)
+  const dumped = vm.dump(errorHandle)
+  if (dumped && typeof dumped === "object") {
+    const record = dumped as { name?: unknown; message?: unknown; stack?: unknown }
+    const name = typeof record.name === "string" && record.name ? record.name : "Error"
+    const message = typeof record.message === "string" ? record.message : ""
+    const header = message ? `${name}: ${message}` : name
+    const stack = typeof record.stack === "string" ? record.stack.trimEnd() : ""
+    if (!stack) return header
+    return stack.startsWith(header) ? stack : `${header}\n${stack}`
+  }
+  return String(dumped)
+}
+
+function dumpQuickJSError(vm: QuickJSContext, errorHandle: QuickJSHandle): string {
+  try {
+    return formatQuickJSErrorHandle(vm, errorHandle)
+  } finally {
+    errorHandle.dispose()
+  }
 }
 
 async function invokeBridgedTool(
@@ -168,217 +309,379 @@ async function invokeBridgedTool(
   }
 }
 
+type SandboxOutcome =
+  | { kind: "empty" }
+  | { kind: "json"; raw: string }
+  | { kind: "unserializable"; detail: string }
+  | { kind: "script_error"; message: string }
+  | { kind: "aborted" }
+  | { kind: "timeout" }
+
 export const RunScriptTool = Tool.define("run_script", {
   description:
-    `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script in an isolated child process that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
+    `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access) that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
-    const tempDir = await mkdtemp(path.join(os.tmpdir(), "oc-ptc-"))
-    const scriptPath = path.join(tempDir, "script.cts")
-    await writeFile(scriptPath, buildWorkerHarness(params.code), "utf8")
+    const compiledUserFn = compileSandboxUserFunction(params.code)
+    const QuickJS = await getQuickJSModule()
 
-    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-      .catch(() => EffectiveConfig.effective())
-      .catch(() => undefined)
-    const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, { config: cfg?.sandbox, cwd: Instance.directory })
-    const cleanEnv = sanitizeShellEnvironment({}, {
-      NODE_NO_WARNINGS: "1",
-      ...(process.versions.bun ? { BUN_BE_BUN: "1" } : {}),
+    const logs: string[] = []
+    const stderrLogs: string[] = []
+    let rpcCount = 0
+    let aborted = ctx.abort.aborted
+    let timedOut = false
+    let disposed = false
+    let settled = false
+    const deadlineAt = Date.now() + timeoutMs
+
+    const pendingHostRpcs = new Set<Promise<void>>()
+    const activeTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+    const runtime = QuickJS.newRuntime()
+    runtime.setMemoryLimit(MAX_SANDBOX_MEMORY_BYTES)
+    runtime.setMaxStackSize(MAX_SANDBOX_STACK_BYTES)
+    runtime.setInterruptHandler(() => {
+      if (aborted) return true
+      if (timedOut || Date.now() >= deadlineAt) {
+        timedOut = true
+        return true
+      }
+      return false
     })
-    const workerCommand = [process.execPath, ...(process.versions.bun ? ["--no-env-file"] : []), scriptPath]
 
-    let executable = workerCommand[0]!
-    let args = workerCommand.slice(1)
-    if (sandboxPolicy.mode !== "full-access") {
-      const backend = Sandbox.detectBackend()
-      if (backend.kernelFilesystemIsolation && backend.executable) {
-        const readOnlyPolicy = Sandbox.SandboxPolicySchema.parse({
-          ...sandboxPolicy,
-          mode: "read-only",
-          allowNetwork: false,
-          extraWritablePaths: [],
-        })
-        if (backend.backend === "seatbelt") {
-          const profile = Sandbox.buildSeatbeltProfile(readOnlyPolicy)
-          executable = backend.executable
-          args = ["-p", profile, ...workerCommand]
-        } else if (backend.backend === "bubblewrap") {
-          executable = backend.executable
-          args = Sandbox.buildBubblewrapArgs(readOnlyPolicy, workerCommand)
+    const vm = runtime.newContext()
+    let settleRpcHandle: QuickJSHandle | undefined
+    let fireTimerHandle: QuickJSHandle | undefined
+    let runUserFnHandle: QuickJSHandle | undefined
+    let userPromiseHandle: QuickJSHandle | undefined
+
+    let resolveOutcome!: (outcome: SandboxOutcome) => void
+    const outcomePromise = new Promise<SandboxOutcome>((resolve) => {
+      resolveOutcome = resolve
+    })
+
+    const finish = (outcome: SandboxOutcome) => {
+      if (settled) return
+      settled = true
+      resolveOutcome(outcome)
+    }
+
+    const settleFromErrorDetail = (detail: string) => {
+      if (aborted) {
+        finish({ kind: "aborted" })
+        return
+      }
+      if (timedOut || Date.now() >= deadlineAt) {
+        timedOut = true
+        finish({ kind: "timeout" })
+        return
+      }
+      finish({ kind: "script_error", message: detail })
+    }
+
+    const handleVmError = (errorHandle: QuickJSHandle) => {
+      settleFromErrorDetail(dumpQuickJSError(vm, errorHandle))
+    }
+
+    const checkIdleDeadlock = () => {
+      if (settled || disposed) return
+      if (pendingHostRpcs.size === 0 && activeTimers.size === 0 && !runtime.hasPendingJob()) {
+        if (userPromiseHandle) {
+          runtime.setMemoryLimit(-1)
+          const promiseState = vm.getPromiseState(userPromiseHandle)
+          if (promiseState.type === "rejected") {
+            handleVmError(promiseState.error)
+            return
+          }
+          if (promiseState.type === "fulfilled") {
+            const valueHandle = promiseState.value
+            try {
+              if (vm.typeof(valueHandle) === "undefined") {
+                finish({ kind: "empty" })
+              } else {
+                const dumped = vm.dump(valueHandle)
+                const serialized = JSON.stringify(dumped)
+                if (serialized === undefined) {
+                  finish({ kind: "unserializable", detail: `Return value of type '${typeof dumped}' is not JSON-serializable` })
+                } else {
+                  finish({ kind: "json", raw: serialized })
+                }
+              }
+            } catch (error) {
+              finish({
+                kind: "unserializable",
+                detail: error instanceof Error ? error.message : String(error),
+              })
+            } finally {
+              valueHandle.dispose()
+            }
+            return
+          }
         }
+        finish({
+          kind: "unserializable",
+          detail: "PTC script exited without settling a result promise",
+        })
       }
     }
 
-    let rpcCount = 0
-    const logs: string[] = []
-    let stderr = ""
-    let finalPayload: unknown
-    let workerExit: PromiseSettledResult<number> | undefined
-    let outputReadFailures: unknown[] = []
-    let timedOut = false
+    const drainJobs = () => {
+      while (!disposed && !settled) {
+        const jobResult = runtime.executePendingJobs(1)
+        if (jobResult.error) {
+          handleVmError(jobResult.error)
+          return
+        }
+        if (jobResult.value <= 0) break
+      }
+      checkIdleDeadlock()
+    }
 
-    let aborted = false
+    const sendRpcSettlement = (id: number, ok: boolean, payload: string) => {
+      if (disposed || settled || !settleRpcHandle) return
+      const idHandle = vm.newNumber(id)
+      const okHandle = ok ? vm.true : vm.false
+      const payloadHandle = vm.newString(payload)
+      const callRes = vm.callFunction(settleRpcHandle, vm.undefined, idHandle, okHandle, payloadHandle)
+      idHandle.dispose()
+      payloadHandle.dispose()
+      if (callRes.error) {
+        handleVmError(callRes.error)
+        return
+      }
+      callRes.value.dispose()
+      drainJobs()
+    }
+
+    const onAbort = () => {
+      aborted = true
+      finish({ kind: "aborted" })
+    }
+    ctx.abort.addEventListener("abort", onAbort, { once: true })
+
+    const masterTimer = setTimeout(() => {
+      timedOut = true
+      finish({ kind: "timeout" })
+    }, timeoutMs)
+
     try {
-      const child = await Process.spawnHost([executable, ...args], {
-        cwd: Instance.directory,
-        exactEnv: cleanEnv,
-        stdin: "pipe",
-        stdout: "pipe",
-        stderr: "pipe",
-        ownership: "process-group",
-      })
+      if (aborted) {
+        finish({ kind: "aborted" })
+      } else {
+        const hostBridge = vm.newObject()
+        const bindHostFn = (name: string, fn: (...args: QuickJSHandle[]) => QuickJSHandle | void) => {
+          const handle = vm.newFunction(name, fn)
+          vm.setProp(hostBridge, name, handle)
+          handle.dispose()
+        }
 
-      let stdinClosed = false
-      let writeQueue: Promise<void> = Promise.resolve()
-      const writeRpc = (payload: Record<string, unknown>) => {
-        if (stdinClosed || !child.stdin) return
-        const bytes = Buffer.from(JSON.stringify(payload) + "\n", "utf8")
-        writeQueue = writeQueue
-          .then(() => (stdinClosed ? undefined : child.stdin!.write(bytes)))
-          .catch(() => {
-            stdinClosed = true
-          })
-      }
-
-      const onAbort = () => {
-        aborted = true
-        stdinClosed = true
-        void child.terminate().catch(() => undefined)
-      }
-      ctx.abort.addEventListener("abort", onAbort, { once: true })
-      if (ctx.abort.aborted) onAbort()
-
-      const timer = setTimeout(() => {
-        timedOut = true
-        stdinClosed = true
-        void child.terminate().catch(() => undefined)
-      }, timeoutMs)
-
-      const pendingRpcs = new Set<Promise<void>>()
-      const handleLine = (line: string) => {
-        if (line.startsWith(RPC_PREFIX)) {
-          let req: { id: number; tool: string; args: unknown }
-          try {
-            req = JSON.parse(line.slice(RPC_PREFIX.length))
-          } catch {
-            return
+        bindHostFn("logStdout", (textHandle) => {
+          logs.push(vm.getString(textHandle))
+        })
+        bindHostFn("logStderr", (textHandle) => {
+          stderrLogs.push(vm.getString(textHandle))
+        })
+        bindHostFn("resolveEmpty", () => {
+          finish({ kind: "empty" })
+        })
+        bindHostFn("resolveJson", (rawHandle) => {
+          finish({ kind: "json", raw: vm.getString(rawHandle) })
+        })
+        bindHostFn("unserializable", (detailHandle) => {
+          finish({ kind: "unserializable", detail: vm.getString(detailHandle) })
+        })
+        bindHostFn("reject", (errHandle) => {
+          settleFromErrorDetail(formatQuickJSErrorHandle(vm, errHandle))
+        })
+        bindHostFn("scheduleTimer", (idHandle, delayHandle) => {
+          const id = vm.getNumber(idHandle)
+          const rawDelay = vm.getNumber(delayHandle)
+          if (activeTimers.size >= MAX_ACTIVE_TIMERS) {
+            throw new Error(`PTC exceeded max concurrent timers (${MAX_ACTIVE_TIMERS})`)
           }
-          rpcCount += 1
-          if (rpcCount > MAX_RPC_CALLS) {
-            writeRpc({ id: req.id, error: `PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})` })
-            return
+          const clampedDelay = Number.isFinite(rawDelay) ? Math.max(0, Math.min(rawDelay, 2_147_483_647)) : 0
+          const timer = setTimeout(() => {
+            activeTimers.delete(id)
+            if (disposed || settled || !fireTimerHandle) return
+            const numHandle = vm.newNumber(id)
+            const fireRes = vm.callFunction(fireTimerHandle, vm.undefined, numHandle)
+            numHandle.dispose()
+            if (fireRes.error) {
+              handleVmError(fireRes.error)
+              return
+            }
+            fireRes.value.dispose()
+            drainJobs()
+          }, clampedDelay)
+          activeTimers.set(id, timer)
+        })
+        bindHostFn("cancelTimer", (idHandle) => {
+          const id = vm.getNumber(idHandle)
+          const existing = activeTimers.get(id)
+          if (existing) {
+            clearTimeout(existing)
+            activeTimers.delete(id)
           }
-          if (!(req.tool in PTC_ALLOWED_TOOLS)) {
-            writeRpc({ id: req.id, error: `Tool '${req.tool}' is not permitted inside run_script` })
-            return
-          }
-          const call = invokeBridgedTool(req.tool as PtcToolName, req.args, ctx, rpcCount)
-            .then((res) => {
-              writeRpc({ id: req.id, result: res })
-            })
-            .catch((error) => {
-              writeRpc({
-                id: req.id,
-                error: error instanceof Error ? error.message : String(error),
-              })
+        })
+        const scheduleRpcError = (id: number, message: string) => {
+          const pending = Promise.resolve()
+            .then(() => {
+              pendingHostRpcs.delete(pending)
+              sendRpcSettlement(id, false, message)
             })
             .finally(() => {
-              pendingRpcs.delete(call)
+              pendingHostRpcs.delete(pending)
             })
-          pendingRpcs.add(call)
-          return
+          pendingHostRpcs.add(pending)
         }
-        if (line.startsWith(RESULT_PREFIX)) {
-          try {
-            finalPayload = JSON.parse(line.slice(RESULT_PREFIX.length))
-          } catch {}
-          return
-        }
-        logs.push(line)
-      }
+        bindHostFn("startRpc", (idHandle, toolHandle, argsJsonHandle) => {
+          const id = vm.getNumber(idHandle)
+          const toolName = vm.getString(toolHandle)
+          const argsJson = vm.getString(argsJsonHandle)
 
-      const drainStdout = async () => {
-        if (!child.stdout) return
-        const decoder = new TextDecoder()
-        let stdoutBuf = ""
-        for await (const chunk of child.stdout) {
-          stdoutBuf += decoder.decode(chunk, { stream: true })
-          let nl = stdoutBuf.indexOf("\n")
-          while (nl !== -1) {
-            const line = stdoutBuf.slice(0, nl).replace(/\r$/, "")
-            stdoutBuf = stdoutBuf.slice(nl + 1)
-            handleLine(line)
-            nl = stdoutBuf.indexOf("\n")
+          rpcCount += 1
+          const currentRpcIndex = rpcCount
+          if (currentRpcIndex > MAX_RPC_CALLS) {
+            scheduleRpcError(id, `PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})`)
+            return
+          }
+          if (!(toolName in PTC_ALLOWED_TOOLS)) {
+            scheduleRpcError(id, `Tool '${toolName}' is not permitted inside run_script`)
+            return
+          }
+
+          let parsedArgs: unknown
+          try {
+            parsedArgs = JSON.parse(argsJson)
+          } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error)
+            scheduleRpcError(id, `Invalid JSON arguments for tool '${toolName}': ${detail}`)
+            return
+          }
+
+          const rpcPromise = invokeBridgedTool(toolName as PtcToolName, parsedArgs, ctx, currentRpcIndex)
+            .then((result) => {
+              pendingHostRpcs.delete(rpcPromise)
+              sendRpcSettlement(id, true, JSON.stringify(result))
+            })
+            .catch((error) => {
+              pendingHostRpcs.delete(rpcPromise)
+              sendRpcSettlement(id, false, error instanceof Error ? error.message : String(error))
+            })
+            .finally(() => {
+              pendingHostRpcs.delete(rpcPromise)
+            })
+          pendingHostRpcs.add(rpcPromise)
+        })
+
+        const bootstrapEval = vm.evalCode(SANDBOX_BOOTSTRAP_JS, "sandbox-bootstrap.js")
+        if (bootstrapEval.error) {
+          hostBridge.dispose()
+          handleVmError(bootstrapEval.error)
+        } else {
+          const bootstrapFn = bootstrapEval.value
+          const initRes = vm.callFunction(bootstrapFn, vm.undefined, hostBridge)
+          bootstrapFn.dispose()
+          hostBridge.dispose()
+
+          if (initRes.error) {
+            handleVmError(initRes.error)
+          } else {
+            const bridgeObj = initRes.value
+            settleRpcHandle = vm.getProp(bridgeObj, "settleRpc")
+            fireTimerHandle = vm.getProp(bridgeObj, "fireTimer")
+            runUserFnHandle = vm.getProp(bridgeObj, "runUserFn")
+            bridgeObj.dispose()
+
+            const userEval = vm.evalCode(compiledUserFn, "run_script.js")
+            if (userEval.error) {
+              handleVmError(userEval.error)
+            } else {
+              const userFnHandle = userEval.value
+              if (vm.typeof(userFnHandle) !== "function") {
+                userFnHandle.dispose()
+                finish({
+                  kind: "script_error",
+                  message: "SyntaxError: script body did not compile to an executable function",
+                })
+              } else {
+                const startRes = vm.callFunction(runUserFnHandle, vm.undefined, userFnHandle)
+                userFnHandle.dispose()
+                if (startRes.error) {
+                  handleVmError(startRes.error)
+                } else {
+                  userPromiseHandle = startRes.value
+                  drainJobs()
+                }
+              }
+            }
           }
         }
-        stdoutBuf += decoder.decode()
-        if (stdoutBuf.trim()) handleLine(stdoutBuf.trim())
       }
 
-      const drainStderr = async () => {
-        if (!child.stderr) return
-        const decoder = new TextDecoder()
-        for await (const chunk of child.stderr) stderr += decoder.decode(chunk, { stream: true })
-        stderr += decoder.decode()
+      const outcome = await outcomePromise
+
+      const stdoutSection = logs.length ? `Stdout:\n${logs.join("\n")}` : undefined
+      const stderrSection = stderrLogs.length ? `Stderr:\n${stderrLogs.join("\n")}` : undefined
+      const diagnostic = (message: string) => [message, stdoutSection, stderrSection].filter(Boolean).join("\n\n")
+
+      if (outcome.kind === "aborted") {
+        throw new Error(diagnostic("PTC script aborted"))
+      }
+      if (outcome.kind === "timeout") {
+        throw new Error(diagnostic(`PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`))
+      }
+      if (outcome.kind === "unserializable") {
+        throw new RunScriptWorkerError({
+          reason: "worker_result",
+          exitCode: 0,
+          message: diagnostic(`PTC sandbox exited without a valid JSON-serializable result: ${outcome.detail}`),
+        })
+      }
+      if (outcome.kind === "script_error") {
+        throw new Error(diagnostic(`PTC run_script failed: ${outcome.message}`))
       }
 
-      try {
-        const outcomes = await Promise.allSettled([child.exited, drainStdout(), drainStderr()] as const)
-        workerExit = outcomes[0]
-        outputReadFailures = outcomes.slice(1).flatMap((outcome) => outcome.status === "rejected" ? [outcome.reason] : [])
-        stdinClosed = true
-        await Promise.allSettled([...pendingRpcs, writeQueue])
-      } finally {
-        clearTimeout(timer)
-        ctx.abort.removeEventListener("abort", onAbort)
-        await child.stdin?.close().catch(() => undefined)
+      const sections: string[] = []
+      if (stdoutSection) sections.push(stdoutSection)
+      if (outcome.kind === "json") {
+        const parsedValue: unknown = JSON.parse(outcome.raw)
+        if (parsedValue !== null) {
+          const rendered = typeof parsedValue === "string" ? parsedValue : JSON.stringify(parsedValue, null, 2)
+          sections.push(`Result:\n${rendered}`)
+        }
+      }
+      if (stderrSection) sections.push(stderrSection)
+      if (sections.length === 0) {
+        sections.push("(script completed with no output)")
+      }
+      return {
+        title: params.description ?? `PTC script (${rpcCount} tool calls)`,
+        output: sections.join("\n\n"),
+        metadata: {
+          rpcCalls: rpcCount,
+          hasResult: true,
+        },
       }
     } finally {
-      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
-    }
-
-    const stdoutSection = logs.length ? `Stdout:\n${logs.join("\n")}` : undefined
-    const stderrSection = stderr.trim() ? `Stderr:\n${stderr.trim()}` : undefined
-    const diagnostic = (message: string) => [message, stdoutSection, stderrSection].filter(Boolean).join("\n\n")
-    const workerError = (reason: z.infer<typeof WorkerFailureReason>, exitCode: number | null, message: string) =>
-      new RunScriptWorkerError({ reason, exitCode, message: diagnostic(message) })
-
-    if (aborted) throw new Error(diagnostic("PTC script aborted"))
-    if (timedOut) throw new Error(diagnostic(`PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`))
-    if (!workerExit || workerExit.status === "rejected") {
-      const detail = workerExit?.status === "rejected" ? String(workerExit.reason) : "Exit was not observed"
-      throw workerError("worker_exit", null, `PTC worker exit could not be observed: ${detail}`)
-    }
-    const exitCode = workerExit.value
-    if (outputReadFailures.length) {
-      throw workerError("output_read", exitCode, `PTC worker output could not be read: ${outputReadFailures.map(String).join("; ")}`)
-    }
-    const frame = WorkerResult.safeParse(finalPayload)
-    if (!frame.success) throw workerError(exitCode === 0 ? "worker_result" : "worker_exit", exitCode,
-      `PTC worker exited with code ${exitCode} without a valid result frame`)
-    if (!frame.data.ok) throw new Error(diagnostic(`PTC run_script failed: ${frame.data.error}`))
-    if (exitCode !== 0) throw workerError("worker_exit", exitCode, `PTC worker exited with code ${exitCode} after a success frame`)
-
-    const sections: string[] = []
-    if (stdoutSection) sections.push(stdoutSection)
-    if (frame.data.value !== null) {
-      const rendered =
-        typeof frame.data.value === "string" ? frame.data.value : JSON.stringify(frame.data.value, null, 2)
-      sections.push(`Result:\n${rendered}`)
-    }
-    if (stderrSection) sections.push(stderrSection)
-    if (sections.length === 0) {
-      sections.push("(script completed with no output)")
-    }
-    const output = sections.join("\n\n")
-    return {
-      title: params.description ?? `PTC script (${rpcCount} tool calls)`,
-      output,
-      metadata: {
-        rpcCalls: rpcCount,
-        hasResult: true,
-      },
+      disposed = true
+      clearTimeout(masterTimer)
+      ctx.abort.removeEventListener("abort", onAbort)
+      for (const timer of activeTimers.values()) clearTimeout(timer)
+      activeTimers.clear()
+      // Lift memory cap before GC/teardown so QuickJS never aborts freeing cycles after OOM.
+      runtime.setMemoryLimit(-1)
+      runtime.removeInterruptHandler()
+      userPromiseHandle?.dispose()
+      settleRpcHandle?.dispose()
+      fireTimerHandle?.dispose()
+      runUserFnHandle?.dispose()
+      vm.dispose()
+      runtime.dispose()
+      if (pendingHostRpcs.size > 0) {
+        await Promise.allSettled([...pendingHostRpcs])
+      }
     }
   },
 })
