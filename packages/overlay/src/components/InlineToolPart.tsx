@@ -317,7 +317,8 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     const r = typeof st.raw === "string" ? (typeof part()._targetRaw === "string" ? part()._targetRaw : st.raw) : ""
     return status() === "completed" ? r : visibleStreamingText(r)
   }
-  const output = () => stripAnsi(state().output || "")
+  const originalOutput = () => state().output || ""
+  const output = () => stripAnsi(originalOutput())
   const failure = createMemo(() => toolFailurePresentation(state().failure))
   const error = () => stripAnsi(failure().message || state().error || "") || output()
   const key = () => toolNameKey(toolName())
@@ -432,9 +433,11 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   const readableOutputText = createMemo(() => {
     const shellReadable = readableShellOutput()
     if (shellReadable !== undefined) return shellReadable
-    if (toolIdentity()?.kind === "mcp") return undefined
-    if (key() === "skill" || key() === "missionskill") return unwrapSkillToolOutput(output())
-    return undefined
+    if (toolIdentity()?.kind !== "mcp" && (key() === "skill" || key() === "missionskill")) {
+      const skillReadable = unwrapSkillToolOutput(output())
+      if (skillReadable !== undefined) return skillReadable
+    }
+    return output() === originalOutput() ? undefined : output()
   })
   const visibleShellCommand = createMemo(() => {
     if (status() === "pending" || !SHELL_TOOLS.has(key())) return ""
@@ -728,7 +731,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     stateKey={payloadStateKey("output")}
                     messageID={part().messageID}
                     label={t("tool.output")}
-                    value={output()}
+                    value={originalOutput()}
                     readableText={readableOutputText()}
                     collapsed={collapseOutput()}
                   />

@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show, untrack } from "solid-js"
+import stripAnsi from "strip-ansi"
 import { conversationUiStore, setToolPayloadDisplayState, toolPayloadDisplayState } from "../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { captureTextReadingAnchor, resolveTextReadingTop } from "../utils/conversation-reading-anchor"
@@ -24,20 +25,25 @@ function scalarDataType(value: unknown): string {
   return typeof value
 }
 
+function readableScalar(value: unknown): unknown {
+  return typeof value === "string" ? stripAnsi(value) : value
+}
+
 function PayloadScalar(props: { value: unknown }) {
-  const multiline = () => typeof props.value === "string" && /[\r\n]/.test(props.value)
+  const value = () => readableScalar(props.value)
+  const multiline = () => typeof value() === "string" && /[\r\n]/.test(String(value()))
   return (
     <Show
       when={multiline()}
       fallback={
-        <span class="msg-tool-value" data-type={scalarDataType(props.value)}>
+        <span class="msg-tool-value" data-type={scalarDataType(value())}>
           {props.value === null || typeof props.value === "string" || typeof props.value === "number" || typeof props.value === "boolean"
-            ? formatScalarToken(props.value as ToolPayloadScalar)
-            : String(props.value)}
+            ? formatScalarToken(value() as ToolPayloadScalar)
+            : String(value())}
         </span>
       }
     >
-      <pre class="msg-tool-value">{String(props.value)}</pre>
+      <pre class="msg-tool-value">{String(value())}</pre>
     </Show>
   )
 }
@@ -156,8 +162,8 @@ function PayloadValue(props: {
           <div class="msg-tool-scalar-list" role="list">
             <For each={inlineArray()!}>
               {(item) => (
-                <span class="msg-tool-scalar-chip" role="listitem" data-type={scalarDataType(item)}>
-                  {formatScalarToken(item)}
+                <span class="msg-tool-scalar-chip" role="listitem" data-type={scalarDataType(readableScalar(item))}>
+                  {formatScalarToken(readableScalar(item) as ToolPayloadScalar)}
                 </span>
               )}
             </For>

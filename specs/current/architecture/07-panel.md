@@ -8913,6 +8913,13 @@ The shared payload toolbar wraps its complete technical label and actions within
 the current container. Narrow payloads place the label above the existing
 controls; wide payloads retain a single row when it fits. Raw/readable and
 expand/collapse keep their existing state and reading-position owners.
+Completed Tool payloads bind Raw and Copy to their canonical `state.output`.
+ANSI removal and native Bash/Skill wrapper presentation belong only to the
+existing readable projection. Decoded JSON string leaves and scalar-array chips
+apply the same ANSI presentation cleanup after parsing, retaining multiline
+structure and the original value for Raw and Copy.
+History pruning changes the model projection;
+it does not replace the original value used by these controls.
 This creates no Message, Part, participant, execution or persisted result copy.
 Live updates, history hydration and moved bundles use the same message facts.
 Conversation search reads the same JSON text and locates the original message.
