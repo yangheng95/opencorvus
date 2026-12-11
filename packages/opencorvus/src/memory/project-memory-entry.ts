@@ -122,13 +122,25 @@ export function sanitizeText(input: string) {
   return value
 }
 
-export function sanitizeJSON(input: z.infer<typeof z.json>): z.infer<typeof z.json> {
+function sanitizeJSONValue(input: z.infer<typeof z.json>, ancestors: Set<object>): z.infer<typeof z.json> {
   if (typeof input === "string") return sanitizeText(input)
-  if (Array.isArray(input)) return input.map(sanitizeJSON)
-  if (input && typeof input === "object") {
-    return Object.fromEntries(Object.entries(input).map(([key, value]) => [sanitizeText(key), sanitizeJSON(value)]))
+  if (!input || typeof input !== "object") return input
+  if (ancestors.has(input)) return "[circular]"
+  ancestors.add(input)
+  try {
+    if (Array.isArray(input)) {
+      return input.map((item) => sanitizeJSONValue(item, ancestors))
+    }
+    return Object.fromEntries(
+      Object.entries(input).map(([key, value]) => [sanitizeText(key), sanitizeJSONValue(value, ancestors)]),
+    )
+  } finally {
+    ancestors.delete(input)
   }
-  return input
+}
+
+export function sanitizeJSON(input: z.infer<typeof z.json>): z.infer<typeof z.json> {
+  return sanitizeJSONValue(input, new Set<object>())
 }
 
 export function safeMetadata(input: string, fallback: string) {

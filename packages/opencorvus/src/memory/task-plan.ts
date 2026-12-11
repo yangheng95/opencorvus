@@ -59,7 +59,22 @@ export namespace TaskPlan {
     }
   }
 
+  function validatePriority(priority: number): number {
+    if (!Number.isSafeInteger(priority)) {
+      throw new RangeError(`TaskPlan priority must be a safe integer, received ${priority}`)
+    }
+    return priority
+  }
+
+  function validateProgressPct(progressPct: number): number {
+    if (!Number.isInteger(progressPct) || progressPct < 0 || progressPct > 100) {
+      throw new RangeError(`TaskPlan progressPct must be an integer in [0, 100], received ${progressPct}`)
+    }
+    return progressPct
+  }
+
   export function add(input: { sessionID: string; parentID?: string; goal: string; priority?: number }): Task {
+    const priority = input.priority === undefined ? 0 : validatePriority(input.priority)
     const id = Identifier.ascending("task")
     const task = Database.transaction((db) => {
       if (input.parentID !== undefined && !get(input.sessionID, input.parentID)) {
@@ -73,7 +88,7 @@ export namespace TaskPlan {
           session_id: input.sessionID,
           parent_id: input.parentID ?? null,
           goal: input.goal,
-          priority: input.priority ?? 0,
+          priority,
         })
         .run()
       return get(input.sessionID, id)!
@@ -106,9 +121,9 @@ export namespace TaskPlan {
       const set: Record<string, unknown> = {}
       if (changes.status !== undefined) set.status = changes.status
       if (changes.notes !== undefined) set.notes = changes.notes
-      if (changes.progressPct !== undefined) set.progress_pct = changes.progressPct
+      if (changes.progressPct !== undefined) set.progress_pct = validateProgressPct(changes.progressPct)
       if (changes.goal !== undefined) set.goal = changes.goal
-      if (changes.priority !== undefined) set.priority = changes.priority
+      if (changes.priority !== undefined) set.priority = validatePriority(changes.priority)
 
       if (Object.keys(set).length > 0) {
         db.update(TaskPlanTable)
@@ -158,10 +173,11 @@ export namespace TaskPlan {
     const tasks = list(sessionID)
     if (tasks.length === 0) return null
 
-    // Build parent→children map
+    // Build parent→children map, promoting orphaned subtasks whose parent no longer exists to roots.
+    const existingIDs = new Set(tasks.map((task) => task.id))
     const childrenMap = new Map<string | null, Task[]>()
     for (const task of tasks) {
-      const key = task.parentID
+      const key = task.parentID !== null && existingIDs.has(task.parentID) ? task.parentID : null
       if (!childrenMap.has(key)) childrenMap.set(key, [])
       childrenMap.get(key)!.push(task)
     }
@@ -172,7 +188,12 @@ export namespace TaskPlan {
     }
 
     const lines: string[] = ["<task-plan>"]
-    renderTree(null, 0, childrenMap, lines)
+    const visited = new Set<string>()
+    renderTree(null, 0, childrenMap, lines, visited)
+    for (const task of [...tasks].sort((a, b) => b.priority - a.priority || a.timeCreated - b.timeCreated)) {
+      if (visited.has(task.id)) continue
+      renderTaskNode(task, 0, childrenMap, lines, visited)
+    }
     lines.push("</task-plan>")
     lines.push("")
     lines.push("Use the planner tool to update task status, add subtasks, or modify the plan.")
@@ -180,22 +201,35 @@ export namespace TaskPlan {
     return lines.join("\n")
   }
 
+  function renderTaskNode(
+    task: Task,
+    depth: number,
+    childrenMap: Map<string | null, Task[]>,
+    lines: string[],
+    visited: Set<string>,
+  ): void {
+    if (visited.has(task.id)) return
+    visited.add(task.id)
+    const indent = "  ".repeat(depth)
+    const icon = statusIcon(task.status)
+    const progress = task.progressPct > 0 && task.progressPct < 100 ? ` (${task.progressPct}%)` : ""
+    const notes = task.notes ? ` — ${task.notes}` : ""
+    lines.push(`${indent}${icon} ${task.goal}${progress}${notes} [${task.id}]`)
+    renderTree(task.id, depth + 1, childrenMap, lines, visited)
+  }
+
   function renderTree(
     parentID: string | null,
     depth: number,
     childrenMap: Map<string | null, Task[]>,
     lines: string[],
+    visited: Set<string>,
   ): void {
     const children = childrenMap.get(parentID)
     if (!children) return
 
     for (const task of children) {
-      const indent = "  ".repeat(depth)
-      const icon = statusIcon(task.status)
-      const progress = task.progressPct > 0 && task.progressPct < 100 ? ` (${task.progressPct}%)` : ""
-      const notes = task.notes ? ` — ${task.notes}` : ""
-      lines.push(`${indent}${icon} ${task.goal}${progress}${notes} [${task.id}]`)
-      renderTree(task.id, depth + 1, childrenMap, lines)
+      renderTaskNode(task, depth, childrenMap, lines, visited)
     }
   }
 

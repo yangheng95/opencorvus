@@ -273,3 +273,28 @@ test("scoped removal returns a named error or the remaining owned root tree", as
     },
   })
 })
+
+test("keeps orphaned subtasks visible after parent removal and validates progressPct and priority bounds", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const owner = await Session.create({ kind: "root", title: "Orphan promotion owner" })
+      const parent = TaskPlan.add({ sessionID: owner.id, goal: "Parent task" })
+      const child = TaskPlan.add({ sessionID: owner.id, goal: "Surviving child", parentID: parent.id })
+
+      TaskPlan.remove(owner.id, parent.id)
+      expect(TaskPlan.toMarkdown(owner.id)).toBe(
+        `<task-plan>\n[ ] Surviving child [${child.id}]\n</task-plan>\n\nUse the planner tool to update task status, add subtasks, or modify the plan.`,
+      )
+
+      for (const badProgress of [-1, 101, 50.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(() => TaskPlan.update(owner.id, child.id, { progressPct: badProgress })).toThrow(RangeError)
+      }
+      for (const badPriority of [1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(() => TaskPlan.add({ sessionID: owner.id, goal: "Bad priority", priority: badPriority })).toThrow(RangeError)
+        expect(() => TaskPlan.update(owner.id, child.id, { priority: badPriority })).toThrow(RangeError)
+      }
+    },
+  })
+})

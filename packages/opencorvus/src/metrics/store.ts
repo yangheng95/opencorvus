@@ -11,7 +11,7 @@
  *     scope='global' ⇔ goal_id NULL.
  */
 import type { MetricEvaluatorKind, MetricObservationClass } from "./types"
-import { and, asc, count, eq, sql } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database } from "@/storage/db"
 import { Identifier } from "@/id/id"
@@ -61,7 +61,7 @@ export function registerBaselineSpec(input: BaselineSpecInput): MetricSpec {
   return Database.transaction((tx) => {
     const now = Date.now()
     const id = Identifier.ascending("metric_spec")
-    const row = {
+    const row = MetricSpec.parse({
       id,
       task_id: input.task_id,
       scope: input.scope,
@@ -79,7 +79,7 @@ export function registerBaselineSpec(input: BaselineSpecInput): MetricSpec {
       source: "baseline" as const,
       frozen_at: now,
       created_by: "architect" as const,
-    }
+    })
     tx.insert(EngineMetricSpecTable).values(row).run()
     return row
   })
@@ -138,7 +138,6 @@ export function writeMetricResult(input: MetricResultInput): MetricResult {
   return row
 }
 
-// ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // Reads
 // ---------------------------------------------------------------------------

@@ -23,20 +23,24 @@ export async function settleRuntimeAndQuiesceListener<T extends RuntimeHandoff>(
     cancellation.promise.then(() => input.quiesce()),
     settlement,
   ])
-  const failures: unknown[] = []
-  if (listener.status === "rejected" && (runtime.status === "fulfilled" || listener.reason !== runtime.reason)) {
-    failures.push(listener.reason)
+  if (runtime.status === "rejected") {
+    const failures =
+      listener.status === "rejected" && listener.reason !== runtime.reason
+        ? [listener.reason, runtime.reason]
+        : [runtime.reason]
+    if (failures.length === 1) throw failures[0]
+    throw new AggregateError(failures, "Server listener quiesce and runtime settlement failed")
   }
-  if (runtime.status === "rejected") failures.push(runtime.reason)
-  if (failures.length > 0) {
-    if (runtime.status === "fulfilled") {
-      try { await runtime.value.releaseHandoff(false) }
-      catch (error) { failures.push(error) }
+  if (listener.status === "rejected") {
+    const failures: unknown[] = [listener.reason]
+    try {
+      await runtime.value.releaseHandoff(false)
+    } catch (error) {
+      failures.push(error)
     }
     if (failures.length === 1) throw failures[0]
     throw new AggregateError(failures, "Server listener quiesce and runtime settlement failed")
   }
-  if (runtime.status === "rejected") throw runtime.reason
   return runtime.value
 }
 

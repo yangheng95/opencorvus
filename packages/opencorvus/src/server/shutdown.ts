@@ -30,5 +30,9 @@ export function hasServerShutdownHandler() {
 export function requestServerShutdown(request: ServerShutdownRequest): Promise<void> | false {
   const handler = shutdownHandler
   if (!handler) return false
-  return Promise.resolve(handler(request))
+  try {
+    return Promise.resolve(handler(request))
+  } catch (error) {
+    return Promise.reject(error)
+  }
 }
