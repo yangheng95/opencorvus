@@ -2805,3 +2805,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [历史检索、压缩后回查与双语工具动作人工复核](2026-12-11-conversation-history-search-review.zip)
 
 - [压缩拒绝的双语提示、原始诊断与续轮视觉复核](2026-12-11-compaction-rejection-display-review.zip)
+
+- [原生展开续轮复核与误判更正原图](2026-12-11-native-disclosure-continuation-review.zip)
