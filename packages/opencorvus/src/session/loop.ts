@@ -47,7 +47,7 @@ import { ConversationCapability } from "@/conversation/capability"
 import { resolveAgentModel, resolveProjectedWorkerModel } from "@/agent/model"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
-import { DeclarativeHooks } from "@/hooks"
+import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
 import MAX_STEPS from "../session/prompt/max-steps.txt"
 import { defer } from "../util/defer"
 import { ToolRegistry } from "../tool/registry"
@@ -3294,9 +3294,32 @@ export namespace SessionLoop {
       return active.value
     }
 
+    let lastStopHookMessageID: string | undefined
+    const emitTurnStopHook = async (message: Message.WithParts | undefined): Promise<void> => {
+      if (!message || message.info.role !== "assistant" || message.info.summary === true) return
+      if (lastStopHookMessageID === message.info.id) return
+      lastStopHookMessageID = message.info.id
+      const text = message.parts
+        .filter((part): part is Message.TextPart => part.type === "text")
+        .map((part) => part.text)
+        .join("\n")
+        .trim()
+      await dispatchRuntimeDeclarativeHook({
+        name: "session.stop",
+        projectDir: directory,
+        input: {
+          sessionID,
+          messageID: message.info.id,
+          finish: message.info.finish,
+        },
+        output: { text },
+      })
+    }
+
     const finalizePrompt = async (
       replyToMessageID?: string,
       summary?: { message: Message.WithParts; controlID: string },
+      emitStopHook = false,
     ): Promise<boolean> => {
       await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
       if (summary) return publishTerminalResult(summary.message, "summary", summary.controlID)
@@ -3327,6 +3350,7 @@ export namespace SessionLoop {
           }
           throw new Error(`Session ${sessionID} completed without a durable reply to ${replyToMessageID}`)
         }
+        if (emitStopHook) await emitTurnStopHook(reply)
         return publishTerminalResult(reply, "reply")
       }
       const selected = await resolvePromptFinalMessage({ sessionID, abort, resultMode })
@@ -3469,7 +3493,10 @@ export namespace SessionLoop {
               if (!runRuntimeContractTurn && controls.length === 0 && shouldEnterStandby({ lastUser, lastAssistant })) {
                 if (!lastAssistant) break
                 const lastResult = msgs.find((m) => m.info.id === lastAssistant.id)
-                if (lastResult) flushCallbacks(sessionID, lastResult, directory, "reply")
+                if (lastResult) {
+                  if (step > 0) await emitTurnStopHook(lastResult)
+                  flushCallbacks(sessionID, lastResult, directory, "reply")
+                }
                 const { waitForWake } = await beginStandby({
                   sessionID,
                   abort,
@@ -3752,7 +3779,7 @@ export namespace SessionLoop {
                 }
               }
               if (turn === "stop") {
-                if (await finalizePrompt(lastUser.id)) {
+                if (await finalizePrompt(lastUser.id, undefined, step > 0)) {
                   acceptedInputMessageIDs = undefined
                   step = 0
                   continue
@@ -4221,10 +4248,9 @@ export namespace SessionLoop {
               await liveMetadataSink?.close()
             } catch (primaryError) {
               if (!integrityOwnedReveal) {
-                void DeclarativeHooks.dispatchPluginLifecycle({
+                void dispatchRuntimeDeclarativeHook({
                   name: "tool.execute.failure",
                   projectDir: Instance.directory,
-                  inlineHooks: input.config?.hooks,
                   input: {
                     tool: item.id,
                     sessionID: ctx.sessionID,

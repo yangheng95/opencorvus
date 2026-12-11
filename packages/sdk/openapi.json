@@ -2956,6 +2956,14 @@
           "terminal": {
             "$ref": "#/components/schemas/TerminalConfig"
           },
+          "trusted_hook_projects": {
+            "description": "Global-only allowlist of project directories trusted to execute repository-local declarative hooks (.opencorvus/hooks.json and project opencorvus.jsonc hooks).",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
           "username": {
             "description": "Custom username to display in conversations instead of system username",
             "type": "string"

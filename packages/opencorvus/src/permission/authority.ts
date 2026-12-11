@@ -44,7 +44,7 @@ import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { PermissionDecision } from "./decision"
 import { PermissionPolicyRules, type PermissionRulesConfig } from "./policy-rules"
 import { PermissionIdentity, PermissionMode, PermissionRequest } from "./types"
-import { DeclarativeHooks } from "@/hooks"
+import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 // Type-only: the value import stays dynamic so the runtime module cycle with
 // SessionLoop is never created.
@@ -708,7 +708,6 @@ export namespace PermissionAuthority {
 
   async function waitForDecision(request: Request): Promise<void> {
     const projectDir = Instance.directory
-    const inlineHooks = (await Config.get().catch(() => undefined))?.hooks
     const current = await state()
     const waiting = new Promise<void>((resolve, reject) => {
       const waiters = current.waiters.get(request.id) ?? []
@@ -730,10 +729,9 @@ export namespace PermissionAuthority {
       current.waiters.delete(request.id)
       throw error
     }
-    void DeclarativeHooks.dispatchPluginLifecycle({
+    void dispatchRuntimeDeclarativeHook({
       name: "permission.request",
       projectDir,
-      inlineHooks,
       input: {
         sessionID: request.sessionID,
         toolName: request.toolName,
@@ -748,10 +746,9 @@ export namespace PermissionAuthority {
         error: hookError instanceof Error ? hookError.message : String(hookError),
       })
     })
-    void DeclarativeHooks.dispatchPluginLifecycle({
+    void dispatchRuntimeDeclarativeHook({
       name: "notification",
       projectDir,
-      inlineHooks,
       input: {
         sessionID: request.sessionID,
         toolName: request.toolName,

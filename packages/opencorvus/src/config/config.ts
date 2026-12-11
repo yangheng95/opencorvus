@@ -185,6 +185,7 @@ export namespace Config {
   const ProjectWritableConfigBoundary = z
     .object({
       execution_capacity: z.never().optional(),
+      trusted_hook_projects: z.never().optional(),
     })
     .passthrough()
 
@@ -1684,6 +1685,12 @@ export namespace Config {
         .strict()
         .optional()
         .describe("Declarative lifecycle hooks executed on session, prompt, tool, permission, compaction, and stop events."),
+      trusted_hook_projects: z
+        .array(z.string().min(1))
+        .optional()
+        .describe(
+          "Global-only allowlist of project directories trusted to execute repository-local declarative hooks (.opencorvus/hooks.json and project opencorvus.jsonc hooks).",
+        ),
       lsp: z
         .union([
           z.literal(false),

@@ -44,7 +44,7 @@ import { ShellSessionState } from "@/shell/session-env"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
-import { DeclarativeHooks } from "@/hooks"
+import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
 import path from "path"
 import { fn } from "@/util/fn"
@@ -686,7 +686,7 @@ export namespace Session {
 
   export async function createNext(input: Parameters<typeof prepareNext>[0]) {
     const created = await persistPreparedNext(await prepareNext(input))
-    void DeclarativeHooks.dispatchPluginLifecycle({
+    void dispatchRuntimeDeclarativeHook({
       name: "session.start",
       projectDir: created.directory,
       input: { sessionID: created.id },
@@ -1444,7 +1444,7 @@ export namespace Session {
           SystemPrompt.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
           await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
-          void DeclarativeHooks.dispatchPluginLifecycle({
+          void dispatchRuntimeDeclarativeHook({
             name: "session.end",
             projectDir: deletedDirs.get(sessionID),
             input: { sessionID },

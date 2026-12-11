@@ -954,6 +954,10 @@ export type Config = {
   snapshot?: boolean
   terminal?: TerminalConfig
   /**
+   * Global-only allowlist of project directories trusted to execute repository-local declarative hooks (.opencorvus/hooks.json and project opencorvus.jsonc hooks).
+   */
+  trusted_hook_projects?: Array<string>
+  /**
    * Custom username to display in conversations instead of system username
    */
   username?: string

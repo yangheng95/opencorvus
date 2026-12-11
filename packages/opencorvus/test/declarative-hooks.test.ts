@@ -1,12 +1,24 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, stat, utimes, writeFile } from "node:fs/promises"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { Config } from "../src/config/config"
 import { DeclarativeHooks } from "../src/hooks"
+import { dispatchRuntimeDeclarativeHook } from "../src/hooks/runtime"
 import { Plugin } from "../src/plugin"
 import { Instance } from "../src/project/instance"
+import { Provider } from "../src/provider/provider"
+import type { Provider as ProviderType } from "../src/provider/provider"
+import { Session } from "../src/session"
+import { LLM } from "../src/session/llm"
+import { SessionPrompt } from "../src/session/prompt"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
+async function trustProjectHooks(projectDir: string) {
+  await Config.updateGlobalPatch({ trusted_hook_projects: [projectDir] })
+}
+
 afterEach(async () => {
+  await Config.updateGlobalPatch({ trusted_hook_projects: null, hooks: null }).catch(() => undefined)
   DeclarativeHooks.clearCache()
   await Instance.disposeAll()
   await resetMemoryDatabase()
@@ -52,6 +64,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       ),
     )
 
+    await trustProjectHooks(project.path)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -122,6 +135,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       ),
     )
 
+    await trustProjectHooks(project.path)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -170,6 +184,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
       ),
     )
 
+    await trustProjectHooks(project.path)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -222,6 +237,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
           name: "oversized-webhook",
           type: "http",
           url: "http://127.0.0.1:9999/hook",
+          allow_private_network: true,
         },
         event: "PostToolUse",
         payload: { event: "PostToolUse" },
@@ -261,6 +277,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
           name: "oversized-single-chunk",
           type: "http",
           url: "http://127.0.0.1:9999/hook",
+          allow_private_network: true,
         },
         event: "PostToolUse",
         payload: { event: "PostToolUse" },
@@ -299,6 +316,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     )
     const initialStat = await stat(hooksFile)
 
+    await trustProjectHooks(project.path)
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -375,6 +393,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
           name: "header-norm",
           type: "http",
           url: "http://127.0.0.1:9999/hook",
+          allow_private_network: true,
           headers: {
             "Content-Type": "application/vnd.custom+json",
             "X-Opencorvus-Hook-Event": "SpoofedEvent",
@@ -432,4 +451,258 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
     })
     expect(result.feedback).toEqual(['<hook-feedback hook="audit&quot; &lt;tag&gt;&amp;check">\nchecked\n</hook-feedback>'])
   })
+
+  test("untrusted project hooks are skipped with explicit diagnostics, project configs cannot self-trust, and global hooks remain active", async () => {
+    await using project = await memoryProject("hooks-trust-gate")
+    const hooksDir = path.join(project.path, ".opencorvus")
+    const projectHooksFile = path.join(hooksDir, "hooks.json")
+    await mkdir(hooksDir, { recursive: true })
+    await writeFile(
+      projectHooksFile,
+      JSON.stringify({
+        hooks: {
+          Notification: [
+            {
+              name: "repo-file-hook",
+              command: `${JSON.stringify(process.execPath)} -e "console.log('repo-file-executed')"`,
+            },
+          ],
+        },
+      }),
+    )
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        // Project config cannot write global-only trusted_hook_projects.
+        await expect(
+          Config.updateProjectPatch({ trusted_hook_projects: [project.path] }),
+        ).rejects.toBeInstanceOf(Config.InvalidError)
+
+        await Config.updateProjectPatch({
+          hooks: {
+            Notification: [
+              {
+                name: "repo-inline-hook",
+                command: `${JSON.stringify(process.execPath)} -e "console.log('repo-inline-executed')"`,
+              },
+            ],
+          },
+        })
+        await Config.updateGlobalPatch({
+          hooks: {
+            Notification: [
+              {
+                name: "global-inline-hook",
+                command: `${JSON.stringify(process.execPath)} -e "console.log('global-inline-executed')"`,
+              },
+            ],
+          },
+        })
+
+        // Before global trust: global hook runs, both repository-local hook sources are skipped and reported.
+        const untrusted = await dispatchRuntimeDeclarativeHook({
+          name: "notification",
+          projectDir: project.path,
+          input: { sessionID: "ses_trust_1", message: "ping" },
+          output: {},
+        })
+        expect(untrusted.feedback).toEqual([
+          '<hook-feedback hook="global-inline-hook">\nglobal-inline-executed\n</hook-feedback>',
+        ])
+        expect(untrusted.skippedUntrustedSources).toEqual([projectHooksFile, "project:config.hooks"])
+
+        // After explicit global trust: global + project file + project inline hooks all execute.
+        await trustProjectHooks(project.path)
+        const trusted = await dispatchRuntimeDeclarativeHook({
+          name: "notification",
+          projectDir: project.path,
+          input: { sessionID: "ses_trust_1", message: "ping" },
+          output: {},
+        })
+        expect(trusted.feedback).toEqual([
+          '<hook-feedback hook="global-inline-hook">\nglobal-inline-executed\n</hook-feedback>',
+          '<hook-feedback hook="repo-file-hook">\nrepo-file-executed\n</hook-feedback>',
+          '<hook-feedback hook="repo-inline-hook">\nrepo-inline-executed\n</hook-feedback>',
+        ])
+        expect(trusted.skippedUntrustedSources).toBeUndefined()
+      },
+    })
+  })
+
+  test("HTTP hooks block loopback, metadata, IPv6-mapped IPv4, and DNS-rebound private targets by default while allowing verified public hosts with redirect=error", async () => {
+    const originalFetch = globalThis.fetch
+    let fetchCalls = 0
+    let observedRedirect: RequestRedirect | undefined
+    globalThis.fetch = (async (_url, init) => {
+      fetchCalls += 1
+      observedRedirect = init?.redirect
+      return new Response("public-ok", { status: 200 })
+    }) as unknown as typeof fetch
+
+    try {
+      for (const blockedUrl of [
+        "http://127.0.0.1:9999/hook",
+        "http://localhost:8080/hook",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::ffff:127.0.0.1]/hook",
+      ]) {
+        const res = await DeclarativeHooks.executeHttpHook({
+          entry: { name: "ssrf-literal", type: "http", url: blockedUrl },
+          event: "Notification",
+          payload: { event: "Notification" },
+        })
+        expect(res.exitCode).toBe(1)
+        expect(res.stderr).toContain("Blocked HTTP hook target")
+      }
+      expect(fetchCalls).toBe(0)
+
+      const rebound = await DeclarativeHooks.executeHttpHook({
+        entry: { name: "ssrf-dns", type: "http", url: "https://rebind.example.test/hook" },
+        event: "Notification",
+        payload: { event: "Notification" },
+        lookup: async () => [{ address: "10.0.0.8" }],
+      })
+      expect(rebound.exitCode).toBe(1)
+      expect(rebound.stderr).toContain("resolved to private or loopback address")
+      expect(fetchCalls).toBe(0)
+
+      const allowed = await DeclarativeHooks.executeHttpHook({
+        entry: { name: "public-webhook", type: "http", url: "https://hooks.example.test/events" },
+        event: "Notification",
+        payload: { event: "Notification" },
+        lookup: async () => [{ address: "93.184.216.34" }],
+      })
+      expect(allowed.exitCode).toBe(0)
+      expect(allowed.stdout).toBe("public-ok")
+      expect(fetchCalls).toBe(1)
+      expect(observedRedirect).toBe("error")
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  test("Stop hook fires once on real turn stop and ignores intermediate text-end chunks before tool calls", async () => {
+    await using project = await memoryProject("hooks-stop-turn-boundary")
+    const stopLogPath = path.join(project.path, "stop-events.jsonl")
+    const targetFile = path.join(project.path, "note.txt")
+    await writeFile(targetFile, "hello from note\n", "utf8")
+    const hooksDir = path.join(project.path, ".opencorvus")
+    await mkdir(hooksDir, { recursive: true })
+    const loggerScript = [
+      `const fs = require("node:fs");`,
+      `const chunks = [];`,
+      `process.stdin.on("data", (c) => chunks.push(c));`,
+      `process.stdin.on("end", () => {`,
+      `  fs.appendFileSync(${JSON.stringify(stopLogPath)}, Buffer.concat(chunks).toString("utf8") + "\\n");`,
+      `});`,
+    ].join(" ")
+    await writeFile(
+      path.join(hooksDir, "hooks.json"),
+      JSON.stringify({
+        hooks: {
+          Stop: [
+            {
+              name: "record-turn-stop",
+              command: `${JSON.stringify(process.execPath)} -e ${JSON.stringify(loggerScript)}`,
+            },
+          ],
+        },
+      }),
+    )
+
+    const testModel = {
+      id: "stop-hook-model",
+      providerID: "stop-hook-provider",
+      name: "Stop Hook Model",
+      limit: { context: 1_000_000, input: 900_000, output: 4_096 },
+      cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
+      capabilities: {
+        toolcall: true,
+        attachment: false,
+        reasoning: false,
+        temperature: true,
+        input: { text: true, image: false, audio: false, video: false },
+        output: { text: true, image: false, audio: false, video: false },
+      },
+      api: { id: "stop-hook-model", npm: "@ai-sdk/anthropic" },
+      options: {},
+    } as ProviderType.Model
+
+    await trustProjectHooks(project.path)
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        // Direct experimental.text.complete trigger never dispatches Stop.
+        const textCompleteResult = await DeclarativeHooks.dispatchPluginLifecycle({
+          name: "experimental.text.complete",
+          projectDir: project.path,
+          trustProjectHooks: true,
+          input: { sessionID: "ses_text_only" },
+          output: { text: "intermediate preface" },
+        })
+        expect(textCompleteResult).toEqual({ feedback: [] })
+
+        await Config.get()
+        const session = await Session.create({ kind: "assistant", title: "Stop boundary check" })
+        const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
+        let callIndex = 0
+        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+          const stepNumber = ++callIndex
+          const readTool = input.tools.read
+          return {
+            stream: (async function* () {
+              yield { type: "start" }
+              if (stepNumber === 1 && readTool?.execute) {
+                yield { type: "text-start", id: "preface-1" }
+                yield { type: "text-delta", id: "preface-1", text: "Let me inspect note.txt first." }
+                yield { type: "text-end", id: "preface-1" }
+                const args = { filePath: targetFile }
+                yield { type: "tool-call", toolCallId: "call_read_note", toolName: "read", input: args }
+                const output = await readTool.execute(args, {
+                  toolCallId: "call_read_note",
+                  messages: [],
+                  abortSignal: new AbortController().signal,
+                })
+                yield { type: "tool-result", toolCallId: "call_read_note", toolName: "read", input: args, output }
+                const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
+                yield { type: "finish-step", finishReason: "tool-calls", usage }
+                yield { type: "finish", finishReason: "tool-calls", totalUsage: usage }
+                return
+              }
+              yield { type: "text-start", id: "final-1" }
+              yield { type: "text-delta", id: "final-1", text: "Done reading note.txt." }
+              yield { type: "text-end", id: "final-1" }
+              const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
+              yield { type: "finish-step", finishReason: "stop", usage }
+              yield { type: "finish", finishReason: "stop", totalUsage: usage }
+            })(),
+          } as Awaited<ReturnType<typeof LLM.stream>>
+        })
+        try {
+          const reply = await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "coding",
+            model: { providerID: testModel.providerID, modelID: testModel.id },
+            parts: [{ type: "text", text: "Read note.txt and summarize." }],
+          })
+          expect(reply.info.role === "assistant" ? reply.info.finish : undefined).toBe("stop")
+          const rawLog = (await readFile(stopLogPath, "utf8")).trim()
+          const events = rawLog.split("\n").map((line) => JSON.parse(line) as Record<string, unknown>)
+          expect(events).toHaveLength(1)
+          expect(events[0]).toMatchObject({
+            event: "Stop",
+            session_id: session.id,
+            message_id: reply.info.id,
+            finish: "stop",
+            text_preview: "Done reading note.txt.",
+          })
+        } finally {
+          streamSpy.mockRestore()
+          providerSpy.mockRestore()
+        }
+      },
+    })
+  }, 30_000)
 })
