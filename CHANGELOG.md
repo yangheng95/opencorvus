@@ -20,6 +20,7 @@
 - 支持11类生命周期钩子、命令或 HTTP 回调，以及工具执行前的参数更新和真实回调输出。Stop 绑定真实轮次完成；项目钩子使用全局信任清单，HTTP 回调默认检查私网目标与解析结果并拒绝重定向。
 - 查看、读取和停止会话所属后台进程，并可向启用输入管道的进程写入标准输入或发送 EOF；支持显式保留 Shell 环境。可配置语言服务器提供代码查询和编辑后诊断。
 - 提供在独立工作线程中运行的 QuickJS WebAssembly 脚本沙箱，支持 JavaScript/TypeScript，通过原权限系统组合5个只读代码与文件工具，每次脚本最多100次工具调用。
+- 命令行可选择 `cli-minimal` 运行配置，按需省略完整工作环境的后台服务。默认 `studio-full` 提供完整工作环境。
 - 文件编辑支持有界增量检查点，可回退文件并从对应对话处分叉；项目可配置工作区记忆写回。新增会话上下文与回退 API，并同步 SDK 和文档。
 - 文件编辑器提供完整路径复制；未保存文件的离开与比较决策可直接保存草稿副本，并显示实际副本位置。
 - 文件预览支持 JSON 树阅读，在保留原始文件内容的同时展开结构。
@@ -42,6 +43,7 @@
 
 - 流式会话在可恢复的中断后按已有工具事实继续，保留取消及重试上限；脱离当前唤醒的工作进程不再误继承该唤醒的中止。
 - 统一子代理的启动、继续、分叉与取消。单轮中止作用于所属会话，任务级停止或显式级联会按子会话归属清理。
+- 项目实例关闭时按注册顺序逆序清理插件和钩子的订阅。后台进程输出保留分片边界处的完整 Unicode 字符，并按实际 UTF-8 字节数报告输出大小。
 - 避免同一来源反复触发压缩，收敛编排上下文引用；修正文件检查点的并发与同毫秒顺序，以及文件回退重复应用。
 - 待机会话在持久消息、控制请求或租约状态发生变化时收到唤醒，减少空闲时的数据库轮询。
 - 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
@@ -91,6 +93,7 @@
 - Configure 11 lifecycle hook events with command or HTTP callbacks, pre-tool argument updates and actual callback output. Bind Stop to actual turn completion, use a global trust list for project hooks, and check private HTTP targets and resolved addresses while rejecting redirects by default.
 - Inspect, read and stop session-owned background processes. Write to standard input or send EOF to processes started with input piping. Explicitly persist shell environments and use configured language servers for code queries and diagnostics after edits.
 - Run JavaScript/TypeScript in a QuickJS WebAssembly sandbox on a separate worker thread, combining five read-only code/file tools through existing permissions with at most 100 tool calls per script.
+- Use the optional `cli-minimal` command-line runtime profile to start core services only. The default `studio-full` profile provides the full workspace.
 - Use bounded incremental file checkpoints to rewind files and fork the corresponding conversation. Configure workspace-memory writeback. Add session context and rewind APIs with matching SDK and documentation.
 - Copy full paths from file editors. Unsaved-file departure and comparison decisions can save draft copies directly and show the actual saved location.
 - Read JSON file previews as expandable trees while retaining the original file content.
@@ -113,6 +116,7 @@
 
 - Resume recoverable streaming-session interruptions from existing tool facts, honoring cancellation and bounded retries. Detached workers no longer inherit cancellation from the wake they have left.
 - Unify subagent launch, resume, fork and cancellation. A single-turn abort applies to its owning session. Task-level stops and explicit cascading stops apply to the associated child sessions.
+- Clean up plugin and hook subscriptions in reverse registration order when a project instance closes. Background process output preserves complete Unicode characters across chunk boundaries and reports the actual UTF-8 byte count.
 - Stop repeated compaction of the same source and bound orchestrator context references. Correct concurrent checkpoint capture, same-millisecond ordering and overlapping file rewinds.
 - Wake standby sessions when durable messages, control requests or leases change, reducing idle database polling.
 - Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.

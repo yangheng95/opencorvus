@@ -23,7 +23,7 @@ test("isTaskWideCancellationReason distinguishes Task/Mission/Process cancellati
     "task.delete",
     "task.archive",
     "panel.cancel_task",
-    "orchestrator.cancel_task",
+    "task.stop",
     "mission.abort",
     "mission.archive",
     "mission.delete",

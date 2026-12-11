@@ -73,7 +73,6 @@ const schedulerTools = [
   "capability_search",
   "dispatch_agents",
   "manage_task",
-  "no_action",
   "question",
   "scheduler_message",
   "read_task_message",
@@ -216,10 +215,10 @@ describe("Light Expert Squad package", () => {
           })),
         )
         expect(skillProjection.projectedAgentIDs).toEqual(Object.keys(agentRoles).sort())
-        expect(scheduler.promptOverlay).toContain("call `read_agent_message` and `manage_task` directly")
+        expect(scheduler.promptOverlay).toContain("call `read_agent_message` directly to inspect the reports and answer the operator")
         expect(scheduler.promptOverlay).toContain("submit the ordered list in one `read_agent_message` call")
         expect(scheduler.promptOverlay).toContain(
-          "Preserve every user-required exact output line in the `complete_task` summary after verification",
+          "Preserve every user-required exact output line verbatim in your final reply after verification",
         )
 
         const workers = await Promise.all(

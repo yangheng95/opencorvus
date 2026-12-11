@@ -44,7 +44,11 @@ for (const trigger of [
     await using project = await memoryProject("task-open-compaction")
     const target = { providerID: "opencorvus-compaction-runtime", modelID: "checkpoint" }
     const evidencePath = path.join(project.path, "evidence.txt")
-    await fs.writeFile(evidencePath, "TRACE-TASK-AFTER-CHECKPOINT-432 next_offset=17031\n")
+    await fs.writeFile(evidencePath, [
+      "TRACE-TASK-BEFORE-CHECKPOINT-123",
+      "TRACE-TASK-SECOND-EVIDENCE-234",
+      "TRACE-TASK-AFTER-CHECKPOINT-432 next_offset=17031",
+    ].join("\n") + "\n")
     let taskSteps = 0
     let compactions = 0
     let controlID = ""
@@ -155,11 +159,11 @@ for (const trigger of [
             )
           }
           if (taskSteps > 4) throw new Error(`Unexpected Task Provider step ${taskSteps}`)
-          let toolName = "read"
-          let args: unknown = { filePath: evidencePath }
+          const toolName = "read"
+          const args = { filePath: evidencePath, offset: taskSteps, limit: 1 }
           const settleNaturally = taskSteps === 4 || (successor && taskSteps === 1)
           if (settleNaturally && taskSteps === 4) {
-            expect(body.messages).toEqual(
+            expect(body.messages.filter((message: { role?: string }) => message.role === "tool")).toEqual(
               expect.arrayContaining([
                 expect.objectContaining({
                   role: "tool",
@@ -334,7 +338,7 @@ for (const trigger of [
             const root = await MessageStore.get({ sessionID: rootSessionID, messageID: rootMessageID })
             expect(root.info).toMatchObject({ finish: "tool-calls", time: { completed: expect.any(Number) } })
             expect(root.parts.find((part) => part.type === "tool" && part.callID === "task_call_1")).toMatchObject({
-              state: { status: "completed", output: expect.stringContaining("TRACE-TASK-AFTER-CHECKPOINT-432") },
+              state: { status: "completed", output: expect.stringContaining("TRACE-TASK-BEFORE-CHECKPOINT-123") },
             })
             faultInjection?.mockRestore()
             const followUp = await EngineService.handleTaskMessage(taskID, {
@@ -406,10 +410,7 @@ for (const trigger of [
                   finishedSteps: index - (trigger === "provider-overflow" && index >= 2 ? 1 : 0),
                 })),
           )
-          // no_action parks immediately after its durable Tool result. Its stream
-          // ends before finish-step; only the three received usage receipts count.
           if (trigger === "foreign-control") expect(foreignStandbys).toEqual([root.info.parentID])
-          const successfulSteps = trigger === "provider-overflow" ? 1 : successor ? 2 : 3
           expect(root.info).toMatchObject({
             id: rootMessageID,
             role: "assistant",

@@ -47,7 +47,6 @@ const expectedRoutineToolIDs = [
   "get_continuous_goal",
   "glob",
   "manage_task",
-  "no_action",
   "publish_interactive_artifact",
   "question",
   "read",
@@ -127,8 +126,6 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
         | undefined
       const assistantMessageIDs: string[] = []
       const retainAssistantOnToolContinuation: boolean[] = []
-      const retainedDecisionGaps: boolean[] = []
-      const decisionRepairPrompts: boolean[] = []
       const providerToolRequests: Array<{ toolIDs: string[]; toolChoice: "auto" | "required" | "none" | object }> = []
       const promptSystemAudits: Array<{ countMatch: boolean; runtimeLabels: string[] }> = []
       const stableRequestContexts: boolean[] = []
@@ -195,7 +192,6 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
               countMatch: processInput.system.length === processInput.systemLabels?.length,
               runtimeLabels: (processInput.systemLabels ?? []).filter((label) => label.startsWith("runtime:")),
             })
-            decisionRepairPrompts.push(processInput.system.some((part) => part.includes("<task-root-decision-repair>")))
             const messages = await Session.messages({ sessionID: assistant.sessionID })
             observed = {
               sessionID: assistant.sessionID,
@@ -207,56 +203,16 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
               sessionID: assistant.sessionID,
               messageID: assistant.id,
               type: "text",
-              text:
-                providerSteps === 1
-                  ? "The Task is visible; inspect the available delivery evidence."
-                  : "The Task evidence is inspected and ready for a scheduling decision.",
-            })
-            if (providerSteps === 1) {
-              await Session.updatePart({
-                id: Identifier.ascending("part"),
-                sessionID: assistant.sessionID,
-                messageID: assistant.id,
-                type: "step-finish",
-                reason: "stop",
-                cost: 0,
-                tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-              })
-              assistant.finish = "stop"
-              await Session.updateMessage(assistant)
-              retainedDecisionGaps.push(await input.retainAssistantForNextProviderStep(assistant))
-              return "continue"
-            }
-            const decisionPartID = Identifier.ascending("part")
-            const decisionStartedAt = Date.now()
-            await Session.updatePart({
-              id: decisionPartID,
-              sessionID: assistant.sessionID,
-              messageID: assistant.id,
-              type: "tool",
-              callID: "initial-render-decision",
-              tool: "manage_task",
-              state: {
-                status: "running",
-                input: { action: "record_renderable_turn" },
-                time: { start: decisionStartedAt },
-              },
+              text: "The Task is visible and the delivery evidence is available.",
             })
             await Session.updatePart({
-              id: decisionPartID,
+              id: Identifier.ascending("part"),
               sessionID: assistant.sessionID,
               messageID: assistant.id,
-              type: "tool",
-              callID: "initial-render-decision",
-              tool: "manage_task",
-              state: {
-                status: "completed",
-                input: { action: "record_renderable_turn" },
-                output: "Renderable Turn recorded",
-                title: "Renderable Turn",
-                metadata: {},
-                time: { start: decisionStartedAt, end: decisionStartedAt + 1 },
-              },
+              type: "step-finish",
+              reason: "stop",
+              cost: 0,
+              tokens: { total: 1, input: 1, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
             })
             assistant.finish = "stop"
             assistant.time.completed = Date.now()
@@ -303,17 +259,14 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
         const messages = await Session.messages({ sessionID: child!.id })
         const ingressDebug = taskRootIngressDebugProjection(taskID)
         expect({
-          taskError: task.error,
+          taskActivity: task.activity_status,
           providerSteps,
           assistantMessageIDs,
           retainAssistantOnToolContinuation,
-          retainedDecisionGaps,
-          decisionRepairPrompts,
           providerToolRequests,
           promptSystemAudits,
           ingressDebug: ingressDebug.map((entry) => ({
             activationCount: entry.activationIDs.length,
-            decisionGapCount: entry.decisionGapStepIDs.length,
             semanticAttemptCount: entry.semanticAttemptIDs.length,
             state: entry.projection.state,
           })),
@@ -330,14 +283,11 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             parts: item.parts.length,
           })),
         }).toEqual({
-          taskError: null,
-          providerSteps: 2,
-          assistantMessageIDs: [expect.any(String), expect.any(String)],
-          retainAssistantOnToolContinuation: [true, true],
-          retainedDecisionGaps: [true],
-          decisionRepairPrompts: [false, true],
+          taskActivity: "inactive",
+          providerSteps: 1,
+          assistantMessageIDs: [expect.any(String)],
+          retainAssistantOnToolContinuation: [true],
           providerToolRequests: [
-            { toolIDs: expectedRoutineToolIDs, toolChoice: "auto" },
             { toolIDs: expectedRoutineToolIDs, toolChoice: "auto" },
           ],
           promptSystemAudits: [
@@ -353,20 +303,8 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
                 "runtime:orchestrator-current-task-execution",
               ],
             },
-            {
-              countMatch: true,
-              runtimeLabels: [
-                "runtime:orchestrator-instructions",
-                "runtime:orchestrator-wake-and-capabilities",
-                "runtime:orchestrator-live-task-baseline",
-                "runtime:orchestrator-live-task-delta",
-                "runtime:orchestrator-current-ingress",
-                "runtime:orchestrator-attachment-inventory",
-                "runtime:orchestrator-current-task-execution",
-              ],
-            },
           ],
-          ingressDebug: [{ activationCount: 1, decisionGapCount: 1, semanticAttemptCount: 1, state: "resolved" }],
+          ingressDebug: [{ activationCount: 1, semanticAttemptCount: 1, state: "resolved" }],
           observed: {
             sessionID: child!.id,
             runtimeTaskID: taskID,
@@ -375,17 +313,18 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
           persisted: [
             expect.objectContaining({ role: "user", author: "user", parts: 1 }),
             expect.objectContaining({ role: "user", author: "orchestrator", parts: 1 }),
-            expect.objectContaining({ role: "assistant", author: "orchestrator", parts: 4 }),
+            expect.objectContaining({ role: "assistant", author: "orchestrator", parts: 2 }),
           ],
         })
-        expect(new Set(assistantMessageIDs).size).toBe(1)
         const [creator, control, assistant] = messages
         expect({ author: creator!.info.author, role: creator!.info.role,
           text: creator!.parts.filter((part) => part.type === "text").map((part) => part.text) }).toEqual({
           author: "user", role: "user", text: [originalRequest],
         })
-        expect(stableRequestContexts).toEqual([true, true])
-        expect(runtimeAttachmentInventories).toEqual([true, true])
+        expect(assistant?.parts.flatMap((part) => part.type === "text" ? [part.text] : []))
+          .toEqual(["The Task is visible and the delivery evidence is available."])
+        expect(stableRequestContexts).toEqual([true])
+        expect(runtimeAttachmentInventories).toEqual([true])
         expect(task.attachments).toEqual([{ sha: attachment.sha, url: attachment.url, mime: attachment.mime,
           size: attachment.size, filename: attachment.filename, intent: "task_input", source: "user-upload" }])
         expect({

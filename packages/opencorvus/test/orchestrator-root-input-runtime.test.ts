@@ -25,14 +25,12 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      let calls = 0
       const heldPrompt = Promise.withResolvers<void>()
       const releasePrompt = Promise.withResolvers<void>()
       const heldScope = Promise.withResolvers<void>()
       const releaseScope = Promise.withResolvers<void>()
       const modelRequests: Array<{ input: string; model: string; stream: boolean }> = []
-      // Explicit streamed protocol input; every Tool result and persisted effect
-      // below comes from the production Task, Session and no_action writers.
+      // Explicit streamed protocol input with the production Task and Session writers.
       const server = Bun.serve({
         hostname: "127.0.0.1",
         port: 0,
@@ -212,15 +210,14 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           info.role === "assistant" && parents.includes(info.parentID) && info.time.completed
             ? [{ parentID: info.parentID, agent: info.agent, model: info.modelID,
                 completedTextSteps: parts.filter((part) => part.type === "step-finish" && part.reason === "stop").length,
-                decisions: parts.flatMap((part) => part.type === "tool" && part.state.status === "completed" ? [part.tool] : []) }]
+                text: parts.flatMap((part) => part.type === "text" ? [part.text] : []).join("") }]
             : [],
         )
         expect(replies).toEqual([
-          { parentID: current.messageID, agent: "orchestrator", model: "fixture", completedTextSteps: 1, decisions: ["no_action"] },
-          { parentID: successor.messageID, agent: "orchestrator", model: "next-fixture", completedTextSteps: 0, decisions: ["no_action"] },
+          { parentID: current.messageID, agent: "orchestrator", model: "fixture", completedTextSteps: 1, text: "Local input delivered." },
+          { parentID: successor.messageID, agent: "orchestrator", model: "next-fixture", completedTextSteps: 1, text: "Local input delivered." },
         ])
         expect(modelRequests).toEqual([
-          { input: "budget", model: "fixture", stream: true },
           { input: "budget", model: "fixture", stream: true },
           { input: "date", model: "next-fixture", stream: true },
         ])
@@ -248,9 +245,15 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
           ({ info }) => info.role === "assistant" && info.parentID === scopeInput.messageID,
         )
         expect(scopeReply?.info).toMatchObject({
-          role: "assistant", modelID: "next-fixture", time: { completed: expect.any(Number) },
-          error: { name: "StaleCatalogOccurrenceError", data: { mismatches: ["materialization_scope.config_revision"] } },
+          role: "assistant",
+          parentID: scopeInput.messageID,
+          modelID: "next-fixture",
+          finish: "stop",
+          acceptedInputMessageIDs: [scope.user_message.info.id, scopeInput.messageID],
+          time: { completed: expect.any(Number) },
         })
+        expect(scopeReply?.parts.flatMap((part) => part.type === "text" ? [part.text] : []))
+          .toEqual(["Local input delivered."])
       } finally {
         await server.stop(true)
       }

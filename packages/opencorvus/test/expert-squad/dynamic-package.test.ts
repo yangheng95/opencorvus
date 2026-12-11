@@ -147,7 +147,6 @@ describe("Dynamic Expert Squad package", () => {
           "publish_interactive_artifact",
           "dispatch_agents",
           "manage_task",
-          "no_action",
           "read_agent_message",
           "read_task_message",
           "skill",
