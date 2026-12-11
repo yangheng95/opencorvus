@@ -47,6 +47,8 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
   "analytics",
   "work_artifact_inspect",
   "request_orchestrator_decision",
+  "skill",
+  "mission_skill",
 ])
 
 const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
@@ -81,8 +83,6 @@ const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["websearch", "network_read"],
   ["external_code_search", "network_read"],
   ["skill_market", "network_read"],
-  ["skill", "external_effect"],
-  ["mission_skill", "external_effect"],
   ["memory", "write_local"],
   ["schedule", "external_effect"],
   ["scheduler_message", "external_effect"],

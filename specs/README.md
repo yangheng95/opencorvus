@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Harness 收敛重构 Step 04：解锁会话权限模式动态生效并将只读 `skill`/`mission_skill` 归类为本地观察](records/2026-12/2026-12-11-harness-step04-dynamic-permission-mode-and-skill-readonly.md)
 - [Harness 收敛重构 Step 03：`run_script` 收敛至跨平台低资源 QuickJS WASM 内存沙箱](records/2026-12/2026-12-11-harness-step03-run-script-quickjs-wasm-isolation.md)
 - [Harness 收敛重构 Step 02：修复 `Stop` Hook 误绑、项目级 Hook 工作区信任门禁与 HTTP Hook SSRF 防护](records/2026-12/2026-12-11-harness-step02-hooks-stop-trust-and-ssrf.md)
 - [Harness 收敛重构 Step 01：净化通用 System Prompt 与消除 `routineToolPrompt` 工具描述双源](records/2026-12/2026-12-11-harness-step01-prompt-and-routine-tools-hygiene.md)

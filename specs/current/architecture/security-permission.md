@@ -2,7 +2,7 @@
 
 ## Current authority
 
-1. Operator authorization has exactly two modes: `full_access` (shown as **Full access**, the default) and `ask` (shown as **Ask me**). The effective mode is persisted per Session at its first permission-bearing invocation, so a config reload cannot silently change an active Session's authority.
+1. Operator authorization has exactly two modes: `full_access` (shown as **Full access**, the default) and `ask` (shown as **Ask me**). Each permission-bearing invocation reads the current effective `permission_mode` from Config and stamps the active `mode` and `policy_revision` onto that invocation's immutable `requested` ledger row, so toggling between **Full access** and **Ask me** takes effect immediately on active Sessions without rewriting prior audit history; `permission_policy` retains the immutable initial Session policy fact captured on the Session's first permission-bearing invocation.
 2. Tool installation, agent assignment, Skill enablement, per-message switches, and Session Tool projection are capability controls. They use `CapabilityRules` (`allow | deny`) and are not operator authorization.
 3. Every executable built-in, plugin, Skill, Model Context Protocol (MCP), MCP App, Browser, Computer, projected, scheduled, or external provider crosses `withTaskToolInvocation`, which delegates to `PermissionAuthority.authorizeAndExecute` before the physical effect.
 4. `Ask me` pauses concrete write, process, network, external-effect, credential-release, or destructive invocations. Ordinary canonical reads inside the exact project and host-owned observation/control-plane operations do not prompt. Reads outside the project become permission-bearing.
@@ -24,6 +24,12 @@ The public Automation list and Fire history retain their service-level scope;
 the Event list retains the exact current Project scope. Definition changes and
 execution retain their existing effect authorization, including destructive Event
 cancellation. External Tools named `schedule` retain their own provider authority.
+
+The built-in `skill` and `mission_skill` Tools are local read-only observations of
+mounted Skill metadata, `SKILL.md` instructions, and bundled supporting files, so
+`Ask me` does not prompt on each Skill load while explicit `permission_rules.deny`
+and `CapabilityRules` remain enforced. External non-builtin Tools named `skill` or
+`mission_skill` retain their own provider authorization.
 
 ## Exact scope and decisions
 
@@ -49,7 +55,7 @@ Destructive, credential-release, and general external-effect operations cannot r
 
 ## Durable ledger and recovery
 
-`permission_policy` freezes the Session mode and revision. `permission_ledger` is the append-only single source of truth for requests, decisions, grant creation/use/revocation, Full-access admission, execution starts, terminal outcomes, and unknown outcomes. Unique decision, execution-start, and outcome slots enforce compare-and-set settlement and at-most-once execution admission.
+`permission_policy` records the immutable initial Session policy fact captured at its first permission-bearing invocation. `permission_ledger` is the append-only single source of truth for requests (each retaining the immutable live mode and policy revision active when requested), decisions, grant creation/use/revocation, Full-access admission, execution starts, terminal outcomes, and unknown outcomes. Unique decision, execution-start, and outcome slots enforce compare-and-set settlement and at-most-once execution admission.
 
 The single `permission/ledger-facts` reader qualifies the complete requested owner, explicit
 source-grant request graph, decision and deterministic attempt/result contract in one read
