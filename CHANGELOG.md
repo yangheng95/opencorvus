@@ -41,6 +41,7 @@
 #### 修复
 
 - 流式会话在可恢复的中断后按已有工具事实继续，保留取消及重试上限；脱离当前唤醒的工作进程不再误继承该唤醒的中止。
+- 统一子代理的启动、继续、分叉与取消。单轮中止作用于所属会话，任务级停止或显式级联会按子会话归属清理。
 - 避免同一来源反复触发压缩，收敛编排上下文引用；修正文件检查点的并发与同毫秒顺序，以及文件回退重复应用。
 - 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
 - 表格生成合并同表列宽回查，减少原生进程反复冷启动；Office 渲染记录真实完成阶段。原生验收保留失败输入并覆盖完整四阶段生命周期，生产资源限制保持。
@@ -110,6 +111,7 @@
 #### Fixed
 
 - Resume recoverable streaming-session interruptions from existing tool facts, honoring cancellation and bounded retries. Detached workers no longer inherit cancellation from the wake they have left.
+- Unify subagent launch, resume, fork and cancellation. A single-turn abort applies to its owning session. Task-level stops and explicit cascading stops apply to the associated child sessions.
 - Stop repeated compaction of the same source and bound orchestrator context references. Correct concurrent checkpoint capture, same-millisecond ordering and overlapping file rewinds.
 - Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.
 - Batch column-width readback per worksheet to reduce repeated native cold starts, and report actual completed Office-rendering stages. Native qualification retains failure inputs and budgets the complete four-stage lifecycle while keeping production resource limits.

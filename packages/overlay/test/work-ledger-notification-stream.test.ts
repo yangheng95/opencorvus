@@ -78,7 +78,7 @@ test("Work Ledger consumers and Mailbox share one app-lifetime physical stream",
   streamRequests[0]!.handlers.onEvent(
     JSON.stringify({
       type: "mailbox.changed",
-      sourceType: "task.completed",
+      sourceType: "task.settled",
       messageID: "message-1",
       taskID: "task-1",
       sequence: 10,
@@ -87,7 +87,7 @@ test("Work Ledger consumers and Mailbox share one app-lifetime physical stream",
   streamRequests[0]!.handlers.onEvent(
     JSON.stringify({
       type: "work-ledger.changed",
-      sourceType: "task.completed",
+      sourceType: "task.settled",
       taskID: null,
       sequence: 11,
     }),
@@ -111,7 +111,7 @@ test("Work Ledger consumers and Mailbox share one app-lifetime physical stream",
   unsubscribeFailingMailbox()
   unsubscribeMailbox()
   streamRequests[0]!.handlers.onEvent(
-    JSON.stringify({ type: "work-ledger.changed", sourceType: "task.completed", taskID: null, sequence: 12 }),
+    JSON.stringify({ type: "work-ledger.changed", sourceType: "task.stop.settled", taskID: null, sequence: 12 }),
   )
   expect(workLedgerEvents).toEqual(["work-ledger.changed", "work-ledger.connected", "work-ledger.changed", "work-ledger.changed"])
   stopWorkLedgerSSE()

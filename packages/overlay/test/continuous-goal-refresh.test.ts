@@ -48,7 +48,7 @@ test("completed execution and reconnect notifications reach their exact Chat, Ta
   }
 })
 
-test("durable Task intent and terminal notifications request the same canonical projection", () => {
+test("durable Task intent and settlement notifications request the same canonical projection", () => {
   const authority = captureApiAuthority(),
     target = { kind: "task" as const, id: "task-current", directory: "/project/current" }
   const reasons: ContinuousGoalRefreshReason[] = []
@@ -58,12 +58,11 @@ test("durable Task intent and terminal notifications request the same canonical 
       "continuous_goal.created",
       "continuous_goal.updated",
       "continuous_goal.continuation_requested",
-      "task.completed",
-      "task.failed",
-      "task.cancelled",
+      "task.settled",
+      "task.stop.settled",
     ])
       observeContinuousGoalRefresh(target, authority, { type })
-    expect(reasons).toEqual(["intent", "intent", "intent", "settled", "settled", "settled"])
+    expect(reasons).toEqual(["intent", "intent", "intent", "settled", "settled"])
   } finally {
     stop()
   }
