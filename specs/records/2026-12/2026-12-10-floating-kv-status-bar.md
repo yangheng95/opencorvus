@@ -26,9 +26,9 @@
 ## 一、精确重构设计
 
 ### 1. 位置与全局可见策略（与 `dsh` 同轴，零孤儿角标）
-- **对话页与首页（主场景，直接复用浮动 Composer 轴线）**：
-  - 直接挂载在 `packages/overlay/src/components/ChatComposer.tsx` 的 `.chat-composer-stack` 内、紧贴 `<form class="chat-input">` 正下方居中（`.oc-composer-dock`：`display: flex; align-items: center; justify-content: center; gap: var(--ui-gap-lg); padding-top: var(--ui-gap-xs); min-height: calc(22px * var(--ui-scale));`）。
-  - 彻底移除初版的 `48px` 底部空跑道与右下角贴片；`.chat-composer-stack` 保持紧凑底部留白，使浮动输入框与下方三枚轻态指标成为一个完整呼吸的视觉整体。无论左侧栏折叠、右侧 Dock 打开或窗口缩放，状态栏始终严丝合缝居中于输入框正下方。
+- **对话页与首页（主场景，直接复用浮动 Composer 轴线，位于输入框正上方）**：
+  - 按用户要求调整为直接挂载在 `packages/overlay/src/components/ChatComposer.tsx` 的 `.chat-composer-stack` 顶部、紧贴 `<form class="chat-input">` 正上方居中（`.oc-composer-dock`：`display: flex; align-items: center; justify-content: center; gap: var(--ui-gap-lg); padding-bottom: var(--ui-gap-3xs); min-height: calc(22px * var(--ui-scale));`）。
+  - 输入框保持原生底部留白，三枚无边框轻态控件优雅悬浮在输入框正上方；点击任意控件向上展开诊断浮窗时直接延伸至对话阅读区上方，**完全不遮挡输入框内的编辑与控制区**。无论左侧栏折叠、右侧 Dock 打开或窗口缩放，状态栏始终严丝合缝居中于输入框正上方。
 - **非对话页（多步任务看板 Mission Board / 设置 Settings 等无 Composer 页面）**：
   - 仅在主对话 Composer 不可见时，在 `.workspace-page-stack` 底部**正中**呈现一枚轻薄磨砂悬浮底座（同样承载同一组 `dsh` 风格轻态按钮），保证 KV 命中率与用量在全产品任意页面皆可一眼观测、点击即查，绝不退回莫名其妙的右下角贴片。
 

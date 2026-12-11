@@ -1596,6 +1596,7 @@ export function ChatComposer(props: ChatComposerProps) {
 
   return (
     <div class="chat-composer-stack">
+      <FloatingStatusHud variant="composer" />
       <Show when={appStore.composerModelIssue}>
         {(issue) => (
           <Feedback
@@ -1974,7 +1975,6 @@ export function ChatComposer(props: ChatComposerProps) {
           </div>
         </div>
       </form>
-      <FloatingStatusHud variant="composer" />
     </div>
   )
 }

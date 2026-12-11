@@ -672,7 +672,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   )
 
   return (
-    <Show when={props.variant === "composer" || hasAnyPill()}>
+    <Show when={hasAnyPill()}>
       <Show when={props.variant === "floating"} fallback={dockContent()}>
         <div class="oc-global-dock-layer">{dockContent()}</div>
       </Show>

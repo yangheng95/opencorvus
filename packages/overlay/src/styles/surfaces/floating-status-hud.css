@@ -4,13 +4,8 @@
  * `ContextMeter.module.css`, mapped cleanly onto OpenCorvus's canonical
  * design tokens so all 7 themes stay balanced and restrained. */
 
-/* Keep the composer bottom edge compact when the centered dock sits beneath it. */
-.chat-composer-stack:has(> .oc-composer-dock) {
-  gap: var(--ui-gap-xs);
-  margin-bottom: var(--ui-gap-md);
-}
-
-/* Primary dock: centered directly under the floating composer card. */
+/* Primary dock: centered directly above the floating composer card so
+   click-open popovers expand upward into the transcript without covering the input. */
 .oc-composer-dock {
   display: flex;
   align-items: center;
@@ -19,7 +14,7 @@
   gap: var(--ui-gap-lg);
   max-width: 100%;
   min-height: calc(22px * var(--ui-scale));
-  padding-top: var(--ui-gap-3xs);
+  padding-bottom: var(--ui-gap-3xs);
 }
 
 .oc-composer-dock:empty {
