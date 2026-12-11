@@ -65,3 +65,7 @@ live snapshot 精确重跑原 95607→009164/0，1 通过/6 断言，真实后�
 另一轮索引失败后不再依据“系统里有 Git 进程”推断这个锁有持有者。按 Microsoft [RmRegisterResources](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmregisterresources) / [RmGetList](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist) 对精确 index.lock 做资源使用者查询，450a6e/0 返回 0 个使用者、锁 0 字节且已稳定 173 秒；再次核对同一 mtime 后移到第二份私有备份，提交正常完成为 0c694b53e。未终止任何 Git 或用户进程，残留原因未知。随后远端出现 6aa7fc579，第一次 merge 的内部索引保存失败，保留现场；重试普通 merge 原 67010→6e2c85/0 为 c307d7889，仅合并已在本地包含的上游历史，无新增文件语义变化，不使用 stash/rebase/强推。
 
 完整待推集合另出现已授权发布维护提交 5c14cf9bc，涉及可移植 authoring 投影与 QuickJS（独立 JavaScript 虚拟机）结果契约。已读实际 diff 和原发布规格的用户要求及实际验证，追加其精确正向文件检查。首次启动未运行任何测试：Python WinError2 表明 bun 命令不再存在；实际 ~/.bun/bin 仅剩已安装的 bunx.exe，删除原因未知，不误报权限、产品或测试失败。按官方 [单一可执行文件说明](https://bun.com/docs/installation) 与 [1.4.3 发布身份](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.3)，复制现有安装的同一二进制到本批私有 tools/bun.exe；实际 --revision 为 1.4.3+c6da4a4d3，与前述验收版本相同。只给本批检查和 hook 进程设置 PATH，不改用户安装、系统 PATH、版本约束或安全配置，再重跑原检查。
+
+工具链恢复后原 55561→b3c4b7/0，portable-expert-squad-template 与 run-script-result-integrity 两文件共 17 通过/69 断言，包含真实 QuickJS 完整结果、宿主桥读取、内存/超时/取消显式错误与 100 次真实读调用预算。最终新增索引后的文档检查原 9e1f40/0。档案与三个索引局部暂存、只提交本批 5 路径为 5d7f570f1；全部有效链接与其它索引差异保留。
+
+提交后两份测试又出现其它修改者的独立差异：background 的四种已退出回执等待、Mission 的旧 reconciliation 夹具 Task observation 对齐；本批已提交的 live observer 和 payload envelope 区域未变。保留新差异，不代为暂存，不把文件整体仍为 M 误报为本批漏提交。三个索引同样保留后续并行内容。最终正常 push/hook 与远端祖先核对在私有交付 receipt 中记录；此时尚未执行 push，不预写通过结论。
