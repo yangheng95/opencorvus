@@ -38,4 +38,12 @@
 
 另外三个 modify/delete 是上游已删除的 terminal-conversation-authority、task-root-status-input 和 no-action-tool.test，当前本地只改其 import。全仓剩余引用仅在这三个旧文件自身和 agent 冲突内；解析 agent 后随上游删除，不保留兼容实现或过期测试。两个索引冲突中的上游导出/排查链接在本地合并结果其它位置已存在；保留本地新增 TaskPlan 记录，逐项确认链接仍保留，避免重复追加。原冲突文件已精确保存供审查。
 
-检查与真实验收仍待执行，当前不宣称通过或已推送。
+合并完成为 cf0771b7b。收尾期间观察到另一项 process 规格链接进入两个工作区索引，已原样留在工作区，使用正常局部暂存只提交本批索引内容。锁阻塞最初被错误归因为其它修改者持锁；随后两次系统查询没有 Git 进程，零字节锁最后写入时间为 2026-12-12 02:24:04+08，02:28:52+08 仍未变化，故精确移至私有备份而不改索引。持锁者历史身份未知，不能宣称已证实并发持锁。原 171 个用户删除路径均未重现，inbox-runner.ts 与 overlay 工作区差异均为空。
+
+官方 Node 构建原 68677→cd9c03/0；后端类型原 74379→eedcfe/0；文档原 40985b/0；提交树模块检查原 46595→b04170/0。新空开发服务已通过原图人工首屏复核，精确 Sol 流式预检凭据 usable、目录 projected、实际 gpt-6.1-sol；公开业务请求已通过可见 Work 页面真实 Send 提交。首次私有透明代理缺少 network-latency-ms.txt 导致 502，开发源本身 HTTP 200；补齐零延迟配置并重载同一自有页面后恢复。此为验收工具初始化遗漏，不改产品、不以失败页当作视觉验收。
+
+聚焦契约原 37305→0d8e7d/1：GoalWorkload 规范收据、真实 GoalGraph 发布及共享决策结果共六项通过；Task 快照在写入协议事件时被 protocol_event_payload_envelope_shape 拒绝，未进入快照读取。根因是本次接手的测试修订在 payload 再次写入 taskID，而当前 ProtocolStore/数据库规定 Task 身份仅在 aggregate tuple 中存储；EngineProtocol 正常生产路径显式删除 payload.taskID，另一 Mission 快照测试也仅保存 summary。上次只调整事件名和期望，遗漏现有协议 envelope 约束，故不是模型行为或生产调度收敛异常。全仓检查同语义定义和 TaskSettled 生产 writer 后，修正本测试输入为单一外层 Task 身份、summary payload，并正向验证返回事件身份/正文及 inactive 快照；不放松约束、不改生产、schema、迁移或旧路径。测试名同步使用 activity 语义，随后重跑这个失败的精确用例。其余检查与真实验收待补，不宣称已推送。
+
+修正后的精确 Task 用例原 18299→bf3f76/0，1 通过、7 断言；连同前次六项已通过目标，共七个正向目标通过，保留首次失败及后续修正证据。模块检查实际捕获树为 7134f60116d7（1193 模块、6307 运行依赖边、5 clean imports），不能误写成启动前的 cf0771b7b：另一已授权 Harness Step07b-1 提交在此期间完成，范围为 process/stdin 及对应测试和规格。其 Recall 明确用户要求，仍需核验其后台命令正向契约，未把其“验证计划”当成通过记录。
+
+本批真实任务沿用公开 source/报告/CSV，并独立核算金额及实际下载字节。复用 checker 时发现上一批要求最终答复精确包含 `TOTAL_CENTS=10000; REVISION=final` 的断言；本次自然任务没有这个答复格式约束，故删除该无关短语要求。保留真实规范 Tool before/after、原件与其它部门文件字节、初末读取、CSV 数值、最终文件、HTTP 发布下载与真实回复链接、保存比较和准确流式模型检查，不把文案吻合作为任务通过条件。

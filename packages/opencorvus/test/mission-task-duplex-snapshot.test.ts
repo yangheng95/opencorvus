@@ -664,7 +664,7 @@ describe("Mission Task duplex snapshot", () => {
     })
   })
 
-  test("projects terminal Task and delivery facts into one semantic acceptance frontier", async () => {
+  test("projects Task activity and delivery facts into one semantic acceptance frontier", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -734,16 +734,21 @@ describe("Mission Task duplex snapshot", () => {
             request: "Project current control facts",
             time_created: now,
           }).run()
-          ProtocolStore.appendEventInTransaction({
+          const settledEvent = ProtocolStore.appendEventInTransaction({
             kind: "event",
             type: "task.settled",
             aggregate: "task",
             aggregate_id: taskID,
-            task_id: taskID,
+            task_id: null,
             session_id: root.id,
             source: "test.duplex",
             emitted_at: now + 1,
-            payload: { taskID, summary: "Duplex snapshot settled" },
+            payload: { summary: "Duplex snapshot settled" },
+          })
+          expect(settledEvent).toMatchObject({
+            taskID,
+            type: "task.settled",
+            payload: { summary: "Duplex snapshot settled" },
           })
           const deliveryEvent = ProtocolStore.appendEventInTransaction({
             kind: "event",
