@@ -2817,3 +2817,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [完整待推集合的提示词合同与真实请求核验](2026-12-11-queue-pending-commit-review.zip)
 
 - [2026-12-11 展开区域共享几何与真实页面复核](2026-12-11-disclosure-spacing-review.zip)
+
+- [run_script 线程隔离真实验收](2026-12-11-run-script-thread-review.zip)

@@ -30,7 +30,7 @@ export function artifactPackageBaseName(pkgName: string, flavor: BuildFlavor): s
 }
 
 export function artifactEntrypoints(flavor: BuildFlavor): string[] {
-  return [flavor === "overlay-server" ? "./src/overlay-launcher.ts" : "./src/launcher.ts"]
+  return [flavor === "overlay-server" ? "./src/overlay-launcher.ts" : "./src/launcher.ts", "./src/tool/run-script-worker.ts"]
 }
 
 export function artifactExternalModules(): string[] {

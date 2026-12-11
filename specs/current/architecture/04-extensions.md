@@ -83,12 +83,17 @@ Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、�
 结果物化、取消及生命周期所有者保持不变。
 
 `run_script` 的 JavaScript/TypeScript 正文通过纯 JS TypeScript 擦除（`sucrase`）编译后，
-在进程内纯内存 QuickJS WebAssembly 沙箱（`quickjs-emscripten-core` +
+在每次调用独占的 `node:worker_threads` 线程内运行纯内存 QuickJS WebAssembly 沙箱（`quickjs-emscripten-core` +
 `@jitl/quickjs-singlefile-cjs-release-sync`）中执行，在 Windows、macOS 与 Linux 上保持
 一致的最小能力隔离：沙箱内不暴露文件系统、子进程、环境变量、网络或模块加载器，仅注入
 冻结的 `tools`（5 个经 `PermissionAuthority` 校验的只读宿主工具）、冻结的 `console` 与
 有界 `setTimeout`/`clearTimeout`，并受 64 MiB 内存上限、1 MiB 栈上限与 `setInterruptHandler`
-CPU 中断保护。不可序列化返回值或未结算 Promise 以 `RunScriptWorkerError`（`reason: "worker_result"`,
+CPU 中断保护。调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
+正常路径先释放虚拟机并交付完整结果，再等待线程退出。已发起的宿主调用也必须结算后才释放工具所有者。
+宿主工具始终在调用者原有异步上下文和项目 authority 内逐次通过当前 `PermissionAuthority`，
+线程仅传递参数、原始日志和结果，不取得宿主权限或持久身份。CLI和overlay-server的共同编译入口
+显式包含同一计算线程入口；没有进程内备用执行器、线程池或重放路径。
+不可序列化返回值或未结算 Promise 以 `RunScriptWorkerError`（`reason: "worker_result"`,
 `exitCode: 0`）沿既有工具错误合同持久化；脚本异常、超时与取消保留完整诊断输出。
 完整日志和返回值直接交给 `Tool.define` 的统一 `Truncate.output` 保存原件并生成
 预览；历史上下文压缩仅改变后续模型投影，不截断此原件，不增加持久格式或第二套

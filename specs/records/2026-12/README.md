@@ -522,3 +522,5 @@
 - [排队正文多行编辑的原文保留](2026-12-11-queue-multiline-edit.md)
 
 - [消息展开层级偏移与共享几何来源](2026-12-11-disclosure-spacing.md)
+
+- [run_script 同步计算响应性与取消修复](2026-12-11-review-script-bridge.md)

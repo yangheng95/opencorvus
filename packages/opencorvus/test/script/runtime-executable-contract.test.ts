@@ -42,8 +42,8 @@ test("standalone build owns one launcher entrypoint with its inspector child pat
     cli: artifactEntrypoints("cli"),
     overlay: artifactEntrypoints("overlay-server"),
   }).toEqual({
-    cli: ["./src/launcher.ts"],
-    overlay: ["./src/overlay-launcher.ts"],
+    cli: ["./src/launcher.ts", "./src/tool/run-script-worker.ts"],
+    overlay: ["./src/overlay-launcher.ts", "./src/tool/run-script-worker.ts"],
   })
 })
 
