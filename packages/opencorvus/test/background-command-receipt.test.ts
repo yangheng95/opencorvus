@@ -91,17 +91,21 @@ test("a real live background snapshot retains its current lease and exact owned 
   await Instance.provide({ directory: project.path, fn: async () => {
     try {
       const ctx = await context()
+      let observedOutput = ""
+      ctx.extra = { bashOutputObserver: ({ output }: { output: string }) => { observedOutput = output } }
       const result = await (await BashTool.init()).execute({ command: command("running.cjs"),
         description: "Observe a live background command", background: true, timeout: 10_000 }, ctx)
+      const initialOutput = observedOutput
       expect({ ...result.metadata }).toMatchObject({ background: true, exit: null, pid: expect.any(Number), process_id: expect.any(String) })
-      expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout: "BACKGROUND_READY\n", stderr: "" }, null, 2), null, [
+      expect(result.metadata.output_bytes).toBe(Buffer.byteLength(initialOutput))
+      expect(result.output).toBe(shellResultOutput(initialOutput ? JSON.stringify({ stdout: initialOutput, stderr: "" }, null, 2) : "", null, [
         `background process_id: ${result.metadata.process_id}`,
         `bash tool returned while command continues running in background (pid=${result.metadata.pid})`,
         "background process lease timeout: 3600000 ms",
         "OpenCorvus will terminate this process tree when the lease expires unless you stop it first",
         `use the 'process' tool with action='output' or action='stop' and process_id='${result.metadata.process_id}' to monitor or stop this service`,
       ]))
-      const observed = await (await ProcessTool.init()).execute({ action: "output", process_id: result.metadata.process_id! }, ctx)
+      const observed = await (await ProcessTool.init()).execute({ action: "output", process_id: result.metadata.process_id!, wait_ms: 15_000 }, ctx)
       expect(observed.metadata.snapshot).toMatchObject({ id: result.metadata.process_id, sessionID: ctx.sessionID,
         pid: result.metadata.pid, status: "running", exitCode: null })
       expect(observed.output).toContain("BACKGROUND_READY\n")

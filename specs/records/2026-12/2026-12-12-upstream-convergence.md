@@ -47,3 +47,15 @@
 修正后的精确 Task 用例原 18299→bf3f76/0，1 通过、7 断言；连同前次六项已通过目标，共七个正向目标通过，保留首次失败及后续修正证据。模块检查实际捕获树为 7134f60116d7（1193 模块、6307 运行依赖边、5 clean imports），不能误写成启动前的 cf0771b7b：另一已授权 Harness Step07b-1 提交在此期间完成，范围为 process/stdin 及对应测试和规格。其 Recall 明确用户要求，仍需核验其后台命令正向契约，未把其“验证计划”当成通过记录。
 
 本批真实任务沿用公开 source/报告/CSV，并独立核算金额及实际下载字节。复用 checker 时发现上一批要求最终答复精确包含 `TOTAL_CENTS=10000; REVISION=final` 的断言；本次自然任务没有这个答复格式约束，故删除该无关短语要求。保留真实规范 Tool before/after、原件与其它部门文件字节、初末读取、CSV 数值、最终文件、HTTP 发布下载与真实回复链接、保存比较和准确流式模型检查，不把文案吻合作为任务通过条件。
+
+真实业务首次 checker 原 a147d0/1 停在全文复读识别：当前 read.ts 明确只把前 20 行放进 metadata.preview，实际规范 Tool output 则包含全部 43 行（offset=1、lines=totalLines=43、truncated=false），最后一行保留原相对链接。旧 checker 只适用于不足 20 行的上一批报告，错误把预览当作完整 Tool 结果。修复私有 checker：按公开 read 原生编号正文契约逐行核对完整初/末原文、连续行号和完整读取元数据，保留读取发生在实际修改前/后的时间顺序；数值字段独立核算，删除当前任务未要求的特定 revision 单词，不弱化文件、金额、下载、消息和实际模型验证。真实交接新增一条 compaction assistant，但所有 assistant 仍归属于原真实用户 Message，规范历史保留且末条 work 已 stop。
+
+其它授权待推提交 7134f6011 的 process 契约原 59779→d265e4/1：8 项通过，包含真实交互 stdin（标准输入）/EOF（End Of File，流结束）、Conversation/Task 退出 0/7、原 lease/abort 物理结算及双项目并行精确清理；仅 live snapshot 测试把 BACKGROUND_READY 首字节强制放进初次回执而失败。共享 BashTool 明确以 min(timeout, BASH_BACKGROUND_READINESS_MAX_MS=1500) 为有界观察窗，窗口结束即可返回活进程，不承诺已有输出；ProcessTool.output 的 wait_ms 是现有等待后续字节入口。初次回执已有精确 running PID/process_id 和 lease 信息，失败发生在正文期望，尚未执行实际后续读取和清理断言；不能把它当作调度/lease 收敛异常，也不以“偶发”忽略。
+
+已横向检索共享 Bash register、Process output/input 唯一生产入口与 Session/Task 上下文、回执/物理结算路径，未新增第二队列、恢复路径或项目状态。测试修复只通过既有 bashOutputObserver 记录返回时实际首批输出，与回执正文/字节数正向核对，再通过真实 process.output(wait_ms=15000) 等待并核对 READY 及原活进程身份，最后仍精确清理该 PID。现有测试已覆盖串行 Conversation/Task、终态、abort/lease 和并行项目；本问题不涉及生产重试/重启路径，也没有该路径发生异常的运行证据，不冒称已额外验收它。实施前该测试原件/完整 diff 已保存；不改生产 1500ms 策略、不延长所有任务等待、不扩大到其它后台流程。
+
+live snapshot 精确重跑原 95607→009164/0，1 通过/6 断言，真实后续输出和原 PID 清理都成功；原来通过的另外八项保留原执行证据。业务 checker 修正后原 172465/0：19 条业务规范消息、16 个 Tool、21 次准确 gpt-6.1-sol 流式 HTTP 200/EOF（包含预检），总额 9750→10000、六区 [1250,1250,1500,1750,2000,2250]、两个 Tool 原始比较及两个保存比较、两个最终附件下载字节一致。报告 1733 字节、CSV 67 字节。新的公开 JSON 输入实际 749 字节（复制文本时形成 CRLF 行尾，数据不变，与该新项目原件逐字节一致；未修改上一批 748 字节原件），其它部门 CSV 原字节保持。
+
+真实 IAB（In-App Browser，应用内浏览器）2/tab92 保持可见，仅进行网页操作，12 张原始 JPG 已逐张人工查看：完成答复/金额表、来源打开报告、12 行逐项与六区汇总、相对链接进入 reports/data 文件、返回恢复报告原链接焦点、透明代理真实 3000ms 传输延迟下 Reload→链接得到忙碌反馈、零延迟恢复后的就绪重试提示、显式重试进入正确 CSV 且反馈消退。一次 Back 浏览器操作超时后重绑同页检查发现仍是 CSV，按新状态重试后成功；未把超时尝试冒充返回通过，也未重启用户窗口或服务。透明代理只转发原字节与真实升级连接，不模拟产品响应。
+
+页面前后通过真实 export API 比较全部 19 条业务 Message/Part，完全相等。正常请求停止后原开发进程 87506→4ec241/0、透明传输 41441→6e90a1/0 均实际 join。21 个物理流全部完整结束，19 个逻辑 Provider activity 均 done，failed/aborted/retry 均为 0；成对凭据副本已退役，原 auth/models 字节均一致。原冻结命令 5612→7b1a49/0，只冻结该新源一次；后续仅只读核对。保护清单、可审查档案及正常 push 结果待补，当前不宣称已推送。
