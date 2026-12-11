@@ -6,6 +6,37 @@ mod production {
     use tauri_utils::config::RunnerConfig;
 
     #[test]
+    fn actual_cookie_response_preserves_session_scope_attributes() {
+        let parsed = cookie::Cookie::parse(
+            "handoff=region-north; Path=/ui; Domain=opencorvus.test; Secure; HttpOnly; SameSite=Lax; Max-Age=600",
+        ).expect("actual response cookie parsing");
+        let restored = cookie::Cookie::parse(parsed.to_string())
+            .expect("actual response cookie serialization and parsing");
+        assert_eq!((restored.name(), restored.value()), ("handoff", "region-north"));
+        assert_eq!(restored.domain(), Some("opencorvus.test"));
+        assert_eq!(restored.path(), Some("/ui"));
+        assert_eq!(restored.secure(), Some(true));
+        assert_eq!(restored.http_only(), Some(true));
+        assert_eq!(restored.same_site(), Some(cookie::SameSite::Lax));
+        assert_eq!(restored.max_age().map(|age| age.whole_seconds()), Some(600));
+    }
+
+    #[test]
+    fn actual_cookie_request_returns_all_names_and_complete_values() {
+        let pairs: Vec<_> = cookie::Cookie::split_parse(
+            "handoff=region-north; amount=7325; note=a=b==",
+        ).map(|entry| {
+            let parsed = entry.expect("actual request cookie parsing");
+            (parsed.name().to_owned(), parsed.value().to_owned())
+        }).collect();
+        assert_eq!(pairs, vec![
+            ("handoff".to_owned(), "region-north".to_owned()),
+            ("amount".to_owned(), "7325".to_owned()),
+            ("note".to_owned(), "a=b==".to_owned()),
+        ]);
+    }
+
+    #[test]
     fn actual_fs_safe_paths_preserve_relative_colons_and_unicode() {
         use std::{path::PathBuf, str::FromStr};
         for path in ["notes:2024.txt", "报告/交接说明.md", "C:\\owned\\report.md"] {

@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [桌面 Cookie 补丁：生产库合同与真实业务复核](2026-12-12-desktop-cookie-security-patch-review.zip)
+
 - [对话轮次统计一致性：真实页面与业务复核](2026-12-12-conversation-count-consistency-review.zip)
 
 - [交互进程跨轮与 Unicode 输出：真实任务复核](2026-12-12-interactive-process-turns-review.zip)

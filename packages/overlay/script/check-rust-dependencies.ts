@@ -148,15 +148,15 @@ function cargoOutput() {
 }
 
 async function publicTestPki() {
-  const directory = path.resolve(overlay, "../../.tmp-product-iteration/data-integrity/rustls-public-test-pki/v0.23.45")
-  await fs.mkdir(directory, { recursive: true })
+  const directory = path.join(output, "rustls-public-test-pki")
+  await fs.mkdir(directory)
   const sources = await Promise.all(
     ["end.fullchain", "end.key", "ca.cert"].map(async (name) => {
       const url = `https://raw.githubusercontent.com/rustls/rustls/v/0.23.45/test-ca/rsa-2048/${name}`
       const response = await fetch(url, { signal: AbortSignal.timeout(30_000) })
       assert.equal(response.status, 200, `Public Rustls test input download failed: ${url}`)
       const bytes = Buffer.from(await response.arrayBuffer())
-      await fs.writeFile(path.join(directory, name), bytes)
+      await fs.writeFile(path.join(directory, name), bytes, { flag: "wx" })
       return { name, url, size: bytes.length, httpStatus: response.status }
     }),
   )
@@ -207,6 +207,7 @@ async function qualifyWindows(compiler: string, host: string) {
     return matches[0]!.id
   }
   const patched = {
+    cookie: packageID("cookie", "0.18.3"),
     serde: packageID("serde_with", "3.21.0"),
     macros: packageID("serde_with_macros", "3.21.0"),
     rand: packageID("rand", "0.9.4"),
@@ -245,7 +246,7 @@ async function qualifyWindows(compiler: string, host: string) {
 
   const production = cargoOutput()
   const { artifacts, buildScripts, completions } = production
-  await run("canonical-build", process.execPath, ["run", "build:overlay", "--cargo-message-format-json"], {
+  await run("canonical-build", process.execPath, ["run", "build:overlay", "--cargo-message-format-json", "--skip-dist-copy"], {
     cwd: overlay,
     onLine: production.onLine,
   })
@@ -275,6 +276,14 @@ async function qualifyWindows(compiler: string, host: string) {
   )
   receipt.profiles = { runtime: applicationUnit.profile, host: hostUnit.profile }
   const specs = [
+    {
+      alias: "cookie",
+      name: "cookie",
+      target: "cookie",
+      version: "0.18.3",
+      role: "runtime",
+      features: [],
+    },
     {
       alias: "tauri_utils",
       name: "tauri-utils",
@@ -483,7 +492,7 @@ async function qualifyWindows(compiler: string, host: string) {
   const nativeSummary = tests.match(/test result: ok\. (\d+) passed; 0 failed;/)
   assert(nativeSummary, "Actual production native fixture must report successful settlement")
   const actualNativePassed = Number(nativeSummary[1])
-  assert.equal(actualNativePassed, 21, "Current production native fixture has twenty-one qualified contracts")
+  assert.equal(actualNativePassed, 23, "Current production native fixture has twenty-three qualified contracts")
   const plistContractNames = [
     "actual_plist_xml_and_binary_return_complete_values",
     "actual_plist_serde_returns_typed_values_and_explicit_type_error",
@@ -511,17 +520,24 @@ async function qualifyWindows(compiler: string, host: string) {
   ]
   const actualFilesystemNames = completedNativeNames.filter((name) => filesystemContractNames.includes(name))
   assert.deepEqual(actualFilesystemNames.slice().sort(), filesystemContractNames.slice().sort())
+  const cookieContractNames = [
+    "actual_cookie_response_preserves_session_scope_attributes",
+    "actual_cookie_request_returns_all_names_and_complete_values",
+  ]
+  const actualCookieNames = completedNativeNames.filter((name) => cookieContractNames.includes(name))
+  assert.deepEqual(actualCookieNames.slice().sort(), cookieContractNames.slice().sort())
   receipt.nativeContracts = {
     passed: actualNativePassed,
     scopes: {
-      originalProduction: { passed: completedNativeNames.length - actualPlistNames.length - actualUpgradeNames.length - actualFilesystemNames.length },
+      originalProduction: { passed: completedNativeNames.length - actualPlistNames.length - actualUpgradeNames.length - actualFilesystemNames.length - actualCookieNames.length },
       plistProduction: { passed: actualPlistNames.length, names: actualPlistNames },
       securityUpgradeProduction: { passed: actualUpgradeNames.length, names: actualUpgradeNames },
       filesystemProduction: { passed: actualFilesystemNames.length, names: actualFilesystemNames },
+      cookieProduction: { passed: actualCookieNames.length, names: actualCookieNames },
       eventLibrary: "separately recorded below after its actual fixture",
     },
     qualification:
-      "Current PHF 0.13 deterministic lookups, ten retained original contracts, seven security upgrade contracts, and three actual filesystem path/Unicode, file URL and typed traversal/URL error contracts; all libraries belong to the current production build",
+      "Actual production library contracts, including Cookie request values and response scope round trips, PHF deterministic lookups, plist values, security upgrade contracts and filesystem paths/errors; all libraries belong to the current production build",
   }
 
   // This invocation qualifies a library from the same lock on Windows. Its

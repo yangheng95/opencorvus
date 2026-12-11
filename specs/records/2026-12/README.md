@@ -1,5 +1,9 @@
 # 2026-12 Records
 
+- [桌面 Cookie 补丁：生产库合同与真实业务复核](../../artifacts/2026-12-12-desktop-cookie-security-patch-review.zip)
+
+- [桌面 Cookie 安全补丁与依赖告警归属](2026-12-12-desktop-cookie-security-patch.md)
+
 - [对话轮次统计一致性：真实页面与业务复核](../../artifacts/2026-12-12-conversation-count-consistency-review.zip)
 
 - [对话轮次统计的一致性](2026-12-12-conversation-count-consistency.md)
