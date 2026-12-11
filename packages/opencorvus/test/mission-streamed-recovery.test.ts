@@ -700,7 +700,9 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
         expect({ taskID, calls, failures, rootStep, developerStep, testerStep }).toMatchObject({
           taskID: expect.any(String),
           failures: [],
-          developerStep: 4,
+          // The committed disconnect now has one in-turn streaming recovery
+          // before the explicit Task repair and stale-continuation scenarios.
+          developerStep: 5,
           testerStep: 2,
         })
         expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "completed", epoch: 2 })
@@ -798,4 +800,6 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
       }
     },
   })
-}, 180_000)
+// This fixture completes two real Task epochs; its independent 75-second
+// activity monitor still diagnoses stalled recovery within either epoch.
+}, 180_000 * 2)

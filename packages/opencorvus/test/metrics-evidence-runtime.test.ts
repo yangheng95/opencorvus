@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { Identifier } from "../src/id/id"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
+import { ProviderTransform } from "../src/provider/transform"
 import { Database, eq } from "../src/storage/db"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { EngineMetricResultTable, EngineMetricSpecTable } from "../src/metrics/metrics.sql"
@@ -192,7 +193,7 @@ describe("Metric scorer exact evidence runtime", () => {
       ])
       const instructions = expect.stringContaining("Evaluate only the immutable data in the user message")
       expect(language.doStreamCalls[0]!.prompt).toEqual([
-        ...(oauth ? [] : [{ role: "system", content: instructions }]),
+        { role: "system", content: instructions },
         {
           role: "user",
           content: [{ type: "text", text: expect.stringContaining('"content":"{\\"accepted\\":true}"') }],
@@ -203,7 +204,7 @@ describe("Metric scorer exact evidence runtime", () => {
           store: false,
           promptCacheKey: "session-production-judge",
           reasoningEffort: "low",
-          ...(oauth ? { instructions } : {}),
+          ...(oauth ? { instructions: ProviderTransform.OPENAI_OAUTH_BASE_INSTRUCTIONS } : {}),
         },
       })
     })

@@ -1,0 +1,571 @@
+{
+  "preparedAtParent": "f26dc959a0d8e856207e60e26e6ff6c2dc3f6912",
+  "version": "0.1.64",
+  "date": "2026-12-11",
+  "previousFullCI": {
+    "runID": 48579937855,
+    "source": "7ab0935734edfe91913ce783b1ec03031b500614",
+    "attempt": 1,
+    "conclusion": "failure",
+    "platforms": [
+      {
+        "job": 149275844812,
+        "completed": 893,
+        "failed": [
+          [
+            "129",
+            "893",
+            "test/compaction-integrity.test.ts",
+            "1",
+            "6.18s"
+          ],
+          [
+            "138",
+            "893",
+            "test/background-command-receipt.test.ts",
+            "1",
+            "6.01s"
+          ],
+          [
+            "191",
+            "893",
+            "test/mission-streamed-recovery.test.ts",
+            "1",
+            "17.29s"
+          ],
+          [
+            "221",
+            "893",
+            "test/metrics-evidence-runtime.test.ts",
+            "1",
+            "5.68s"
+          ],
+          [
+            "481",
+            "893",
+            "test/execution-authority-tool-surface.test.ts",
+            "1",
+            "1.01s"
+          ],
+          [
+            "728",
+            "893",
+            "test/capability/native-mcp-search-execution.test.ts",
+            "1",
+            "5.78s"
+          ],
+          [
+            "749",
+            "893",
+            "test/capability/native-mission-transport-base.test.ts",
+            "1",
+            "54.16s"
+          ],
+          [
+            "753",
+            "893",
+            "test/capability/skill-reveal.test.ts",
+            "1",
+            "1.82s"
+          ],
+          [
+            "771",
+            "893",
+            "test/project/vcs-commit-message-activity.test.ts",
+            "1",
+            "0.86s"
+          ],
+          [
+            "802",
+            "893",
+            "test/expert-squad/catalog-index.test.ts",
+            "1",
+            "4.80s"
+          ],
+          [
+            "865",
+            "893",
+            "test/mcp/host-session-runtime.test.ts",
+            "1",
+            "6.19s"
+          ]
+        ]
+      },
+      {
+        "job": 149275845015,
+        "completed": 893,
+        "failed": [
+          [
+            "33",
+            "893",
+            "test/background-command-receipt.test.ts",
+            "1",
+            "13.82s"
+          ],
+          [
+            "59",
+            "893",
+            "test/compaction-integrity.test.ts",
+            "1",
+            "21.93s"
+          ],
+          [
+            "157",
+            "893",
+            "test/execution-authority-tool-surface.test.ts",
+            "1",
+            "2.88s"
+          ],
+          [
+            "237",
+            "893",
+            "test/metrics-evidence-runtime.test.ts",
+            "1",
+            "12.97s"
+          ],
+          [
+            "253",
+            "893",
+            "test/mission-streamed-recovery.test.ts",
+            "1",
+            "53.61s"
+          ],
+          [
+            "303",
+            "893",
+            "test/permission-transport-hydration.test.ts",
+            "1",
+            "3.07s"
+          ],
+          [
+            "720",
+            "893",
+            "test/project/vcs-commit-message-activity.test.ts",
+            "1",
+            "1.91s"
+          ],
+          [
+            "755",
+            "893",
+            "test/mcp/host-session-runtime.test.ts",
+            "1",
+            "15.05s"
+          ],
+          [
+            "778",
+            "893",
+            "test/expert-squad/catalog-index.test.ts",
+            "1",
+            "12.55s"
+          ],
+          [
+            "864",
+            "893",
+            "test/capability/native-mcp-search-execution.test.ts",
+            "1",
+            "13.63s"
+          ],
+          [
+            "865",
+            "893",
+            "test/capability/native-mission-transport-base.test.ts",
+            "1",
+            "113.70s"
+          ],
+          [
+            "878",
+            "893",
+            "test/capability/skill-reveal.test.ts",
+            "1",
+            "3.72s"
+          ]
+        ]
+      },
+      {
+        "job": 149275845048,
+        "completed": 893,
+        "failed": [
+          [
+            "38",
+            "893",
+            "test/compaction-integrity.test.ts",
+            "1",
+            "11.29s"
+          ],
+          [
+            "282",
+            "893",
+            "test/background-command-receipt.test.ts",
+            "1",
+            "8.73s"
+          ],
+          [
+            "336",
+            "893",
+            "test/mission-streamed-recovery.test.ts",
+            "1",
+            "20.28s"
+          ],
+          [
+            "441",
+            "893",
+            "test/execution-authority-tool-surface.test.ts",
+            "1",
+            "1.32s"
+          ],
+          [
+            "478",
+            "893",
+            "test/metrics-evidence-runtime.test.ts",
+            "1",
+            "7.07s"
+          ],
+          [
+            "638",
+            "893",
+            "test/expert-squad/catalog-index.test.ts",
+            "1",
+            "5.88s"
+          ],
+          [
+            "695",
+            "893",
+            "test/project/vcs-commit-message-activity.test.ts",
+            "1",
+            "1.13s"
+          ],
+          [
+            "724",
+            "893",
+            "test/mcp/host-session-runtime.test.ts",
+            "1",
+            "8.81s"
+          ],
+          [
+            "832",
+            "893",
+            "test/capability/native-mcp-search-execution.test.ts",
+            "1",
+            "9.60s"
+          ],
+          [
+            "846",
+            "893",
+            "test/capability/native-mission-transport-base.test.ts",
+            "1",
+            "63.88s"
+          ],
+          [
+            "849",
+            "893",
+            "test/capability/skill-reveal.test.ts",
+            "1",
+            "2.19s"
+          ]
+        ]
+      }
+    ]
+  },
+  "focusedOriginalFiles": [
+    {
+      "file": "test/background-command-receipt.test.ts",
+      "pass": 8,
+      "fail": 0,
+      "assertions": 42,
+      "completeFileExitCode": 0,
+      "duration": "86.93s",
+      "sourceLog": "ci-current-contracts.log",
+      "enclosingOriginalCommandExitCode": 1
+    },
+    {
+      "file": "test/metrics-evidence-runtime.test.ts",
+      "pass": 8,
+      "fail": 0,
+      "assertions": 59,
+      "completeFileExitCode": 0,
+      "duration": "33.22s",
+      "sourceLog": "ci-current-contracts.log",
+      "enclosingOriginalCommandExitCode": 1
+    },
+    {
+      "file": "test/compaction-integrity.test.ts",
+      "pass": 21,
+      "fail": 0,
+      "assertions": 99,
+      "completeFileExitCode": 0,
+      "duration": "130.77s",
+      "sourceLog": "ci-wire-contracts.log",
+      "enclosingOriginalCommandExitCode": 1
+    },
+    {
+      "file": "test/project/vcs-commit-message-activity.test.ts",
+      "pass": 2,
+      "fail": 0,
+      "assertions": 6,
+      "completeFileExitCode": 0,
+      "duration": "10.62s",
+      "sourceLog": "vcs-provider-contract.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/mission-streamed-recovery.test.ts",
+      "pass": 1,
+      "fail": 0,
+      "assertions": 34,
+      "completeFileExitCode": 0,
+      "duration": "222.48s",
+      "sourceLog": "mission-current-recovery.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/capability/native-mission-transport-base.test.ts",
+      "pass": 21,
+      "fail": 0,
+      "assertions": 51,
+      "completeFileExitCode": 0,
+      "duration": "250.16s",
+      "sourceLog": "final-contract-batch.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/expert-squad/catalog-index.test.ts",
+      "pass": 14,
+      "fail": 0,
+      "assertions": 85,
+      "completeFileExitCode": 0,
+      "duration": "38.68s",
+      "sourceLog": "final-contract-batch.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/mcp/host-session-runtime.test.ts",
+      "pass": 5,
+      "fail": 0,
+      "assertions": 11,
+      "completeFileExitCode": 0,
+      "duration": "65.58s",
+      "sourceLog": "final-contract-batch.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/permission-transport-hydration.test.ts",
+      "pass": 1,
+      "fail": 0,
+      "assertions": 5,
+      "completeFileExitCode": 0,
+      "duration": "13.21s",
+      "sourceLog": "final-contract-batch.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/execution-authority-tool-surface.test.ts",
+      "pass": 6,
+      "fail": 0,
+      "assertions": 9,
+      "completeFileExitCode": 0,
+      "duration": "20.70s",
+      "sourceLog": "related-tool-surfaces-current.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/capability/native-mcp-search-execution.test.ts",
+      "pass": 4,
+      "fail": 0,
+      "assertions": 13,
+      "completeFileExitCode": 0,
+      "duration": "43.43s",
+      "sourceLog": "related-tool-surfaces-current.log",
+      "enclosingOriginalCommandExitCode": 0
+    },
+    {
+      "file": "test/capability/skill-reveal.test.ts",
+      "pass": 1,
+      "fail": 0,
+      "assertions": 13,
+      "completeFileExitCode": 0,
+      "duration": "12.31s",
+      "sourceLog": "related-tool-surfaces-current.log",
+      "enclosingOriginalCommandExitCode": 0
+    }
+  ],
+  "totals": {
+    "files": 12,
+    "pass": 92,
+    "assertions": 427
+  },
+  "commands": {
+    "ci-current-contracts": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/background-command-receipt.test.ts",
+        "test/metrics-evidence-runtime.test.ts",
+        "test/mission-streamed-recovery.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 386.685,
+      "log": "ci-current-contracts.log"
+    },
+    "ci-wire-contracts": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/background-command-receipt.test.ts",
+        "test/compaction-integrity.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 224.625,
+      "log": "ci-wire-contracts.log"
+    },
+    "vcs-provider-contract": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/project/vcs-commit-message-activity.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 14.882,
+      "log": "vcs-provider-contract.log"
+    },
+    "mission-current-recovery": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/mission-streamed-recovery.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 224.384,
+      "log": "mission-current-recovery.log"
+    },
+    "final-contract-batch": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/capability/native-mission-transport-base.test.ts",
+        "test/expert-squad/catalog-index.test.ts",
+        "test/mcp/host-session-runtime.test.ts",
+        "test/permission-transport-hydration.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 369.274,
+      "log": "final-contract-batch.log"
+    },
+    "related-tool-surfaces-current": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/execution-authority-tool-surface.test.ts",
+        "test/capability/native-mcp-search-execution.test.ts",
+        "test/capability/skill-reveal.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 78.522,
+      "log": "related-tool-surfaces-current.log"
+    }
+  },
+  "checks": {
+    "contracts-docs-dec11": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 11.14,
+      "log": "contracts-docs-dec11.log"
+    },
+    "contracts-version-dec11": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "version:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 1.169,
+      "log": "contracts-version-dec11.log"
+    },
+    "final-contracts-notes-dec11": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-current-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.267,
+      "log": "final-contracts-notes-dec11.log"
+    },
+    "contracts-backend-types-dec11": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "typecheck"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 45.39,
+      "log": "contracts-backend-types-dec11.log"
+    },
+    "contracts-final-docs-dec11": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 3.753,
+      "log": "contracts-final-docs-dec11.log"
+    }
+  },
+  "notes": {
+    "version": "0.1.64",
+    "date": "2026-12-11",
+    "historicalVersionsPreserved": 99,
+    "totalVersions": 100,
+    "categories": {
+      "zh-CN": [
+        16,
+        7,
+        20,
+        10
+      ],
+      "en-US": [
+        16,
+        7,
+        20,
+        10
+      ]
+    },
+    "scope": "Current authored notes and complete prior history; platform CI and publication remain separate checks."
+  },
+  "scope": [
+    "Current background process identity and real ProcessTool output",
+    "Stable provider wire tool order",
+    "Current OAuth SDK system and minimal provider instruction projection",
+    "Two real Mission epochs with original inactivity and terminal/side-effect contracts",
+    "Explicit complete authorized tool surfaces through Session/Mission/Host MCP reconstruction",
+    "Actual permission Asked publication before owned runtime release and durable hydration"
+  ],
+  "sharedExistingEdits": "Adopted the existing three minimal tool-name expectation updates after original complete-file checks: 11 tests, 35 assertions. Other production and workspace changes preserved.",
+  "limitations": [
+    "The two earlier combined commands retain exit1 from separate files later repaired; selected complete-file results above are verified from their actual original log sections.",
+    "Local checks include the actual shared working tree at execution time; exact committed-source qualification still requires new full CI.",
+    "No real external model calls or credentials used. SDK fixture contracts are not remote OAuth acceptance.",
+    "Previous native OfficeCLI/HTML inactivity causes remain undetermined.",
+    "New exact-source three-platform CI, native publication, paired website and visible published-bundle review remain pending."
+  ]
+}

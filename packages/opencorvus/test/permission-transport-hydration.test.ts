@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { createOpenCorvusClient } from "@opencorvus-ai/sdk/client"
 import { Config } from "@/config/config"
+import { Bus } from "@/bus"
 import { PermissionAuthority } from "@/permission/authority"
 import { durablePendingPermissionsForSession } from "@/permission/pending-projection"
 import { Instance } from "@/project/instance"
@@ -31,26 +32,33 @@ test("hydrates one durable pending request for ACP, CLI, and protocol projection
       await Config.updateProjectPatch({ permission_mode: "ask" })
       const session = await Session.create({ kind: "assistant", title: "Durable permission transport" })
       sessionID = session.id
-      releasedExecution = PermissionAuthority.authorizeAndExecute(
-        {
-          projectID: Instance.project.id,
-          sessionID,
-          messageID: "msg_transport_hydration",
-          toolCallID: "call_transport_hydration",
-          providerKind: "builtin",
-          providerID: "builtin",
-          toolName: "write",
-          args: { filePath: `${project.path}\\hydrated.txt`, content: "hydrated" },
-        },
-        async () => "hydrated",
-      ).catch((error) => error)
-      let request: PermissionAuthority.Request | undefined
-      for (let attempt = 0; attempt < 100 && !request; attempt++) {
-        request = (await PermissionAuthority.list())[0]
-        if (!request) await Bun.sleep(10)
+      const asked = Promise.withResolvers<PermissionAuthority.Request>()
+      const stop = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => {
+        if (properties.sessionID === sessionID && properties.toolCallID === "call_transport_hydration")
+          asked.resolve(properties)
+      })
+      try {
+        releasedExecution = PermissionAuthority.authorizeAndExecute(
+          {
+            projectID: Instance.project.id,
+            sessionID,
+            messageID: "msg_transport_hydration",
+            toolCallID: "call_transport_hydration",
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "write",
+            args: { filePath: `${project.path}\\hydrated.txt`, content: "hydrated" },
+          },
+          async () => "hydrated",
+        ).catch((error) => error)
+        // Asked is published after the runtime waiter is registered. A durable
+        // requested row alone does not own this detached continuation's lease.
+        const request = await asked.promise
+        requestID = request.id
+        expect(await PermissionAuthority.list()).toEqual([request])
+      } finally {
+        stop()
       }
-      if (!request) throw new Error("Permission request was not persisted")
-      requestID = request.id
     },
   })
 

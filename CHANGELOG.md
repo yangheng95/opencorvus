@@ -4,13 +4,17 @@
 
 ## 未发布
 
-## 0.1.64 - 2026-12-10
+## 0.1.64 - 2026-12-11
 
 ### zh-CN
 
 #### 新增
 
-- 全局悬浮状态栏展示缓存命中、上下文占用、模型、活跃智能体与用量；可折叠，并按需展开当前会话或今日全局诊断。
+- 输入区状态停靠栏展示缓存命中、上下文占用、模型、活跃智能体与用量，可展开当前会话或今日全局诊断；持续目标支持胶囊入口和就地编辑。
+- 会话增加持久双通道消息队列：排队输入按独立轮次执行，中途引导在安全步骤边界送达；支持编辑、调整顺序、移除、提升与暂停后继续，并同步队列面板、API（Application Programming Interface，应用程序接口）和 SDK（Software Development Kit，软件开发工具包）。
+- 记忆工具可检索本项目历史用户输入，并按真实会话与消息标识读取前后文；支持压缩前记录与归档会话，返回有界、脱敏的历史证据。
+- 工作区 HTML（HyperText Markup Language，超文本标记语言）文件与代码、文件作品支持源码和沙箱实时预览切换，草稿修改可即时预览，表单可交互，并改善深色主题画布与全屏布局。
+- Office 增加带真实页码的文档目录预览、横向文档与合并表格、宽表冻结列、堆叠和分析图表、基准线与趋势线，以及幻灯片旋转元素；同步生成、检查与技能说明。
 - 上下文压力过高时先裁剪历史长工具结果并重新计量，再决定是否摘要；原始结果完整保留，可查看裁剪事实与原文。
 - 提供可配置的操作系统沙箱、域名访问策略和 allow/ask/deny 权限规则；复合 Shell 命令按实际语法解析，拒绝规则优先。
 - 支持11类生命周期钩子、命令或 HTTP 回调，以及工具执行前的参数更新和真实回调输出。
@@ -25,12 +29,13 @@
 
 #### 调整
 
-- 全面应用 Corvus Satin 视觉样式：雾瓷白与曜石缎黑、圆润控件、配对工作画布，并同步其余主题的导航、对话、任务、设置与弹窗；菜单栏保持常驻可见。
+- 全面应用 Corvus Satin 视觉样式及扁平对话披露：统一七套主题，正常完成轮次可展开完整过程，子代理使用紧凑单色台账，导航、输入、任务、设置与弹窗保持一致。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。
 - 官网补充长时研究、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
 - 稳定跨轮提示词、工具顺序和会话环境；按服务商协议投影动态状态，改善缓存复用并提供缓存健康与上下文诊断。
 - 能力结果默认显示摘要并可展开完整原文；上下文压缩交接使用更紧凑的披露。
+- 工具结果可直接打开完整已保存原文，结构化 JSON 更易阅读；复制保留原始字节，Markdown 标题保留作者大小写，历史剪枝展示实际计数。
 
 #### 修复
 
@@ -49,24 +54,34 @@
 - 创建和编辑 Mission 草稿时保留项目上下文，避免控件失去实际项目归属。
 - 表格列宽保留可读内容尺寸，原生与原件表共用正文阅读区域的命名和焦点边界。
 - 将选择器解析器 css-what 固定为8.1.0、protobufjs固定为7.6.6，修复本轮锁定依赖审计报告的五项安全告警；真实优化与协议往返检查进入现有 CI。
+- 脚本工具保留完整结果和真实工作进程退出原因，长行预览明确边界；结果截断和 MCP（Model Context Protocol，模型上下文协议）上下文剪枝保留业务失败事实，避免把展示完成误写成业务成功。
+- 历史会话检索使用带行标识的全文索引，完整响应预算同时覆盖正文和标题等元数据；保留可核对的原始身份并明确缩减范围。
+- 已准入的取消请求即使超过请求等待期也继续完成执行结清，修正停止后界面仍报告运行的状态收敛。
+- 修复排队读锁取消后的唤醒、代理连接单次退役、渠道队列与会话绑定、HTTP 回调读取和流式响应清理，收紧路径、密钥、模板解析与网络策略边界。
+- 合并重复 Git 状态扫描，减轻慢仓库对对话加载的阻塞；改善工具错误标签、压缩拒绝原始诊断与子代理详情阅读。
 
 #### 升级影响与已知限制
 
 - 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。
 - 代码智能需要可用且已配置的语言服务器；检查点数量有界，不代替项目备份。缓存效果依赖服务商、请求与历史变化，不保证固定命中率。
-- 数据库自动升级至版本16，保留用户数据并新增工具上下文裁剪事实；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
+- 数据库自动升级至版本19，保留用户数据并追加工具上下文裁剪事实、历史全文索引与持久消息队列；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
 - 使用定时触发历史 API 的外部客户端须接收新增 createdAt 和 nullable startedAt；未开始不再借用创建时间表示已执行，Run 自身时间语义保持。
 - 阅读状态继续使用按真实服务、资源与发布内容隔离的有界进程内记忆，不保证页面刷新或进程重启恢复；下载已发起提示不等于已证明浏览器落盘完成。
 - 调度中止仍是协作式，忽略信号的物理执行保留所有权直至结清；本版时间投影修正不代表新增执行调度或强制终止能力。
 - Office 保持既有新建与检查范围；1904日期系统可检查但不能预览，新建使用1900。既有 Linux 字体、蜡烛图和 ZIP 资源预算限制保持。
 - 界面证据限定已记录的桌面交互，不代表所有主题、读屏器、比例或原生窗口组合；macOS 安装包仍为临时签名，未经 Apple 公证。官网案例是有范围的研究记录，不是所有任务的性能保证。
 - 旧剪贴板异常、桌面健康探测超时及 macOS 原生 OfficeCLI、Windows HTML 渲染无输出超时的底层原因仍未定案；新的安全修复和后续验收通过不能代替这些根因调查。
+- 历史检索只提供背景证据，不授予本轮操作权限；结果受32 KiB（Kibibyte，1024字节单位）完整响应预算约束。中途引导等待安全步骤边界，不强制中断当前模型流或工具；停止默认保留尚未准入的队列供显式继续。
 
 ### en-US
 
 #### Added
 
-- A global floating status bar shows cache hits, context usage, model, active agents and usage. Collapse it or open on-demand diagnostics for the current session or today across sessions.
+- The composer status dock shows cache hits, context usage, model, active agents and usage, with diagnostics for the current session or today across sessions. Continuous goals gain a pill entry and inline editing.
+- Add a durable dual-lane session inbox: queued inputs run as separate turns, while steering arrives at safe step boundaries. Edit, reorder, remove, promote and resume parked items through the queue panel, API and SDK.
+- Search this project's historical user inputs and read surrounding context using actual session and message identities, including pre-compaction records and archived sessions. Results are bounded, redacted historical evidence.
+- Switch workspace HTML files and code/file artifacts between source and live sandbox previews, including draft updates and interactive forms. Improve dark-theme canvas readability and full-screen layout.
+- Add document TOC previews with actual page numbers, landscape documents and merged tables, frozen spreadsheet columns, stacked and analytical charts, reference lines and trendlines, and rotated slide elements. Align generation, inspection and skill documentation.
 - Under context pressure, prune long historical tool results and remeasure the full request before deciding whether to summarize. Preserve original results and expose the pruning facts and original text.
 - Configure OS sandboxing, domain-access policies and allow/ask/deny permission rules. Parse compound shell syntax and give denial rules precedence.
 - Configure 11 lifecycle hook events with command or HTTP callbacks, pre-tool argument updates and actual callback output.
@@ -81,12 +96,13 @@
 
 #### Changed
 
-- Apply Corvus Satin styling throughout the workbench: porcelain light and obsidian dark palettes, rounded controls and paired work surfaces, with matching navigation, conversations, tasks, settings and dialogs in the other themes. Keep the menubar continuously visible.
+- Apply Corvus Satin and flat conversation disclosures across seven themes. Expand the complete process of normally completed turns, use compact monochrome subagent ledgers, and align navigation, composers, tasks, settings and dialogs.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state.
 - The website adds long-horizon research, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
 - Stabilize prompts, tool ordering and session environments across turns, projecting dynamic state according to provider protocols. Improve cache reuse and expose cache-health and context diagnostics.
 - Show capability summaries with expandable complete originals and use compact disclosures for compaction handoffs.
+- Open complete saved tool results directly, improve structured JSON reading, preserve raw copied content and authored Markdown heading case, and disclose actual history-pruning counts.
 
 #### Fixed
 
@@ -105,18 +121,24 @@
 - Retain project context in Mission creation and draft-edit controls.
 - Preserve readable table column widths. Native and original-file tables share named body reading regions and visible focus boundaries.
 - Pin css-what to 8.1.0 and protobufjs to 7.6.6, addressing the five security advisories reported against this locked graph. Real optimizer and protocol round-trip checks join the existing CI.
+- Preserve full script results and actual worker-exit reasons, with explicit long-line preview boundaries. Truncated results and pruned MCP context retain business failures instead of equating presentation completion with business success.
+- Use rowid-keyed full-text history indexes and budget complete responses, including titles and other metadata. Retain verifiable original identities and disclose reduced fields.
+- Complete settlement of admitted cancellations even after the request wait expires, correcting stopped work that continued to appear active.
+- Correct cancelled-reader lock wakeups, single-flight proxy retirement, channel queues and session bindings, HTTP-hook body limits and stream cleanup; tighten path, credential, template-parser and network-policy boundaries.
+- Deduplicate Git status scans to reduce slow-repository conversation-loading delays. Improve tool error labels, original compaction-rejection diagnostics and subagent detail reading.
 
 #### Upgrade impact and known limitations
 
 - The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation.
 - Code intelligence requires available, configured language servers. Bounded checkpoints do not replace project backups. Cache effectiveness depends on providers, requests and history changes; no fixed hit rate is guaranteed.
-- The database automatically migrates to version 16, preserving user data and adding tool-context pruning facts. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- The database automatically migrates to version 19, preserving user data and adding tool-context pruning facts, historical full-text indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
 - External Fire-history API clients must accept added createdAt and nullable startedAt. Unstarted fires no longer report creation as execution; individual Run timestamps keep their existing meaning.
 - Reading state remains bounded process memory scoped to the actual service, resource and published content; refresh/restart restoration is not guaranteed. Download initiation feedback does not prove completion on the browser's filesystem.
 - Scheduler cancellation remains cooperative. Physical work ignoring cancellation retains ownership until settlement; corrected time projection adds neither a new scheduler nor forced termination.
 - Office retains its declared authoring/inspection scope. The 1904 date system is inspectable but unsupported for preview; new workbooks use 1900. Existing Linux-font, candlestick and ZIP resource-budget limitations remain.
 - Interface evidence covers recorded desktop interactions, not every theme, screen reader, scale or native-window combination. macOS installers remain ad-hoc signed without Apple notarization. Website cases are scoped research records, not performance guarantees for every task.
 - The underlying causes of older clipboard anomalies, desktop health-probe timeouts and macOS native OfficeCLI / Windows HTML-renderer inactivity timeouts remain undetermined. New security fixes and later passing checks do not replace those investigations.
+- Historical retrieval supplies background evidence, never authorization for the current turn, within a complete 32 KiB response budget. Steering waits for a safe step boundary and does not force-abort active streams or tools. Stop preserves unadmitted queued inputs by default for explicit resumption.
 
 ## 0.1.63 - 2026-12-08
 

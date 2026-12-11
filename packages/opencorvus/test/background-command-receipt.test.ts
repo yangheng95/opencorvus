@@ -8,6 +8,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BashTool } from "@/tool/bash"
+import { ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
 import { persistEstablishedTask } from "./fixture/engine-task"
@@ -37,7 +38,7 @@ async function context(kind: "conversation" | "task" = "conversation"): Promise<
     abort: new AbortController().signal, messages: [], metadata() {},
     executionAuthority: await resolveSessionExecutionAuthority({ sessionID, projectID: Instance.project.id,
       expected: taskID ? { kind: "task", taskID } : { kind: "conversation" } }),
-    executionSurface: Tool.executionSurface(["bash", "read"], []),
+    executionSurface: Tool.executionSurface(["bash", "process", "read"], []),
   }
 }
 
@@ -45,8 +46,9 @@ function command(file: string) {
   return `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} ${file}`
 }
 
-function terminalReceipt(exit: number, pid: unknown, reason?: string) {
+function terminalReceipt(exit: number, pid: unknown, processID: unknown, reason?: string) {
   return [
+    `background process_id: ${processID}`,
     `background process exited before readiness window (exit=${exit})`,
     `background process PID: ${pid}`,
     "background process is settled; no stop is required",
@@ -62,12 +64,18 @@ test.each([["conversation", 0], ["conversation", 7], ["task", 0], ["task", 7]] a
     await fs.writeFile(path.join(project.path, "completed.cjs"),
       `process.stdout.write(${JSON.stringify(stdout)}); process.stderr.write(${JSON.stringify(stderr)}); process.exitCode = ${exit};\n`)
     await Instance.provide({ directory: project.path, fn: async () => {
+      const ctx = await context(kind)
       const result = await (await BashTool.init()).execute({ command: command("completed.cjs"),
-        description: "Observe a real completed background command", background: true, timeout: 10_000 }, await context(kind))
-      expect({ ...result.metadata }).toMatchObject({ background: true, exit, pid: expect.any(Number) })
+        description: "Observe a real completed background command", background: true, timeout: 10_000 }, ctx)
+      expect({ ...result.metadata }).toMatchObject({ background: true, exit, pid: expect.any(Number), process_id: expect.any(String) })
       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout, stderr }, null, 2), exit,
-        terminalReceipt(exit, result.metadata.pid)))
+        terminalReceipt(exit, result.metadata.pid, result.metadata.process_id)))
       expect(result.metadata.output).toBe(result.output)
+      const observed = await (await ProcessTool.init()).execute({ action: "output", process_id: result.metadata.process_id! }, ctx)
+      expect(observed.metadata.snapshot).toMatchObject({ id: result.metadata.process_id, sessionID: ctx.sessionID,
+        pid: result.metadata.pid, status: "exited", exitCode: exit, endedAt: expect.any(Number) })
+      expect(observed.output).toContain(stdout)
+      expect(observed.output).toContain(stderr)
     } })
   }, 30_000,
 )
@@ -82,15 +90,21 @@ test("a real live background snapshot retains its current lease and exact owned 
   await writeRunning(project.path)
   await Instance.provide({ directory: project.path, fn: async () => {
     try {
+      const ctx = await context()
       const result = await (await BashTool.init()).execute({ command: command("running.cjs"),
-        description: "Observe a live background command", background: true, timeout: 10_000 }, await context())
-      expect({ ...result.metadata }).toMatchObject({ background: true, exit: null, pid: expect.any(Number) })
+        description: "Observe a live background command", background: true, timeout: 10_000 }, ctx)
+      expect({ ...result.metadata }).toMatchObject({ background: true, exit: null, pid: expect.any(Number), process_id: expect.any(String) })
       expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout: "BACKGROUND_READY\n", stderr: "" }, null, 2), null, [
+        `background process_id: ${result.metadata.process_id}`,
         `bash tool returned while command continues running in background (pid=${result.metadata.pid})`,
         "background process lease timeout: 3600000 ms",
         "OpenCorvus will terminate this process tree when the lease expires unless you stop it first",
-        `stop it later with the process-specific PID ${result.metadata.pid} (or kill by port)`,
+        `use the 'process' tool with action='output' or action='stop' and process_id='${result.metadata.process_id}' to monitor or stop this service`,
       ]))
+      const observed = await (await ProcessTool.init()).execute({ action: "output", process_id: result.metadata.process_id! }, ctx)
+      expect(observed.metadata.snapshot).toMatchObject({ id: result.metadata.process_id, sessionID: ctx.sessionID,
+        pid: result.metadata.pid, status: "running", exitCode: null })
+      expect(observed.output).toContain("BACKGROUND_READY\n")
       expect(await ProcessSupervisor.disposeLiveProcessesUnder(project.path))
         .toEqual({ disposed: 1, pids: [result.metadata.pid] })
     } finally { await ProcessSupervisor.disposeLiveProcessesUnder(project.path) }
@@ -103,17 +117,24 @@ test.each(["lease", "abort"] as const)("a real background %s returns after its o
   await Instance.provide({ directory: project.path, fn: async () => {
     const controller = new AbortController(), ctx = await context()
     ctx.abort = controller.signal
-    if (reason === "abort") ctx.extra = { bashOutputObserver: ({ output }: { output: string }) => {
-      if (output === "BACKGROUND_READY\n") controller.abort()
+    let observedOutput = ""
+    ctx.extra = { bashOutputObserver: ({ output }: { output: string }) => {
+      observedOutput = output
+      if (reason === "abort" && output === "BACKGROUND_READY\n") controller.abort()
     } }
     try {
       const result = await (await BashTool.init()).execute({ command: command("running.cjs"),
         description: "Observe background physical settlement", background: true, timeout: 10_000,
         ...(reason === "lease" ? { leaseTimeout: 1000 } : {}),
       }, ctx)
-      expect({ ...result.metadata }).toMatchObject({ background: true, exit: expect.any(Number), pid: expect.any(Number) })
-      expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout: "BACKGROUND_READY\n", stderr: "" }, null, 2),
-        result.metadata.exit, terminalReceipt(result.metadata.exit, result.metadata.pid,
+      // A lease includes native startup and can expire before the first byte.
+      // Abort is instead triggered by the actual readiness output above.
+      if (reason === "abort") expect(observedOutput).toBe("BACKGROUND_READY\n")
+      else expect(["", "BACKGROUND_READY\n"]).toContain(observedOutput)
+      expect({ ...result.metadata }).toMatchObject({ background: true, exit: expect.any(Number), pid: expect.any(Number),
+        process_id: expect.any(String), output_bytes: Buffer.byteLength(observedOutput) })
+      expect(result.output).toBe(shellResultOutput(observedOutput ? JSON.stringify({ stdout: observedOutput, stderr: "" }, null, 2) : "",
+        result.metadata.exit, terminalReceipt(result.metadata.exit, result.metadata.pid, result.metadata.process_id,
           reason === "lease" ? "background process exceeded lease before readiness window" : "background process aborted before readiness window")))
       expect(result.metadata.output).toBe(result.output)
     } finally { await ProcessSupervisor.disposeLiveProcessesUnder(project.path) }

@@ -16,3 +16,5 @@
 - [当前来源修复准备](final-source-preparation.json)：实际列宽批量读取、967条原生断言、136项聚焦合同、最终类型/文档/审计，以及补齐DB16的双语日志；最终完整CI和发布继续进行。
 
 - [完整待推集合复核](pending-source-review.json)：后端45项、双项目原完整checker、HUD数据6项及当前3715语言key/类型/样式/build；含原失败与尚未发布的边界。
+
+- [完整 CI 合同修复](ci-contract-repair.json)：三平台各893份最终失败集；12份原文件92项427断言、真实权限事件同步与双轮次Mission结清，以及待完成的新来源发布验收。

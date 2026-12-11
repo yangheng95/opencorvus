@@ -635,10 +635,10 @@ describe("real local streaming compaction transport", () => {
                   function: expect.objectContaining({ name: CompactionEvidenceReader.TOOL_NAME }),
                 }),
                 expect.objectContaining({
-                  function: expect.objectContaining({ name: CompactionWorkingContext.TOOL_NAME }),
+                  function: expect.objectContaining({ name: CompactionUserText.TOOL_NAME }),
                 }),
                 expect.objectContaining({
-                  function: expect.objectContaining({ name: CompactionUserText.TOOL_NAME }),
+                  function: expect.objectContaining({ name: CompactionWorkingContext.TOOL_NAME }),
                 }),
               ],
             })

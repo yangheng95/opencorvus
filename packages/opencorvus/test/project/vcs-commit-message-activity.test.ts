@@ -4,6 +4,7 @@ import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { EffectiveConfig } from "@/config/effective"
 import { Auth } from "@/auth"
 import { Provider } from "@/provider/provider"
+import { ProviderTransform } from "@/provider/transform"
 import { ProviderLLM } from "@/provider/llm"
 import { streamCommitMessage } from "@/project/vcs-commit-message"
 import { Vcs } from "@/project/vcs"
@@ -62,7 +63,7 @@ for (const oauth of [false, true])
     })
     const instructions = expect.stringContaining("Generate exactly one concise Git commit subject")
     expect(language.doStreamCalls[0]!.prompt).toEqual([
-      ...(oauth ? [] : [{ role: "system", content: instructions }]),
+      { role: "system", content: instructions },
       { role: "user", content: [{ type: "text", text: expect.stringContaining("### src/example.ts") }] },
     ])
     expect(language.doStreamCalls[0]!.providerOptions).toEqual({
@@ -71,7 +72,7 @@ for (const oauth of [false, true])
         promptCacheKey: "session-vcs-activity",
         textVerbosity: "low",
         reasoningEffort: "low",
-        ...(oauth ? { instructions } : {}),
+        ...(oauth ? { instructions: ProviderTransform.OPENAI_OAUTH_BASE_INSTRUCTIONS } : {}),
       },
     })
   })
