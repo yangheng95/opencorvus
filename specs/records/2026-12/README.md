@@ -1,5 +1,6 @@
 # 2026-12 Records
 
+- [Harness 收敛重构 Step 07a：按需执行 `Snapshot` 与 `SessionSummary`，消除纯文本与只读步的 Git 热路径开销](2026-12-11-harness-step07a-on-demand-snapshot-and-summary.md)
 - [Harness 收敛重构 Step 06a：`Truncate.output` 无 `read` 恢复面时返回确定性头尾预览](2026-12-11-harness-step06a-truncate-lossy-head-tail-preview.md)
 - [Harness 收敛重构 Step 04：解锁会话权限模式动态生效并将只读 `skill`/`mission_skill` 归类为本地观察](2026-12-11-harness-step04-dynamic-permission-mode-and-skill-readonly.md)
 - [Harness 收敛重构 Step 03：`run_script` 收敛至跨平台低资源 QuickJS WASM 内存沙箱](2026-12-11-harness-step03-run-script-quickjs-wasm-isolation.md)

@@ -49,6 +49,7 @@ import {
   materializeToolResultInlineAttachments,
 } from "@/tool/result-attachment-materialization"
 import { Instance } from "@/project/instance"
+import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
 import { normalizeToolResult } from "./tool-result-normalization"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
@@ -1060,14 +1061,50 @@ export namespace SessionProcessor {
                 // The SDK stringifies input errors before tool-error. Preserve the
                 // preceding validation fact; dynamic alone also describes MCP execution.
                 const invalidToolCalls = new Set<string>()
-                const preparedSteps: Array<{ snapshot: string | undefined }> = []
+                type PreparedStepState = {
+                  snapshot: string | undefined
+                  snapshotTracked: boolean
+                  snapshotPromise?: Promise<string | undefined>
+                }
+                const preparedSteps: PreparedStepState[] = []
+                let activeStepState: PreparedStepState | undefined
+                let currentStepState: PreparedStepState | undefined
                 let preparation: Promise<unknown> | undefined
+                const ensureStepSnapshotBeforeMutation = (
+                  stepState: PreparedStepState | undefined,
+                ): Promise<string | undefined> => {
+                  if (!stepState) return Promise.resolve(undefined)
+                  if (stepState.snapshotTracked) return Promise.resolve(stepState.snapshot)
+                  if (!stepState.snapshotPromise) {
+                    stepState.snapshotPromise = (async () => {
+                      run.signal.throwIfAborted()
+                      const tracked = await Snapshot.track()
+                      run.signal.throwIfAborted()
+                      stepState.snapshot = tracked
+                      stepState.snapshotTracked = true
+                      if (
+                        tracked &&
+                        (currentStepState === stepState || (!currentStepState && activeStepState === stepState))
+                      ) {
+                        snapshot = tracked
+                      }
+                      return tracked
+                    })()
+                  }
+                  return stepState.snapshotPromise
+                }
                 await using _preparationSettlement = {
                   async [Symbol.asyncDispose]() {
                     // The SDK producer can still be preparing after the abortable
                     // consumer exits. Join it before attempt cleanup owns its Parts;
                     // the stream/abort path already carries its failure outcome.
-                    if (preparation) await Promise.allSettled([preparation])
+                    const pending: Promise<unknown>[] = []
+                    if (preparation) pending.push(preparation)
+                    if (activeStepState?.snapshotPromise) pending.push(activeStepState.snapshotPromise)
+                    if (currentStepState?.snapshotPromise && currentStepState !== activeStepState) {
+                      pending.push(currentStepState.snapshotPromise)
+                    }
+                    if (pending.length) await Promise.allSettled(pending)
                   },
                 }
                 const stream = await LLM.stream({
@@ -1099,32 +1136,55 @@ export namespace SessionProcessor {
                               if (sdkExecutions.get(toolCallID) === execution) execution.settled = true
                               run.resume(toolPauseOwner(toolCallID))
                             }
-                            try {
-                              const output = execute(...args)
-                              if (
-                                output &&
-                                typeof (output as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function"
-                              ) {
-                                // SDK streaming Tool outputs must remain AsyncIterable,
-                                // rather than becoming a Promise of an iterator object.
-                                const iterable = output as AsyncIterable<unknown>
-                                return (async function* () {
-                                  try {
-                                    yield* iterable
-                                  } finally {
-                                    settle()
-                                  }
-                                })()
+                            const invokeExecute = () => {
+                              try {
+                                const output = execute(...args)
+                                if (
+                                  output &&
+                                  typeof (output as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function"
+                                ) {
+                                  // SDK streaming Tool outputs must remain AsyncIterable,
+                                  // rather than becoming a Promise of an iterator object.
+                                  const iterable = output as AsyncIterable<unknown>
+                                  return (async function* () {
+                                    try {
+                                      yield* iterable
+                                    } finally {
+                                      settle()
+                                    }
+                                  })()
+                                }
+                                if (output && typeof (output as PromiseLike<unknown>).then === "function") {
+                                  return Promise.resolve(output).finally(settle)
+                                }
+                                settle()
+                                return output
+                              } catch (error) {
+                                settle()
+                                throw error
                               }
-                              if (output && typeof (output as PromiseLike<unknown>).then === "function") {
-                                return Promise.resolve(output).finally(settle)
-                              }
-                              settle()
-                              return output
-                            } catch (error) {
-                              settle()
-                              throw error
                             }
+                            const targetStep = activeStepState ?? currentStepState
+                            const mayMutate =
+                              mcpAppToolLifecycles.has(name) || !isWorkspaceReadOnlyBuiltin(name, args[0])
+                            if (mayMutate && targetStep && !targetStep.snapshotTracked) {
+                              return ensureStepSnapshotBeforeMutation(targetStep).then(
+                                () => {
+                                  try {
+                                    run.signal.throwIfAborted()
+                                  } catch (error) {
+                                    settle()
+                                    throw error
+                                  }
+                                  return invokeExecute()
+                                },
+                                (error) => {
+                                  settle()
+                                  throw error
+                                },
+                              )
+                            }
+                            return invokeExecute()
                           },
                         }),
                       ]
@@ -1133,16 +1193,19 @@ export namespace SessionProcessor {
                   prepareStep: (step) => {
                     const preparing = (async () => {
                       run.signal.throwIfAborted()
-                      const stepSnapshot = await Snapshot.track()
-                      run.signal.throwIfAborted()
+                      const stepStartPartID = allocateAttemptPartID(run.attempt)
                       await Session.updatePart({
-                        id: allocateAttemptPartID(run.attempt),
+                        id: stepStartPartID,
                         messageID: input.assistantMessage.id,
                         sessionID: input.sessionID,
-                        snapshot: stepSnapshot,
                         type: "step-start",
                       })
-                      preparedSteps.push({ snapshot: stepSnapshot })
+                      const stepState: PreparedStepState = {
+                        snapshot: undefined,
+                        snapshotTracked: false,
+                      }
+                      preparedSteps.push(stepState)
+                      activeStepState = stepState
                       run.signal.throwIfAborted()
                       return await streamInput.prepareStep?.(step)
                     })()
@@ -1513,6 +1576,7 @@ export namespace SessionProcessor {
                       case "start-step": {
                         const prepared = preparedSteps.shift()
                         if (!prepared) throw new Error("Provider step started without its committed Session boundary")
+                        currentStepState = prepared
                         snapshot = prepared.snapshot
                         semanticChunkAccepted = true
                         break
@@ -1540,11 +1604,16 @@ export namespace SessionProcessor {
                             write: input.assistantMessage.tokens.cache.write + usage.tokens.cache.write,
                           },
                         }
+                        if (currentStepState?.snapshotPromise) {
+                          await currentStepState.snapshotPromise
+                        }
+                        const stepTrackedSnapshot = currentStepState ? currentStepState.snapshot : snapshot
+                        const finishSnapshot = stepTrackedSnapshot ? await Snapshot.track() : undefined
                         {
                           await Session.updatePartWithSignal(run.signal, {
                             id: allocateAttemptPartID(run.attempt),
                             reason: value.finishReason,
-                            snapshot: await Snapshot.track(),
+                            ...(finishSnapshot ? { snapshot: finishSnapshot } : {}),
                             messageID: input.assistantMessage.id,
                             sessionID: input.assistantMessage.sessionID,
                             type: "step-finish",
@@ -1554,8 +1623,9 @@ export namespace SessionProcessor {
                           })
                         }
                         await Session.updateMessage(input.assistantMessage)
-                        if (snapshot) {
-                          const patch = await Snapshot.patch(snapshot)
+                        let patchPersisted = false
+                        if (stepTrackedSnapshot) {
+                          const patch = await Snapshot.patch(stepTrackedSnapshot)
                           Snapshot.assertPatchEvidenceIntegrity(patch)
                           if (patch.files.length) {
                             await Session.updatePartWithSignal(run.signal, {
@@ -1566,13 +1636,20 @@ export namespace SessionProcessor {
                               hash: patch.hash,
                               files: patch.files,
                             })
+                            patchPersisted = true
                           }
-                          snapshot = undefined
                         }
-                        await SessionSummary.summarize({
-                          sessionID: input.sessionID,
-                          messageID: input.assistantMessage.parentID,
-                        })
+                        if (activeStepState === currentStepState) {
+                          activeStepState = undefined
+                        }
+                        currentStepState = undefined
+                        snapshot = preparedSteps[0]?.snapshot
+                        if (patchPersisted) {
+                          await SessionSummary.summarize({
+                            sessionID: input.sessionID,
+                            messageID: input.assistantMessage.parentID,
+                          })
+                        }
                         if (
                           await CompactionOverflow.isOverflow({
                             tokens: usage.tokens,
