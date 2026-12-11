@@ -1,5 +1,5 @@
 import type { CardNode } from "../store/card-tree"
-import type { AgentActivityRecord } from "./agent-activity"
+import type { AgentActivityRecord, AgentActivityStatus } from "./agent-activity"
 import type { IconName } from "../components/ui/Icon"
 import { CONVERSATION_AGENT_ACTIVITY_LIMIT } from "@opencorvus-ai/transport-protocol"
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "./timeline-order"
@@ -280,6 +280,78 @@ export function subagentProgressEvents(input: {
     })
   }
   return events.slice(-CONVERSATION_AGENT_ACTIVITY_LIMIT)
+}
+
+export interface SubagentStatusLine {
+  text: string
+  tone: "neutral" | "error"
+  mono?: boolean
+}
+
+export function subagentTaskHeadline(
+  record: Pick<AgentActivityRecord, "inputPreview">,
+  limit = 120,
+): string {
+  const raw = String(record.inputPreview?.text || "")
+  if (!raw.trim()) return ""
+  const lines = raw.split(/\r?\n/)
+  let picked = ""
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed) continue
+    if (/^```/.test(trimmed) || /^[-*_]{3,}$/.test(trimmed)) continue
+    const cleaned = trimmed
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^>\s?/, "")
+      .replace(/^(?:[-*+]|\d+[.)])\s+/, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .trim()
+    if (cleaned) {
+      picked = cleaned
+      break
+    }
+  }
+  return compactProgressText(picked || raw, limit)
+}
+
+export function subagentLatestStatusLine(
+  events: readonly SubagentProgressEvent[],
+  status: AgentActivityStatus,
+  formatEditedFiles: (files: string) => string,
+): SubagentStatusLine | null {
+  if (events.length === 0) return null
+  const formatEvent = (event: SubagentProgressEvent): SubagentStatusLine => {
+    if (event.kind === "error") return { text: event.text, tone: "error" }
+    if (event.kind === "tool") {
+      const joined = event.detail ? `${event.label} · ${event.detail}` : event.label
+      return { text: compactProgressText(joined, 140), tone: "neutral", mono: true }
+    }
+    if (event.kind === "patch") {
+      return { text: compactProgressText(formatEditedFiles(event.files.join(", ")), 140), tone: "neutral", mono: true }
+    }
+    if (event.kind === "file") {
+      return { text: compactProgressText(event.filename, 140), tone: "neutral", mono: true }
+    }
+    return { text: compactProgressText(event.text, 160), tone: "neutral" }
+  }
+
+  if (status === "error") {
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      if (events[i]!.kind === "error") return formatEvent(events[i]!)
+    }
+  }
+  if (status === "running" || status === "pending") {
+    for (let i = events.length - 1; i >= 0; i -= 1) {
+      const event = events[i]!
+      if (event.kind === "tool" && event.status === "running") return formatEvent(event)
+    }
+    return formatEvent(events[events.length - 1]!)
+  }
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const event = events[i]!
+    if (event.kind === "text" || event.kind === "error") return formatEvent(event)
+  }
+  return formatEvent(events[events.length - 1]!)
 }
 
 export function subagentGridItemForSession(

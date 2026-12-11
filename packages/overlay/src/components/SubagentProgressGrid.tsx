@@ -1,97 +1,39 @@
-import { For, Show, Switch, Match, createMemo, type Accessor } from "solid-js"
+import { Show, Switch, Match, createMemo, type Accessor } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { selectedTaskDirectory } from "../store/board"
 import {
   subagentDisplayRole,
+  subagentLatestStatusLine,
   subagentProgressCardID,
   subagentProgressEvents,
-  type SubagentProgressEvent,
+  subagentTaskHeadline,
   type SubagentSessionRow,
 } from "../utils/subagent-presentation"
-import { stageAccent } from "../utils/card-color"
 import { t } from "../utils/i18n"
 import { summarizeTodos } from "../utils/todos"
-import { Avatar } from "./Avatar"
 import { TodoProgress } from "./TodoProgress"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { StatusIndicator } from "./ui/StatusIndicator"
 import { isAgentActivityTerminalStatus } from "../utils/agent-activity"
-import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
-import { StaticTextPart } from "./TextPart"
 import { SubagentSessionIdentity } from "./SubagentSessionIdentity"
 
-const SUBAGENT_PROGRESS_PREVIEW_LIMIT = 4
-
-function SubagentProgressEventRow(props: { event: SubagentProgressEvent }) {
+function SubagentStatusGlyph(props: { status: SubagentSessionRow["activity"]["status"]; label: string }) {
   return (
-    <span
-      class="subagent-progress-event"
-      data-kind={props.event.kind}
-      data-status={props.event.kind === "tool" ? props.event.status : undefined}
-    >
-      <Switch>
-        <Match when={props.event.kind === "tool"}>
-          {(_) => {
-            const event = props.event as Extract<SubagentProgressEvent, { kind: "tool" }>
-            return (
-              <>
-                <Icon name={event.icon} size="compact" />
-                <span class="subagent-progress-event__main">
-                  <span class="subagent-progress-event__label">{event.label}</span>
-                  <Show when={event.detail}>
-                    <span class="subagent-progress-event__detail">{event.detail}</span>
-                  </Show>
-                </span>
-              </>
-            )
-          }}
+    <span class="subagent-progress-card__glyph" data-status={props.status} aria-hidden="true">
+      <Switch
+        fallback={
+          <StatusIndicator status={props.status} label={props.label} appearance="dot" aria-hidden="true" />
+        }
+      >
+        <Match when={props.status === "completed"}>
+          <Icon name="check" size="compact" />
         </Match>
-        <Match when={props.event.kind === "patch"}>
-          {(_) => {
-            const event = props.event as Extract<SubagentProgressEvent, { kind: "patch" }>
-            return (
-              <>
-                <Icon name="edit" size="compact" />
-                <span class="subagent-progress-event__main">
-                  {t("subagent.progress.edited_files", { files: event.files.join(", ") })}
-                </span>
-              </>
-            )
-          }}
+        <Match when={props.status === "error"}>
+          <Icon name="status-failed" size="compact" />
         </Match>
-        <Match when={props.event.kind === "file"}>
-          {(_) => {
-            const event = props.event as Extract<SubagentProgressEvent, { kind: "file" }>
-            return (
-              <>
-                <Icon name="file-document" size="compact" />
-                <span class="subagent-progress-event__main">{event.filename}</span>
-              </>
-            )
-          }}
-        </Match>
-        <Match when={props.event.kind === "error"}>
-          {(_) => {
-            const event = props.event as Extract<SubagentProgressEvent, { kind: "error" }>
-            return (
-              <>
-                <Icon name="status-failed" size="compact" />
-                <span class="subagent-progress-event__main">{event.text}</span>
-              </>
-            )
-          }}
-        </Match>
-        <Match when={props.event.kind === "text"}>
-          {(_) => {
-            const event = props.event as Extract<SubagentProgressEvent, { kind: "text" }>
-            return (
-              <>
-                <Icon name="message" size="compact" />
-                <span class="subagent-progress-event__main">{event.text}</span>
-              </>
-            )
-          }}
+        <Match when={props.status === "skipped"}>
+          <Icon name="status-cancelled" size="compact" />
         </Match>
       </Switch>
     </span>
@@ -113,7 +55,13 @@ function SubagentProgressCard(props: {
     subagentProgressEvents({
       record: record(),
       directory: selectedTaskDirectory(),
-    }).slice(-SUBAGENT_PROGRESS_PREVIEW_LIMIT),
+    }),
+  )
+  const taskHeadline = createMemo(() => subagentTaskHeadline(record()))
+  const latestLine = createMemo(() =>
+    subagentLatestStatusLine(events(), record().status, (files) =>
+      t("subagent.progress.edited_files", { files }),
+    ),
   )
   const todoSummary = createMemo(() => summarizeTodos(record().todos))
   const terminal = createMemo(() => isAgentActivityTerminalStatus(record().status))
@@ -122,7 +70,13 @@ function SubagentProgressCard(props: {
       ? t("subagent.progress.waiting")
       : t("subagent.progress.no_activity"),
   )
-  const inputPreview = () => String(record().inputPreview?.text || "").trim()
+  const primaryLine = () => taskHeadline() || latestLine()?.text || emptyActivityLabel()
+  const primaryLineTone = () => (!taskHeadline() && latestLine()?.tone === "error" ? "error" : "neutral")
+  const secondaryLine = () => {
+    const line = latestLine()
+    if (!line || !taskHeadline() || line.text === taskHeadline()) return null
+    return line
+  }
 
   const open = () => props.onOpen(sessionID())
 
@@ -134,31 +88,31 @@ function SubagentProgressCard(props: {
       data-status={record().status}
       data-active={String(active())}
       data-agent={role()}
-      style={{ "--card-stage": stageAccent(role()) }}
       onClick={open}
     >
       <header class="subagent-progress-card__header">
         <span class="subagent-progress-card__identity">
-          <Avatar role={role()} status={record().status} />
-          <strong>
+          <SubagentStatusGlyph status={record().status} label={statusLabel()} />
+          <span class="subagent-progress-card__role">
             <SubagentSessionIdentity identity={identity()} />
-          </strong>
+          </span>
+          <span
+            class="subagent-progress-card__headline"
+            data-tone={primaryLineTone()}
+            title={primaryLine()}
+          >
+            {primaryLine()}
+          </span>
         </span>
         <div class="subagent-progress-card__actions">
           <span class="subagent-progress-card__status" data-status={record().status}>
-            <StatusIndicator
-              status={record().status}
-              label={statusLabel()}
-              appearance="dot"
-              aria-hidden="true"
-            />
             <span>{statusLabel()}</span>
           </span>
           <Button
             type="button"
             class="subagent-progress-card__activation"
             variant="ghost"
-            size="mini"
+            size="icon"
             tone="neutral"
             aria-label={t("subagent.progress.open", { agent: identity().label })}
             title={t("subagent.progress.open", { agent: identity().label })}
@@ -167,30 +121,28 @@ function SubagentProgressCard(props: {
               open()
             }}
           >
-            {t("common.open")}
             <Icon name="arrow-up-right" size="compact" />
           </Button>
         </div>
       </header>
-      <div
-        class="subagent-progress-card__events"
-        role="log"
-        aria-label={t("subagent.progress.activity", { agent: identity().label })}
-      >
-        <Show when={inputPreview()}>
-          {(preview) => (
-            <DelegatedContextDisclosure id={`delegated-context:subagent:${sessionID()}`} kind="input">
-              <StaticTextPart text={preview()} />
-            </DelegatedContextDisclosure>
-          )}
-        </Show>
-        <Show
-          when={events().length > 0}
-          fallback={<span class="subagent-progress-card__waiting">{emptyActivityLabel()}</span>}
-        >
-          <For each={events()}>{(event) => <SubagentProgressEventRow event={event} />}</For>
-        </Show>
-      </div>
+      <Show when={secondaryLine()}>
+        {(line) => (
+          <div
+            class="subagent-progress-card__events"
+            role="log"
+            aria-label={t("subagent.progress.activity", { agent: identity().label })}
+          >
+            <span
+              class="subagent-progress-event"
+              data-tone={line().tone}
+              data-mono={line().mono ? "true" : undefined}
+              title={line().text}
+            >
+              {line().text}
+            </span>
+          </div>
+        )}
+      </Show>
       <Show when={todoSummary().total > 0}>
         <footer class="subagent-progress-card__footer">
           <TodoProgress summary={todoSummary()} variant="subagent" terminal={terminal()} />
@@ -213,8 +165,47 @@ export function SubagentProgressGrid(props: {
       return row ? [row] : []
     })
   })
+  const counts = createMemo(() => {
+    let completed = 0
+    let running = 0
+    let error = 0
+    for (const row of rows()) {
+      if (row.activity.status === "completed") completed += 1
+      else if (row.activity.status === "running" || row.activity.status === "pending") running += 1
+      else if (row.activity.status === "error") error += 1
+    }
+    return { completed, running, error }
+  })
   return (
-    <section class="subagent-progress-grid" aria-label={t("subagent.progress.grid_label")}>
+    <section
+      class="subagent-progress-grid"
+      data-count={rows().length}
+      aria-label={t("subagent.progress.grid_label")}
+    >
+      <Show when={rows().length > 1}>
+        <div class="subagent-progress-grid__head">
+          <span class="subagent-progress-grid__title">
+            {t("subagent.progress.ledger_heading", { count: rows().length })}
+          </span>
+          <span class="subagent-progress-grid__summary">
+            <Show when={counts().completed > 0}>
+              <span>
+                {counts().completed} {t("agent_rail.status.completed")}
+              </span>
+            </Show>
+            <Show when={counts().running > 0}>
+              <span data-status="running">
+                {counts().running} {t("agent_rail.status.running")}
+              </span>
+            </Show>
+            <Show when={counts().error > 0}>
+              <span data-status="error">
+                {counts().error} {t("agent_rail.status.error")}
+              </span>
+            </Show>
+          </span>
+        </div>
+      </Show>
       <Key each={rows()} by="sessionID">
         {(row) => (
           <SubagentProgressCard

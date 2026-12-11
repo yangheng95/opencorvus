@@ -53,43 +53,34 @@ body {
   --card-stage-warn: var(--warn);
   --card-stage-danger: var(--bad);
 
-  /* Per-stage rail tokens. Each projected agent / phase has its own hue so
-     the conversation reads as a multi-actor stream and every stage emitted
-     by the current card-color projection resolves to a visible rail.
+  /* Achromatic studio rails: role identity is conveyed by typography and
+   * monospace role tags, never by per-role rainbow washes or colored card frames. */
+  --card-stage-user: var(--border-strong);
+  --card-stage-assistant: var(--border-strong);
+  --card-stage-system: var(--border-strong);
+  --card-stage-orchestrator: var(--border-strong);
+  --card-stage-mission: var(--border-strong);
+  --card-stage-intent-analysis: var(--border-strong);
+  --card-stage-spec: var(--border-strong);
+  --card-stage-requirements: var(--border-strong);
+  --card-stage-frontend-design: var(--border-strong);
+  --card-stage-frontend-research: var(--border-strong);
+  --card-stage-visual-qa: var(--border-strong);
+  --card-stage-architect: var(--border-strong);
+  --card-stage-goal-workload-analyst: var(--border-strong);
+  --card-stage-planner: var(--border-strong);
+  --card-stage-executor: var(--border-strong);
+  --card-stage-build: var(--border-strong);
+  --card-stage-explore: var(--border-strong);
+  --card-stage-deep-research: var(--border-strong);
+  --card-stage-acceptance: var(--border-strong);
+  --card-stage-integrity: var(--border-strong);
+  --card-stage-fact-check: var(--border-strong);
+  --card-stage-tool: var(--border-strong);
 
-     Theme-adaptive: every value is derived from --accent / --good /
-     --warn / --bad (themed per light / dark / vscode-dark) via
-     color-mix, so swapping themes recolors the rails consistently
-     instead of hardcoded hex landing wrong on light/vscode-dark. */
-  --card-stage-user: var(--accent);
-  --card-stage-assistant: color-mix(in oklch, var(--good) 75%, var(--accent) 25%);
-  --card-stage-system: var(--warn);
-  --card-stage-orchestrator: color-mix(in oklch, var(--accent) 80%, var(--bad) 20%);
-  --card-stage-mission: color-mix(in oklch, var(--accent) 62%, var(--good) 38%);
-  --card-stage-intent-analysis: color-mix(in oklch, var(--accent) 54%, var(--warn) 46%);
-  --card-stage-spec: color-mix(in oklch, var(--good) 50%, var(--accent) 50%);
-  --card-stage-requirements: var(--warn);
-  --card-stage-frontend-design: color-mix(in oklch, var(--bad) 55%, var(--accent) 45%);
-  --card-stage-frontend-research: color-mix(in oklch, var(--accent) 64%, var(--warn) 36%);
-  --card-stage-visual-qa: color-mix(in oklch, var(--good) 54%, var(--bad) 46%);
-  --card-stage-architect: color-mix(in oklch, var(--accent) 88%, var(--good) 12%);
-  --card-stage-goal-workload-analyst: color-mix(in oklch, var(--warn) 62%, var(--accent) 38%);
-  --card-stage-planner: color-mix(in oklch, var(--accent) 70%, var(--good) 30%);
-  --card-stage-executor: color-mix(in oklch, var(--warn) 80%, var(--bad) 20%);
-  --card-stage-build: color-mix(in oklch, var(--warn) 55%, var(--bad) 45%);
-  --card-stage-explore: color-mix(in oklch, var(--accent) 68%, var(--warn) 32%);
-  --card-stage-deep-research: color-mix(in oklch, var(--accent) 58%, var(--good) 42%);
-  --card-stage-acceptance: color-mix(in oklch, var(--good) 82%, var(--accent) 18%);
-  --card-stage-integrity: color-mix(in oklch, var(--good) 45%, var(--bad) 55%);
-  --card-stage-fact-check: color-mix(in oklch, var(--good) 54%, var(--warn) 46%);
-  --card-stage-tool: color-mix(in srgb, var(--text-soft) 70%, transparent);
-
-  /* System-message tint kept distinct (warn-toned) since system
-     messages are operational notices, not part of the agent
-     stream — the warn palette signals "operator should read". */
-  --card-system-rail: var(--warn);
-  --card-system-bg: var(--warn-dim);
-  --card-system-border: color-mix(in srgb, var(--warn) 28%, transparent);
+  --card-system-rail: var(--border-strong);
+  --card-system-bg: var(--surface-inset);
+  --card-system-border: var(--border);
 }
 
 /* ── Container ────────────────────────────────────────────── */
@@ -478,9 +469,9 @@ body {
   margin-right: var(--ui-gap-xs);
   font-weight: var(--ui-font-weight-strong);
   letter-spacing: var(--ui-letter-spacing-loose);
-  color: color-mix(in srgb, var(--card-stage) 90%, var(--text));
-  background: color-mix(in srgb, var(--card-stage) 18%, transparent);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--card-stage) 28%, transparent);
+  color: var(--text-strong);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
 }
 
 .card__subtitle {
@@ -537,23 +528,25 @@ body {
   align-items: start;
   gap: var(--ui-gap-md);
   margin-top: var(--ui-gap-sm);
-  min-height: calc(38px * var(--ui-scale));
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-medium);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--card-stage, var(--accent)) 20%, var(--divider-soft));
-  background: color-mix(in srgb, var(--card-stage, var(--accent)) 6%, var(--surface-inset));
+  min-height: calc(36px * var(--ui-scale));
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  border-radius: var(--oc-radius-soft);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
 }
 
 .card__agent-summary-label {
   display: inline-flex;
   align-items: center;
   min-height: calc(18px * var(--ui-scale));
-  padding: 0 var(--ui-gap-sm);
-  border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--card-stage, var(--accent)) 14%, var(--surface));
-  color: color-mix(in srgb, var(--card-stage, var(--accent)) 82%, var(--text));
+  padding: 0 var(--ui-gap-xs);
+  border-radius: var(--oc-radius-xs);
+  border: var(--oc-border-width) solid var(--divider-soft);
+  background: var(--surface);
+  color: var(--text-soft);
+  font-family: var(--mono);
   font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-strong);
+  font-weight: var(--ui-font-weight-medium);
   letter-spacing: var(--ui-letter-spacing-normal);
   line-height: var(--ui-line-height-flat);
   white-space: nowrap;
@@ -613,7 +606,7 @@ body {
   width: var(--kb-progress-fill-width);
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent-start) 0%, var(--accent-end) 100%);
+  background: var(--text-soft);
 }
 
 .todo-progress__count {
@@ -689,30 +682,14 @@ body {
   align-items: center;
   gap: var(--ui-gap-xs);
   min-height: calc(20px * var(--ui-scale, 1));
-  padding: var(--ui-gap-3xs) var(--ui-gap-md);
-  border-radius: var(--oc-radius-pill);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   border: var(--oc-border-width) solid var(--divider-soft);
   color: var(--text-muted);
   box-shadow: none;
   letter-spacing: var(--ui-letter-spacing-normal);
   line-height: var(--ui-line-height-flat);
-}
-.card__stat[data-kind="messages"] {
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.card__stat[data-kind="tools"] {
-  background: color-mix(in srgb, var(--warn) 8%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--warn) 18%, transparent);
-}
-.card__stat[data-kind="agents"] {
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.card__stat[data-kind="skills"] {
-  background: color-mix(in srgb, var(--good) 8%, var(--surface-inset));
-  border-color: color-mix(in srgb, var(--good) 18%, transparent);
 }
 
 .card__stat-label {

@@ -2,7 +2,12 @@ import { expect, test } from "bun:test"
 import { CONVERSATION_AGENT_ACTIVITY_STATUSES } from "@opencorvus-ai/transport-protocol"
 import type { AgentActivityRecord, AgentActivityStatus } from "../src/utils/agent-activity"
 import { statusIconName } from "../src/utils/status-mapping"
-import { subagentDisplayRole, subagentSessionRows } from "../src/utils/subagent-presentation"
+import {
+  subagentDisplayRole,
+  subagentLatestStatusLine,
+  subagentSessionRows,
+  subagentTaskHeadline,
+} from "../src/utils/subagent-presentation"
 import { testMessageOrderKey } from "./fixtures/timeline-order"
 
 function activity(input: {
@@ -102,4 +107,43 @@ test("subagent display role resolves specialist agentID when stage is generic as
   expect(subagentDisplayRole({ stage: "planner", agentID: "architect" })).toBe("planner")
   expect(subagentDisplayRole({ stage: "assistant", agentID: "custom-specialist" })).toBe("assistant")
   expect(subagentDisplayRole({ stage: "assistant", agentID: "user" })).toBe("assistant")
+})
+
+test("subagentTaskHeadline surfaces first meaningful delegated task line without markdown noise", () => {
+  expect(
+    subagentTaskHeadline({
+      inputPreview: {
+        messageID: "msg_1",
+        text: "```\n---\n### **核查检查点回卷竞态**并确认锁顺序\n次要细节行",
+      },
+    }),
+  ).toBe("核查检查点回卷竞态并确认锁顺序")
+  expect(
+    subagentTaskHeadline({
+      inputPreview: { messageID: "msg_2", text: "- Run `bun test` across engine" },
+    }),
+  ).toBe("Run `bun test` across engine")
+  expect(subagentTaskHeadline({ inputPreview: undefined })).toBe("")
+})
+
+test("subagentLatestStatusLine prioritizes error facts, active tool commands, and completed summaries", () => {
+  const formatFiles = (files: string) => `Edited ${files}`
+  const events = [
+    { id: "e1", kind: "tool" as const, icon: "terminal" as const, label: "Run command", detail: "bun test", status: "running" as const },
+    { id: "e2", kind: "text" as const, text: "已确认唯一根因并完成修复。" },
+    { id: "e3", kind: "error" as const, text: "protocol/delivery.ts:45 缺少过期 fence 断言" },
+  ]
+  expect(subagentLatestStatusLine(events, "error", formatFiles)).toEqual({
+    text: "protocol/delivery.ts:45 缺少过期 fence 断言",
+    tone: "error",
+  })
+  expect(subagentLatestStatusLine(events.slice(0, 2), "running", formatFiles)).toEqual({
+    text: "Run command · bun test",
+    tone: "neutral",
+    mono: true,
+  })
+  expect(subagentLatestStatusLine(events.slice(0, 2), "completed", formatFiles)).toEqual({
+    text: "已确认唯一根因并完成修复。",
+    tone: "neutral",
+  })
 })

@@ -189,6 +189,7 @@
   "agent_rail.status.unobserved": "状态未记录",
   "agent_rail.view": "查看 {{agent}} · {{status}}",
   "subagent.progress.grid_label": "子 Agent 进展",
+  "subagent.progress.ledger_heading": "委派任务（{{count}}）",
   "subagent.progress.open": "打开 {{agent}} 的完整会话",
   "subagent.progress.activity": "{{agent}} 活动",
   "subagent.progress.waiting": "等待活动…",

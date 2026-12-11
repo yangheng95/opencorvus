@@ -16,6 +16,7 @@
 
 - [工具完整原件的只读入口](2026-12-11-tool-original-navigation.md)
 
+- [Corvus Studio 精密单色工程工作台重构方案（去大面积染色与子 Agent 卡片专业化）](2026-12-11-achromatic-studio-workbench-redesign.md)
 - [Office 产物引擎 P0+P1 深度视觉修复与多 Agent 面板第十六轮角落改进方案（Corvus Satin Round 16）](2026-12-11-office-craft-p0-p1-and-multiagent-round16.md)
 - [工具结果结构化阅读体验重构与 Skill 加载自动完全收起方案](2026-12-11-tool-payload-readability-and-skill-collapse.md)
 - [多 Agent 子代理失败卡、持续目标弹层、命令面板键帽、顶部菜单与全局基础控件第十五轮深度对比改进方案（Corvus Satin Round 15）](2026-12-11-multiagent-corners-round15-audit.md)
