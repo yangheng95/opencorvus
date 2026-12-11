@@ -596,10 +596,6 @@ export type Config = {
      */
     preserve_recent_tokens?: number
     /**
-     * Prune historical tool-result text under context pressure before summary compaction
-     */
-    prune?: boolean
-    /**
      * Minimum combined-window output reservation. The actual request output cap is always reserved; an independent input limit is intersected without subtracting it again.
      */
     reserved?: number
@@ -611,14 +607,6 @@ export type Config = {
      * Fraction of usable context (after reserved buffer) that must be consumed before auto-compaction triggers. Defaults to 0.9 — compact late enough to use more of the available prompt window while still preserving reserved reply headroom.
      */
     threshold?: number
-    /**
-     * Unicode code-point budgets for pressure-triggered tool-result context pruning
-     */
-    tool_result?: {
-      head_chars?: number
-      tail_chars?: number
-      threshold_chars?: number
-    }
   }
   /**
    * Default agent to use when none is specified. Must be a primary agent. When omitted, the built-in default is 'coding'; an invalid configured agent is an error.
