@@ -3931,7 +3931,7 @@ export namespace MCP {
     config: Config.Info
     binding: CatalogToolBinding
     processAuthority: ProcessAuthority
-    expectedOwnerRevision: string
+    expectedOwnerRevision?: string
   }): Promise<Tool> {
     const binding = input.binding
     if (runtimeToolName(binding.server_id, binding.tool_name) !== binding.runtime_name) {
@@ -3946,6 +3946,7 @@ export namespace MCP {
       throw new CatalogBindingStaleError([`tool_binding.${binding.runtime_name}.config_digest`])
     }
     const assertOwnerRevision = async () => {
+      if (input.expectedOwnerRevision === undefined) return
       const current = await observedCatalogSnapshot(input.config)
       if (current.owner_revision !== input.expectedOwnerRevision) {
         throw new CatalogBindingStaleError(["owner_revision_vector.mcp-config"])

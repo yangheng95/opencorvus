@@ -4,7 +4,7 @@ import { Tool } from "./tool"
 
 export const CAPABILITY_SEARCH_TOOL_ID = "capability_search" as const
 const CAPABILITY_SEARCH_DESCRIPTION =
-  'Discover and activate specialist or extension capabilities not already callable. Use available routine tools directly. Non-empty queries automatically activate up to five matched visible authorized extension leaves in one call (pass auto_reveal=false to browse metadata only, or pass exact_refs directly). Deactivate unused extensions with deactivate_refs. Non-empty structural filters are ANDed; queries=[] or [""] browses without activating. For held Expert Squads use kinds=["expert_squad"] and omit next_owner_kinds or use ["create_task_with_expert_squad"].'
+  "Search for and activate extension tools, MCP integrations, skills, or Expert Squads not already in your routine toolset. Non-empty queries automatically activate up to five matched authorized extensions so you can call them immediately (pass auto_reveal=false or empty queries to browse metadata only)."
 
 export const CapabilitySearchTool = Tool.define(CAPABILITY_SEARCH_TOOL_ID, async () => {
   return {

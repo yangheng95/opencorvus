@@ -1,12 +1,10 @@
 import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
-import { CatalogOccurrenceBinding } from "../../src/capability/catalog-binding"
 import { bindHarnessProjection, harnessGrantedRefs } from "../../src/capability/harness-projection"
 import type { Config } from "../../src/config/config"
 import { Identifier } from "../../src/id/id"
-import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Message, Session } from "../../src/session"
-import { SessionLoop, visibleChatSkillNames } from "../../src/session/loop"
+import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import type { SessionProcessor } from "../../src/session/processor"
 import { SessionRuntimeContractStore } from "../../src/session/runtime-contract"
@@ -18,7 +16,11 @@ import { visibleExecutionToolIDs } from "../../src/tool/execution-surface"
 import type { ProviderToolNameOwner } from "../../src/tool/provider-name-authority"
 import { jsonSchema, tool, type Tool as AITool } from "ai"
 import { capabilityRevealOccurrenceParts, normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
-import { capabilityRevealBaseDefinitions, foldCapabilityRevealReceipts } from "../../src/capability/reveal-receipt"
+import {
+  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
+  capabilityRevealBaseDefinitions,
+  foldCapabilityRevealReceipts,
+} from "../../src/capability/reveal-receipt"
 import { routineToolRefs } from "../../src/capability/routine-tools"
 
 export async function bindTestCapabilityOccurrence(input: {
@@ -44,7 +46,6 @@ export async function bindTestCapabilityOccurrence(input: {
       kind: "user_content",
     })
   }
-  const refreshedParent = await MessageStore.get({ sessionID: input.session.id, messageID: input.assistant.parentID })
   const runtimeContract = SessionRuntimeContractStore.get(input.session.id)
   const grants = await SessionLoop.resolveOccurrenceHarnessGrants({
     runtimeContract,
@@ -75,66 +76,32 @@ export async function bindTestCapabilityOccurrence(input: {
     permission,
     switches: input.tools,
   })
-  const materializationScope = await CatalogOccurrenceBinding.materializationScope({
-    model: input.model,
-    config: input.config,
-  })
   const occurrenceAssistant = {
     ...input.assistant,
     acceptedInputMessageIDs: [input.assistant.parentID],
   }
-  let binding = CatalogOccurrenceBinding.bindingFromInput(refreshedParent)
-  let payload
-  if (binding) {
-    payload = await CatalogOccurrenceBinding.read({ projectID: Instance.project.id, binding })
-    await Session.beginAssistantReply(occurrenceAssistant)
-  } else {
-    const explicitSkillNames = visibleChatSkillNames(input.messages)
-    const permanentRefs = routineToolRefs({
-      harness: grants,
-      visibleToolIDs: executionToolIDs,
-    })
-    const permanentProviderBaseDefinition = await SessionLoop.resolvePermanentProviderBaseDefinition({
-      model: input.model,
-      agent: { ...input.agent, permission },
-      agentID: input.agentID,
-      sessionKind: input.session.kind,
-      config: input.config,
-      toolRefs: permanentRefs,
-      availableToolNames: executionToolIDs,
-      explicitSkillNames,
-      runtimeContract: SessionRuntimeContractStore.get(input.session.id),
-      reservedProviderTools: input.reservedProviderTools,
-    })
-    const catalog = await RuntimeCapabilityCatalog.snapshot({
-      config: input.config,
-      sessionID: input.session.id,
-      agentID: input.agentID,
-      executionToolIDs,
-      harnessGrants: grants,
-      permission,
-      toolSwitches: input.tools,
-    })
-    payload = CatalogOccurrenceBinding.payload({
-      snapshot: catalog.snapshot,
-      mcpToolParentBindings: catalog.mcpToolParentBindings,
-      materializationScope,
-      permanentProviderBaseDefinition,
-      runtimeContract,
-    })
-    binding = await CatalogOccurrenceBinding.publish({ projectID: Instance.project.id, payload })
-    await CatalogOccurrenceBinding.bindAndBeginAssistant({
-      projectID: Instance.project.id,
-      assistant: occurrenceAssistant,
-      parent: refreshedParent,
-      binding,
-    })
-  }
+  await Session.beginAssistantReply(occurrenceAssistant)
+  const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
+    config: input.config,
+    sessionID: input.session.id,
+    agentID: input.agentID,
+    executionToolIDs,
+    harnessGrants: grants,
+    permission,
+    toolSwitches: input.tools,
+  })
+  const permanentRefs = routineToolRefs({
+    harness: grants,
+    visibleToolIDs: executionToolIDs,
+  })
+  const harnessProjection = bindHarnessProjection(grants, {
+    catalogRevision: liveCatalog.snapshot.catalog_revision,
+  })
   return {
     grants,
-    binding,
-    payload,
-    harnessProjection: bindHarnessProjection(grants, binding),
+    liveCatalog,
+    permanentRefs,
+    harnessProjection,
     ref(localRef: string): CapabilityRef {
       const matches = harnessGrantedRefs(grants, "execute").filter(
         (ref) => ref.kind !== "capability_set" && ref.local_ref === localRef,
@@ -176,7 +143,6 @@ export async function resolveTestCapabilityTools(input: {
       }),
     }))
   const occurrence = await bindTestCapabilityOccurrence({ ...input, reservedProviderTools })
-  const stableHarnessProjection = occurrence.harnessProjection
   const resolve = () =>
     SessionLoop.resolveTools({
       agent: input.agent,
@@ -189,15 +155,21 @@ export async function resolveTestCapabilityTools(input: {
       tools: input.tools,
       includeMcpTools: input.includeMcpTools,
       extra: input.extra,
-      harnessProjection: stableHarnessProjection,
+      harnessGrants: occurrence.grants,
+      liveCatalog: occurrence.liveCatalog,
       occurrenceID: input.assistant.parentID,
       reservedProviderTools,
     })
   let tools = await resolve()
   const searchTool = tools.capability_search
   if (!searchTool) throw new Error("Test occurrence has no capability_search Tool.")
-  const baseProviderNames = occurrence.payload.permanent_provider_base_definition.provider_names.filter(
-    (name) => !reservedProviderTools.some((reservation) => reservation.name === name),
+  const permanentNameSet = new Set([
+    "capability_search",
+    ...occurrence.permanentRefs.map((ref) => ref.local_ref),
+  ])
+  const baseProviderNames = Object.keys(tools).filter(
+    (name) =>
+      permanentNameSet.has(name) && !reservedProviderTools.some((reservation) => reservation.name === name),
   )
   const baseDefinition = capabilityRevealBaseDefinitions([
     ...baseProviderNames.map((name) => normalizedProviderToolDefinition(name, tools[name]!)),
@@ -209,20 +181,8 @@ export async function resolveTestCapabilityTools(input: {
       sessionID: input.session.id,
       occurrenceID: input.assistant.parentID,
     }),
-    harnessProjectionHash: stableHarnessProjection.projection_hash,
-    catalogSnapshotRef: stableHarnessProjection.catalog_snapshot_ref,
-    catalogSnapshotHash: stableHarnessProjection.catalog_snapshot_hash,
     baseDefinition,
   })
-  if (prior.revision === 0) {
-    const initialToolNames = Object.keys(tools).sort()
-    const expectedInitialToolNames = [...baseProviderNames].sort()
-    if (JSON.stringify(initialToolNames) !== JSON.stringify(expectedInitialToolNames)) {
-      throw new Error(
-        `Initial Provider surface must contain ${expectedInitialToolNames.join(",")}; found ${initialToolNames.join(",") || "<none>"}.`,
-      )
-    }
-  }
   const activeRefs = [...new Set(input.activeLocalRefs ?? [])]
     .filter((localRef) => !baseProviderNames.includes(localRef))
     .map((localRef) => occurrence.ref(localRef))
@@ -232,19 +192,19 @@ export async function resolveTestCapabilityTools(input: {
     const search = tools.capability_search
     if (!search?.execute) throw new Error("Test occurrence has no capability_search Tool.")
     const revealResult = (await search.execute(
-      { queries: [""], exact_refs: exactRefs, deactivate_refs: [], limit: 5 },
+      { queries: [""], exact_refs: exactRefs, limit: 5 },
       {
         toolCallId: `call_test_reveal_${offset}_${Identifier.ascending("part")}`,
         messages: [],
         abortSignal: new AbortController().signal,
       },
     )) as { metadata?: Record<string, unknown> }
-    const receipt = revealResult.metadata?.opencorvus_capability_reveal_v2 as
-      | { harness_projection_hash?: unknown }
+    const receipt = revealResult.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] as
+      | { occurrence_id?: unknown }
       | undefined
-    if (receipt?.harness_projection_hash !== occurrence.harnessProjection.projection_hash) {
+    if (receipt?.occurrence_id !== input.assistant.parentID) {
       throw new Error(
-        `Test reveal Harness changed during execution: ${String(receipt?.harness_projection_hash)} != ${occurrence.harnessProjection.projection_hash}.`,
+        `Test reveal occurrence mismatch: ${String(receipt?.occurrence_id)} != ${input.assistant.parentID}.`,
       )
     }
     tools = await resolve()

@@ -13,58 +13,62 @@ universal executable interface.
    owner revision into `capability/catalog.ts`.
 2. `HarnessGrantSet` is pre-materialization authority. It contains one canonical
    list of `{ ref, access, descendant_scope? }` grants and no per-kind arrays.
-3. The authoritative input Message is atomically bound to a content-addressed
-   `CatalogViewSnapshotPayloadV3`. `HarnessProjection` binds the same snapshot
-   ref/hash and cannot expand it.
+3. Each Provider step derives the live in-memory `LiveCapabilityCatalog`
+   directly from `RuntimeCapabilityCatalog.snapshot(...)`, current effective
+   configuration, active role grants, and Host/MCP inventories — with zero
+   per-turn `capability-catalog.json` disk attachment writes, zero user
+   `TextPart.metadata` binding mutations, and zero `StaleCatalogOccurrenceError`
+   lockouts when configuration, Skills, or MCP servers are edited or hot-reloaded.
+   `HarnessProjection` binds the live `catalog_revision` in memory.
 4. Revision zero exposes authorized routine tools directly, including the
    production `skill` loader whenever granted to that Conversation or Task
    identity. A name in the input and a prior search are not prerequisites. The
-   loader ref and normalized definition are part of the same immutable
-   permanent base, active refs, digest, and payload accounting; loading the
-   Skill content remains an ordinary model Tool call. For Task workers and
-   schedulers, their granted platform Registry and runtime-projected tools form
-   the routine base; the specialized Skill loaders retain exact selection.
-   `capability/routine-tools.ts` intersects those grants with model projection,
-   permissions and Message switches. Every role-authorized built-in general tool
-   is directly available, including native Conversation/Mission web, memory,
-   planning, scheduling and panel tools. Its guidance map describes usage only;
-   it cannot narrow tool availability or impose an additional role allowlist.
-   Skill/Mission Skill behavior and external extensions retain their exact
-   on-demand loading contracts. Declared dispatch-stage interfaces also
-   belong to their worker's base. `capability_search` discovers and loads
-   specialist and extension capabilities that are not already callable.
-   A caller-requested JSON-schema response can additionally use the existing
-   reserved `StructuredOutput` response encoder; it is not a capability grant,
-   effect, or permission occurrence, but its normalized Provider definition is
-   included in the immutable base and total payload budget. Non-empty
-   `capability_search` queries (when `auto_reveal` is omitted or `true` and
-   `exact_refs`/`deactivate_refs` are omitted) automatically activate up to five
-   matched visible, authorized, non-permanent extension leaves in the same call
-   within the active-ref and definition budgets; browsing calls (`queries=[]` or
-   `[""]`) or `auto_reveal: false` return metadata only, and explicit
-   `exact_refs` activate the named leaves directly. Under `permission_mode:
-   "full_access"` without an explicit per-agent `primary_assistant_capabilities`
-   override, native conversations automatically authorize installed non-denied
-   Skills whose required tools stay within the role's existing tool pool and
-   enabled configured MCP servers whose observed status does not require
-   external authentication (`needs_auth`/`needs_client_registration`) or fail.
-5. A completed search ToolPart carries the append-only reveal receipt. The next
-   Provider step folds receipts and materializes the exact permanent base, exact
-   active leaves, and an already-budgeted conditional response encoder.
+   loader ref and normalized definition are part of the immutable permanent base
+   and payload accounting; loading the Skill content remains an ordinary model
+   Tool call. For Task workers and schedulers, their granted platform Registry
+   and runtime-projected tools form the routine base; the specialized Skill
+   loaders retain exact selection. `capability/routine-tools.ts` intersects those
+   grants with model projection, permissions and Message switches. Every
+   role-authorized built-in general tool is directly available, including native
+   Conversation/Mission web, memory, planning, scheduling and panel tools. Its
+   guidance describes usage only; it cannot narrow tool availability or impose
+   an additional role allowlist. Skill/Mission Skill behavior and external
+   extensions retain their exact on-demand loading contracts. Declared
+   dispatch-stage interfaces also belong to their worker's base.
+   `capability_search` discovers and activates specialist and extension
+   capabilities that are not already callable. A caller-requested JSON-schema
+   response can additionally use the existing reserved `StructuredOutput`
+   response encoder; it is not a capability grant, effect, or permission
+   occurrence, but its normalized Provider definition is included in the base
+   and total payload budget. Non-empty `capability_search` queries (when
+   `auto_reveal` is omitted or `true` and `exact_refs` is omitted) automatically
+   activate up to five matched visible, authorized, non-permanent extension
+   leaves in the same call within the active-ref and definition budgets;
+   browsing calls (`queries=[]` or `[""]`) or `auto_reveal: false` return
+   metadata only, and explicit `exact_refs` activate the named leaves directly.
+   Under `permission_mode: "full_access"` without an explicit per-agent
+   `primary_assistant_capabilities` override, native conversations automatically
+   authorize installed non-denied Skills whose required tools stay within the
+   role's existing tool pool and enabled configured MCP servers whose observed
+   status does not require external authentication
+   (`needs_auth`/`needs_client_registration`) or fail.
+5. A completed search ToolPart carries an append-only monotonic reveal receipt
+   (`schema_version: 3`). Extensions activated during an occurrence are
+   strictly appended in activation order after the permanent base tools and are
+   never deactivated or reordered mid-occurrence, preserving the Provider
+   `tools` KV Cache prefix across steps.
 6. The specialized Tool/MCP/Skill owner and the existing permission authority
    still validate and execute each concrete call. Search is neither approval
    nor execution.
 
-`TurnCapabilityProjectionV3` is a process-local derivation of the input-bound
-permanent refs and persisted extension receipts. Its active refs cover the exact
-currently callable capabilities. It is not a Session cache or a mutable Harness
-table. References form a canonical set union: a matching permanent Registry
-Tool may also have a valid reveal receipt and appears once in the projection.
-Deactivating that reveal preserves its permanent availability. Definition and
-executable-identity conflict validation still applies before projection.
-A new authoritative input starts at revision zero with its bound
-permanent base, including its authorized Skill-family loader;
-v2 search receipts continue to record only dynamically activated extensions.
+`TurnCapabilityProjectionV3` is a process-local derivation of the permanent
+routine refs and persisted monotonic reveal receipts. Its active refs cover the
+exact currently callable capabilities. It is not a Session cache or a mutable
+Harness table. References form a canonical set union: a matching permanent
+Registry Tool may also appear in a reveal receipt without duplicating the Tool
+definition on the Provider surface. Tool surface resolution lives in the
+standalone `tool/surface-resolver.ts` module rather than inline in
+`session/loop.ts`.
 
 ## General tool contracts
 
@@ -168,58 +172,47 @@ changes the original producer execution directory or its possible effects.
 ## Search and reveal contract
 
 One search accepts zero to four queries, exact kind/owner filters, at most five
-metadata results, exact activation refs, and explicit deactivation refs. Every
-supplied structural filter is conjunctive; an empty query enumerates the
-structural matches. Both `queries=[]` and `[""]` browse that bounded window;
-exact activation or deactivation needs no invented query term. Omitting the
-field retains its established `[""]` default so existing receipt inputs replay
-unchanged. Explicit empty arrays are persisted and replayed as supplied.
-If the complete structural candidate set is non-empty and
-the supplied next-owner kinds remove every candidate, the same frozen view
-returns a structured incompatible-filter diagnostic instead of making the empty
-result look like an absent capability. The frozen Catalog view and Harness must both authorize every
-requested leaf and its behavior target. A Capability Set is never executable;
-auto-reveal activates only visible, authorized, non-permanent extension leaves
-returned in `result_refs` when `auto_reveal !== false` and a non-empty search
-query is supplied without explicit `exact_refs`/`deactivate_refs`.
+metadata results, and explicit activation refs (`exact_refs`). Every supplied
+structural filter is conjunctive; an empty query enumerates the structural
+matches. Both `queries=[]` and `[""]` browse that bounded window; exact
+activation needs no invented query term. If the complete structural candidate
+set is non-empty and the supplied `next_owner_kinds` remove every candidate, the
+live view returns a structured incompatible-filter diagnostic instead of making
+the empty result look like an absent capability. Both the live Catalog view and
+Harness must authorize every requested leaf and its behavior target. A
+Capability Set is never executable; `auto_reveal` activates only visible,
+authorized, non-permanent extension leaves returned in `result_refs` when
+`auto_reveal !== false` and a non-empty search query is supplied without
+explicit `exact_refs`.
 
 A complete exact ref supplied by current authored instructions can be submitted
 directly in `exact_refs`; a prior metadata-search result is not an admission
 prerequisite. Already callable routine tools are used directly. Group additional
-leaves needed for the same current decision in one reveal.
-Unknown refs still require discovery. Instructions are locators, not grants:
-every exact ref passes the same frozen Catalog/Harness and materializer checks,
-and a new input still starts from its revision-zero surface.
+leaves needed for the same current decision in one reveal. Unknown refs still
+require discovery. Instructions are locators, not grants: every exact ref passes
+the same live Catalog/Harness and materializer checks.
 
 Mission search additionally reports the held Expert Squad count, the
 pillar-filtered visible Expert Squad count, and the canonical persisted Mission
 product pillar. A contradictory model-supplied pillar is reported separately
-but cannot narrow the occurrence Catalog away from that canonical pillar. These
-diagnostics never enumerate held identifiers, select a Squad, broaden the
-frozen view, or retry the query.
+but cannot narrow the Catalog away from that canonical pillar. These diagnostics
+never enumerate held identifiers, select a Squad, broaden the view, or retry the
+query.
 
-The receipt records occurrence/search identity, prior and new revision,
-Harness/Catalog identity, materialization fingerprint, result refs,
-deactivations, normalized definitions and digests, exact materializer binding
-digests, active refs, and the active Provider payload digest/size. Its reducer
-requires a continuous revision chain and canonical ordering. A completed search
-without exactly one receipt, a moved call identity, changed persisted input, or
-an invalid recomputed materialization fingerprint is corruption. Valid receipts
-remain ordinary visible Tool results.
-
-The search completion transaction retains the exact request metadata read from
-the current ToolPart beside its completed state and reveal receipt. Provider
-request annotations and result metadata remain distinct facts; completion and
-replay preserve both through the existing immutable request validation.
+The monotonic reveal receipt (`schema_version: 3`) records occurrence/search
+identity, prior and new revision, result refs, activated extension definitions
+in activation order, active refs, and active Provider payload digest/size. Its
+reducer requires a continuous revision chain and preserves monotonic append
+order so previously revealed tools stay at stable prefix positions in the
+Provider `tools` array. Valid receipts remain ordinary visible Tool results.
 
 Candidate definition initialization, MCP inspection, plugin definition hooks,
 and Provider normalization happen outside SQLite. The short immediate
-transaction re-reads the assistant identity, its canonical input Catalog
-binding, all occurrence ToolParts, open calls, and the current receipt revision;
-it recomputes the candidate reduction and atomically completes the search Part.
-The same search call/Part is idempotent. Concurrent calls use occurrence
-revision compare-and-swap; one wins and stale contenders receive a typed
-conflict.
+transaction re-reads the assistant identity, occurrence ToolParts, open calls,
+and current receipt revision; it verifies compare-and-swap revision continuity
+and atomically completes the search Part. The same search call/Part is
+idempotent. Concurrent calls use occurrence revision compare-and-swap; one wins
+and stale contenders receive a typed conflict.
 
 ## Provider budgets
 
@@ -306,18 +299,12 @@ enforces the identical rule.
   active refs, in addition to persisted call and project/worker identity.
 - Tool Registry initializes only requested Tool IDs.
 - Every role re-materializes its routine registry and runtime-factory tools from
-  the frozen Catalog and Harness on every Provider step, applies permission and
-  per-message Tool-switch narrowing, and exposes them without search receipts.
-  The Catalog occurrence binds their exact normalized Provider names
-   and definition digest before the first Provider step. Continuation and
-   permission resume compare that input-bound definition before exposure; a
-   version-2 Catalog occurrence lacks this authority and retires through the
-   typed stale-input path rather than executing a new definition. A same-input
-   continuation materializes the permanent base exactly once for its Provider
-   step. Ordinary continuation first persists and owns that step's assistant,
-   so a stale Catalog reaches an explicit terminal assistant error without a
-   Provider call; permission continuation terminalizes its exact Tool Part and
-   likewise performs no external effect.
+  the live in-memory Catalog and Harness grants on every Provider step, applies
+  permission and per-message Tool-switch narrowing, and exposes them without
+  search receipts. Hot-reloaded configuration, Skills, and MCP servers take
+  effect immediately without failing with `StaleCatalogOccurrenceError`.
+  Previously revealed extensions that were later removed or denied by policy are
+  gracefully omitted rather than aborting the turn.
 - `mission_state` exposes one current snapshot/commit protocol over its four
   fixed logical authored files. Their sole physical authority is one canonical
   `state.json` document. A snapshot returns one revision plus all four files in
@@ -338,10 +325,9 @@ enforces the identical rule.
   at most one commit; a scheduler Message that changes no authored state does
   neither. Per-file model operations, a second bundle, a Session cache, and a
   database mirror are not current authorities.
-- The Provider base is immutable per input occurrence. An older occurrence
-  whose bound base differs from the current permitted routine definition retires
-  with `StaleCatalogOccurrenceError` before execution. A new authoritative input
-  binds the new base; old grants are never expanded from a replacement catalog.
+- The Provider base is derived live per step in deterministic order, with
+  dynamically activated extensions monotonically appended in activation order so
+  earlier tool prefixes remain cache-stable across steps.
 - Runtime-projected and dispatch-stage Tools live behind one
   `RuntimeToolOwner.leaves` binding list. The runtime contract contains no Tool
   record, `projectedTools`, `stageTools`, or parallel projected/stage ID arrays.
@@ -445,40 +431,22 @@ use exact leaves.
 Effectful stage materializers bind the same normalized JSON input that their
 input digest covers. Optional object properties with undefined values are
 omitted at this one boundary, before both in-memory ownership and persistence;
-array entries and other values must be valid JSON. Initial exact reveal and
-recovered reveal therefore fingerprint the same binding without weakening the
-canonical digest or project/worktree authority checks.
+array entries and other values must be valid JSON.
 
-Every Provider step re-reads and hashes the input-bound Catalog before
-materializing definitions. Persisted receipt definitions and exact materializer
-digests must match on the next step. Permission continuation reconstructs the
-same Worker Turn descriptor, package revision, Harness grants, and dispatch-stage
-occurrence binding; it does not recreate a broad Tool table. An effectful
-permanent Registry leaf has no reveal receipt, so its canonical permission
-Provider digest binds the same normalized definition digest and the same
-Catalog/Harness materializer-binding digest used by reveal materialization.
-Direct execution and permission continuation derive that authority through the
-same Registry wrapper. A changed definition or owner binding therefore changes
-the existing permission request identity, retires the approved continuation as
-typed stale, and performs no external effect; there is no name-only built-in
-fallback. Recovery also reconstructs the persisted JSON-schema
-`StructuredOutput` reservation before folding reveal receipts. A missing
-Harness grant, missing exact Registry materialization, or Tool removed by the
-current permission/switch projection terminalizes the recovered ToolPart and
-retires the continuation as typed stale; these failures cannot remain in every
-later startup scan. When an effectful stage Tool pauses beside active pure collectors,
-recovery validates the
-exact effectful Tool set and materializer digests, validates the versioned
-reducer/toolkit binding, and folds completed collector ToolParts in one
-canonical total order before materializing the exact active leaves. A
-deterministic binding or reducer mismatch is a stale continuation fact: the
-permission ledger retires it once so later bootstrap scans replay zero copies.
+Every Provider step derives the live in-memory Catalog and Harness grants,
+materializes permanent base tools, and folds monotonic reveal receipts from the
+current occurrence. Permission continuation reconstructs the Worker Turn
+descriptor, package revision, Harness grants, and live dispatch-stage
+occurrence bindings directly in memory without reading disk catalog snapshots;
+direct execution and permission continuation share the same Registry wrapper
+and `tool/surface-resolver.ts` surface resolver. A missing Harness grant,
+missing exact Registry materialization, or Tool removed by current
+permission/switch projection terminalizes the recovered ToolPart and retires the
+continuation as stale once so startup scans replay zero copies.
 
 The reveal transaction refuses active-set changes while non-search Tool calls
-are pending/running. Runtime contracts cannot replace the exact Tool owner
-within the same occurrence. Provider/model/config/plugin, package, Catalog,
-Harness, MCP owner, or definition drift fails closed as stale/corrupt evidence;
-there is no latest-state fallback.
+are pending/running. Historical `StaleCatalogOccurrenceError` records remain
+readable in `session/message.ts` without requiring a database migration.
 
 All Language Model (LLM) calls continue through the single streaming Provider
 entry. Native OpenAI/Anthropic server-side Tool Search is not a second runtime

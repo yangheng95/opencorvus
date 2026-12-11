@@ -22,8 +22,7 @@ describe("Task role routine authority", () => {
       for (const harness of [
         grants,
         bindHarnessProjection(grants, {
-          snapshot_ref: "/attachment/native-catalog.json",
-          snapshot_hash: "a".repeat(64),
+          catalogRevision: "a".repeat(64),
         }),
       ]) {
         const actual = routineToolRefs({
@@ -56,8 +55,7 @@ describe("Task role routine authority", () => {
       for (const harness of [
         grants,
         bindHarnessProjection(grants, {
-          snapshot_ref: "/attachment/catalog.json",
-          snapshot_hash: "a".repeat(64),
+          catalogRevision: "a".repeat(64),
         }),
       ]) {
         const actual = routineToolRefs({

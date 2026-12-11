@@ -162,7 +162,7 @@ describe("capability_search Processor completion ownership", () => {
           messages: await Session.messages({ sessionID: session.id }),
         })
         const extensionRef = firstResolved.occurrence.ref("webfetch")
-        const firstParams = { queries: ["webfetch"], exact_refs: [extensionRef], deactivate_refs: [], limit: 5 }
+        const firstParams = { queries: ["webfetch"], exact_refs: [extensionRef], limit: 5 }
         const callID = "call_processor_reveal_revision_one"
         const states: string[] = []
         const publications: Bus.Publication[] = []
@@ -197,7 +197,7 @@ describe("capability_search Processor completion ownership", () => {
           calls: [
             {
               callID: "call_processor_reveal_revision_two",
-              params: { queries: [""], exact_refs: [], deactivate_refs: [extensionRef], limit: 5 },
+              params: { queries: [""], exact_refs: [], limit: 5 },
             },
           ],
         })

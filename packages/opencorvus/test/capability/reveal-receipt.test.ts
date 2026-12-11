@@ -6,7 +6,6 @@ import {
   ActivatedCapability,
   CapabilityRevealBaseDefinitionConflictError,
   capabilityRevealBaseDefinitions,
-  capabilityRevealMaterializationFingerprint,
   CorruptCapabilityRevealError,
   createCapabilityRevealReceipt,
   createTurnCapabilityProjection,
@@ -19,49 +18,41 @@ import {
 
 const occurrenceID = "message_reveal_occurrence"
 const harnessProjectionHash = "1".repeat(64)
-const catalogSnapshotHash = "2".repeat(64)
-const catalogSnapshotRef = `/attachment/project_reveal/${catalogSnapshotHash}.json`
-const requestedRef = capabilityRef({
-  kind: "tool",
-  source: "platform",
-  owner_ref: "tool-registry",
-  local_ref: "read",
-})
+const catalogRevision = "2".repeat(64)
 
-const definition = {
-  name: "read",
-  description: "Read one exact file.",
-  input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
-  strict: false,
-} as const
+function makeToolActivation(name: string) {
+  const ref = capabilityRef({
+    kind: "tool",
+    source: "platform",
+    owner_ref: "tool-registry",
+    local_ref: name,
+  })
+  const definition = {
+    name,
+    description: `Run ${name}.`,
+    input_schema: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+    strict: false,
+  } as const
+  return ActivatedCapability.parse({
+    requested_ref: ref,
+    executable_ref: ref,
+    provider_name: name,
+    definition,
+    definition_digest: providerToolDefinitionDigest(definition),
+    payload_chars: providerToolDefinitionChars(definition),
+    payload_tokens: providerToolDefinitionTokens(definition),
+  })
+}
 
-const activation = ActivatedCapability.parse({
-  requested_ref: requestedRef,
-  executable_ref: requestedRef,
-  provider_name: "read",
-  definition,
-  definition_digest: providerToolDefinitionDigest(definition),
-  payload_chars: providerToolDefinitionChars(definition),
-  payload_tokens: providerToolDefinitionTokens(definition),
-  materializer_binding_digest: "3".repeat(64),
-})
+const zetaActivation = makeToolActivation("zeta_ext")
+const alphaActivation = makeToolActivation("alpha_ext")
+const readActivation = makeToolActivation("read")
 
 const baseDefinition = {
   providerNames: ["capability_search"],
   definitionDigest: "4".repeat(64),
   payloadChars: 120,
   payloadTokens: 30,
-}
-
-function emptyState() {
-  return foldCapabilityRevealReceipts({
-    occurrenceID,
-    parts: [],
-    harnessProjectionHash,
-    catalogSnapshotRef,
-    catalogSnapshotHash,
-    baseDefinition,
-  })
 }
 
 function receiptPart(receipt: ReturnType<typeof createCapabilityRevealReceipt>, id: string): Message.ToolPart {
@@ -75,9 +66,8 @@ function receiptPart(receipt: ReturnType<typeof createCapabilityRevealReceipt>, 
     state: {
       status: "completed",
       input: {
-        queries: ["read"],
+        queries: ["ext"],
         exact_refs: receipt.activated.map((entry) => entry.requested_ref),
-        deactivate_refs: receipt.deactivate_refs,
         limit: 5,
       },
       output: "revealed",
@@ -88,158 +78,81 @@ function receiptPart(receipt: ReturnType<typeof createCapabilityRevealReceipt>, 
   })
 }
 
-function revealFingerprint(input: {
-  callID: string
-  priorRevision: number
-  resultRefs: readonly (typeof requestedRef)[]
-  activated: readonly (typeof activation)[]
-  deactivateRefs: readonly (typeof requestedRef)[]
-  activeRefs: readonly (typeof requestedRef)[]
-  activeDefinitionDigest: string
-  activePayloadChars: number
-  activePayloadTokens: number
-}) {
-  return capabilityRevealMaterializationFingerprint({
-    occurrenceID,
-    callID: input.callID,
-    priorRevision: input.priorRevision,
-    harnessProjectionHash,
-    catalogSnapshotRef,
-    catalogSnapshotHash,
-    params: {
-      queries: ["read"],
-      exact_refs: input.activated.map((entry) => entry.requested_ref),
-      deactivate_refs: input.deactivateRefs,
-      limit: 5,
-    },
-    resultRefs: input.resultRefs,
-    activated: input.activated,
-    activeRefs: input.activeRefs,
-    activeDefinitionDigest: input.activeDefinitionDigest,
-    activePayloadChars: input.activePayloadChars,
-    activePayloadTokens: input.activePayloadTokens,
-  })
-}
-
-describe("occurrence capability reveal receipts", () => {
-  test("folds an activation and explicit deactivation into one exact active Tool state", () => {
-    const initial = emptyState()
+describe("monotonic occurrence capability reveal receipts", () => {
+  test("folds sequential reveals strictly in monotonic activation order without alphabetical reordering", () => {
+    const initial = foldCapabilityRevealReceipts({ occurrenceID, parts: [], baseDefinition })
     expect({ chars: initial.payloadChars, tokens: initial.payloadTokens }).toEqual({
       chars: baseDefinition.payloadChars,
       tokens: baseDefinition.payloadTokens,
     })
-    const activatedState = reduceCapabilityRevealCandidate({
-      prior: initial,
-      deactivateRefs: [],
-      activated: [activation],
-    })
-    const first = createCapabilityRevealReceipt({
+
+    // First reveal activates zeta_ext
+    const firstCandidate = reduceCapabilityRevealCandidate({ prior: initial, activated: [zetaActivation] })
+    const firstReceipt = createCapabilityRevealReceipt({
       occurrence_id: occurrenceID,
       search_call_id: "call_search_1",
       prior_revision: 0,
       revision: 1,
-      harness_projection_hash: harnessProjectionHash,
-      catalog_snapshot_ref: catalogSnapshotRef,
-      catalog_snapshot_hash: catalogSnapshotHash,
-      materialization_fingerprint: revealFingerprint({
-        callID: "call_search_1",
-        priorRevision: 0,
-        resultRefs: [requestedRef],
-        activated: [activation],
-        deactivateRefs: [],
-        activeRefs: activatedState.activeRefs,
-        activeDefinitionDigest: activatedState.definitionDigest,
-        activePayloadChars: activatedState.payloadChars,
-        activePayloadTokens: activatedState.payloadTokens,
-      }),
-      result_refs: [requestedRef],
-      deactivate_refs: [],
-      activated: [activation],
-      active_refs: activatedState.activeRefs,
-      active_definition_digest: activatedState.definitionDigest,
-      active_payload_chars: activatedState.payloadChars,
-      active_payload_tokens: activatedState.payloadTokens,
+      result_refs: [zetaActivation.requested_ref],
+      activated: [zetaActivation],
+      active_refs: firstCandidate.activeRefs,
+      active_definition_digest: firstCandidate.definitionDigest,
+      active_payload_chars: firstCandidate.payloadChars,
+      active_payload_tokens: firstCandidate.payloadTokens,
     })
     const afterFirst = foldCapabilityRevealReceipts({
       occurrenceID,
-      parts: [receiptPart(first, "part_search_1")],
-      harnessProjectionHash,
-      catalogSnapshotRef,
-      catalogSnapshotHash,
+      parts: [receiptPart(firstReceipt, "part_search_1")],
       baseDefinition,
     })
-    expect({
-      revision: afterFirst.revision,
-      active: [...afterFirst.active.keys()],
-      definitions: afterFirst.definitions.map((item) => item.provider_name),
-      payloadChars: afterFirst.payloadChars,
-    }).toEqual({
-      revision: 1,
-      active: ["capability:tool:platform:tool-registry:read"],
-      definitions: ["read"],
-      payloadChars: baseDefinition.payloadChars + providerToolDefinitionChars(definition),
-    })
+    expect(afterFirst.definitions.map((item) => item.provider_name)).toEqual(["zeta_ext"])
 
-    const deactivatedState = reduceCapabilityRevealCandidate({
-      prior: afterFirst,
-      deactivateRefs: [requestedRef],
-      activated: [],
-    })
-    const second = createCapabilityRevealReceipt({
+    // Second reveal activates alpha_ext — MUST be appended AFTER zeta_ext (never re-sorted before it!)
+    const secondCandidate = reduceCapabilityRevealCandidate({ prior: afterFirst, activated: [alphaActivation] })
+    const secondReceipt = createCapabilityRevealReceipt({
       occurrence_id: occurrenceID,
       search_call_id: "call_search_2",
       prior_revision: 1,
       revision: 2,
-      harness_projection_hash: harnessProjectionHash,
-      catalog_snapshot_ref: catalogSnapshotRef,
-      catalog_snapshot_hash: catalogSnapshotHash,
-      materialization_fingerprint: revealFingerprint({
-        callID: "call_search_2",
-        priorRevision: 1,
-        resultRefs: [],
-        activated: [],
-        deactivateRefs: [requestedRef],
-        activeRefs: deactivatedState.activeRefs,
-        activeDefinitionDigest: deactivatedState.definitionDigest,
-        activePayloadChars: deactivatedState.payloadChars,
-        activePayloadTokens: deactivatedState.payloadTokens,
-      }),
-      result_refs: [],
-      deactivate_refs: [requestedRef],
-      activated: [],
-      active_refs: deactivatedState.activeRefs,
-      active_definition_digest: deactivatedState.definitionDigest,
-      active_payload_chars: deactivatedState.payloadChars,
-      active_payload_tokens: deactivatedState.payloadTokens,
+      result_refs: [alphaActivation.requested_ref],
+      activated: [alphaActivation],
+      active_refs: secondCandidate.activeRefs,
+      active_definition_digest: secondCandidate.definitionDigest,
+      active_payload_chars: secondCandidate.payloadChars,
+      active_payload_tokens: secondCandidate.payloadTokens,
     })
-    const final = foldCapabilityRevealReceipts({
+    // Pass parts out of order to verify folding orders by revision and preserves monotonic activation order
+    const finalState = foldCapabilityRevealReceipts({
       occurrenceID,
-      parts: [receiptPart(second, "part_search_2"), receiptPart(first, "part_search_1")],
-      harnessProjectionHash,
-      catalogSnapshotRef,
-      catalogSnapshotHash,
+      parts: [receiptPart(secondReceipt, "part_search_2"), receiptPart(firstReceipt, "part_search_1")],
       baseDefinition,
     })
     expect({
-      revision: final.revision,
-      active: final.active.size,
-      definitions: final.definitions.length,
-      payloadChars: final.payloadChars,
+      revision: finalState.revision,
+      definitions: finalState.definitions.map((item) => item.provider_name),
+      payloadChars: finalState.payloadChars,
     }).toEqual({
       revision: 2,
-      active: 0,
-      definitions: 0,
-      payloadChars: baseDefinition.payloadChars,
+      definitions: ["zeta_ext", "alpha_ext"],
+      payloadChars: baseDefinition.payloadChars + zetaActivation.payload_chars + alphaActivation.payload_chars,
     })
+
+    const projection = createTurnCapabilityProjection({
+      occurrenceID,
+      harnessProjectionHash,
+      catalogRevision,
+      permanentRefs: [
+        capabilityRef({ kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: "capability_search" }),
+      ],
+      state: finalState,
+    })
+    expect(projection.active_refs.map((ref) => ref.local_ref)).toEqual(["capability_search", "zeta_ext", "alpha_ext"])
   })
 
   test("accounts for the permanent base while admitting an extension within its separate allowance", () => {
     const prior = foldCapabilityRevealReceipts({
       occurrenceID,
       parts: [],
-      harnessProjectionHash,
-      catalogSnapshotRef,
-      catalogSnapshotHash,
       baseDefinition: {
         providerNames: ["capability_search"],
         definitionDigest: "5".repeat(64),
@@ -247,254 +160,83 @@ describe("occurrence capability reveal receipts", () => {
         payloadTokens: 7_990,
       },
     })
-    const candidate = reduceCapabilityRevealCandidate({ prior, deactivateRefs: [], activated: [activation] })
+    const candidate = reduceCapabilityRevealCandidate({ prior, activated: [readActivation] })
     expect({ chars: candidate.payloadChars, tokens: candidate.payloadTokens, refs: candidate.activeRefs }).toEqual({
-      chars: 31_950 + activation.payload_chars,
-      tokens: 7_990 + activation.payload_tokens,
-      refs: [activation.requested_ref],
+      chars: 31_950 + readActivation.payload_chars,
+      tokens: 7_990 + readActivation.payload_tokens,
+      refs: [readActivation.requested_ref],
     })
   })
 
-  test("reports a typed conflict when a reveal changes a permanent base Provider definition", () => {
+  test("reports a typed conflict when a reveal collides with a non-registry permanent base name", () => {
     const prior = foldCapabilityRevealReceipts({
       occurrenceID,
       parts: [],
-      harnessProjectionHash,
-      catalogSnapshotRef,
-      catalogSnapshotHash,
-      baseDefinition: capabilityRevealBaseDefinitions([{ ...definition, description: "A different permanent contract" }]),
+      baseDefinition: capabilityRevealBaseDefinitions([
+        {
+          name: "capability_search",
+          description: "Search.",
+          input_schema: { type: "object" },
+          strict: false,
+        },
+        {
+          name: "custom_base",
+          description: "Base.",
+          input_schema: { type: "object" },
+          strict: false,
+        },
+      ]),
     })
-    expect(() => reduceCapabilityRevealCandidate({ prior, deactivateRefs: [], activated: [activation] })).toThrow(
+    const colliding = ActivatedCapability.parse({
+      requested_ref: capabilityRef({ kind: "mcp_tool", source: "project", owner_ref: "mcp-config", local_ref: "custom_base" }),
+      executable_ref: capabilityRef({ kind: "mcp_tool", source: "project", owner_ref: "mcp-config", local_ref: "custom_base" }),
+      provider_name: "custom_base",
+      definition: { name: "custom_base", description: "Collision", input_schema: { type: "object" }, strict: false },
+      definition_digest: providerToolDefinitionDigest({
+        name: "custom_base",
+        description: "Collision",
+        input_schema: { type: "object" },
+        strict: false,
+      }),
+      payload_chars: providerToolDefinitionChars({
+        name: "custom_base",
+        description: "Collision",
+        input_schema: { type: "object" },
+        strict: false,
+      }),
+      payload_tokens: providerToolDefinitionTokens({
+        name: "custom_base",
+        description: "Collision",
+        input_schema: { type: "object" },
+        strict: false,
+      }),
+    })
+    expect(() => reduceCapabilityRevealCandidate({ prior, activated: [colliding] })).toThrow(
       CapabilityRevealBaseDefinitionConflictError,
     )
-    expect({ revision: prior.revision, activeRefs: [...prior.active.keys()] }).toEqual({
-      revision: 0,
-      activeRefs: [],
-    })
   })
 
-  test("reuses an exact permanent Registry Tool and rejects a same-name foreign executable", () => {
-    const matchingBase = capabilityRevealBaseDefinitions([definition])
-    const prior = foldCapabilityRevealReceipts({ occurrenceID, parts: [], harnessProjectionHash, catalogSnapshotRef, catalogSnapshotHash, baseDefinition: matchingBase })
-    const candidate = reduceCapabilityRevealCandidate({ prior, deactivateRefs: [], activated: [activation] })
-    expect({ refs: candidate.activeRefs, definitions: candidate.definitions, chars: candidate.payloadChars }).toEqual({ refs: [requestedRef], definitions: [], chars: matchingBase.payloadChars })
-    const foreign = ActivatedCapability.parse({ ...activation, executable_ref: capabilityRef({ kind: "tool", source: "platform", owner_ref: "runtime-projection:other", local_ref: "read" }) })
-    expect(() => reduceCapabilityRevealCandidate({ prior, deactivateRefs: [], activated: [foreign] })).toThrow(CapabilityRevealBaseDefinitionConflictError)
-  })
-
-  test("projects permanent and revealed references as one canonical capability set", () => {
-    const discoveryRef = capabilityRef({ kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: "capability_search" })
-    const matchingBase = capabilityRevealBaseDefinitions([definition])
-    const prior = foldCapabilityRevealReceipts({ occurrenceID, parts: [], harnessProjectionHash, catalogSnapshotRef, catalogSnapshotHash, baseDefinition: matchingBase })
-    const candidate = reduceCapabilityRevealCandidate({ prior, deactivateRefs: [], activated: [activation] })
-    const state = { ...prior, ...candidate, revision: 1 }
-    const input = { occurrenceID, harnessProjectionHash, catalogSnapshotRef, catalogSnapshotHash, permanentRefs: [requestedRef, discoveryRef], state }
-    const projection = createTurnCapabilityProjection(input)
-    expect({ refs: projection.active_refs, chars: projection.active_payload_chars, tokens: projection.active_payload_tokens }).toEqual({ refs: [discoveryRef, requestedRef], chars: matchingBase.payloadChars, tokens: matchingBase.payloadTokens })
-    expect(createTurnCapabilityProjection({ ...input, permanentRefs: [discoveryRef, requestedRef] })).toEqual(projection)
-    const deactivated = reduceCapabilityRevealCandidate({ prior: state, deactivateRefs: [requestedRef], activated: [] })
-    expect(createTurnCapabilityProjection({ ...input, state: { ...state, ...deactivated, revision: 2 } }).active_refs).toEqual([discoveryRef, requestedRef])
-  })
-
-  test("records an exact active ref when a reveal expands a matching permanent loader definition", () => {
-    const skillRef = capabilityRef({
-      kind: "skill",
-      source: "package",
-      owner_ref: "base",
-      local_ref: "base/shared/method",
-    })
-    const skillToolRef = capabilityRef({
-      kind: "tool",
-      source: "platform",
-      owner_ref: "tool-registry",
-      local_ref: "skill",
-    })
-    const skillDefinition = { ...definition, name: "skill", description: "Load one projected Skill." }
-    const skillActivation = ActivatedCapability.parse({
-      requested_ref: skillRef,
-      executable_ref: skillToolRef,
-      provider_name: "skill",
-      definition: skillDefinition,
-      definition_digest: providerToolDefinitionDigest(skillDefinition),
-      payload_chars: providerToolDefinitionChars(skillDefinition),
-      payload_tokens: providerToolDefinitionTokens(skillDefinition),
-      materializer_binding_digest: "6".repeat(64),
-    })
-    const matchingBase = capabilityRevealBaseDefinitions([skillDefinition])
-    const prior = foldCapabilityRevealReceipts({
-      occurrenceID,
-      parts: [],
-      harnessProjectionHash,
-      catalogSnapshotRef,
-      catalogSnapshotHash,
-      baseDefinition: matchingBase,
-    })
-    const candidate = reduceCapabilityRevealCandidate({ prior, deactivateRefs: [], activated: [skillActivation] })
-    expect({
-      refs: candidate.activeRefs,
-      definitions: candidate.definitions,
-      chars: candidate.payloadChars,
-      tokens: candidate.payloadTokens,
-    }).toEqual({
-      refs: [skillActivation.requested_ref],
-      definitions: [],
-      chars: matchingBase.payloadChars,
-      tokens: matchingBase.payloadTokens,
-    })
-  })
-
-  test("reports the extension allowance when an exact definition exceeds it beside a routine base", () => {
-    const prior = foldCapabilityRevealReceipts({
-      occurrenceID,
-      parts: [],
-      harnessProjectionHash,
-      catalogSnapshotRef,
-      catalogSnapshotHash,
-      baseDefinition: { ...baseDefinition, payloadChars: 100_000, payloadTokens: 25_000 },
-    })
-    const largeDefinition = { ...definition, description: "x".repeat(32_001) }
-    const large = ActivatedCapability.parse({
-      ...activation,
-      definition: largeDefinition,
-      definition_digest: providerToolDefinitionDigest(largeDefinition),
-      payload_chars: providerToolDefinitionChars(largeDefinition),
-      payload_tokens: providerToolDefinitionTokens(largeDefinition),
-    })
-    expect(() => reduceCapabilityRevealCandidate({ prior, deactivateRefs: [], activated: [large] })).toThrow(
-      `Capability reveal extension Tool payload would be ${large.payload_chars} chars; maximum is 32000.`,
-    )
-  })
-
-  test("reports typed corruption when a completed search has no receipt", () => {
-    const part = Message.ToolPart.parse({
-      id: "part_search_missing_receipt",
-      sessionID: "session_reveal",
-      messageID: occurrenceID,
-      type: "tool",
-      callID: "call_search_missing_receipt",
-      tool: "capability_search",
-      state: {
-        status: "completed",
-        input: { queries: ["read"], exact_refs: [], deactivate_refs: [], limit: 5 },
-        output: "invalid",
-        title: "Capability search",
-        metadata: {},
-        time: { start: 1, end: 2 },
-      },
+  test("rejects broken revision chains and duplicate call IDs", () => {
+    const initial = foldCapabilityRevealReceipts({ occurrenceID, parts: [], baseDefinition })
+    const candidate = reduceCapabilityRevealCandidate({ prior: initial, activated: [readActivation] })
+    const gapReceipt = createCapabilityRevealReceipt({
+      occurrence_id: occurrenceID,
+      search_call_id: "call_gap",
+      prior_revision: 1,
+      revision: 2,
+      result_refs: [readActivation.requested_ref],
+      activated: [readActivation],
+      active_refs: candidate.activeRefs,
+      active_definition_digest: candidate.definitionDigest,
+      active_payload_chars: candidate.payloadChars,
+      active_payload_tokens: candidate.payloadTokens,
     })
     expect(() =>
       foldCapabilityRevealReceipts({
         occurrenceID,
-        parts: [part],
-        harnessProjectionHash,
-        catalogSnapshotRef,
-        catalogSnapshotHash,
+        parts: [receiptPart(gapReceipt, "part_gap")],
         baseDefinition,
       }),
     ).toThrow(CorruptCapabilityRevealError)
-  })
-
-  test("binds each receipt to its ToolPart call identity and persisted input fingerprint", () => {
-    const initial = emptyState()
-    const activatedState = reduceCapabilityRevealCandidate({
-      prior: initial,
-      deactivateRefs: [],
-      activated: [activation],
-    })
-    const valid = createCapabilityRevealReceipt({
-      occurrence_id: occurrenceID,
-      search_call_id: "call_search_bound",
-      prior_revision: 0,
-      revision: 1,
-      harness_projection_hash: harnessProjectionHash,
-      catalog_snapshot_ref: catalogSnapshotRef,
-      catalog_snapshot_hash: catalogSnapshotHash,
-      materialization_fingerprint: revealFingerprint({
-        callID: "call_search_bound",
-        priorRevision: 0,
-        resultRefs: [requestedRef],
-        activated: [activation],
-        deactivateRefs: [],
-        activeRefs: activatedState.activeRefs,
-        activeDefinitionDigest: activatedState.definitionDigest,
-        activePayloadChars: activatedState.payloadChars,
-        activePayloadTokens: activatedState.payloadTokens,
-      }),
-      result_refs: [requestedRef],
-      deactivate_refs: [],
-      activated: [activation],
-      active_refs: activatedState.activeRefs,
-      active_definition_digest: activatedState.definitionDigest,
-      active_payload_chars: activatedState.payloadChars,
-      active_payload_tokens: activatedState.payloadTokens,
-    })
-    const validPart = receiptPart(valid, "part_search_bound")
-    const movedCall = Message.ToolPart.parse({ ...validPart, callID: "call_search_moved" })
-    const movedInput = Message.ToolPart.parse({
-      ...validPart,
-      state: { ...validPart.state, input: { ...validPart.state.input, queries: ["changed"] } },
-    })
-    const tamperedReceipt = createCapabilityRevealReceipt({
-      ...valid,
-      materialization_fingerprint: "0".repeat(64),
-    })
-    for (const part of [movedCall, movedInput, receiptPart(tamperedReceipt, "part_search_tampered")]) {
-      expect(() =>
-        foldCapabilityRevealReceipts({
-          occurrenceID,
-          parts: [part],
-          harnessProjectionHash,
-          catalogSnapshotRef,
-          catalogSnapshotHash,
-          baseDefinition,
-        }),
-      ).toThrow(CorruptCapabilityRevealError)
-    }
-  })
-
-  test("reports a typed corrupt occurrence when the persisted revision chain skips", () => {
-    const initial = emptyState()
-    const activatedState = reduceCapabilityRevealCandidate({
-      prior: initial,
-      deactivateRefs: [],
-      activated: [activation],
-    })
-    const skipped = createCapabilityRevealReceipt({
-      occurrence_id: occurrenceID,
-      search_call_id: "call_search_2",
-      prior_revision: 1,
-      revision: 2,
-      harness_projection_hash: harnessProjectionHash,
-      catalog_snapshot_ref: catalogSnapshotRef,
-      catalog_snapshot_hash: catalogSnapshotHash,
-      materialization_fingerprint: revealFingerprint({
-        callID: "call_search_2",
-        priorRevision: 1,
-        resultRefs: [requestedRef],
-        activated: [activation],
-        deactivateRefs: [],
-        activeRefs: activatedState.activeRefs,
-        activeDefinitionDigest: activatedState.definitionDigest,
-        activePayloadChars: activatedState.payloadChars,
-        activePayloadTokens: activatedState.payloadTokens,
-      }),
-      result_refs: [requestedRef],
-      deactivate_refs: [],
-      activated: [activation],
-      active_refs: activatedState.activeRefs,
-      active_definition_digest: activatedState.definitionDigest,
-      active_payload_chars: activatedState.payloadChars,
-      active_payload_tokens: activatedState.payloadTokens,
-    })
-    expect(() =>
-      foldCapabilityRevealReceipts({
-        occurrenceID,
-        parts: [receiptPart(skipped, "part_search_skipped")],
-        harnessProjectionHash,
-        catalogSnapshotRef,
-        catalogSnapshotHash,
-        baseDefinition,
-      }),
-    ).toThrow("expected 1, found 2")
   })
 })

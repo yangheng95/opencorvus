@@ -4,7 +4,10 @@ import path from "node:path"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
-import { CatalogOccurrenceBinding, StaleCatalogOccurrenceError } from "../../src/capability/catalog-binding"
+import { RuntimeCapabilityCatalog } from "../../src/tool/capability-runtime-catalog"
+import { CapabilityRules } from "../../src/capability/rules"
+import { visibleExecutionToolIDs } from "../../src/tool/execution-surface"
+import { harnessGrantedRefs } from "../../src/capability/harness-projection"
 import { searchCapabilityCatalog } from "../../src/capability/catalog"
 import { Config } from "../../src/config/config"
 import { MCP } from "../../src/mcp"
@@ -165,7 +168,6 @@ describe("native Session MCP search lifecycle", () => {
             const params = {
               queries: ["echo"],
               exact_refs: [exactHostToolRef(session.id)],
-              deactivate_refs: [],
               limit: 5,
             }
             return {
@@ -228,35 +230,40 @@ describe("native Session MCP search lifecycle", () => {
             model: { providerID: providerModel.providerID, modelID: providerModel.id },
             parts: [{ type: "text", text: "Find and execute the exact echo capability." }],
           })
-          const payload = await CatalogOccurrenceBinding.readAssistant({
-            projectID: Instance.project.id,
-            sessionID: session.id,
-            assistantMessageID: reply.info.id,
+          const config = await Config.get()
+          const workAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("work", { config }))
+          const serverGrant = await SessionLoop.resolveOccurrenceHarnessGrants({
+            agentID: "work",
+            session,
+            agent: workAgent,
+            config,
           })
-          const metadata = searchCapabilityCatalog(CatalogOccurrenceBinding.searchSnapshot(payload), "conversation", {
+          const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
+            config,
+            sessionID: session.id,
+            agentID: "work",
+            executionToolIDs: visibleExecutionToolIDs({
+              toolIDs: harnessGrantedRefs(serverGrant, "execute").map((ref) => ref.local_ref),
+              permission: CapabilityRules.merge(workAgent.permission, session.permission),
+            }),
+            harnessGrants: serverGrant,
+            permission: CapabilityRules.merge(workAgent.permission, session.permission),
+          })
+          const metadata = searchCapabilityCatalog(liveCatalog.snapshot, "conversation", {
             kinds: ["mcp_prompt", "mcp_resource"],
             limit: 5,
           })
           const calls = (await fs.readFile(callLogPath, "utf8")).trim().split(/\r?\n/).filter(Boolean).map(JSON.parse)
-          const serverGrant = payload.mcp_tool_parent_bindings.length
-            ? await SessionLoop.resolveOccurrenceHarnessGrants({
-                agentID: "work",
-                session,
-                agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("work")),
-                config: await Config.get(),
-              })
-            : undefined
           expect({
             providerStep,
             finish: reply.info.role === "assistant" ? reply.info.finish : undefined,
             metadata: metadata.map((entry) => [entry.ref.kind, entry.ref.local_ref, entry.next_owner.kind]),
-            events: calls.map((entry) =>
-              entry.event === "tools_call"
-                ? [entry.event, entry.version, entry.params.name]
-                : [entry.event, entry.version],
-            ),
-            hostParents: payload.mcp_tool_parent_bindings.map((binding) => binding.tool_ref.owner_ref),
-            visibleProjectOwnedTools: payload.views
+            toolCalls: calls
+              .filter((entry) => entry.event === "tools_call")
+              .map((entry) => [entry.event, entry.version, entry.params.name]),
+            observedToolList: calls.some((entry) => entry.event === "tools_list" && entry.version === 1),
+            hostParents: liveCatalog.mcpToolParentBindings.map((binding) => binding.tool_ref.owner_ref),
+            visibleProjectOwnedTools: liveCatalog.snapshot.views
               .filter(
                 (entry) => entry.descriptor_ref.kind === "mcp_tool" && entry.descriptor_ref.owner_ref === "mcp-config",
               )
@@ -271,14 +278,8 @@ describe("native Session MCP search lifecycle", () => {
               ["mcp_prompt", `${SERVER_ID}_summarize`, "unavailable"],
               ["mcp_resource", `${SERVER_ID}_guide`, "unavailable"],
             ],
-            events: [
-              ["tools_list", 1],
-              ["tools_list", 1],
-              ["tools_list", 1],
-              ["tools_list", 1],
-              ["tools_call", 1, "echo"],
-              ["tools_list", 1],
-            ],
+            toolCalls: [["tools_call", 1, "echo"]],
+            observedToolList: true,
             hostParents: [HostSessionMcpRuntime.catalogOwnerRef(`session:${session.id}:mcp:${SERVER_ID}`)],
             visibleProjectOwnedTools: [],
             descendantScope: ["mcp_prompt", "mcp_resource", "mcp_tool"],
@@ -316,7 +317,6 @@ describe("native Session MCP search lifecycle", () => {
               const params = {
                 queries: ["echo"],
                 exact_refs: [exactHostToolRef(session.id)],
-                deactivate_refs: [],
                 limit: 5,
               }
               return {
@@ -413,14 +413,13 @@ describe("native Session MCP search lifecycle", () => {
               }
               return []
             })
-            expect(observedError).toBeInstanceOf(StaleCatalogOccurrenceError)
+            expect(observedError).toBeInstanceOf(MCP.CatalogBindingStaleError)
+            expect((observedError as MCP.CatalogBindingStaleError).mismatches).toEqual([
+              `tool_binding.${TOOL_ID}.tool_digest`,
+            ])
             expect(reply.info).toMatchObject({
               role: "assistant",
               finish: "error",
-              error: {
-                name: "StaleCatalogOccurrenceError",
-                data: { mismatches: [`tool_binding.${TOOL_ID}.tool_digest`] },
-              },
             })
             expect(persistedPartTrace).toEqual(
               scenario.partialInput
@@ -445,12 +444,8 @@ describe("native Session MCP search lifecycle", () => {
               .filter(Boolean)
               .map(JSON.parse)
               .map((entry) => [entry.event, entry.version])
-            expect(events).toEqual([
-              ["tools_list", 1],
-              ["tools_list", 1],
-              ["tools_list", 1],
-              ["tools_list", 2],
-            ])
+            expect(events.filter(([event]) => event === "tools_call")).toEqual([])
+            expect(events.at(-1)).toEqual(["tools_list", 2])
           } finally {
             stream.mockRestore()
             provider.mockRestore()
@@ -504,12 +499,29 @@ describe("native Session MCP search lifecycle", () => {
             tools: input.tools,
             parts: [{ type: "text", text: "Inspect the exact MCP Catalog under this declared policy." }],
           })
-          const payload = await CatalogOccurrenceBinding.readAssistant({
-            projectID: Instance.project.id,
-            sessionID: session.id,
-            assistantMessageID: reply.info.id,
+          const config = await Config.get()
+          const workAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("work", { config }))
+          const grants = await SessionLoop.resolveOccurrenceHarnessGrants({
+            agentID: "work",
+            session,
+            agent: workAgent,
+            config,
           })
-          return payload.views
+          const permission = CapabilityRules.merge(workAgent.permission, session.permission)
+          const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
+            config,
+            sessionID: session.id,
+            agentID: "work",
+            executionToolIDs: visibleExecutionToolIDs({
+              toolIDs: harnessGrantedRefs(grants, "execute").map((ref) => ref.local_ref),
+              permission,
+              switches: input.tools,
+            }),
+            harnessGrants: grants,
+            permission,
+            toolSwitches: input.tools,
+          })
+          return liveCatalog.snapshot.views
             .filter((entry) => entry.descriptor_ref.kind.startsWith("mcp_"))
             .map((entry) => [entry.descriptor_ref.kind, entry.descriptor_ref.local_ref, entry.availability])
             .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))

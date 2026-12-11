@@ -162,8 +162,7 @@ test("metadata-bearing search commits its current request, current projection an
         occurrence_id: context.user.id,
         revision: 2,
         harness_projection_hash: rebuilt.occurrence.harnessProjection.projection_hash,
-        catalog_snapshot_ref: rebuilt.occurrence.binding.snapshot_ref,
-        catalog_snapshot_hash: rebuilt.occurrence.binding.snapshot_hash,
+        catalog_revision: rebuilt.occurrence.liveCatalog.snapshot.catalog_revision,
       })
       expect(await rebuilt.tools.capability_search!.execute!(first.params, first.options)).toEqual(first.result)
       expectedParts = (await MessageStore.parts(context.assistant.id)).filter((part) => part.type === "tool")

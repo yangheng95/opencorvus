@@ -13,14 +13,6 @@ import { Session } from "../../src/session"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
 import { Config } from "../../src/config/config"
-import { AttachmentStore } from "../../src/storage/attachment-store"
-import { CatalogOccurrenceBinding, StaleCatalogOccurrenceError } from "../../src/capability/catalog-binding"
-import { LLM } from "../../src/session/llm"
-import { Provider } from "../../src/provider/provider"
-import { SessionPrompt } from "../../src/session/prompt"
-import { canonicalJSONValue } from "../../src/util/canonical-digest"
-import { Database, eq } from "../../src/storage/db"
-import { PartTable } from "../../src/session/session.sql"
 import { persistEstablishedTask } from "../fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
@@ -159,8 +151,6 @@ async function runPermissionProcessWorker(
   mode:
     | "prepare"
     | "prepare-structured-reveal"
-    | "prepare-old-base"
-    | "prepare-catalog-v2"
     | "resume-same"
     | "resume-drift"
     | "resume-missing"
@@ -287,7 +277,7 @@ describe("native Mission transport base", () => {
       fn: async () => {
         const { common, processor } = await createMissionOccurrence(project.path, "mission-skill-reconstruction")
         const revealed = await resolveTestCapabilityTools(common)
-        const descriptor = revealed.occurrence.payload.descriptors.find(
+        const descriptor = revealed.occurrence.liveCatalog.snapshot.descriptors.find(
           (item) => item.ref.kind === "mission_skill" && item.ref.local_ref === "general",
         )
         if (descriptor?.behavior.kind !== "open_mission_skill") throw new Error("Missing exact Mission Skill behavior")
@@ -306,18 +296,20 @@ describe("native Mission transport base", () => {
           toolInput,
           output,
         })
-        await expect(resolveTestCapabilityTools({
+        const switchedOff = await resolveTestCapabilityTools({
           ...common,
           tools: { mission_skill: false },
-        })).rejects.toBeInstanceOf(StaleCatalogOccurrenceError)
+        })
+        expect(switchedOff.tools.mission_skill).toBeUndefined()
         await Session.setPermission({
           sessionID: common.session.id,
           permission: [{ permission: "mission_skill", pattern: "*", action: "deny" }],
         })
-        await expect(resolveTestCapabilityTools({
+        const denied = await resolveTestCapabilityTools({
           ...common,
           session: await Session.get(common.session.id),
-        })).rejects.toBeInstanceOf(StaleCatalogOccurrenceError)
+        })
+        expect(denied.tools.mission_skill).toBeUndefined()
       },
     })
   }, 30_000)
@@ -360,7 +352,7 @@ describe("native Mission transport base", () => {
           const firstStepCalls = requestedNonemptySets.length
           await resolveTestCapabilityTools(occurrence.common)
           expect({ firstStepCalls, continuationCalls: requestedNonemptySets.length - firstStepCalls }).toEqual({
-            firstStepCalls: 2,
+            firstStepCalls: 1,
             continuationCalls: 1,
           })
           expect(requestedNonemptySets.at(-1)?.sort()).toEqual(missionRoutineNames.filter((name) => name !== "mission_skill"))
@@ -398,8 +390,8 @@ describe("native Mission transport base", () => {
       const occurrence = await createMissionOccurrence(project.path, "mission-native-squad-reveal")
       const initial = await resolveTestCapabilityTools(occurrence.common)
       const squad = capabilityRef({ kind: "expert_squad", source: "platform", owner_ref: "expert-squad-registry", local_ref: "base" })
-      const result = await initial.tools.capability_search!.execute!({ queries: [""], kinds: ["expert_squad"], exact_refs: [squad], deactivate_refs: [], limit: 1 }, { toolCallId: "reveal-held-base", messages: [], abortSignal: new AbortController().signal }) as { metadata: Record<string, any> }
-      expect(result.metadata.opencorvus_capability_reveal_v2.activated).toMatchObject([{ requested_ref: squad, provider_name: "panel_create_task" }])
+      const result = await initial.tools.capability_search!.execute!({ queries: [""], kinds: ["expert_squad"], exact_refs: [squad], limit: 1 }, { toolCallId: "reveal-held-base", messages: [], abortSignal: new AbortController().signal }) as { metadata: Record<string, any> }
+      expect(result.metadata.opencorvus_capability_reveal_v3.activated).toMatchObject([{ requested_ref: squad, provider_name: "panel_create_task" }])
       const replayed = await resolveTestCapabilityTools(occurrence.common)
       expect(Object.keys(replayed.tools).sort()).toEqual(missionRoutineNames)
     } })
@@ -412,16 +404,16 @@ describe("native Mission transport base", () => {
       const initial = await resolveTestCapabilityTools(occurrence.common)
       const queryRef = capabilityRef({ kind: "tool", source: "platform", owner_ref: "tool-registry", local_ref: "panel_query_task" })
       const result = await initial.tools.capability_search!.execute!(
-        { queries: [""], kinds: ["tool"], exact_refs: [queryRef], deactivate_refs: [], limit: 1 },
+        { queries: [""], kinds: ["tool"], exact_refs: [queryRef], limit: 1 },
         { toolCallId: "reveal-permanent-task-query", messages: [], abortSignal: new AbortController().signal },
       ) as { metadata: Record<string, any> }
-      expect(result.metadata.opencorvus_capability_reveal_v2.active_refs).toEqual([queryRef])
+      expect(result.metadata.opencorvus_capability_reveal_v3.active_refs).toEqual([queryRef])
       const replayed = await resolveTestCapabilityTools(occurrence.common)
       expect(Object.keys(replayed.tools).sort()).toEqual(missionRoutineNames)
     } })
   }, 60_000)
 
-  test("keeps exact native transport leaves through one reveal and deactivate cycle", async () => {
+  test("keeps exact native transport leaves through monotonic reveal cycles", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -435,16 +427,16 @@ describe("native Mission transport base", () => {
         const search = revealed.tools.capability_search
         if (!search?.execute) throw new Error("Native Mission transport occurrence has no capability_search Tool.")
         await search.execute(
-          { queries: [""], exact_refs: [], deactivate_refs: [revealed.occurrence.ref("webfetch")], limit: 5 },
+          { queries: [""], exact_refs: [], limit: 5 },
           {
-            toolCallId: "call_deactivate_native_mission_webfetch",
+            toolCallId: "call_monotonic_native_mission_search",
             messages: [],
             abortSignal: new AbortController().signal,
           },
         )
 
-        const deactivated = await resolveTestCapabilityTools(occurrence.common)
-        expect(Object.keys(deactivated.tools).sort()).toEqual(missionRoutineNames)
+        const afterSearch = await resolveTestCapabilityTools(occurrence.common)
+        expect(Object.keys(afterSearch.tools).sort()).toEqual(missionRoutineNames)
       },
     })
   }, 60_000)
@@ -879,160 +871,6 @@ describe("native Mission transport base", () => {
     })
   }, 120_000)
 
-  test("settles the interrupted occurrence retaining its older routine base", async () => {
-    await using project = await memoryProject()
-    const statePath = path.join(project.path, "native-mission-permission-old-base.json")
-    await runPermissionProcessWorker("prepare-old-base", project.path, statePath)
-    const result = processWorkerResult(await runPermissionProcessWorker("resume-same", project.path, statePath))
-    expect(result).toEqual({
-      mode: "resume-same",
-      originalError: "ProcessExecutionInterruptedError",
-      recoveryWakeCount: 1,
-      recovery: { kind: "completed" },
-      toolPartStatus: "error",
-      staleEventCount: 1,
-      staleReasons: ["The continuation reached its persisted conclusion"],
-    })
-  }, 120_000)
-
-  test("settles the interrupted occurrence retaining its version-two Catalog", async () => {
-    await using project = await memoryProject()
-    const statePath = path.join(project.path, "native-mission-permission-catalog-v2.json")
-    await runPermissionProcessWorker("prepare-catalog-v2", project.path, statePath)
-    const result = processWorkerResult(await runPermissionProcessWorker("resume-same", project.path, statePath))
-    expect(result).toEqual({
-      mode: "resume-same",
-      originalError: "ProcessExecutionInterruptedError",
-      recoveryWakeCount: 1,
-      recovery: { kind: "completed" },
-      toolPartStatus: "error",
-      staleEventCount: 1,
-      staleReasons: ["The continuation reached its persisted conclusion"],
-    })
-  }, 120_000)
-
-  test("terminalizes an ordinary continuation when its persisted Catalog is version two", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const mission = await ensureMissionSession({
-          missionID: "mission-native-transport-catalog-v2-continuation",
-          defaultCwd: project.path,
-          productPillar: "work",
-          heldExpertSquadIDs: ["base"],
-        })
-        const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
-        let providerSteps = 0
-        const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
-          providerSteps += 1
-          const search = input.tools.capability_search
-          if (!search?.execute) throw new Error("Mission continuation has no capability_search Tool.")
-          const params = {
-            queries: ["mission status"],
-            exact_refs: [],
-            deactivate_refs: [],
-            limit: 1,
-          }
-          return {
-            stream: (async function* () {
-              yield { type: "start" }
-              yield {
-                type: "tool-call",
-                toolCallId: "call_catalog_v2_ordinary_continuation",
-                toolName: "capability_search",
-                input: params,
-              }
-              const output = await search.execute!(params, {
-                toolCallId: "call_catalog_v2_ordinary_continuation",
-                messages: input.messages,
-                abortSignal: input.abort,
-              })
-              yield {
-                type: "tool-result",
-                toolCallId: "call_catalog_v2_ordinary_continuation",
-                toolName: "capability_search",
-                input: params,
-                output,
-              }
-
-              const messages = await Session.messages({ sessionID: mission.id })
-              const user = messages.findLast((message) => message.info.role === "user")
-              if (!user || user.info.role !== "user") throw new Error("Mission continuation has no user input.")
-              const binding = CatalogOccurrenceBinding.bindingFromInput(user)
-              if (!binding) throw new Error("Mission continuation has no Catalog binding.")
-              const current = await CatalogOccurrenceBinding.read({ projectID: Instance.project.id, binding })
-              const legacy = { ...current } as Record<string, unknown>
-              legacy.schema_version = 2
-              delete legacy.permanent_provider_base_definition
-              const reference = await AttachmentStore.write(
-                Instance.project.id,
-                Buffer.from(canonicalJSONValue(legacy), "utf8"),
-                "application/json",
-                "catalog-v2-ordinary.json",
-              )
-              const carrier = user.parts.find((part) => part.type === "text")
-              if (!carrier || carrier.type !== "text") throw new Error("Mission continuation has no input carrier.")
-              Database.immediateTransaction((db) =>
-                db
-                  .update(PartTable)
-                  .set({
-                    data: {
-                      ...carrier,
-                      metadata: {
-                        ...(carrier.metadata ?? {}),
-                        catalog_snapshot_ref: reference.url,
-                        catalog_snapshot_hash: reference.sha,
-                      },
-                    } as never,
-                  })
-                  .where(eq(PartTable.id, carrier.id))
-                  .run(),
-              )
-              yield {
-                type: "finish-step",
-                finishReason: "tool-calls",
-                usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-              }
-              yield {
-                type: "finish",
-                finishReason: "tool-calls",
-                totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-              }
-            })(),
-          } as unknown as Awaited<ReturnType<typeof LLM.stream>>
-        })
-        let observed: unknown
-        try {
-          await SessionPrompt.prompt({
-            sessionID: mission.id,
-            author: "user",
-            agent: "mission",
-            model: { providerID: model.providerID, modelID: model.id },
-            parts: [{ type: "text", text: "Continue the Mission from the exact bound Catalog." }],
-          })
-        } catch (error) {
-          observed = error
-        } finally {
-          stream.mockRestore()
-          provider.mockRestore()
-        }
-        const messages = await Session.messages({ sessionID: mission.id })
-        const assistant = messages.findLast((message) => message.info.role === "assistant")
-        expect(observed).toBeInstanceOf(StaleCatalogOccurrenceError)
-        expect(providerSteps).toBe(1)
-        expect(assistant?.info).toMatchObject({
-          role: "assistant",
-          finish: "error",
-          error: {
-            name: "StaleCatalogOccurrenceError",
-            data: { mismatches: ["permanent_provider_base_definition"] },
-          },
-        })
-      },
-    })
-  }, 120_000)
-
   for (const mode of ["resume-missing", "resume-harness-drift"] as const) {
     test(`settles the interrupted ${mode} scheduler occurrence through Mission recovery`, async () => {
       await using project = await memoryProject()
@@ -1043,19 +881,7 @@ describe("native Mission transport base", () => {
         mode,
         originalError: "ProcessExecutionInterruptedError",
         recoveryWakeCount: 1,
-        recovery:
-          mode === "resume-missing"
-            ? {
-                kind: "error",
-                error: {
-                  name: "StaleCatalogOccurrenceError",
-                  data: {
-                    message: "Catalog occurrence materialization scope is stale: tool_registry.scheduler_message.",
-                    mismatches: ["tool_registry.scheduler_message"],
-                  },
-                },
-              }
-            : { kind: "completed" },
+        recovery: { kind: "completed" },
         toolPartStatus: "error",
         staleEventCount: 1,
         staleReasons: ["The continuation reached its persisted conclusion"],

@@ -1,8 +1,7 @@
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent, type SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { ACP } from "@/acp/agent"
-import { CatalogOccurrenceBinding } from "@/capability/catalog-binding"
-import { bindHarnessProjection, harnessGrantedRefs } from "@/capability/harness-projection"
+import { harnessGrantedRefs } from "@/capability/harness-projection"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -442,59 +441,36 @@ async function resolvePermissionCheckOccurrence(input: {
     config: input.config,
     includeMcpTools: true,
   })
-  let binding = CatalogOccurrenceBinding.bindingFromInput(parent)
-  let payload: Awaited<ReturnType<typeof CatalogOccurrenceBinding.read>>
-  if (!binding) {
-    if (!input.publish) {
-      throw new Error(`Permission checker occurrence ${input.assistant.parentID} has no Catalog binding.`)
-    }
-    const executableRefs = harnessGrantedRefs(grants, "execute")
-    const registryIDs = executableRefs
-      .filter((ref) => ref.kind === "tool" && ref.owner_ref === "tool-registry")
-      .map((ref) => ref.local_ref)
-    const projectableRegistryIDs = await ToolRegistry.projectableRuntimeToolIDs(
-      { providerID: input.model.providerID, modelID: input.model.api.id },
-      input.agent,
-      input.config,
-      registryIDs,
-    )
-    const executionToolIDs = [
-      ...projectableRegistryIDs,
-      ...executableRefs
-        .filter((ref) => ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry"))
-        .map((ref) => ref.local_ref),
-    ]
-    const catalog = await RuntimeCapabilityCatalog.snapshot({
-      config: input.config,
-      sessionID: input.session.id,
-      agentID: input.agentID,
-      executionToolIDs,
-      harnessGrants: grants,
-      permission: [],
-    })
-    payload = CatalogOccurrenceBinding.payload({
-      snapshot: catalog.snapshot,
-      mcpToolParentBindings: catalog.mcpToolParentBindings,
-      materializationScope: await CatalogOccurrenceBinding.materializationScope({
-        model: input.model,
-        config: input.config,
-      }),
-      runtimeContract,
-    })
-    binding = await CatalogOccurrenceBinding.publish({ projectID: Instance.project.id, payload })
-    await CatalogOccurrenceBinding.bindAndBeginAssistant({
-      projectID: Instance.project.id,
-      assistant: { ...input.assistant, acceptedInputMessageIDs: [input.assistant.parentID] },
-      parent,
-      binding,
-    })
-  } else {
-    payload = await CatalogOccurrenceBinding.read({ projectID: Instance.project.id, binding })
+  const executableRefs = harnessGrantedRefs(grants, "execute")
+  const registryIDs = executableRefs
+    .filter((ref) => ref.kind === "tool" && ref.owner_ref === "tool-registry")
+    .map((ref) => ref.local_ref)
+  const projectableRegistryIDs = await ToolRegistry.projectableRuntimeToolIDs(
+    { providerID: input.model.providerID, modelID: input.model.api.id },
+    input.agent,
+    input.config,
+    registryIDs,
+  )
+  const executionToolIDs = [
+    ...projectableRegistryIDs,
+    ...executableRefs
+      .filter((ref) => ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry"))
+      .map((ref) => ref.local_ref),
+  ]
+  if (input.publish) {
+    await Session.beginAssistantReply({ ...input.assistant, acceptedInputMessageIDs: [input.assistant.parentID] })
   }
+  const liveCatalog = await RuntimeCapabilityCatalog.snapshot({
+    config: input.config,
+    sessionID: input.session.id,
+    agentID: input.agentID,
+    executionToolIDs,
+    harnessGrants: grants,
+    permission: [],
+  })
   return {
     grants,
-    payload,
-    harnessProjection: bindHarnessProjection(grants, binding),
+    liveCatalog,
   }
 }
 
@@ -555,15 +531,16 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
       processor,
       messages: await Session.messages({ sessionID: session.id }),
       config,
-      harnessProjection: occurrence.harnessProjection,
+      harnessGrants: occurrence.grants,
+      liveCatalog: occurrence.liveCatalog,
       occurrenceID: assistant.parentID,
     })
   let tools = await resolve()
   const exactRefs = [...new Set(activeLocalRefs)].map((localRef) => {
-    const matches = occurrence.payload.views.filter(
+    const matches = occurrence.liveCatalog.snapshot.views.filter(
       (view) =>
         view.descriptor_ref.local_ref === localRef &&
-        view.discoverable_by.includes(occurrence.payload.context.caller) &&
+        view.discoverable_by.includes(occurrence.liveCatalog.snapshot.context.caller) &&
         view.availability === "visible" &&
         view.next_owner.kind === "call_tool",
     )
@@ -576,7 +553,7 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
     const search = tools.capability_search
     if (!search?.execute) throw new Error("Permission checker occurrence has no capability_search Tool.")
     await search.execute(
-      { queries: [""], exact_refs: exactRefs.slice(offset, offset + 5), deactivate_refs: [], limit: 5 },
+      { queries: [""], exact_refs: exactRefs.slice(offset, offset + 5), limit: 5 },
       {
         toolCallId: `call_permission_check_reveal_${offset}_${Identifier.ascending("part")}`,
         messages: [],

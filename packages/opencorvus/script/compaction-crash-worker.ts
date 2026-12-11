@@ -17,11 +17,6 @@ import { Database } from "@/storage/db"
 import { Bus } from "@/bus"
 import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
 import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
-import {
-  CatalogOccurrenceBinding,
-  CATALOG_SNAPSHOT_REF_METADATA_KEY,
-  CATALOG_SNAPSHOT_HASH_METADATA_KEY,
-} from "@/capability/catalog-binding"
 
 const [mode, cut, controlKind, directory, statePath, endpoint] = process.argv.slice(2)
 assert(mode && cut && controlKind && directory && statePath && endpoint, "Exact isolated worker arguments required")
@@ -108,27 +103,7 @@ await Instance.provide({
     async function snapshot() {
       const history = await Session.messages({ sessionID: state.sessionID })
       const original = history.filter((message) => state.originalIDs.includes(message.info.id))
-      const comparable = structuredClone(original)
-      for (const message of comparable) {
-        if (message.info.role !== "user") continue
-        const binding = CatalogOccurrenceBinding.bindingFromInput(message)
-        if (!binding) continue
-        const previous = state.original.find((item: Message.WithParts) => item.info.id === message.info.id)
-        if (CatalogOccurrenceBinding.bindingFromInput(previous)) continue
-        assert.equal(controlKind, "automatic")
-        assert.equal(message.info.id, state.sourceID)
-        await CatalogOccurrenceBinding.read({ projectID: state.projectID, binding })
-        // The canonical next-Turn binder adds only this validated snapshot
-        // pair; every preexisting authored field still compares exactly.
-        for (const part of message.parts) {
-          if (part.type !== "text" || !part.metadata) continue
-          delete part.metadata[CATALOG_SNAPSHOT_REF_METADATA_KEY]
-          delete part.metadata[CATALOG_SNAPSHOT_HASH_METADATA_KEY]
-          const old = previous.parts.find((item: Message.Part) => item.id === part.id)
-          if (Object.keys(part.metadata).length === 0 && old?.metadata === undefined) delete part.metadata
-        }
-      }
-      assert.deepEqual(comparable, state.original, "Original authored source facts must survive byte-for-field")
+      assert.deepEqual(original, state.original, "Original authored source facts must survive byte-for-field")
       const projected = await Message.filterCompacted(MessageStore.stream(state.sessionID))
       return {
         memory: await SessionMemory.read(state.sessionID),

@@ -4,8 +4,15 @@ import { tool } from "ai"
 import z from "zod"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { Instance } from "@/project/instance"
+import { createCapabilityCatalogSnapshot } from "@/capability/catalog"
+import {
+  CapabilitySearchInput,
+  createCapabilityCatalogProjection,
+  createCapabilityCatalogSource,
+  createCapabilityCatalogViewEntry,
+  createCapabilityDescriptor,
+} from "@/capability/descriptor"
 import { bindHarnessProjection, createHarnessGrantSet } from "@/capability/harness-projection"
-import { CapabilitySearchInput } from "@/capability/descriptor"
 import { CapabilityRevealConflictError, createCapabilityRevealOwner } from "@/capability/reveal-owner"
 
 type WorkerState = {
@@ -14,7 +21,6 @@ type WorkerState = {
   messageID: string
   callID: string
   toolPartID: string
-  binding: { snapshot_ref: string; snapshot_hash: string }
 }
 
 const [projectDirectory, statePath, workerID] = process.argv.slice(2)
@@ -25,6 +31,8 @@ if (!projectDirectory || !statePath || !workerID) {
 const state = JSON.parse(await fs.readFile(statePath, "utf8")) as WorkerState
 const readyPath = `${statePath}.${workerID}.ready`
 const releasePath = `${statePath}.release`
+const SHA_A = "a".repeat(64)
+const SHA_B = "b".repeat(64)
 const searchRef = capabilityRef({
   kind: "tool",
   source: "platform",
@@ -38,27 +46,76 @@ const readRef = capabilityRef({
   local_ref: "read",
 })
 
+function liveCatalog() {
+  const search = createCapabilityDescriptor({
+    ref: searchRef,
+    name: "Capability search",
+    description: "Search and activate capabilities.",
+    aliases: [],
+    search_terms: ["discover"],
+    behavior: { kind: "call_tool", tool_ref: searchRef },
+  })
+  const read = createCapabilityDescriptor({
+    ref: readRef,
+    name: "Read",
+    description: "Read one exact file.",
+    aliases: [],
+    search_terms: ["file"],
+    behavior: { kind: "call_tool", tool_ref: readRef },
+  })
+  const snapshot = createCapabilityCatalogSnapshot({
+    context: { caller: "conversation", context_ref: "conversation:work", context_revision: SHA_A },
+    sources: [
+      createCapabilityCatalogSource({
+        owner_ref: "tool-registry",
+        owner_revision: SHA_A,
+        descriptors: [search, read],
+        sets: [],
+      }),
+    ],
+    projections: [
+      createCapabilityCatalogProjection({
+        owner_ref: "tool-registry",
+        projection_revision: SHA_B,
+        entries: [search, read].map((descriptor) =>
+          createCapabilityCatalogViewEntry({
+            descriptor_ref: descriptor.ref,
+            descriptor_digest: descriptor.metadata_digest,
+            discoverable_by: ["conversation"],
+            availability: "visible",
+            next_owner: { kind: "call_tool", tool_id: descriptor.ref.local_ref },
+          }),
+        ),
+      }),
+    ],
+  })
+  return { snapshot, mcpToolParentBindings: [] as const }
+}
+
 await Instance.provide({
   directory: path.resolve(projectDirectory),
   fn: async () => {
+    const catalog = liveCatalog()
     const harness = bindHarnessProjection(
       createHarnessGrantSet({
         context: { kind: "conversation", agent_id: "work" },
-        owner_revision: "a".repeat(64),
+        owner_revision: SHA_A,
         grants: [searchRef, readRef].map((ref) => ({ ref, access: "discover_execute" as const })),
       }),
-      state.binding,
+      { catalogRevision: catalog.snapshot.catalog_revision },
     )
     const owner = createCapabilityRevealOwner({
       projectID: Instance.project.id,
       model: {} as never,
       occurrenceID: state.occurrenceID,
-      harness,
       baseDefinition: {
         providerNames: ["capability_search"],
         definitionDigest: "e".repeat(64),
         payloadChars: 120,
         payloadTokens: 30,
+      },
+      async loadLiveCatalog() {
+        return { catalog, harness }
       },
       async materialize(_requestedRef, executableRef) {
         await fs.writeFile(readyPath, workerID)
@@ -75,7 +132,6 @@ await Instance.provide({
         return {
           providerName: executableRef.local_ref,
           executableRef,
-          materializerBindingDigest: "d".repeat(64),
           tool: tool({
             description: "Read one exact file.",
             inputSchema: z.object({ path: z.string() }).strict(),

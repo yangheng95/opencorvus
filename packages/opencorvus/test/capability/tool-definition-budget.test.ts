@@ -375,14 +375,12 @@ describe("Provider Tool definition accounting", () => {
           const projection = SessionLoop.capabilityProjectionForResolvedTools(resolved.tools)!
           expect({
             names,
-            baseNames: resolved.occurrence.payload.permanent_provider_base_definition.provider_names,
             activeNames: projection.active_refs.map((ref) => ref.local_ref).sort(),
             revision: projection.revision,
             chars: projection.active_payload_chars,
             tokens: projection.active_payload_tokens,
           }).toEqual({
             names: expectedNames,
-            baseNames: expectedNames,
             activeNames: expectedNames,
             revision: 0,
             chars,
@@ -406,7 +404,7 @@ describe("Provider Tool definition accounting", () => {
           )
           const publicationRef = resolved.occurrence.ref("publish_interactive_artifact")
           const result = (await resolved.tools.capability_search!.execute!(
-            { queries: [""], kinds: ["tool"], exact_refs: [publicationRef], deactivate_refs: [], limit: 1 },
+            { queries: [""], kinds: ["tool"], exact_refs: [publicationRef], limit: 1 },
             {
               toolCallId: "reveal-permanent-publication-" + model.providerID,
               messages: [],

@@ -42,7 +42,7 @@ import { createDecisionLog } from "../src/decision-log"
 import { Database } from "../src/storage/db"
 import { ToolTurnExecutionConflictError } from "../src/tool/execution-mode"
 import { RuntimeCapabilityCatalog } from "../src/tool/capability-runtime-catalog"
-import { CatalogOccurrenceBinding } from "../src/capability/catalog-binding"
+import { deriveDispatchStageOccurrenceBindings } from "../src/capability/catalog-binding"
 import { ProviderToolNameCollisionError } from "../src/tool/provider-name-authority"
 import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 import { harnessGrantedRefs } from "../src/capability/harness-projection"
@@ -1792,20 +1792,9 @@ describe("SessionLoop Tool execution authority integration", () => {
         let resolveAsked!: (request: PermissionAuthority.Request) => void
         const asked = new Promise<PermissionAuthority.Request>((resolve) => (resolveAsked = resolve))
         const stop = Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) => resolveAsked(properties))
-        const catalogOccurrence = {
-          payload: await CatalogOccurrenceBinding.readAssistant({
-            projectID: Instance.project.id,
-            sessionID: session.id,
-            assistantMessageID: assistant.id,
-          }),
-        }
-        const stageBinding = catalogOccurrence.payload.occurrence_owner_bindings[0]
+        const stageBinding = deriveDispatchStageOccurrenceBindings(SessionLoop.getSessionRuntimeContract(session.id))[0]
         expect(stageBinding?.effectful_tools.map((tool) => tool.ref.local_ref)).toEqual(["register_decision"])
         expect(stageBinding?.collector_tools.map((tool) => tool.ref.local_ref)).toEqual(["register_requirement"])
-        expect(catalogOccurrence.payload.fixed_package_digests).toEqual({
-          [`${packageRevision.scope}:${packageRevision.projectID ?? "global"}:${packageRevision.namespace}:${packageRevision.id}:${packageRevision.version}`]:
-            packageRevision.packageDigest,
-        })
         const collectorCallID = "call_requirements_collector_before_restart"
         const collectorInput = {
           id: "REQ-1",

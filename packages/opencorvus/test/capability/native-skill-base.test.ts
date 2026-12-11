@@ -5,6 +5,7 @@ import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-run
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { SessionLoop } from "../../src/session/loop"
 import { SessionProcessor } from "../../src/session/processor"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
@@ -92,7 +93,7 @@ test.each(["chat", "work", "coding"] as const)(
           messages: await Session.messages({ sessionID: session.id }),
         }
         const resolved = await resolveTestCapabilityTools(common)
-        expect(resolved.occurrence.payload.permanent_provider_base_definition.provider_names).toContain("skill")
+        expect(Object.keys(resolved.tools)).toContain("skill")
         const list = (await resolved.tools.skill!.execute!(
           {},
           { toolCallId: "call_list_native_skills", messages: [], abortSignal: new AbortController().signal },
@@ -109,8 +110,9 @@ test.each(["chat", "work", "coding"] as const)(
           ...common,
           messages: await Session.messages({ sessionID: session.id }),
         })
-        expect(restored.occurrence.payload.permanent_provider_base_definition).toEqual(
-          resolved.occurrence.payload.permanent_provider_base_definition,
+        expect(Object.keys(restored.tools)).toEqual(Object.keys(resolved.tools))
+        expect(SessionLoop.capabilityProjectionForResolvedTools(restored.tools)?.active_definition_digest).toEqual(
+          SessionLoop.capabilityProjectionForResolvedTools(resolved.tools)?.active_definition_digest,
         )
       },
     })

@@ -71,13 +71,12 @@ export const HarnessGrantSet = z
   .meta({ ref: "HarnessGrantSet" })
 export type HarnessGrantSet = z.infer<typeof HarnessGrantSet>
 
-/** Exact occurrence-bound Harness consumed by execution evidence. */
+/** Live occurrence Harness projection consumed by execution authority. */
 export const HarnessProjection = z
   .object({
     context: HarnessContext,
     owner_revision: z.string().trim().min(1),
-    catalog_snapshot_ref: z.string().min(1),
-    catalog_snapshot_hash: z.string().regex(SHA256),
+    catalog_revision: z.string().regex(SHA256),
     grants: z.array(HarnessGrant),
     projection_hash: z.string().regex(SHA256),
   })
@@ -133,20 +132,19 @@ export function createHarnessGrantSet(raw: {
 
 export function bindHarnessProjection(
   grants: HarnessGrantSet,
-  binding: { snapshot_ref: string; snapshot_hash: string },
+  binding: { catalogRevision: string },
 ): HarnessProjection {
   const exact = HarnessGrantSet.parse(grants)
   const input = {
     context: exact.context,
     owner_revision: exact.owner_revision,
-    catalog_snapshot_ref: z.string().min(1).parse(binding.snapshot_ref),
-    catalog_snapshot_hash: z.string().regex(SHA256).parse(binding.snapshot_hash),
+    catalog_revision: z.string().regex(SHA256).parse(binding.catalogRevision),
     grants: canonicalGrants(exact.grants),
   }
   return freezeGrantSet(
     HarnessProjection.parse({
       ...input,
-      projection_hash: canonicalDigestSource("harness-projection-v2", input).sha256,
+      projection_hash: canonicalDigestSource("harness-projection-v3", input).sha256,
     }),
   )
 }

@@ -576,7 +576,6 @@ describe("Light Expert Squad package", () => {
                     // the real frozen Catalog/Harness and materialization owner.
                     const revealInput = {
                       queries: ["light/shared/method"],
-                      deactivate_refs: [],
                       limit: 5,
                         exact_refs: authoredRevealRefs(authoredWorker.promptOverlay).filter(
                           (ref) => ref.kind === "skill",
@@ -603,7 +602,7 @@ describe("Light Expert Squad package", () => {
                         revealContext,
                       )) as Parameters<typeof processor.completeRecoveredToolPart>[0]["output"]
                     expect(replayed.output).toBe(opened.output)
-                    const skill = revealed.occurrence.payload.descriptors.find(
+                    const skill = revealed.occurrence.liveCatalog.snapshot.descriptors.find(
                         (descriptor) =>
                           descriptor.ref.kind === "skill" && descriptor.ref.local_ref === "light/shared/method",
                     )

@@ -23,6 +23,8 @@ import { EngineService } from "../../src/task-api"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { canonicalDigestSource } from "../../src/util/canonical-digest"
+import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
+import { capabilityRevealBaseDefinitions } from "../../src/capability/reveal-receipt"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -180,15 +182,14 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
           }
           const resolved = await resolveTestCapabilityTools(common)
           expect(typeof resolved.tools.evolve_expert_squad_from_feedback?.execute).toBe("function")
-          expect(resolved.occurrence.payload.permanent_provider_base_definition.provider_names).toContain(
-            "evolve_expert_squad_from_feedback",
-          )
+          expect(Object.keys(resolved.tools)).toContain("evolve_expert_squad_from_feedback")
           if (policy === "allow" || policy === "skill-deny") {
-            expect(resolved.occurrence.payload.permanent_provider_base_definition.provider_names).toContain("skill")
+            expect(Object.keys(resolved.tools)).toContain("skill")
           }
           if (policy === "allow") {
-            const baseDefinitionDigest =
-              resolved.occurrence.payload.permanent_provider_base_definition.definition_digest
+            const baseDefinitionDigest = capabilityRevealBaseDefinitions(
+              Object.entries(resolved.tools).map(([name, tool]) => normalizedProviderToolDefinition(name, tool)),
+            ).definitionDigest
             const capabilityProjection = SessionLoop.capabilityProjectionForResolvedTools(resolved.tools)
             expect({
               revision: capabilityProjection?.revision,
@@ -197,7 +198,7 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
             }).toEqual({
               revision: 0,
               activeSkillRef: resolved.occurrence.ref("skill"),
-              activeDefinitionDigest: canonicalDigestSource("active-provider-tool-definitions-v2", {
+              activeDefinitionDigest: canonicalDigestSource("active-provider-tool-definitions-v3", {
                 base_definition_digest: baseDefinitionDigest,
                 leaves: [],
               }).sha256,
@@ -263,7 +264,7 @@ for (const { projected, policy } of [true, false].flatMap((projected) =>
             return
           }
           const revealed = resolved
-          const descriptor = revealed.occurrence.payload.descriptors.find(
+          const descriptor = revealed.occurrence.liveCatalog.snapshot.descriptors.find(
             (entry) => entry.ref.kind === "skill" && entry.ref.local_ref === "base/shared/method",
           )
           if (descriptor?.behavior.kind !== "open_skill") throw new Error("Missing Base method behavior")

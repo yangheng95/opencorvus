@@ -8,10 +8,7 @@ import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Message, Session } from "../../src/session"
 import { MessageStore } from "../../src/session/message-store"
-import {
-  CatalogOccurrenceBinding,
-  type CatalogSnapshotBindingV2,
-} from "../../src/capability/catalog-binding"
+import type { LiveCapabilityCatalog, McpToolParentBindingV2 } from "../../src/capability/catalog-binding"
 import { createCapabilityCatalogSnapshot } from "../../src/capability/catalog"
 import {
   CapabilitySearchInput,
@@ -24,7 +21,7 @@ import { bindHarnessProjection, createHarnessGrantSet } from "../../src/capabili
 import {
   CapabilityRevealConflictError,
   createCapabilityRevealOwner,
-  exactOccurrenceCapabilityDescriptor,
+  exactLiveCapabilityDescriptor,
 } from "../../src/capability/reveal-owner"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, foldCapabilityRevealReceipts } from "../../src/capability/reveal-receipt"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -153,16 +150,6 @@ function catalogSnapshot(options: { includeExpertSquad?: boolean } = {}) {
   })
 }
 
-function materializationScope() {
-  return {
-    provider_id: "test-provider",
-    model_id: "test-model",
-    api_npm: "@ai-sdk/openai-compatible",
-    config_revision: SHA_A,
-    plugin_revision: SHA_B,
-  }
-}
-
 function assistant(sessionID: string, parentID: string) {
   return Message.Assistant.parse({
     id: Identifier.ascending("message"),
@@ -201,7 +188,7 @@ async function runningSearchPart(input: {
 async function boundOccurrence(snapshot = catalogSnapshot()) {
   const session = await Session.create({ kind: "assistant", title: "Reveal occurrence" })
   const userMessageID = Identifier.ascending("message")
-  const user = await Session.persistMessage({
+  await Session.persistMessage({
     info: {
       id: userMessageID,
       sessionID: session.id,
@@ -222,53 +209,51 @@ async function boundOccurrence(snapshot = catalogSnapshot()) {
       },
     ],
   })
-  const payload = CatalogOccurrenceBinding.payload({
-    snapshot,
-    materializationScope: materializationScope(),
-    permanentProviderBaseDefinition: PERMANENT_BASE_DEFINITION,
-  })
-  const binding = await CatalogOccurrenceBinding.publish({ projectID: Instance.project.id, payload })
   const first = assistant(session.id, userMessageID)
-  await CatalogOccurrenceBinding.bindAndBeginAssistant({
-    projectID: Instance.project.id,
-    assistant: first,
-    parent: user,
-    binding,
-  })
-  return { session, userMessageID, binding, first }
+  await Session.beginAssistantReply(first)
+  return { session, userMessageID, snapshot, first }
 }
 
-function revealOwner(input: { occurrenceID: string; binding: CatalogSnapshotBindingV2; barrier?: () => Promise<void> }) {
+function revealOwner(input: {
+  occurrenceID: string
+  snapshot: ReturnType<typeof catalogSnapshot>
+  mcpToolParentBindings?: readonly McpToolParentBindingV2[]
+  extraGrants?: readonly (typeof readRef)[]
+  barrier?: () => Promise<void>
+}) {
+  const catalog: LiveCapabilityCatalog = {
+    snapshot: input.snapshot,
+    mcpToolParentBindings: input.mcpToolParentBindings ?? [],
+  }
   const harness = bindHarnessProjection(
     createHarnessGrantSet({
       context: { kind: "conversation", agent_id: "work" },
       owner_revision: SHA_A,
-      grants: [searchRef, readRef].map((ref) => ({ ref, access: "discover_execute" as const })),
+      grants: [searchRef, readRef, ...(input.extraGrants ?? [])].map((ref) => ({
+        ref,
+        access: "discover_execute" as const,
+      })),
     }),
-    input.binding,
+    { catalogRevision: input.snapshot.catalog_revision },
   )
   return createCapabilityRevealOwner({
     projectID: Instance.project.id,
     model: {} as never,
     occurrenceID: input.occurrenceID,
-    harness,
-    baseDefinition: {
-      providerNames: ["capability_search"],
-      definitionDigest: "e".repeat(64),
-      payloadChars: 120,
-      payloadTokens: 30,
+    baseDefinition: PERMANENT_BASE_DEFINITION,
+    async loadLiveCatalog() {
+      return { catalog, harness }
     },
     async materialize(_requestedRef, executableRef) {
       await input.barrier?.()
       return {
         providerName: executableRef.local_ref,
         executableRef,
-        materializerBindingDigest: "d".repeat(64),
         tool: tool({
-          description: "Read one exact file.",
+          description: `Execute ${executableRef.local_ref}.`,
           inputSchema: z.object({ path: z.string() }).strict(),
           async execute() {
-            return { output: "unused", title: "Read", metadata: {} }
+            return { output: "unused", title: executableRef.local_ref, metadata: {} }
           },
         }),
       }
@@ -283,10 +268,10 @@ afterAll(async () => {
 describe("occurrence capability reveal owner", () => {
   test("preserves explicit empty queries and the established omitted-query defaults", () => {
     expect(CapabilitySearchInput.parse({ queries: [], exact_refs: [readRef] })).toEqual({
-      queries: [], exact_refs: [readRef], deactivate_refs: [], limit: 5,
+      queries: [], exact_refs: [readRef], limit: 5,
     })
     expect(CapabilitySearchInput.parse({ exact_refs: [readRef] })).toEqual({
-      queries: [""], exact_refs: [readRef], deactivate_refs: [], limit: 5,
+      queries: [""], exact_refs: [readRef], limit: 5,
     })
     const queries = ["read", "file", "ledger", "records"]
     expect(CapabilitySearchInput.parse({ queries }).queries).toEqual(queries)
@@ -297,21 +282,26 @@ describe("occurrence capability reveal owner", () => {
     ])
   })
 
-  test("resolves one frozen descriptor and reports exact missing or ambiguous bindings", () => {
-    const payload = CatalogOccurrenceBinding.payload({
-      snapshot: catalogSnapshot(),
-      materializationScope: materializationScope(),
-      permanentProviderBaseDefinition: PERMANENT_BASE_DEFINITION,
-    })
-    const descriptor = exactOccurrenceCapabilityDescriptor(payload, readRef)
+  test("resolves one live descriptor and reports exact missing or ambiguous bindings", () => {
+    const snapshot = catalogSnapshot()
+    const catalog: LiveCapabilityCatalog = { snapshot, mcpToolParentBindings: [] }
+    const descriptor = exactLiveCapabilityDescriptor(catalog, readRef)
     expect(descriptor.behavior).toEqual({ kind: "call_tool", tool_ref: readRef })
-    expect(() => exactOccurrenceCapabilityDescriptor(payload, baseSquadRef)).toThrow(
-      "Catalog occurrence publishes 0 descriptors",
+    expect(() => exactLiveCapabilityDescriptor(catalog, baseSquadRef)).toThrow(
+      "Live catalog publishes 0 descriptors",
     )
-    expect(() => exactOccurrenceCapabilityDescriptor({
-      ...payload,
-      descriptors: [...payload.descriptors, descriptor],
-    }, readRef)).toThrow("Catalog occurrence publishes 2 descriptors")
+    expect(() =>
+      exactLiveCapabilityDescriptor(
+        {
+          snapshot: {
+            ...snapshot,
+            descriptors: [...snapshot.descriptors, descriptor],
+          },
+          mcpToolParentBindings: [],
+        },
+        readRef,
+      ),
+    ).toThrow("Live catalog publishes 2 descriptors")
   })
 
   test("persists bounded search coverage and replays the exact completed result", async () => {
@@ -320,7 +310,7 @@ describe("occurrence capability reveal owner", () => {
       directory: project.path,
       fn: async () => {
         const occurrence = await boundOccurrence()
-        const owner = revealOwner({ occurrenceID: occurrence.userMessageID, binding: occurrence.binding })
+        const owner = revealOwner({ occurrenceID: occurrence.userMessageID, snapshot: occurrence.snapshot })
         const searches = [
           { queries: [], limit: 1, matched: 3, returned: 1, complete: false },
           { queries: [""], limit: 1, matched: 3, returned: 1, complete: false },
@@ -368,7 +358,7 @@ describe("occurrence capability reveal owner", () => {
         })
         const result = await revealOwner({
           occurrenceID: occurrence.userMessageID,
-          binding: occurrence.binding,
+          snapshot: occurrence.snapshot,
         }).execute(params, {
           callID: "call_expert_squad_filter_diagnostic",
           messageID: occurrence.first.id,
@@ -481,7 +471,7 @@ describe("occurrence capability reveal owner", () => {
         })
         const session = await Session.create({ kind: "assistant", title: "MCP parent reveal authority" })
         const userMessageID = Identifier.ascending("message")
-        const user = await Session.persistMessage({
+        await Session.persistMessage({
           info: {
             id: userMessageID,
             sessionID: session.id,
@@ -502,23 +492,15 @@ describe("occurrence capability reveal owner", () => {
             },
           ],
         })
-        const payload = CatalogOccurrenceBinding.payload({
+        const current = assistant(session.id, userMessageID)
+        await Session.beginAssistantReply(current)
+        const catalog: LiveCapabilityCatalog = {
           snapshot,
-          materializationScope: materializationScope(),
-          permanentProviderBaseDefinition: PERMANENT_BASE_DEFINITION,
           mcpToolParentBindings: [
             { tool_ref: toolA, server_ref: serverA },
             { tool_ref: toolB, server_ref: serverB },
           ],
-        })
-        const binding = await CatalogOccurrenceBinding.publish({ projectID: Instance.project.id, payload })
-        const current = assistant(session.id, userMessageID)
-        await CatalogOccurrenceBinding.bindAndBeginAssistant({
-          projectID: Instance.project.id,
-          assistant: current,
-          parent: user,
-          binding,
-        })
+        }
         const harness = bindHarnessProjection(
           createHarnessGrantSet({
             context: { kind: "conversation", agent_id: "work" },
@@ -529,24 +511,20 @@ describe("occurrence capability reveal owner", () => {
               { ref: serverB, access: "discover", descendant_scope: ["mcp_tool"] },
             ],
           }),
-          binding,
+          { catalogRevision: snapshot.catalog_revision },
         )
         const owner = createCapabilityRevealOwner({
           projectID: Instance.project.id,
           model: {} as never,
           occurrenceID: userMessageID,
-          harness,
-          baseDefinition: {
-            providerNames: ["capability_search"],
-            definitionDigest: "e".repeat(64),
-            payloadChars: 120,
-            payloadTokens: 30,
+          baseDefinition: PERMANENT_BASE_DEFINITION,
+          async loadLiveCatalog() {
+            return { catalog, harness }
           },
           async materialize(_requestedRef, executableRef) {
             return {
               providerName: executableRef.local_ref,
               executableRef,
-              materializerBindingDigest: "d".repeat(64),
               tool: tool({
                 description: executableRef.local_ref,
                 inputSchema: z.object({}).strict(),
@@ -594,7 +572,7 @@ describe("occurrence capability reveal owner", () => {
     })
   })
 
-  test("commits a receipt on one assistant step and reconstructs it from the next step", async () => {
+  test("commits a receipt on one assistant step and monotonically appends on subsequent steps", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -607,7 +585,11 @@ describe("occurrence capability reveal owner", () => {
           callID: "call_reveal_read",
           params,
         })
-        const owner = revealOwner({ occurrenceID: occurrence.userMessageID, binding: occurrence.binding })
+        const owner = revealOwner({
+          occurrenceID: occurrence.userMessageID,
+          snapshot: occurrence.snapshot,
+          extraGrants: [createTaskRef],
+        })
         const result = await owner.execute(params, {
           callID: "call_reveal_read",
           messageID: occurrence.first.id,
@@ -636,42 +618,43 @@ describe("occurrence capability reveal owner", () => {
 
         const second = assistant(occurrence.session.id, occurrence.userMessageID)
         await Session.beginAssistantReply(second)
-        const deactivate = CapabilitySearchInput.parse({ queries: [], deactivate_refs: [readRef] })
-        expect(deactivate).toEqual({
+        const append = CapabilitySearchInput.parse({ queries: [], exact_refs: [createTaskRef] })
+        expect(append).toEqual({
           queries: [],
-          exact_refs: [],
-          deactivate_refs: [readRef],
+          exact_refs: [createTaskRef],
           limit: 5,
         })
         const secondPart = await runningSearchPart({
           sessionID: occurrence.session.id,
           messageID: second.id,
-          callID: "call_deactivate_read",
-          params: deactivate,
+          callID: "call_append_create_task",
+          params: append,
         })
-        const secondResult = await owner.execute(deactivate, {
-          callID: "call_deactivate_read",
+        const secondResult = await owner.execute(append, {
+          callID: "call_append_create_task",
           messageID: second.id,
           sessionID: occurrence.session.id,
           toolPartID: secondPart.id,
         })
-        expect(secondResult.metadata).toMatchObject({ reveal_revision: 2, active_ref_count: 0 })
+        expect(secondResult.metadata).toMatchObject({ reveal_revision: 2, active_ref_count: 2 })
+        expect(JSON.parse(secondResult.output).active_refs).toEqual([readRef, createTaskRef])
 
         const third = assistant(occurrence.session.id, occurrence.userMessageID)
         await Session.beginAssistantReply(third)
         const idempotentPart = await runningSearchPart({
           sessionID: occurrence.session.id,
           messageID: third.id,
-          callID: "call_deactivate_read_again",
-          params: deactivate,
+          callID: "call_append_read_again",
+          params,
         })
-        const idempotentResult = await owner.execute(deactivate, {
-          callID: "call_deactivate_read_again",
+        const idempotentResult = await owner.execute(params, {
+          callID: "call_append_read_again",
           messageID: third.id,
           sessionID: occurrence.session.id,
           toolPartID: idempotentPart.id,
         })
-        expect(idempotentResult.metadata).toMatchObject({ reveal_revision: 3, active_ref_count: 0 })
+        expect(idempotentResult.metadata).toMatchObject({ reveal_revision: 3, active_ref_count: 2 })
+        expect(JSON.parse(idempotentResult.output).active_refs).toEqual([readRef, createTaskRef])
       },
     })
   })
@@ -706,7 +689,7 @@ describe("occurrence capability reveal owner", () => {
         })
         const owner = revealOwner({
           occurrenceID: occurrence.userMessageID,
-          binding: occurrence.binding,
+          snapshot: occurrence.snapshot,
           barrier: async () => {
             arrivals += 1
             if (arrivals === 2) release()
@@ -766,7 +749,6 @@ describe("occurrence capability reveal owner", () => {
             messageID: occurrence.first.id,
             callID: "call_process_reveal_left",
             toolPartID: left.id,
-            binding: occurrence.binding,
           },
           {
             occurrenceID: occurrence.userMessageID,
@@ -774,7 +756,6 @@ describe("occurrence capability reveal owner", () => {
             messageID: second.id,
             callID: "call_process_reveal_right",
             toolPartID: right.id,
-            binding: occurrence.binding,
           },
         ]
         await fs.writeFile(statePath, JSON.stringify(workers))
@@ -853,8 +834,8 @@ describe("occurrence capability reveal owner", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const { session, userMessageID, binding, first } = await boundOccurrence()
-        const owner = revealOwner({ occurrenceID: userMessageID, binding })
+        const { session, userMessageID, snapshot, first } = await boundOccurrence()
+        const owner = revealOwner({ occurrenceID: userMessageID, snapshot })
 
         // 1. auto_reveal=false returns metadata only without activating leaves
         const browseParams = CapabilitySearchInput.parse({ queries: ["read"], auto_reveal: false })
@@ -892,20 +873,9 @@ describe("occurrence capability reveal owner", () => {
 
         // 3. Replaying the persisted auto-reveal receipt folds cleanly into active state
         const persistedParts = await MessageStore.parts(first.id)
-        const harness = bindHarnessProjection(
-          createHarnessGrantSet({
-            context: { kind: "conversation", agent_id: "work" },
-            owner_revision: SHA_A,
-            grants: [searchRef, readRef].map((ref) => ({ ref, access: "discover_execute" as const })),
-          }),
-          binding,
-        )
         const folded = foldCapabilityRevealReceipts({
           occurrenceID: userMessageID,
           parts: persistedParts,
-          harnessProjectionHash: harness.projection_hash,
-          catalogSnapshotRef: harness.catalog_snapshot_ref,
-          catalogSnapshotHash: harness.catalog_snapshot_hash,
           baseDefinition: PERMANENT_BASE_DEFINITION,
         })
         expect(folded.revision).toBe(2)

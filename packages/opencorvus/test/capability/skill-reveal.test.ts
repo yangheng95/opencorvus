@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Config } from "../../src/config/config"
-import { StaleCatalogOccurrenceError } from "../../src/capability/catalog-binding"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
@@ -148,7 +147,7 @@ describe("search-native Skill reveal", () => {
         ).toBe("execute")
         await expect(
           initial.tools.capability_search!.execute!(
-            { queries: ["skill"], exact_refs: [loaderRef], deactivate_refs: [], limit: 5 },
+            { queries: ["skill"], exact_refs: [loaderRef], limit: 5 },
             { toolCallId: "call_reveal_direct_skill_loader", messages: [], abortSignal: new AbortController().signal },
           ),
         ).rejects.toThrow("not discoverable")
@@ -194,19 +193,21 @@ describe("search-native Skill reveal", () => {
           toolInput: { name: "research-report" },
           output: report,
         })
-        await expect(resolveTestCapabilityTools({ ...common, tools: { skill: false } })).rejects.toBeInstanceOf(
-          StaleCatalogOccurrenceError,
-        )
+        const switchedOff = await resolveTestCapabilityTools({ ...common, tools: { skill: false } })
+        expect(switchedOff.tools.skill).toBeUndefined()
         await Session.setPermission({
           sessionID: session.id,
           permission: [{ permission: "skill", pattern: "research-report", action: "deny" }],
         })
-        await expect(
-          resolveTestCapabilityTools({
-            ...common,
-            session: await Session.get(session.id),
-          }),
-        ).rejects.toBeInstanceOf(StaleCatalogOccurrenceError)
+        const afterDeny = await resolveTestCapabilityTools({
+          ...common,
+          session: await Session.get(session.id),
+        })
+        const afterDenyList = (await afterDeny.tools.skill!.execute!(
+          {},
+          { toolCallId: "call_list_after_live_deny", messages: [], abortSignal: new AbortController().signal },
+        )) as { metadata: { names: string[] } }
+        expect(afterDenyList.metadata.names).toEqual(["work-artifacts"])
 
         const deniedSession = await Session.create({ kind: "assistant", title: "Denied explicit Skill reveal" })
         await Session.setPermission({

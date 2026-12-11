@@ -11,20 +11,14 @@ import { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
 import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
 import { Message, Session } from "@/session"
-import { PartTable } from "@/session/session.sql"
 import { LLM } from "@/session/llm"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionLoop } from "@/session/loop"
-import { Database, eq } from "@/storage/db"
-import { AttachmentStore } from "@/storage/attachment-store"
 import { ToolRegistry } from "@/tool/registry"
-import { capabilityRevealBaseDefinitions } from "@/capability/reveal-receipt"
-import { normalizedProviderToolDefinition } from "@/capability/reveal-owner"
 import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
 import { persistEstablishedTask } from "./engine-task"
 import { resolveTestCapabilityTools } from "./capability-occurrence"
-import { canonicalJSONValue } from "@/util/canonical-digest"
 import { openMissionThroughRealWake } from "./mission-opened"
 import { SessionPromptState } from "@/session/prompt/state"
 
@@ -34,7 +28,7 @@ type ProcessState = {
   assistantMessageID: string
   taskID: string
   toolCallID: string
-  scenario: "plain" | "structured-reveal" | "old-base" | "catalog-v2"
+  scenario: "plain" | "structured-reveal"
 }
 
 const [mode, projectPath, statePath] = process.argv.slice(2)
@@ -43,8 +37,6 @@ if (
     [
       "prepare",
       "prepare-structured-reveal",
-      "prepare-old-base",
-      "prepare-catalog-v2",
       "resume-same",
       "resume-drift",
       "resume-missing",
@@ -55,7 +47,7 @@ if (
   !statePath
 ) {
   throw new Error(
-    "usage: native-mission-transport-permission-process-worker <prepare|prepare-structured-reveal|prepare-old-base|prepare-catalog-v2|resume-same|resume-drift|resume-missing|resume-harness-drift> <project> <state>",
+    "usage: native-mission-transport-permission-process-worker <prepare|prepare-structured-reveal|resume-same|resume-drift|resume-missing|resume-harness-drift> <project> <state>",
   )
 }
 
@@ -212,46 +204,6 @@ async function prepare(scenario: ProcessState["scenario"]) {
         ...(structuredOutput ? { reservedProviderTools: [structuredOutput] } : {}),
       })
       const tools = resolved.tools
-      if (scenario === "catalog-v2" || scenario === "old-base") {
-        const legacyPayload = { ...resolved.occurrence.payload } as Record<string, unknown>
-        if (scenario === "catalog-v2") {
-          legacyPayload.schema_version = 2
-          delete legacyPayload.permanent_provider_base_definition
-        } else {
-          const oldBase = capabilityRevealBaseDefinitions([
-            normalizedProviderToolDefinition("capability_search", tools.capability_search!),
-          ])
-          legacyPayload.permanent_provider_base_definition = {
-            provider_names: oldBase.providerNames,
-            definition_digest: oldBase.definitionDigest,
-          }
-        }
-        const reference = await AttachmentStore.write(
-          Instance.project.id,
-          Buffer.from(canonicalJSONValue(legacyPayload), "utf8"),
-          "application/json",
-          "catalog-v2.json",
-        )
-        const parent = await MessageStore.get({ sessionID: mission.id, messageID: user.id })
-        const carrier = parent.parts.find((part) => part.type === "text")
-        if (!carrier || carrier.type !== "text") throw new Error("Catalog V2 fixture has no input carrier.")
-        Database.immediateTransaction((db) =>
-          db
-            .update(PartTable)
-            .set({
-              data: {
-                ...carrier,
-                metadata: {
-                  ...(carrier.metadata ?? {}),
-                  catalog_snapshot_ref: reference.url,
-                  catalog_snapshot_hash: reference.sha,
-                },
-              } as never,
-            })
-            .where(eq(PartTable.id, carrier.id))
-            .run(),
-        )
-      }
       const schedulerMessage = tools.scheduler_message
       if (!schedulerMessage?.execute) throw new Error("Native Mission scheduler_message was not materialized.")
       const owner = SessionPromptState.start(mission.id, projectPath)
@@ -389,8 +341,6 @@ async function resume() {
 
 if (mode === "prepare") await prepare("plain")
 else if (mode === "prepare-structured-reveal") await prepare("structured-reveal")
-else if (mode === "prepare-old-base") await prepare("old-base")
-else if (mode === "prepare-catalog-v2") await prepare("catalog-v2")
 else {
   try {
     await resume()

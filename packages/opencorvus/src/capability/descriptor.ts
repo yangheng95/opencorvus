@@ -271,52 +271,42 @@ export const CapabilitySearchInput = z
       .max(20)
       .optional()
       .describe(
-        'Exact stored capability kinds. Non-empty filters are ANDed; omitted or empty filters do not narrow the authorized view. "tool" selects platform tools, "mcp_tool" selects Model Context Protocol tools, and "expert_squad" selects held Task owners.',
+        'Optional capability kind filters (e.g. "tool", "mcp_tool", "skill", "expert_squad"). Non-empty filters are combined with AND.',
       ),
     next_owner_kinds: z
       .array(CapabilityNextOwnerKind)
       .max(20)
       .optional()
       .describe(
-        'Exact next-step kinds, ANDed with kinds when non-empty. Omitted or empty means any next owner. Use ["call_tool"] for executable platform or MCP tools. For kinds=["expert_squad"], omit this field or use ["create_task_with_expert_squad"]; call_tool excludes every Expert Squad.',
+        'Optional next-step action filters (e.g. ["call_tool"] for callable tools, or ["create_task_with_expert_squad"] for Expert Squads). Omit to match any.',
       ),
     owner_refs: z
       .array(z.string().trim().min(1).max(320))
       .max(20)
       .optional()
-      .describe("Exact owner_ref values copied from catalog results, not capability names or kinds. Omit or use [] when unknown; this keeps every owner in the authorized occurrence view."),
+      .describe("Optional owner identifiers copied from prior search results. Omit when unknown."),
     exact_refs: z
       .array(
         CapabilityRef.refine((ref) => ref.kind !== "capability_set", {
-          message: "Capability reveal requires exact leaf references.",
+          message: "Capability activation requires exact leaf references.",
         }),
       )
       .max(5)
-      .default([]),
-    deactivate_refs: z
-      .array(
-        CapabilityRef.refine((ref) => ref.kind !== "capability_set", {
-          message: "Capability deactivation requires exact leaf references.",
-        }),
-      )
-      .max(10)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
     auto_reveal: z
       .boolean()
       .optional()
       .describe(
-        "Auto-activate matched visible authorized extension leaves in the same call (default true for non-empty queries when exact_refs/deactivate_refs are omitted; set false to browse metadata only).",
+        "Automatically activate matched authorized extensions in this call (default true for non-empty queries; set false to browse metadata only).",
       ),
     limit: z.number().int().min(1).max(5).default(5),
   })
   .strict()
   .superRefine((input, context) => {
-    for (const field of ["exact_refs", "deactivate_refs"] as const) {
-      const refs = input[field].map(CapabilityRefCodec.encode)
-      if (new Set(refs).size !== refs.length) {
-        context.addIssue({ code: "custom", path: [field], message: `${field} must contain unique references.` })
-      }
+    const refs = input.exact_refs.map(CapabilityRefCodec.encode)
+    if (new Set(refs).size !== refs.length) {
+      context.addIssue({ code: "custom", path: ["exact_refs"], message: "exact_refs must contain unique references." })
     }
   })
 export type CapabilitySearchInput = z.infer<typeof CapabilitySearchInput>

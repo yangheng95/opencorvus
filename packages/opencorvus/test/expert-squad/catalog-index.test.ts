@@ -383,7 +383,7 @@ describe("Expert Squad catalog index", () => {
         const search = tools.capability_search
         if (!search?.execute) throw new Error("Mission capability_search is unavailable")
         const result = await search.execute(
-          { queries: [""], kinds: ["expert_squad"], exact_refs: [], deactivate_refs: [], limit: 5 },
+          { queries: [""], kinds: ["expert_squad"], exact_refs: [], limit: 5 },
           {
             toolCallId: "call_hundred_held_capability_search",
             messages: [],
@@ -404,7 +404,6 @@ describe("Expert Squad catalog index", () => {
             kinds: ["expert_squad"],
             product_pillar: "work",
             exact_refs: [],
-            deactivate_refs: [],
             limit: 1,
           },
           {
@@ -423,14 +422,13 @@ describe("Expert Squad catalog index", () => {
         expect(result.metadata.catalog_revision).toMatch(/^[a-f0-9]{64}$/)
         const {
           catalog_revision: _catalogRevision,
-          catalog_snapshot_hash: _catalogSnapshotHash,
-          opencorvus_capability_reveal_v2: _receipt,
+          opencorvus_capability_reveal_v3: _receipt,
           ...metadata
         } = result.metadata
         expect({
           metadata,
           caller: output.caller,
-          visibleCount: occurrence.payload.views.filter((entry) => entry.descriptor_ref.kind === "expert_squad").length,
+          visibleCount: occurrence.liveCatalog.snapshot.views.filter((entry) => entry.descriptor_ref.kind === "expert_squad").length,
           outputVisibleCount: output.visible_expert_squad_count,
           outputHeldCount: output.held_expert_squad_count,
           outputProductPillar: output.product_pillar,

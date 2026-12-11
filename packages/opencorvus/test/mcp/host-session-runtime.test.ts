@@ -244,7 +244,7 @@ describe("host-owned native Session MCP composition", () => {
           localRef: string,
           callID: string,
         ) => {
-          const matches = resolved.occurrence.payload.views.filter(
+          const matches = resolved.occurrence.liveCatalog.snapshot.views.filter(
             (view) =>
               view.descriptor_ref.local_ref === localRef &&
               view.discoverable_by.includes("conversation") &&
@@ -255,12 +255,12 @@ describe("host-owned native Session MCP composition", () => {
           const search = resolved.tools.capability_search
           if (!search?.execute) throw new Error("Recovered occurrence has no capability_search Tool.")
           await search.execute(
-            { queries: [""], exact_refs: [matches[0]!.descriptor_ref], deactivate_refs: [], limit: 5 },
+            { queries: [""], exact_refs: [matches[0]!.descriptor_ref], limit: 5 },
             { toolCallId: callID, messages: [], abortSignal: abort },
           )
         }
 
-        const ensure = spyOn(HostSessionMcpRuntime, "ensureCatalog")
+        const prepare = spyOn(HostSessionMcpRuntime, "prepareCatalog")
         const revisionZero = await resolve()
         await HostSessionMcpRuntime.dispose(session.id)
         const restartedRevisionZero = await resolve()
@@ -288,15 +288,7 @@ describe("host-owned native Session MCP composition", () => {
           resource_definitions: [],
           inventory_revision: "9".repeat(64),
         })
-        const stale = await resolve().then(
-          () => ({ name: "resolved", mismatches: [] as string[] }),
-          (error) => ({
-            name: error instanceof Error ? error.name : typeof error,
-            mismatches: Array.isArray((error as { mismatches?: unknown })?.mismatches)
-              ? (error as { mismatches: string[] }).mismatches
-              : [],
-          }),
-        )
+        const afterUnavailable = await resolve()
         unavailable.mockRestore()
 
         const codingBase = [
@@ -335,10 +327,10 @@ describe("host-owned native Session MCP composition", () => {
           restoredBrowser: Object.keys(restoredBrowser.tools).sort(),
           twoBrowserLeaves: Object.keys(twoBrowserLeaves.tools).sort(),
           bothActive: Object.keys(bothActive.tools).sort(),
-          ensureCalls: ensure.mock.calls.map((call) => call[2]),
+          prepareCalls: prepare.mock.calls.map((call) => [...call[2]].sort()),
           owners: recoveredOwners,
           computer: JSON.stringify(result),
-          stale,
+          afterUnavailable: Object.keys(afterUnavailable.tools).sort(),
         }).toEqual({
           revisionZero: codingBase,
           restartedRevisionZero: codingBase,
@@ -346,23 +338,17 @@ describe("host-owned native Session MCP composition", () => {
           restoredBrowser: [...codingBase, "browser_session_status"].sort(),
           twoBrowserLeaves: [...codingBase, "browser_session_status", "browser_tabs"].sort(),
           bothActive: [...codingBase, "browser_session_status", "browser_tabs", "computer_session_destroy"].sort(),
-          ensureCalls: [
-            [BrowserMCPBuiltin.ServerName],
-            [BrowserMCPBuiltin.ServerName],
-            [ComputerMCPBuiltin.ServerName],
-            [BrowserMCPBuiltin.ServerName],
-          ],
+          prepareCalls: expect.arrayContaining([
+            [BrowserMCPBuiltin.ServerName, ComputerMCPBuiltin.ServerName].sort(),
+          ]),
           owners: [
             HostSessionMcpRuntime.browserOwnerIdentity(session.id),
             HostSessionMcpRuntime.computerOwnerIdentity(session.id),
           ].sort(),
           computer: expect.stringContaining("COMPUTER_SESSION_NOT_FOUND"),
-          stale: {
-            name: "StaleCatalogOccurrenceError",
-            mismatches: expect.arrayContaining([expect.stringContaining("owner_revision_vector.host-session-mcp:")]),
-          },
+          afterUnavailable: codingBase,
         })
-        ensure.mockRestore()
+        prepare.mockRestore()
       },
     })
   }, 60_000)

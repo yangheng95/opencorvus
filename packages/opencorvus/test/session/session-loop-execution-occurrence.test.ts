@@ -15,7 +15,6 @@ import { MessageStore } from "../../src/session/message-store"
 import { timelineMessageOrderKey } from "../../src/timeline/order"
 import { ProjectGitLock } from "../../src/worktree/git-lock"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
-import { CatalogOccurrenceBinding } from "../../src/capability/catalog-binding"
 import { resetDatabase } from "../fixture/db"
 import { tmpdir } from "../fixture/fixture"
 
@@ -214,22 +213,18 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
           expect(first.info.parentID).not.toBe(second.info.parentID)
           expect(second.info.parentID).not.toBe(third.info.parentID)
           expect(SessionStatus.executionOccurrence(session.id)?.inputMessageID).toBe(third.info.parentID)
-          const boundPayloads = await Promise.all(
-            [first, second, third].map((reply) =>
-              CatalogOccurrenceBinding.readAssistant({
-                projectID: Instance.project.id,
-                sessionID: session.id,
-                assistantMessageID: reply.info.id,
-              }),
-            ),
-          )
-          expect(boundPayloads.map((payload) => payload.schema_version)).toEqual([3, 3, 3])
-          expect(boundPayloads.map((payload) => payload.context.caller)).toEqual([
-            "conversation",
-            "conversation",
-            "conversation",
-          ])
-          expect(boundPayloads.every((payload) => payload.descriptors.length > 0)).toBe(true)
+          const inputParts = (
+            await Promise.all(
+              [first, second, third].map((reply) =>
+                MessageStore.get({ sessionID: session.id, messageID: reply.info.parentID! }),
+              ),
+            )
+          ).flatMap((message) => message.parts)
+          expect(
+            inputParts
+              .filter((part) => part.type === "text")
+              .map((part) => part.metadata ?? {}),
+          ).toEqual([{}, {}, {}])
         } finally {
           processorSpy.mockRestore()
           providerSpy.mockRestore()
@@ -304,43 +299,47 @@ test("Session standby wakes from a later durable Message whose deterministic ID 
 
 test("a queued mid-Turn input receives its own reply after the prior multi-step Turn settles", async () => {
   await using project = await tmpdir({ git: true })
-  await Instance.provide({ directory: project.path, fn: async () => {
-    const session = await Session.create({ kind: "assistant", title: "Queued Turn boundary" })
-    const queuedID = Identifier.ascending("message")
-    let queuedReply: Promise<Message.WithParts> | undefined
-    const parents: string[] = []
-    const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
-    const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => ({
-      message: input.assistantMessage,
-      partFromToolCall() { return undefined },
-      async process() {
-        const assistant = input.assistantMessage
-        parents.push(assistant.parentID)
-        if (parents.length === 1) {
-          queuedReply = SessionPrompt.prompt({ sessionID: session.id, messageID: queuedID,
-            author: "user", agent: "chat", model, parts: [{ type: "text", text: "queued while prior tools execute" }] })
-          void queuedReply.catch(() => undefined)
-          const deadline = Date.now() + 5_000
-          while (!MessageStore.hasPendingInput(session.id)) {
-            if (Date.now() >= deadline) throw new Error("Queued input did not persist")
-            await Bun.sleep(10)
+  try {
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Queued Turn boundary" })
+      const queuedID = Identifier.ascending("message")
+      let queuedReply: Promise<Message.WithParts> | undefined
+      const parents: string[] = []
+      const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
+      const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => ({
+        message: input.assistantMessage,
+        partFromToolCall() { return undefined },
+        async process() {
+          const assistant = input.assistantMessage
+          parents.push(assistant.parentID)
+          if (parents.length === 1) {
+            queuedReply = SessionPrompt.prompt({ sessionID: session.id, messageID: queuedID,
+              author: "user", agent: "chat", model, parts: [{ type: "text", text: "queued while prior tools execute" }] })
+            void queuedReply.catch(() => undefined)
+            const deadline = Date.now() + 5_000
+            while (!MessageStore.hasPendingInput(session.id)) {
+              if (Date.now() >= deadline) throw new Error("Queued input did not persist")
+              await Bun.sleep(10)
+            }
           }
-        }
-        await Session.updatePart({ id: Identifier.ascending("part"), sessionID: session.id,
-          messageID: assistant.id, type: "text", text: `accepted ${assistant.parentID}` })
-        assistant.finish = parents.length === 1 ? "tool-calls" : "stop"
-        assistant.time.completed = Date.now()
-        await Session.updateMessage(assistant)
-        return parents.length < 3 ? "continue" : "stop"
-      },
-    }) as any)
-    try {
-      const first = await SessionPrompt.prompt({ sessionID: session.id, author: "user", agent: "chat", model,
-        parts: [{ type: "text", text: "complete the initial multi-step Turn" }] })
-      const second = await Promise.race([queuedReply!, Bun.sleep(5_000).then(() => { throw new Error("Queued Turn was stranded") })])
-      expect(parents).toEqual([first.info.parentID!, first.info.parentID!, queuedID])
-      expect(second.info).toMatchObject({ role: "assistant", parentID: queuedID, acceptedInputMessageIDs: [queuedID], finish: "stop" })
-      await SessionPrompt.waitForFinish(session.id, project.path)
-    } finally { processor.mockRestore(); provider.mockRestore(); await SessionPromptState.release(session.id, project.path) }
-  } })
+          await Session.updatePart({ id: Identifier.ascending("part"), sessionID: session.id,
+            messageID: assistant.id, type: "text", text: `accepted ${assistant.parentID}` })
+          assistant.finish = parents.length === 1 ? "tool-calls" : "stop"
+          assistant.time.completed = Date.now()
+          await Session.updateMessage(assistant)
+          return parents.length < 3 ? "continue" : "stop"
+        },
+      }) as any)
+      try {
+        const first = await SessionPrompt.prompt({ sessionID: session.id, author: "user", agent: "chat", model,
+          parts: [{ type: "text", text: "complete the initial multi-step Turn" }] })
+        const second = await Promise.race([queuedReply!, Bun.sleep(5_000).then(() => { throw new Error("Queued Turn was stranded") })])
+        expect(parents).toEqual([first.info.parentID!, first.info.parentID!, queuedID])
+        expect(second.info).toMatchObject({ role: "assistant", parentID: queuedID, acceptedInputMessageIDs: [queuedID], finish: "stop" })
+        await SessionPrompt.waitForFinish(session.id, project.path)
+      } finally { processor.mockRestore(); provider.mockRestore(); await SessionPromptState.release(session.id, project.path) }
+    } })
+  } finally {
+    await Instance.disposeAll()
+  }
 }, 30_000)

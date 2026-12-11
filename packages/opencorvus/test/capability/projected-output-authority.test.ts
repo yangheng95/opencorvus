@@ -276,7 +276,7 @@ args: { text: tool.schema.string() }, async execute(args) { return args.text } }
                   activeLocalRefs: [providerName],
                 })
                 if (family === "package-tool") {
-                  const declared = resolved.occurrence.payload.descriptors.find((entry) => entry.ref.kind === "tool" && entry.ref.local_ref === providerName)
+                  const declared = resolved.occurrence.liveCatalog.snapshot.descriptors.find((entry) => entry.ref.kind === "tool" && entry.ref.local_ref === providerName)
                   expect({ name: declared?.name, description: declared?.description }).toEqual({ name: providerName, description: "Return the exact requested public test text." })
                 }
                 const args = { text }

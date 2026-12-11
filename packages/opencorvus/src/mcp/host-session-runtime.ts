@@ -315,7 +315,7 @@ export namespace HostSessionMcpRuntime {
     config: Config.Info,
     sessionID: string,
     runtimeName: string,
-    expectedOwnerRevision: string,
+    expectedOwnerRevision?: string,
   ) {
     const snapshots = catalogSnapshots(sessionID)
     const matches = snapshots.flatMap((snapshot) => {
@@ -327,17 +327,19 @@ export namespace HostSessionMcpRuntime {
     }
     const { binding, snapshot: boundSnapshot } = matches[0]!
     const ownerRef = catalogOwnerRef(boundSnapshot.owner.owner_id)
-    if (boundSnapshot.owner_revision !== expectedOwnerRevision) {
+    if (expectedOwnerRevision !== undefined && boundSnapshot.owner_revision !== expectedOwnerRevision) {
       throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
     }
     const runtime = runtimeScope({ config, sessionID, serverName: binding.server_id })
     if (!runtime) throw new MCP.CatalogBindingStaleError([`tool_binding.${runtimeName}.server_enabled`])
     const tool = await MCP.exactScopedCatalogTool({ ...runtime.scope, binding })
-    const afterSnapshot = catalogSnapshots(sessionID).find(
-      (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,
-    )
-    if (afterSnapshot?.owner_revision !== expectedOwnerRevision) {
-      throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
+    if (expectedOwnerRevision !== undefined) {
+      const afterSnapshot = catalogSnapshots(sessionID).find(
+        (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,
+      )
+      if (afterSnapshot?.owner_revision !== expectedOwnerRevision) {
+        throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
+      }
     }
     const authority = MCP.toolAuthorityBinding(tool)
     if (
@@ -350,11 +352,13 @@ export namespace HostSessionMcpRuntime {
     const scopedAssertion = MCP.exactToolAssertion(tool)
     MCP.bindExactToolAssertion(tool, async () => {
       await scopedAssertion?.()
-      const current = catalogSnapshots(sessionID).find(
-        (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,
-      )
-      if (current?.owner_revision !== expectedOwnerRevision) {
-        throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
+      if (expectedOwnerRevision !== undefined) {
+        const current = catalogSnapshots(sessionID).find(
+          (candidate) => catalogOwnerRef(candidate.owner.owner_id) === ownerRef,
+        )
+        if (current?.owner_revision !== expectedOwnerRevision) {
+          throw new MCP.CatalogBindingStaleError([`owner_revision_vector.${ownerRef}`])
+        }
       }
     })
     return tool

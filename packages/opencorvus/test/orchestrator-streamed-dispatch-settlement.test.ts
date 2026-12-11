@@ -191,7 +191,6 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
                     local_ref,
                   }),
                 ),
-                deactivate_refs: [],
                 limit: 5,
               })
             }
@@ -601,7 +600,7 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
             const names = [dispatchToolName, "no_action"]
             return { stream: simulateReadableStream({ chunks: [
               { type: "stream-start", warnings: [] },
-              { type: "tool-call", toolCallId: `reveal_${capabilityProviderRequests}`, toolName: "capability_search", input: JSON.stringify({ queries: names, exact_refs: names.map((local_ref) => capabilityRef({ kind: "tool", source: "platform", owner_ref: "runtime-projection:orchestrator", local_ref })), deactivate_refs: [], limit: 5 }) },
+              { type: "tool-call", toolCallId: `reveal_${capabilityProviderRequests}`, toolName: "capability_search", input: JSON.stringify({ queries: names, exact_refs: names.map((local_ref) => capabilityRef({ kind: "tool", source: "platform", owner_ref: "runtime-projection:orchestrator", local_ref })), limit: 5 }) },
               { type: "finish", finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage },
             ] }) }
           }
@@ -982,7 +981,6 @@ for (const secondFails of [false, true]) {
                             local_ref,
                           }),
                         ),
-                        deactivate_refs: [],
                         limit: 5,
                       }),
                       finish,
