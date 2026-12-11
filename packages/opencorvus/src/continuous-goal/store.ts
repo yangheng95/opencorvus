@@ -418,11 +418,14 @@ export function continuousGoalSystem(sessionID?: string): string[] {
   if (!sessionID) return []
   const goal = inheritedContinuousGoal(sessionID)
   if (!goal) return []
+  const { tokensUsed: _tokensUsed, turnsAccepted: _turnsAccepted, updatedAt: _updatedAt, ...stableGoal } = goal
   return [
     "Continuous goal (durable user-authorized execution intent; separate from Delivery Slice Goals):\n" +
-      JSON.stringify(goal) +
+      JSON.stringify(stableGoal) +
       "\nKeep working toward this objective across turns. Preserve user constraints and permissions. " +
-      "The owner can use get_continuous_goal and update_continuous_goal. Mark complete only with actual outcome evidence; " +
+      "Live tokensUsed and turnsAccepted counters are omitted here to keep the prompt prefix cacheable; " +
+      "the owner can call get_continuous_goal for live usage and update_continuous_goal to update status or budgets. " +
+      "Mark complete only with actual outcome evidence; " +
       "mark blocked only with a concrete external blocker and unmet work. Pause only on the user's instruction. " +
       "Do not create goals or raise budgets without an explicit user request. Workers report evidence to the owner. " +
       "Goal completion does not replace the normal Task/Mission completion contract. " +

@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [Harness 收敛重构 Step 05b-1：从 `continuousGoalSystem` 剥离逐轮易变用量计数，消除 Continuous Goal 提示词前缀漂移](records/2026-12/2026-12-11-harness-step05b1-stable-continuous-goal-system-prompt.md)
 - [Harness 收敛重构 Step 05a：移除 90% 上下文阈值原地裁剪历史工具输出，守住 KV Cache 纯追加前缀纪律](records/2026-12/2026-12-11-harness-step05a-remove-retroactive-tool-context-pruning.md)
 - [Harness 收敛重构 Step 07a：按需执行 `Snapshot` 与 `SessionSummary`，消除纯文本与只读步的 Git 热路径开销](records/2026-12/2026-12-11-harness-step07a-on-demand-snapshot-and-summary.md)
 - [Harness 收敛重构 Step 06a：`Truncate.output` 无 `read` 恢复面时返回确定性头尾预览](records/2026-12/2026-12-11-harness-step06a-truncate-lossy-head-tail-preview.md)

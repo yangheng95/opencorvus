@@ -21,6 +21,7 @@ import {
   resolveGoalOwner,
   goalOwnerForAgent,
   captureContinuousGoalUsage,
+  continuousGoalSystem,
   inheritedContinuousGoal,
   goalScopeSessionIDs,
   requestGoalContinuation,
@@ -865,4 +866,69 @@ describe("durable continuous goal contracts", () => {
       },
     })
   }, 20_000)
+
+  test("continuousGoalSystem stays byte-identical across token and turn usage increments and updates when goal contract changes", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Stable goal system prompt" })
+        const owner = resolveGoalOwner({ kind: "chat", id: session.id })
+        const created = createContinuousGoal(
+          owner,
+          { requestID: "create", objective: "Keep prompt prefix cacheable", tokenBudget: 100_000, turnBudget: 10 },
+          "user",
+        )
+
+        const beforePrompt = continuousGoalSystem(session.id)
+        expect(beforePrompt).toHaveLength(1)
+        const parsedBefore = JSON.parse(beforePrompt[0]!.split("\n")[1]!)
+        expect(parsedBefore).toEqual({
+          id: created.id,
+          revision: created.revision,
+          owner: created.owner,
+          objective: "Keep prompt prefix cacheable",
+          status: "active",
+          tokenBudget: 100_000,
+          turnBudget: 10,
+          createdAt: created.createdAt,
+          sessionID: created.sessionID,
+          projectID: created.projectID,
+          directory: created.directory,
+        })
+        expect(beforePrompt[0]).toContain("get_continuous_goal")
+
+        const linkUsage = captureContinuousGoalUsage(session.id)
+        recordUsage(session.id, 1_250, linkUsage)
+        requestGoalContinuation(owner, created, "reply-1")
+
+        expect(readContinuousGoal(owner)).toMatchObject({
+          id: created.id,
+          tokensUsed: 1_250,
+          turnsAccepted: 1,
+        })
+        expect(continuousGoalSystem(session.id)).toEqual(beforePrompt)
+
+        const paused = updateContinuousGoal(
+          owner,
+          {
+            requestID: "pause-1",
+            goalID: created.id,
+            expectedRevision: created.revision,
+            status: "paused",
+            reason: "user_pause",
+          },
+          "user",
+        )
+        const afterPausePrompt = continuousGoalSystem(session.id)
+        const parsedAfterPause = JSON.parse(afterPausePrompt[0]!.split("\n")[1]!)
+        expect(parsedAfterPause).toMatchObject({
+          id: paused.id,
+          revision: paused.revision,
+          status: "paused",
+          reason: "user_pause",
+        })
+      },
+    })
+  })
 })
