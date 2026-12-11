@@ -1,0 +1,84 @@
+---
+title: "旗舰案例：Meridian Systematic — 跨资产机构量化投研到上线平台一键落地"
+description: "一份严禁虚构的机构委托书驱动 OpenCorvus 6.5 小时多专家团长程闭环（42 会话 / 2,411 轮 / 3.12 亿 token / 94.8% KV Cache）：真实公开市场数据冻结、防过拟合 Python 引擎、449 KB 零 CDN 在线量化终端（1.78e-15 对齐）、628,442 活公式 Excel、15 页投委会 PPTX 与四路独立风控对抗审计。"
+---
+
+生成孤立代码片段或演示网页早已不是工程化人工智能（Artificial Intelligence，AI）的痛点。在机构买方金融投研中，真正的痛点在于**端到端打通五个天然割裂的专业部门**：真实市场数据取证与口径对齐、防过拟合量化策略建模、面向投研与客户的在线交互回测平台、投委会（Investment Committee，IC）正式路演材料（活公式工作簿 + 可编辑演示文稿），以及独立风控与前视偏差对抗审计。
+
+本旗舰案例将一份严禁虚构数据、严禁前视偏差的机构级委托书 `MISSION_BRIEF.md` 交给完成四项底层修复后的 OpenCorvus（**`openai/gpt-6.2-sol`** · **`Work · Mission · Full access`**），在单次跨专家团长程运行中历时 **6 小时 31 分（`391.8` 分钟）、`42` 个 Agent 会话、`2,411` 轮推理、`3.12 亿` 输入 token**，协同调度 `Research Studio`、`Advanced`、`Office Delivery` 与 `Internal Audit & Control Assurance` 四支专家团，完整落地五件相互核对的机构级交付物。
+
+> **立即体验与下载核验全部交付物：** [打开在线交互量化终端（零 CDN · 449 KB）↗](/demos/meridian-quant/) · [下载 15 页投委会 PPTX ↗](/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx) · [下载 7 工作表活公式 Excel（628,442 公式）↗](/demos/meridian-quant/deliverables/Meridian-Quant-Attribution-Model.xlsx) · [阅读 27 KB 独立风控对抗审计报告 ↗](/demos/meridian-quant/deliverables/independent-risk-audit.md)
+>
+> **幕后工程实录：** 了解初版运行如何暴露 67% 键值缓存（Key-Value Cache，KV Cache）上限、`process` 轮询误杀、5/5 Compaction 摘录必错与能力发现断层四项真实 Harness Bug，以及根治重跑后如何在 3.12 亿 token 压测下稳守 **94.8% KV Cache** 并抓出真实 CPCV 跨折状态泄漏：[阅读深度工程故事博客 →](/zh-cn/blog/meridian-quant/)
+
+![Meridian Systematic 量化研究终端浅色中文界面：左侧实时调整四因子权重与交易成本，右侧动态重算滚动样本外净值与水下回撤](/media/showcase/case-meridian-overview-light-zh.png)
+
+## 6.5 小时全链路运行遥测（`wake-400bf2604c00fb2ce0bac0d39ff9cb90`）
+
+| 指标 | 实测核验结果 |
+| --- | --- |
+| **模型与授权机制** | `openai/gpt-6.2-sol` · `Work · Mission · Full access` · 自主跨专家团路由（`research-studio`、`advanced`、`office-delivery`、`internal-audit-control-assurance`） |
+| **运行规模** | **`391.8` 分钟（6 小时 31 分）** · **`42` 个 Agent 会话** · **`2,411` 轮推理** · **`3.1206 亿` 输入 token**（`664.5K` 输出 token） |
+| **KV Cache 缓存效率** | 全 42 会话 **总命中率 `94.8%`**（**稳态 Turn 2+ `95.3%`**；单长程工程师最高 **`98.5%`**，对比修复前 `67.4%` 提升近 28 个百分点） |
+| **运行健康与稳定性** | **`0` 次 `MessageAbortedError`** · **`18 / 18` 次 `RetainCompactionUserText` 零报错**（修复前 `0 / 5`）· **`132` 次后台 `process` 轮询零误杀** · **`36 / 54` 次 `capability_search` 一步自动激活**（期间 1 次上游 TCP `ECONNRESET` 在下一次调度唤醒中自动续跑无损） |
+| **真实公开市场数据** | 14 只机构跨资产交易型开放式指数基金（Exchange-Traded Fund，ETF）Yahoo Finance 十年日频复权行情 + 4 项美联储经济数据（Federal Reserve Economic Data，FRED）宏观序列 · **`2,513` 个纽约证交所（`XNYS`）交易日（`2016-12-12`–`2026-12-10`）** · `35,182` 条 K 线 · `10,052` 条宏观对齐 · 两次离线重编与 `5,720,573` 字节 `panel.csv` 零差异 |
+| **Python 量化引擎复验** | **`16 passed, 17 subtests passed`**（`pytest quant/test_research.py`，耗时 `315s`），含 16 项未来价格扰动防前视检查（`max_abs_diff = 0.0`）与审计后分区隔离 CPCV/CSCV 修复（`d7bc7be`） |
+| **在线交互量化终端** | **`449 KB` 零 CDN 纯静态产物**（`/demos/meridian-quant/`）· **`11 / 11` 项 Bun 测试（`23,641` 次断言）** · 5 预设 × 2,513 交易日 Python–TypeScript 最大误差 **`1.78e-15`** · 实测回测延迟中位 **`4.94 ms`** / p95 **`8.29 ms`** / 最大 **`10.81 ms`** |
+| **活公式 Excel 归因模型** | **`12.34 MB`** 可编辑 7 工作表 `.xlsx` · **`628,442` 条活公式零错误** · 独立公式图核算最大误差 `7.1e-15` · Windows Excel 16.0 组件对象模型（Component Object Model，COM）实测 `4 → 14 → 4 bps` 敏感性联动误差 **`3e-16`** |
+| **投委会 15 页 PPTX** | **`15` 页可编辑幻灯片**、12 张原生表、6 张原生嵌入图表、**`1,400` 个数值点 `1e-12` 对齐**、15 张 `2560×1440` 高清视觉核验图 · 封面直出诚实结论：**`DECISION / DO NOT ALLOCATE`** |
+
+![Meridian Systematic 投委会演示文稿第 1 页封面：Lower drawdowns. Weaker net returns. DECISION / DO NOT ALLOCATE](/media/showcase/case-meridian-ic-cover.png)
+
+## 五大相互核对的机构级交付物
+
+### 1. 真实公开市场数据冻结（`data/`）
+零虚构价格、零事后修图。阶段 1（`research-studio`）直接拉取 14 只机构高流动性跨资产 ETF（`SPY`、`QQQ`、`IWM`、`EFA`、`EEM`、`TLT`、`IEF`、`SHY`、`TIP`、`LQD`、`HYG`、`GLD`、`DBC`、`VNQ`）十年日频复权行情与 4 项美联储官方 FRED 序列（`DGS3MO`、`DGS10`、`T10Y2Y`、`VIXCLS`），严格锚定纽约证交所日历（`2016-12-12` 至 `2026-12-10`，共 `2,513` 个交易日）。所有宏观数据强制执行 **两个 `XNYS` 交易日可用滞后（零向后填补）**，并在感恩节休市、2025-01-09 纽约证交所哀悼休市及 2026-11-11 缺失观测日完成边界取证。独立复跑 `scripts/verify_market_data.py` 确认全部 18 份原始载荷校验通过且两次离线 CLI 重建与 `5,720,573` 字节 `data/panel.csv` 逐字节一致。
+
+### 2. 规范防过拟合 Python 量化引擎（`quant/` + `results/`）
+阶段 2 启动时，`Research Studio` 在第 1 轮即诚实识别到任务需落盘可复用生产引擎、CLI 与测试套件，主动上报边界并收口；Mission 编排器随即**零人工审批自主改派 `builtin/advanced` 工程专家团**完成交付。引擎在同一 **`2,196` 个共同计分交易日（`2018-03-19`–`2026-12-10`）** 下评估 `MA-SysFactor`（`1.0×` 无杠杆与 `1.25×` 杠杆上限）及四大基准（`SPY`、`60/40 SPY/IEF`、风险平价、等权）：
+
+| 配置（默认分档交易成本） | 累计净收益 | 净年化收益率（CAGR） | 年化净波动率 | 净夏普比率 | 最大回撤 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **MA 1.0×** | `30.83%` | `3.13%` | `4.00%` | `0.089` | `-11.43%` |
+| **MA 1.25×** | `24.16%` | `2.51%` | `4.36%` | `-0.052` | `-12.82%` |
+| **60/40（SPY / IEF）** | `104.05%` | `8.53%` | `11.34%` | `0.531` | `-21.29%` |
+| **MA 1.0×（T+2 滞后）** | `30.46%` | `3.10%` | `4.00%` | `0.081` | `-11.35%` |
+| **MA 1.25×（T+2 滞后）** | `31.17%` | `3.16%` | `4.64%` | `0.089` | `-12.69%` |
+
+系统拒绝粉饰收益，完整输出 Bailey & López de Prado 机构防过拟合统计体系：**收缩夏普比率（Deflated Sharpe Ratio，DSR）`61.30%`**（单侧 `p = 0.3870`，`N = 9`）、**概率夏普比率（Probabilistic Sharpe Ratio，PSR）`63.72%`**、**回测过拟合概率（Probability of Backtest Overfitting，PBO）`15.00%`**（20 组对称组合交叉验证 CSCV 中 3 组非正 logit）、**留出期净夏普 `-1.54`**、10 折滚动样本外（Walk-Forward OOS）池化夏普 `-0.042`，以及 `0–50 bps` 双向成本衰减曲线——证明即便交易成本降至 **`0 bps`**，两项策略仍落后同价重估的 60/40 基准 `5.34–5.95` 个百分点。
+
+### 3. 零 CDN 浏览器在线交互回测终端（`/demos/meridian-quant/`）
+全静态构建仅 **`449 KB`**（`index.html`、`main.js`、`styles.css`，零外部网络请求），内置五大视图——**总览**、**过拟合治理**、**组合剖析**、**日历与压力测试**、**审计与导出**，支持**中英双语**与**黑曜石暗色 / 浅色**实时切换：
+
+- **双精度级跨引擎对齐**：11 项独立 Bun 测试（`23,641` 次断言全绿）证明浏览器 TypeScript 引擎在 5 组预设 × 2,513 个交易日内与规范 Python 引擎的最大误差仅为 **`1.776e-15`**，且在未来价格 `×1.5` 与 `×0.5` 扰动下截断日前历史误差严格为 **`0.0`**。
+- **毫秒级交互调参**：拖动四因子权重、波动率目标、单只 ETF 上限、再平衡频率、单边成本（分档 / `0–50 bps`）、执行滞后（`T+1`/`T+2`）或历史区间，120 组回调实测中位耗时 **`4.94 ms`**（p95 **`8.29 ms`**、最大 **`10.81 ms`**）。
+- **一键导出与配套交付台**：支持按当前参数实时导出 56 列 CSV 与 44 字段 JSON 流水，并直接提供 `.xlsx`、`.pptx` 与独立审计报告下载入口。
+
+![Meridian Systematic 过拟合治理中文面板：展示 DSR 61.30%、PSR 63.72%、PBO 15.00%、滚动样本内外表、参数平台与 60/40 诚实披露](/media/showcase/case-meridian-governance-zh.png)
+
+![Meridian Systematic 组合剖析界面：四大资产类别持仓总敞口堆叠图与 14 只 ETF + 现金/费用/融资净收益贡献瀑布图](/media/showcase/case-meridian-anatomy-zh.png)
+
+### 4. 可编辑 7 工作表活公式 Excel 归因模型（`Meridian-Quant-Attribution-Model.xlsx`）
+`12.34 MB` 完整工作簿涵盖 `Executive_Summary`、`Strategy_vs_Benchmarks`、`Monthly_Returns`、`Attribution_By_Asset`、`Overfitting_And_Costs`、`Crisis_Stress_Tests`、`Daily_NAV_Ledger` 共 7 张工作表，内含 **`628,442` 条实时公式**、零公式错误（无 `#REF!`/`#DIV/0!`/`#VALUE!`/`#NAME?`/`#N/A`）、零外部链接。独立公式图核算最大误差 `7.1e-15`；本机 Windows Excel 16.0 COM 实测修改 `Attribution_By_Asset!L44`（`TIP` 单边费率 `4 → 14 → 4 bps`）后，两项策略的年化收益、夏普与回撤联动重算结果与独立逐日复算一致至 **`3e-16`**。
+
+### 5. 可编辑 15 页投委会 PPTX（`Meridian-Quant-IC-Deck.pptx`）
+在受管 `officecli.exe` 触发 Windows 包完整性校验失败时，OpenCorvus 严守安全红线未绕过校验，由 Mission 自主复用已审定的 15 页大纲与数据源核验无缝切换至委托书授权的 `python-pptx` 路径。独立脚本 `scripts/check_ic_deck.py` 逐项验证 **15 页顺序幻灯片、12 张原生表格、6 张嵌入式图表工作簿、`1,400` 个数据点 `1e-12` 对齐、零文本溢出与 15 张 `2560×1440` 预览图**。封面第一行即给出诚实结论：**`DECISION / DO NOT ALLOCATE`**。
+
+![Meridian Systematic 投委会第 6 页：零交易成本仍无法弥合与 60/40 的收益差距](/media/showcase/case-meridian-ic-cost.png)
+
+## 阶段 4 独立风控对抗审计：现场抓出真实跨折状态泄漏（`MR-GOV-01`）
+
+整个案例最具机构含金量的转折发生在阶段 4（`internal-audit-control-assurance`）——**四名独立审计专家并行切入**（控制设计穿行、根因整改复核、运行有效性测试、全域风险优先级评估）：
+
+- **现场对抗扰动揪出真实量化缺陷（`MR-GOV-01`）**：审计员在 `cpcv_01` 中仅将留出测试日 `2020-12-08` 的 `SPY` 收盘价在内存中上调 `+50%`，证实全部 1,371 行训练集原始收益未变的前提下，依然导致后续 **90 个训练日净收益发生漂移**（训练夏普 `0.1275 → 0.1100`）——因为全序列连续回测把持仓与波动率状态带过了 5 日清洗隔离带。
+- **自动触发上游三方并行定点整改**：Mission 编排器立刻重新唤醒对应原始团队：
+  1. **Python 引擎（`d7bc7be` + `7a47ef3`）**：将组合交叉验证改造为**分区局部连续片段隔离状态**（`partition_local_contiguous_episodes_v1`），复验发现尽管 180 组排名中有 121 项及 9 个切分胜者发生变化，**PBO 仍稳守 `15.00%`（`3 / 20`）**，全部 16 项 pytest 与 17 项子测试全绿。
+  2. **Excel 工作簿（`3b79006` + `c24fbcd`）**：补齐独立文档中的融券成本排除与固定标的池幸存者/后见偏差披露（`OFF-F01`）。
+  3. **在线终端（`bceb61a` + `2a7a085`）**：在治理视图补齐中英双语 60/40 权衡横幅（`IA-WT-TERM-06`），重编译并留存双语 Chrome 复验截图。
+
+![OpenCorvus Corvus Satin 工作台实拍：展示 meridian-quant-v2 8 项跨专家团任务树与 Cache hit 96% 状态栏](/media/showcase/case-meridian-workbench-en.png)
+
+## 诚实范围与核验边界
+
+- **仅供研究，不构成投资建议**：所有产物均基于回顾性 14 只存续 ETF 固定池与抓取时归档的 FRED 序列（`DGS3MO` 现金代理、`TIP` 4 bps 假设、不含税费、融券费与真实盘口冲击）；留出期已在先前迭代中被查看，不构成全新前瞻样本确认。
+- **如实保留审计未决边界**：[independent-risk-audit.md](/demos/meridian-quant/deliverables/independent-risk-audit.md) 完整披露所有边界——（1）本机 Excel COM 实测目标敏感性单元格一致至 `3e-16`，但原生全表状态仍报告 `xlPending`；（2）15 页 PPTX 与终端固定治理快照锚定 `76ebc7a` 基线（全样本指标、逐日净值、DSR/PSR 与 `15.00%` PBO 与 `7a47ef3` 完全一致，仅第 10 页 5 条 CPCV 路径数值早于 `d7bc7be` 分区隔离补丁，已在审计报告中如实披露）；（3）阶段 3 期间内置 `browser_preview` 本机端口注册检查受代理拦截而未签发形式通过，视觉验收由直接可见 Chrome `1440×900` 遍历与本网站上线后的独立可见 Chrome 终验完成；（4）`MR-MODEL-01` 如实记录“三因子通道是否需数学正交化”的方法论决策项。

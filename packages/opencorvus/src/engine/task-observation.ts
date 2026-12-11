@@ -8,7 +8,6 @@ import {
   EngineTaskWaitRegistrationTable,
   EngineTaskWaitSettlementTable,
 } from "./engine.sql"
-import { listTaskSessionIDs } from "./task-session-lineage"
 import { isTaskStoppingInTransaction, listTaskStopWavesInTransaction, taskStopCoversIngress } from "./task-stop-fence"
 import {
   TaskArtifactObservationSchema,
@@ -132,9 +131,22 @@ export function taskHasRecoverableWorkInTransaction(db: Database.TxOrDb, taskID:
   return taskHasUnsettledWorkInTransaction(db, taskID) || taskHasIncompleteAssistantMessageInTransaction(db, taskID)
 }
 
+function listTaskSessionIDsInTransaction(db: Database.TxOrDb, taskID: string): string[] {
+  return db
+    .all<{ id: string }>(sql`
+      WITH RECURSIVE session_tree(id) AS (
+        SELECT session_id FROM engine_task WHERE id = ${taskID}
+        UNION ALL
+        SELECT s.id FROM session s JOIN session_tree st ON s.parent_id = st.id
+      )
+      SELECT id FROM session_tree WHERE id IS NOT NULL
+    `)
+    .map((row) => row.id)
+}
+
 export function taskActivityStatusInTransaction(db: Database.TxOrDb, taskID: string): "running" | "inactive" {
   if (taskHasUnsettledWorkInTransaction(db, taskID)) return "running"
-  if (listTaskSessionIDs(taskID).some((sessionID) => SessionStatus.isExecuting(SessionStatus.get(sessionID)))) {
+  if (listTaskSessionIDsInTransaction(db, taskID).some((sessionID) => SessionStatus.isExecuting(SessionStatus.get(sessionID)))) {
     return "running"
   }
   return "inactive"
@@ -186,7 +198,9 @@ export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, t
         .get()
     : undefined
 
-  const executing = listTaskSessionIDs(taskID).some((sessionID) => SessionStatus.isExecuting(SessionStatus.get(sessionID)))
+  const executing = listTaskSessionIDsInTransaction(db, taskID).some((sessionID) =>
+    SessionStatus.isExecuting(SessionStatus.get(sessionID)),
+  )
   const settled = !executing && !taskHasUnsettledWorkInTransaction(db, taskID)
 
   return TaskObservationAnchorSchema.parse({

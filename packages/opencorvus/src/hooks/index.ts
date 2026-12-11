@@ -1,9 +1,14 @@
+import { lookup as dnsLookup } from "node:dns/promises"
 import { readFile, stat } from "node:fs/promises"
+import net from "node:net"
 import path from "node:path"
 import z from "zod"
 import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
+import { resolveCanonicalPathSync } from "@/sandbox"
+import { isPrivateOrLoopbackHost, normalizeHostname } from "@/sandbox/network-proxy"
 import { sanitizeShellEnvironment } from "@/shell/environment"
+import { Filesystem } from "@/util/filesystem"
 import { escapeHtml } from "@/util/html"
 import { Log } from "@/util/log"
 import { safeStringify } from "@/util/log-safety"
@@ -63,6 +68,10 @@ const DeclarativeHookEntrySchema = z
       .boolean()
       .optional()
       .describe("When true, unexpected non-zero exit codes, HTTP failures, or timeouts also block execution."),
+    allow_private_network: z
+      .boolean()
+      .optional()
+      .describe("When true, permit HTTP hooks targeting loopback or private network addresses (default false to prevent SSRF)."),
   })
   .strict()
   .superRefine((entry, ctx) => {
@@ -207,36 +216,112 @@ function matchesTool(matcher: string | undefined, toolName: string | undefined):
   })
 }
 
+function canonicalProjectKey(directory: string): string {
+  return Filesystem.normalizeForCompare(resolveCanonicalPathSync(directory))
+}
+
+function isProjectTrusted(projectDir: string | undefined, trustedProjects?: readonly string[]): boolean {
+  if (!projectDir || !trustedProjects?.length) return false
+  const target = canonicalProjectKey(projectDir)
+  for (const candidate of trustedProjects) {
+    const trimmed = candidate.trim()
+    if (!trimmed) continue
+    if (canonicalProjectKey(trimmed) === target) return true
+  }
+  return false
+}
+
+export type LoadHooksOptions = {
+  projectInlineHooks?: Record<string, unknown>
+  trustedProjects?: readonly string[]
+  trustProjectHooks?: boolean
+}
+
+export type LoadedHooksResult = {
+  entries: Array<{ source: string; entry: DeclarativeHookEntry }>
+  skippedUntrustedSources: string[]
+}
+
+function collectEnabledEntries(
+  source: string,
+  config: DeclarativeHooksConfig,
+  events: readonly DeclarativeHookEvent[],
+): Array<{ source: string; entry: DeclarativeHookEntry }> {
+  const out: Array<{ source: string; entry: DeclarativeHookEntry }> = []
+  for (const ev of events) {
+    for (const entry of config.hooks[ev] ?? []) {
+      if (entry.enabled === false) continue
+      out.push({ source, entry })
+    }
+  }
+  return out
+}
+
 async function loadHooksForDirectory(
   projectDir?: string,
   event?: DeclarativeHookEvent,
   inlineHooks?: Record<string, unknown>,
-): Promise<Array<{ source: string; entry: DeclarativeHookEntry }>> {
-  const sources: Array<{ source: string; config: DeclarativeHooksConfig }> = []
-  const candidates: string[] = [path.join(Global.Path.config, "hooks.json")]
-  if (projectDir) {
-    candidates.push(path.join(projectDir, ".opencorvus", "hooks.json"))
-  }
-  for (const filePath of candidates) {
-    const config = await readHooksFile(filePath)
-    if (config) sources.push({ source: filePath, config })
-  }
-  const parsedInline = parseInlineHooks(inlineHooks)
-  if (parsedInline) {
-    sources.push({ source: "config.hooks", config: parsedInline })
+  options?: LoadHooksOptions,
+): Promise<LoadedHooksResult> {
+  const events: readonly DeclarativeHookEvent[] = event ? [event] : ALL_DECLARATIVE_HOOK_EVENTS
+  const entries: Array<{ source: string; entry: DeclarativeHookEntry }> = []
+  const skippedUntrustedSources: string[] = []
+
+  const globalFile = path.join(Global.Path.config, "hooks.json")
+  const globalFileConfig = await readHooksFile(globalFile)
+  if (globalFileConfig) {
+    entries.push(...collectEnabledEntries(globalFile, globalFileConfig, events))
   }
 
-  const events: readonly DeclarativeHookEvent[] = event ? [event] : ALL_DECLARATIVE_HOOK_EVENTS
-  const resolved: Array<{ source: string; entry: DeclarativeHookEntry }> = []
-  for (const { source, config } of sources) {
-    for (const ev of events) {
-      for (const entry of config.hooks[ev] ?? []) {
-        if (entry.enabled === false) continue
-        resolved.push({ source, entry })
+  const parsedGlobalInline = parseInlineHooks(inlineHooks)
+  if (parsedGlobalInline) {
+    entries.push(...collectEnabledEntries("config.hooks", parsedGlobalInline, events))
+  }
+
+  const projectTrusted = options?.trustProjectHooks === true || isProjectTrusted(projectDir, options?.trustedProjects)
+
+  if (projectDir) {
+    const projectFile = path.join(projectDir, ".opencorvus", "hooks.json")
+    const projectFileConfig = await readHooksFile(projectFile)
+    if (projectFileConfig) {
+      const matched = collectEnabledEntries(projectFile, projectFileConfig, events)
+      if (matched.length > 0) {
+        if (projectTrusted) {
+          entries.push(...matched)
+        } else {
+          skippedUntrustedSources.push(projectFile)
+          log.warn("skipped untrusted project declarative hooks", {
+            event,
+            projectDir,
+            source: projectFile,
+            skippedCount: matched.length,
+            hint: "Add this project directory to global config trusted_hook_projects to enable repository-local hooks.",
+          })
+        }
       }
     }
   }
-  return resolved
+
+  const parsedProjectInline = parseInlineHooks(options?.projectInlineHooks)
+  if (parsedProjectInline) {
+    const matched = collectEnabledEntries("project:config.hooks", parsedProjectInline, events)
+    if (matched.length > 0) {
+      if (projectTrusted) {
+        entries.push(...matched)
+      } else {
+        skippedUntrustedSources.push("project:config.hooks")
+        log.warn("skipped untrusted project inline declarative hooks", {
+          event,
+          projectDir,
+          source: "project:config.hooks",
+          skippedCount: matched.length,
+          hint: "Add this project directory to global config trusted_hook_projects to enable repository-local hooks.",
+        })
+      }
+    }
+  }
+
+  return { entries, skippedUntrustedSources }
 }
 
 type HookExecutionResult = {
@@ -280,10 +365,13 @@ async function readBoundedResponseText(response: Response, maxBytes: number): Pr
   return text.trim()
 }
 
+type ResolvedHostAddress = Readonly<{ address: string }>
+
 async function executeHttpHook(input: {
   entry: DeclarativeHookEntry
   event: DeclarativeHookEvent
   payload: Record<string, unknown>
+  lookup?: (hostname: string) => Promise<readonly ResolvedHostAddress[]>
 }): Promise<HookExecutionResult> {
   const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
   const url = input.entry.url
@@ -293,6 +381,56 @@ async function executeHttpHook(input: {
       timedOut: false,
       stdout: "",
       stderr: "Invalid HTTP hook URL: must use an http: or https: URL with a host",
+    }
+  }
+  const parsedUrl = new URL(url)
+  const allowPrivate = input.entry.allow_private_network === true
+  if (!allowPrivate) {
+    const normalizedHost = normalizeHostname(parsedUrl.hostname)
+    if (isPrivateOrLoopbackHost(normalizedHost)) {
+      return {
+        exitCode: 1,
+        timedOut: false,
+        stdout: "",
+        stderr: `Blocked HTTP hook target: private or loopback host '${parsedUrl.hostname}' is denied by default (set allow_private_network: true to allow)`,
+      }
+    }
+    if (net.isIP(normalizedHost) === 0) {
+      const lookupFn =
+        input.lookup ??
+        (async (hostname: string): Promise<readonly ResolvedHostAddress[]> => {
+          const addresses = await dnsLookup(hostname, { all: true })
+          return addresses.map((item) => ({ address: item.address }))
+        })
+      let resolved: readonly ResolvedHostAddress[]
+      try {
+        resolved = await lookupFn(normalizedHost)
+      } catch (error) {
+        return {
+          exitCode: 1,
+          timedOut: false,
+          stdout: "",
+          stderr: `HTTP hook DNS lookup failed for '${parsedUrl.hostname}': ${error instanceof Error ? error.message : String(error)}`,
+        }
+      }
+      if (resolved.length === 0) {
+        return {
+          exitCode: 1,
+          timedOut: false,
+          stdout: "",
+          stderr: `HTTP hook DNS lookup returned no addresses for '${parsedUrl.hostname}'`,
+        }
+      }
+      for (const candidate of resolved) {
+        if (isPrivateOrLoopbackHost(candidate.address)) {
+          return {
+            exitCode: 1,
+            timedOut: false,
+            stdout: "",
+            stderr: `Blocked HTTP hook target: host '${parsedUrl.hostname}' resolved to private or loopback address '${candidate.address}' (set allow_private_network: true to allow)`,
+          }
+        }
+      }
     }
   }
   const redacted = ProviderError.redactSensitiveProviderValue(input.payload)
@@ -313,6 +451,7 @@ async function executeHttpHook(input: {
       headers,
       body: safeStringify(redacted),
       signal: controller.signal,
+      redirect: allowPrivate ? "follow" : "error",
     })
     const text = await readBoundedResponseText(response, MAX_CAPTURE_BYTES)
     if (response.status === 403 || response.status === 422) {
@@ -494,6 +633,7 @@ function parseJsonHookDecision(stdout: string): ParsedJsonHookDecision | undefin
 const PLUGIN_EVENT_MAP: Record<string, DeclarativeHookEvent> = {
   "session.start": "SessionStart",
   "session.end": "SessionEnd",
+  "session.stop": "Stop",
   "chat.message": "UserPromptSubmit",
   "user.prompt.submit": "UserPromptSubmit",
   "tool.execute.before": "PreToolUse",
@@ -501,7 +641,6 @@ const PLUGIN_EVENT_MAP: Record<string, DeclarativeHookEvent> = {
   "tool.execute.failure": "PostToolUseFailure",
   "permission.request": "PermissionRequest",
   "experimental.session.compacting": "PreCompact",
-  "experimental.text.complete": "Stop",
   "subagent.stop": "SubagentStop",
   notification: "Notification",
 }
@@ -513,23 +652,39 @@ const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
   "PermissionRequest",
 ])
 
-interface HookDispatchResult {
+export interface HookDispatchResult {
   feedback: string[]
   updatedInput?: Record<string, unknown>
+  skippedUntrustedSources?: string[]
 }
 
-async function dispatchPluginLifecycle(input: {
+export interface DeclarativeHookDispatchInput {
   name: string
   projectDir?: string
   inlineHooks?: Record<string, unknown>
+  projectInlineHooks?: Record<string, unknown>
+  trustedProjects?: readonly string[]
+  trustProjectHooks?: boolean
   input: unknown
   output: unknown
-}): Promise<HookDispatchResult> {
+}
+
+async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Promise<HookDispatchResult> {
   const event = Object.hasOwn(PLUGIN_EVENT_MAP, input.name) ? PLUGIN_EVENT_MAP[input.name] : undefined
   if (!event) return { feedback: [] }
 
-  const hooks = await loadHooksForDirectory(input.projectDir, event, input.inlineHooks)
-  if (hooks.length === 0) return { feedback: [] }
+  const loaded = await loadHooksForDirectory(input.projectDir, event, input.inlineHooks, {
+    projectInlineHooks: input.projectInlineHooks,
+    trustedProjects: input.trustedProjects,
+    trustProjectHooks: input.trustProjectHooks,
+  })
+  const hooks = loaded.entries
+  if (hooks.length === 0) {
+    return {
+      feedback: [],
+      ...(loaded.skippedUntrustedSources.length > 0 ? { skippedUntrustedSources: loaded.skippedUntrustedSources } : {}),
+    }
+  }
 
   const meta =
     input.input && typeof input.input === "object" && !Array.isArray(input.input)
@@ -587,6 +742,8 @@ async function dispatchPluginLifecycle(input: {
       ...(event === "Stop" && typeof out.text === "string"
         ? { text_preview: out.text.slice(0, MAX_OUTPUT_PREVIEW_CHARS) }
         : {}),
+      ...(event === "Stop" && typeof meta.messageID === "string" ? { message_id: meta.messageID } : {}),
+      ...(event === "Stop" && typeof meta.finish === "string" ? { finish: meta.finish } : {}),
     }
 
     if (entry.async === true) {
@@ -690,6 +847,7 @@ async function dispatchPluginLifecycle(input: {
   return {
     feedback: collectedFeedback,
     ...(mergedUpdatedInput ? { updatedInput: mergedUpdatedInput } : {}),
+    ...(loaded.skippedUntrustedSources.length > 0 ? { skippedUntrustedSources: loaded.skippedUntrustedSources } : {}),
   }
 }
 
@@ -699,6 +857,7 @@ export const DeclarativeHooks = {
   DeclarativeHookEntrySchema,
   DeclarativeHooksFileSchema,
   DeclarativeHookBlockedError,
+  isProjectTrusted,
   matchesTool,
   loadHooksForDirectory,
   executeHookCommand,

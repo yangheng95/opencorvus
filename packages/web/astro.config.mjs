@@ -187,6 +187,7 @@ export default defineConfig({
           label: "Cases",
           translations: { en: "Cases", "zh-CN": "案例实录" },
           items: [
+            "cases/meridian-quant",
             "cases/self-authored-paper",
             "cases/obsidian-bastion",
             "cases/long-horizon-research",

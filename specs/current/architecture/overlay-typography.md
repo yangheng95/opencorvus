@@ -111,6 +111,14 @@ The file-change summary consumes the shared file-row grid, with file identity
 at the start and change counts at the end, rather than replacing its grid
 with a centered button layout.
 
+Work details and context disclosures share one leading-box size derived from
+the medium icon token, independently of their rendered glyph size. Expanded
+content starts at that box plus the canonical small gap. Context bodies stretch
+within their logical inline margin; work rails subtract the actual border width
+from half the leading box and add half the box plus the small gap as padding.
+The fixed border therefore participates correctly at every UI scale, without
+copied pixel offsets or a second body-width calculation.
+
 Within one card, adjacent messages consisting only of execution and sources
 share a compact overview: actual call count, latest invocation, all current
 activity/error counts and the existing SourceParts controls. The view keeps

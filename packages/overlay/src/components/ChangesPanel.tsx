@@ -103,7 +103,6 @@ export function ChangesPanel(props: ChangesPanelProps) {
         directory={boardStore.selectedSource?.directory?.trim() || selectedTaskDirectory().trim()}
         scopeKey={activeTaskID()}
         emptyMessage={t(boardStore.selectedSource ? "files.none" : "files.select_target")}
-        focusEvent="acceptance:focus-changes"
         groupsSettled={panelActive() && !resolvedGroups.loading}
       />
     </>

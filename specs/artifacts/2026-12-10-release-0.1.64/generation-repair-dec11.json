@@ -1,0 +1,157 @@
+{
+  "version": "0.1.64",
+  "preparedAtParent": "b70e91b24ef3a96caa59e104c3ea1e6d3675b3fd",
+  "failedAdmission": {
+    "runID": 48741263065,
+    "source": "67cb83901b8a8a726afdad135f72adec41f2e0ab",
+    "verifyJobID": 149834541675,
+    "conclusion": "failure",
+    "failedStep": "Verify versions and generated fixed point",
+    "unitAndServiceTests": "skipped, not qualified"
+  },
+  "rootCause": {
+    "introducingCommit": "aed3effda",
+    "package": "advanced",
+    "actualChangedContent": "Interface designer and implementation engineer gained two on-demand professional Skill refs while the old package version and revision remained.",
+    "oldVersion": "2026.12.10.1",
+    "newVersion": "2026.12.11.1",
+    "generator": "script/generate.ts → generateExpertSquadRevisions",
+    "materializedDiff": [
+      "packages/opencorvus/generated/expert-squad-revisions.ts",
+      "packages/opencorvus/src/expert-squad/builtin/advanced/expert-squad.jsonc"
+    ],
+    "immutableContract": "Registry package version binds actual archive bytes; no alternate generator or source-checksum feature qualification."
+  },
+  "checks": {
+    "advanced-dec11-canonical": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "script/generate.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 292.319,
+      "log": "advanced-dec11-canonical.log"
+    },
+    "advanced-dec11-fixed-point": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-advanced-dec11.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 87.367,
+      "log": "advanced-dec11-fixed-point.log"
+    },
+    "advanced-dec11-archive-and-recovery": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/expert-squad/static-distribution-archive.test.ts",
+        "test/session/single-agent-and-squad-recovery-stress.test.ts",
+        "test/session/session-inbox.test.ts",
+        "test/server/session-inbox-routes.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 150.064,
+      "log": "advanced-dec11-archive-and-recovery.log"
+    },
+    "advanced-dec11-docs": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "docs:check"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 8.485,
+      "log": "advanced-dec11-docs.log"
+    },
+    "advanced-dec11-notes": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        ".scratch/release-0.1.64/check-current-notes.ts"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 0.77,
+      "log": "advanced-dec11-notes.log"
+    }
+  },
+  "positiveBehavior": {
+    "completeFiles": [
+      [
+        "test/expert-squad/static-distribution-archive.test.ts",
+        "0",
+        "23.42s"
+      ],
+      [
+        "test/session/single-agent-and-squad-recovery-stress.test.ts",
+        "0",
+        "86.46s"
+      ],
+      [
+        "test/session/session-inbox.test.ts",
+        "0",
+        "23.96s"
+      ],
+      [
+        "test/server/session-inbox-routes.test.ts",
+        "0",
+        "14.42s"
+      ]
+    ],
+    "pass": 9,
+    "assertions": 707,
+    "scope": [
+      "All 122 real canonical package archives and installed-export parity",
+      "Single-agent dual-lane steering across real HTTP streaming compaction, Stop, dead-owner recovery and resume",
+      "Parallel Expert Squad workers through compaction, interruption and terminal convergence",
+      "Durable inbox operations and actual HTTP/SSE routes"
+    ]
+  },
+  "newlyReviewedAuthorizedCommits": [
+    "979dd93d3: Stop-time queue order, original visible GUI/model evidence reviewed; no new model calls by this release task.",
+    "b70e91b24: Shared inbox/compaction and standby lease fixes, original code and shared recovery audit reviewed; original backend tests above run by this release task."
+  ],
+  "operatorFailureRetained": {
+    "command": [
+      "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+      "run",
+      "generate"
+    ],
+    "cwd": ".",
+    "exitCode": 1,
+    "elapsedSeconds": 0.052,
+    "log": "advanced-dec11-generate.log"
+  },
+  "notes": {
+    "version": "0.1.64",
+    "date": "2026-12-11",
+    "historicalVersionsPreserved": 99,
+    "totalVersions": 100,
+    "categories": {
+      "zh-CN": [
+        16,
+        7,
+        20,
+        10
+      ],
+      "en-US": [
+        16,
+        7,
+        20,
+        10
+      ]
+    },
+    "scope": "Current authored notes and complete prior history; platform CI and publication remain separate checks."
+  },
+  "unmet": [
+    "New exact-source complete three-platform CI, including actual generated fixed point",
+    "Canonical native publication and paired website",
+    "Public and visible published-bundle verification"
+  ],
+  "scope": "Metadata generation repair and qualification of already-authorized committed recovery fixes. Local shared-tree tests do not replace immutable-source CI. No provider credentials or external model requests used."
+}

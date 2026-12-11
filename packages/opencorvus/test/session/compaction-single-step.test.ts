@@ -1,0 +1,352 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { Config } from "@/config/config"
+import { Identifier } from "@/id/id"
+import { SessionMemory } from "@/memory/session-memory"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { SessionCompaction } from "@/session/compaction"
+import { CompactionRetainedUsers } from "@/session/compaction-retained-users"
+import { SessionControl } from "@/session/control"
+import { SessionLoop } from "@/session/loop"
+import { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+const target = { providerID: "single-step-compaction-local", modelID: "compactor" }
+
+async function persistUser(sessionID: string, text: string) {
+  const info = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID,
+    role: "user",
+    author: "user",
+    agent: "chat",
+    model: target,
+    time: { created: Date.now() },
+  })
+  if (info.role !== "user") throw new Error("Expected user message")
+  const part = await Session.updatePart({
+    id: Identifier.ascending("part"),
+    sessionID,
+    messageID: info.id,
+    type: "text",
+    text,
+  })
+  return { info, part }
+}
+
+async function persistAssistant(sessionID: string, parentID: string, directory: string, text: string) {
+  const info = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID,
+    parentID,
+    role: "assistant",
+    author: "chat",
+    agent: "chat",
+    modelID: target.modelID,
+    providerID: target.providerID,
+    path: { cwd: directory, root: directory },
+    cost: 0,
+    tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    finish: "stop",
+    time: { created: Date.now() },
+  })
+  if (info.role !== "assistant") throw new Error("Expected assistant message")
+  await Session.updatePart({
+    id: Identifier.ascending("part"),
+    sessionID,
+    messageID: info.id,
+    type: "step-start",
+  })
+  await Session.updatePart({
+    id: Identifier.ascending("part"),
+    sessionID,
+    messageID: info.id,
+    type: "text",
+    text,
+  })
+  await Session.updateMessage({ ...info, time: { ...info.time, completed: Date.now() } })
+  return info
+}
+
+describe("Single-step streaming Compaction and Host-deterministic user retention", () => {
+  test("CompactionRetainedUsers.boundText preserves UTF-16 surrogate pairs with 60/40 head-tail split", () => {
+    const raw = "HEAD🙂甲".repeat(30) + "MIDDLE_DROP".repeat(100) + "乙🚀TAIL".repeat(30)
+    const bounded = CompactionRetainedUsers.boundText(raw, 220)
+    expect(bounded.length).toBeLessThanOrEqual(220)
+    expect(bounded.startsWith("HEAD🙂甲")).toBe(true)
+    expect(bounded.endsWith("乙🚀TAIL")).toBe(true)
+    expect(bounded).toContain(CompactionRetainedUsers.OMITTED_MARKER)
+    // Verify zero unpaired UTF-16 surrogates.
+    expect(bounded.isWellFormed()).toBe(true)
+  })
+
+  test("CompactionRetainedUsers.select prioritizes newest intermediate user messages within caps and returns chronological order", () => {
+    const mkUser = (idx: number, text: string): Message.WithParts => ({
+      info: {
+        id: `msg_u_${String(idx).padStart(2, "0")}`,
+        sessionID: "ses_1",
+        role: "user",
+        author: "user",
+        agent: "chat",
+        model: target,
+        time: { created: idx * 10 },
+      },
+      parts: [
+        {
+          id: `prt_u_${String(idx).padStart(2, "0")}`,
+          sessionID: "ses_1",
+          messageID: `msg_u_${String(idx).padStart(2, "0")}`,
+          type: "text",
+          text,
+        },
+      ],
+    })
+    const chronological = [
+      mkUser(1, "Anchor task"),
+      mkUser(2, "Old note 1"),
+      mkUser(3, "Correction A: switch region to eu-west"),
+      mkUser(4, "Correction B: keep read-only permissions"),
+      mkUser(5, "Latest trigger message"),
+    ]
+    const retained = CompactionRetainedUsers.select({
+      chronological,
+      anchorID: "msg_u_01",
+      cutoffMessageID: "msg_u_05",
+      alreadyIncludedIDs: new Set(["msg_u_01", "msg_u_05"]),
+      maxMessages: 2,
+    })
+    expect(retained.map((m) => ({ id: m.info.id, text: (m.parts[0] as Message.TextPart).text }))).toEqual([
+      { id: "msg_u_03", text: "Correction A: switch region to eu-west" },
+      { id: "msg_u_04", text: "Correction B: keep read-only permissions" },
+    ])
+  })
+
+  test("single-step zero-tool streaming compaction persists checkpoint and Host deterministically retains intermediate user corrections", async () => {
+    const requests: any[] = []
+    const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as any
+        requests.push(body)
+        const event = (delta: unknown, finish: string | null) =>
+          `data: ${JSON.stringify({
+            id: `single-step-${requests.length}`,
+            object: "chat.completion.chunk",
+            created: 1,
+            model: target.modelID,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          })}\n\n`
+        return new Response(
+          event({ role: "assistant", content: summaryText }, null) + event({}, "stop") + "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        )
+      },
+    })
+    try {
+      await using project = await memoryProject("single-step-compaction")
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({
+            model: `${target.providerID}/${target.modelID}`,
+            small_model: `${target.providerID}/${target.modelID}`,
+            enabled_providers: [target.providerID],
+            compaction: { tail_turns: 0, max_context_tokens: 256_000 },
+            provider: {
+              [target.providerID]: {
+                name: "Single-Step Local",
+                npm: "@ai-sdk/openai-compatible",
+                api: `http://127.0.0.1:${server.port}/v1`,
+                models: {
+                  [target.modelID]: {
+                    name: "Compactor",
+                    tool_call: true,
+                    modalities: { input: ["text"], output: ["text"] },
+                    limit: { context: 256_000, output: 16_000 },
+                  },
+                },
+              },
+            },
+          })
+
+          const session = await Session.create({ kind: "assistant", title: "Single-step streaming compaction" })
+          const anchor = await persistUser(session.id, "Initial requirement: audit eu-central staging cluster.")
+          await persistAssistant(session.id, anchor.info.id, project.path, "Detailed staging log. ".repeat(1_500))
+          const correction = await persistUser(
+            session.id,
+            "User correction: switch target to eu-west and keep permissions strictly read-only.",
+          )
+          await persistAssistant(session.id, correction.info.id, project.path, "Expanded audit rows. ".repeat(1_500))
+          const latest = await persistUser(session.id, "Proceed with the remaining audit checks.")
+
+          const control = await SessionCompaction.create({
+            sessionID: session.id,
+            source: latest.info,
+            auto: true,
+            model: target,
+          })
+          const outcome = await SessionLoop.TestHooks.executeCompactionControl({
+            control,
+            sessionID: session.id,
+            run: async () =>
+              SessionCompaction.process({
+                sessionID: session.id,
+                parentID: latest.info.id,
+                messages: await Message.filterCompacted(MessageStore.stream(session.id)),
+                abort: AbortSignal.timeout(20_000),
+                auto: true,
+                model: target,
+              }),
+          })
+
+          expect(outcome).toBe("continue")
+          expect(requests).toHaveLength(1)
+          expect(requests[0]).toMatchObject({ stream: true, model: target.modelID })
+          expect(requests[0]?.tools ?? []).toEqual([])
+          expect(SessionControl.get(control.id)?.status).toBe("consumed")
+
+          const summaryID = SessionControl.get(control.id)!.payload.result_summary_message_id as string
+          expect(await SessionMemory.read(session.id)).toMatchObject({
+            sourceMessageID: summaryID,
+            content: summaryText,
+          })
+
+          const projected = await Message.filterCompacted(MessageStore.stream(session.id))
+          expect(projected.map((m) => ({ id: m.info.id, role: m.info.role }))).toEqual([
+            { id: anchor.info.id, role: "user" },
+            { id: summaryID, role: "assistant" },
+            { id: correction.info.id, role: "user" },
+            { id: latest.info.id, role: "user" },
+          ])
+          expect(projected[2]!.parts).toEqual([
+            expect.objectContaining({
+              id: correction.part.id,
+              type: "text",
+              text: "User correction: switch target to eu-west and keep permissions strictly read-only.",
+            }),
+          ])
+        },
+      })
+    } finally {
+      await server.stop(true)
+    }
+  }, 30_000)
+
+  test("oversized history folds deterministically via streaming map-reduce chunks before finalizing the checkpoint", async () => {
+    const requests: any[] = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as any
+        requests.push(body)
+        expect(body.stream).toBe(true)
+        expect(body.tools ?? []).toEqual([])
+        const serialized = JSON.stringify(body.messages)
+        const isFinalPass = serialized.includes("<compaction-projection>")
+        const text = isFinalPass
+          ? "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones."
+          : `Folded chunk digest #${requests.length}: retained CHUNK_ALPHA facts.`
+        const event = (delta: unknown, finish: string | null) =>
+          `data: ${JSON.stringify({
+            id: `fold-${requests.length}`,
+            object: "chat.completion.chunk",
+            created: 1,
+            model: target.modelID,
+            choices: [{ index: 0, delta, finish_reason: finish }],
+          })}\n\n`
+        return new Response(
+          event({ role: "assistant", content: text }, null) + event({}, "stop") + "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        )
+      },
+    })
+    try {
+      await using project = await memoryProject("chunk-fold-compaction")
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({
+            model: `${target.providerID}/${target.modelID}`,
+            small_model: `${target.providerID}/${target.modelID}`,
+            enabled_providers: [target.providerID],
+            // Tight compaction window forces deterministic multi-chunk streaming folding.
+            compaction: { tail_turns: 0, max_context_tokens: 2_400 },
+            provider: {
+              [target.providerID]: {
+                name: "Chunk Fold Local",
+                npm: "@ai-sdk/openai-compatible",
+                api: `http://127.0.0.1:${server.port}/v1`,
+                models: {
+                  [target.modelID]: {
+                    name: "Tight Compactor",
+                    tool_call: true,
+                    modalities: { input: ["text"], output: ["text"] },
+                    limit: { context: 8_000, output: 1_000 },
+                  },
+                },
+              },
+            },
+          })
+
+          const session = await Session.create({ kind: "assistant", title: "Chunk fold compaction" })
+          const anchor = await persistUser(session.id, "Long session root task.")
+          for (let i = 1; i <= 14; i++) {
+            const label = i === 1 ? "CHUNK_ALPHA" : i === 14 ? "CHUNK_OMEGA" : `CHUNK_${i}`
+            await persistAssistant(
+              session.id,
+              anchor.info.id,
+              project.path,
+              `${label}: verified step ${i} output payload `.repeat(45),
+            )
+          }
+          const latest = await persistUser(session.id, "Continue from folded checkpoint.")
+
+          const control = await SessionCompaction.create({
+            sessionID: session.id,
+            source: latest.info,
+            auto: true,
+            model: target,
+          })
+          const outcome = await SessionLoop.TestHooks.executeCompactionControl({
+            control,
+            sessionID: session.id,
+            run: async () =>
+              SessionCompaction.process({
+                sessionID: session.id,
+                parentID: latest.info.id,
+                messages: await Message.filterCompacted(MessageStore.stream(session.id)),
+                abort: AbortSignal.timeout(30_000),
+                auto: true,
+                model: target,
+              }),
+          })
+
+          expect(outcome).toBe("continue")
+          // At least 1 streaming chunk-fold call + 1 final checkpoint call.
+          expect(requests.length).toBeGreaterThanOrEqual(2)
+          const finalRequestSerialized = JSON.stringify(requests.at(-1)?.messages)
+          expect(finalRequestSerialized).toContain("<prior-compaction-chunk-summary>")
+          expect(finalRequestSerialized).toContain("Folded chunk digest #1")
+          expect(finalRequestSerialized).toContain("<compaction-projection>")
+
+          const summaryID = SessionControl.get(control.id)!.payload.result_summary_message_id as string
+          expect(await SessionMemory.read(session.id)).toMatchObject({
+            sourceMessageID: summaryID,
+            content: "Final folded checkpoint: preserved CHUNK_ALPHA and CHUNK_OMEGA milestones.",
+          })
+        },
+      })
+    } finally {
+      await server.stop(true)
+    }
+  }, 30_000)
+})

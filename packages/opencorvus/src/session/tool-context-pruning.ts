@@ -1,10 +1,9 @@
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
 import z from "zod"
 
-/** Version 1 is replayed from immutable receipts; changing its marker changes that contract. */
+/** Version 1 is replayed read-only from pre-existing persisted receipts; changing its marker changes that contract. */
 export namespace ToolContextPruning {
   export const MARKER = "\n\n[... tool result middle pruned ...]\n\n"
-  const DEFAULTS = { threshold_chars: 8192, head_chars: 4096, tail_chars: 1024 } as const
   const fields = {
     threshold_chars: z.number().int().positive(),
     head_chars: z.number().int().nonnegative(),
@@ -15,18 +14,6 @@ export namespace ToolContextPruning {
   const constraint = { message: "head_chars + marker + tail_chars must fit threshold_chars" }
   export const Policy = z.object(fields).strict().refine(fits, constraint)
   export type Policy = z.infer<typeof Policy>
-  export const Config = z
-    .object(fields)
-    .partial()
-    .strict()
-    .refine((value) => fits(resolve(value)), constraint)
-  export function resolve(value?: Partial<Policy>): Policy {
-    return {
-      threshold_chars: value?.threshold_chars ?? DEFAULTS.threshold_chars,
-      head_chars: value?.head_chars ?? DEFAULTS.head_chars,
-      tail_chars: value?.tail_chars ?? DEFAULTS.tail_chars,
-    }
-  }
   export const Decision = z
     .object({
       version: z.literal(1),

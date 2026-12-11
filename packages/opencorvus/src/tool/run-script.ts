@@ -1,34 +1,37 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import os from "node:os"
-import path from "node:path"
+import { AsyncLocalStorage } from "node:async_hooks"
+import { Worker } from "node:worker_threads"
 import z from "zod"
-import { EffectiveConfig } from "@/config/effective"
 import { PermissionAuthority } from "@/permission/authority"
 import { Instance } from "@/project/instance"
-import { Sandbox } from "@/sandbox"
-import { sanitizeShellEnvironment } from "@/shell/environment"
-import { Process } from "@/util/process"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { Tool } from "./tool"
-import { ReadTool } from "./read"
+import { CodeIntelTool } from "./code-intel"
 import { GlobTool } from "./glob"
 import { SearchCodeTool } from "./grep"
 import { ListTool } from "./ls"
-import { CodeIntelTool } from "./code-intel"
+import { ReadTool } from "./read"
+import { Tool } from "./tool"
+
+import {
+  MAX_RPC_CALLS,
+  type PtcToolName,
+  type RpcResponse,
+  type SandboxOutcome,
+  type ScriptInput,
+  type WorkerMessage,
+} from "./run-script-protocol"
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 120_000
-const MAX_RPC_CALLS = 100
-const WorkerResult = z.discriminatedUnion("ok", [
-  z.object({ ok: z.literal(true), value: z.unknown().refine((value) => value !== undefined) }).strict(),
-  z.object({ ok: z.literal(false), error: z.string() }).strict(),
-])
+
 const WorkerFailureReason = z.enum(["worker_exit", "worker_result", "output_read"])
-const RunScriptWorkerError = NamedError.create("RunScriptWorkerError", z.object({
-  reason: WorkerFailureReason,
-  exitCode: z.number().int().nullable(),
-  message: z.string(),
-}))
+const RunScriptWorkerError = NamedError.create(
+  "RunScriptWorkerError",
+  z.object({
+    reason: WorkerFailureReason,
+    exitCode: z.number().int().nullable(),
+    message: z.string(),
+  }),
+)
 
 const PTC_ALLOWED_TOOLS = {
   read: ReadTool,
@@ -36,16 +39,14 @@ const PTC_ALLOWED_TOOLS = {
   search_code: SearchCodeTool,
   list: ListTool,
   code_intel: CodeIntelTool,
-} as const
-
-type PtcToolName = keyof typeof PTC_ALLOWED_TOOLS
+} as const satisfies Record<PtcToolName, unknown>
 
 const RunScriptParams = z.object({
   code: z
     .string()
     .min(1)
     .describe(
-      "Async JavaScript/TypeScript body executed in an isolated sandboxed child process. Access host read-only tools via `await tools.read(...)`, `await tools.glob(...)`, `await tools.search_code(...)`, `await tools.list(...)`, `await tools.code_intel(...)`, and return a JSON-serializable value or log via console.log().",
+      "Async JavaScript/TypeScript body executed inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access). Access host read-only tools via `await tools.read(...)`, `await tools.glob(...)`, `await tools.search_code(...)`, `await tools.list(...)`, `await tools.code_intel(...)`, and return a JSON-serializable value or log via console.log().",
     ),
   timeout_ms: z
     .number()
@@ -57,60 +58,6 @@ const RunScriptParams = z.object({
   description: z.string().min(1).max(200).optional().describe("Short summary of what this script computes."),
 })
 
-const RPC_PREFIX = "__OC_PTC_RPC__:"
-const RESULT_PREFIX = "__OC_PTC_RESULT__:"
-
-function buildWorkerHarness(userCode: string): string {
-  return `
-const readline = require("node:readline");
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-let nextId = 1;
-const pending = new Map();
-
-rl.on("line", (line) => {
-  if (!line.trim()) return;
-  let msg;
-  try { msg = JSON.parse(line); } catch { return; }
-  const entry = pending.get(msg.id);
-  if (!entry) return;
-  pending.delete(msg.id);
-  if (msg.error) entry.reject(new Error(msg.error));
-  else entry.resolve(msg.result);
-});
-
-function callTool(name, args) {
-  return new Promise((resolve, reject) => {
-    const id = nextId++;
-    pending.set(id, { resolve, reject });
-    process.stdout.write(${JSON.stringify(RPC_PREFIX)} + JSON.stringify({ id, tool: name, args: args ?? {} }) + "\\n");
-  });
-}
-
-const tools = Object.freeze({
-  read: (args) => callTool("read", args),
-  glob: (args) => callTool("glob", args),
-  search_code: (args) => callTool("search_code", args),
-  list: (args) => callTool("list", args),
-  code_intel: (args) => callTool("code_intel", args),
-});
-
-(async () => {
-  try {
-    const fn = async (tools) => {
-${userCode}
-    };
-    const value = await fn(tools);
-    process.stdout.write(${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: true, value: value === undefined ? null : value }) + "\\n");
-    process.exit(0);
-  } catch (err) {
-    const message = err instanceof Error ? (err.stack || err.message) : String(err);
-    process.stdout.write(${JSON.stringify(RESULT_PREFIX)} + JSON.stringify({ ok: false, error: message }) + "\\n");
-    process.exit(1);
-  }
-})();
-`
-}
-
 async function invokeBridgedTool(
   toolName: PtcToolName,
   rawArgs: unknown,
@@ -121,28 +68,19 @@ async function invokeBridgedTool(
   const initialized = await toolInfo.init({ agentID: ctx.agent })
   const parsedArgs = initialized.parameters.parse(rawArgs)
   const run = async () => initialized.execute(parsedArgs as never, ctx)
-  // Every bridged tool call crosses the canonical PermissionAuthority when project context exists.
-  let projectID: string | undefined
-  try {
-    projectID = Instance.project.id
-  } catch {
-    projectID = undefined
-  }
-  const executed = projectID
-    ? await PermissionAuthority.authorizeAndExecute(
-        {
-          projectID,
-          sessionID: ctx.sessionID,
-          messageID: ctx.messageID,
-          toolCallID: `${ctx.callID}:ptc:${rpcIndex}`,
-          providerKind: "builtin",
-          providerID: "builtin",
-          toolName,
-          args: parsedArgs,
-        },
-        run,
-      )
-    : await run()
+  const executed = await PermissionAuthority.authorizeAndExecute(
+    {
+      projectID: Instance.project.id,
+      sessionID: ctx.sessionID,
+      messageID: ctx.messageID,
+      toolCallID: `${ctx.callID}:ptc:${rpcIndex}`,
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName,
+      args: parsedArgs,
+    },
+    run,
+  )
   return {
     title: executed.title,
     output: executed.output,
@@ -151,212 +89,126 @@ async function invokeBridgedTool(
 }
 
 export const RunScriptTool = Tool.define("run_script", {
-  description:
-    `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script in an isolated child process that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
+  description: `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access) that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
-    const tempDir = await mkdtemp(path.join(os.tmpdir(), "oc-ptc-"))
-    const scriptPath = path.join(tempDir, "script.cts")
-    await writeFile(scriptPath, buildWorkerHarness(params.code), "utf8")
-
-    const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
-      .catch(() => EffectiveConfig.effective())
-      .catch(() => undefined)
-    const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, { config: cfg?.sandbox, cwd: Instance.directory })
-    const cleanEnv = sanitizeShellEnvironment({}, {
-      NODE_NO_WARNINGS: "1",
-      ...(process.versions.bun ? { BUN_BE_BUN: "1" } : {}),
-    })
-    const workerCommand = [process.execPath, ...(process.versions.bun ? ["--no-env-file"] : []), scriptPath]
-
-    let executable = workerCommand[0]!
-    let args = workerCommand.slice(1)
-    if (sandboxPolicy.mode !== "full-access") {
-      const backend = Sandbox.detectBackend()
-      if (backend.kernelFilesystemIsolation && backend.executable) {
-        const readOnlyPolicy = Sandbox.SandboxPolicySchema.parse({
-          ...sandboxPolicy,
-          mode: "read-only",
-          allowNetwork: false,
-          extraWritablePaths: [],
-        })
-        if (backend.backend === "seatbelt") {
-          const profile = Sandbox.buildSeatbeltProfile(readOnlyPolicy)
-          executable = backend.executable
-          args = ["-p", profile, ...workerCommand]
-        } else if (backend.backend === "bubblewrap") {
-          executable = backend.executable
-          args = Sandbox.buildBubblewrapArgs(readOnlyPolicy, workerCommand)
-        }
-      }
-    }
-
-    let rpcCount = 0
     const logs: string[] = []
-    let stderr = ""
-    let finalPayload: unknown
-    let workerExit: PromiseSettledResult<number> | undefined
-    let outputReadFailures: unknown[] = []
-    let timedOut = false
-
-    let aborted = false
-    try {
-      const child = await Process.spawnHost([executable, ...args], {
-        cwd: Instance.directory,
-        exactEnv: cleanEnv,
-        stdin: "pipe",
-        stdout: "pipe",
-        stderr: "pipe",
-        ownership: "process-group",
+    const stderrLogs: string[] = []
+    const pendingHostRpcs = new Set<Promise<void>>()
+    const restoreCallerContext = AsyncLocalStorage.snapshot()
+    let rpcCount = 0
+    let outcome: SandboxOutcome | undefined
+    let workerError: Error | undefined
+    let exited = false
+    const worker = new Worker(new URL("./run-script-worker.ts", import.meta.url), {
+      workerData: { code: params.code, deadlineAt: Date.now() + timeoutMs } satisfies ScriptInput,
+    })
+    // The first terminal event owns the outcome. Even cancellation waits for
+    // physical thread exit and every already-started authoritative host call.
+    const terminate = (terminal: SandboxOutcome) => {
+      if (outcome || exited) return
+      outcome = terminal
+      void worker.terminate().catch((error) => {
+        workerError = error
       })
-
-      let stdinClosed = false
-      let writeQueue: Promise<void> = Promise.resolve()
-      const writeRpc = (payload: Record<string, unknown>) => {
-        if (stdinClosed || !child.stdin) return
-        const bytes = Buffer.from(JSON.stringify(payload) + "\n", "utf8")
-        writeQueue = writeQueue
-          .then(() => (stdinClosed ? undefined : child.stdin!.write(bytes)))
-          .catch(() => {
-            stdinClosed = true
-          })
-      }
-
-      const onAbort = () => {
-        aborted = true
-        stdinClosed = true
-        void child.terminate().catch(() => undefined)
-      }
+    }
+    const onAbort = () => terminate({ kind: "aborted" })
+    const masterTimer = setTimeout(() => terminate({ kind: "timeout" }), timeoutMs)
+    const exitCode = await new Promise<number>((resolve) => {
+      worker.on("error", (error) => {
+        workerError = error
+      })
+      worker.once("exit", (code) => {
+        exited = true
+        resolve(code)
+      })
+      worker.on("message", (message: WorkerMessage) => {
+        if (message.kind === "stdout") {
+          logs.push(message.text)
+          return
+        }
+        if (message.kind === "stderr") {
+          stderrLogs.push(message.text)
+          return
+        }
+        if (message.kind === "outcome") {
+          outcome ??= message.outcome
+          return
+        }
+        if (outcome) return
+        rpcCount += 1
+        const rpcIndex = rpcCount
+        const task = restoreCallerContext(async () => {
+          const respond = (ok: boolean, payload: string) => {
+            if (!exited && !outcome) worker.postMessage({ id: message.id, ok, payload } satisfies RpcResponse)
+          }
+          try {
+            if (rpcIndex > MAX_RPC_CALLS) throw new Error(`PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})`)
+            if (!Object.hasOwn(PTC_ALLOWED_TOOLS, message.tool))
+              throw new Error(`Tool '${message.tool}' is not permitted inside run_script`)
+            const args: unknown = JSON.parse(message.argsJson)
+            const result = await invokeBridgedTool(message.tool as PtcToolName, args, ctx, rpcIndex)
+            respond(true, JSON.stringify(result))
+          } catch (error) {
+            respond(false, error instanceof Error ? error.message : String(error))
+          }
+        }).finally(() => pendingHostRpcs.delete(task))
+        pendingHostRpcs.add(task)
+      })
       ctx.abort.addEventListener("abort", onAbort, { once: true })
       if (ctx.abort.aborted) onAbort()
-
-      const timer = setTimeout(() => {
-        timedOut = true
-        stdinClosed = true
-        void child.terminate().catch(() => undefined)
-      }, timeoutMs)
-
-      const pendingRpcs = new Set<Promise<void>>()
-      const handleLine = (line: string) => {
-        if (line.startsWith(RPC_PREFIX)) {
-          let req: { id: number; tool: string; args: unknown }
-          try {
-            req = JSON.parse(line.slice(RPC_PREFIX.length))
-          } catch {
-            return
-          }
-          rpcCount += 1
-          if (rpcCount > MAX_RPC_CALLS) {
-            writeRpc({ id: req.id, error: `PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})` })
-            return
-          }
-          if (!(req.tool in PTC_ALLOWED_TOOLS)) {
-            writeRpc({ id: req.id, error: `Tool '${req.tool}' is not permitted inside run_script` })
-            return
-          }
-          const call = invokeBridgedTool(req.tool as PtcToolName, req.args, ctx, rpcCount)
-            .then((res) => {
-              writeRpc({ id: req.id, result: res })
-            })
-            .catch((error) => {
-              writeRpc({
-                id: req.id,
-                error: error instanceof Error ? error.message : String(error),
-              })
-            })
-            .finally(() => {
-              pendingRpcs.delete(call)
-            })
-          pendingRpcs.add(call)
-          return
-        }
-        if (line.startsWith(RESULT_PREFIX)) {
-          try {
-            finalPayload = JSON.parse(line.slice(RESULT_PREFIX.length))
-          } catch {}
-          return
-        }
-        logs.push(line)
-      }
-
-      const drainStdout = async () => {
-        if (!child.stdout) return
-        const decoder = new TextDecoder()
-        let stdoutBuf = ""
-        for await (const chunk of child.stdout) {
-          stdoutBuf += decoder.decode(chunk, { stream: true })
-          let nl = stdoutBuf.indexOf("\n")
-          while (nl !== -1) {
-            const line = stdoutBuf.slice(0, nl).replace(/\r$/, "")
-            stdoutBuf = stdoutBuf.slice(nl + 1)
-            handleLine(line)
-            nl = stdoutBuf.indexOf("\n")
-          }
-        }
-        stdoutBuf += decoder.decode()
-        if (stdoutBuf.trim()) handleLine(stdoutBuf.trim())
-      }
-
-      const drainStderr = async () => {
-        if (!child.stderr) return
-        const decoder = new TextDecoder()
-        for await (const chunk of child.stderr) stderr += decoder.decode(chunk, { stream: true })
-        stderr += decoder.decode()
-      }
-
-      try {
-        const outcomes = await Promise.allSettled([child.exited, drainStdout(), drainStderr()] as const)
-        workerExit = outcomes[0]
-        outputReadFailures = outcomes.slice(1).flatMap((outcome) => outcome.status === "rejected" ? [outcome.reason] : [])
-        stdinClosed = true
-        await Promise.allSettled([...pendingRpcs, writeQueue])
-      } finally {
-        clearTimeout(timer)
-        ctx.abort.removeEventListener("abort", onAbort)
-        await child.stdin?.close().catch(() => undefined)
-      }
-    } finally {
-      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
-    }
-
+    })
+    clearTimeout(masterTimer)
+    ctx.abort.removeEventListener("abort", onAbort)
+    await Promise.allSettled([...pendingHostRpcs])
     const stdoutSection = logs.length ? `Stdout:\n${logs.join("\n")}` : undefined
-    const stderrSection = stderr.trim() ? `Stderr:\n${stderr.trim()}` : undefined
+    const stderrSection = stderrLogs.length ? `Stderr:\n${stderrLogs.join("\n")}` : undefined
     const diagnostic = (message: string) => [message, stdoutSection, stderrSection].filter(Boolean).join("\n\n")
-    const workerError = (reason: z.infer<typeof WorkerFailureReason>, exitCode: number | null, message: string) =>
-      new RunScriptWorkerError({ reason, exitCode, message: diagnostic(message) })
 
-    if (aborted) throw new Error(diagnostic("PTC script aborted"))
-    if (timedOut) throw new Error(diagnostic(`PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`))
-    if (!workerExit || workerExit.status === "rejected") {
-      const detail = workerExit?.status === "rejected" ? String(workerExit.reason) : "Exit was not observed"
-      throw workerError("worker_exit", null, `PTC worker exit could not be observed: ${detail}`)
+    if (!outcome || (outcome.kind !== "aborted" && outcome.kind !== "timeout" && (workerError || exitCode !== 0))) {
+      throw new RunScriptWorkerError({
+        reason: "worker_exit",
+        exitCode,
+        message: diagnostic(
+          workerError?.message ?? `PTC worker exited with code ${exitCode} before delivering its result`,
+        ),
+      })
     }
-    const exitCode = workerExit.value
-    if (outputReadFailures.length) {
-      throw workerError("output_read", exitCode, `PTC worker output could not be read: ${outputReadFailures.map(String).join("; ")}`)
+
+    if (outcome.kind === "aborted") {
+      throw new Error(diagnostic("PTC script aborted"))
     }
-    const frame = WorkerResult.safeParse(finalPayload)
-    if (!frame.success) throw workerError(exitCode === 0 ? "worker_result" : "worker_exit", exitCode,
-      `PTC worker exited with code ${exitCode} without a valid result frame`)
-    if (!frame.data.ok) throw new Error(diagnostic(`PTC run_script failed: ${frame.data.error}`))
-    if (exitCode !== 0) throw workerError("worker_exit", exitCode, `PTC worker exited with code ${exitCode} after a success frame`)
+    if (outcome.kind === "timeout") {
+      throw new Error(diagnostic(`PTC run_script timed out after ${timeoutMs}ms (tool RPC calls: ${rpcCount})`))
+    }
+    if (outcome.kind === "unserializable") {
+      throw new RunScriptWorkerError({
+        reason: "worker_result",
+        exitCode: 0,
+        message: diagnostic(`PTC sandbox exited without a valid JSON-serializable result: ${outcome.detail}`),
+      })
+    }
+    if (outcome.kind === "script_error") {
+      throw new Error(diagnostic(`PTC run_script failed: ${outcome.message}`))
+    }
 
     const sections: string[] = []
     if (stdoutSection) sections.push(stdoutSection)
-    if (frame.data.value !== null) {
-      const rendered =
-        typeof frame.data.value === "string" ? frame.data.value : JSON.stringify(frame.data.value, null, 2)
-      sections.push(`Result:\n${rendered}`)
+    if (outcome.kind === "json") {
+      const parsedValue: unknown = JSON.parse(outcome.raw)
+      if (parsedValue !== null) {
+        const rendered = typeof parsedValue === "string" ? parsedValue : JSON.stringify(parsedValue, null, 2)
+        sections.push(`Result:\n${rendered}`)
+      }
     }
     if (stderrSection) sections.push(stderrSection)
     if (sections.length === 0) {
       sections.push("(script completed with no output)")
     }
-    const output = sections.join("\n\n")
     return {
       title: params.description ?? `PTC script (${rpcCount} tool calls)`,
-      output,
+      output: sections.join("\n\n"),
       metadata: {
         rpcCalls: rpcCount,
         hasResult: true,

@@ -61,64 +61,15 @@ const server = Bun.serve({
     const excerpt = source.correctionExcerpt
     assert.equal(correction.text.slice(excerpt.offset, excerpt.offset + excerpt.text.length), excerpt.text)
     const messages = body.messages as any[]
-    const tools = (body.tools as any[]).map((tool) => tool.function.name)
-    if (tools.includes("ReadCompactionEvidence")) {
-      const retainID = `retain_${key}_${mode}`
-      const notesID = `notes_${key}_${mode}`
-      const retained = messages.find((message) => message.role === "tool" && message.tool_call_id === retainID)
-      const noted = messages.find((message) => message.role === "tool" && message.tool_call_id === notesID)
-      const call = (name: string, id: string, input: unknown) => {
-        assert(tools.includes(name), "Use an actually granted compactor Tool")
-        return new Response(
-          chunk(
-            {
-              role: "assistant",
-              tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(input) } }],
-            },
-            null,
-          ) +
-            chunk({}, "tool_calls") +
-            "data: [DONE]\n\n",
-          { headers: { "content-type": "text/event-stream" } },
-        )
-      }
-      if (!retained) {
-        observed.helperStep = "select"
-        return call("RetainCompactionUserText", retainID, {
-          excerpts: [{ part_id: correction.id, text: excerpt.text }],
-        })
-      }
-      const receipt = JSON.parse(retained.content)
-      assert.equal(receipt.status, "retained")
-      assert.deepEqual(
-        receipt.sources.map((item: any) => ({
-          messageID: item.messageID,
-          partID: item.partID,
-          originalRole: item.originalRole,
-          originalAuthor: item.originalAuthor,
-          offset: item.offset,
-          end: item.end,
-        })),
-        [
-          {
-            messageID: source.correction.info.id,
-            partID: correction.id,
-            originalRole: "user",
-            originalAuthor: "user",
-            offset: excerpt.offset,
-            end: excerpt.offset + excerpt.text.length,
-          },
-        ],
+    const tools = (body.tools ?? []).map((tool: any) => tool.function.name)
+    const isCompaction =
+      tools.length === 0 &&
+      messages.some((msg: any) =>
+        (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
+          "You write a concise, self-contained natural-language continuation summary",
+        ),
       )
-      observed.selection = receipt
-      if (!noted) {
-        observed.helperStep = "notes"
-        return call("SaveCompactionNotes", notesID, {
-          notes:
-            "The original user correction is selected. Preserve that genuine selection and original trace CRASH-317 in the final checkpoint.",
-        })
-      }
-      assert.equal(JSON.parse(noted.content).status, "saved")
+    if (isCompaction) {
       observed.helperStep = "summary"
     } else {
       const text = messages
@@ -129,8 +80,8 @@ const server = Bun.serve({
             : message.content.filter((part: any) => part.type === "text").map((part: any) => part.text),
         )
       assert(
-        text.includes(excerpt.text),
-        "Actual automatic continuation receives the exact selected quote in user role",
+        text.some((item) => item.includes(excerpt.text)),
+        "Actual automatic continuation receives the Host-retained user correction in user role",
       )
       observed.retainedUserText = excerpt.text
     }
@@ -260,19 +211,15 @@ async function scenario(cut: string, kind: string) {
     const inspected = report.phases[2].events.find((event: any) => event.stage === "inspect")
     assert.deepEqual(inspected.snapshot, recovered.after, "Another fresh process must reconstruct the same checkpoint")
     const phaseRequests = requests.get(key)!
-    const compactions = phaseRequests.filter((item: any) =>
-      item.body.tools.some((tool: any) => tool.function.name === "ReadCompactionEvidence"),
-    )
+    const compactions = phaseRequests.filter((item: any) => item.helperStep === "summary")
     const continuations = phaseRequests.filter((item) => !compactions.includes(item))
     assert.deepEqual(
       compactions.map((item) => item.mode),
-      cut === "checkpoint_saved" ? ["cut", "cut", "cut"] : ["cut", "cut", "cut", "recover", "recover", "recover"],
+      cut === "checkpoint_saved" ? ["cut"] : ["cut", "recover"],
     )
     assert.deepEqual(
       compactions.map((item) => item.helperStep),
-      cut === "checkpoint_saved"
-        ? ["select", "notes", "summary"]
-        : ["select", "notes", "summary", "select", "notes", "summary"],
+      cut === "checkpoint_saved" ? ["summary"] : ["summary", "summary"],
     )
     assert.deepEqual(
       continuations.map((item) => item.mode),

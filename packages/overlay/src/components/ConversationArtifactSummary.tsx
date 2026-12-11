@@ -189,7 +189,9 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
           >
             <Icon name="chevron-down" size="compact" class="conversation-artifact-summary__disclosure-chevron" />
             <span>
-              {expanded() ? t("chat.artifacts.show_less") : t("chat.artifacts.show_more", { count: remaining() })}
+              {expanded()
+                ? t("chat.artifacts.show_less")
+                : tc("chat.artifacts.show_more", remaining(), { count: remaining().toLocaleString(localeTag()) })}
             </span>
           </Button>
         </Show>

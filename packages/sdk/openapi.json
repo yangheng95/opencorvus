@@ -2050,10 +2050,6 @@
                 "minimum": 0,
                 "type": "integer"
               },
-              "prune": {
-                "description": "Prune historical tool-result text under context pressure before summary compaction",
-                "type": "boolean"
-              },
               "reserved": {
                 "description": "Minimum combined-window output reservation. The actual request output cap is always reserved; an independent input limit is intersected without subtracting it again.",
                 "maximum": 9007199254740991,
@@ -2071,28 +2067,6 @@
                 "maximum": 1,
                 "minimum": 0.1,
                 "type": "number"
-              },
-              "tool_result": {
-                "additionalProperties": false,
-                "description": "Unicode code-point budgets for pressure-triggered tool-result context pruning",
-                "properties": {
-                  "head_chars": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "tail_chars": {
-                    "maximum": 9007199254740991,
-                    "minimum": 0,
-                    "type": "integer"
-                  },
-                  "threshold_chars": {
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991,
-                    "type": "integer"
-                  }
-                },
-                "type": "object"
               }
             },
             "type": "object"
@@ -2955,6 +2929,14 @@
           },
           "terminal": {
             "$ref": "#/components/schemas/TerminalConfig"
+          },
+          "trusted_hook_projects": {
+            "description": "Global-only allowlist of project directories trusted to execute repository-local declarative hooks (.opencorvus/hooks.json and project opencorvus.jsonc hooks).",
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
           },
           "username": {
             "description": "Custom username to display in conversations instead of system username",

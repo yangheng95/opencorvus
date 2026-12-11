@@ -1,6 +1,6 @@
 import { createCollator, createListState, ListKeyboardDelegate } from "@kobalte/core"
 import { ListboxItem, ListboxRoot } from "./ui/Listbox"
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js"
 import {
   Virtualizer,
   type CustomContainerComponentProps,
@@ -38,7 +38,6 @@ export interface FileChangesViewProps {
   directory: string
   emptyMessage: string
   showHeading?: boolean
-  focusEvent?: string
   scopeKey?: string
   groupsSettled?: boolean
 }
@@ -562,25 +561,6 @@ export function FileChangesView(props: FileChangesViewProps) {
     }
     listEl?.focus()
   }
-
-  onMount(() => {
-    if (typeof window === "undefined" || !props.focusEvent) return
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ sessionID?: string }>).detail
-      const requestedRunID = detail?.sessionID
-      if (!requestedRunID) return
-      const match = allRows().find((row) => row.group.sessionID === requestedRunID)
-      if (!match) return
-      setFileListVisible(true)
-      setSelectedRowKey(match.key)
-      window.requestAnimationFrame(() => {
-        const position = filteredRows().findIndex((row) => row.key === match.key)
-        if (position >= 0 && shouldVirtualizeRows()) rowVirtualizer?.scrollToIndex(position)
-      })
-    }
-    window.addEventListener(props.focusEvent, handler as EventListener)
-    onCleanup(() => window.removeEventListener(props.focusEvent!, handler as EventListener))
-  })
 
   return (
     <div class="file-changes-view">

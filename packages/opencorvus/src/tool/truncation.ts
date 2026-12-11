@@ -24,7 +24,7 @@ export namespace Truncate {
   const HOUR_MS = 60 * 60 * 1000
   const CLEANUP_BATCH_SIZE = 64
 
-  export type Result = { content: string; truncated: false } | { content: string; truncated: true; outputPath: string }
+  export type Result = { content: string; truncated: false } | { content: string; truncated: true; outputPath?: string }
 
   export interface Options {
     maxLines?: number
@@ -173,11 +173,107 @@ export namespace Truncate {
     return surface?.toolIDs.includes("read") === true
   }
 
+  function decodeUtf8Suffix(encoded: Buffer, budget: number): string {
+    if (budget <= 0) return ""
+    if (encoded.length <= budget) return encoded.toString("utf8")
+    let start = encoded.length - budget
+    while (start < encoded.length && (encoded[start]! & 0xc0) === 0x80) start++
+    return encoded.subarray(start).toString("utf8")
+  }
+
+  function buildLossyHeadTailPreview(input: {
+    lines: readonly string[]
+    totalBytes: number
+    maxLines: number
+    maxBytes: number
+  }): string {
+    const { lines, totalBytes, maxLines, maxBytes } = input
+    const headByteBudget = Math.floor(maxBytes * 0.4)
+    let headText = ""
+    let tailText = ""
+    let headConsumedLines = 0
+    let tailConsumedLines = 0
+
+    if (lines.length === 1) {
+      const encoded = Buffer.from(lines[0]!, "utf8")
+      headText = headByteBudget > 0 ? decodeUtf8Prefix(encoded, headByteBudget) : ""
+      const headKeptBytes = Buffer.byteLength(headText, "utf8")
+      const tailByteBudget = Math.max(0, Math.min(maxBytes - headKeptBytes, encoded.length - headKeptBytes))
+      tailText = tailByteBudget > 0 ? decodeUtf8Suffix(encoded, tailByteBudget) : ""
+      if (headText.length > 0 || tailText.length > 0) headConsumedLines = 1
+    } else {
+      const headLineBudget = maxLines === 1 ? 0 : Math.max(1, Math.floor(maxLines * 0.4))
+      const tailLineBudget = maxLines - headLineBudget
+      const headOut: string[] = []
+      let headBytes = 0
+      // Reserve the final line for tail so multi-line outputs never lose their trailing context.
+      const headMaxIndex = lines.length - 1
+      for (let i = 0; i < headMaxIndex && headOut.length < headLineBudget && headByteBudget > 0; i++) {
+        const line = lines[i]!
+        const separatorBytes = headOut.length > 0 ? 1 : 0
+        const size = Buffer.byteLength(line, "utf8") + separatorBytes
+        if (headBytes + size > headByteBudget) {
+          const budget = Math.max(0, headByteBudget - headBytes - separatorBytes)
+          if (budget > 0) {
+            const fragment = decodeUtf8Prefix(Buffer.from(line, "utf8"), budget)
+            if (fragment.length > 0) {
+              headOut.push(fragment)
+              headBytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
+              headConsumedLines = i + 1
+            }
+          }
+          break
+        }
+        headOut.push(line)
+        headBytes += size
+        headConsumedLines = i + 1
+      }
+
+      const tailByteBudget = Math.max(0, maxBytes - headBytes)
+      const tailOut: string[] = []
+      let tailBytes = 0
+      for (let i = lines.length - 1; i >= headConsumedLines && tailOut.length < tailLineBudget && tailByteBudget > 0; i--) {
+        const line = lines[i]!
+        const separatorBytes = tailOut.length > 0 ? 1 : 0
+        const size = Buffer.byteLength(line, "utf8") + separatorBytes
+        if (tailBytes + size > tailByteBudget) {
+          const budget = Math.max(0, tailByteBudget - tailBytes - separatorBytes)
+          if (budget > 0) {
+            const fragment = decodeUtf8Suffix(Buffer.from(line, "utf8"), budget)
+            if (fragment.length > 0) {
+              tailOut.unshift(fragment)
+              tailBytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
+              tailConsumedLines += 1
+            }
+          }
+          break
+        }
+        tailOut.unshift(line)
+        tailBytes += size
+        tailConsumedLines += 1
+      }
+
+      headText = headOut.join("\n")
+      tailText = tailOut.join("\n")
+    }
+
+    const keptBytes = Buffer.byteLength(headText, "utf8") + Buffer.byteLength(tailText, "utf8")
+    const omittedBytes = Math.max(0, totalBytes - keptBytes)
+    const omittedLines = Math.max(0, lines.length - (headConsumedLines + tailConsumedLines))
+    const notice =
+      `...truncated (${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${lines.length} lines; ` +
+      `active execution surface cannot read a saved copy — narrow your query, filter, or range if you need the omitted middle)...`
+
+    return [headText, notice, tailText].filter((section) => section.length > 0).join("\n\n")
+  }
+
   /**
    * Tool output too large for the prompt is shipped to disk and replaced with
-   * a preview + recovery hint. The recovery hint is an active contract: the
-   * receiving execution surface MUST be able to read the saved file via Read.
-   * When that surface lacks the tool we throw rather than silently lose data.
+   * a preview + recovery hint whenever the active execution surface has Read
+   * access to the saved copy. When the execution surface lacks Read (or denies
+   * reading the saved path), return a deterministic 40% head + 60% tail
+   * UTF-8-safe preview with explicit omitted byte/line counts instead of
+   * rejecting the tool result and losing 100% of the output.
    *
    * `direction` defaults to "tail" because the most useful piece of a long
    * tool output (build log, test failure, error trace) is almost always at
@@ -201,14 +297,37 @@ export namespace Truncate {
     }
 
     if (!surface || !hasRecoveryTool(surface)) {
-      // No recovery path → truncating would lose information silently.
-      // Surface the failure so the caller can react (split the request,
-      // route through an execution surface that owns Read, or fail the task).
-      throw new Error(
-        `Truncate.output: tool result is ${totalBytes} bytes / ${lines.length} lines ` +
-          `(limit ${maxBytes}/${maxLines}). The active execution surface does not have the 'read' tool needed to ` +
-          `re-read a saved copy. Truncating here would silently lose data — denying the call instead.`,
-      )
+      return {
+        content: buildLossyHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
+        truncated: true,
+      }
+    }
+
+    const id = Identifier.ascending("tool")
+    const sessionID = options.sessionID
+    if (!sessionID) {
+      throw new Error("Truncate.output: sessionID is required for runtime-scoped tool output")
+    }
+    const executionAuthority = options.executionAuthority
+    if (!executionAuthority) {
+      throw new Error("Truncate.output: executionAuthority is required before persisted output can be selected")
+    }
+    if (executionAuthority.sessionID !== sessionID) {
+      throw new Error("Truncate.output: execution authority does not own the requested Session output")
+    }
+    const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
+    const projectRoot = taskID
+      ? taskPrimaryProjectRoot(taskID, { activeProjectID: Instance.project.id })
+      : Instance.project.worktree
+    const outputDir = taskID
+      ? ProjectRuntimePaths.toolOutputDir(projectRoot, taskID, sessionID)
+      : ProjectRuntimePaths.rootSessionToolOutputDir(projectRoot, sessionID)
+    const filepath = path.join(outputDir, id)
+    if (CapabilityRules.evaluate("read", filepath, surface.permission).action === "deny") {
+      return {
+        content: buildLossyHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
+        truncated: true,
+      }
     }
 
     const out: string[] = []
@@ -220,14 +339,7 @@ export namespace Truncate {
       const budget = Math.max(0, Math.floor(maxBytes - bytes - separatorBytes))
       if (budget === 0) return
       const encoded = Buffer.from(line, "utf8")
-      let fragment: string
-      if (direction === "head") {
-        fragment = decodeUtf8Prefix(encoded, budget)
-      } else {
-        let start = Math.max(0, encoded.length - budget)
-        while (start < encoded.length && (encoded[start]! & 0xc0) === 0x80) start++
-        fragment = encoded.subarray(start).toString("utf8")
-      }
+      const fragment = direction === "head" ? decodeUtf8Prefix(encoded, budget) : decodeUtf8Suffix(encoded, budget)
       if (fragment.length === 0) return
       bytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
       if (direction === "head") out.push(fragment)
@@ -262,32 +374,6 @@ export namespace Truncate {
     const unit = hitBytes ? "bytes" : "lines"
     const preview = out.join("\n")
 
-    const id = Identifier.ascending("tool")
-    const sessionID = options.sessionID
-    if (!sessionID) {
-      throw new Error("Truncate.output: sessionID is required for runtime-scoped tool output")
-    }
-    const executionAuthority = options.executionAuthority
-    if (!executionAuthority) {
-      throw new Error("Truncate.output: executionAuthority is required before persisted output can be selected")
-    }
-    if (executionAuthority.sessionID !== sessionID) {
-      throw new Error("Truncate.output: execution authority does not own the requested Session output")
-    }
-    const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
-    const projectRoot = taskID
-      ? taskPrimaryProjectRoot(taskID, { activeProjectID: Instance.project.id })
-      : Instance.project.worktree
-    const outputDir = taskID
-      ? ProjectRuntimePaths.toolOutputDir(projectRoot, taskID, sessionID)
-      : ProjectRuntimePaths.rootSessionToolOutputDir(projectRoot, sessionID)
-    const filepath = path.join(outputDir, id)
-    if (CapabilityRules.evaluate("read", filepath, surface.permission).action === "deny") {
-      throw new Error(
-        `Truncate.output: the active execution surface denies reading the saved output path ${filepath}; ` +
-          "truncating here would silently lose data.",
-      )
-    }
     await Filesystem.write(filepath, text)
 
     const hint = `The tool output was truncated. Full output saved to: ${filepath}\nUse Read with offset/limit to view the required sections.`

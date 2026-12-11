@@ -1,10 +1,7 @@
 import { Database } from "bun:sqlite"
 import { CompactionHandoff } from "../src/session/compaction-handoff"
 import { Message } from "../src/session/message"
-import { CompactionUserText } from "../src/session/compaction-user-text"
-import { projectToolPartInTransaction } from "../src/session/tool-part-facts"
-import { drizzle } from "drizzle-orm/bun-sqlite"
-import type { Database as StoredDatabase } from "../src/storage/db"
+import { CompactionRetainedUsers } from "../src/session/compaction-retained-users"
 
 function requiredEnv(name: string) {
   const value = process.env[name]?.trim()
@@ -83,7 +80,6 @@ try {
     .map((part) => part.text)
     .join("\n\n")
   if (!text.trim()) throw new Error(`Checkpoint ${summaryID} has no final visible continuation`)
-  const reader = drizzle({ client: database }) as unknown as StoredDatabase.TxOrDb
   const history: Message.WithParts[] = messages.map((info) => ({
     info,
     parts: database
@@ -93,19 +89,12 @@ try {
       .all(info.id)
       .map((row) => ({ ...JSON.parse(row.data), id: row.id, sessionID, messageID: info.id })),
   }))
-  for (const message of history) {
-    const requests = database
-      .query<
-        { id: string; message_id: string; data: string; time_created: number },
-        [string, string]
-      >("SELECT * FROM tool_part_request WHERE message_id = ? AND json_extract(data, '$.tool') = ? ORDER BY time_created, id")
-      .all(message.info.id, CompactionUserText.TOOL_NAME)
-    for (const request of requests) {
-      const part = projectToolPartInTransaction(reader, { ...request, data: JSON.parse(request.data) })
-      if (part) message.parts.push(part)
-    }
-  }
-  const retained = CompactionUserText.project(CompactionUserText.selection(history, summaryID), history)
+  const retained = CompactionRetainedUsers.select({
+    chronological: history,
+    anchorID: marker.anchor_id,
+    cutoffMessageID: parent.id,
+    alreadyIncludedIDs: new Set([parent.id, ...(marker.anchor_id ? [marker.anchor_id] : [])]),
+  })
   console.log(
     JSON.stringify({
       status: "valid_checkpoint",

@@ -13,7 +13,6 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { CompactionEvidenceReader } from "@/session/compaction-evidence-reader"
 import { Database } from "@/storage/db"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
@@ -239,17 +238,16 @@ test("retains the exact Task authority and source evidence across three worker c
         expect(projected[0]!.parts).toMatchObject([{ id: source.control.id, text: source.request }])
         expect(taskIDForSession(source.worker.id)).toBe(source.taskID)
         expect(WorkerTurnDescriptor.latestForSession(source.worker.id)).toEqual(source.descriptor)
-        const reader = CompactionEvidenceReader.create(await Session.messages({ sessionID: source.worker.id }))
-        const recovered = (await reader.execute!(
-          { part_id: source.evidence.id, field: "output", offset: 0, limit: 1000 },
-          { toolCallId: "check_task_evidence", messages: [], abortSignal: new AbortController().signal, context: {} },
-        )) as { output: string }
-        expect(JSON.parse(recovered.output)).toMatchObject({
-          partID: source.evidence.id,
+        const storedMessages = await Session.messages({ sessionID: source.worker.id })
+        const storedEvidence = storedMessages.flatMap((m) => m.parts).find((p) => p.id === source.evidence.id)
+        expect(storedEvidence).toMatchObject({
+          id: source.evidence.id,
+          type: "tool",
           callID: "call_task_evidence_731",
-          originalRole: "assistant",
-          originalAuthor: "base-researcher",
-          content: "Evidence TASK-TRACE-731; cursor=17031.",
+          state: {
+            status: "completed",
+            output: "Evidence TASK-TRACE-731; cursor=17031.",
+          },
         })
       }
     },
@@ -275,19 +273,29 @@ test("reconstructs descriptor-backed Task evidence as independent side history",
         ),
       ).toEqual([source.request, "Checkpoint 1: TASK-TRACE-731; cursor=17031; deployment denied."])
       expect(side).toMatchObject({ kind: "assistant", metadata: { sideChat: { sourceSessionID: source.worker.id } } })
-      const reader = CompactionEvidenceReader.create(await Session.messages({ sessionID: side.id }))
-      const recovered = (await reader.execute!(
-        { part_id: source.evidence.id, field: "metadata", offset: 0, limit: 1000 },
-        { toolCallId: "check_side_evidence", messages: [], abortSignal: new AbortController().signal, context: {} },
-      )) as { output: string }
-      expect(JSON.parse(recovered.output)).toMatchObject({
-        requestedSource: {
-          sessionID: source.worker.id,
-          messageID: source.evidence.messageID,
-          partID: source.evidence.id,
+      const copiedMessages = await Session.messages({ sessionID: side.id })
+      const copiedToolMessage = copiedMessages.find((m) => m.parts.some((p) => p.type === "tool"))
+      const copiedToolPart = copiedToolMessage?.parts.find((p) => p.type === "tool")
+      expect(copiedToolPart).toMatchObject({
+        type: "tool",
+        state: {
+          status: "completed",
+          metadata: { traceID: "TASK-TRACE-731" },
         },
-        content: JSON.stringify({ part: {}, state: { traceID: "TASK-TRACE-731" } }),
       })
+      expect(copiedToolMessage?.info.copySources).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            sources: expect.arrayContaining([
+              expect.objectContaining({
+                sessionID: source.worker.id,
+                messageID: source.evidence.messageID,
+                partID: source.evidence.id,
+              }),
+            ]),
+          }),
+        ]),
+      )
     },
   })
 })

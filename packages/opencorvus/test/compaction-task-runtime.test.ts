@@ -60,6 +60,18 @@ for (const trigger of [
         const sessionID = request.headers.get("x-opencorvus-session") ?? ""
         requests.push({ sessionID, body: structuredClone(body) })
         const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
+        const messageText = (body.messages ?? [])
+          .flatMap((msg: any) =>
+            typeof msg?.content === "string"
+              ? [msg.content]
+              : Array.isArray(msg?.content)
+                ? msg.content.map((part: any) => (typeof part?.text === "string" ? part.text : ""))
+                : [],
+          )
+          .join("\n")
+        const isCompactionRequest =
+          tools.length === 0 &&
+          messageText.includes("You write a concise, self-contained natural-language continuation summary")
         const event = (delta: unknown, finish: string | null) =>
           `data: ${JSON.stringify({
             id: `task-${requests.length}`,
@@ -70,27 +82,31 @@ for (const trigger of [
             ...(finish
               ? {
                   usage:
-                    !tools.includes("ReadCompactionEvidence") && taskSteps === 2 && trigger.startsWith("usage-")
+                    !isCompactionRequest && taskSteps === 2 && trigger.startsWith("usage-")
                       ? { prompt_tokens: 240_000, completion_tokens: 7, total_tokens: 240_007 }
                       : { prompt_tokens: 11, completion_tokens: 7, total_tokens: 18 },
                 }
               : {}),
           })}\n\n`
         let chunks: string
-        if (tools.length === 0) {
-          return new Response(event({role:"assistant",content:"Isolated follow-up evidence review"},null)+event({},"stop")+"data: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}})
-        }
-        if (tools.includes("ReadCompactionEvidence")) {
+        if (isCompactionRequest) {
           compactions++
           chunks =
             event(
               {
                 role: "assistant",
                 content:
-                "Continue the accepted Task input and preserve original evidence and later Tool traces.",
+                  "Continue the accepted Task input and preserve original evidence and later Tool traces.",
               },
               null,
             ) + event({}, "stop")
+        } else if (tools.length === 0) {
+          return new Response(
+            event({ role: "assistant", content: "Isolated follow-up evidence review" }, null) +
+              event({}, "stop") +
+              "data: [DONE]\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          )
         } else {
           taskSteps++
           await Instance.provide({
@@ -157,13 +173,23 @@ for (const trigger of [
           const callID = taskSteps === 3 ? "read_after_compaction" : `task_call_${taskSteps}`
           if (settleNaturally) {
             chunks =
+              (taskSteps === 1
+                ? event(
+                    {
+                      role: "assistant",
+                      content: "Earlier Task evidence. ".repeat(trigger.startsWith("predictive") ? 45_000 : 1000),
+                    },
+                    null,
+                  )
+                : "") +
               event(
                 {
                   role: "assistant",
                   content: "The isolated compaction probe has recorded its exact trace and settled this ingress.",
                 },
                 null,
-              ) + event({}, "stop")
+              ) +
+              event({}, "stop")
           } else if (taskSteps === 2 && trigger === "usage-text") {
             chunks =
               event({ role: "assistant", content: "Evidence inspected; the scheduling decision is pending." }, null) +
@@ -274,7 +300,7 @@ for (const trigger of [
           await waitForIngressDeliveryHooksForTest()
           if (successor) {
             const first = await MessageStore.get({sessionID:rootSessionID,messageID:rootMessageID})
-            expect(structuredClone(first.info)).toMatchObject({time:{completed:expect.any(Number)},finish:"tool-calls"})
+            expect(structuredClone(first.info)).toMatchObject({time:{completed:expect.any(Number)},finish:"stop"})
             if (trigger === "foreign-control") {
               const source = (await MessageStore.get({sessionID:rootSessionID,messageID:first.info.parentID!})).info
               if(source.role!=="user")throw Error("Expected the actual compaction source")
@@ -333,6 +359,26 @@ for (const trigger of [
                 projection: projectTaskRootIngress(ingress.id, Date.now(), readTaskRootIngressEvidence),
               }),
             )
+            return
+          }
+          if (trigger === "usage-text") {
+            expect({ taskSteps, compactions }).toEqual({ taskSteps: 2, compactions: 1 })
+            const controls = SessionControl.list(rootSessionID).filter((control) => control.kind === "compaction_request")
+            expect(controls).toHaveLength(1)
+            controlID = controls[0]!.id
+            expect(controls[0]).toMatchObject({ status: "consumed" })
+            const root = await MessageStore.get({ sessionID: rootSessionID, messageID: rootMessageID })
+            expect(occurrences).toEqual([
+              { step: 1, id: rootMessageID, tokens: 0, finishedSteps: 0 },
+              { step: 2, id: rootMessageID, tokens: 18, finishedSteps: 1 },
+            ])
+            expect(root.info).toMatchObject({
+              id: rootMessageID,
+              role: "assistant",
+              finish: "stop",
+              time: { completed: expect.any(Number) },
+            })
+            expect(requireTask(taskID).activity_status).toBe("inactive")
             return
           }
           expect({ taskSteps, compactions }).toEqual({ taskSteps: 4, compactions: 1 })

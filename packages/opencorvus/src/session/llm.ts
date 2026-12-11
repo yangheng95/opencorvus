@@ -194,8 +194,8 @@ export namespace LLM {
       }
     })
 
+    const sideChatBlocks = await (await import("@/chat/side-chat")).sideChatSystem(input.sessionID)
     const dynamicRuntimeBlocks = [
-      ...(await (await import("@/chat/side-chat")).sideChatSystem(input.sessionID)),
       ...(await import("@/continuous-goal/store")).continuousGoalSystem(input.sessionID),
       ...volatileCallerSystem,
     ].filter((x) => x)
@@ -204,6 +204,8 @@ export namespace LLM {
       // use agent prompt otherwise provider prompt, unless caller supplied
       // a complete system prompt for this turn
       ...providerPrompt,
+      // side-chat identity is immutable for the lifetime of the session
+      ...sideChatBlocks,
       // session-stable custom prompt blocks
       ...stableCallerSystem,
     ]

@@ -263,7 +263,7 @@ import {
 import { taskOwningDirectory } from "./services/task-directory"
 import { directoryScopedPath, taskScopedPath } from "./services/task-path"
 import { loadPersistedChatDebugProjection } from "./services/session-debug"
-import { registerReviewPanelPresenter, requestReviewPanel } from "./services/review-focus"
+import { registerReviewPanelPresenter } from "./services/review-focus"
 import { createAnimationFrameScheduler } from "./utils/animation-frame"
 import {
   composerReferenceCatalogRequestKey,
@@ -2206,8 +2206,6 @@ document.addEventListener(
   },
   listenerOpts,
 )
-
-window.addEventListener("acceptance:focus-changes", requestReviewPanel, listenerOpts)
 
 const startup = (window as Window & { __opencorvusStartup?: StartupLifecycle }).__opencorvusStartup
 if (!startup) throw new Error("Overlay startup lifecycle contract is missing from index.html")

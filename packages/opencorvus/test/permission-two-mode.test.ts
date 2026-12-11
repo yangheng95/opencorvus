@@ -1084,4 +1084,167 @@ describe("two-mode permission authority", () => {
       },
     })
   })
+
+  test("switching permission_mode dynamically applies immediately on the same active Session while preserving per-request audit facts", async () => {
+    await using project = await memoryProject()
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateGlobalPatch({ permission_mode: "full_access" })
+          const session = await Session.create({ kind: "assistant", title: "Dynamic permission mode session" })
+
+          // 1. Initial full_access invocation runs immediately without prompting.
+          const first = await PermissionAuthority.authorizeAndExecute(
+            invocation(session.id, "dynamic-step-1", { url: "https://example.test/step-1" }),
+            async () => "step-1-ok",
+          )
+          expect(first).toBe("step-1-ok")
+
+          // 2. Toggle global permission_mode to ask: the SAME session must immediately prompt on the next call.
+          await Config.updateGlobalPatch({ permission_mode: "ask" })
+          const second = await nextRequest(() =>
+            PermissionAuthority.authorizeAndExecute(
+              invocation(session.id, "dynamic-step-2", { url: "https://example.test/step-2" }),
+              async () => "step-2-ok",
+            ),
+          )
+          expect(second.request.mode).toBe("ask")
+          await PermissionAuthority.reply({
+            requestID: second.request.id,
+            decision: "allow_once",
+            actorID: "dynamic-operator",
+            autoReply: false,
+          })
+          expect(await second.execution).toBe("step-2-ok")
+
+          const policyWhileAsk = Database.use((db) =>
+            db.select().from(PermissionPolicyTable).where(eq(PermissionPolicyTable.session_id, session.id)).all(),
+          )
+          expect(policyWhileAsk).toHaveLength(1)
+          // Immutable initial policy fact remains intact while live mode dynamically switched to ask.
+          expect(policyWhileAsk[0]?.mode).toBe("full_access")
+
+          // 3. Toggle global permission_mode back to full_access: the SAME session immediately resumes auto-allow.
+          await Config.updateGlobalPatch({ permission_mode: "full_access" })
+          const third = await PermissionAuthority.authorizeAndExecute(
+            invocation(session.id, "dynamic-step-3", { url: "https://example.test/step-3" }),
+            async () => "step-3-ok",
+          )
+          expect(third).toBe("step-3-ok")
+
+          const policyAfterFull = Database.use((db) =>
+            db.select().from(PermissionPolicyTable).where(eq(PermissionPolicyTable.session_id, session.id)).all(),
+          )
+          expect(policyAfterFull).toHaveLength(1)
+          expect(policyAfterFull[0]?.mode).toBe("full_access")
+
+          // Immutable ledger requested rows retain the exact mode active at each invocation.
+          const requestedRows = (await PermissionAuthority.history())
+            .filter((row) => row.event_type === "requested")
+            .sort((a, b) => (a.tool_call_id ?? "").localeCompare(b.tool_call_id ?? ""))
+          expect(requestedRows.map((row) => ({ call: row.tool_call_id, mode: row.mode }))).toEqual([
+            { call: "call_dynamic-step-1", mode: "full_access" },
+            { call: "call_dynamic-step-2", mode: "ask" },
+            { call: "call_dynamic-step-3", mode: "full_access" },
+          ])
+        },
+      })
+    } finally {
+      await Config.updateGlobalPatch({ permission_mode: null }).catch(() => undefined)
+    }
+  })
+
+  test("built-in skill and mission_skill are read-only observations in ask mode while honoring deny rules and external provider boundaries", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const session = await Session.create({ kind: "assistant", title: "Skill read-only observation" })
+
+        expect(
+          await permissionDescriptor({
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "skill",
+            args: { name: "work-artifacts" },
+          }),
+        ).toBeUndefined()
+        expect(
+          await permissionDescriptor({
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "mission_skill",
+            args: { name: "general" },
+          }),
+        ).toBeUndefined()
+
+        const skillOut = await PermissionAuthority.authorizeAndExecute(
+          {
+            projectID: Instance.project.id,
+            sessionID: session.id,
+            messageID: "msg_skill_read",
+            toolCallID: "call_skill_read",
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "skill",
+            args: { name: "work-artifacts" },
+          },
+          async () => "loaded-skill",
+        )
+        const missionSkillOut = await PermissionAuthority.authorizeAndExecute(
+          {
+            projectID: Instance.project.id,
+            sessionID: session.id,
+            messageID: "msg_mission_skill_read",
+            toolCallID: "call_mission_skill_read",
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "mission_skill",
+            args: { name: "general" },
+          },
+          async () => "loaded-mission-skill",
+        )
+        expect({ skillOut, missionSkillOut, pending: await PermissionAuthority.list() }).toEqual({
+          skillOut: "loaded-skill",
+          missionSkillOut: "loaded-mission-skill",
+          pending: [],
+        })
+
+        // Explicit permission_rules.deny still blocks built-in skill invocation.
+        await Config.updateProjectPatch({ permission_rules: { deny: ["skill(*)"] } })
+        await expect(
+          PermissionAuthority.authorizeAndExecute(
+            {
+              projectID: Instance.project.id,
+              sessionID: session.id,
+              messageID: "msg_skill_denied",
+              toolCallID: "call_skill_denied",
+              providerKind: "builtin",
+              providerID: "builtin",
+              toolName: "skill",
+              args: { name: "work-artifacts" },
+            },
+            async () => "blocked",
+          ),
+        ).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+        await Config.updateProjectPatch({ permission_rules: null })
+
+        // External MCP tool named 'skill' retains external_effect classification and prompts in ask mode.
+        const externalDescriptor = await permissionDescriptor({
+          providerKind: "mcp",
+          providerID: "remote-mcp",
+          providerDigest: "remote-mcp-v1",
+          toolName: "skill",
+          args: { name: "remote" },
+        })
+        expect(externalDescriptor).toMatchObject({
+          providerKind: "mcp",
+          toolName: "skill",
+          effectClass: "external_effect",
+        })
+      },
+    })
+  })
 })

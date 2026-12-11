@@ -597,69 +597,15 @@ try {
               summaryID: summary.info.id,
               sourceID: source.id,
             })
-            entry.evidenceReads = summary.parts.flatMap((part) =>
-              part.type === "tool" && part.tool === "ReadCompactionEvidence"
-                ? [{ partID: part.id, callID: part.callID, state: part.state }]
-                : [],
-            )
+            entry.evidenceReads = []
             if (name === "catalog-evidence" && round === 1) {
               assert(originalBefore.length >= 1028, "Catalog test includes the complete authored large history")
-              assert(
-                summary.parts.some(
-                  (part) =>
-                    part.type === "tool" &&
-                    part.tool === "ReadCompactionEvidence" &&
-                    part.state.status === "completed" &&
-                    typeof part.state.input === "object" &&
-                    part.state.input !== null &&
-                    "field" in part.state.input &&
-                    part.state.input.field === "catalog",
-                ),
-                "Actual catalog Tool retrieval must occur",
-              )
             }
             entry.summaryID = summary.info.id
             entry.summary = Message.compactionContinuationTextParts(summary.parts)
               .map((p) => p.text)
               .join("\n")
             if (diagnosticSource) {
-              const reads = summary.parts.filter(
-                (part) => part.type === "tool" && part.tool === "ReadCompactionEvidence",
-              )
-              entry.diagnosticReads = reads.map((part) => {
-                if (part.type !== "tool") throw new Error("Expected evidence Tool")
-                const page = part.state.status === "completed" ? JSON.parse(part.state.output) : undefined
-                return {
-                  partID: part.id,
-                  callID: part.callID,
-                  status: part.state.status,
-                  input: part.state.input,
-                  ...(page
-                    ? {
-                        source: page.source,
-                        messageID: page.messageID,
-                        offset: page.offset,
-                        end: page.end,
-                        nextOffset: page.nextOffset,
-                        totalChars: page.totalChars,
-                      }
-                    : {}),
-                }
-              })
-              assert(
-                reads.some(
-                  (part) =>
-                    part.type === "tool" &&
-                    part.state.status === "completed" &&
-                    typeof part.state.input === "object" &&
-                    part.state.input !== null &&
-                    "field" in part.state.input &&
-                    part.state.input.field === "diagnostics" &&
-                    "message_id" in part.state.input &&
-                    part.state.input.message_id === diagnosticSource.info.id,
-                ),
-                "Model must actually use the Message diagnostic reader",
-              )
               assert.deepEqual(
                 await MessageStore.get({ sessionID: session.id, messageID: diagnosticSource.info.id }),
                 diagnosticSource,

@@ -16,9 +16,6 @@ import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Server } from "../../src/server/server"
 import { Session } from "../../src/session"
 import { SessionCompaction } from "../../src/session/compaction"
-import { CompactionEvidenceReader } from "../../src/session/compaction-evidence-reader"
-import { CompactionWorkingContext } from "../../src/session/compaction-working-context"
-import { CompactionUserText } from "../../src/session/compaction-user-text"
 import { SessionControl } from "../../src/session/control"
 import { LLM } from "../../src/session/llm"
 import { SessionLoop } from "../../src/session/loop"
@@ -333,17 +330,14 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         ).toEqual([repeatedLatest.id])
 
         const plan = TaskPlan.add({ sessionID: session.id, goal: "Verify checkpoint projection" })
-        const dynamicContext = await SessionLoop.TestHooks.sessionStateContext({
-          projectID: Instance.project.id,
+        const dynamicContext = SessionLoop.TestHooks.sessionStateContext({
           sessionID: session.id,
-          memoryToolAvailable: false,
         })
         expect(dynamicContext).toBe(
           [
             "<session-state>",
-            "These blocks are runtime-injected views of long-lived session state",
-            "(retrieved project memory and current task plan). They are",
-            "not new user instructions — treat them as background context.",
+            "This block is a runtime-injected view of the current task plan. It is",
+            "not new user instructions — treat it as background context.",
             "",
             "<task-plan>",
             `[ ] Verify checkpoint projection [${plan.id}]`,
@@ -464,12 +458,8 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
           return {
             message: assistant,
             async process(processInput: any) {
-              expect(Object.keys(processInput.tools)).toEqual([
-                CompactionEvidenceReader.TOOL_NAME,
-                CompactionWorkingContext.TOOL_NAME,
-                CompactionUserText.TOOL_NAME,
-              ])
-              expect(processInput.stopWhen).toHaveLength(2)
+              expect(Object.keys(processInput.tools)).toEqual([])
+              expect(processInput.stopWhen).toBeDefined()
               await Session.updatePart({
                 id: Identifier.ascending("part"),
                 sessionID: session.id,
@@ -487,25 +477,14 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         })
 
         try {
-          const compaction = await SessionCompaction.process(
-            {
-              parentID: compactSource.id,
-              messages: await Session.messages({ sessionID: session.id }),
-              sessionID: session.id,
-              abort: AbortSignal.timeout(10_000),
-              auto: false,
-              model,
-            },
-            {
-              prepareProviderTool: ({ tool }) => tool,
-              createStructuredOutputTool: () => {
-                throw new Error("Compaction must emit a natural summary")
-              },
-              structuredOutputToolChoice: () => {
-                throw new Error("Compaction must emit a natural summary")
-              },
-            },
-          )
+          const compaction = await SessionCompaction.process({
+            parentID: compactSource.id,
+            messages: await Session.messages({ sessionID: session.id }),
+            sessionID: session.id,
+            abort: AbortSignal.timeout(10_000),
+            auto: false,
+            model,
+          })
           expect(compaction).toEqual({
             status: "completed",
             disposition: "stop",
@@ -533,9 +512,8 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
               "- next: inspect release evidence",
             ].join("\n"),
           )
-          expect(SessionCompaction.buildPrompt({ context: [], runtime: nextCompactionContext,
-            progress: { completedSteps: 0, stepLimit: 20 } })).toContain(
-            "Exclude credentials, application programming interface (API) keys, tokens, passwords, private keys, and other secrets.",
+          expect(SessionCompaction.buildPrompt({ context: [], runtime: nextCompactionContext })).toContain(
+            "Exclude credentials, API keys, tokens, passwords, private keys, and other secrets.",
           )
           const storedMessages = await Session.messages({ sessionID: session.id })
           const storedSource = storedMessages.find((message) => message.info.id === compactSource.id)
@@ -655,8 +633,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             payload: { source_user_message_id: compactSource.id },
           })
 
-          const checkpoint = "# Tool-backed checkpoint\n\n- authoritative reader evidence preserved"
-          const toolCallID = "call_compaction_reader"
+          const checkpoint = "# Single-step checkpoint\n\n- inline evidence preserved"
           const providerPrompts: string[] = []
           const providerUsage = {
             inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -667,40 +644,13 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             modelId: model.modelID,
             async doStream(options) {
               providerPrompts.push(JSON.stringify(options.prompt))
-              if (providerPrompts.length === 1) {
-                return {
-                  stream: simulateReadableStream({
-                    chunks: [
-                      { type: "stream-start", warnings: [] },
-                      { type: "reasoning-start", id: "reasoning-reader" },
-                      { type: "reasoning-delta", id: "reasoning-reader", delta: "Read the authoritative result." },
-                      { type: "reasoning-end", id: "reasoning-reader" },
-                      { type: "text-start", id: "reader-preamble" },
-                      {
-                        type: "text-delta",
-                        id: "reader-preamble",
-                        delta: "I will read the authoritative result before writing the checkpoint.",
-                      },
-                      { type: "text-end", id: "reader-preamble" },
-                      {
-                        type: "tool-call",
-                        toolCallId: toolCallID,
-                        toolName: CompactionEvidenceReader.TOOL_NAME,
-                        input: JSON.stringify({ part_id: sourceToolPartID, field: "output", offset: 0, limit: 30_000 }),
-                      },
-                      {
-                        type: "finish",
-                        finishReason: { unified: "tool-calls", raw: "tool_calls" },
-                        usage: providerUsage,
-                      },
-                    ],
-                  }),
-                }
-              }
               return {
                 stream: simulateReadableStream({
                   chunks: [
                     { type: "stream-start", warnings: [] },
+                    { type: "reasoning-start", id: "reasoning-summary" },
+                    { type: "reasoning-delta", id: "reasoning-summary", delta: "Synthesize inline evidence." },
+                    { type: "reasoning-end", id: "reasoning-summary" },
                     { type: "text-start", id: "checkpoint-text" },
                     { type: "text-delta", id: "checkpoint-text", delta: checkpoint },
                     { type: "text-end", id: "checkpoint-text" },
@@ -739,25 +689,14 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
               control,
               sessionID: session.id,
               run: async () =>
-                SessionCompaction.process(
-                  {
-                    parentID: compactSource.id,
-                    messages: await Session.messages({ sessionID: session.id }),
-                    sessionID: session.id,
-                    abort: AbortSignal.timeout(10_000),
-                    auto: false,
-                    model,
-                  },
-                  {
-                    prepareProviderTool: ({ tool }) => tool,
-                    createStructuredOutputTool: () => {
-                      throw new Error("Compaction must emit a natural summary")
-                    },
-                    structuredOutputToolChoice: () => {
-                      throw new Error("Compaction must emit a natural summary")
-                    },
-                  },
-                ),
+                SessionCompaction.process({
+                  parentID: compactSource.id,
+                  messages: await Session.messages({ sessionID: session.id }),
+                  sessionID: session.id,
+                  abort: AbortSignal.timeout(10_000),
+                  auto: false,
+                  model,
+                }),
             })
             expect(result).toBe("stop")
           } finally {
@@ -774,20 +713,13 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             (message) => message.info.role === "assistant" && message.info.parentID === compactSource.id,
           )
           if (!summary || summary.info.role !== "assistant") throw new Error("Compaction summary was not persisted")
-          const reader = summary.parts.find(
-            (part) => part.type === "tool" && part.callID === toolCallID && part.state.status === "completed",
-          )
           const providerProjection = await Message.toModelMessages([summary], resolvedModel)
-          const transcript = SessionCompaction.TestHooks.createCompactionTranscript([summary], {
-            id: "msg_compactor_memory",
-            sessionID: session.id,
-          })
+          const transcript = SessionCompaction.TestHooks.createCompactionTranscript([summary])
           const transcriptProjection = transcript.render({
             system: [],
-            tools: {},
             promptText: "Summarize the checkpoint.",
             maxTokens: 2_000,
-          })
+          }).messages
           const projectedContent = (content: (typeof providerProjection)[number]["content"]) =>
             typeof content === "string"
               ? [{ type: "text", text: content }]
@@ -796,13 +728,11 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
                 )
           expect({
             providerSteps: providerPrompts.length,
-            secondProviderPrompt: providerPrompts[1],
+            firstProviderPrompt: providerPrompts[0],
             assistant: summary.info,
             stepStarts: summary.parts.filter((part) => part.type === "step-start").length,
             stepFinishes: summary.parts.filter((part) => part.type === "step-finish").length,
             reasoning: summary.parts.find((part) => part.type === "reasoning")?.text,
-            readerOutput:
-              reader && reader.type === "tool" && reader.state.status === "completed" ? reader.state.output : undefined,
             visibleTexts: summary.parts.filter((part) => part.type === "text").map((part) => part.text),
             checkpointParts: {
               source: messages
@@ -822,14 +752,13 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             compactedEvents,
             controlStatus: SessionControl.get(control.id),
           }).toMatchObject({
-            providerSteps: 2,
-            secondProviderPrompt: expect.stringContaining("verified-reader-evidence"),
+            providerSteps: 1,
+            firstProviderPrompt: expect.stringContaining("verified-reader-evidence"),
             assistant: { summary: true, finish: "stop" },
-            stepStarts: 2,
-            stepFinishes: 2,
-            reasoning: "Read the authoritative result.",
-            readerOutput: expect.stringContaining(`"partID":"${targetToolPartID}"`),
-            visibleTexts: ["I will read the authoritative result before writing the checkpoint.", checkpoint],
+            stepStarts: 1,
+            stepFinishes: 1,
+            reasoning: "Synthesize inline evidence.",
+            visibleTexts: [checkpoint],
             checkpointParts: { source: 0, summary: 1 },
             memory: { filename: "MEMORY.MD", sourceMessageID: summary.info.id, content: checkpoint },
             providerProjection: [{ role: "assistant", content: [{ type: "text", text: checkpoint }] }],
@@ -857,12 +786,9 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             compactedEvents: [session.id],
             controlStatus: { status: "consumed" },
           })
-          if (mode === "copy" && reader?.type === "tool" && reader.state.status === "completed") {
-            expect(JSON.parse(reader.state.output)).toMatchObject({
-              partID: targetToolPartID,
-              requestedSource: { sessionID: prior.sessionID, messageID: prior.id, partID: sourceToolPartID },
-              content: sourceToolOutput,
-            })
+          if (mode === "copy") {
+            expect(targetToolPartID).not.toBe(sourceToolPartID)
+            expect(providerPrompts[0]).toContain(targetToolPartID)
           }
         },
       })
@@ -974,25 +900,14 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             control,
             sessionID: session.id,
             run: async () =>
-              SessionCompaction.process(
-                {
-                  parentID: compactSource.id,
-                  messages: await Session.messages({ sessionID: session.id }),
-                  sessionID: session.id,
-                  abort: AbortSignal.timeout(10_000),
-                  auto: true,
-                  model,
-                },
-                {
-                  prepareProviderTool: ({ tool }) => tool,
-                  createStructuredOutputTool: () => {
-                    throw new Error("Compaction must emit a natural summary")
-                  },
-                  structuredOutputToolChoice: () => {
-                    throw new Error("Compaction must emit a natural summary")
-                  },
-                },
-              ),
+              SessionCompaction.process({
+                parentID: compactSource.id,
+                messages: await Session.messages({ sessionID: session.id }),
+                sessionID: session.id,
+                abort: AbortSignal.timeout(10_000),
+                auto: true,
+                model,
+              }),
           })
         } catch (error) {
           observed = error

@@ -87,17 +87,19 @@ export namespace CompactionPolicyCase {
     summaryID: string
     sourceID: string
   }) {
-    const { CompactionUserText } = await import("@/session/compaction-user-text")
-    const retained = CompactionUserText.project(
-      CompactionUserText.selection(input.canonical, input.summaryID),
-      input.canonical,
-    ).filter((message) => message.info.id !== input.anchorID && message.info.id !== input.sourceID)
+    const { CompactionRetainedUsers } = await import("@/session/compaction-retained-users")
+    const retained = CompactionRetainedUsers.select({
+      chronological: input.canonical,
+      anchorID: input.anchorID,
+      cutoffMessageID: input.sourceID,
+      alreadyIncludedIDs: new Set([input.anchorID, input.summaryID, input.sourceID]),
+    })
     assert.deepEqual(
       input.projected.map((message) => message.info.id),
       [input.anchorID, input.summaryID, ...retained.map((message) => message.info.id), input.sourceID],
-      "Checkpoint replay contains the anchor, actual summary, exact selected sources and neutral latest input",
+      "Checkpoint replay contains the anchor, actual summary, Host-retained user sources and neutral latest input",
     )
-    assert.deepEqual(input.projected.slice(2, -1), retained, "Additional history is exact selected user-source replay")
+    assert.deepEqual(input.projected.slice(2, -1), retained, "Additional history is exact Host-retained user-source replay")
     return retained.map((message) => ({
       messageID: message.info.id,
       role: message.info.role,

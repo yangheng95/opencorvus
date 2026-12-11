@@ -1930,7 +1930,7 @@ export namespace PromptProfileResolver {
           source_path: input.prepared.snapshot.entry,
           truncated: truncated.truncated,
         }
-        if (truncated.truncated) resultMetadata.outputPath = truncated.outputPath
+        if (truncated.truncated && truncated.outputPath) resultMetadata.outputPath = truncated.outputPath
         return {
           title: result.title,
           output: truncated.content,
@@ -2077,7 +2077,7 @@ export namespace PromptProfileResolver {
               expert_squad_id: input.packageID,
               source_path: input.prepared.declaration.snapshot.source,
               truncated: truncated.truncated,
-              ...(truncated.truncated ? { outputPath: truncated.outputPath } : {}),
+              ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
             },
             attachments: materializedMcpAttachmentsToFileParts({
               attachments: materialized.attachments,
@@ -2153,7 +2153,7 @@ export namespace PromptProfileResolver {
               ...projectedMcpToolMetadata(input.binding),
               default_mcp_server: serverName,
               truncated: truncated.truncated,
-              ...(truncated.truncated ? { outputPath: truncated.outputPath } : {}),
+              ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
             },
             attachments: materializedMcpAttachmentsToFileParts({
               attachments: materialized.attachments,

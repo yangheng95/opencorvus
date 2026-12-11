@@ -1418,6 +1418,7 @@
   "tool.script_worker_result": "脚本未返回有效结果",
   "tool.failure_details_hint": "展开详细信息查看完整诊断与调用记录。",
   "tool.failure_diagnostic": "工具操作诊断",
+  "tool.copy_failure_diagnostic": "复制诊断",
   "tool.changes_before_failure": "工具失败前已完成的更改",
   "tool.metadata": "详情",
   "markdown.rendering": "正在渲染…",
@@ -1686,7 +1687,10 @@
   "chat.artifacts.provider_error": "{{source}} 目录不可用：{{error}}",
   "chat.artifacts.task_stopped": "任务已停止",
   "chat.artifacts.review": "查看修改",
-  "chat.artifacts.show_more": "再显示 {{count}} 项",
+  "chat.artifacts.show_more": {
+    "one": "再显示 {{count}} 项",
+    "other": "再显示 {{count}} 项"
+  },
   "chat.artifacts.show_less": "收起列表",
   "chat.artifacts.loading": "正在读取交付内容…",
   "chat.artifacts.read_failed": "无法读取此交付内容",

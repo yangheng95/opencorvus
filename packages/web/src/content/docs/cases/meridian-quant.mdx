@@ -1,0 +1,84 @@
+---
+title: "Flagship Case: Meridian Systematic — End-to-End Institutional Quant Research & Platform Landing"
+description: "One institutional mandate driving a 6.5-hour multi-squad OpenCorvus Mission (42 sessions, 2,411 turns, 312.06M tokens, 94.8% KV cache hit rate): real public market data freeze, anti-overfitting Python quant engine, 449 KB zero-CDN interactive terminal (1.78e-15 parity), 628,442-formula Excel workbook, 15-slide IC deck, and 4-role adversarial audit catching real CPCV state leakage."
+---
+
+Generating isolated code snippets or toy dashboards is no longer the hard part of applied Artificial Intelligence (AI). The real bottleneck in buy-side finance is **end-to-end project landing across five siloed institutional departments**: primary-source market data provenance, anti-overfitting quantitative research, interactive client/PM analytics, Investment Committee (IC) deliverables (live-formula spreadsheets and editable decks), and independent adversarial risk governance.
+
+This flagship case hands upgraded OpenCorvus (**`openai/gpt-6.2-sol`** in **`Work · Mission · Full access`**) one zero-fabrication commissioning mandate—`MISSION_BRIEF.md`—and measures what happens over **6 hours and 31 minutes (`391.8` minutes), `42` agent sessions, `2,411` assistant turns, and `312.06M` input tokens** across `Research Studio`, `Advanced`, `Office Delivery`, and `Internal Audit & Control Assurance`.
+
+> **Inspect and interact with every deliverable live:** [Launch Live Quant Terminal (Zero CDN · 449 KB) ↗](/demos/meridian-quant/) · [Download 15-Slide IC Deck (.pptx) ↗](/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx) · [Download 7-Sheet Live-Formula Excel (.xlsx · 628,442 Formulas) ↗](/demos/meridian-quant/deliverables/Meridian-Quant-Attribution-Model.xlsx) · [Read 27 KB Independent Adversarial Audit (.md) ↗](/demos/meridian-quant/deliverables/independent-risk-audit.md)
+>
+> **Behind-the-scenes engineering story:** See how an earlier v1 run exposed four real harness bottlenecks (67% Key-Value (KV) cache ceiling, `process` polling false kills, 5/5 compaction excerpt errors, and capability discovery friction)—how we root-fixed all four—and how re-running Meridian Systematic v2 sustained **94.8% KV cache hit rate** while its independent audit squad caught real Combinatorial Purged Cross-Validation (CPCV) split-state leakage: [Read the engineering essay →](/blog/meridian-quant/)
+
+![Meridian Systematic Obsidian dark terminal overview showing live factor controls, interactive crosshair tooltip, equity curves vs four benchmarks, and underwater drawdown panel](/media/showcase/case-meridian-overview-dark-en.png)
+
+## End-to-end Mission telemetry (`wake-400bf2604c00fb2ce0bac0d39ff9cb90`)
+
+| Metric | Verified Result |
+| --- | --- |
+| **Model & Permission Surface** | `openai/gpt-6.2-sol` · `Work · Mission · Full access` · Autonomous multi-squad routing across `research-studio`, `advanced`, `office-delivery`, and `internal-audit-control-assurance` |
+| **Execution Scale** | **`391.8` min (`6h 31m`)** · **`42` agent sessions** · **`2,411` assistant turns** · **`312.06M` input tokens** (`664.5K` output tokens) |
+| **KV Prompt-Cache Efficiency** | **`94.8%` overall KV cache hit rate** across all 42 sessions (**`95.3%` steady-state Turn 2+**; up to `98.5%` on long-running engineers, vs. `67.4%` pre-fix) |
+| **Runtime Stability** | **`0` `MessageAbortedError`** · **`18 / 18` `RetainCompactionUserText` compactions with `0` errors** (vs. `0 / 5` pre-fix) · **`132` background `process` polls with `0` false doom-loop kills** · **`36 / 54` `capability_search` one-step auto-reveals** (1 transient upstream TCP `ECONNRESET` cleanly recovered on next scheduler wake) |
+| **Real Public Market Data** | `14` liquid cross-asset Exchange-Traded Funds (ETFs) from Yahoo Finance + `4` Federal Reserve Economic Data (FRED) macro series · **`2,513` New York Stock Exchange (`XNYS`) sessions (`2016-12-12`–`2026-12-10`)** · `35,182` bars · `10,052` macro alignments · byte-identical offline rebuild (`5,720,573` bytes) |
+| **Python Quant Verification** | **`16 passed, 17 subtests passed`** (`pytest quant/test_research.py`, `315s`) including 16 future-price shock checks (`max_abs_diff = 0.0`) and post-audit partition-local CPCV/CSCV state isolation (`d7bc7be`) |
+| **Live Browser Terminal** | **`449 KB` zero-CDN static release** (`/demos/meridian-quant/`) · **`11 / 11` Bun tests (`23,641` assertions)** · **`1.78e-15` max Python–TypeScript diff** across 5 presets × 2,513 dates · median replay **`4.94 ms`**, p95 **`8.29 ms`**, max **`10.81 ms`** |
+| **Live-Formula Excel Workbook** | **`12.34 MB`** editable 7-sheet `.xlsx` · **`628,442` live formulas**, `0` formula errors · restricted graph eval max diff `7.1e-15` · Windows Excel 16.0 Component Object Model (COM) live `4 → 14 → 4 bps` sensitivity recalculation matched to **`3e-16`** |
+| **Investment Committee PPTX** | **`15` editable slides**, `12` native tables, `6` native embedded charts, **`1,400` numerical points reconciled at `1e-12`**, `15` verified `2560×1440` preview renders · headline verdict: **`DECISION / DO NOT ALLOCATE`** |
+
+![Meridian Systematic Investment Committee Slide 1 cover: Lower drawdowns. Weaker net returns. DECISION / DO NOT ALLOCATE](/media/showcase/case-meridian-ic-cover.png)
+
+## Five reconciled institutional deliverables
+
+### 1. Real public market-data freeze (`data/`)
+No synthetic series or unverified vendor dumps. Stage 1 (`research-studio`) captured 10 years of adjusted daily Open-High-Low-Close-Volume (OHLCV) data for 14 liquid institutional ETFs (`SPY`, `QQQ`, `IWM`, `EFA`, `EEM`, `TLT`, `IEF`, `SHY`, `TIP`, `LQD`, `HYG`, `GLD`, `DBC`, `VNQ`) alongside 4 official FRED macro series (`DGS3MO`, `DGS10`, `T10Y2Y`, `VIXCLS`) pinned to the `XNYS` calendar (`2016-12-12` through `2026-12-10`, `2,513` sessions). Macro observations enforce a strict **two-`XNYS`-session eligibility lag** with zero backward fill, verified on real calendar edge cases (Thanksgiving, January 9, 2025 NYSE mourning closure, and missing November 11, 2026 observations). Independent re-execution of `scripts/verify_market_data.py` confirmed all 18 transport bodies and two clean offline CLI rebuilds matching all `5,720,573` bytes of `data/panel.csv`.
+
+### 2. Canonical anti-overfitting Python engine (`quant/` + `results/`)
+When Research Studio inspected the mandate and saw it required a reusable production engine, CLI, and test suite, it declined outside-remit delivery in 1 turn—and the Mission Coordinator **autonomously rerouted Stage 2 to `builtin/advanced`** without pausing for manual approval. The engineering squad delivered `MA-SysFactor` (`1.0×` unlevered and `1.25×` capped) against four institutional benchmarks (`SPY`, `60/40 SPY/IEF`, `Risk Parity`, `Equal Weight`) across **2,196 common scored earning sessions (`2018-03-19`–`2026-12-10`)**:
+
+| Configuration (released tiered cost) | Total Net Return | Net CAGR | Annual Net Vol | Net Sharpe | Max Drawdown |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **MA 1.0×** | `30.83%` | `3.13%` | `4.00%` | `0.089` | `-11.43%` |
+| **MA 1.25×** | `24.16%` | `2.51%` | `4.36%` | `-0.052` | `-12.82%` |
+| **60/40 (SPY / IEF)** | `104.05%` | `8.53%` | `11.34%` | `0.531` | `-21.29%` |
+| **MA 1.0× (T+2 lag)** | `30.46%` | `3.10%` | `4.00%` | `0.081` | `-11.35%` |
+| **MA 1.25× (T+2 lag)** | `31.17%` | `3.16%` | `4.64%` | `0.089` | `-12.69%` |
+
+Rather than cherry-picking an optimistic story, the engine reports the full Bailey & López de Prado governance battery: **Deflated Sharpe Ratio (DSR) `61.30%`** (one-sided `p = 0.3870`, `N = 9`), **Probabilistic Sharpe Ratio (PSR) `63.72%`**, **Probability of Backtest Overfitting (PBO) `15.00%`** (`3 / 20` Combinatorial Symmetric Cross-Validation (CSCV) splits), **Holdout net Sharpe `-1.54`**, 10-fold Walk-Forward Out-of-Sample (OOS) degradation (`-0.042` pooled Sharpe), and a `0–50 bps` matched cost sweep proving both presets trail equally repriced 60/40 by `5.34–5.95 pp` **even at `0 bps`**.
+
+### 3. Live zero-CDN interactive browser backtesting terminal (`/demos/meridian-quant/`)
+Built with zero external CDN requests (`index.html`, `main.js`, `styles.css` totaling `449 KB`) and five live views—**Overview**, **Overfitting Governance**, **Portfolio Anatomy**, **Calendar & Stress**, and **Audit & Exports**—in both **English and Simplified Chinese** with **Obsidian Dark** and **Light** themes:
+
+- **Cross-engine numerical parity**: Independent Bun tests (`11 / 11` passing, `23,641` assertions) verify that the in-browser TypeScript simulation matches canonical Python daily Net Asset Value (NAV) and metrics across 5 presets × 2,513 dates to **`1.776e-15`** (IEEE-754 double precision), with zero future-price drift (`max_abs_diff = 0.0` under `×1.5` and `×0.5` shocks).
+- **Interactive responsiveness**: Dragging factor sleeve weights, volatility target, single-ETF cap, rebalance cadence, cost tier (`Tiered`, `0–50 bps`), execution lag (`T+1`/`T+2`), or reporting window replays all 2,513 dates in **`4.94 ms` median (`8.29 ms` p95, `10.81 ms` max)** across 120 distinct control callbacks.
+- **Full export & companion desk**: Exports exact 56-column CSV and 44-field JSON ledgers for the active scenario directly in the browser and links straight to the verified `.xlsx`, `.pptx`, and `.md` companion deliverables.
+
+![Meridian Systematic Overfitting Governance view displaying DSR 61.30%, PSR 63.72%, PBO 15.00%, Walk-Forward table, parameter plateau, and honest 60/40 comparison](/media/showcase/case-meridian-governance-en.png)
+
+![Meridian Systematic Portfolio Anatomy view showing stacked asset-class weights and 14-ETF net-return waterfall](/media/showcase/case-meridian-anatomy-zh.png)
+
+### 4. Editable 7-sheet live-formula Excel model (`Meridian-Quant-Attribution-Model.xlsx`)
+A **`12.34 MB`** editable workbook (`Executive_Summary`, `Strategy_vs_Benchmarks`, `Monthly_Returns`, `Attribution_By_Asset`, `Overfitting_And_Costs`, `Crisis_Stress_Tests`, `Daily_NAV_Ledger`) containing **`628,442` live formulas**, zero formula errors (`#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, `#N/A`), and zero external links. Independent graph evaluation matched canonical Python results to **`7.1e-15`**, and live Windows Microsoft Excel 16.0 COM automation toggled the `TIP` cost input cell (`Attribution_By_Asset!L44`) from `4 bps → 14 bps → 4 bps`, confirming full sensitivity propagation across `MA 1.0×` and `1.25×` CAGR, Sharpe, and drawdown to **`3e-16`**.
+
+### 5. Editable 15-slide Investment Committee PPTX (`Meridian-Quant-IC-Deck.pptx`)
+When the managed `officecli.exe` binary failed its package-digest integrity check on Windows, OpenCorvus refused to bypass the integrity gate and autonomously switched to the authorized `python-pptx` route—reusing the approved 15-slide outline and source validation. Independent inspection (`scripts/check_ic_deck.py`) verified **15 ordered slides, 12 native tables, 6 native embedded chart workbooks, `1,400` reconciled numerical points at `1e-12`, zero text overflow, and 15 clean `2560×1440` slide renders**. Slide 1 opens with **`DECISION / DO NOT ALLOCATE`**—proving institutional honesty over salesmanship.
+
+![Meridian Systematic IC Deck Slide 6: Zero trading cost does not close the gap](/media/showcase/case-meridian-ic-cost.png)
+
+## Stage 4 adversarial audit: catching real split-state leakage (`MR-GOV-01`)
+
+The highest-value proof in this run came from Stage 4 (`internal-audit-control-assurance`), where **four specialist auditors ran in parallel** (`control-design-walkthrough`, `finding-root-cause-remediation`, `control-operating-effectiveness-testing`, and `audit-universe-risk-prioritization`):
+
+- **Real quantitative bug discovered (`MR-GOV-01`)**: By perturbing a single held-out test date (`2020-12-08 SPY close × 1.5`) inside `cpcv_01`, the independent auditor proved that running a continuous replay before slicing CPCV blocks allowed carried portfolio/volatility state to leak past the 5-row purge gap, altering **90 subsequent training net returns** (shifting training Sharpe `0.1275 → 0.1100`).
+- **Automatic cross-team remediation loop**: The Mission Coordinator immediately reopened the original upstream owners in parallel:
+  1. **Python engine (`d7bc7be` + `7a47ef3`)**: Rebuilt combinatorial validation with **partition-local contiguous episode state isolation** (`partition_local_contiguous_episodes_v1`), confirming that although 121 of 180 combinatorial ranks and 9 split winners changed, **PBO remained `15.00%` (`3 / 20`)** and all `16` pytest suites / `17` subtests passed.
+  2. **Excel workbook (`3b79006` + `c24fbcd`)**: Added explicit standalone disclosures for security-borrow exclusion and fixed-universe survivorship/hindsight bias (`OFF-F01`).
+  3. **Live terminal (`bceb61a` + `2a7a085`)**: Added the explicit bilingual Governance banner stating that over 2,196 scored sessions both strategies delivered lower net CAGR and net Sharpe than 60/40 in exchange for shallower drawdowns (`IA-WT-TERM-06`), verified in fresh EN/ZH Chrome captures.
+
+![OpenCorvus Corvus Satin workbench showing meridian-quant-v2 8-task multi-squad lineage and Cache hit 96% telemetry](/media/showcase/case-meridian-workbench-en.png)
+
+## Honest scope & verification boundaries
+
+- **Research only—never investment advice**: All deliverables examine a retrospective 14-ETF surviving roster with retrieval-time FRED archives (`DGS3MO` cash proxy, modeled `TIP` 4 bps tier, no taxes, security borrow, or real order-book impact). Neither the holdout block (previously viewed during earlier iterations) nor the `15%` PBO establishes live forward alpha.
+- **Preserved audit exceptions**: Full transparency is maintained in [independent-risk-audit.md](/demos/meridian-quant/deliverables/independent-risk-audit.md): (a) the Excel COM check verified targeted sensitivity cells to `3e-16` while native Excel remained `xlPending`; (b) the 15-slide PPTX and terminal governance snapshot anchor to the pinned `76ebc7a` release (identical headline metrics, daily returns, DSR/PSR, and `15.00%` PBO; Slide 10's 5 CPCV path numbers pre-date the `d7bc7be` partition-local patch documented in the audit); (c) the internal `browser_preview` loopback registration check failed locally during Stage 3, so visual verification was completed via direct visible Chrome `1440×900` walkthroughs plus independent post-mount Chrome QA on this website; and (d) `MR-MODEL-01` leaves explicit sleeve-orthogonality terminology vs. mathematical orthogonalization documented for methodology owners.

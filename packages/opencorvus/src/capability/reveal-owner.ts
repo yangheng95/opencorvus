@@ -13,6 +13,10 @@ import { CatalogOccurrenceBinding } from "./catalog-binding"
 import { harnessGrantAllows, type HarnessProjection } from "./harness-projection"
 import {
   assertCapabilityToolDefinitionBudget,
+  CAPABILITY_REVEAL_MAX_ACTIVE_CHARS,
+  CAPABILITY_REVEAL_MAX_ACTIVE_REFS,
+  CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS,
+  CAPABILITY_REVEAL_MAX_RESULTS,
   CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
   ActivatedCapability,
   capabilityRevealMaterializationFingerprint,
@@ -144,16 +148,15 @@ function assertRevealable(
   return descriptor
 }
 
-function assertExecutableGrant(
+function hasExecutableGrant(
   payload: CatalogViewSnapshotPayloadV3,
   harness: HarnessProjection,
   requested: CapabilityRef,
   executable: CapabilityRef,
-  recovery: string,
-): void {
+): boolean {
   const target = CapabilityRefCodec.encode(executable)
   const direct = harness.grants.find((grant) => CapabilityRefCodec.encode(grant.ref) === target)
-  if (direct && harnessGrantAllows(direct, "execute")) return
+  if (direct && harnessGrantAllows(direct, "execute")) return true
   if (
     executable.kind === "mcp_tool" &&
     payload.mcp_tool_parent_bindings.some((binding) => {
@@ -167,7 +170,7 @@ function assertExecutableGrant(
       )
     })
   ) {
-    return
+    return true
   }
   const requestedID = CapabilityRefCodec.encode(requested)
   const requestedGrant = harness.grants.find((grant) => CapabilityRefCodec.encode(grant.ref) === requestedID)
@@ -177,8 +180,20 @@ function assertExecutableGrant(
     (requested.kind === "skill" || requested.kind === "mission_skill") &&
     executable.kind === "tool"
   ) {
-    return
+    return true
   }
+  return false
+}
+
+function assertExecutableGrant(
+  payload: CatalogViewSnapshotPayloadV3,
+  harness: HarnessProjection,
+  requested: CapabilityRef,
+  executable: CapabilityRef,
+  recovery: string,
+): void {
+  if (hasExecutableGrant(payload, harness, requested, executable)) return
+  const target = CapabilityRefCodec.encode(executable)
   throw new CapabilityRevealAuthorizationError(
     "execution_not_granted",
     `Harness ${harness.projection_hash} does not grant execution of ${target}. ${recovery}`,
@@ -334,42 +349,97 @@ export function createCapabilityRevealOwner(input: {
       const productPillar = missionAuthority?.productPillar ?? params.product_pillar
       const requestedProductPillar = params.product_pillar
       const recovery = capabilityRecoveryGuidance(input.baseDefinition.providerNames)
-      const activated = await Promise.all(
-        params.exact_refs.map(async (requestedRef) => {
+      const materializeRequestedRef = async (requestedRef: CapabilityRef) => {
+        if (
+          requestedRef.kind === "tool" &&
+          requestedRef.owner_ref === "tool-registry" &&
+          requestedRef.local_ref === "capability_search"
+        ) {
+          throw new Error("capability_search is the permanent discovery Tool and is not a revealable active leaf.")
+        }
+        const descriptor = assertRevealable(payload, requestedRef, recovery)
+        const executableRef = behaviorExecutableRef(descriptor)
+        assertExecutableGrant(payload, input.harness, requestedRef, executableRef, recovery)
+        const materialized = await input.materialize(requestedRef, executableRef)
+        if (CapabilityRefCodec.encode(materialized.executableRef) !== CapabilityRefCodec.encode(executableRef)) {
+          throw new Error(
+            `Capability materializer returned ${CapabilityRefCodec.encode(materialized.executableRef)} for ${CapabilityRefCodec.encode(executableRef)}.`,
+          )
+        }
+        const definition = normalizedProviderToolDefinition(materialized.providerName, materialized.tool)
+        const payloadChars = providerToolDefinitionChars(definition)
+        const activation = ActivatedCapability.parse({
+          requested_ref: requestedRef,
+          executable_ref: executableRef,
+          provider_name: materialized.providerName,
+          definition,
+          definition_digest: providerToolDefinitionDigest(definition),
+          payload_chars: payloadChars,
+          payload_tokens: providerToolDefinitionTokens(definition),
+          materializer_binding_digest: materialized.materializerBindingDigest,
+        })
+        if (!matchesPermanentRegistryTool(input.baseDefinition, activation)) {
+          assertCapabilityToolDefinitionBudget(CapabilityRefCodec.encode(requestedRef), definition)
+        }
+        return activation
+      }
+      const shouldAutoReveal =
+        params.auto_reveal !== false &&
+        params.exact_refs.length === 0 &&
+        params.deactivate_refs.length === 0 &&
+        params.queries.some((query) => query.trim().length > 0)
+      let activated: ActivatedCapability[]
+      if (params.exact_refs.length > 0) {
+        activated = await Promise.all(params.exact_refs.map(materializeRequestedRef))
+      } else if (shouldAutoReveal) {
+        activated = []
+        const permanentNames = new Set(input.baseDefinition.providerNames)
+        const activeKeys = new Set(prior.active.keys())
+        for (const result of results) {
+          if (activated.length >= CAPABILITY_REVEAL_MAX_RESULTS) break
+          if (activeKeys.size >= CAPABILITY_REVEAL_MAX_ACTIVE_REFS) break
+          if (result.availability !== "visible") continue
+          if (result.next_owner.kind === "open_settings" || result.next_owner.kind === "unavailable") continue
+          const encoded = CapabilityRefCodec.encode(result.ref)
+          if (activeKeys.has(encoded)) continue
           if (
-            requestedRef.kind === "tool" &&
-            requestedRef.owner_ref === "tool-registry" &&
-            requestedRef.local_ref === "capability_search"
+            result.ref.kind === "tool" &&
+            result.ref.owner_ref === "tool-registry" &&
+            result.ref.local_ref === "capability_search"
           ) {
-            throw new Error("capability_search is the permanent discovery Tool and is not a revealable active leaf.")
+            continue
           }
-          const descriptor = assertRevealable(payload, requestedRef, recovery)
+          const descriptor = exactOccurrenceCapabilityDescriptor(payload, result.ref)
+          if (descriptor.behavior.kind === "unavailable") continue
           const executableRef = behaviorExecutableRef(descriptor)
-          assertExecutableGrant(payload, input.harness, requestedRef, executableRef, recovery)
-          const materialized = await input.materialize(requestedRef, executableRef)
-          if (CapabilityRefCodec.encode(materialized.executableRef) !== CapabilityRefCodec.encode(executableRef)) {
-            throw new Error(
-              `Capability materializer returned ${CapabilityRefCodec.encode(materialized.executableRef)} for ${CapabilityRefCodec.encode(executableRef)}.`,
-            )
+          // Routine tools already present on the revision-zero permanent surface
+          // are directly callable without consuming a dynamic reveal slot.
+          if (executableRef.kind === "tool" && permanentNames.has(executableRef.local_ref)) continue
+          if (!hasExecutableGrant(payload, input.harness, result.ref, executableRef)) continue
+          try {
+            const activation = await materializeRequestedRef(result.ref)
+            if (matchesPermanentRegistryTool(input.baseDefinition, activation)) continue
+            const trial = reduceCapabilityRevealCandidate({
+              prior,
+              deactivateRefs: [],
+              activated: [...activated, activation],
+            })
+            if (
+              trial.payloadChars - input.baseDefinition.payloadChars > CAPABILITY_REVEAL_MAX_ACTIVE_CHARS ||
+              trial.payloadTokens - input.baseDefinition.payloadTokens > CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS
+            ) {
+              continue
+            }
+            activated.push(activation)
+            activeKeys.add(encoded)
+          } catch {
+            // Keep metadata search resilient if one candidate cannot materialize or exceeds budget.
+            continue
           }
-          const definition = normalizedProviderToolDefinition(materialized.providerName, materialized.tool)
-          const payloadChars = providerToolDefinitionChars(definition)
-          const activation = ActivatedCapability.parse({
-            requested_ref: requestedRef,
-            executable_ref: executableRef,
-            provider_name: materialized.providerName,
-            definition,
-            definition_digest: providerToolDefinitionDigest(definition),
-            payload_chars: payloadChars,
-            payload_tokens: providerToolDefinitionTokens(definition),
-            materializer_binding_digest: materialized.materializerBindingDigest,
-          })
-          if (!matchesPermanentRegistryTool(input.baseDefinition, activation)) {
-            assertCapabilityToolDefinitionBudget(CapabilityRefCodec.encode(requestedRef), definition)
-          }
-          return activation
-        }),
-      )
+        }
+      } else {
+        activated = []
+      }
       const candidate = reduceCapabilityRevealCandidate({
         prior,
         deactivateRefs: params.deactivate_refs,

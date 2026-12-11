@@ -494,6 +494,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       await Instance.provide({
         directory: project.path,
         fn: async () => {
+          await Config.updateGlobalPatch({ trusted_hook_projects: [project.path] })
           await Config.updateProjectPatch({
             hooks: {
               PreToolUse: [
@@ -508,6 +509,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
                   name: "notify-webhook",
                   type: "http",
                   url: `http://127.0.0.1:${webhookPort}/notify`,
+                  allow_private_network: true,
                 },
               ],
               PostToolUseFailure: [
@@ -515,6 +517,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
                   name: "failure-webhook",
                   type: "http",
                   url: `http://127.0.0.1:${webhookPort}/failure`,
+                  allow_private_network: true,
                 },
               ],
             },
@@ -531,7 +534,8 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
           const notifyResult = await DeclarativeHooks.dispatchPluginLifecycle({
             name: "notification",
             projectDir: project.path,
-            inlineHooks: cfg.hooks,
+            projectInlineHooks: cfg.hooks,
+            trustedProjects: [project.path],
             input: { sessionID: "ses_h4", message: "Approval needed" },
             output: {},
           })
@@ -541,12 +545,14 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
           await DeclarativeHooks.dispatchPluginLifecycle({
             name: "tool.execute.failure",
             projectDir: project.path,
-            inlineHooks: cfg.hooks,
+            projectInlineHooks: cfg.hooks,
+            trustedProjects: [project.path],
             input: { sessionID: "ses_h4", tool: "bash", callID: "call_err", error: "exit code 1" },
             output: failOut,
           })
           expect(failOut.output).toContain("webhook-ack")
           expect(receivedEvents.map((item) => item.event)).toEqual(["Notification", "PostToolUseFailure"])
+          await Config.updateGlobalPatch({ trusted_hook_projects: null })
         },
       })
     } finally {

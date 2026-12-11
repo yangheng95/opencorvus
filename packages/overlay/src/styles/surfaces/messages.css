@@ -1955,8 +1955,8 @@ button.msg-source-chip .msg-source-chip__filename {
   flex: none;
   align-items: center;
   justify-content: center;
-  width: var(--oc-icon-size-medium);
-  height: var(--oc-icon-size-medium);
+  width: var(--transcript-disclosure-leading-size);
+  height: var(--transcript-disclosure-leading-size);
   margin-inline-end: var(--ui-gap-sm);
   color: inherit;
 }
@@ -2009,6 +2009,7 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 :is(.msg-work-details, .msg-delegated-context) {
+  --transcript-disclosure-leading-size: var(--oc-icon-size-medium);
   --transcript-activity-row-height: calc(24px * var(--ui-scale));
 }
 .msg-work-details {
@@ -2096,9 +2097,10 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-delegated-context__body {
   box-sizing: border-box;
-  width: calc(100% - 22px * var(--ui-scale));
+  align-self: stretch;
   min-width: 0;
-  margin: var(--ui-gap-xs) 0 var(--ui-gap-xs) calc(22px * var(--ui-scale));
+  margin: var(--ui-gap-xs) 0;
+  margin-inline-start: calc(var(--transcript-disclosure-leading-size) + var(--ui-gap-sm));
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
@@ -4070,8 +4072,8 @@ button.msg-source-chip .msg-source-chip__filename {
   gap: var(--ui-gap-sm);
   min-width: 0;
   margin-block: var(--ui-gap-xs) var(--ui-gap-sm);
-  margin-inline-start: calc(7px * var(--ui-scale));
-  padding-inline-start: calc(14px * var(--ui-scale));
+  margin-inline-start: calc(var(--transcript-disclosure-leading-size) / 2 - var(--oc-border-width));
+  padding-inline-start: calc(var(--transcript-disclosure-leading-size) / 2 + var(--ui-gap-sm));
   border-inline-start: var(--oc-border-width) solid var(--divider-soft);
 }
 

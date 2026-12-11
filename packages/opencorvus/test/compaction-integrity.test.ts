@@ -7,9 +7,6 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
-import { CompactionEvidenceReader } from "@/session/compaction-evidence-reader"
-import { CompactionWorkingContext } from "@/session/compaction-working-context"
-import { CompactionUserText } from "@/session/compaction-user-text"
 import { ContextBudget } from "@/session/context-budget"
 import { RequestBudget } from "@/session/request-budget"
 import { SessionControl } from "@/session/control"
@@ -269,7 +266,7 @@ describe("compaction request and continuation contracts", () => {
     })
   })
 
-  test("bounded summary input keeps an exact readable result and attachment locator", async () => {
+  test("bounded summary input keeps a compact large-result projection and attachment locator", async () => {
     const part = {
       id: "prt_large_result",
       messageID: "msg_result",
@@ -300,32 +297,16 @@ describe("compaction request and continuation contracts", () => {
     const history = [
       { info: { id: "msg_result", role: "assistant", agent: "work", author: "work" }, parts: [part] },
     ] as Message.WithParts[]
-    const transcript = JSON.stringify(
-      SessionCompaction.TestHooks.createCompactionTranscript(history, {
-        id: "msg_compactor_integrity",
-        sessionID: part.sessionID,
-      }).render({
-        system: [],
-        tools: {},
-        promptText: "Summarize the result.",
-        maxTokens: 2_000,
-      }),
-    )
-    expect(transcript.length).toBeLessThan(5_000)
-    expect(transcript).toContain("compaction_evidence_reference")
-    expect(transcript).toContain("opencorvus-attachment://project/evidence.png")
-    const reader = CompactionEvidenceReader.create(history)
-    const output = (await reader.execute!(
-      { part_id: part.id, field: "output", offset: 70_000, limit: 30 },
-      { toolCallId: "read_exact", context: {}, messages: [], abortSignal: AbortSignal.timeout(1_000) },
-    )) as { output: string }
-    expect(JSON.parse(output.output)).toMatchObject({
-      partID: part.id,
-      offset: 70_000,
-      end: 70_030,
-      nextOffset: 70_030,
-      content: "NEXT_OFFSET=87654 tail tail ta",
+    const rendered = SessionCompaction.TestHooks.createCompactionTranscript(history).render({
+      system: [],
+      promptText: "Summarize the result.",
+      maxTokens: 2_000,
     })
+    const transcript = JSON.stringify(rendered.messages)
+    expect(transcript.length).toBeLessThan(5_000)
+    expect(transcript).toContain("compaction_large_text")
+    expect(transcript).toContain("opencorvus-attachment://project/evidence.png")
+    expect(rendered.fits).toBe(true)
   })
 })
 
@@ -610,17 +591,14 @@ describe("real local streaming compaction transport", () => {
                 sessionID: session.id,
                 run: () =>
                   Session.messages({ sessionID: session.id }).then((messages) =>
-                    SessionCompaction.process(
-                      {
-                        sessionID: session.id,
-                        parentID: next.id,
-                        messages,
-                        abort: AbortSignal.timeout(30_000),
-                        auto: true,
-                        model: target,
-                      },
-                      { prepareProviderTool: ({ tool }) => tool },
-                    ),
+                    SessionCompaction.process({
+                      sessionID: session.id,
+                      parentID: next.id,
+                      messages,
+                      abort: AbortSignal.timeout(30_000),
+                      auto: true,
+                      model: target,
+                    }),
                   ),
               })
             } catch (error) {
@@ -630,18 +608,8 @@ describe("real local streaming compaction transport", () => {
             expect(requests[0]).toMatchObject({
               stream: true,
               model: target.modelID,
-              tools: [
-                expect.objectContaining({
-                  function: expect.objectContaining({ name: CompactionEvidenceReader.TOOL_NAME }),
-                }),
-                expect.objectContaining({
-                  function: expect.objectContaining({ name: CompactionUserText.TOOL_NAME }),
-                }),
-                expect.objectContaining({
-                  function: expect.objectContaining({ name: CompactionWorkingContext.TOOL_NAME }),
-                }),
-              ],
             })
+            expect(requests[0]?.tools ?? []).toEqual([])
             const history = await Session.messages({ sessionID: session.id })
             const summary = history.find(
               (message) => message.info.role === "assistant" && message.info.parentID === next.id,
@@ -721,17 +689,14 @@ describe("real local streaming compaction transport", () => {
                 control: repeatedControl,
                 sessionID: session.id,
                 run: async () =>
-                  SessionCompaction.process(
-                    {
-                      sessionID: session.id,
-                      parentID: next.id,
-                      messages: await Message.filterCompacted(MessageStore.stream(session.id)),
-                      abort: AbortSignal.timeout(30_000),
-                      auto: true,
-                      model: target,
-                    },
-                    { prepareProviderTool: ({ tool }) => tool },
-                  ),
+                  SessionCompaction.process({
+                    sessionID: session.id,
+                    parentID: next.id,
+                    messages: await Message.filterCompacted(MessageStore.stream(session.id)),
+                    abort: AbortSignal.timeout(30_000),
+                    auto: true,
+                    model: target,
+                  }),
               })
               expect(repeatedOutcome).toBe("continue")
               expect(SessionControl.get(repeatedControl.id)?.status).toBe("consumed")

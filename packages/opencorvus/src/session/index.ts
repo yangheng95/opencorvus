@@ -44,7 +44,7 @@ import { ShellSessionState } from "@/shell/session-env"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
-import { DeclarativeHooks } from "@/hooks"
+import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
 import path from "path"
 import { fn } from "@/util/fn"
@@ -60,7 +60,6 @@ import { inlineBase64DataUrlMatch, inlineBase64DataUrlSnippet } from "@/util/inl
 import { withKeyedLock } from "@/util/lock"
 import { SessionControl } from "./control"
 import { CompactionHandoff } from "./compaction-handoff"
-import { CompactionUserText } from "./compaction-user-text"
 import { CompactionCoverage } from "./compaction-coverage"
 import { SessionStatus as SessionStatusLifecycle } from "./status"
 import { SessionPromptState } from "./prompt/state"
@@ -70,6 +69,7 @@ import {
   requireTaskResolvedPackageRevision,
 } from "@/engine/task-package-revision-binding"
 import { ProjectMemory } from "@/memory/project-memory"
+import { MemoryInjection } from "@/memory/injection"
 import { ConversationHistory } from "@/memory/conversation-history"
 // Part-write invariant violations are deterministic Host faults: they are
 // raised while the processor persists a streamed chunk, so the LLM activity
@@ -686,7 +686,7 @@ export namespace Session {
 
   export async function createNext(input: Parameters<typeof prepareNext>[0]) {
     const created = await persistPreparedNext(await prepareNext(input))
-    void DeclarativeHooks.dispatchPluginLifecycle({
+    void dispatchRuntimeDeclarativeHook({
       name: "session.start",
       projectDir: created.directory,
       input: { sessionID: created.id },
@@ -1444,7 +1444,7 @@ export namespace Session {
           SystemPrompt.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
           await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
-          void DeclarativeHooks.dispatchPluginLifecycle({
+          void dispatchRuntimeDeclarativeHook({
             name: "session.end",
             projectDir: deletedDirs.get(sessionID),
             input: { sessionID },
@@ -1787,20 +1787,6 @@ export namespace Session {
       if (!continuation.trim()) {
         throw new Error(`Compaction checkpoint assistant ${input.info.id} must contain final-step visible text`)
       }
-      const selection = CompactionUserText.readReceipt(continuationParts)
-      if (selection?.sources.length) {
-        const selectedSources = [...new Set(selection.sources.map((source) => source.messageID))].map((messageID) =>
-          MessageStore.getInTransaction(db, { sessionID: input.info.sessionID, messageID }))
-        CompactionUserText.project(selection, selectedSources)
-        const sourceParent = MessageStore.getInTransaction(db, {
-          sessionID: input.info.sessionID, messageID: input.info.parentID,
-        })
-        for (const source of selectedSources) {
-          if (source.info.time.created > sourceParent.info.time.created ||
-            (source.info.time.created === sourceParent.info.time.created && source.info.id > sourceParent.info.id))
-            throw new CompactionUserText.IntegrityError("A retained user source is newer than the compaction input.")
-        }
-      }
       for (const entry of input.part.covered_parts ?? []) {
         CompactionCoverage.assertSource(entry, MessageStore.getInTransaction(db, {
           sessionID: input.info.sessionID, messageID: entry.messageID,
@@ -1811,6 +1797,9 @@ export namespace Session {
         .outputPart as Message.CompactionPart
     })
     if (!info || !part) throw new Error(`Compaction checkpoint ${input.info.id} was not persisted`)
+    // Refresh the session-frozen project memory snapshot after a compaction
+    // boundary so post-compaction history picks up the latest Project MEMORY.MD.
+    MemoryInjection.clearSession(input.info.sessionID)
     return { info, part }
   })
 

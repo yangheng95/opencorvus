@@ -38,7 +38,7 @@ import { MessageStore } from "@/session/message-store"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { Installation } from "@/installation"
 import { Global } from "@/global"
-import { DeclarativeHooks } from "@/hooks"
+import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
 
 export type ChatParamsOutput = Parameters<Required<Hooks>["chat.params"]>[1]
 type ChatHeadersOutput = Parameters<Required<Hooks>["chat.headers"]>[1]
@@ -758,17 +758,14 @@ export namespace Plugin {
       }
     }
     let projectDir: string | undefined
-    let inlineHooks: Record<string, unknown> | undefined
     try {
       projectDir = Instance.directory
-      inlineHooks = (await Config.get().catch(() => undefined))?.hooks
     } catch {
       projectDir = undefined
     }
-    await DeclarativeHooks.dispatchPluginLifecycle({
+    await dispatchRuntimeDeclarativeHook({
       name: String(name),
       projectDir,
-      inlineHooks,
       input,
       output,
     })

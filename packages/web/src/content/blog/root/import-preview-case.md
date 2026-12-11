@@ -7,10 +7,17 @@ category: "cases"
 order: 0
 ---
 
-**Start with a result you can inspect.** OpenCorvus carried a reported import-preview
-bug in a pinned Actual Budget source snapshot from reproduction through a source patch,
-page acceptance, and independent review. Read the [case result](https://github.com/yangheng95/opencorvus/blob/main/specs/artifacts/2026-09-10-import-case/RESULT.md)
-to see the before/after and the intervention record. It is one maintainer demonstration,
-not a customer endorsement or an upstream contribution.
+**Historical maintainer demonstration (September 2026).** OpenCorvus carried a reported
+import-preview bug in a pinned Actual Budget source snapshot from reproduction through a
+source patch, page acceptance, and independent review. That early snapshot record is no
+longer hosted under `specs/artifacts/`.
 
-This is a maintainer demonstration. The linked result contains the before/after, intervention and acceptance record; it is neither a customer endorsement nor an upstream contribution.
+To inspect live, reproducible end-to-end deliverables built and audited on the latest
+OpenCorvus harness, explore our current flagship cases:
+
+- **[Meridian Systematic: Institutional Quant Research & Platform Landing](/blog/meridian-quant/)** — [Launch Live Quant Terminal ↗](/demos/meridian-quant/)
+- **[Obsidian Bastion: One-Run Playable 104 KB Strategy Game](/blog/obsidian-bastion/)** — [Play Live ↗](/games/obsidian-bastion/)
+- **[OpenCorvus Interactive Self-Authored Systems Paper](/blog/self-authored-paper/)** — [Read Live ↗](/papers/self-authored-paper/)
+
+This note preserves the historical scope honestly: the September 2026 run was a maintainer
+demonstration, not a customer endorsement or an upstream patch submission.

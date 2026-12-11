@@ -182,6 +182,10 @@ export namespace SessionSummary {
             from = part.snapshot
             break
           }
+          if (part.type === "patch" && part.hash) {
+            from = part.hash
+            break
+          }
         }
       }
 

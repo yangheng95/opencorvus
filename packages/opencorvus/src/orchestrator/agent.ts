@@ -864,6 +864,7 @@ export namespace Orchestrator {
                 control: currentControlMessage,
               }),
               hooks: {
+                skipPendingDelivery: true,
                 preflightBundle: () => assertOrchestratorControlIdentityUnoccupied(currentControlMessage),
                 beforeVisibilityEffects: () =>
                   Database.effect(() => {
@@ -1537,6 +1538,7 @@ export async function materializeOrReuseCurrentOrchestratorControlMessage(input:
     assertOrchestratorControlIdentityUnoccupied(input.control)
     disposition = "created"
     await SessionPrompt.prompt(orchestratorControlPromptInput(input), {
+      skipPendingDelivery: true,
       beforeVisibilityEffects: input.beforeVisibilityEffects,
       preflightBundle: () => {
         input.commitParticipantDelivery?.()

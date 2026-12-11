@@ -302,6 +302,12 @@ export const CapabilitySearchInput = z
       .max(10)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
+    auto_reveal: z
+      .boolean()
+      .optional()
+      .describe(
+        "Auto-activate matched visible authorized extension leaves in the same call (default true for non-empty queries when exact_refs/deactivate_refs are omitted; set false to browse metadata only).",
+      ),
     limit: z.number().int().min(1).max(5).default(5),
   })
   .strict()

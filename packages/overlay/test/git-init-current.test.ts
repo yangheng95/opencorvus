@@ -211,15 +211,20 @@ describe("Git initialization utilities", () => {
 
   test("posts init-git even when VCS metadata has not loaded yet", async () => {
     const requests: TransportRequest[] = []
+    const directory = "C:/tmp/opencorvus-new-project"
+    const pathInfo = { directory }
+    const vcsInfo = {
+      initialized: true, clean: true, dirty: false, staged: 0, modified: 0,
+      untracked: 0, conflicts: 0, ahead: 0, behind: 0, hasRemote: false,
+    }
     __setHostTransportForTest(
       fakeTransport((req) => {
         requests.push(req)
-        return {
-          status: 200,
-          ok: true,
-          headers: {},
-          body: { created: true, project: { id: "p", worktree: "C:/tmp/opencorvus-new-project" } },
-        }
+        if (req.method === "POST" && req.path === "project/current/init-git")
+          return ok({ created: true, project: { id: "p", worktree: directory } })
+        if (req.method === "GET" && req.path === "path") return ok(pathInfo)
+        if (req.method === "GET" && req.path === "vcs") return ok(vcsInfo)
+        throw new Error(`Unexpected Git initialization request: ${req.method} ${req.path}`)
       }),
     )
 
@@ -227,12 +232,21 @@ describe("Git initialization utilities", () => {
     expect(appStore.connected).toBe(true)
     await expect(initGitCurrent({ notify: false })).resolves.toBe(true)
 
-    expect(requests).toHaveLength(1)
-    expect(requests[0]?.method).toBe("POST")
-    expect(requests[0]?.path).toBe("project/current/init-git")
-    expect(requests[0]?.query?.directory).toBe("C:/tmp/opencorvus-new-project")
+    expect(requests.map(({ method, path, query }) => ({ method, path, query }))).toEqual([
+      { method: "POST", path: "project/current/init-git", query: { directory } },
+      { method: "GET", path: "path", query: { directory } },
+      { method: "GET", path: "vcs", query: { directory } },
+    ])
     expect(requests[0]?.timeoutMilliseconds).toBeNull()
     expect(reloadCalls).toBe(1)
+    expect({
+      path: boardStore.path, vcs: boardStore.vcs, directory: boardStore.vcsDirectory,
+      revision: boardStore.metadataAuthorityRevision, pathLoading: boardStore.pathLoading,
+      vcsLoading: boardStore.vcsLoading,
+    }).toEqual({
+      path: pathInfo, vcs: vcsInfo, directory, revision: captureApiAuthority().revision,
+      pathLoading: false, vcsLoading: false,
+    })
   })
 
   test("preserves explicit caller cancellation while waiting for Git initialization settlement", async () => {

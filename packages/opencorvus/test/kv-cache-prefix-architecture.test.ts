@@ -7,6 +7,12 @@ import { Instance } from "@/project/instance"
 import { ProviderTransform } from "@/provider/transform"
 import { LLM } from "@/session/llm"
 import { SystemPrompt } from "@/session/system"
+import { MemoryInjection } from "@/memory/injection"
+import { ProjectMemory } from "@/memory/project-memory"
+import { SessionLoop } from "@/session/loop"
+import { Session } from "@/session"
+import { Identifier } from "@/id/id"
+import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function makeModel(overrides: {
@@ -377,5 +383,122 @@ describe("global KV prompt cache prefix architecture", () => {
     } finally {
       server.close()
     }
+  })
+
+  test("freezes project-memory inside system[0] so tool loops stay strictly append-only without trailing developer relocation", async () => {
+    await using project = await memoryProject("kv-project-memory-freeze")
+    const model = makeModel({ providerID: "openai", id: "gpt-6.2-sol", npm: "@ai-sdk/openai" })
+    const agent = { name: "work", options: {} } as any
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const session = await Session.create({ kind: "assistant", title: "KV Memory Freeze" })
+        const sessionID = session.id
+        const msg1ID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: msg1ID,
+            sessionID,
+            role: "user",
+            author: "user",
+            agent: "work",
+            model: { providerID: "openai", modelID: "gpt-6.2-sol" },
+            time: { created: Date.now() },
+            pendingDelivery: true,
+            extra: ProjectMemory.userInputExtra({ surface: "session.prompt", literalText: "Revision 1 request" }),
+          },
+          parts: [{ id: Identifier.ascending("part"), messageID: msg1ID, sessionID, type: "text", text: "Revision 1 request" }],
+        })
+        Database.transaction((db) => {
+          ProjectMemory.beginOrganizerAttemptInTransaction(db, { projectID, leaseID: "kv-rev-1", expectedRevision: 0 })
+          ProjectMemory.commitOrganizationInTransaction(db, {
+            projectID,
+            leaseID: "kv-rev-1",
+            baseRevision: 0,
+            coveredOccurrenceIDs: [msg1ID],
+            markdown: "# Project context\n\nRevision 1 facts.\n",
+          })
+        })
+
+        const memTurn1 = await SessionLoop.TestHooks.projectMemoryContext({
+          projectID,
+          sessionID,
+          memoryToolAvailable: true,
+        })
+        expect(memTurn1).toContain("Revision 1 facts.")
+
+        // Mutate Project MEMORY.MD mid-session — frozen snapshot must remain byte-identical
+        const msg2ID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: msg2ID,
+            sessionID,
+            role: "user",
+            author: "user",
+            agent: "work",
+            model: { providerID: "openai", modelID: "gpt-6.2-sol" },
+            time: { created: Date.now() + 1 },
+            pendingDelivery: true,
+            extra: ProjectMemory.userInputExtra({ surface: "session.prompt", literalText: "Revision 2 request" }),
+          },
+          parts: [{ id: Identifier.ascending("part"), messageID: msg2ID, sessionID, type: "text", text: "Revision 2 request" }],
+        })
+        Database.transaction((db) => {
+          ProjectMemory.beginOrganizerAttemptInTransaction(db, { projectID, leaseID: "kv-rev-2", expectedRevision: 1 })
+          ProjectMemory.commitOrganizationInTransaction(db, {
+            projectID,
+            leaseID: "kv-rev-2",
+            baseRevision: 1,
+            coveredOccurrenceIDs: [msg2ID],
+            markdown: "# Project context\n\nRevision 2 updated facts.\n",
+          })
+        })
+        const memTurn2 = await SessionLoop.TestHooks.projectMemoryContext({
+          projectID,
+          sessionID,
+          memoryToolAvailable: true,
+        })
+        expect(memTurn2).toBe(memTurn1)
+
+        // Composing with project-memory label places everything in single static system[0]
+        const composed = await LLM.composeSystem({
+          agentID: "work",
+          agent,
+          model,
+          sessionID,
+          systemLabels: ["environment[0]", "project-memory"],
+          system: ["ENV_STATIC", memTurn1],
+        })
+        expect(composed.length).toBe(1)
+        expect(composed[0]).toContain("Revision 1 facts.")
+
+        // Pure append-only conversation keeps exact role order with no trailing system message
+        const msgs: ModelMessage[] = [
+          { role: "system", content: composed[0]! },
+          { role: "user", content: "Run research" },
+          {
+            role: "assistant",
+            content: [{ type: "tool-call", toolCallId: "c1", toolName: "read", input: { filePath: "a.py" } }],
+          },
+          {
+            role: "tool",
+            content: [{ type: "tool-result", toolCallId: "c1", toolName: "read", output: { type: "text", value: "ok" } }],
+          },
+        ]
+        const transformed = await ProviderTransform.message(msgs, model, {})
+        expect(transformed.map((m) => m.role)).toEqual(["system", "user", "assistant", "tool"])
+
+        // Clearing the session snapshot (compaction / disposal) picks up Revision 2 cleanly
+        MemoryInjection.clearSession(sessionID)
+        const memAfterRefresh = await SessionLoop.TestHooks.projectMemoryContext({
+          projectID,
+          sessionID,
+          memoryToolAvailable: true,
+        })
+        expect(memAfterRefresh).toContain("Revision 2 updated facts.")
+      },
+    })
   })
 })

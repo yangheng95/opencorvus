@@ -2811,3 +2811,15 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [历史工具元数据预算、晚到取消结算与真实续轮验收](2026-12-11-history-metadata-budget-review.zip)
 
 - [停止期间队列保序的真实页面验收](2026-12-11-stop-queue-handoff-review.zip)
+
+- [队列多行编辑、首尾空白与高度返工验收](2026-12-11-queue-multiline-edit-review.zip)
+
+- [完整待推集合的提示词合同与真实请求核验](2026-12-11-queue-pending-commit-review.zip)
+
+- [2026-12-11 展开区域共享几何与真实页面复核](2026-12-11-disclosure-spacing-review.zip)
+
+- [run_script 线程隔离真实验收](2026-12-11-run-script-thread-review.zip)
+
+- [审阅入口、摘要计数与点击区域真实复核](2026-12-11-review-disclosure-counts.zip)
+
+- [工具诊断复制与真实错误恢复验收](2026-12-11-tool-failure-review.zip)

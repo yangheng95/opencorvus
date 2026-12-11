@@ -256,14 +256,21 @@ const provider = Bun.serve({
       assert(item, "Provider request must belong to an isolated checker project")
       Object.assign(item, { ownerID: owned.ownerID, rootSessionID: owned.rootSessionID, sessionID })
       const names = (body.tools ?? []).map((tool: Row) => tool.function.name)
-      const compaction = names.includes("ReadCompactionEvidence")
+      const compaction =
+        names.length === 0 &&
+        Array.isArray(body.messages) &&
+        body.messages.some((msg: Row) =>
+          (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
+            "You write a concise, self-contained natural-language continuation summary",
+          ),
+        )
       requests.push({
         generation,
         stage: item.stage,
         project: item.name,
         sessionID,
         compaction,
-        textOnlyHelper: names.length === 0,
+        textOnlyHelper: names.length === 0 && !compaction,
         body,
       })
       console.log(
@@ -413,71 +420,7 @@ const provider = Bun.serve({
         const helper = snapshot.messages
           .filter((message) => message.session_id === sessionID && message.data.author === "compaction")
           .at(-1)!
-        assert(helper, "Real compactor assistant owns the helper Tools")
-        const selected = snapshot.tools.find(
-          (tool) =>
-            tool.message_id === helper.id &&
-            tool.data.tool === "RetainCompactionUserText" &&
-            snapshot.outcomes.some(
-              (outcome) => outcome.request_part_id === tool.id && outcome.data.outcome === "completed",
-            ),
-        )
-        if (!selected)
-          return call("RetainCompactionUserText", `retain_${helper.id}`, {
-            excerpts: [{ part_id: source.id, text: item.correctionQuote }],
-          })
-        const selectedOutcome = snapshot.outcomes.find((outcome) => outcome.request_part_id === selected.id)!
-        const receipt = JSON.parse(selectedOutcome.data.output)
-        assert.equal(receipt.status, "retained")
-        assert.deepEqual(
-          receipt.sources.map((value: Row) => ({
-            messageID: value.messageID,
-            partID: value.partID,
-            originalRole: value.originalRole,
-            originalAuthor: value.originalAuthor,
-            offset: value.offset,
-            end: value.end,
-          })),
-          [
-            {
-              messageID: source.message_id,
-              partID: source.id,
-              originalRole: "user",
-              originalAuthor: "user",
-              offset: item.correctionText.indexOf(item.correctionQuote),
-              end: item.correctionText.indexOf(item.correctionQuote) + item.correctionQuote.length,
-            },
-          ],
-        )
-        if (!item.sourceSelections.some((value) => value.helperID === helper.id))
-          item.sourceSelections.push({
-            generation,
-            helperID: helper.id,
-            source,
-            receipt,
-            requestPartID: selected.id,
-            callID: selected.data.callID,
-          })
-        const notes = snapshot.tools.find(
-          (tool) =>
-            tool.message_id === helper.id &&
-            tool.data.tool === "SaveCompactionNotes" &&
-            snapshot.outcomes.some(
-              (outcome) => outcome.request_part_id === tool.id && outcome.data.outcome === "completed",
-            ),
-        )
-        if (!notes)
-          return call("SaveCompactionNotes", `notes_${helper.id}`, {
-            notes: `Retained the genuine user correction from Part ${source.id}. Preserve original ${item.trace}, next_offset=17031 and read Part ${evidence.id}, call ${evidence.data.callID}.`,
-          })
-        const retainedFrame = body.messages.find(
-          (message: Row) => message.role === "tool" && message.tool_call_id === selected.data.callID,
-        )
-        assert.deepEqual(
-          JSON.parse(retainedFrame.content),
-          receipt,
-          "Notes retain the genuine original-user selection exchange",
-        )
+        assert(helper, "Real compactor assistant owns the single-step summary")
         if (generation === "before" && cut === "during-compaction") {
           item.evidencePartID = evidence.id
           return hold(helper.id)

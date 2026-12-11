@@ -47,6 +47,8 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
   "analytics",
   "work_artifact_inspect",
   "request_orchestrator_decision",
+  "skill",
+  "mission_skill",
 ])
 
 const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
@@ -54,6 +56,31 @@ const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
   ["schedule", new Set(["list", "history", "list_event"])],
   ["process", new Set(["list", "output"])],
 ])
+
+const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
+  "webfetch",
+  "websearch",
+  "external_code_search",
+  "run_script",
+  "browser_preview_capture",
+  "browser_preview_capture_interaction_state",
+])
+
+/**
+ * Single source of truth for whether a built-in Tool invocation is guaranteed
+ * not to mutate the project workspace (used to skip unnecessary Git snapshots
+ * and session diff summaries on read-only steps). Any unknown, external, MCP,
+ * plugin, write, or shell Tool conservatively returns false.
+ */
+export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boolean {
+  if (OBSERVATION_ONLY_BUILTINS.has(toolName)) return true
+  if (WORKSPACE_READ_ONLY_EXTRA_BUILTINS.has(toolName)) return true
+  const action =
+    args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>).action : undefined
+  if (OBSERVATION_ONLY_BUILTIN_ACTIONS.get(toolName)?.has(action)) return true
+  if (toolName === "skill_market" && action !== "install") return true
+  return false
+}
 
 const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["create_continuous_goal", "external_effect"],
@@ -81,8 +108,6 @@ const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["websearch", "network_read"],
   ["external_code_search", "network_read"],
   ["skill_market", "network_read"],
-  ["skill", "external_effect"],
-  ["mission_skill", "external_effect"],
   ["memory", "write_local"],
   ["schedule", "external_effect"],
   ["scheduler_message", "external_effect"],

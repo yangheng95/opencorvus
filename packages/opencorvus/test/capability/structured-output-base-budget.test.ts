@@ -70,7 +70,9 @@ test("a real structured turn admits StructuredOutput into the immutable revision
           } as Awaited<ReturnType<typeof LLM.stream>>
         }
         expect(names).toEqual(expect.arrayContaining(["StructuredOutput", "capability_search", "read", "bash"]))
-        expect(input.system.join("\n")).toContain("- read: Read project files and exact file ranges.")
+        expect(input.system.join("\n")).toContain(
+          "The tools declared in your active tool definitions are already callable for this role.",
+        )
         const structured = input.tools.StructuredOutput!
         observedBaseChars = capabilityRevealBaseDefinitions(
           Object.entries(input.tools).map(([name, tool]) => normalizedProviderToolDefinition(name, tool)),

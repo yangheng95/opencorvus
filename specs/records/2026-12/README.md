@@ -1,7 +1,18 @@
 # 2026-12 Records
 
 - [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](2026-12-11-stateless-squad-task-architecture.md)
+- [Harness 收敛重构 Step 08：重写 Compaction 为“Host 确定性保原文 + 单步流式摘要”原语](2026-12-11-harness-step08-single-step-streaming-compaction.md)
+- [Harness 收敛重构 Step 05b-1：从 `continuousGoalSystem` 剥离逐轮易变用量计数，消除 Continuous Goal 提示词前缀漂移](2026-12-11-harness-step05b1-stable-continuous-goal-system-prompt.md)
+- [Harness 收敛重构 Step 05a：移除 90% 上下文阈值原地裁剪历史工具输出，守住 KV Cache 纯追加前缀纪律](2026-12-11-harness-step05a-remove-retroactive-tool-context-pruning.md)
+- [Harness 收敛重构 Step 07a：按需执行 `Snapshot` 与 `SessionSummary`，消除纯文本与只读步的 Git 热路径开销](2026-12-11-harness-step07a-on-demand-snapshot-and-summary.md)
+- [Harness 收敛重构 Step 06a：`Truncate.output` 无 `read` 恢复面时返回确定性头尾预览](2026-12-11-harness-step06a-truncate-lossy-head-tail-preview.md)
+- [Harness 收敛重构 Step 04：解锁会话权限模式动态生效并将只读 `skill`/`mission_skill` 归类为本地观察](2026-12-11-harness-step04-dynamic-permission-mode-and-skill-readonly.md)
+- [Harness 收敛重构 Step 03：`run_script` 收敛至跨平台低资源 QuickJS WASM 内存沙箱](2026-12-11-harness-step03-run-script-quickjs-wasm-isolation.md)
+- [Harness 收敛重构 Step 02：修复 `Stop` Hook 误绑、项目级 Hook 工作区信任门禁与 HTTP Hook SSRF 防护](2026-12-11-harness-step02-hooks-stop-trust-and-ssrf.md)
+- [Harness 收敛重构 Step 01：净化通用 System Prompt 与消除 `routineToolPrompt` 工具描述双源](2026-12-11-harness-step01-prompt-and-routine-tools-hygiene.md)
 - [对标 DeepSeek Harness（`dsh`）对话界面重构方案](2026-12-11-dsh-conversation-ui-parity.md)
+- [Harness 四项根因修复方案：KV Cache 前缀分叉、`process` 轮询误杀、Compaction 多摘录与能力搜索自动授权闭环](2026-12-11-harness-kv-cache-polling-compaction-capability-fixes.md)
+- [真实金融投研到上线平台一键项目落地：`Meridian Systematic` 多专家团旗舰案例](2026-12-11-meridian-quant-platform-one-click-landing.md)
 - [MCP错误事实在历史工具结果压缩中的投影](2026-12-11-mcp-error-context-projection.md)
 
 - [MCP错误状态、图片与历史压缩验收](../../artifacts/2026-12-11-mcp-error-context-projection-review.zip)
@@ -514,3 +525,13 @@
 - [历史检索响应预算覆盖元数据](2026-12-11-history-metadata-budget.md)
 
 - [停止收尾期间新输入的队列交接](2026-12-11-stop-queue-handoff.md)
+
+- [排队正文多行编辑的原文保留](2026-12-11-queue-multiline-edit.md)
+
+- [消息展开层级偏移与共享几何来源](2026-12-11-disclosure-spacing.md)
+
+- [run_script 同步计算响应性与取消修复](2026-12-11-review-script-bridge.md)
+
+- [审阅入口与摘要展开计数](2026-12-11-review-disclosure-counts.md)
+
+- [工具诊断复制与同会话恢复](2026-12-11-tool-failure-review.md)

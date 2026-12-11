@@ -64,7 +64,13 @@ describe("Round 31: shell/pid-guard zsh recursion and negative PGID protection",
     const broadcastDoubleDash = runKill("kill -- -1")
     const groupZero = runKill("kill -TERM 0")
     const groupNegZero = runKill("kill -- -0")
+    const nativeListSignal = runKill("builtin kill -l 9")
     const listSignal = runKill("kill -l 9")
+
+    expect({ status: nativeListSignal.status, stdout: nativeListSignal.stdout.trim() }).toEqual({
+      status: 0,
+      stdout: expect.stringMatching(/^(SIG)?KILL$/),
+    })
 
     expect({
       direct: { status: direct.status, stderr: direct.stderr.trim() },
@@ -87,7 +93,7 @@ describe("Round 31: shell/pid-guard zsh recursion and negative PGID protection",
       groupZero: { status: 1, stderr: "opencorvus: refused to kill broadcast/group process target 0" },
       groupNegZero: { status: 1, stderr: "opencorvus: refused to kill broadcast/group process target -0" },
       listSignalStatus: 0,
-      listSignalStdout: "KILL",
+      listSignalStdout: nativeListSignal.stdout.trim(),
     })
   })
 })

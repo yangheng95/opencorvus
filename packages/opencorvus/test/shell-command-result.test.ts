@@ -85,7 +85,7 @@ test("tail truncation retains the actual exit and a readable full result", async
     }, ctx.executionSurface)
     expect(result.truncated).toBe(true)
     expect(result.content.endsWith("<bash_metadata>\nexit code: 7\n</bash_metadata>")).toBe(true)
-    if (!result.truncated) throw new Error("Truncated result with its full output path required")
+    if (!result.truncated || !result.outputPath) throw new Error("Truncated result with its full output path required")
     expect(await fs.readFile(result.outputPath, "utf8")).toBe(output)
   } })
 }, 30_000)

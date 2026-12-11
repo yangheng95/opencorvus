@@ -44,7 +44,7 @@ import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { PermissionDecision } from "./decision"
 import { PermissionPolicyRules, type PermissionRulesConfig } from "./policy-rules"
 import { PermissionIdentity, PermissionMode, PermissionRequest } from "./types"
-import { DeclarativeHooks } from "@/hooks"
+import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 // Type-only: the value import stays dynamic so the runtime module cycle with
 // SessionLoop is never created.
@@ -211,40 +211,36 @@ export namespace PermissionAuthority {
     return digest({ projectID, sessionID, mode, schema: 1 })
   }
 
-  async function policyForSession(input: InvocationIdentity): Promise<{ mode: Mode; revision: string }> {
+  async function policyForSession(
+    input: InvocationIdentity,
+    resolvedConfig?: Config.Info,
+  ): Promise<{ mode: Mode; revision: string }> {
+    const config = resolvedConfig ?? (await Config.get())
+    const mode = Mode.parse(config.permission_mode)
+    const revision = policyRevision(input.projectID, input.sessionID, mode)
     const stored = Database.use((db) =>
       db.select().from(PermissionPolicyTable).where(eq(PermissionPolicyTable.session_id, input.sessionID)).get(),
     )
-    if (stored) return { mode: stored.mode, revision: stored.revision }
-    const config = await Config.get()
-    const mode = Mode.parse(config.permission_mode)
-    const revision = policyRevision(input.projectID, input.sessionID, mode)
-    Database.immediateTransaction((db) => {
-      const current = db
-        .select()
-        .from(PermissionPolicyTable)
-        .where(eq(PermissionPolicyTable.session_id, input.sessionID))
-        .get()
-      if (current) return
-      db.insert(PermissionPolicyTable)
-        .values({
-          session_id: input.sessionID,
-          project_id: input.projectID,
-          mode,
-          revision,
-          time_created: Date.now(),
-        })
-        .run()
-    })
-    return Database.use((db) => {
-      const row = db
-        .select()
-        .from(PermissionPolicyTable)
-        .where(eq(PermissionPolicyTable.session_id, input.sessionID))
-        .get()
-      if (!row) throw new Error(`Permission policy was not persisted for Session ${input.sessionID}`)
-      return { mode: row.mode, revision: row.revision }
-    })
+    if (!stored) {
+      Database.immediateTransaction((db) => {
+        const current = db
+          .select()
+          .from(PermissionPolicyTable)
+          .where(eq(PermissionPolicyTable.session_id, input.sessionID))
+          .get()
+        if (current) return
+        db.insert(PermissionPolicyTable)
+          .values({
+            session_id: input.sessionID,
+            project_id: input.projectID,
+            mode,
+            revision,
+            time_created: Date.now(),
+          })
+          .run()
+      })
+    }
+    return { mode, revision }
   }
 
   function rowBase(request: Request) {
@@ -708,7 +704,6 @@ export namespace PermissionAuthority {
 
   async function waitForDecision(request: Request): Promise<void> {
     const projectDir = Instance.directory
-    const inlineHooks = (await Config.get().catch(() => undefined))?.hooks
     const current = await state()
     const waiting = new Promise<void>((resolve, reject) => {
       const waiters = current.waiters.get(request.id) ?? []
@@ -730,10 +725,9 @@ export namespace PermissionAuthority {
       current.waiters.delete(request.id)
       throw error
     }
-    void DeclarativeHooks.dispatchPluginLifecycle({
+    void dispatchRuntimeDeclarativeHook({
       name: "permission.request",
       projectDir,
-      inlineHooks,
       input: {
         sessionID: request.sessionID,
         toolName: request.toolName,
@@ -748,10 +742,9 @@ export namespace PermissionAuthority {
         error: hookError instanceof Error ? hookError.message : String(hookError),
       })
     })
-    void DeclarativeHooks.dispatchPluginLifecycle({
+    void dispatchRuntimeDeclarativeHook({
       name: "notification",
       projectDir,
-      inlineHooks,
       input: {
         sessionID: request.sessionID,
         toolName: request.toolName,
@@ -961,7 +954,7 @@ export namespace PermissionAuthority {
       }
       return execute()
     }
-    const policy = await policyForSession(input)
+    const policy = await policyForSession(input, currentConfig)
     const taskID = taskIDForSession(input.sessionID)
     let request = Request.parse({
       id: requestID(input, descriptor),

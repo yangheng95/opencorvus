@@ -10,7 +10,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Database } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { SessionDeletionCleanupTestHooks } from "@/session/deletion-cleanup"
-import { CompactionEvidenceReader } from "@/session/compaction-evidence-reader"
+import { authoritativeToolOutput, type CompletedToolPart } from "@/session/tool-output-authority"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -209,24 +209,8 @@ test("reports a typed integrity failure for a checkpoint pointing outside copied
   })
 })
 
-async function readEvidence(reader: ReturnType<typeof CompactionEvidenceReader.create>, partID: string, field: string) {
-  let offset = 0
-  let content = ""
-  let result: Record<string, any>
-  do {
-    const response = (await reader.execute!(
-      { part_id: partID, field, offset, limit: 30_000 },
-      { toolCallId: "call_copy_evidence", messages: [], abortSignal: new AbortController().signal },
-    )) as { output: string }
-    result = JSON.parse(response.output)
-    content += result.content
-    offset = result.nextOffset
-  } while (offset !== null)
-  return { ...result!, content }
-}
-
 test.each(["fork", "side-chat"] as const)(
-  "recovers literal source citations after successive %s copies",
+  "preserves copied message provenance and authoritative tool outputs across successive %s copies",
   async (purpose) => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -245,118 +229,47 @@ test.each(["fork", "side-chat"] as const)(
         Database.close()
         const copied = await Session.messages({ sessionID: second.id })
         expect(texts(copied).at(-1)).toBe(sourceSummary)
-        const target = copied.flatMap((m) => m.parts).find((p) => p.type === "tool")!
-        const reader = CompactionEvidenceReader.create(copied)
-        for (const source of [sourceTool, firstTool]) {
-          expect(await readEvidence(reader, source.id, "output")).toMatchObject({
-            partID: target.id,
-            messageID: target.messageID,
-            requestedSource: { sessionID: source.sessionID, messageID: source.messageID, partID: source.id },
-            originalRole: "assistant",
-            originalAuthor: "chat",
-            callID: "call_original_evidence",
-            content: full,
-          })
-        }
-        expect(JSON.parse((await readEvidence(reader, sourceTool.id, "input")).content)).toEqual({
-          path: "original-source",
+        const target = copied.flatMap((m) => m.parts).find((p) => p.type === "tool") as CompletedToolPart
+        expect(await authoritativeToolOutput(target)).toEqual({
+          source: "truncation-file",
+          output: full,
         })
-        expect(JSON.parse((await readEvidence(reader, sourceTool.id, "metadata")).content)).toMatchObject({
-          state: { traceID: "FORK-EVIDENCE-317" },
-        })
-        const failed = original.flatMap((m) => m.parts).find((p) => p.type === "tool" && p.state.status === "error")!
-        expect(JSON.parse((await readEvidence(reader, failed.id, "failure")).content)).toEqual({
+        const targetMessage = copied.find((m) => m.info.id === target.messageID)!
+        const toolSources = targetMessage.info.copySources?.find(
+          (entry) => "partID" in entry && entry.partID === target.id,
+        )?.sources
+        expect(toolSources).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ sessionID: sourceTool.sessionID, messageID: sourceTool.messageID, partID: sourceTool.id }),
+            expect.objectContaining({ sessionID: firstTool.sessionID, messageID: firstTool.messageID, partID: firstTool.id }),
+          ]),
+        )
+        expect(target.state.input).toEqual({ path: "original-source" })
+        expect(target.state.metadata).toMatchObject({ traceID: "FORK-EVIDENCE-317" })
+        const copiedFailed = copied.flatMap((m) => m.parts).find((p) => p.type === "tool" && p.state.status === "error")
+        expect(copiedFailed?.type === "tool" && copiedFailed.state.status === "error" ? copiedFailed.state.failure : undefined).toEqual({
           message: "Original source unavailable",
           name: "EvidenceFailure",
           kind: "EvidenceFailure",
           originSite: "read",
           classification: "tool-execution",
         })
-        expect(await readEvidence(reader, sourceText.id, "text")).toMatchObject({
-          originalRole: "user",
-          originalAuthor: "user",
-          content: "Original durable request",
-        })
-        const prefix = await Session.fork({ sessionID: session.id, messageID: sourceTool.messageID })
-        const prefixReader = CompactionEvidenceReader.create(await Session.messages({ sessionID: prefix.id }))
-        await expect(readEvidence(prefixReader, sourceTool.id, "output")).rejects.toMatchObject({
-          code: "COMPACTION_EVIDENCE_INVALID",
-        })
-        const laterInput = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "user",
-          agent: "chat",
-          model: { providerID: "local", modelID: "copy-contract" },
-          time: { created: Date.now() },
-        })
-        const laterPart = await Session.updatePart({
-          id: Identifier.ascending("part"),
-          messageID: laterInput.id,
-          sessionID: session.id,
-          type: "text",
-          text: "Later source history stays outside the copied snapshot",
-        })
-        await expect(readEvidence(reader, laterPart.id, "text")).rejects.toMatchObject({
-          code: "COMPACTION_EVIDENCE_INVALID",
-        })
+        expect(copied[0]!.parts.find((p) => p.type === "text")).toMatchObject({ text: "Original durable request" })
+        expect(
+          copied[0]!.info.copySources?.flatMap((entry) => entry.sources),
+        ).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ sessionID: sourceText.sessionID, messageID: sourceText.messageID, partID: sourceText.id }),
+          ]),
+        )
       },
     })
   },
 )
 
-test("reports a changed copied source while reading its current exact content", async () => {
-  await using project = await memoryProject()
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Mutable copy evidence" })
-      const info = await Session.updateMessage({
-        id: Identifier.ascending("message"),
-        sessionID: session.id,
-        role: "user",
-        author: "user",
-        agent: "chat",
-        model: { providerID: "local", modelID: "copy-contract" },
-        time: { created: Date.now() },
-      })
-      const part = await Session.updatePart({
-        id: Identifier.ascending("part"),
-        sessionID: session.id,
-        messageID: info.id,
-        type: "text",
-        text: "Original draft",
-      })
-      const copy = await Session.fork({ sessionID: session.id })
-      const copiedPart = (await Session.messages({ sessionID: copy.id }))[0]!.parts[0]!
-      await Session.updatePart({ ...copiedPart, type: "text", text: "Explicitly edited draft" })
-      Database.close()
-      const reader = CompactionEvidenceReader.create(await Session.messages({ sessionID: copy.id }))
-      expect(await readEvidence(reader, copiedPart.id, "text")).toMatchObject({ content: "Explicitly edited draft" })
-      await expect(readEvidence(reader, part.id, "text")).rejects.toMatchObject({ code: "COMPACTION_EVIDENCE_STALE" })
-      const next = await Session.fork({ sessionID: copy.id })
-      const nextReader = CompactionEvidenceReader.create(await Session.messages({ sessionID: next.id }))
-      expect(await readEvidence(nextReader, copiedPart.id, "text")).toMatchObject({
-        content: "Explicitly edited draft",
-      })
-      await expect(readEvidence(nextReader, part.id, "text")).rejects.toMatchObject({
-        code: "COMPACTION_EVIDENCE_STALE",
-      })
-      await Session.removePart({ sessionID: copy.id, messageID: copiedPart.messageID, partID: copiedPart.id })
-      const removedReader = CompactionEvidenceReader.create(await Session.messages({ sessionID: copy.id }))
-      await expect(readEvidence(removedReader, part.id, "text")).rejects.toMatchObject({
-        code: "COMPACTION_EVIDENCE_STALE",
-      })
-    },
-  })
-})
-
-test("preserves a deep copied evidence chain while fencing another Project", async () => {
+test("preserves a deep copied evidence chain across 32 generations", async () => {
   await using project = await memoryProject("copy-depth")
-  await using other = await memoryProject("copy-other")
   const content = "Exact preserved requirement 中文😀; ".repeat(4000)
-  let originalPartID = ""
   await Instance.provide({
     directory: project.path,
     fn: async () => {
@@ -377,15 +290,18 @@ test("preserves a deep copied evidence chain while fencing another Project", asy
         type: "text",
         text: content,
       })
-      originalPartID = part.id
       const started = performance.now()
       for (let i = 0; i < 32; i++) session = await Session.fork({ sessionID: session.id })
       Database.close()
       const messages = await Session.messages({ sessionID: session.id })
       expect(messages[0]!.info.copySources?.[0]?.sources.length).toBe(32)
-      const restored = await readEvidence(CompactionEvidenceReader.create(messages), part.id, "text")
-      expect(restored.content).toBe(content)
-      expect(restored.requestedSource).toEqual({ sessionID: info.sessionID, messageID: info.id, partID: part.id })
+      expect(messages[0]!.info.copySources?.[0]?.sources[0]).toMatchObject({
+        sessionID: info.sessionID,
+        messageID: info.id,
+        partID: part.id,
+      })
+      const copiedText = messages[0]!.parts.find((p) => p.type === "text")
+      expect(copiedText?.type === "text" ? copiedText.text : undefined).toBe(content)
       console.log(
         JSON.stringify({
           scenario: "copy-evidence-depth",
@@ -394,17 +310,6 @@ test("preserves a deep copied evidence chain while fencing another Project", asy
           elapsedMs: Math.round(performance.now() - started),
         }),
       )
-    },
-  })
-  await Instance.provide({
-    directory: other.path,
-    fn: async () => {
-      const { session } = await seed()
-      const copy = await Session.fork({ sessionID: session.id })
-      const reader = CompactionEvidenceReader.create(await Session.messages({ sessionID: copy.id }))
-      await expect(readEvidence(reader, originalPartID, "text")).rejects.toMatchObject({
-        code: "COMPACTION_EVIDENCE_INVALID",
-      })
     },
   })
 })
@@ -530,8 +435,8 @@ test("retains independent side-chat source evidence when deleting its standalone
       const messages = await Session.messages({ sessionID: side.id })
       const part = messages
         .flatMap((m) => m.parts)
-        .find((p) => p.type === "tool") as CompactionEvidenceReader.CompletedToolPart
-      const evidence = await CompactionEvidenceReader.authoritativeOutput(part).catch((error) => ({
+        .find((p) => p.type === "tool") as CompletedToolPart
+      const evidence = await authoritativeToolOutput(part).catch((error) => ({
         error: error.code,
       }))
       expect({ deletion, evidence }).toMatchObject({
@@ -562,8 +467,8 @@ test("rolls back physical deletion when an independent copy commits before its f
       if (!side) throw new Error("Concurrent side conversation was not created")
       const part = (await Session.messages({ sessionID: side.id }))
         .flatMap((m) => m.parts)
-        .find((p) => p.type === "tool") as CompactionEvidenceReader.CompletedToolPart
-      expect(await CompactionEvidenceReader.authoritativeOutput(part)).toEqual({
+        .find((p) => p.type === "tool") as CompletedToolPart
+      expect(await authoritativeToolOutput(part)).toEqual({
         source: "truncation-file",
         output: full,
       })
