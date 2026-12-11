@@ -3638,7 +3638,7 @@
   "tool.expand_payload": "Expand {{label}}",
   "tool.collapse_payload": "Collapse {{label}}",
   "tool.copy_payload": "Copy {{label}}",
-  "project_runtime.task_changes": "Task changes",
+  "project_runtime.recorded_changes": "Recorded changes",
   "project_runtime.disconnected": "Disconnected",
   "project_runtime.detached": "Detached · {{commit}}",
   "project_runtime.unborn": "No commits yet",

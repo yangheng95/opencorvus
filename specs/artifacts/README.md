@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [环境修改来源、特殊文件名与真实相对链接复核](2026-12-11-project-change-context-review.zip)
+
 - [文件修改汇总、精确比较与真实金额修订复核](2026-12-11-change-evidence-review.zip)
 
 - [对话导出双语言工具诊断与真实附件交接复核](2026-12-11-conversation-error-export-review.zip)

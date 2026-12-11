@@ -3637,7 +3637,7 @@
   "tool.expand_payload": "展开全文：{{label}}",
   "tool.collapse_payload": "收起全文：{{label}}",
   "tool.copy_payload": "复制{{label}}",
-  "project_runtime.task_changes": "任务变更",
+  "project_runtime.recorded_changes": "已记录的修改",
   "project_runtime.disconnected": "连接已断开",
   "project_runtime.detached": "分离头指针 · {{commit}}",
   "project_runtime.unborn": "尚无提交",

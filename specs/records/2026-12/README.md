@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [环境修改来源与文档相对文件交接](2026-12-11-project-change-context.md)
+
 - [文件修改汇总与单条比较的统计语义](2026-12-11-change-evidence-review.md)
 
 - [对话导出的工具诊断交接](2026-12-11-conversation-error-export.md)

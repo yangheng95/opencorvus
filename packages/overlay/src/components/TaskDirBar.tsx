@@ -1624,7 +1624,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
                 onClick={openChanges}
               >
                 <Icon name="files" size="medium" />
-                <span>{t("project_runtime.task_changes")}</span>
+                <span>{t("project_runtime.recorded_changes")}</span>
                 <span class="project-runtime-change-totals">
                   <Show when={hasLineChanges()} fallback={<span>{tc("files.changed", changedFileCount())}</span>}>
                     <ChangeLineStats additions={changeTotals().additions} deletions={changeTotals().deletions} aggregate />

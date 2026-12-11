@@ -1458,6 +1458,9 @@ by conversation actions; record selection remains owned by the exact Review
 target primitive rather than a separate window-event listener. File-change and
 turn-output summary disclosures share the existing plural translation contract
 and locale-formatted hidden-item count, while preserving each list's identity.
+The Environment action names the selected source's Recorded changes, covering
+saved Session comparisons and Task Build observations through the same reader.
+Its label follows the current UI language and retains the existing Review target.
 Recorded/current file and aggregate-count explanations open in the shared non-modal Reading guide
 popover. It anchors to the toolbar without resizing the records or comparison.
 The actual record count, unknown aggregate indicator and individual-comparison
