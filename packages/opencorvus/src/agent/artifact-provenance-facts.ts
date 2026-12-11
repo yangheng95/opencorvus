@@ -121,7 +121,7 @@ function factScopeConditions(scope: ArtifactFactScope | undefined) {
   ]
 }
 
-export function assistantTurnFactScopeInTransaction(
+function assistantTurnFactScopeInTransaction(
   db: Database.TxOrDb,
   sessionID: string,
   assistantMessageID: string,
@@ -429,7 +429,7 @@ export type ArtifactSelectionFact = {
   references: ArtifactSelectionReference[]
 }
 
-export function selectedArtifactFactsForSessionInTransaction(
+function selectedArtifactFactsForSessionInTransaction(
   db: Database.TxOrDb,
   sessionID: string,
   options?: ArtifactFactScope,
