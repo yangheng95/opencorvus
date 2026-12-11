@@ -929,15 +929,40 @@ describe("direct Session prompt identity", () => {
         })
         try {
           for (let index = 0; index < 6; index += 1) {
+            const historyInputID = Identifier.ascending("message")
             await SessionPrompt.prompt({
               sessionID: session.id,
-              messageID: Identifier.ascending("message"),
+              messageID: historyInputID,
               model,
               agent: "chat",
               author: "user",
               noReply: true,
-              parts: [{ type: "text", text: `compactable context ${index + 1}` }],
+              parts: [{ type: "text", text: `Review monthly inventory account ${index + 1}.` }],
             })
+            const created = Date.now()
+            const reply = await Session.beginAssistantReply({
+              id: Identifier.ascending("message"),
+              sessionID: session.id,
+              role: "assistant",
+              author: "chat",
+              agent: "chat",
+              parentID: historyInputID,
+              acceptedInputMessageIDs: [historyInputID],
+              modelID: model.modelID,
+              providerID: model.providerID,
+              path: { cwd: project.path, root: project.path },
+              cost: 0,
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              time: { created },
+            })
+            await Session.updatePart({
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: reply.id,
+              type: "text",
+              text: `Account ${index + 1} was reconciled against the monthly inventory. The remaining discrepancies appear in the separate audit register and are assigned to the inventory reviewer.`,
+            })
+            await Session.updateMessage({ ...reply, finish: "stop", time: { created, completed: Date.now() } })
           }
           const app = new Hono().route("/session", SessionRoutes())
           let routeError: unknown

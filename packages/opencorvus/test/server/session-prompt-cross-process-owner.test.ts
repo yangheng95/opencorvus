@@ -445,17 +445,11 @@ describe("durable cross-process Session prompt ownership", () => {
       const messageID = Identifier.ascending("message")
       const owner = spawn("route", sessionID, messageID, "summary-owner", "input before summary", "hold")
       const summarizer = spawn("summarize", sessionID, "-", "summary-peer", "exact cross-process summary")
-      const autoRepeat = spawn("summarize-auto", sessionID, "-", "summary-auto-repeat", "repeat exact summary")
-      const manualRepeat = spawn("summarize", sessionID, "-", "summary-manual-repeat", "repeat exact summary")
-      const secondManual = spawn("summarize", sessionID, "-", "summary-second-manual", "summarize new material")
       await waitFor(
         async () =>
           Boolean(await fs.stat(path.join(barrier, "summary-owner.ready")).catch(() => undefined)) &&
-          Boolean(await fs.stat(path.join(barrier, "summary-peer.ready")).catch(() => undefined)) &&
-          Boolean(await fs.stat(path.join(barrier, "summary-auto-repeat.ready")).catch(() => undefined)) &&
-          Boolean(await fs.stat(path.join(barrier, "summary-manual-repeat.ready")).catch(() => undefined)) &&
-          Boolean(await fs.stat(path.join(barrier, "summary-second-manual.ready")).catch(() => undefined)),
-        "Summary owner and peers did not initialize",
+          Boolean(await fs.stat(path.join(barrier, "summary-peer.ready")).catch(() => undefined)),
+        "Summary owner and peer did not initialize",
       )
 
       await fs.writeFile(path.join(barrier, "summary-owner.start"), "start")
@@ -521,6 +515,11 @@ describe("durable cross-process Session prompt ownership", () => {
         "Manual summary did not release the exact durable prompt owner",
       )
 
+      const manualRepeat = spawn("summarize", sessionID, "-", "summary-manual-repeat", "repeat exact summary")
+      await waitFor(
+        async () => Boolean(await fs.stat(path.join(barrier, "summary-manual-repeat.ready")).catch(() => undefined)),
+        "Repeated manual summary worker did not initialize",
+      )
       await fs.writeFile(path.join(barrier, "summary-manual-repeat.start"), "start")
       await waitFor(
         async () =>
@@ -544,6 +543,11 @@ describe("durable cross-process Session prompt ownership", () => {
         "Repeated manual summary did not release its exact durable prompt owner",
       )
 
+      const autoRepeat = spawn("summarize-auto", sessionID, "-", "summary-auto-repeat", "repeat exact summary")
+      await waitFor(
+        async () => Boolean(await fs.stat(path.join(barrier, "summary-auto-repeat.ready")).catch(() => undefined)),
+        "Repeated automatic summary worker did not initialize",
+      )
       await fs.writeFile(path.join(barrier, "summary-auto-repeat.start"), "start")
       await waitFor(
         async () =>
@@ -577,9 +581,14 @@ describe("durable cross-process Session prompt ownership", () => {
           .promptRequests()
           .filter((request) =>
             JSON.stringify(request.body).includes(
-              "Write a concise natural-language continuation summary as an ordinary assistant message.",
+              "natural-language continuation summary as an ordinary assistant message.",
             ),
           )
+      const secondManual = spawn("summarize", sessionID, "-", "summary-second-manual", "summarize new material")
+      await waitFor(
+        async () => Boolean(await fs.stat(path.join(barrier, "summary-second-manual.ready")).catch(() => undefined)),
+        "Second manual summary worker did not initialize",
+      )
       await fs.writeFile(path.join(barrier, "summary-second-manual.start"), "start")
       await waitFor(
         () => compactionProviderRequests().length === 2,

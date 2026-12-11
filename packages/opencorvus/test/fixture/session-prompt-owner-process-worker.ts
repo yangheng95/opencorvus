@@ -257,7 +257,11 @@ async function run() {
 
 try {
   const output = await run()
-  await Instance.disposeAll()
+  const { Server } = await import("@/server/server")
+  const settled = await Server.settleCurrentProcessExecution("Session prompt owner worker complete", {
+    disposeInstances: () => Instance.disposeAll(),
+  })
+  await Server.releaseRuntimeHandoff(settled.releaseHandoff)
   console.log(JSON.stringify(output))
   Database.close()
 } catch (error) {

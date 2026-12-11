@@ -345,6 +345,10 @@ else {
   try {
     await resume()
   } finally {
-    await Instance.disposeAll()
+    const { Server } = await import("@/server/server")
+    const settled = await Server.settleCurrentProcessExecution("Mission transport recovery complete", {
+      disposeInstances: () => Instance.disposeAll(),
+    })
+    await Server.releaseRuntimeHandoff(settled.releaseHandoff)
   }
 }
