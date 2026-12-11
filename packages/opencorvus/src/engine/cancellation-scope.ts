@@ -7,6 +7,7 @@ import { createTaskCancellationIncomplete } from "./cancellation-error"
 import type { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import type { ProjectDeletionAdmission } from "@/project/instance"
 import { Database } from "@/storage/db"
+import { Log } from "@/util/log"
 
 type SessionInfo = Awaited<ReturnType<typeof Session.get>>
 type PromptSession = Pick<SessionInfo, "id" | "directory">
@@ -20,11 +21,11 @@ function resolveProjectDeletionAdmission(
 }
 
 const DEFAULT_PROMPT_SETTLE_INACTIVITY_MS = 5_000
+const log = Log.create({ service: "execution.cancellation" })
 
 async function publishCancelledInputOccurrence(input: {
   session: PromptSession
   receipt: SessionPromptState.CancellationReceipt
-  signal?: AbortSignal
   projectDeletionAdmission?: ProjectDeletionAdmissionSource
 }): Promise<void> {
   const inputMessageID = input.receipt.inputMessageID
@@ -35,10 +36,32 @@ async function publishCancelledInputOccurrence(input: {
     {
       inputMessageID,
       promptGenerationOwner: input.receipt.owner,
-      signal: input.signal,
       projectDeletionAdmission: resolveProjectDeletionAdmission(input.projectDeletionAdmission),
     },
   )
+}
+
+/** An admitted cancellation belongs to its physical owner, not to a request's wait budget. */
+function completeCancelledPrompt(input: {
+  session: PromptSession
+  receipt: SessionPromptState.CancellationReceipt
+  projectDeletionAdmission?: ProjectDeletionAdmissionSource
+  publishTerminalStatus?: boolean
+}): Promise<void> {
+  const completion = input.receipt.finished.then(async () => {
+    if (input.publishTerminalStatus !== false) await publishCancelledInputOccurrence(input)
+    SessionPromptState.clearCancellationReceipt(input.session.id, input.receipt.owner)
+  })
+  // The bounded waiter can finish first. Keep observing errors from the original
+  // completion without turning a failed publication into successful reuse.
+  void completion.catch((error: unknown) => {
+    log.error("admitted prompt cancellation could not settle", {
+      sessionID: input.session.id,
+      inputMessageID: input.receipt.inputMessageID,
+      errorName: error instanceof Error ? error.name : typeof error,
+    })
+  })
+  return completion
 }
 
 export function cancelSessionPromptInScope(input: {
@@ -88,32 +111,22 @@ export async function awaitSessionPromptFinishedInScope(input: {
   /** Retention controls preserve historical lifecycle facts instead of making status publication a veto. */
   publishTerminalStatus?: boolean
 }): Promise<boolean> {
-  input.signal?.throwIfAborted()
   const handle = input.handle ?? "SessionPrompt.finish"
   const receipt = SessionPromptState.cancellationReceipt(input.session.id, input.session.directory)
-  if (!receipt && !SessionPromptState.hasOwnedPrompt(input.session.id, input.session.directory)) return false
+  if (!receipt && !SessionPromptState.hasOwnedPrompt(input.session.id, input.session.directory)) {
+    input.signal?.throwIfAborted()
+    return false
+  }
+  const completion = receipt ? completeCancelledPrompt({ ...input, receipt }) : undefined
   try {
     await waitForPromptFinishAfterInactivity({
       sessionID: input.session.id,
       directory: input.session.directory,
-      promptFinished: receipt?.finished,
+      promptFinished: completion,
       inactivityTimeoutMs: input.inactivityTimeoutMs ?? DEFAULT_PROMPT_SETTLE_INACTIVITY_MS,
       label: handle,
       signal: input.signal,
     })
-    if (receipt) {
-      input.signal?.throwIfAborted()
-      if (input.publishTerminalStatus !== false) {
-        await publishCancelledInputOccurrence({
-          session: input.session,
-          receipt,
-          signal: input.signal,
-          projectDeletionAdmission: input.projectDeletionAdmission,
-        })
-      }
-      input.signal?.throwIfAborted()
-      SessionPromptState.clearCancellationReceipt(input.session.id, receipt.owner)
-    }
     return true
   } catch (cause) {
     throw createTaskCancellationIncomplete({
@@ -204,10 +217,9 @@ export async function assertSessionPromptSubtreeFinished(input: {
   projectDeletionAdmission?: ProjectDeletionAdmissionSource
   publishTerminalStatus?: boolean
 }): Promise<void> {
-  input.signal?.throwIfAborted()
   const handle = input.handle ?? "SessionPrompt.cancel"
   const failures = [...(input.failures ?? [])]
-  const settled = await Promise.allSettled(
+  const settlement = Promise.allSettled(
     input.sessions.map((session) =>
       awaitSessionPromptFinishedInScope({
         session,
@@ -220,6 +232,8 @@ export async function assertSessionPromptSubtreeFinished(input: {
       }),
     ),
   )
+  input.signal?.throwIfAborted()
+  const settled = await settlement
   for (const result of settled) {
     if (result.status === "rejected") failures.push(result.reason)
   }
@@ -285,12 +299,10 @@ export async function terminateOwnedSessionPromptInScope(input: {
     await waitForPromptFinishAfterInactivity({
       sessionID: input.session.id,
       directory: input.session.directory,
-      promptFinished: receipt.finished,
+      promptFinished: completeCancelledPrompt({ session: input.session, receipt }),
       inactivityTimeoutMs: input.inactivityTimeoutMs ?? DEFAULT_PROMPT_SETTLE_INACTIVITY_MS,
       label: handle,
     })
-    await publishCancelledInputOccurrence({ session: input.session, receipt })
-    SessionPromptState.clearCancellationReceipt(input.session.id, input.owner)
     return true
   } catch (cause) {
     throw createTaskCancellationIncomplete({ handle, cause })

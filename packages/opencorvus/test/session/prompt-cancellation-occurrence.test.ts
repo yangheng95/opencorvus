@@ -1,6 +1,11 @@
 import { afterEach, expect, test } from "bun:test"
 import { createRightSidebarConversationSession } from "@/chat/session"
-import { terminateOwnedSessionPromptInScope } from "@/engine/cancellation-scope"
+import {
+  assertSessionPromptSubtreeFinished,
+  awaitSessionPromptFinishedInScope,
+  cancelSessionPromptInScope,
+  terminateOwnedSessionPromptInScope,
+} from "@/engine/cancellation-scope"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
@@ -12,6 +17,7 @@ import { SessionStatus } from "@/session/status"
 import { publishSessionStatus } from "@/session/status-publication"
 import { Database, eq } from "@/storage/db"
 import { MessageTable } from "@/session/session.sql"
+import { withTimeout } from "@/util/await-with-timeout"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(async () => {
@@ -32,7 +38,7 @@ async function userInput(sessionID: string, pendingDelivery = false) {
   })
 }
 
-async function ownedInput(status?: SessionStatus.Info) {
+async function ownedInput(status?: SessionStatus.Info, finishOnAbort = true) {
   const session = await createRightSidebarConversationSession("work")
   const input = await userInput(session.id)
   const owner = SessionPromptState.start(session.id, session.directory)
@@ -42,14 +48,9 @@ async function ownedInput(status?: SessionStatus.Info) {
     await publishSessionStatus(session, status, { inputMessageID: input.id, promptGenerationOwner: owner })
   }
   let finish: Promise<void> | undefined
-  owner.addEventListener(
-    "abort",
-    () => {
-      finish = SessionPromptState.finish(session.id, owner, session.directory)
-    },
-    { once: true },
-  )
-  return { session, input, owner, finish: () => finish }
+  const complete = () => (finish ??= SessionPromptState.finish(session.id, owner, session.directory))
+  if (finishOnAbort) owner.addEventListener("abort", () => void complete(), { once: true })
+  return { session, input, owner, finish: () => finish, complete }
 }
 
 function inputFact(sessionID: string, inputMessageID: string) {
@@ -195,4 +196,225 @@ for (const route of ["session", "coding/work/session"]) {
       },
     })
   }, 30_000)
+
+  test(`${route} abort completes its admitted input after the request wait expires`, async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const owned = await ownedInput({ type: "streaming" }, false)
+        try {
+          const response = await Server.App().request(`/${route}/${owned.session.id}/abort`, {
+            method: "POST",
+            headers: { "x-opencorvus-directory": project.path },
+          })
+          const body = await response.json()
+          expect({
+            http: response.status,
+            name: body.name,
+            handle: body.data?.handle,
+            aborted: owned.owner.aborted,
+          }).toEqual({
+            http: 409,
+            name: "TaskCancellationIncompleteError",
+            handle: route === "session" ? "session.abort" : "coding.work.session.abort",
+            aborted: true,
+          })
+          const receipt = SessionPromptState.cancellationReceipt(owned.session.id, owned.session.directory)
+          expect(receipt?.inputMessageID).toBe(owned.input.id)
+          await owned.complete()
+          await withTimeout(receipt!.reusable, 2_000, "late public cancellation receipt reuse")
+          expect(inputFact(owned.session.id, owned.input.id)).toEqual({
+            sessionID: owned.session.id,
+            inputMessageID: owned.input.id,
+            status: {
+              type: "terminal",
+              reason: "aborted",
+              error: route === "session" ? "session aborted" : "Work stopped",
+            },
+          })
+
+          const next = await userInput(owned.session.id)
+          const nextOwner = SessionPromptState.start(owned.session.id, owned.session.directory)
+          if (!nextOwner) throw new Error("Expected the next physical Prompt owner")
+          SessionStatus.beginExecutionOccurrence(owned.session.id, next.id, nextOwner)
+          await publishSessionStatus(
+            owned.session,
+            { type: "streaming" },
+            { inputMessageID: next.id, promptGenerationOwner: nextOwner },
+          )
+          expect(inputFact(owned.session.id, next.id)).toEqual({
+            sessionID: owned.session.id,
+            inputMessageID: next.id,
+            status: { type: "streaming" },
+          })
+          await SessionStatus.settleAcceptedExecutionOccurrence(owned.session.id, nextOwner)
+          await SessionPromptState.finish(owned.session.id, nextOwner, owned.session.directory)
+        } finally {
+          await owned.complete()
+          await awaitSessionPromptFinishedInScope({ session: owned.session, handle: "late cancellation test cleanup" })
+        }
+      },
+    })
+  }, 30_000)
 }
+
+test("a caller signal retains the original receipt's physical completion and idle history", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const owned = await ownedInput({ type: "idle" }, false)
+      cancelSessionPromptInScope({
+        session: owned.session,
+        origin: createExecutionCancellationOrigin({
+          actor: "runtime",
+          source: "process.shutdown",
+          surface: "runtime",
+          reason: "release idle physical resources",
+          targetSessionID: owned.session.id,
+        }),
+        settleBeforeReuse: true,
+      })
+      const receipt = SessionPromptState.cancellationReceipt(owned.session.id, owned.session.directory)
+      const caller = new AbortController()
+      try {
+        const waiting = awaitSessionPromptFinishedInScope({
+          session: owned.session,
+          handle: "caller signal",
+          signal: caller.signal,
+          publishTerminalStatus: false,
+        })
+        caller.abort(new Error("request wait ended"))
+        await expect(waiting).rejects.toMatchObject({
+          name: "TaskCancellationIncompleteError",
+          data: { handle: "caller signal", cause: "request wait ended" },
+        })
+        await owned.complete()
+        await withTimeout(receipt!.reusable, 2_000, "caller-aborted cancellation receipt reuse")
+        expect(inputFact(owned.session.id, owned.input.id)).toEqual({
+          sessionID: owned.session.id,
+          inputMessageID: owned.input.id,
+          status: { type: "idle" },
+        })
+      } finally {
+        await owned.complete()
+        await awaitSessionPromptFinishedInScope({
+          session: owned.session,
+          handle: "caller signal test cleanup",
+          publishTerminalStatus: false,
+        })
+      }
+    },
+  })
+}, 30_000)
+
+test("parallel exact-owner cancellations settle their original inputs after bounded waits", async () => {
+  await using first = await memoryProject("late-exact-owner-first")
+  await using second = await memoryProject("late-exact-owner-second")
+  const results = await Promise.allSettled(
+    [first, second].map((project) =>
+      Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const owned = await ownedInput({ type: "streaming" }, false)
+          try {
+            await expect(
+              terminateOwnedSessionPromptInScope({
+                session: owned.session,
+                owner: owned.owner,
+                inactivityTimeoutMs: 30,
+                handle: "parallel exact owner",
+                origin: createExecutionCancellationOrigin({
+                  actor: "runtime",
+                  source: "process.shutdown",
+                  surface: "runtime",
+                  reason: "late exact owner settlement",
+                  targetSessionID: owned.session.id,
+                }),
+              }),
+            ).rejects.toMatchObject({
+              name: "TaskCancellationIncompleteError",
+              data: { handle: "parallel exact owner" },
+            })
+            const receipt = SessionPromptState.cancellationReceipt(owned.session.id, owned.session.directory)
+            await owned.complete()
+            await withTimeout(receipt!.reusable, 2_000, "exact-owner late cancellation receipt reuse")
+            return {
+              expected: {
+                sessionID: owned.session.id,
+                inputMessageID: owned.input.id,
+                status: { type: "terminal", reason: "aborted", error: "late exact owner settlement" },
+              },
+              actual: inputFact(owned.session.id, owned.input.id),
+            }
+          } finally {
+            await owned.complete()
+            await awaitSessionPromptFinishedInScope({ session: owned.session, handle: "exact owner test cleanup" })
+          }
+        },
+      }),
+    ),
+  )
+  expect(
+    results.map((result) => (result.status === "fulfilled" ? result.value.actual : { error: result.reason.name })),
+  ).toEqual(
+    results.map((result) =>
+      result.status === "fulfilled" ? result.value.expected : { expected: "settled original input" },
+    ),
+  )
+}, 30_000)
+
+test("an already-aborted subtree waiter retains completion for every admitted input", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const owned = await Promise.all([ownedInput({ type: "streaming" }, false), ownedInput({ type: "idle" }, false)])
+      const receipts = owned.map(
+        (item) =>
+          cancelSessionPromptInScope({
+            session: item.session,
+            origin: createExecutionCancellationOrigin({
+              actor: "runtime",
+              source: "process.shutdown",
+              surface: "runtime",
+              reason: "finish admitted subtree",
+              targetSessionID: item.session.id,
+            }),
+            settleBeforeReuse: true,
+          })!,
+      )
+      const caller = new AbortController()
+      caller.abort(new Error("subtree request ended"))
+      try {
+        await expect(
+          assertSessionPromptSubtreeFinished({ sessions: owned.map((item) => item.session), signal: caller.signal }),
+        ).rejects.toBe(caller.signal.reason)
+        await Promise.all(owned.map((item) => item.complete()))
+        await withTimeout(
+          Promise.all(receipts.map((receipt) => receipt.reusable)),
+          2_000,
+          "already-aborted subtree receipt reuse",
+        )
+        expect(owned.map((item) => inputFact(item.session.id, item.input.id))).toEqual(
+          owned.map((item, index) => ({
+            sessionID: item.session.id,
+            inputMessageID: item.input.id,
+            status:
+              index === 0
+                ? { type: "terminal", reason: "aborted", error: "finish admitted subtree" }
+                : { type: "idle" },
+          })),
+        )
+      } finally {
+        await Promise.all(
+          owned.map(async (item) => {
+            await item.complete()
+            await awaitSessionPromptFinishedInScope({ session: item.session, handle: "subtree test cleanup" })
+          }),
+        )
+      }
+    },
+  })
+}, 30_000)

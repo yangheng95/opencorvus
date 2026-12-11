@@ -186,6 +186,12 @@ synchronously finish the owner. Physical completion, captured-input publication
 and receipt/reuse release keep their existing order. Ordinary Session and right
 sidebar abort share this publication path; Task and Mission domain closure keep
 their independent durable assignment authority and retention policy.
+An admitted receipt's physical-completion chain owns that publication and reuse
+release. Inactivity deadlines and caller abort signals bound only the request's
+wait: they do not cancel settlement when physical cleanup completes later.
+Exact-owner and subtree waits attach to the same completion contract, including
+an already-aborted caller. Physical or publication errors retain the receipt and
+are observed independently of whether a request is still waiting.
 The handoff transaction reads the canonical lifecycle and writes new recovery
 evidence/ingress only for active Task occurrences. Cancelling and terminal Tasks
 retain their existing cancellation or conversation-input authority. All physically
