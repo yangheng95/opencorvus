@@ -2485,12 +2485,15 @@ button.release-notes-row:focus-visible {
 }
 
 .about-runtime__summary > div + div {
-  border-left: var(--oc-border-width) solid var(--divider-soft);
+  border-left: var(--oc-border-width) solid var(--border);
 }
 
 .about-runtime__summary span {
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .about-runtime__summary strong {
@@ -2638,7 +2641,7 @@ button.release-notes-row:focus-visible {
 
   .about-runtime__summary > div + div {
     border-left: 0;
-    border-top: var(--oc-border-width) solid var(--divider-soft);
+    border-top: var(--oc-border-width) solid var(--border);
   }
 
   .about-hero__version {
@@ -4216,10 +4219,22 @@ button.release-notes-row:focus-visible {
 .provider-stat-strip {
   display: flex;
   align-items: center;
-  gap: var(--ui-gap-xl);
+  gap: var(--ui-gap-sm);
   flex-wrap: wrap;
-  color: var(--text-muted);
+  color: var(--text-soft);
   font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.provider-stat-strip > span {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-pill);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
 }
 .provider-head-actions {
   grid-area: actions;

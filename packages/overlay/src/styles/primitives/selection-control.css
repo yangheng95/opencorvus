@@ -34,7 +34,7 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border: var(--oc-border-width) solid var(--border-strong);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 28%, transparent);
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-on-accent);
@@ -43,6 +43,11 @@
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard),
     transform var(--ui-duration-fast) var(--ui-timing-spring);
+}
+
+.oc-checkbox:not([data-disabled]):hover .oc-checkbox-control:not([data-checked]):not([data-indeterminate]) {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border-hover));
+  background: var(--surface-hover);
 }
 
 .oc-checkbox-control[data-checked],
@@ -63,13 +68,18 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border: var(--oc-border-width) solid var(--border-hover);
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 28%, transparent);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   transition:
     background var(--ui-duration-fast),
     border-color var(--ui-duration-fast),
     box-shadow var(--ui-duration-fast);
+}
+
+.oc-radio:not([data-disabled]):hover .oc-radio-control:not([data-checked]) {
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--border-hover));
+  background: var(--surface-hover);
 }
 
 .oc-radio-control[data-checked] {

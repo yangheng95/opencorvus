@@ -181,11 +181,6 @@
   gap: var(--ui-gap-md);
 }
 
-.oc-feedback.mailbox-panel__load-feedback[data-tone="error"] {
-  border-color: color-mix(in srgb, var(--bad) 26%, var(--border));
-  background: color-mix(in srgb, var(--bad) 7%, var(--surface-satin));
-}
-
 .oc-feedback.mailbox-panel__load-feedback .oc-feedback__actions {
   width: 100%;
   justify-content: flex-start;

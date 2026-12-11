@@ -15,6 +15,7 @@ import { formatErrorDetails, reportError } from "../../services/diagnostics"
 import { localeOptions, localeTag, t } from "../../utils/i18n"
 import { Button } from "../ui/Button"
 import { Dialog } from "../ui/Dialog"
+import { Icon } from "../ui/Icon"
 import { Menubar } from "../ui/Menubar"
 import { Slider } from "../ui/Slider"
 
@@ -648,6 +649,7 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                     >
                       {t("titlebar.adjust_zoom")}
                     </MenuItem>
+                    <MenuSeparator />
                     <Menubar.RadioGroup
                       class="titlebar-theme-options titlebar-theme-options-menubar"
                       aria-label={t("settings.theme.label")}
@@ -667,10 +669,14 @@ export function TitlebarMenubar(props: { onNewChat: () => Promise<void> }) {
                           >
                             <span class="titlebar-theme-option-swatch" data-theme={item.id} aria-hidden="true" />
                             <span class="titlebar-theme-option-label">{t(`settings.theme.${item.i18nSlug}`)}</span>
+                            <Show when={settingsStore.theme === item.id}>
+                              <Icon name="check" size="compact" class="titlebar-theme-option-check" />
+                            </Show>
                           </Menubar.RadioItem>
                         )}
                       </For>
                     </Menubar.RadioGroup>
+                    <MenuSeparator />
                     <Show when={nextLocale()}>
                       {(target) => (
                         <MenuItem onClick={switchLanguage} testid="titlebar-toggle-locale">

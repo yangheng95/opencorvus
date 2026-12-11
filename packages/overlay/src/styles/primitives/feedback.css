@@ -16,24 +16,24 @@
 }
 
 .oc-feedback[data-tone]:not([data-tone="neutral"]) {
-  border-color: color-mix(in srgb, var(--oc-feedback-tone) 24%, var(--divider-soft));
+  border-color: color-mix(in srgb, var(--oc-feedback-tone) 26%, var(--border));
 }
 
 .oc-feedback[data-tone="info"] {
   --oc-feedback-tone: var(--info);
-  --oc-feedback-fill: var(--info-dim);
+  --oc-feedback-fill: color-mix(in srgb, var(--info) 7%, var(--surface));
 }
 .oc-feedback[data-tone="success"] {
   --oc-feedback-tone: var(--good);
-  --oc-feedback-fill: var(--good-dim);
+  --oc-feedback-fill: color-mix(in srgb, var(--good) 7%, var(--surface));
 }
 .oc-feedback[data-tone="warning"] {
   --oc-feedback-tone: var(--warn);
-  --oc-feedback-fill: var(--warn-dim);
+  --oc-feedback-fill: color-mix(in srgb, var(--warn) 8%, var(--surface));
 }
 .oc-feedback[data-tone="error"] {
   --oc-feedback-tone: var(--bad);
-  --oc-feedback-fill: var(--bad-dim);
+  --oc-feedback-fill: color-mix(in srgb, var(--bad) 7%, var(--surface));
 }
 
 .oc-feedback__copy {

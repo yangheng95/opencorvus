@@ -348,9 +348,10 @@
 .msg-tool-error {
   margin: var(--ui-gap-sm) 0 var(--ui-gap-md) 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-soft);
-  background: var(--bad-dim);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 24%, transparent);
+  border-radius: var(--oc-radius-medium);
+  background: color-mix(in srgb, var(--bad) 7%, var(--surface));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 26%, var(--border));
+  box-shadow: var(--surface-highlight-bevel);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-reading);
   font-family: var(--mono);
@@ -363,6 +364,7 @@
 .msg-assistant-error {
   font-family: inherit;
   white-space: normal;
+  color: var(--text);
 }
 
 .msg-assistant-error[data-cancelled="true"] {
@@ -376,6 +378,11 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-gap-sm);
+  color: var(--bad);
+}
+
+.msg-assistant-error[data-cancelled="true"] .msg-assistant-error__heading {
+  color: var(--text-strong);
 }
 
 .msg-assistant-error__details {
@@ -384,12 +391,15 @@
 }
 
 .msg-assistant-error__reason {
-  margin: var(--ui-gap-xs) 0;
+  margin: var(--ui-gap-sm) 0 0;
+  padding-top: var(--ui-gap-sm);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 16%, var(--divider-soft));
   max-height: calc(var(--ui-font-body) * var(--ui-line-height-normal) * 4);
   overflow: auto;
   font-family: inherit;
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-normal);
+  color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1798,7 +1808,7 @@ button.msg-source-chip .msg-source-chip__filename {
   min-width: 0;
   margin: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   color: var(--text-soft);

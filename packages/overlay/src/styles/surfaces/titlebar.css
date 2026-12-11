@@ -264,6 +264,12 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   white-space: nowrap;
 }
 
+.titlebar-theme-option-check {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--accent-fg);
+}
+
 .titlebar-theme-option-swatch {
   width: calc(12px * var(--ui-scale));
   height: calc(12px * var(--ui-scale));
@@ -411,12 +417,14 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   padding-top: var(--ui-gap-md);
 }
 
-/* group title (e.g. "Theme", "Locale") — plain subheader, no pill chrome. */
+/* group title (e.g. "View") — crisp uppercase eyebrow matching satin menu rhythm. */
 .titlebar-menubar-group-title {
   padding: var(--ui-gap-xs) var(--ui-gap-md) var(--ui-gap-3xs);
   color: var(--text-muted);
-  font-weight: var(--ui-font-weight-medium);
-  letter-spacing: var(--ui-letter-spacing-normal);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-strong);
+  letter-spacing: var(--ui-letter-spacing-loose);
+  text-transform: uppercase;
 }
 
 .titlebar-menubar-item {
@@ -443,10 +451,16 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
 
 .titlebar-menubar-item-meta {
   color: var(--text-soft);
+  font-family: var(--mono);
   font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
   flex: 0 0 auto;
   max-width: 46%;
+  padding: var(--ui-gap-3xs) var(--ui-gap-xs);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-xs);
+  background: var(--surface-inset);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -155,7 +155,7 @@
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: 0 var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--oc-text-field-surface);
   box-shadow: inset 0 1px 1px color-mix(in srgb, var(--ui-shadow-tone) 18%, transparent);
@@ -163,6 +163,11 @@
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
     background var(--ui-duration-fast) var(--ui-timing-standard),
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
+}
+
+.oc-text-field[data-variant="search"]:hover:not(:focus-within),
+.oc-text-field[data-variant="group"]:hover:not(:focus-within) {
+  border-color: var(--border-hover);
 }
 
 .oc-text-field[data-variant="search"]:focus-within {
