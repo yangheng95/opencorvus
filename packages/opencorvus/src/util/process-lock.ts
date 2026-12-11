@@ -146,9 +146,10 @@ export async function withSharedJsonFactLock<T>(input: {
   // for the file lock while every other caller of the same file fails with an
   // error naming the wrong lock. It must still end, though — waiting forever
   // would turn a re-entrant acquisition into a hang instead of an error.
+  const lockKey = Filesystem.normalizeForCompare(input.filepath)
   return withKeyedLock(
     input.locks,
-    input.filepath,
+    lockKey,
     () => withProcessLock(input.filepath, { realpath: false, retries: CROSS_PROCESS_LOCK_RETRY }, input.run),
     SHARED_JSON_FACT_QUEUE_TIMEOUT_MS,
   )

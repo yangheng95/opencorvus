@@ -31,6 +31,22 @@ describe("Round 14: util/frontmatter safe engine contract", () => {
       delete g[key]
     }
   })
+
+  test("normalizes non-mapping YAML and JSON frontmatter values to an empty record", () => {
+    const cases = [
+      "---\njust a scalar string\n---\nbody\n",
+      "---\n- item1\n- item2\n---\nbody\n",
+      "---\n2026-12-11\n---\nbody\n",
+      "---json\nnull\n---\nbody\n",
+      '---json\n["a","b"]\n---\nbody\n',
+      '---json\n"scalar"\n---\nbody\n',
+    ]
+    for (const source of cases) {
+      const parsed = parseFrontmatter(source)
+      expect(parsed.data).toEqual({})
+      expect(parsed.content).toBe("body\n")
+    }
+  })
 })
 
 describe("Round 14: util/log-safety serialization and sanitization contract", () => {

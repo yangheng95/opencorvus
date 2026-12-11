@@ -61,7 +61,13 @@ export function proxiedFetchInit<T extends ProxyFetchInit>(
 }
 
 export function authenticatedProxyUrl(rawUrl: string, username?: string, password?: string): string {
+  if (/[\x00-\x1f\x7f]/.test(rawUrl)) {
+    throw new Error("Network proxy URL cannot contain control characters")
+  }
   const parsed = new URL(rawUrl)
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported network proxy URL scheme: ${parsed.protocol}`)
+  }
   // URL setters preserve percent escapes; these fields are raw identities,
   // so encode them once before transports decode URL userinfo.
   if (username) parsed.username = encodeURIComponent(username)

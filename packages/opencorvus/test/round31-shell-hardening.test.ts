@@ -60,6 +60,10 @@ describe("Round 31: shell/pid-guard zsh recursion and negative PGID protection",
     const negAfterSig = runKill("kill -9 -999991")
     const negAfterDoubleDash = runKill("kill -- -999992")
     const negAfterFlagS = runKill("kill -s TERM -999991")
+    const broadcastNegOne = runKill("kill -9 -1")
+    const broadcastDoubleDash = runKill("kill -- -1")
+    const groupZero = runKill("kill -TERM 0")
+    const groupNegZero = runKill("kill -- -0")
     const listSignal = runKill("kill -l 9")
 
     expect({
@@ -67,6 +71,10 @@ describe("Round 31: shell/pid-guard zsh recursion and negative PGID protection",
       negAfterSig: { status: negAfterSig.status, stderr: negAfterSig.stderr.trim() },
       negAfterDoubleDash: { status: negAfterDoubleDash.status, stderr: negAfterDoubleDash.stderr.trim() },
       negAfterFlagS: { status: negAfterFlagS.status, stderr: negAfterFlagS.stderr.trim() },
+      broadcastNegOne: { status: broadcastNegOne.status, stderr: broadcastNegOne.stderr.trim() },
+      broadcastDoubleDash: { status: broadcastDoubleDash.status, stderr: broadcastDoubleDash.stderr.trim() },
+      groupZero: { status: groupZero.status, stderr: groupZero.stderr.trim() },
+      groupNegZero: { status: groupNegZero.status, stderr: groupNegZero.stderr.trim() },
       listSignalStatus: listSignal.status,
       listSignalStdout: listSignal.stdout.trim(),
     }).toEqual({
@@ -74,6 +82,10 @@ describe("Round 31: shell/pid-guard zsh recursion and negative PGID protection",
       negAfterSig: { status: 1, stderr: "opencorvus: refused to kill protected process -999991" },
       negAfterDoubleDash: { status: 1, stderr: "opencorvus: refused to kill protected process -999992" },
       negAfterFlagS: { status: 1, stderr: "opencorvus: refused to kill protected process -999991" },
+      broadcastNegOne: { status: 1, stderr: "opencorvus: refused to kill broadcast/group process target -1" },
+      broadcastDoubleDash: { status: 1, stderr: "opencorvus: refused to kill broadcast/group process target -1" },
+      groupZero: { status: 1, stderr: "opencorvus: refused to kill broadcast/group process target 0" },
+      groupNegZero: { status: 1, stderr: "opencorvus: refused to kill broadcast/group process target -0" },
       listSignalStatus: 0,
       listSignalStdout: "KILL",
     })

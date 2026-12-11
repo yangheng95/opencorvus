@@ -20,9 +20,9 @@ export class NetworkProxyTransportOwner {
     this.retryRetiringAgents()
     const current = this.agents.get(scope)
     if (current?.proxyUrl === proxyUrl) return current.dispatcher
-    if (current) this.retire(current.dispatcher)
     const dispatcher = this.createDispatcher(proxyUrl)
     this.agents.set(scope, { proxyUrl, dispatcher })
+    if (current) this.retire(current.dispatcher)
     return dispatcher
   }
 

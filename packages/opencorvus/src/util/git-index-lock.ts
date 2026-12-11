@@ -91,15 +91,34 @@ export async function prepareGitIndexLock(input: {
       : error
   }
   if (lock) {
-    const observed = await fs.lstat(lockPath, { bigint: true })
-    if (!observed.isFile() || observed.dev !== lock.fingerprint.device || observed.ino !== lock.fingerprint.inode) {
-      throw new Error(`Git index lock ownership changed before close completed: ${lockPath}`, { cause: failure })
+    try {
+      const observed = await fs.lstat(lockPath, { bigint: true })
+      if (!observed.isFile() || observed.dev !== lock.fingerprint.device || observed.ino !== lock.fingerprint.inode) {
+        throw new Error(`Git index lock ownership changed before close completed: ${lockPath}`, { cause: failure })
+      }
+      // Windows finalizes write timestamps when the handle closes.
+      lock = { path: lockPath, fingerprint: gitIndexFingerprint(observed) }
+    } catch (error) {
+      lock = undefined
+      failure = failure
+        ? new AggregateError(
+            [failure, error],
+            `Git index lock verification failed after preparation failure for ${input.label}`,
+          )
+        : error
     }
-    // Windows finalizes write timestamps when the handle closes.
-    lock = { path: lockPath, fingerprint: gitIndexFingerprint(observed) }
   }
   if (failure) {
-    if (lock) await removeOwnedGitIndexLock(lock)
+    if (lock) {
+      try {
+        await removeOwnedGitIndexLock(lock)
+      } catch (cleanupError) {
+        throw new AggregateError(
+          [failure, cleanupError],
+          `Git index lock cleanup failed after preparation failure for ${input.label}`,
+        )
+      }
+    }
     throw failure
   }
   return lock!

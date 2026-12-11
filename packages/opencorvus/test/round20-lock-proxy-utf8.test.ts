@@ -173,6 +173,27 @@ describe("Round 20: NetworkProxyTransportOwner single-flight retirement and disp
     await owner.dispose()
     expect(firstCloseAttempts).toBe(3)
   })
+
+  test("keeps the active dispatcher open and cached when creating a replacement dispatcher throws", async () => {
+    let closeCalls = 0
+    const owner = new NetworkProxyTransportOwner((proxyUrl) => {
+      if (proxyUrl.includes("broken")) throw new Error("invalid proxy dispatcher")
+      return {
+        proxyUrl,
+        close: async () => {
+          closeCalls += 1
+        },
+      } as unknown as ProxyAgent
+    })
+
+    const active = owner.dispatcher("llmProvider", "http://proxy-active.local:8080")
+    expect(() => owner.dispatcher("llmProvider", "http://proxy-broken.local:8080")).toThrow("invalid proxy dispatcher")
+    expect(closeCalls).toBe(0)
+    expect(owner.dispatcher("llmProvider", "http://proxy-active.local:8080")).toBe(active)
+
+    await owner.dispose()
+    expect(closeCalls).toBe(1)
+  })
 })
 
 describe("Round 20: decodeUtf8Prefix negative, NaN, fractional, and Infinity budgets", () => {

@@ -10,11 +10,22 @@ const disabledJsEngine = {
   },
 }
 
+function ensureFrontmatterRecord(parsed: unknown): Record<string, unknown> {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
+  const proto = Object.getPrototypeOf(parsed)
+  if (proto !== Object.prototype && proto !== null) return {}
+  return parsed as Record<string, unknown>
+}
+
 const options = {
   engines: {
     yaml: {
-      parse: (source: string) => loadYaml(source) ?? {},
+      parse: (source: string) => ensureFrontmatterRecord(loadYaml(source)),
       stringify: (data: object) => dumpYaml(data, { noRefs: true }),
+    },
+    json: {
+      parse: (source: string) => ensureFrontmatterRecord(JSON.parse(source)),
+      stringify: (data: object) => JSON.stringify(data, null, 2),
     },
     javascript: disabledJsEngine,
     js: disabledJsEngine,
