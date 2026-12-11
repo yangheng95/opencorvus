@@ -1,0 +1,117 @@
+{
+  "version": "0.1.64",
+  "reviewedParent": "2a8553b43cafa144ec6a88b2ee4e706611a603a9",
+  "signalContract": {
+    "oldMacJobID": 149850555367,
+    "sourceRunID": 48745252925,
+    "uploadedPrefixFiles": 241,
+    "totalFiles": 935,
+    "observedDifference": {
+      "expected": "KILL",
+      "actual": "SIGKILL"
+    },
+    "allEightProtectionErrorsMatched": true,
+    "productionChanged": false,
+    "repair": "Run the same shell native builtin signal query, assert successful concrete KILL/SIGKILL result, then compare guarded output exactly with it. Preserve all protected PID/group errors.",
+    "originalFileCheck": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/round31-shell-hardening.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 19.427,
+      "log": "shell-native-signal-contract.log"
+    },
+    "pass": 7,
+    "assertions": 17
+  },
+  "hookSource": {
+    "commit": "2a8553b43cafa144ec6a88b2ee4e706611a603a9",
+    "scope": "Reviewed original user requirement, complete production/caller/SDK/test changes. Owner independently committed and pushed; no message sent after user chose waiting.",
+    "notes": "Bilingual hook capability and upgrade impact now explain global-only trusted_hook_projects and explicit private-network HTTP opt-in. No complete network isolation or all DNS-rebinding immunity claim."
+  },
+  "hookCaseBudget": {
+    "initialCheck": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/declarative-hooks.test.ts",
+        "test/harness-round4-parity.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 215.446,
+      "log": "hooks-source-checks.log"
+    },
+    "firstFilePass": 10,
+    "firstFileFail": 2,
+    "firstFileUnhandledErrors": 1,
+    "trigger": "Whole-case explicit 30s deadline, including real git fixture, configuration, Session/MCP cold start, two streamed model-stub turns, real read tool, real hook and owned runtime retirement.",
+    "facts": [
+      "Final assistant reply finish=stop persisted at 09:34:03.528Z; tool-calls intermediate and real file read already completed.",
+      "Whole-case disposal began 09:34:06.250Z; missing physical settlement reports followed forced cleanup at 09:34:11Z.",
+      "The original exact missing-marker fact is retained and is not replaced with an invented success marker."
+    ],
+    "repair": "Remove the single new-case 30s override and use the existing repository runner 60s case budget. Production hook timeout, stream/resource policies and all actual event assertions unchanged.",
+    "finalCompleteFile": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/declarative-hooks.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 106.709,
+      "log": "hooks-current-case-budget.log"
+    },
+    "pass": 11,
+    "assertions": 75,
+    "newStopCaseSeconds": 27.60135,
+    "scope": "Local real Session/tool/hook path with streamed LLM stub; not a real external model or GUI acceptance."
+  },
+  "sharedWorkspaceLimit": {
+    "file": "packages/opencorvus/test/harness-round4-parity.test.ts",
+    "committedSourceCases": 9,
+    "observedCommittedCasesPassed": 9,
+    "uncommittedAdditionalCase": "10. Round 6 hardening",
+    "additionalCaseFailure": "clientShort was undefined during uncommitted LSP idle-sweep implementation.",
+    "gitDiffAddedLines": 153,
+    "includedInReviewedParent": false,
+    "action": "Preserve other owner source and tests; no modification or adoption of unfinished LSP work. New exact frozen-source CI remains required."
+  },
+  "notes": {
+    "version": "0.1.64",
+    "date": "2026-12-11",
+    "historicalVersionsPreserved": 99,
+    "totalVersions": 100,
+    "categories": {
+      "zh-CN": [
+        16,
+        7,
+        20,
+        10
+      ],
+      "en-US": [
+        16,
+        7,
+        20,
+        10
+      ]
+    },
+    "scope": "Current authored notes and complete prior history; platform CI and publication remain separate checks."
+  },
+  "models": {
+    "realExternalRequests": 0,
+    "credentialsUsed": false
+  },
+  "unmet": [
+    "Exact new-source complete CI on all three platforms and every required job",
+    "Canonical native plus exact paired website publication",
+    "Public and visible bilingual published-bundle verification"
+  ]
+}

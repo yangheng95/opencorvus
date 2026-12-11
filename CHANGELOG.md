@@ -17,7 +17,7 @@
 - Office 增加带真实页码的文档目录预览、横向文档与合并表格、宽表冻结列、堆叠和分析图表、基准线与趋势线，以及幻灯片旋转元素；同步生成、检查与技能说明。
 - 上下文压力过高时先裁剪历史长工具结果并重新计量，再决定是否摘要；原始结果完整保留，可查看裁剪事实与原文。
 - 提供可配置的操作系统沙箱、域名访问策略和 allow/ask/deny 权限规则；复合 Shell 命令按实际语法解析，拒绝规则优先。
-- 支持11类生命周期钩子、命令或 HTTP 回调，以及工具执行前的参数更新和真实回调输出。
+- 支持11类生命周期钩子、命令或 HTTP 回调，以及工具执行前的参数更新和真实回调输出。Stop 绑定真实轮次完成；项目钩子使用全局信任清单，HTTP 回调默认检查私网目标与解析结果并拒绝重定向。
 - 新增会话所属后台进程的查看、输出与停止工具，支持显式保留 Shell 环境；可配置语言服务器提供代码查询和编辑后诊断。
 - 提供短生命周期脚本工具，通过原权限系统组合只读代码与文件查询。
 - 文件编辑支持有界增量检查点，可回退文件并从对应对话处分叉；项目可配置工作区记忆写回。新增会话上下文与回退 API，并同步 SDK 和文档。
@@ -62,7 +62,7 @@
 
 #### 升级影响与已知限制
 
-- 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。
+- 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。仓库本地钩子须在用户全局 trusted_hook_projects 中授信，项目不能自行授信；内网 HTTP 钩子须显式设置 allow_private_network: true。
 - 代码智能需要可用且已配置的语言服务器；检查点数量有界，不代替项目备份。缓存效果依赖服务商、请求与历史变化，不保证固定命中率。
 - 数据库自动升级至版本19，保留用户数据并追加工具上下文裁剪事实、历史全文索引与持久消息队列；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
 - 使用定时触发历史 API 的外部客户端须接收新增 createdAt 和 nullable startedAt；未开始不再借用创建时间表示已执行，Run 自身时间语义保持。
@@ -84,7 +84,7 @@
 - Add document TOC previews with actual page numbers, landscape documents and merged tables, frozen spreadsheet columns, stacked and analytical charts, reference lines and trendlines, and rotated slide elements. Align generation, inspection and skill documentation.
 - Under context pressure, prune long historical tool results and remeasure the full request before deciding whether to summarize. Preserve original results and expose the pruning facts and original text.
 - Configure OS sandboxing, domain-access policies and allow/ask/deny permission rules. Parse compound shell syntax and give denial rules precedence.
-- Configure 11 lifecycle hook events with command or HTTP callbacks, pre-tool argument updates and actual callback output.
+- Configure 11 lifecycle hook events with command or HTTP callbacks, pre-tool argument updates and actual callback output. Bind Stop to actual turn completion, use a global trust list for project hooks, and check private HTTP targets and resolved addresses while rejecting redirects by default.
 - Inspect, read and stop session-owned background processes, and explicitly persist shell environments. Configured language servers provide code queries and diagnostics after edits.
 - Run short-lived scripts that combine read-only code and file queries through existing permissions.
 - Use bounded incremental file checkpoints to rewind files and fork the corresponding conversation. Configure workspace-memory writeback. Add session context and rewind APIs with matching SDK and documentation.
@@ -129,7 +129,7 @@
 
 #### Upgrade impact and known limitations
 
-- The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation.
+- The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation. Repository-local hooks require user-global trusted_hook_projects approval and cannot self-authorize; private-network HTTP hooks require explicit allow_private_network: true.
 - Code intelligence requires available, configured language servers. Bounded checkpoints do not replace project backups. Cache effectiveness depends on providers, requests and history changes; no fixed hit rate is guaranteed.
 - The database automatically migrates to version 19, preserving user data and adding tool-context pruning facts, historical full-text indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
 - External Fire-history API clients must accept added createdAt and nullable startedAt. Unstarted fires no longer report creation as execution; individual Run timestamps keep their existing meaning.

@@ -24,3 +24,5 @@
 - [输出结清与 Git 刷新合同](output-drain-and-git-contract.json)：真实大结果/错误帧等待写入后退出、原完整进程/RPC与Git元数据正向合同，50项126断言；旧CI部分失败及POSIX新来源验收边界保留。
 
 - [Office严格Provider输入合同](office-strict-provider-contract.json)：补齐当前严格协议的明确null占位，原完整7项8断言；保留504/935部分CI事实和正常push并发拒绝/普通同步证据。
+
+- [信号透传与 hook 来源复核](signal-and-hook-source-review.json)：macOS 原生名称、真实轮次回调11项75断言及整例预算；保留首次失败和共享 tree 未提交 LSP 用例的准确边界。

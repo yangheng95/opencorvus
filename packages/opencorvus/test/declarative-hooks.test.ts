@@ -704,5 +704,5 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         }
       },
     })
-  }, 30_000)
+  })
 })
