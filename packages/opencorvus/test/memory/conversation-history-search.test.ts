@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { Database, eq } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
 import { SessionTable } from "@/session/session.sql"
 import { Truncate } from "@/tool/truncation"
 import { Identifier } from "@/id/id"
@@ -78,9 +78,19 @@ async function persistAssistantTurn(input: {
   summary?: boolean
   author?: string
   toolNames?: string[]
+  attachments?: string[]
 }) {
   const messageID = Identifier.ascending("message")
   const parts: Message.Part[] = [
+    ...(input.attachments ?? []).map((filename, index) => ({
+      id: Identifier.ascending("part"),
+      sessionID: input.sessionID,
+      messageID,
+      type: "file" as const,
+      mime: "text/csv",
+      filename,
+      url: `file:///public/${index}.csv`,
+    })),
     ...(input.text
       ? [
           {
@@ -225,10 +235,7 @@ test("memory history_search and history_context retrieve Chinese/English user in
       const tool = await MemoryTool.init()
       const ctx = toolContext(active.id, Instance.project.id)
 
-      const searchRaw = await tool.execute(
-        { action: "history_search", query: "北仓对账 PDF", contextWindow: 1 },
-        ctx,
-      )
+      const searchRaw = await tool.execute({ action: "history_search", query: "北仓对账 PDF", contextWindow: 1 }, ctx)
       const searchPayload = JSON.parse(searchRaw.output) as ConversationHistory.SearchResponse
       expect(searchPayload.authority).toBe("historical_evidence_only")
       expect(searchPayload.results.map((item) => item.messageID)).toEqual([target.messageID])
@@ -330,11 +337,12 @@ test("history_search returns authoritative active matches through edits, archive
       ])
 
       const excludedCurrent = JSON.parse(
-        (await tool.execute({ action: "history_search", query: "beta_marker", excludeCurrentSession: true }, ctx)).output,
+        (await tool.execute({ action: "history_search", query: "beta_marker", excludeCurrentSession: true }, ctx))
+          .output,
       ) as ConversationHistory.SearchResponse
-      expect(excludedCurrent.results.map((item) => ({ sessionID: item.sessionID, messageID: item.messageID }))).toEqual([
-        { sessionID: activeSession.id, messageID: activeTurn.messageID },
-      ])
+      expect(excludedCurrent.results.map((item) => ({ sessionID: item.sessionID, messageID: item.messageID }))).toEqual(
+        [{ sessionID: activeSession.id, messageID: activeTurn.messageID }],
+      )
 
       await Session.removeMessage({ sessionID: archivedSession.id, messageID: turn.messageID })
       const afterDelete = JSON.parse(
@@ -585,8 +593,12 @@ test("history_search matches decomposed Unicode combining marks (NFD/NFC) and ha
 
       // Decomposed NFD query matches precomposed indexed text.
       const nfdQueryResult = JSON.parse(
-        (await tool.execute({ action: "history_search", query: "nai\u0308ve re\u0301sume\u0301", contextWindow: 0 }, ctx))
-          .output,
+        (
+          await tool.execute(
+            { action: "history_search", query: "nai\u0308ve re\u0301sume\u0301", contextWindow: 0 },
+            ctx,
+          )
+        ).output,
       ) as ConversationHistory.SearchResponse
       expect(nfdQueryResult.results.map((item) => item.messageID)).toEqual([precomposedTurn.messageID])
 
@@ -607,6 +619,223 @@ test("history_search matches decomposed Unicode combining marks (NFD/NFC) and ha
       const nulHit = nulResult.results.find((item) => item.messageID === nulTurn.messageID)!
       expect(nulHit.excerpt).toContain("nul_shared_marker")
       expect(nulHit.excerpt).toContain("nul_tail_keyword")
+    },
+  })
+})
+
+test("historical tools return complete budgeted JSON with explicit long-title previews and original identities", async () => {
+  await using project = await memoryProject("history-title-metadata-budget")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const title = `海岬482 / ${"公开交付记录 😀 ".repeat(4000)}`
+      const session = await Session.create({ kind: "assistant", title })
+      const text = "海岬482交付要求：PDF原件、CSV数据。"
+      const target = await persistUserTurn({ sessionID: session.id, text, created: 8000 })
+      const active = await Session.create({ kind: "assistant", title: "核查历史交付" })
+      const tool = await MemoryTool.init()
+      const ctx = toolContext(active.id, Instance.project.id)
+      const searchRaw = await tool.execute(
+        { action: "history_search", query: "海岬482", excludeCurrentSession: true, contextWindow: 0 },
+        ctx,
+      )
+      const search = JSON.parse(searchRaw.output) as ConversationHistory.SearchResponse
+      expect(Buffer.byteLength(searchRaw.output, "utf8")).toBeLessThanOrEqual(ConversationHistory.MAX_RESPONSE_BYTES)
+      expect(search).toMatchObject({
+        authority: "historical_evidence_only",
+        results: [
+          {
+            sessionID: session.id,
+            messageID: target.messageID,
+            partID: target.partID,
+            citation: `history:${session.id}/${target.messageID}`,
+            sessionTitleTruncated: true,
+            sessionTitleTotalChars: title.trim().length,
+          },
+        ],
+      })
+      expect(search.results[0]!.sessionTitle.length).toBeLessThanOrEqual(200)
+      expect(search.results[0]!.sessionTitle.isWellFormed()).toBe(true)
+      expect(search.results[0]!.sessionTitle.endsWith("…")).toBe(true)
+      const contextRaw = await tool.execute(
+        { action: "history_context", sessionID: session.id, messageID: target.messageID, before: 0, after: 0 },
+        ctx,
+      )
+      const context = JSON.parse(contextRaw.output) as ConversationHistory.ContextResponse
+      expect(Buffer.byteLength(contextRaw.output, "utf8")).toBeLessThanOrEqual(ConversationHistory.MAX_RESPONSE_BYTES)
+      expect(context).toMatchObject({
+        authority: "historical_evidence_only",
+        targetMessageID: target.messageID,
+        hasOlder: false,
+        hasNewer: false,
+        session: { id: session.id, titleTruncated: true, titleTotalChars: title.trim().length },
+        messages: [{ messageID: target.messageID, isTarget: true, text, truncated: false }],
+      })
+      expect(context.session.title).toBe(search.results[0]!.sessionTitle)
+      expect((await Session.get(session.id)).title).toBe(title)
+    },
+  })
+})
+
+test("history metadata budget fits escaped attachment and tool previews while preserving target text and canonical rows", async () => {
+  await using project = await memoryProject("history-variable-metadata-budget")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "元数据预算" })
+      const user = await persistUserTurn({
+        sessionID: session.id,
+        text: "metadata_probe 保留PDF原件和CSV数据",
+        created: 9000,
+      })
+      const author = '公开作者😀\\"'.repeat(6000)
+      const names = Array.from({ length: 240 }, (_, index) => `public_${index}_😀\\\"${"工具".repeat(140)}`)
+      const labels = Array.from({ length: 10 }, (_, index) => `公开附件${index}_😀\\\"${"数据".repeat(450)}.csv`)
+      const assistant = await persistAssistantTurn({
+        sessionID: session.id,
+        parentID: user.messageID,
+        text: "明确答复：PDF原件、CSV数据。",
+        author,
+        toolNames: names,
+        attachments: labels,
+        created: 9010,
+      })
+      const rows = () =>
+        Database.use((db) => db.all(sql`SELECT * FROM part WHERE message_id = ${assistant} ORDER BY id`))
+      const original = rows()
+      const tool = await MemoryTool.init(),
+        ctx = toolContext(session.id, Instance.project.id)
+      const raw = await tool.execute(
+        {
+          action: "history_context",
+          sessionID: session.id,
+          messageID: assistant,
+          before: 1,
+          after: 0,
+          maxCharsPerMessage: 4000,
+        },
+        ctx,
+      )
+      const response = JSON.parse(raw.output) as ConversationHistory.ContextResponse
+      expect(Buffer.byteLength(raw.output, "utf8")).toBeLessThanOrEqual(ConversationHistory.MAX_RESPONSE_BYTES)
+      const target = response.messages.find((message) => message.isTarget)!
+      expect(target).toMatchObject({
+        messageID: assistant,
+        text: "明确答复：PDF原件、CSV数据。",
+        metadataTruncated: true,
+        authorTotalChars: author.length,
+        attachmentCount: labels.length,
+        toolNameCount: names.length,
+      })
+      expect(target.author.isWellFormed()).toBe(true)
+      expect(target.attachments!.length).toBeGreaterThan(0)
+      expect(target.toolNames!.length).toBeGreaterThan(0)
+      for (const [previews, originals] of [
+        [target.attachments!, labels],
+        [target.toolNames!, names],
+      ])
+        for (const [index, preview] of previews.entries()) {
+          expect(preview.isWellFormed()).toBe(true)
+          expect(originals[index]!.startsWith(preview.endsWith("…") ? preview.slice(0, -1) : preview)).toBe(true)
+        }
+      const searchRaw = await tool.execute({ action: "history_search", query: "metadata_probe", contextWindow: 1 }, ctx)
+      const search = JSON.parse(searchRaw.output) as ConversationHistory.SearchResponse
+      expect(Buffer.byteLength(searchRaw.output, "utf8")).toBeLessThanOrEqual(ConversationHistory.MAX_RESPONSE_BYTES)
+      expect(search.results[0]).toMatchObject({
+        messageID: user.messageID,
+        partID: user.partID,
+        citation: `history:${session.id}/${user.messageID}`,
+        context: {
+          after: [
+            {
+              messageID: assistant,
+              text: "明确答复：PDF原件、CSV数据。",
+              metadataTruncated: true,
+              attachmentCount: labels.length,
+              toolNameCount: names.length,
+            },
+          ],
+        },
+      })
+      expect(rows()).toEqual(original)
+    },
+  })
+})
+
+test("history context reserves final false flags at the exact page boundary and continues with original neighbors", async () => {
+  await using project = await memoryProject("history-final-flags-budget")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "final flags budget" })
+      const turns = []
+      for (let index = 0; index < 9; index++)
+        turns.push(
+          await persistUserTurn({
+            sessionID: session.id,
+            text: "x".repeat(index === 7 ? 1000 : 3900),
+            created: 10000 + index,
+          }),
+        )
+      const base = ConversationHistory.readContext({
+        projectId: Instance.project.id,
+        sessionID: session.id,
+        messageID: turns[0]!.messageID,
+        before: 0,
+        after: 7,
+        maxCharsPerMessage: 4000,
+      })!
+      expect(base.messages.map((message) => message.messageID)).toEqual(turns.slice(0, 8).map((turn) => turn.messageID))
+      const reservedBytes = Buffer.byteLength(
+        JSON.stringify({ ...base, hasOlder: true, hasNewer: true, truncated: true }),
+        "utf8",
+      )
+      const boundaryText = "x".repeat(1000 + ConversationHistory.MAX_RESPONSE_BYTES - reservedBytes)
+      expect(boundaryText.length).toBeGreaterThan(1000)
+      expect(boundaryText.length).toBeLessThanOrEqual(4000)
+      await Session.updatePart({
+        id: turns[7]!.partID,
+        sessionID: session.id,
+        messageID: turns[7]!.messageID,
+        type: "text",
+        text: boundaryText,
+      })
+      const tool = await MemoryTool.init(),
+        ctx = toolContext(session.id, Instance.project.id)
+      const raw = await tool.execute(
+        {
+          action: "history_context",
+          sessionID: session.id,
+          messageID: turns[0]!.messageID,
+          before: 0,
+          after: 8,
+          maxCharsPerMessage: 4000,
+        },
+        ctx,
+      )
+      const page = JSON.parse(raw.output) as ConversationHistory.ContextResponse
+      expect(Buffer.byteLength(raw.output, "utf8")).toBeLessThanOrEqual(ConversationHistory.MAX_RESPONSE_BYTES)
+      expect(page).toMatchObject({
+        hasOlder: false,
+        hasNewer: true,
+        truncated: true,
+        targetMessageID: turns[0]!.messageID,
+        newestMessageID: turns[6]!.messageID,
+      })
+      expect(page.messages.map((message) => message.messageID)).toEqual(turns.slice(0, 7).map((turn) => turn.messageID))
+      const next = ConversationHistory.readContext({
+        projectId: Instance.project.id,
+        sessionID: session.id,
+        messageID: turns[7]!.messageID,
+        before: 0,
+        after: 1,
+        maxCharsPerMessage: 4000,
+      })!
+      expect(next).toMatchObject({ hasOlder: true, hasNewer: false, targetMessageID: turns[7]!.messageID })
+      expect(next.messages.map((message) => ({ id: message.messageID, text: message.text }))).toEqual([
+        { id: turns[7]!.messageID, text: boundaryText },
+        { id: turns[8]!.messageID, text: "x".repeat(3900) },
+      ])
     },
   })
 })

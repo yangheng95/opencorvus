@@ -18,6 +18,7 @@ export namespace ConversationHistory {
   export const HISTORICAL_EVIDENCE_AUTHORITY = "historical_evidence_only" as const
   /** Keep every serialized history JSON response well below Truncate.MAX_BYTES (50 KiB). */
   export const MAX_RESPONSE_BYTES = 32 * 1024
+  const MAX_METADATA_PREVIEW_CHARS = 200
   const MAX_ECHOED_QUERY_CHARS = 500
   const MAX_FTS_QUERY_TOKENS = 64
   const DEFAULT_SEARCH_LIMIT = 8
@@ -43,11 +44,17 @@ export namespace ConversationHistory {
     totalChars: number
     toolNames?: string[]
     attachments?: string[]
+    metadataTruncated?: boolean
+    authorTotalChars?: number
+    attachmentCount?: number
+    toolNameCount?: number
   }
 
   export type SearchResultItem = {
     sessionID: string
     sessionTitle: string
+    sessionTitleTruncated?: boolean
+    sessionTitleTotalChars?: number
     sessionKind: SessionKind
     sessionArchived: boolean
     messageID: string
@@ -74,6 +81,8 @@ export namespace ConversationHistory {
     session: {
       id: string
       title: string
+      titleTruncated?: boolean
+      titleTotalChars?: number
       kind: SessionKind
       archived: boolean
       timeCreated: number
@@ -165,6 +174,73 @@ export namespace ConversationHistory {
     return cleaned || "Untitled session"
   }
 
+  function projectMessageMetadata(message: ContextMessage, maxChars: number): ContextMessage {
+    const author = truncateUtf16Safe(message.author, maxChars)
+    const projectLabels = (labels: string[] | undefined) =>
+      labels?.slice(0, maxChars).map((label) => truncateUtf16Safe(label, maxChars).text)
+    const attachments = projectLabels(message.attachments)
+    const toolNames = projectLabels(message.toolNames)
+    const changed =
+      author.truncated ||
+      (message.attachments !== undefined &&
+        (attachments!.length !== message.attachments.length ||
+          attachments!.some((label, index) => label !== message.attachments![index]))) ||
+      (message.toolNames !== undefined &&
+        (toolNames!.length !== message.toolNames.length ||
+          toolNames!.some((label, index) => label !== message.toolNames![index])))
+    if (!changed) return message
+    return {
+      ...message,
+      author: author.text,
+      ...(attachments ? { attachments, attachmentCount: message.attachmentCount ?? message.attachments!.length } : {}),
+      ...(toolNames ? { toolNames, toolNameCount: message.toolNameCount ?? message.toolNames!.length } : {}),
+      ...(author.truncated ? { authorTotalChars: message.authorTotalChars ?? author.totalChars } : {}),
+      metadataTruncated: true,
+    }
+  }
+
+  /** Fit variable display metadata against the actual complete JSON page, preserving canonical identities and text. */
+  function fitResponseMetadata<T extends SearchResponse | ContextResponse>(payload: T): T | undefined {
+    if (serializedByteLength(payload) <= MAX_RESPONSE_BYTES) return payload
+    const project = (limit: number): T =>
+      ({
+        ...payload,
+        truncated: true,
+        ...("results" in payload
+          ? {
+              results: payload.results.map((item) => ({
+                ...item,
+                context: {
+                  before: item.context.before.map((message) => projectMessageMetadata(message, limit)),
+                  after: item.context.after.map((message) => projectMessageMetadata(message, limit)),
+                },
+              })),
+            }
+          : { messages: payload.messages.map((message) => projectMessageMetadata(message, limit)) }),
+      }) as T
+    const preview = project(MAX_METADATA_PREVIEW_CHARS)
+    if (serializedByteLength(preview) <= MAX_RESPONSE_BYTES) return preview
+    let best = project(0)
+    if (serializedByteLength(best) > MAX_RESPONSE_BYTES) return undefined
+    let low = 0,
+      high = MAX_METADATA_PREVIEW_CHARS - 1
+    while (low <= high) {
+      const middle = Math.floor((low + high) / 2),
+        candidate = project(middle)
+      if (serializedByteLength(candidate) <= MAX_RESPONSE_BYTES) {
+        best = candidate
+        low = middle + 1
+      } else high = middle - 1
+    }
+    return best
+  }
+
+  function requireResponseBudget<T extends SearchResponse | ContextResponse>(payload: T): T {
+    const fitted = fitResponseMetadata(payload)
+    if (!fitted) throw new RangeError("Historical evidence identity and target text exceed the response byte budget")
+    return fitted
+  }
+
   /**
    * Synchronize one persisted Part row into the derived `conversation_user_fts`
    * index keyed by `part.rowid` inside the canonical Session write transaction.
@@ -244,7 +320,9 @@ export namespace ConversationHistory {
         .where(eq(ToolPartRequestTable.message_id, row.id))
         .orderBy(asc(ToolPartRequestTable.time_created), asc(ToolPartRequestTable.id))
         .all()
-      const uniqueTools = [...new Set(toolRows.map((item) => item.tool).filter((name): name is string => Boolean(name)))]
+      const uniqueTools = [
+        ...new Set(toolRows.map((item) => item.tool).filter((name): name is string => Boolean(name))),
+      ]
       if (uniqueTools.length > 0) toolNames = uniqueTools
     }
 
@@ -435,6 +513,7 @@ export namespace ConversationHistory {
       `)
 
       return rows.map((row): SearchResultItem => {
+        const title = truncateUtf16Safe(safeSessionTitle(row.session_title), MAX_METADATA_PREVIEW_CHARS)
         const sanitized = sanitizeConversationSearchText(row.text)
         const excerpt = memorySourceExcerpt(sanitized, row.highlighted, markers)
         const surrounding =
@@ -449,7 +528,8 @@ export namespace ConversationHistory {
             : { before: [], after: [], hasOlder: false, hasNewer: false }
         return {
           sessionID: row.session_id,
-          sessionTitle: safeSessionTitle(row.session_title),
+          sessionTitle: title.text,
+          ...(title.truncated ? { sessionTitleTruncated: true, sessionTitleTotalChars: title.totalChars } : {}),
           sessionKind: row.session_kind,
           sessionArchived: row.time_archived !== null,
           messageID: row.message_id,
@@ -476,8 +556,10 @@ export namespace ConversationHistory {
         truncated: true,
         results: [...results, candidate],
       }
-      if (serializedByteLength(trial) <= MAX_RESPONSE_BYTES) {
-        results.push(candidate)
+      const fitted = fitResponseMetadata(trial)
+      if (fitted) {
+        results.splice(0, results.length, ...fitted.results)
+        truncated ||= fitted !== trial || Boolean(candidate.sessionTitleTruncated)
         continue
       }
       if (results.length === 0) {
@@ -488,11 +570,13 @@ export namespace ConversationHistory {
           truncated: true,
           results: [compact],
         }
-        if (serializedByteLength(compactTrial) <= MAX_RESPONSE_BYTES) {
-          results.push(compact)
-        } else {
-          results.push({ ...compact, excerpt: truncateUtf16Safe(compact.excerpt, 400).text })
-        }
+        const fittedCompact =
+          fitResponseMetadata(compactTrial) ??
+          requireResponseBudget({
+            ...compactTrial,
+            results: [{ ...compact, excerpt: truncateUtf16Safe(compact.excerpt, 400).text }],
+          })
+        results.push(...fittedCompact.results)
       }
       truncated = true
       break
@@ -508,12 +592,12 @@ export namespace ConversationHistory {
       ...(truncated ? { truncated: true } : {}),
     })
 
-    return {
+    return requireResponseBudget({
       authority: HISTORICAL_EVIDENCE_AUTHORITY,
       query: echoedQuery,
       ...(truncated ? { truncated: true } : {}),
       results,
-    }
+    })
   }
 
   export function readContext(input: {
@@ -576,9 +660,11 @@ export namespace ConversationHistory {
         maxChars: maxCharsPerMessage,
       })
 
+      const title = truncateUtf16Safe(safeSessionTitle(session.title), MAX_METADATA_PREVIEW_CHARS)
       const sessionSummary = {
         id: session.id,
-        title: safeSessionTitle(session.title),
+        title: title.text,
+        ...(title.truncated ? { titleTruncated: true, titleTotalChars: title.totalChars } : {}),
         kind: session.kind,
         archived: session.time_archived !== null,
         timeCreated: session.time_created,
@@ -603,13 +689,21 @@ export namespace ConversationHistory {
       })
 
       let targetMessage = projectVisibleMessage(db, target, maxCharsPerMessage, true)
-      let byteBudgetTruncated = false
-      // Guarantee even a single target message with unusually large metadata fits MAX_RESPONSE_BYTES.
-      if (serializedByteLength(buildPayload([targetMessage], true, true, true)) > MAX_RESPONSE_BYTES) {
+      let byteBudgetTruncated = title.truncated
+      // `false` is one serialized byte longer than `true`; reserve the largest final flags.
+      let targetPayload = fitResponseMetadata(buildPayload([targetMessage], false, false, byteBudgetTruncated))
+      if (!targetPayload) {
         const reduced = truncateUtf16Safe(targetMessage.text, MIN_READ_MAX_CHARS)
-        targetMessage = { ...targetMessage, text: reduced.text, truncated: true }
+        targetMessage = {
+          ...targetMessage,
+          text: reduced.text,
+          truncated: targetMessage.truncated || reduced.truncated,
+        }
+        targetPayload = requireResponseBudget(buildPayload([targetMessage], false, false, true))
         byteBudgetTruncated = true
       }
+      targetMessage = targetPayload.messages[0]!
+      byteBudgetTruncated ||= Boolean(targetPayload.truncated)
 
       const keptBeforeReversed: ContextMessage[] = []
       const keptAfter: ContextMessage[] = []
@@ -623,7 +717,7 @@ export namespace ConversationHistory {
         if (!newerBlocked && newerIdx < surrounding.after.length) {
           const nextAfter = surrounding.after[newerIdx]!
           const trialMessages = [...keptBeforeReversed.slice().reverse(), targetMessage, ...keptAfter, nextAfter]
-          if (serializedByteLength(buildPayload(trialMessages, true, true, true)) <= MAX_RESPONSE_BYTES) {
+          if (serializedByteLength(buildPayload(trialMessages, false, false, true)) <= MAX_RESPONSE_BYTES) {
             keptAfter.push(nextAfter)
             newerIdx += 1
           } else {
@@ -634,7 +728,7 @@ export namespace ConversationHistory {
         if (!olderBlocked && olderIdx >= 0) {
           const nextBefore = surrounding.before[olderIdx]!
           const trialMessages = [nextBefore, ...keptBeforeReversed.slice().reverse(), targetMessage, ...keptAfter]
-          if (serializedByteLength(buildPayload(trialMessages, true, true, true)) <= MAX_RESPONSE_BYTES) {
+          if (serializedByteLength(buildPayload(trialMessages, false, false, true)) <= MAX_RESPONSE_BYTES) {
             keptBeforeReversed.push(nextBefore)
             olderIdx -= 1
           } else {
@@ -647,7 +741,7 @@ export namespace ConversationHistory {
       const messages = [...keptBeforeReversed.reverse(), targetMessage, ...keptAfter]
       const hasOlder = surrounding.hasOlder || olderIdx >= 0
       const hasNewer = surrounding.hasNewer || newerIdx < surrounding.after.length
-      return buildPayload(messages, hasOlder, hasNewer, byteBudgetTruncated)
+      return requireResponseBudget(buildPayload(messages, hasOlder, hasNewer, byteBudgetTruncated))
     })
   }
 }

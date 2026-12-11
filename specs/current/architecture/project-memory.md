@@ -545,4 +545,20 @@ Generic semantic-memory search, full-text search, write, update, and delete excl
 
 Main agents authorized for the `memory` Tool may query historical user inputs and surrounding visible conversation context within the current Project through two observation-only read actions: `memory.history_search` and `memory.history_context`. Both read directly from the canonical `session`, `message`, `part`, and `tool_part_request` tables via the derived version-18 `part.rowid`-keyed `conversation_user_fts` index (reusing `memoryIndexTextV1`, NFC/combining-mark tokenization, and the shared NUL-safe credential/payload sanitizer), scoping ownership exclusively by live `session.project_id` so Project convergence repairs remain searchable. Only real user-authored text inputs in non-`system`, non-deleted Sessions (`role=user`, `author=user`, no `copySources`, excluding host-injected `context`/`control`/`system` text Parts) are indexed and matched; secrets are redacted before indexing, querying, and display, and free-form query text is omitted from logs. Returned records carry `authority="historical_evidence_only"` and enforce strict UTF-16 per-message caps plus a 32 KiB serialized UTF-8 page budget (well below the 50 KiB Tool truncation ceiling) with truthful `hasOlder`/`hasNewer`/`truncated` continuation metadata so retrieved history remains valid structured background evidence rather than current-Turn instructions or authorization. The `compaction` helper remains strictly bound to its current Session snapshot and never receives cross-session historical conversation search, preventing cross-session drift during compaction.
 
+Historical titles are display previews capped at 200 UTF-16 code units, preserving
+surrogate pairs. A shortened title carries `sessionTitleTruncated` and
+`sessionTitleTotalChars` in search, or `titleTruncated` and `titleTotalChars` on the
+context Session. The canonical title and stable Session/Message/Part references
+retain their original identities. The full serialized page budget includes all
+author, attachment-label and Tool-name metadata, JSON escaping and final
+continuation flags. Under actual byte pressure, metadata previews carry
+`metadataTruncated`, original `authorTotalChars`, `attachmentCount` and
+`toolNameCount` as applicable; label lists retain their real ordered prefixes.
+Target text remains governed by its explicit text cap, separately from metadata
+previews. The contiguous context window grows from a budgeted target while
+reserving the largest final boolean flags. An unrepresentable minimum identity
+and target page fails with `RangeError`; it never crosses the Tool truncation
+ceiling or returns broken JSON. These projections do not rewrite canonical
+messages, attachments, titles, or the derived search index.
+
 Search queries pass through the same shared sanitizer before FTS matching and response echo, while diagnostic logs record only structural query metrics (such as query length and token count). Canonical user messages and Tool invocation inputs retain their original identities and contents.
