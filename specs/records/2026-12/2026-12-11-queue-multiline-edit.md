@@ -88,3 +88,23 @@ overlay类型检查实际0，Node基线、未采用候选和最终构建均按�
 ## 交付范围
 
 只提交本批两个产品文件、03-control、此spec、单份原图ZIP与三个共享README的本批条目，保留原171项用户删除和全部无关改动。正常commit后fresh fetch、普通upstream merge、完整待推集合审查、必要验证和正常push；不发布Release/tag/PR。全仓CSS基线问题尚未修复，后续单独落盘并真实验收，不将持续迭代目标标为完成。
+
+
+## 完整待推集合的补充核验方案（执行前）
+
+本人UI提交198e1d459123c01a4bbcd0144723abd6327f8efa已精确8文件落盘。两次fresh fetch与普通merge后，origin/main仍为289032dff，待推还含另一修改者的6729ec393702167a6a435b6df134254c60914ffa。本人不修改该提交或声称由本人实现；按当前持续调查功能缺陷并交付的授权接手审查其现成改动，只有实际验证后才纳入这次完整待推集合。
+
+已读该提交7文件scope、原Step01 Recall/根因/影响及新5项正向合同全文。其问题是通用system.txt混入本仓库未发布/双语/无条件memory假设，以及routine工具schema之外又维护52项并行guidance；当前修改只保留通用项目规则及直接使用已声明工具的两段恢复指引，routineToolRefs原交集逻辑保持，工具注册/权限/schema/HTTP/持久数据不变。新测试验证具体PromptCatalog输出与精确routine输出，属后端提示词合同，不是UI源码文案或组件测试。现有记录只有验证计划，不能把它当实际成功；本轮补跑新合同及相关修改的正向预算合同，正常push钩子再验证完整HEAD。
+
+补充核验使用新pending空源，复用相同的最终静态assets和其原Node构建成功回执，仅复制helper代码和公开README；不重开、绑定、克隆或迁移任何退役runtime/project。完整凭据/模型目录成对投影，可见IAB查看后放行准确Sol预检，提取实际请求中的当前通用prompt和直接工具指引，reply OK只算请求装配冒烟，不冒称新的完整任务或工具选择质量验收。后台正向合同在该可见GUI保持打开时运行。最后原句柄正常join、授权成对退役、唯一冻结，追加保护清单和独立核验证据；已有45源/3037消息的原ZIP及交付事实不改写。
+
+
+## 完整待推集合的补充实际结果
+
+正式`bun run test ./test/prompt/system-and-routine-prompt-contract.test.ts ./test/capability/structured-output-base-budget.test.ts`原69584/c6d286实际0，7项/25正向断言，分组为5项/11与2项/14。后组通过真实SessionLoop/不可变revision-zero budget的局部模拟LLM流验证当前工具面、结构化输出与首步读取，不能冒称实际Provider工具调用。运行时53506/ui新IAB页61保持可见，01启动页本人查看后放行成对准确Sol预检，02原生点击并打开Reply with OK.对话，实际自然OK与当前模型名清楚可见。
+
+真实wire提取checker 1b71e4/0确认同一个准确gpt-6.1-sol流式主请求包含目标仓库兼容/迁移通用原则以及直接使用已声明工具定义的指引。pending阶段2个物理EOF、1个逻辑done、无重试；只是请求装配冒烟，不新增全业务/工具选择质量声明。原83154/02112a实际0、成对授权副本退役与原来源auth/models字节相等，唯一冻结101表/262文件/62trace/2规范消息。
+
+旧45源和pending全链只读核对实际通过：46个数据库源、1份文件档案、3039条规范消息，schema/行/文件/目录/Git/trace保持原冻结事实；原45源ZIP和历史清单不改写。当前最终保护清单为私有pending-delivery-protected-manifest.json；原delivery-protected-manifest.json仅为已提交UI验收时点的45源历史事实，后续批次必须沿用46源最终清单。
+
+独立公开证据：[完整待推集合补充核验](../../artifacts/2026-12-11-queue-pending-commit-review.zip)，63234字节、8条目、2张原始JPEG。此前远端一次只读查询出现SSL_ERROR_SYSCALL，第二次fresh fetch与普通merge实际0；没有关闭TLS验证、修改凭据或绕过hook。正常push前将再次拉取、合并和核对完整实际待推集合，固定已经审查的main提交快照作为普通非强制refspec，避免并行修改者在检查后新建的未审查提交被混入同一次推送。未知后续提交仍保留，不能宣称已验证或属于本批。
