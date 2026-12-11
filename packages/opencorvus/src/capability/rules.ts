@@ -11,20 +11,30 @@ import z from "zod"
  * Session. They are deliberately not an operator authorization mechanism.
  */
 export namespace CapabilityRules {
+  function expandPrefix(
+    pattern: string,
+    prefix: string,
+    replacement: string,
+    caseInsensitive = false,
+  ): string | undefined {
+    const matches = caseInsensitive
+      ? pattern.slice(0, prefix.length).toUpperCase() === prefix
+      : pattern.startsWith(prefix)
+    if (!matches) return undefined
+    const suffix = pattern.slice(prefix.length)
+    if (!suffix || suffix.startsWith("/") || suffix.startsWith("\\")) return replacement + suffix
+    return undefined
+  }
+
   function expand(pattern: string): string {
     const home = os.homedir()
     const userProfile = process.env.USERPROFILE || home
-    if (pattern.startsWith("~/")) return home + pattern.slice(1)
-    if (pattern === "~") return home
-    if (pattern.startsWith("$HOME/")) return home + pattern.slice(5)
-    if (pattern.startsWith("$HOME")) return home + pattern.slice(5)
-    const token = "%USERPROFILE%"
-    if (pattern.localeCompare(token, undefined, { sensitivity: "accent" }) === 0) return userProfile
-    if (pattern.toUpperCase().startsWith(token)) {
-      const suffix = pattern.slice(token.length)
-      if (!suffix || suffix.startsWith("/") || suffix.startsWith("\\")) return userProfile + suffix
-    }
-    return pattern
+    return (
+      expandPrefix(pattern, "~", home) ??
+      expandPrefix(pattern, "$HOME", home) ??
+      expandPrefix(pattern, "%USERPROFILE%", userProfile, true) ??
+      pattern
+    )
   }
 
   export const Action = z.enum(["allow", "deny"])
@@ -65,7 +75,7 @@ export namespace CapabilityRules {
     return Wildcard.match(permission, rule.permission) && Wildcard.match(pattern, rule.pattern)
   }
 
-  const EDIT_TOOLS = new Set(["edit", "write", "patch", "multiedit"])
+  const EDIT_TOOLS = new Set(["edit", "write", "patch", "apply_patch", "multiedit"])
 
   /**
    * The permission a Tool ID draws on; identity for every other subject.

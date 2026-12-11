@@ -54,7 +54,7 @@ export class ACPSessionManager {
       model: resolvedModel,
       modeId,
     }
-    log.info("creating_session", { state })
+    log.info("creating_session", sessionLogSummary(state))
 
     this.sessions.set(sessionId, state)
     return state
@@ -87,7 +87,7 @@ export class ACPSessionManager {
       model: resolvedModel,
       modeId,
     }
-    log.info("loading_session", { state })
+    log.info("loading_session", sessionLogSummary(state))
 
     this.sessions.set(sessionId, state)
     return state
@@ -134,11 +134,17 @@ export class ACPSessionManager {
   }
 }
 
-function cloneSessionState(input: ACPSessionState): ACPSessionState {
+function sessionLogSummary(state: ACPSessionState) {
   return {
-    ...input,
-    mcpServers: input.mcpServers.map((server) => ({ ...server }) as McpServer),
-    createdAt: new Date(input.createdAt),
-    model: input.model ? { ...input.model } : undefined,
+    id: state.id,
+    cwd: state.cwd,
+    modeId: state.modeId,
+    model: state.model,
+    mcpServerCount: state.mcpServers.length,
+    createdAt: state.createdAt.toISOString(),
   }
+}
+
+function cloneSessionState(input: ACPSessionState): ACPSessionState {
+  return structuredClone(input)
 }

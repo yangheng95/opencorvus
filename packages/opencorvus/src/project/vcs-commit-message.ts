@@ -64,24 +64,36 @@ function buildCommitMessageContext(input: CommitMessageContext): string {
   return parts.join("")
 }
 
-function normalizeCommitMessage(value: string): string {
+function sliceCodeUnitsSafely(value: string, maxUnits: number): string {
+  if (value.length <= maxUnits) return value
+  let end = maxUnits
+  if (end > 0) {
+    const code = value.charCodeAt(end - 1)
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  }
+  return value.slice(0, end)
+}
+
+export function normalizeCommitMessage(value: string): string {
   const subject =
     value
-      .replace(/<think>[\s\S]*?<\/think>\s*/g, "")
+      .replace(/<think>[\s\S]*?(?:<\/think>|$)\s*/gi, "")
       .split(/\r?\n/)
       .map((line) => line.trim())
       .find(Boolean) ?? ""
-  return subject
-    .replace(/^["'`]+|["'`]+$/g, "")
-    .trim()
-    .slice(0, VCS_COMMIT_MESSAGE_CONFIG.subjectCharacters)
+  return sliceCodeUnitsSafely(
+    subject.replace(/^["'`]+|["'`]+$/g, "").trim(),
+    VCS_COMMIT_MESSAGE_CONFIG.subjectCharacters,
+  )
 }
 
 export async function streamCommitMessage(input: CommitMessageInput): Promise<string> {
+  input.signal?.throwIfAborted()
   const [files, recentSubjects] = await Promise.all([
     Vcs.diff("git", { context: VCS_COMMIT_MESSAGE_CONFIG.diffContextLines }),
     Vcs.recentSubjects(VCS_COMMIT_MESSAGE_CONFIG.recentSubjectCount),
   ])
+  input.signal?.throwIfAborted()
   if (files.length === 0) {
     throw new Vcs.PrerequisiteError({
       reason: "nothing_to_commit",

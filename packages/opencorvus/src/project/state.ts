@@ -218,7 +218,7 @@ export namespace State {
         { key },
       )
     }, 10000)
-    warning.unref()
+    warning.unref?.()
 
     const targets: EntryTarget[] = []
     for (const [init, entry] of entries) {

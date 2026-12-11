@@ -88,8 +88,10 @@ export namespace Pty {
   export function projectCwd(input?: string) {
     if (!input) return Instance.directory
     const cwd = Filesystem.resolve(input)
-    if (cwd !== Instance.directory) throw new Error("PTY cwd must match current project directory")
-    return cwd
+    if (Filesystem.normalizeForCompare(cwd) !== Filesystem.normalizeForCompare(Instance.directory)) {
+      throw new Error("PTY cwd must match current project directory")
+    }
+    return Instance.directory
   }
 
   export function list() {
