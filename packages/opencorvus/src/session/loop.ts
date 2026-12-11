@@ -22,7 +22,6 @@ import {
   InvalidToolInputError,
 } from "ai"
 import { SessionCompaction } from "./compaction"
-import { pruneToolContext } from "./tool-context-pruning-store"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
 import { SessionInbox } from "./inbox"
@@ -2369,43 +2368,11 @@ export namespace SessionLoop {
       model: input.model,
     })
 
-    let modelMessages = projection.modelMessages
+    const modelMessages = projection.modelMessages
     const predictiveBudget = ContextBudget.predictiveLimit({ config, model: input.model })
     const usagePressure = input.lastFinished && input.lastFinished.summary !== true && ContextBudget.isUsageOverflow({
       config, model: input.model, tokens: input.lastFinishedRequestTokens ?? input.lastFinished.tokens,
     })
-    const acceptToolPruning = async (
-      messages: Message.WithParts[],
-      toolResults: Awaited<ReturnType<typeof Message.toModelProjection>>["toolResults"],
-    ) => {
-      const accepted = await pruneToolContext({
-        sessionID: input.sessionID, sourceMessageID: input.lastUser.id,
-        toolResults, model: input.model, config, abort: input.abort,
-      })
-      if (accepted.length) {
-        const receipts = new Map(accepted.map((part) => [part.id, part.contextPruning!]))
-        for (const message of messages) {
-          message.parts = message.parts.map((part) => part.type === "tool" && receipts.has(part.id)
-            ? { ...part, contextPruning: receipts.get(part.id)! } : part)
-        }
-        return { accepted, projected: await Message.toModelProjection(messages, input.model) }
-      }
-      return { accepted, projected: undefined }
-    }
-    let prunedParts = 0
-    const beforePruning = RequestBudget.estimate({ system, messages: modelMessages, tools })
-    if (predictiveBudget && (usagePressure || beforePruning.totalTokensEst > predictiveBudget.limit)) {
-      const { accepted, projected } = await acceptToolPruning(input.msgs, projection.toolResults)
-      if (projected) modelMessages = projected.messages
-      prunedParts = accepted.length
-      if (prunedParts) log.info("tool-context-pruned", {
-        sessionID: input.sessionID, sourceMessageID: input.lastUser.id, step: input.step,
-        partIDs: accepted.map((part) => part.id),
-        tokensBefore: beforePruning.totalTokensEst,
-        tokensAfter: RequestBudget.estimate({ system, messages: modelMessages, tools }).totalTokensEst,
-        limit: predictiveBudget.limit,
-      })
-    }
 
     const systemChars = system.reduce((sum, s) => sum + s.length, 0)
     const systemTokensEst = system.reduce((sum, s) => sum + Token.estimate(s), 0)
@@ -2502,9 +2469,8 @@ export namespace SessionLoop {
         mediaTokensEst,
         toolSchemaBudgetRatio: ratio,
       })
-      // Real previous-request usage remains evidence when pruning made no progress.
-      // A newly accepted projection is measured above before requesting a summary.
-      if (decision.kind === "skip" && usagePressure && prunedParts === 0 &&
+      // Real previous-request usage remains evidence for predictive compaction.
+      if (decision.kind === "skip" && usagePressure &&
         !compactionThrashingOverflow({ messages: input.msgs, sourceUserMessageID: input.lastUser.id, overflowLimit: predictiveBudget.limit }).thrashing &&
         (!hasCompletedCompactionForSource(input.msgs, input.lastUser.id) || hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id))) {
         decision = { kind: "compact" }
@@ -2656,22 +2622,12 @@ export namespace SessionLoop {
     if (result === "stop") return "stop" as const
     if (result === "compact") {
       // The processor yields for both measured usage pressure and a canonical
-      // Provider overflow. Include the Tool results committed by this step.
+      // Provider overflow. Proceed directly to Compaction instead of rewriting
+      // historical tool results in-place so the append-only KV prefix stays intact.
       const confirmedOverflow = Message.ContextOverflowError.isInstance(processor.message.error)
       const currentMessages = await Message.filterCompacted(MessageStore.stream(input.sessionID))
-      const currentProjection = await Message.toModelProjection(currentMessages, input.model)
-      const { accepted, projected } = await acceptToolPruning(currentMessages, currentProjection.toolResults)
       const usableBudget = ContextBudget.usable({ config, model: input.model })
       const overflowLimit = Math.floor(usableBudget * ContextBudget.threshold({ config }))
-      if (accepted.length && projected) {
-        const tokensBefore = RequestBudget.estimate({ system, messages: currentProjection.messages, tools }).totalTokensEst
-        const tokensAfter = RequestBudget.estimate({ system, messages: projected.messages, tools }).totalTokensEst
-        log.info("tool-context-pruned-after-step", {
-          sessionID: input.sessionID, sourceMessageID: input.lastUser.id, confirmedOverflow,
-          partIDs: accepted.map((part) => part.id), tokensBefore, tokensAfter, limit: overflowLimit,
-        })
-        if (confirmedOverflow || tokensAfter <= overflowLimit) return "continue" as const
-      }
       const thrashingCheck = compactionThrashingOverflow({
         messages: currentMessages,
         sourceUserMessageID: input.lastUser.id,

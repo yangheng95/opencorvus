@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "bun:test"
 import type { ModelMessage } from "ai"
 import type { ToolResultOutput } from "@ai-sdk/provider-utils"
 import sharp from "sharp"
-import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
 import { Instance } from "@/project/instance"
@@ -13,9 +12,10 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { RequestBudget } from "@/session/request-budget"
+import { ToolContextPruningTable } from "@/session/session.sql"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
-import { pruneToolContext } from "@/session/tool-context-pruning-store"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -108,7 +108,7 @@ for (const is_error of [false, true]) {
     })
   }
 
-  test(`canonical MCP isError=${is_error} survives an accepted zero-head zero-tail pruning decision`, async () => {
+  test(`canonical MCP isError=${is_error} survives a persisted zero-head zero-tail pruning receipt replay`, async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Canonical MCP result" })
@@ -134,11 +134,26 @@ for (const is_error of [false, true]) {
       const owner = SessionPromptOwner.acquire({ sessionID: session.id, projectID: session.projectID, directory: session.directory })
       if (!owner.acquired) throw Error("Expected the actual prompt owner")
       try {
-        const accepted = await pruneToolContext({ sessionID: session.id, sourceMessageID: user.id,
-          toolResults: original.toolResults, model, config: Config.Info.parse({ compaction: {
-            tool_result: { threshold_chars: 64, head_chars: 0, tail_chars: 0 },
-          } }), abort: new AbortController().signal })
-        expect(accepted[0].contextPruning).toMatchObject({ charsBefore: 100, charsAfter: 39 })
+        const decision = ToolContextPruning.Decision.parse({
+          version: 1,
+          actor: "orchestrator",
+          policy: { threshold_chars: 64, head_chars: 0, tail_chars: 0 },
+          providerID: model.providerID,
+          modelID: model.id,
+          charsBefore: 100,
+          charsAfter: 39,
+          timeCreated: Date.now(),
+        })
+        Database.immediateTransaction((db) => {
+          db.insert(ToolContextPruningTable)
+            .values({
+              request_part_id: part.id,
+              source_message_id: user.id,
+              prompt_generation: owner.authority.generation,
+              data: decision,
+            })
+            .run()
+        })
         const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
         const projected = replay.toolResults.get(part.id)!.result.output
         expect(projected).toEqual({ type: is_error ? "error-text" : "text", value: ToolContextPruning.MARKER, providerOptions: metadata(is_error) })

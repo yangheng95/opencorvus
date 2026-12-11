@@ -5,21 +5,23 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import { Session } from "@/session"
+import { CompactionCoverage } from "@/session/compaction-coverage"
+import { ContextBudget } from "@/session/context-budget"
+import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
-import { ToolContextPruning } from "@/session/tool-context-pruning"
-import { pruneToolContext } from "@/session/tool-context-pruning-store"
 import { RequestBudget } from "@/session/request-budget"
-import { CompactionCoverage } from "@/session/compaction-coverage"
-import { Database, eq } from "@/storage/db"
 import { ToolContextPruningTable, ToolPartOutcomeTable } from "@/session/session.sql"
+import { ToolContextPruning } from "@/session/tool-context-pruning"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-const policy = { threshold_chars: 64, head_chars: 8, tail_chars: 8 }
+const policy: ToolContextPruning.Policy = { threshold_chars: 64, head_chars: 8, tail_chars: 8 }
+const defaultReplayPolicy: ToolContextPruning.Policy = { threshold_chars: 8192, head_chars: 4096, tail_chars: 1024 }
 const text = "甲🙂".repeat(50)
 const expected = "甲🙂".repeat(4) + ToolContextPruning.MARKER + "甲🙂".repeat(4)
 const model = {
@@ -44,10 +46,40 @@ const model = {
   release_date: "2026-12-10",
 } as Provider.Model
 
+function seedPersistedReceipt(input: {
+  partID: string
+  sourceMessageID: string
+  promptGeneration: string
+  policy: ToolContextPruning.Policy
+  charsBefore: number
+  charsAfter: number
+}) {
+  const decision = ToolContextPruning.Decision.parse({
+    version: 1,
+    actor: "orchestrator",
+    policy: input.policy,
+    providerID: model.providerID,
+    modelID: model.id,
+    charsBefore: input.charsBefore,
+    charsAfter: input.charsAfter,
+    timeCreated: Date.now(),
+  })
+  Database.immediateTransaction((db) => {
+    db.insert(ToolContextPruningTable)
+      .values({
+        request_part_id: input.partID,
+        source_message_id: input.sourceMessageID,
+        prompt_generation: input.promptGeneration,
+        data: decision,
+      })
+      .run()
+  })
+}
+
 for (const length of [0, 1, 8192]) {
-  test(`default policy preserves the complete ${length}-code-point result`, () => {
+  test(`replay policy preserves the complete ${length}-code-point result at or under threshold`, () => {
     const output = { type: "text" as const, value: "🙂".repeat(length) }
-    expect(ToolContextPruning.project(output, ToolContextPruning.resolve())).toEqual({
+    expect(ToolContextPruning.project(output, defaultReplayPolicy)).toEqual({
       output,
       charsBefore: length,
       charsAfter: length,
@@ -128,8 +160,8 @@ test("structured JSON remains a complete typed result", () => {
   expect(ToolContextPruning.project(output, policy)).toEqual({ output, charsBefore: 0, charsAfter: 0 })
 })
 
-test("configuration reports the exact text-budget constraint", () => {
-  const result = ToolContextPruning.Config.safeParse({ threshold_chars: 40, head_chars: 10, tail_chars: 10 })
+test("policy schema reports the exact text-budget constraint", () => {
+  const result = ToolContextPruning.Policy.safeParse({ threshold_chars: 40, head_chars: 10, tail_chars: 10 })
   if (result.success) throw Error("Expected a budget validation result")
   expect(result.error.issues.map(({ message }) => message)).toEqual([
     "head_chars + marker + tail_chars must fit threshold_chars",
@@ -189,12 +221,12 @@ async function resultPart(sessionID: string, parentID: string, output = text, at
   return { info, part }
 }
 
-test("accepted decisions preserve Tool facts, lower the real request estimate and replay the first policy", async () => {
+test("pre-existing persisted pruning receipts replay read-only without mutating original Tool outcomes or forked sessions", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Pressure pruning" })
+      const session = await Session.create({ kind: "assistant", title: "Legacy receipt replay" })
       const user = await source(session.id)
       const first = await resultPart(session.id, user.id)
       const second = await resultPart(session.id, user.id, "AB".repeat(50))
@@ -210,27 +242,18 @@ test("accepted decisions preserve Tool facts, lower the real request estimate an
         const coverage = CompactionCoverage.snapshot(history)!
         const before = await Message.toModelProjection(history, model)
         expect([...before.toolResults.keys()]).toEqual([first.part.id, second.part.id])
-        const config = Config.Info.parse({ compaction: { tool_result: policy } })
-        const accepted = await pruneToolContext({
-          sessionID: session.id,
-          sourceMessageID: user.id,
-          toolResults: before.toolResults,
-          model,
-          config,
-          abort: new AbortController().signal,
-        })
-        expect(accepted.map((part) => part.contextPruning)).toEqual(
-          [first, second].map(() =>
-            expect.objectContaining({
-              actor: "orchestrator",
-              sourceMessageID: user.id,
-              promptGeneration: owner.authority.generation,
-              policy,
-              charsBefore: 100,
-              charsAfter: 55,
-            }),
-          ),
-        )
+
+        for (const item of [first, second]) {
+          seedPersistedReceipt({
+            partID: item.part.id,
+            sourceMessageID: user.id,
+            promptGeneration: owner.authority.generation,
+            policy,
+            charsBefore: 100,
+            charsAfter: 55,
+          })
+        }
+
         const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
         expect([...replay.toolResults.values()].map(({ result }) => result.output)).toEqual([
           { type: "text", value: expected },
@@ -239,20 +262,7 @@ test("accepted decisions preserve Tool facts, lower the real request estimate an
         expect(RequestBudget.estimate({ messages: replay.messages }).totalTokensEst).toBeLessThan(
           RequestBudget.estimate({ messages: before.messages }).totalTokensEst,
         )
-        await pruneToolContext({
-          sessionID: session.id,
-          sourceMessageID: user.id,
-          toolResults: replay.toolResults,
-          model,
-          config: Config.Info.parse({
-            compaction: { tool_result: { threshold_chars: 80, head_chars: 10, tail_chars: 10 } },
-          }),
-          abort: new AbortController().signal,
-        })
         expect(Database.use((db) => db.select().from(ToolPartOutcomeTable).all())).toEqual(originals)
-        expect(
-          Database.use((db) => db.select().from(ToolContextPruningTable).all()).map((row) => row.data.policy),
-        ).toEqual([policy, policy])
         const retained = await MessageStore.get({ sessionID: session.id, messageID: first.info.id })
         expect(retained.parts.find((part) => part.id === first.part.id)).toMatchObject({
           state: { status: "completed", output: text },
@@ -277,55 +287,12 @@ test("accepted decisions preserve Tool facts, lower the real request estimate an
   })
 })
 
-test("a different Session input produces an explicit ownership error and the original Tool remains readable", async () => {
+test("pre-existing pruning receipts project decoded text attachments while the complete attachment remains readable", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Exact source ownership" })
-      const other = await Session.create({ kind: "assistant", title: "Independent input" })
-      const user = await source(session.id),
-        foreign = await source(other.id)
-      const { part } = await resultPart(session.id, user.id)
-      const owner = SessionPromptOwner.acquire({
-        sessionID: session.id,
-        projectID: session.projectID,
-        directory: session.directory,
-      })
-      if (!owner.acquired) throw Error("Expected Prompt authority")
-      try {
-        const projection = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
-        await expect(
-          pruneToolContext({
-            sessionID: session.id,
-            sourceMessageID: foreign.id,
-            toolResults: projection.toolResults,
-            model,
-            config: Config.Info.parse({ compaction: { tool_result: policy } }),
-            abort: new AbortController().signal,
-          }),
-        ).rejects.toMatchObject({
-          name: "HostProcessingFaultError",
-          message: `Tool context pruning source ${foreign.id} is not this Session's input`,
-        })
-        expect(
-          Database.use((db) =>
-            db.select().from(ToolPartOutcomeTable).where(eq(ToolPartOutcomeTable.request_part_id, part.id)).get(),
-          )?.data,
-        ).toMatchObject({ outcome: "completed", output: text })
-      } finally {
-        SessionPromptOwner.release(owner.authority)
-      }
-    },
-  })
-})
-
-test("decoded text attachments participate in the actual tool-result budget while the complete attachment stays readable", async () => {
-  await using project = await memoryProject()
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Text attachment context" })
+      const session = await Session.create({ kind: "assistant", title: "Text attachment replay" })
       const user = await source(session.id)
       const bytes = Buffer.from(text.repeat(10))
       const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "原件.txt")
@@ -349,17 +316,13 @@ test("decoded text attachments participate in the actual tool-result budget whil
         const before = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
         const raw = before.toolResults.get(part.id)!.result.output
         const expectedProjection = ToolContextPruning.project(raw, policy)
-        const accepted = await pruneToolContext({
-          sessionID: session.id,
+        seedPersistedReceipt({
+          partID: part.id,
           sourceMessageID: user.id,
-          toolResults: before.toolResults,
-          model,
-          config: Config.Info.parse({ compaction: { tool_result: policy } }),
-          abort: new AbortController().signal,
-        })
-        expect(accepted[0]?.contextPruning).toMatchObject({
+          promptGeneration: owner.authority.generation,
+          policy,
           charsBefore: expectedProjection.charsBefore,
-          charsAfter: 55,
+          charsAfter: expectedProjection.charsAfter,
         })
         const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
         expect(replay.toolResults.get(part.id)?.result.output).toEqual(expectedProjection.output)
@@ -367,12 +330,62 @@ test("decoded text attachments participate in the actual tool-result budget whil
           await AttachmentStore.readVerifiedReference({
             projectID: Instance.project.id,
             url: reference.url,
-            mime: "text/plain",
+            mime: reference.mime,
           }),
         ).toEqual({ reference, bytes })
       } finally {
         SessionPromptOwner.release(owner.authority)
       }
+    },
+  })
+})
+
+test("append-only projection preserves historical tool results verbatim at the 90% compaction boundary and accepts legacy compaction config keys", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const parsedConfig = Config.Info.parse({
+        compaction: {
+          auto: true,
+          max_context_tokens: 10_000,
+          prune: false,
+          tool_result: { threshold_chars: 1024, head_chars: 256, tail_chars: 256 },
+        },
+      } as Record<string, unknown>)
+      expect(parsedConfig.compaction).toEqual({ auto: true, max_context_tokens: 10_000 })
+
+      const session = await Session.create({ kind: "assistant", title: "Append-only prefix preservation" })
+      const user = await source(session.id)
+      const largeOutput = "line-payload-".repeat(3_500)
+      const first = await resultPart(session.id, user.id, largeOutput)
+      const msgs = await Session.messages({ sessionID: session.id })
+
+      const projected = await SessionLoop.TestHooks.providerInputProjection({
+        system: ["STATIC_SYSTEM"],
+        systemLabels: ["static"],
+        dynamicContextText: "",
+        msgs,
+        model,
+      })
+
+      const budget = ContextBudget.predictiveLimit({ config: parsedConfig, model })!
+      const estimate = RequestBudget.estimate({ system: projected.system, messages: projected.modelMessages })
+      expect(estimate.totalTokensEst).toBeGreaterThan(budget.limit)
+      expect(
+        SessionLoop.predictiveCompactionDecision({
+          ...budget,
+          totalTokensEst: estimate.totalTokensEst,
+          systemTokensEst: 10,
+          toolSchemaTokensEst: 0,
+          messagePayloadTokensEst: estimate.totalTokensEst - 10,
+          mediaTokensEst: 0,
+          toolSchemaBudgetRatio: 0.5,
+        }),
+      ).toEqual({ kind: "compact" })
+
+      expect(projected.toolResults.get(first.part.id)?.result.output).toEqual({ type: "text", value: largeOutput })
+      expect(Database.use((db) => db.select().from(ToolContextPruningTable).all())).toEqual([])
     },
   })
 })

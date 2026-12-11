@@ -1,5 +1,4 @@
 import { Log } from "../util/log"
-import { ToolContextPruning } from "../session/tool-context-pruning"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { PackageInstallReceipt } from "@/bun/install-receipt"
 import { CROSS_PROCESS_LOCK_RETRY, withProcessLock, withSharedJsonFactLock } from "@/util/process-lock"
@@ -522,9 +521,6 @@ export namespace Config {
     // Apply flag overrides for compaction settings
     if (Flag.OPENCORVUS_DISABLE_AUTOCOMPACT) {
       result.compaction = { ...result.compaction, auto: false }
-    }
-    if (Flag.OPENCORVUS_DISABLE_PRUNE) {
-      result.compaction = { ...result.compaction, prune: false }
     }
 
     result.plugin = deduplicatePlugins(result.plugin ?? [])
@@ -1732,8 +1728,6 @@ export namespace Config {
       compaction: z
         .object({
           auto: z.boolean().optional().describe("Enable automatic compaction when context is full"),
-          prune: z.boolean().optional().describe("Prune historical tool-result text under context pressure before summary compaction"),
-          tool_result: ToolContextPruning.Config.optional().describe("Unicode code-point budgets for pressure-triggered tool-result context pruning"),
           max_context_tokens: z
             .number()
             .int()
