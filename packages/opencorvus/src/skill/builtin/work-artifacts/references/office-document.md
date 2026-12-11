@@ -9,6 +9,7 @@ Create a new editable DOCX from `filename`, `locale`, optional document-level st
 - `theme`: `"executive"` (default render theme), `"editorial"`, `"slate"`, `"emerald"`, `"warm"`, or `"minimal"`. Applies cohesive title/heading colors, subtle H1 accent underline, callout tints, modern horizontal-only table borders, contrasting table headers, zebra rows, and comfortable `1.32` line spacing.
 - `header`: `{ text, align?: "left" | "center" | "right" }` — subtle muted 9pt running header.
 - `footer`: `{ text?, align?: "left" | "center" | "right", page_numbers?: boolean }` — running footer with native Word page-number field when `page_numbers: true`.
+- `first_page_different`: `true` suppresses the running header and footer on Page 1 (native `<w:titlePg/>`) so executive title/KPI covers breathe cleanly while Page 2+ carry running chrome.
 
 ## Rich Block Types (`paragraphs`)
 
@@ -23,21 +24,23 @@ Create a new editable DOCX from `filename`, `locale`, optional document-level st
    - Use `runs: [{ text, bold?, italic?, color?, code? }, ...]` to emphasize key metrics, lead-in labels, or inline identifiers within a paragraph while keeping plain `text` equal to the concatenated run text (or omit `text` when `runs` is supplied? Supply `text` or `runs` — when `runs` is provided, `text` is optional and concatenated automatically!).
    - Modern executive layout uses clean `0pt` indent (`BodyModern` style); set `first_line_indent_pt: 22` only when traditional Chinese 2-character paragraph indentation is specifically requested.
 4. **Executive Callout Box**:
-   - `{ kind: "callout", title?, text, tone?: "accent" | "info" | "warn" | "success", page_break_before? }` — shaded highlight box with thick left accent border bar for executive summaries, key conclusions, and risk alerts.
+   - `{ kind: "callout", title?, text, tone?: "accent" | "info" | "warn" | "success", page_break_before? }` — shaded highlight box with thick left accent border bar; when `title` is supplied it renders as a bold accented lead-in heading run above the body text.
 5. **Pull Quote**:
-   - `{ kind: "quote", text, attribution?, page_break_before? }` — italic indented quote with left accent bar and optional attribution line.
+   - `{ kind: "quote", text, attribution?, page_break_before? }` — indented quote with left accent bar and optional attribution line (automatically upright in CJK locales to prevent jagged synthetic oblique italics, italic in Latin locales).
 6. **KPI Summary Strip**:
-   - `{ kind: "kpi_strip", items: [{ label, value, note? }, ...] }` (2–4 items) — renders a crisp native multi-column executive metric banner (large bold themed values + concise labels + optional delta/note).
+   - `{ kind: "kpi_strip", items: [{ label, value, note?, tone?: "positive" | "negative" | "neutral" | "accent" }, ...] }` (2–4 items) — renders a crisp native multi-column executive metric banner (`17pt` bold themed values + `9pt` labels + semantic colored delta notes).
 7. **Section Divider**:
    - `{ kind: "divider" }` — clean hairline horizontal separator between major report sections.
 8. **Native Lists**:
    - `{ kind: "list", list_type: "numbered" | "bullet", items: [...] }`. Each numbered group starts cleanly at 1. Supply literal item text without manual bullets or numbers.
 9. **Styled Native Tables**:
-   - `{ kind: "table", columns, rows, column_widths_twips?, column_alignments?, summary_row?, zebra?, caption? }`.
+   - `{ kind: "table", columns, rows, column_widths_twips?, column_alignments?, summary_row?, zebra?, caption?, cell_styles?: [{ row, col, color?, fill?, bold? }] }`.
    - Up to 12 columns and 100 data rows per table, up to 1,500 total cells across the document. Each cell holds up to 2,000 characters.
    - First row repeats as header across pages and rows never split awkwardly (`cantSplit: true`).
-   - Set `column_alignments` (`left` text, `right` numbers, `center` short codes), `summary_row: true` for bold highlighted totals row, and `column_widths_twips` (1–31680 native twips, 1440/inch) so headers never split mid-word. Size columns for the actual header words as well as their values. Use concise, clear headings or redistribute the existing column widths.
-10. **Embedded Pictures**:
+   - Set `column_alignments` (`left` text, `right` numbers, `center` short codes), `summary_row: true` for bold highlighted totals row, `cell_styles` (1-based data row/col) for semantic positive/negative/risk highlights, and `column_widths_twips` (1–31680 native twips, 1440/inch) so headers never split mid-word.
+10. **Native Editable Word Charts**:
+    - `{ kind: "chart", chart_type: "column" | "bar" | "line" | "area" | "pie" | "doughnut", title, categories, series: [{ name, values }], colors?, legend?, data_labels?, width_cm?, height_cm?, caption?, page_break_before? }` — embeds a real editable OOXML chart inheriting the document theme palette (use matching locale language for titles/labels!).
+11. **Embedded Pictures**:
     - `{ kind: "picture", source_url: "/attachment/...", alt, caption?, width_cm?, height_cm? }` — embeds verified canonical project image attachments (`PNG`/`JPEG`/`WEBP`/`GIF`) centered with optional muted caption.
 
 ## Pagination, Fidelity & Verification

@@ -35,6 +35,9 @@ export type OfficeDocumentTheme = Readonly<{
   kpiCardBg: string
   kpiValueColor: string
   kpiLabelColor: string
+  positiveColor: string
+  negativeColor: string
+  chartColors: readonly string[]
 }>
 
 export const DOCUMENT_THEME_PALETTES: Readonly<Record<OfficeDocumentThemeID, OfficeDocumentTheme>> = Object.freeze({
@@ -67,6 +70,9 @@ export const DOCUMENT_THEME_PALETTES: Readonly<Record<OfficeDocumentThemeID, Off
     kpiCardBg: "F4F7FB",
     kpiValueColor: "0F2744",
     kpiLabelColor: "475569",
+    positiveColor: "15803D",
+    negativeColor: "B91C1C",
+    chartColors: Object.freeze(["1B3A5C", "2563EB", "0EA5E9", "10B981", "F59E0B", "64748B"]),
   }),
   editorial: Object.freeze({
     id: "editorial",
@@ -97,6 +103,9 @@ export const DOCUMENT_THEME_PALETTES: Readonly<Record<OfficeDocumentThemeID, Off
     kpiCardBg: "FAF6F1",
     kpiValueColor: "9A3412",
     kpiLabelColor: "57534E",
+    positiveColor: "15803D",
+    negativeColor: "B91C1C",
+    chartColors: Object.freeze(["9A3412", "D97706", "57534E", "0F766E", "2563EB", "78716C"]),
   }),
   slate: Object.freeze({
     id: "slate",
@@ -127,6 +136,9 @@ export const DOCUMENT_THEME_PALETTES: Readonly<Record<OfficeDocumentThemeID, Off
     kpiCardBg: "F1F5F9",
     kpiValueColor: "0F172A",
     kpiLabelColor: "475569",
+    positiveColor: "15803D",
+    negativeColor: "B91C1C",
+    chartColors: Object.freeze(["334155", "3B82F6", "06B6D4", "8B5CF6", "F59E0B", "94A3B8"]),
   }),
   emerald: Object.freeze({
     id: "emerald",
@@ -157,6 +169,9 @@ export const DOCUMENT_THEME_PALETTES: Readonly<Record<OfficeDocumentThemeID, Off
     kpiCardBg: "ECFDF5",
     kpiValueColor: "065F46",
     kpiLabelColor: "374151",
+    positiveColor: "047857",
+    negativeColor: "B91C1C",
+    chartColors: Object.freeze(["065F46", "10B981", "0EA5E9", "F59E0B", "6366F1", "64748B"]),
   }),
   warm: Object.freeze({
     id: "warm",
@@ -187,6 +202,9 @@ export const DOCUMENT_THEME_PALETTES: Readonly<Record<OfficeDocumentThemeID, Off
     kpiCardBg: "FFF7ED",
     kpiValueColor: "7C2D12",
     kpiLabelColor: "57534E",
+    positiveColor: "15803D",
+    negativeColor: "B91C1C",
+    chartColors: Object.freeze(["9A3412", "D97706", "0F766E", "2563EB", "7C3AED", "78716C"]),
   }),
   minimal: Object.freeze({
     id: "minimal",
@@ -217,6 +235,9 @@ export const DOCUMENT_THEME_PALETTES: Readonly<Record<OfficeDocumentThemeID, Off
     kpiCardBg: "F9FAFB",
     kpiValueColor: "111827",
     kpiLabelColor: "4B5563",
+    positiveColor: "15803D",
+    negativeColor: "B91C1C",
+    chartColors: Object.freeze(["374151", "6B7280", "2563EB", "059669", "D97706", "9CA3AF"]),
   }),
 })
 
@@ -235,8 +256,25 @@ export type OfficeSpreadsheetTheme = Readonly<{
   inputColor: string
   formulaColor: string
   crossSheetColor: string
+  databarColor: string
   chartColors: readonly string[]
 }>
+
+/**
+ * Keep Excel data bars translucent/pastel so dark or blue Wall Street text
+ * rendered on top of the bar always maintains crisp contrast.
+ */
+export function safeDataBarColor(hexColor: string): string {
+  const clean = hexColor.replace(/^#/, "").toUpperCase()
+  if (!/^[0-9A-F]{6}$/.test(clean)) return "BFDBFE"
+  const r = Number.parseInt(clean.slice(0, 2), 16)
+  const g = Number.parseInt(clean.slice(2, 4), 16)
+  const b = Number.parseInt(clean.slice(4, 6), 16)
+  const luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+  if (luminance >= 0.68) return clean
+  const blend = (channel: number) => Math.min(255, Math.round(channel + (255 - channel) * 0.68))
+  return [blend(r), blend(g), blend(b)].map((v) => v.toString(16).padStart(2, "0").toUpperCase()).join("")
+}
 
 export const SPREADSHEET_THEME_PALETTES: Readonly<Record<OfficeSpreadsheetThemeID, OfficeSpreadsheetTheme>> = Object.freeze({
   executive: Object.freeze({
@@ -251,6 +289,7 @@ export const SPREADSHEET_THEME_PALETTES: Readonly<Record<OfficeSpreadsheetThemeI
     inputColor: "1D4ED8",
     formulaColor: "0F172A",
     crossSheetColor: "15803D",
+    databarColor: "BFDBFE",
     chartColors: Object.freeze(["1B3A5C", "2563EB", "0EA5E9", "10B981", "F59E0B", "64748B"]),
   }),
   financial: Object.freeze({
@@ -262,9 +301,10 @@ export const SPREADSHEET_THEME_PALETTES: Readonly<Record<OfficeSpreadsheetThemeI
     summaryColor: "0F172A",
     borderColor: "CBD5E1",
     tabColor: "0F2744",
-    inputColor: "0000FF",
-    formulaColor: "000000",
-    crossSheetColor: "008000",
+    inputColor: "1D4ED8",
+    formulaColor: "0F172A",
+    crossSheetColor: "15803D",
+    databarColor: "BFDBFE",
     chartColors: Object.freeze(["0F2744", "1D4ED8", "0D9488", "D97706", "DC2626", "64748B"]),
   }),
   slate: Object.freeze({
@@ -279,6 +319,7 @@ export const SPREADSHEET_THEME_PALETTES: Readonly<Record<OfficeSpreadsheetThemeI
     inputColor: "2563EB",
     formulaColor: "0F172A",
     crossSheetColor: "15803D",
+    databarColor: "CBD5E1",
     chartColors: Object.freeze(["334155", "3B82F6", "06B6D4", "8B5CF6", "F59E0B", "94A3B8"]),
   }),
   emerald: Object.freeze({
@@ -293,6 +334,7 @@ export const SPREADSHEET_THEME_PALETTES: Readonly<Record<OfficeSpreadsheetThemeI
     inputColor: "1D4ED8",
     formulaColor: "0F172A",
     crossSheetColor: "047857",
+    databarColor: "A7F3D0",
     chartColors: Object.freeze(["065F46", "10B981", "0EA5E9", "F59E0B", "6366F1", "64748B"]),
   }),
   warm: Object.freeze({
@@ -307,6 +349,7 @@ export const SPREADSHEET_THEME_PALETTES: Readonly<Record<OfficeSpreadsheetThemeI
     inputColor: "1D4ED8",
     formulaColor: "1C1917",
     crossSheetColor: "15803D",
+    databarColor: "FED7AA",
     chartColors: Object.freeze(["9A3412", "D97706", "0F766E", "2563EB", "7C3AED", "78716C"]),
   }),
 })

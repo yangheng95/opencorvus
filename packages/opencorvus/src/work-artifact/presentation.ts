@@ -113,9 +113,48 @@ const BaseElement = z.object({
   height: Dimension.describe(`Element height in centimeters within the ${SLIDE_HEIGHT_CM}cm slide`),
 })
 
+const PresentationRun = z
+  .object({
+    text: NonEmptySafeText,
+    font: officeXmlText().trim().min(1).max(120).optional(),
+    font_size: PresentationTextFontSize.optional(),
+    color: Color.optional(),
+    bold: z.boolean().optional(),
+    italic: z.boolean().optional(),
+  })
+  .strict()
+
+const PresentationParagraph = z
+  .object({
+    text: NonEmptySafeText.optional(),
+    runs: z.array(PresentationRun).min(1).max(30).optional(),
+    font: officeXmlText().trim().min(1).max(120).optional(),
+    font_size: PresentationTextFontSize.optional(),
+    color: Color.optional(),
+    bold: z.boolean().optional(),
+    italic: z.boolean().optional(),
+    align: z.enum(["left", "center", "right", "justify"]).optional(),
+    list_style: z.enum(["none", "bullet", "numbered"]).optional(),
+    line_spacing: z.number().finite().min(0.8).max(3).optional(),
+    space_before_pt: z.number().finite().min(0).max(72).optional(),
+    space_after_pt: z.number().finite().min(0).max(72).optional(),
+  })
+  .strict()
+  .superRefine((paragraph, ctx) => {
+    if (!paragraph.text && (!paragraph.runs || paragraph.runs.length === 0)) {
+      ctx.addIssue({ code: "custom", path: ["text"], message: "paragraph requires text or runs" })
+    }
+  })
+
+const GradientSpec = z
+  .string()
+  .regex(/^[0-9A-Fa-f]{6}-[0-9A-Fa-f]{6}(?:-(?:360|[12]?\d{1,2}|3[0-5]\d))?$/)
+  .describe("Two-stop linear gradient as HEX1-HEX2 or HEX1-HEX2-ANGLE (e.g. '0F2744-1E3A5F-135')")
+
 const TextElement = BaseElement.extend({
   kind: z.literal("text"),
-  text: NonEmptySafeText,
+  text: NonEmptySafeText.optional(),
+  paragraphs: z.array(PresentationParagraph).min(1).max(40).optional(),
   font_size: PresentationTextFontSize,
   color: Color,
   font: officeXmlText().trim().min(1).max(120).default("Arial"),
@@ -124,21 +163,34 @@ const TextElement = BaseElement.extend({
   align: z.enum(["left", "center", "right", "justify"]).default("left"),
   valign: z.enum(["top", "middle", "bottom"]).default("top"),
   fill: z.union([Color, z.literal("none")]).default("none"),
+  gradient: GradientSpec.optional(),
   line: z.union([Color, z.literal("none")]).default("none"),
+  line_width_pt: z.number().finite().min(0.25).max(12).optional(),
   geometry: z.enum(["rect", "roundRect", "ellipse", "triangle", "diamond", "rightArrow"]).default("rect"),
+  corner_radius: z.number().int().min(0).max(50_000).optional(),
   list_style: z.enum(["bullet", "numbered"]).optional(),
   line_spacing: z.number().finite().min(0.8).max(3).optional(),
   margin_cm: z.number().finite().min(0).max(2).optional(),
   shadow: z.boolean().optional(),
-}).strict()
+})
+  .strict()
+  .superRefine((element, ctx) => {
+    if (!element.text && (!element.paragraphs || element.paragraphs.length === 0)) {
+      ctx.addIssue({ code: "custom", path: ["text"], message: "text element requires text or paragraphs" })
+    }
+  })
 
 const ShapeElement = BaseElement.extend({
   kind: z.literal("shape"),
   geometry: z.enum(["rect", "roundRect", "ellipse", "triangle", "diamond", "rightArrow"]),
+  corner_radius: z.number().int().min(0).max(50_000).optional(),
   fill: z.union([Color, z.literal("none")]),
+  gradient: GradientSpec.optional(),
   line: z.union([Color, z.literal("none")]).default("none"),
+  line_width_pt: z.number().finite().min(0.25).max(12).optional(),
   opacity: z.number().finite().min(0).max(1).default(1),
   text: SafeText.optional(),
+  paragraphs: z.array(PresentationParagraph).min(1).max(40).optional(),
   font: officeXmlText().trim().min(1).max(120).optional(),
   font_size: PresentationTextFontSize.default(18),
   color: Color.default("#111827"),
@@ -151,6 +203,16 @@ const ShapeElement = BaseElement.extend({
   margin_cm: z.number().finite().min(0).max(2).optional(),
   shadow: z.boolean().optional(),
 }).strict()
+
+const TableCellStyle = z
+  .object({
+    row: z.number().int().min(1),
+    col: z.number().int().min(1),
+    color: Color.optional(),
+    fill: Color.optional(),
+    bold: z.boolean().optional(),
+  })
+  .strict()
 
 const TableElement = BaseElement.extend({
   kind: z.literal("table"),
@@ -168,6 +230,8 @@ const TableElement = BaseElement.extend({
   border_color: Color.optional(),
   banded_rows: z.boolean().optional(),
   summary_row: z.boolean().optional(),
+  padding_cm: z.number().finite().min(0.05).max(1).optional(),
+  cell_styles: z.array(TableCellStyle).max(120).optional(),
 }).strict()
 
 const PictureElement = BaseElement.extend({
@@ -257,6 +321,15 @@ export const PresentationElement = z
           })
         }
       })
+      element.cell_styles?.forEach((style, index) => {
+        if (style.row > element.rows.length || style.col > element.columns.length) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["cell_styles", index],
+            message: "table cell_styles row and col must be within the table data dimensions",
+          })
+        }
+      })
     }
     if (element.kind === "chart") {
       if (element.data_label_position !== undefined) {
@@ -287,6 +360,29 @@ export const PresentationElement = z
     }
   })
 
+const PresentationTheme = z
+  .object({
+    heading_font: officeXmlText().trim().min(1).max(120).optional(),
+    body_font: officeXmlText().trim().min(1).max(120).optional(),
+    heading_font_ea: officeXmlText().trim().min(1).max(120).optional(),
+    body_font_ea: officeXmlText().trim().min(1).max(120).optional(),
+  })
+  .strict()
+
+const PresentationFooter = z
+  .object({
+    text: officeXmlText().trim().min(1).max(200).optional(),
+    page_numbers: z.boolean().optional(),
+    color: Color.optional(),
+    skip_first_slide: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((footer, ctx) => {
+    if (!footer.text && !footer.page_numbers) {
+      ctx.addIssue({ code: "custom", path: ["text"], message: "footer requires text or page_numbers" })
+    }
+  })
+
 export const AuthorWorkArtifactInput = z
   .object({
     profile: z.literal("office.presentation@1"),
@@ -296,6 +392,8 @@ export const AuthorWorkArtifactInput = z
       .regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/)
       .default("en-US"),
     aspect_ratio: z.literal("16:9").default("16:9"),
+    theme: PresentationTheme.optional(),
+    footer: PresentationFooter.optional(),
     slides: z
       .array(
         z
@@ -415,7 +513,7 @@ export const DeliverWorkArtifactInput = z
 type OfficeCliCommand = {
   command: "add"
   parent: string
-  type: "slide" | "shape" | "picture" | "chart" | "table"
+  type: "slide" | "shape" | "picture" | "chart" | "table" | "paragraph" | "run"
   props: Record<string, string>
 } | {
   command: "set"
@@ -699,12 +797,30 @@ export async function stagePicture(input: {
   return { destination, bytes: bytes.byteLength }
 }
 
+function roundRectAdjValue(widthCm: number, heightCm: number, explicit?: number): string {
+  if (explicit !== undefined) return `adj:val ${explicit}`
+  const minEdge = Math.max(0.5, Math.min(widthCm, heightCm))
+  const computed = Math.max(1500, Math.min(10_000, Math.round((0.32 / minEdge) * 100_000)))
+  return `adj:val ${computed}`
+}
+
 async function authorCommands(
   input: AuthorWorkArtifactInput,
   directory: string,
   currentProjectID: string,
 ): Promise<OfficeCliCommand[]> {
   const commands: OfficeCliCommand[] = []
+  if (input.theme) {
+    const themeProps: Record<string, string> = {
+      ...(input.theme.heading_font ? { headingFont: input.theme.heading_font } : {}),
+      ...(input.theme.body_font ? { bodyFont: input.theme.body_font } : {}),
+      ...(input.theme.heading_font_ea ? { "headingFont.ea": input.theme.heading_font_ea } : {}),
+      ...(input.theme.body_font_ea ? { "bodyFont.ea": input.theme.body_font_ea } : {}),
+    }
+    if (Object.keys(themeProps).length > 0) {
+      commands.push({ command: "set", path: "/theme", props: themeProps })
+    }
+  }
   let pictureIndex = 0
   let pictureInputBytes = 0
   for (const [slideIndex, slide] of input.slides.entries()) {
@@ -725,6 +841,7 @@ async function authorCommands(
       )
     }
     let tableIndex = 0
+    let shapeIndex = 0
     for (const element of slide.elements) {
       const base = {
         x: cm(element.x),
@@ -743,6 +860,10 @@ async function authorCommands(
         const borderColor = stripColor(element.border_color ?? "#E2E8F0")
         const fontSize = element.font_size ?? 13
         const banded = element.banded_rows ?? true
+        const cellPadding = cm(element.padding_cm ?? 0.22)
+        const cellStyleMap = new Map(
+          (element.cell_styles ?? []).map((style) => [`${style.row}:${style.col}`, style]),
+        )
         commands.push({
           command: "add",
           parent,
@@ -767,19 +888,27 @@ async function authorCommands(
         allRows.forEach((row, rowIndex) => {
           const isHeader = rowIndex === 0
           const isSummary = element.summary_row === true && rowIndex === allRows.length - 1
-          const cellFill = isHeader ? headerFill : isSummary ? zebraFill : banded && rowIndex % 2 === 0 ? zebraFill : bodyFill
+          const defaultCellFill = isHeader
+            ? headerFill
+            : isSummary
+              ? zebraFill
+              : banded && rowIndex % 2 === 0
+                ? zebraFill
+                : bodyFill
           row.forEach((cellText, colIndex) => {
+            const custom = !isHeader ? cellStyleMap.get(`${rowIndex}:${colIndex + 1}`) : undefined
             commands.push({
               command: "set",
               path: `${tablePath}/tr[${rowIndex + 1}]/tc[${colIndex + 1}]`,
               props: {
                 text: cellText,
                 size: `${fontSize}pt`,
-                bold: String(isHeader || isSummary),
-                color: isHeader ? headerColor : bodyColor,
-                fill: cellFill,
+                bold: String(custom?.bold ?? (isHeader || isSummary)),
+                color: custom?.color ? stripColor(custom.color) : isHeader ? headerColor : bodyColor,
+                fill: custom?.fill ? stripColor(custom.fill) : defaultCellFill,
                 align: element.column_alignments?.[colIndex] ?? "left",
                 valign: "middle",
+                padding: cellPadding,
                 ...(element.font ? { font: element.font } : {}),
                 ...(isSummary ? { "border.top": `1pt solid ${headerFill}` } : {}),
               },
@@ -835,6 +964,133 @@ async function authorCommands(
         })
         continue
       }
+      const currentShapeNum = ++shapeIndex
+      const shapePath = `${parent}/shape[${currentShapeNum}]`
+      const lineValue =
+        element.line === "none"
+          ? "none"
+          : element.line_width_pt !== undefined
+            ? `${stripColor(element.line)}:${element.line_width_pt}`
+            : stripColor(element.line)
+      const roundRectAdj =
+        element.geometry === "roundRect" ? roundRectAdjValue(element.width, element.height, element.corner_radius) : undefined
+      if (element.paragraphs && element.paragraphs.length > 0) {
+        const [firstPara, ...restParas] = element.paragraphs
+        const firstRuns = firstPara!.runs
+        const seedText = firstRuns ? firstRuns[0]!.text : firstPara!.text!
+        const seedFont = (firstRuns ? firstRuns[0]!.font : undefined) ?? firstPara!.font ?? element.font
+        const seedSize = (firstRuns ? firstRuns[0]!.font_size : undefined) ?? firstPara!.font_size ?? element.font_size
+        const seedColor = (firstRuns ? firstRuns[0]!.color : undefined) ?? firstPara!.color ?? element.color
+        const seedBold = (firstRuns ? firstRuns[0]!.bold : undefined) ?? firstPara!.bold ?? element.bold
+        const seedItalic = (firstRuns ? firstRuns[0]!.italic : undefined) ?? firstPara!.italic ?? element.italic
+        const firstList = firstPara!.list_style
+        commands.push({
+          command: "add",
+          parent,
+          type: "shape",
+          props: {
+            ...base,
+            geometry: element.geometry,
+            ...(roundRectAdj ? { adj: roundRectAdj } : {}),
+            ...(element.gradient
+              ? { gradient: element.gradient }
+              : { fill: element.fill === "none" ? "none" : stripColor(element.fill) }),
+            line: lineValue,
+            ...(element.kind === "shape" ? { opacity: String(element.opacity) } : {}),
+            text: seedText,
+            size: String(seedSize),
+            color: stripColor(seedColor),
+            bold: String(seedBold),
+            ...(seedItalic !== undefined ? { italic: String(seedItalic) } : {}),
+            align: firstPara!.align ?? element.align,
+            valign: element.valign,
+            ...(seedFont ? { font: seedFont } : {}),
+            ...(firstList && firstList !== "none" ? { list: firstList === "numbered" ? "numbered" : "bullet" } : {}),
+            ...(firstPara!.line_spacing !== undefined
+              ? { lineSpacing: `${firstPara!.line_spacing}x` }
+              : element.line_spacing !== undefined
+                ? { lineSpacing: `${element.line_spacing}x` }
+                : {}),
+            ...(element.margin_cm !== undefined ? { margin: cm(element.margin_cm) } : {}),
+            ...(element.shadow ? { shadow: "CBD5E1" } : {}),
+          },
+        })
+        if (firstPara!.space_before_pt !== undefined || firstPara!.space_after_pt !== undefined) {
+          commands.push({
+            command: "set",
+            path: `${shapePath}/p[1]`,
+            props: {
+              ...(firstPara!.space_before_pt !== undefined ? { spaceBefore: `${firstPara!.space_before_pt}pt` } : {}),
+              ...(firstPara!.space_after_pt !== undefined ? { spaceAfter: `${firstPara!.space_after_pt}pt` } : {}),
+            },
+          })
+        }
+        if (firstRuns && firstRuns.length > 1) {
+          for (const run of firstRuns.slice(1)) {
+            commands.push({
+              command: "add",
+              parent: `${shapePath}/p[1]`,
+              type: "run",
+              props: {
+                text: run.text,
+                size: `${run.font_size ?? firstPara!.font_size ?? element.font_size}pt`,
+                color: stripColor(run.color ?? firstPara!.color ?? element.color),
+                bold: String(run.bold ?? firstPara!.bold ?? element.bold),
+                ...(run.italic !== undefined ? { italic: String(run.italic) } : {}),
+                ...((run.font ?? firstPara!.font ?? element.font) ? { font: (run.font ?? firstPara!.font ?? element.font)! } : {}),
+              },
+            })
+          }
+        }
+        restParas.forEach((para, idx) => {
+          const paraNum = idx + 2
+          const paraRuns = para.runs
+          const pText = paraRuns ? paraRuns[0]!.text : para.text!
+          const pFont = (paraRuns ? paraRuns[0]!.font : undefined) ?? para.font ?? element.font
+          const pSize = (paraRuns ? paraRuns[0]!.font_size : undefined) ?? para.font_size ?? element.font_size
+          const pColor = (paraRuns ? paraRuns[0]!.color : undefined) ?? para.color ?? element.color
+          const pBold = (paraRuns ? paraRuns[0]!.bold : undefined) ?? para.bold ?? element.bold
+          const pItalic = (paraRuns ? paraRuns[0]!.italic : undefined) ?? para.italic ?? element.italic
+          const pList = para.list_style
+          const pLineSpacing = para.line_spacing ?? element.line_spacing
+          commands.push({
+            command: "add",
+            parent: shapePath,
+            type: "paragraph",
+            props: {
+              text: pText,
+              size: `${pSize}pt`,
+              color: stripColor(pColor),
+              bold: String(pBold),
+              ...(pItalic !== undefined ? { italic: String(pItalic) } : {}),
+              align: para.align ?? element.align,
+              ...(pFont ? { font: pFont } : {}),
+              ...(pList && pList !== "none" ? { list: pList === "numbered" ? "numbered" : "bullet" } : {}),
+              ...(pLineSpacing !== undefined ? { lineSpacing: `${pLineSpacing}x` } : {}),
+              ...(para.space_before_pt !== undefined ? { spaceBefore: `${para.space_before_pt}pt` } : {}),
+              ...(para.space_after_pt !== undefined ? { spaceAfter: `${para.space_after_pt}pt` } : {}),
+            },
+          })
+          if (paraRuns && paraRuns.length > 1) {
+            for (const run of paraRuns.slice(1)) {
+              commands.push({
+                command: "add",
+                parent: `${shapePath}/p[${paraNum}]`,
+                type: "run",
+                props: {
+                  text: run.text,
+                  size: `${run.font_size ?? para.font_size ?? element.font_size}pt`,
+                  color: stripColor(run.color ?? para.color ?? element.color),
+                  bold: String(run.bold ?? para.bold ?? element.bold),
+                  ...(run.italic !== undefined ? { italic: String(run.italic) } : {}),
+                  ...((run.font ?? para.font ?? element.font) ? { font: (run.font ?? para.font ?? element.font)! } : {}),
+                },
+              })
+            }
+          }
+        })
+        continue
+      }
       commands.push({
         command: "add",
         parent,
@@ -842,8 +1098,11 @@ async function authorCommands(
         props: {
           ...base,
           geometry: element.geometry,
-          fill: element.fill === "none" ? "none" : stripColor(element.fill),
-          line: element.line === "none" ? "none" : stripColor(element.line),
+          ...(roundRectAdj ? { adj: roundRectAdj } : {}),
+          ...(element.gradient
+            ? { gradient: element.gradient }
+            : { fill: element.fill === "none" ? "none" : stripColor(element.fill) }),
+          line: lineValue,
           ...(element.kind === "shape" ? { opacity: String(element.opacity) } : {}),
           ...(element.text ? { text: element.text } : {}),
           size: String(element.font_size),
@@ -853,12 +1112,74 @@ async function authorCommands(
           align: element.align,
           valign: element.valign,
           ...(element.font ? { font: element.font } : {}),
-          ...(element.list_style ? { list: element.list_style === "numbered" ? "ordered" : "bullet" } : {}),
-          ...(element.line_spacing !== undefined ? { lineSpacing: String(element.line_spacing) } : {}),
+          ...(element.list_style ? { list: element.list_style === "numbered" ? "numbered" : "bullet" } : {}),
+          ...(element.line_spacing !== undefined ? { lineSpacing: `${element.line_spacing}x` } : {}),
           ...(element.margin_cm !== undefined ? { margin: cm(element.margin_cm) } : {}),
-          ...(element.shadow ? { shadow: "000000" } : {}),
+          ...(element.shadow ? { shadow: "CBD5E1" } : {}),
         },
       })
+    }
+    if (input.footer && !(input.footer.skip_first_slide && slideIndex === 0)) {
+      const footerColor = stripColor(input.footer.color ?? "#64748B")
+      const footerFont = input.theme?.body_font_ea ?? input.theme?.body_font ?? "Arial"
+      commands.push({
+        command: "add",
+        parent,
+        type: "shape",
+        props: {
+          x: "1.5cm",
+          y: "17.95cm",
+          width: "30.867cm",
+          height: "0.03cm",
+          geometry: "rect",
+          fill: "E2E8F0",
+          line: "none",
+        },
+      })
+      if (input.footer.text) {
+        commands.push({
+          command: "add",
+          parent,
+          type: "shape",
+          props: {
+            x: "1.5cm",
+            y: "18.12cm",
+            width: "24cm",
+            height: "0.7cm",
+            geometry: "rect",
+            fill: "none",
+            line: "none",
+            text: input.footer.text,
+            font: footerFont,
+            size: "9.5",
+            color: footerColor,
+            align: "left",
+            valign: "middle",
+          },
+        })
+      }
+      if (input.footer.page_numbers) {
+        commands.push({
+          command: "add",
+          parent,
+          type: "shape",
+          props: {
+            x: "27.5cm",
+            y: "18.12cm",
+            width: "4.867cm",
+            height: "0.7cm",
+            geometry: "rect",
+            fill: "none",
+            line: "none",
+            text: `${slideIndex + 1} / ${input.slides.length}`,
+            font: footerFont,
+            size: "9.5",
+            color: footerColor,
+            align: "right",
+            valign: "middle",
+          },
+        })
+      }
     }
   }
   return commands
@@ -1261,6 +1582,9 @@ export async function inspectOfficePackageUnsafe(
               /^word\/(?:header|footer)[1-9][0-9]*\.xml$/.test(name) ||
               /^word\/_rels\/(?:header|footer)[1-9][0-9]*\.xml\.rels$/.test(name) ||
               /^word\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
+              /^word\/charts\/(?:chart|style|colors)[1-9][0-9]*\.xml$/.test(name) ||
+              /^word\/charts\/_rels\/chart[1-9][0-9]*\.xml\.rels$/.test(name) ||
+              /^word\/embeddings\/[A-Za-z0-9][A-Za-z0-9._-]*\.xlsx$/i.test(name) ||
               /^(?:word\/)?media\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:png|jpe?g|gif|webp)$/i.test(name) ||
               name === "word/_rels/document.xml.rels"
       if (!supportedPart) {
@@ -1299,7 +1623,7 @@ export async function inspectOfficePackageUnsafe(
       if (/^(?:ppt\/|word\/)?media\//.test(name)) {
         await assertSafeImageBytes(data, `Office package media part ${name}`)
       }
-      if (/^ppt\/embeddings\/.+\.xlsx$/i.test(name)) {
+      if (/^(?:ppt|word)\/embeddings\/.+\.xlsx$/i.test(name)) {
         await inspectEmbeddedWorkbook(data, addExpandedBytes)
       }
     }

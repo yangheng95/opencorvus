@@ -247,7 +247,7 @@
 .oc-stat-dialog__route {
   justify-self: end;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   font-family: var(--mono);
@@ -290,7 +290,7 @@ dt.oc-stat-dialog__mono {
   align-items: center;
   gap: var(--ui-gap-3xs);
   padding: var(--ui-gap-3xs);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
 }

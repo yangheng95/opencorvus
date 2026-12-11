@@ -245,3 +245,48 @@ test("rich executive document plan preserves theme, running chrome, semantic blo
   }
   expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
 })
+
+test("document plan preserves first_page_different, KPI tones, table cell_styles, and native Word chart blocks", () => {
+  const plan = {
+    profile: "office.document@1" as const,
+    filename: "q4-board-memo.docx",
+    locale: "zh-CN",
+    theme: "executive" as const,
+    first_page_different: true,
+    header: { text: "OpenCorvus 经营分析", align: "right" as const },
+    footer: { text: "战略分析部", align: "center" as const, page_numbers: true },
+    paragraphs: [
+      { kind: "title" as const, text: "2026 Q4 董事会简报" },
+      {
+        kind: "kpi_strip" as const,
+        items: [
+          { label: "季度营收", value: "¥3,710 万", note: "环比 +20.5%", tone: "positive" as const },
+          { label: "交付成本", value: "-11.0%", note: "持续优化", tone: "accent" as const },
+        ],
+      },
+      {
+        kind: "table" as const,
+        columns: ["大区", "Q4 收入", "环比增速"],
+        rows: [
+          ["华东大区", "1,580", "+27.4%"],
+          ["合计", "3,710", "+20.5%"],
+        ],
+        summary_row: true,
+        cell_styles: [{ row: 1, col: 3, color: "#15803D", bold: true }],
+      },
+      {
+        kind: "chart" as const,
+        chart_type: "column" as const,
+        title: "2026 季度经常性收入演进（万元）",
+        categories: ["Q1", "Q2", "Q3", "Q4"],
+        series: [{ name: "ARR", values: [2480, 2890, 3260, 3710] }],
+        data_labels: true,
+        legend: "none" as const,
+        width_cm: 14.5,
+        height_cm: 7.5,
+        caption: "图 1：原生可编辑 Word 柱状图",
+      },
+    ],
+  }
+  expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
+})

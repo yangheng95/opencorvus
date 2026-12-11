@@ -72,7 +72,7 @@ completed('modules-loaded');
         }
       });
       await page.addStyleTag({ content:
-        '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
+        '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; padding:5px 10px !important; } .sheet-content td.row-header { padding:3px 6px !important; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
         // Interactive sticky headers paint relative to the capture viewport.
         // Whole-sheet review and PDF pages retain their ordinary grid positions.
         '.sheet-content .col-header, .sheet-content .row-header { position:static !important; }' +
@@ -186,10 +186,13 @@ completed('modules-loaded');
         throw new Error('Office document profile requires uniform physical page dimensions');
       // Paged.js derives physical sheet variables from the unnamed @page;
       // named rules alone only size the inner pagebox, leaving a Letter sheet.
+      const firstPageRule = input.firstPageDifferent
+        ? '\n@page :first {@top-center{content:none!important;}@bottom-center{content:none!important;}}\n@page ' + sections[0].name + ':first {@top-center{content:none!important;}@bottom-center{content:none!important;}}'
+        : ''
       await page.addStyleTag({content: '@page {size:' + paper.width + ' ' + paper.height + ';margin:' + paper.margin + ';@top-center{content:element(officeHeader);width:100%;vertical-align:bottom;padding-bottom:14pt;}@bottom-center{content:element(officeFooter);width:100%;vertical-align:top;padding-top:14pt;}}\n' + sections.map(section =>
         '@page ' + section.name + ' {size:' + section.width + ' ' + section.height + ';margin:' + section.margin + ';@top-center{content:element(officeHeader);width:100%;vertical-align:bottom;padding-bottom:14pt;}@bottom-center{content:element(officeFooter);width:100%;vertical-align:top;padding-top:14pt;}}' +
         '.page[data-office-section="' + section.name + '"] {page:' + section.name + ';}'
-      ).join('\n') + '\n' +
+      ).join('\n') + firstPageRule + '\n' +
         'html,body {padding:0!important;margin:0!important;background:white!important;}' +
         '.page {width:auto!important;min-height:0!important;height:auto!important;padding:0!important;margin:0!important;display:block!important;box-shadow:none!important;border-radius:0!important;overflow:visible!important;transform:none!important;}' +
         '.page::before {display:none!important;}.page-body {display:block!important;flex:none!important;}' +
@@ -265,7 +268,7 @@ completed('modules-loaded');
       completed('pdf-written', { bytes: pdf.length });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@4' : input.format === 'xlsx' ? '; xlsx-layout@6' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@5' : input.format === 'xlsx' ? '; xlsx-layout@7' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {
@@ -305,7 +308,7 @@ export async function renderOfficeHtml(
     maxBytes: number
     maxUnits: number
   } & (
-    | { format: "docx"; documentTables: readonly { rows: readonly { header: boolean; keepTogether: boolean }[] }[] }
+    | { format: "docx"; documentTables: readonly { rows: readonly { header: boolean; keepTogether: boolean }[] }[]; firstPageDifferent?: boolean }
     | { format: "pptx" | "xlsx" }
   ),
 ) {

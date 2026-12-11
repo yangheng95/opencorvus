@@ -51,7 +51,7 @@ test("native chart plan reports precise source and anchor input errors", () => {
     ["category_column", 3, "custom"], ["value_column", 1, "custom"],
     ["end_row", 5, "custom"], ["anchor", "L18:D2", "custom"],
     ["anchor", "D2:Z202", "custom"],
-    ["anchor", "D2", "invalid_format"], ["chart_type", "radar", "invalid_value"],
+    ["anchor", "D2", "invalid_format"], ["chart_type", "sunburst", "invalid_value"],
   ] as const) {
     const plan = chartPlan()
     Object.assign(plan.sheets[0]!.charts[0]!, { [field]: value })
@@ -940,4 +940,53 @@ test.each([
     { code: "custom", path: ["sheets", 0, "rows", 0, 0, "formula", ...field], message },
     ...(column === 2 ? [{ code: "custom", path: ["sheets", 0, "rows", 0, 1, "formula"], message }] : []),
   ])
+})
+
+test("spreadsheet plan accepts merged title/subtitle banners, print setup, waterfall/combo charts, and pastel databar safety", async () => {
+  const { safeDataBarColor } = await import("../../src/work-artifact/office-themes")
+  expect(safeDataBarColor("#2563EB")).not.toBe("2563EB")
+  expect(safeDataBarColor("#BFDBFE")).toBe("BFDBFE")
+
+  const plan = {
+    profile: "office.spreadsheet@1" as const,
+    filename: "executive-board-model.xlsx",
+    locale: "zh-CN",
+    theme: "financial" as const,
+    sheets: [
+      {
+        name: "区域损益",
+        title: "2026 Q4 区域经营损益模型",
+        subtitle: "单位：人民币元 · 口径：管理报表审定数",
+        show_gridlines: false,
+        print_landscape: true,
+        fit_to_page: true,
+        freeze_header: true,
+        auto_filter: true,
+        financial_color_coding: true,
+        summary_rows: [3],
+        columns: ["大区", "Q3 收入", "Q4 收入", "环比增量"],
+        column_number_formats: [null, "¥#,##0", "¥#,##0", "¥#,##0"] as const,
+        rows: [
+          ["华东大区", 12400000, 15800000, { expr: "C4-B4" }],
+          ["华北大区", 9800000, 11200000, { expr: "C5-B5" }],
+          ["合计", { expr: "SUM(B4:B5)" }, { expr: "SUM(C4:C5)" }, { expr: "C6-B6" }],
+        ],
+        conditional_formats: [{ kind: "databar" as const, range: "C4:C5" }],
+        charts: [
+          {
+            chart_type: "column" as const,
+            title: "Q3 vs Q4 对比",
+            category_column: 1,
+            value_columns: [2, 3],
+            end_row: 5,
+            anchor: "A8:E20",
+            legend: "bottom" as const,
+            disp_units: "tenThousands" as const,
+            axis_num_fmt: "#,##0",
+          },
+        ],
+      },
+    ],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })

@@ -13,14 +13,18 @@ Create a new 16:9 PPTX presentation (`33.867 cm × 19.05 cm`) from typed `text`,
 - Use native `kind: "table"` for structured comparisons, metrics tables, and schedules instead of manually positioning dozens of rectangle shapes.
 - Use `list_style: "bullet"` or `"numbered"` on text/shape blocks for clean native PowerPoint bullet formatting instead of typing manual bullet glyphs and spacing hacks.
 
-## Typed Element Capabilities
+## Deck-Level Chrome & Typed Element Capabilities
 
+0. **Deck `theme` & `footer` (Optional top-level)**:
+   - `theme`: `{ heading_font?, body_font?, heading_font_ea?, body_font_ea? }` — sets native OOXML `/theme` Latin & CJK font pairing across the presentation.
+   - `footer`: `{ text?, page_numbers?: boolean, color?, skip_first_slide?: boolean }` — draws a crisp subtle hairline divider (`y=17.95 cm`) with muted footer text and right-aligned `N / Total` slide numbers (set `skip_first_slide: true` on covers!).
 1. **Text (`kind: "text"`) & Shapes (`kind: "shape"`)**:
    - Coordinates: `x`, `y`, `width`, `height` in centimeters within `33.867 × 19.05 cm`.
-   - Typography: `text`, `font` (e.g. `"Microsoft YaHei"` for Chinese, `"Segoe UI"` / `"Calibri"` / `"Arial"` for English), `font_size` (8–72pt), `color`, `bold`, optional `italic`, `align`, `valign`, `line_spacing` (e.g. `1.25–1.4`), `list_style` (`"bullet" | "numbered"`), `margin_cm`, and optional `shadow: true` for subtle card depth.
-   - Surface: `geometry` (`rect`, `roundRect`, `ellipse`, `triangle`, `diamond`, `rightArrow`), `fill`, `line`, `opacity`.
+   - **Multi-Paragraph Rich Content (`paragraphs`)**: Prefer `paragraphs: [{ text?, runs?: [{ text, bold?, italic?, color?, font_size?, font? }], list_style?: "none" | "bullet" | "numbered", font_size?, color?, bold?, align?, line_spacing?, space_before_pt?, space_after_pt? }]` on insight cards and bullet panels! This keeps a bold non-bulleted card heading cleanly separated from bulleted items (`space_after_pt: 8..10`) and lets inline `runs` accent key numbers (`+27.4%`, `94.2%`).
+   - Simple Typography: `text`, `font` (e.g. `"Microsoft YaHei"` for Chinese, `"Segoe UI"` / `"Calibri"` / `"Arial"` for English), `font_size` (8–72pt), `color`, `bold`, optional `italic`, `align`, `valign`, `line_spacing` (e.g. `1.25–1.4`), `list_style` (`"bullet" | "numbered"`), `margin_cm`, and optional `shadow: true` (soft satin slate elevation shadow).
+   - Surface: `geometry` (`rect`, `roundRect` — automatically uses crisp ~`0.32 cm` modern corners via native `adj`, overridable with `corner_radius: 0..50000`, `ellipse`, `triangle`, `diamond`, `rightArrow`), `fill`, `gradient` (`"HEX1-HEX2-ANGLE"`), `line`, `line_width_pt` (e.g. `0.75`), `opacity`.
 2. **Native Editable Tables (`kind: "table"`)**:
-   - `columns` (1–12 headers), `rows` (1–20 rectangular rows), optional `col_widths_cm`, `column_alignments` (`left` / `center` / `right`), `font`, `font_size` (default 13pt), `header_fill`, `header_color`, `body_fill`, `body_color`, `zebra_fill`, `border_color`, `banded_rows` (default `true`), `summary_row` (bold highlighted total row with top accent rule).
+   - `columns` (1–12 headers), `rows` (1–20 rectangular rows), optional `col_widths_cm`, `column_alignments` (`left` / `center` / `right`), `font`, `font_size` (default 13pt), `padding_cm` (default `0.22`), `header_fill`, `header_color`, `body_fill`, `body_color`, `zebra_fill`, `border_color`, `banded_rows` (default `true`), `summary_row` (bold highlighted total row with top accent rule), and `cell_styles` (`[{ row, col, color?, fill?, bold? }]` for semantic green/red deltas and hero emphasis).
    - Preserves literal commas, semicolons, and multi-line text safely per cell.
 3. **Native Charts (`kind: "chart"`)**:
    - `chart_type`: `bar | column | line | pie | doughnut | area`, `title`, `categories`, multi-`series`, `colors`, `legend`, `data_labels`, optional `data_label_position` (bar/column), `data_label_number_format` (e.g. `"0.00"`, `"0.0%"`), `data_label_font_size_pt`, `axis_font_size_pt`.

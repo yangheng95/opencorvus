@@ -7,15 +7,19 @@ Create a new editable XLSX from `filename`, `locale`, optional workbook `theme`,
 ## Workbook Theme & Sheet Polish
 
 - Workbook `theme`: `"executive"` (default), `"financial"`, `"slate"`, `"emerald"`, or `"warm"`. Applies contrasting dark themed headers, crisp borders, zebra tinting, and harmonious chart palettes.
-- Optional per-sheet presentation controls:
-  - `freeze_header`: `true` freezes row 1 (`freeze: "A2"`) so headers stay visible while scrolling.
-  - `auto_filter`: `true` enables native Excel auto-filter across the data grid.
-  - `summary_rows`: 1-based data row indices (e.g. `[10]` for the 10th entry in `rows`, which is Excel row 11) styled bold with themed summary shading and accounting top-thin / bottom-double borders.
+- Optional per-sheet presentation & layout controls:
+  - `title` & `subtitle`: adds merged executive banner rows at the top of the sheet (`row 1` 14pt bold title + optional `row 2` muted unit/scope line) and shifts the data table header cleanly to `headerRow = 1 + (title ? 1 : 0) + (subtitle ? 1 : 0)` (adjust formula row references, `conditional_formats`, and `chart.end_row` accordingly!).
+  - `show_gridlines`: set `false` for clean executive presentation sheets without raw grid chrome.
+  - `print_landscape` & `fit_to_page`: configures native landscape print orientation, repeat header row (`printTitleRows`), and `1×1` fit-to-page scaling.
+  - `freeze_header`: `true` freezes directly below `headerRow` so headers stay visible while scrolling.
+  - `auto_filter`: `true` enables native Excel auto-filter across the data grid (right-aligned numeric headers automatically align left so the dropdown arrow never collides with header text).
+  - `summary_rows`: 1-based data row indices (e.g. `[4]` for the 4th entry in `rows`) styled bold with themed summary shading and accounting top-thin / bottom-double borders.
   - `zebra`: boolean toggling subtle alternating row shading (enabled by default when themed).
-  - `column_alignments`: array of `"left" | "center" | "right"` matching `columns.length` (when omitted, numbers and formulas right-align and text left-aligns automatically when styled).
+  - `column_alignments`: array of `"left" | "center" | "right"` matching `columns.length` (when omitted, numbers and formulas right-align and text left-aligns automatically).
   - `wrap_text`: `true` enables cell text wrapping for multi-line notes.
-  - `tab_color`: `#RRGGBB` custom worksheet tab color (defaults to theme accent when omitted on themed sheets? Explicitly pass `tab_color` when distinguishing tabs!).
-  - `financial_color_coding`: `true` applies Wall Street modeling color conventions — blue for hardcoded numeric inputs, dark charcoal/black for same-sheet formulas, green for cross-sheet formulas.
+  - `tab_color`: `#RRGGBB` custom worksheet tab color.
+  - `financial_color_coding`: `true` applies Wall Street modeling color conventions — institutional blue (`#1D4ED8`) for hardcoded numeric inputs, dark charcoal for same-sheet formulas, green for cross-sheet formulas.
+  - Every sheet automatically receives comfortable row heights (26pt header, 22pt data, 24pt summary) and vertical centering.
 
 ## Cell Types & Live Native Formulas
 
@@ -33,28 +37,28 @@ Every row cell is one of:
 
 ## Professional Number Formats (`column_number_formats` & cell `number_format`)
 
-15 qualified Excel display formats (preserving full underlying numeric precision):
+18 qualified Excel display formats (preserving full underlying numeric precision):
 - Plain numeric: `"0"`, `"0.00"`, `"0.00;[Red]-0.00;0.00"`
 - Thousands separator: `"#,##0"`, `"#,##0.00"`, `"#,##0.00;[Red]-#,##0.00;0.00"`
 - Percentages: `"0.0%"`, `"0.00%"`, `"0.0%;[Red]-0.0%;0.0%"`
-- USD currency: `"$#,##0"`, `"$#,##0.00"`, `"$#,##0.00;[Red]-$#,##0.00;\"-\""`
-- CNY currency: `"¥#,##0"`, `"¥#,##0.00"`, `"¥#,##0.00;[Red]-¥#,##0.00;\"-\""`
+- USD currency: `"$#,##0"`, `"$#,##0.00"`, `"$#,##0;[Red]-$#,##0;\"-\""`, `"$#,##0.00;[Red]-$#,##0.00;\"-\""`
+- CNY currency: `"¥#,##0"`, `"¥#,##0.00"`, `"¥#,##0;[Red]-¥#,##0;\"-\""`, `"¥#,##0.00;[Red]-¥#,##0.00;\"-\""`
 - Dates: `"yyyy-mm-dd"`
 - Or `null` for `General`.
 
 ## Conditional Formatting (`conditional_formats`)
 
 Up to 8 rules per sheet:
-- Data bar: `{ kind: "databar", range: "C2:C15", color?: "#2563EB" }`
+- Data bar: `{ kind: "databar", range: "C2:C15", color?: "#BFDBFE" }` (automatically softened to pastel high-contrast fill so dark/blue financial text remains legible on top!)
 - Color scale: `{ kind: "colorscale", range: "E2:E15", min_color?: "#FEE2E2", mid_color?: "#FEF9C3", max_color?: "#DCFCE7" }`
 - Value rule: `{ kind: "cellis", range: "D2:D15", operator: "greaterThan" | "lessThan" | "greaterThanOrEqual" | "lessThanOrEqual" | "equal" | "notEqual" | "between", value: "0", value2?, fill?: "#FEE2E2", color?: "#B91C1C" }`
 
 ## Native Multi-Series Charts (`charts`)
 
 Up to 8 native editable charts per sheet:
-- `chart_type`: `"column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter"`
+- `chart_type`: `"column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter" | "waterfall" | "combo" | "radar"`
 - Single series (`value_column`) OR multi-series (`value_columns: [2, 3, 4]` for contiguous columns comparing Budget vs Actual, YoY periods, etc.!).
-- `category_column`, `end_row`, `anchor` (forward cell rectangle within `A1:Z201`, placed clear of data cells!), optional `legend` (`"none" | "top" | "bottom" | "left" | "right"`), `data_labels` (`boolean`), and `colors` (`#RRGGBB[]`).
+- `category_column`, `end_row` (inclusive Excel row), `anchor` (forward cell rectangle placed clear of data cells!), optional `legend` (`"none" | "top" | "bottom" | "left" | "right"`), `data_labels` (`boolean`), `colors` (`#RRGGBB[]`, automatically inherits workbook `theme.chartColors` when omitted!), `disp_units` (`"thousands" | "tenThousands" | "millions" | "billions"`), and `axis_num_fmt` (e.g. `"#,##0"`).
 - For `scatter`, `category_column` must be finite numeric X cells and uses two value axes with markers only.
 
 ## Layout Widths, Date Systems & Verification

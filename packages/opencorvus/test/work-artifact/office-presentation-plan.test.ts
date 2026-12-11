@@ -114,3 +114,80 @@ test("presentation table validates row width, col_widths_cm, and column_alignmen
     { path: ["rows", 0], message: "each presentation table row must match the column count" },
   ])
 })
+
+test("presentation authoring accepts deck theme/footer, adaptive roundRect corner_radius, multi-paragraph rich runs, gradient, and table cell_styles", () => {
+  const plan = AuthorWorkArtifactInput.parse({
+    profile: "office.presentation@1",
+    filename: "q4-board-deck-v2.pptx",
+    locale: "zh-CN",
+    theme: {
+      heading_font: "Segoe UI",
+      body_font: "Segoe UI",
+      heading_font_ea: "Microsoft YaHei",
+      body_font_ea: "Microsoft YaHei",
+    },
+    footer: {
+      text: "OpenCorvus 经营分析部 · 内部审阅",
+      page_numbers: true,
+      skip_first_slide: false,
+    },
+    slides: [
+      {
+        title: "2026 Q4 核心经营业绩与区域结构",
+        background: "#F8FAFC",
+        elements: [
+          {
+            kind: "shape",
+            x: 1.6,
+            y: 3.8,
+            width: 10.6,
+            height: 12.6,
+            geometry: "roundRect",
+            corner_radius: 3200,
+            fill: "#FFFFFF",
+            line: "#E2E8F0",
+            line_width_pt: 0.75,
+            valign: "top",
+            margin_cm: 0.5,
+            shadow: true,
+            font: "Microsoft YaHei",
+            font_size: 13.5,
+            color: "#334155",
+            align: "left",
+            paragraphs: [
+              { text: "核心增长驱动力", font_size: 15, bold: true, color: "#0F2744", list_style: "none", space_after_pt: 10 },
+              {
+                list_style: "bullet",
+                line_spacing: 1.3,
+                space_after_pt: 8,
+                runs: [
+                  { text: "华东大区标杆扩容带动 " },
+                  { text: "+27.4%", bold: true, color: "#15803D" },
+                  { text: " 环比增速" },
+                ],
+              },
+            ],
+          },
+          {
+            kind: "table",
+            x: 13.0,
+            y: 3.8,
+            width: 19.2,
+            height: 10.5,
+            columns: ["大区", "Q4 收入", "环比增速"],
+            rows: [
+              ["华东大区", "¥1,580 万", "+27.4%"],
+              ["合计", "¥3,710 万", "+20.5%"],
+            ],
+            padding_cm: 0.24,
+            summary_row: true,
+            cell_styles: [{ row: 1, col: 3, color: "#15803D", bold: true }],
+          },
+        ],
+      },
+    ],
+  })
+  expect(plan.theme?.heading_font_ea).toBe("Microsoft YaHei")
+  expect(plan.footer?.page_numbers).toBe(true)
+  expect(plan.slides[0]!.elements[0]).toMatchObject({ kind: "shape", corner_radius: 3200, line_width_pt: 0.75 })
+})

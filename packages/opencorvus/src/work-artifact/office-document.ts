@@ -35,7 +35,16 @@ import {
   OFFICE_DOCUMENT_THEMES,
   OFFICE_SPREADSHEET_THEMES,
   SPREADSHEET_THEME_PALETTES,
+  safeDataBarColor,
 } from "./office-themes"
+
+function isCjkLocale(locale: string): boolean {
+  return /^(?:zh|ja|ko)(?:-|$)/i.test(locale)
+}
+
+function sheetHeaderRow(sheet: { title?: string; subtitle?: string }): number {
+  return 1 + (sheet.title ? 1 : 0) + (sheet.subtitle ? 1 : 0)
+}
 
 const Profile = z.enum(["office.document@1", "office.spreadsheet@1"])
 const CanonicalUrl = z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
@@ -54,9 +63,11 @@ const OfficeNumberFormat = z.enum([
   "0.0%;[Red]-0.0%;0.0%",
   "$#,##0",
   "$#,##0.00",
+  '$#,##0;[Red]-$#,##0;"-"',
   '$#,##0.00;[Red]-$#,##0.00;"-"',
   "¥#,##0",
   "¥#,##0.00",
+  '¥#,##0;[Red]-¥#,##0;"-"',
   '¥#,##0.00;[Red]-¥#,##0.00;"-"',
   "yyyy-mm-dd",
 ])
@@ -146,6 +157,7 @@ const DocumentKpiStrip = z
             label: DocumentCellText.min(1).max(80),
             value: DocumentCellText.min(1).max(80),
             note: DocumentCellText.min(1).max(120).optional(),
+            tone: z.enum(["positive", "negative", "neutral", "accent"]).optional(),
           })
           .strict(),
       )
@@ -153,6 +165,48 @@ const DocumentKpiStrip = z
       .max(4),
   })
   .strict()
+const DocumentChartLabel = officeXmlText()
+  .trim()
+  .min(1)
+  .max(120)
+  .refine((value) => !/[,:;\r\n]/.test(value), "chart labels must not contain comma, colon, semicolon, or newline")
+const DocumentChart = z
+  .object({
+    kind: z.literal("chart"),
+    chart_type: z.enum(["column", "bar", "line", "area", "pie", "doughnut"]),
+    title: officeXmlText().trim().min(1).max(160),
+    categories: z.array(DocumentChartLabel).min(1).max(30),
+    series: z
+      .array(
+        z
+          .object({
+            name: DocumentChartLabel,
+            values: z.array(z.number().finite()).min(1).max(30),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(8),
+    colors: z.array(HexColor).min(1).max(8).optional(),
+    legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
+    data_labels: z.boolean().optional(),
+    width_cm: z.number().finite().min(4).max(16.5).optional(),
+    height_cm: z.number().finite().min(3).max(16).optional(),
+    caption: Text.min(1).max(300).optional(),
+    page_break_before: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((chart, ctx) => {
+    for (const series of chart.series) {
+      if (series.values.length !== chart.categories.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["series"],
+          message: `chart series ${series.name} must have one value per category`,
+        })
+      }
+    }
+  })
 const DocumentPicture = z
   .object({
     kind: z.literal("picture"),
@@ -171,6 +225,15 @@ const DocumentList = z
     items: z.array(Text.min(1)).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks),
   })
   .strict()
+const DocumentTableCellStyle = z
+  .object({
+    row: z.number().int().min(1),
+    col: z.number().int().min(1),
+    color: HexColor.optional(),
+    fill: HexColor.optional(),
+    bold: z.boolean().optional(),
+  })
+  .strict()
 const DocumentTable = z
   .object({
     kind: z.literal("table"),
@@ -187,6 +250,7 @@ const DocumentTable = z
     summary_row: z.boolean().optional(),
     zebra: z.boolean().optional(),
     caption: Text.min(1).max(300).optional(),
+    cell_styles: z.array(DocumentTableCellStyle).max(120).optional(),
     rows: z
       .array(z.array(DocumentCellText).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns))
       .min(1)
@@ -209,6 +273,15 @@ const DocumentTable = z
     table.rows.forEach((row, index) => {
       if (row.length !== table.columns.length)
         ctx.addIssue({ code: "custom", path: ["rows", index], message: "each table row must match the column count" })
+    })
+    table.cell_styles?.forEach((style, index) => {
+      if (style.row > table.rows.length || style.col > table.columns.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["cell_styles", index],
+          message: "cell_styles row and col must be within the table data dimensions",
+        })
+      }
     })
   })
 const DocumentHeader = z
@@ -237,6 +310,7 @@ export const AuthorOfficeDocumentInput = z
     theme: z.enum(OFFICE_DOCUMENT_THEMES).optional(),
     header: DocumentHeader.optional(),
     footer: DocumentFooter.optional(),
+    first_page_different: z.boolean().optional(),
     paragraphs: z
       .array(
         z.discriminatedUnion("kind", [
@@ -247,6 +321,7 @@ export const AuthorOfficeDocumentInput = z
           DocumentDivider,
           DocumentKpiStrip,
           DocumentPicture,
+          DocumentChart,
           DocumentTable,
           DocumentList,
         ]),
@@ -254,7 +329,7 @@ export const AuthorOfficeDocumentInput = z
       .min(1)
       .max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
       .describe(
-        "Ordered titles, subtitles, H1-H3 headings, body paragraphs (with optional inline runs), executive callouts, quotes, dividers, KPI strips, pictures, native lists, and styled tables. Up to 160 native blocks total.",
+        "Ordered titles, subtitles, H1-H3 headings, body paragraphs (with optional inline runs), executive callouts, quotes, dividers, KPI strips, pictures, native charts, native lists, and styled tables. Up to 160 native blocks total.",
       ),
   })
   .strict()
@@ -263,6 +338,7 @@ export const AuthorOfficeDocumentInput = z
       if (block.kind === "list") return count + block.items.length
       if (block.kind === "table" && block.caption) return count + 2
       if (block.kind === "picture" && block.caption) return count + 2
+      if (block.kind === "chart" && block.caption) return count + 2
       return count + 1
     }, 0)
     if (blocks > OFFICE_DOCUMENT_PLAN_LIMITS.blocks)
@@ -300,6 +376,7 @@ type DocumentNativeBlock =
       page_break_before?: boolean
       callout_tone?: "accent" | "info" | "warn" | "success"
       callout_title?: string
+      callout_body?: string
       quote_attribution?: string
       list?: { group: number; type: z.output<typeof DocumentList>["list_type"]; first: boolean }
     }
@@ -307,6 +384,19 @@ type DocumentNativeBlock =
       kind: "picture"
       source_url: string
       alt: string
+      width_cm?: number
+      height_cm?: number
+      page_break_before?: boolean
+    }
+  | {
+      kind: "chart"
+      chart_type: z.output<typeof DocumentChart>["chart_type"]
+      title: string
+      categories: readonly string[]
+      series: readonly { name: string; values: readonly number[] }[]
+      colors?: readonly string[]
+      legend?: "none" | "top" | "bottom" | "left" | "right"
+      data_labels?: boolean
       width_cm?: number
       height_cm?: number
       page_break_before?: boolean
@@ -320,7 +410,9 @@ type DocumentNativeBlock =
       column_alignments?: readonly z.output<typeof Align>[]
       summary_row?: boolean
       zebra?: boolean
+      cell_styles?: readonly z.output<typeof DocumentTableCellStyle>[]
       kpi_notes?: readonly (string | undefined)[]
+      kpi_tones?: readonly ("positive" | "negative" | "neutral" | "accent" | undefined)[]
     }
 
 function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>): DocumentNativeBlock[] {
@@ -368,6 +460,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         semantic: "callout",
         text: fullText,
         callout_title: block.title,
+        callout_body: block.text,
         callout_tone: block.tone ?? "accent",
         page_break_before: block.page_break_before,
       }]
@@ -395,6 +488,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
           ? [block.items.map((item) => item.value), block.items.map((item) => item.note ?? "")]
           : [block.items.map((item) => item.value)],
         kpi_notes: block.items.map((item) => item.note),
+        kpi_tones: block.items.map((item) => item.tone),
       }]
     }
     if (block.kind === "picture") {
@@ -402,6 +496,25 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         kind: "picture",
         source_url: block.source_url,
         alt: block.alt,
+        width_cm: block.width_cm,
+        height_cm: block.height_cm,
+        page_break_before: block.page_break_before,
+      }]
+      if (block.caption) {
+        result.push({ kind: "paragraph", semantic: "caption", text: block.caption, align: "center" })
+      }
+      return result
+    }
+    if (block.kind === "chart") {
+      const result: DocumentNativeBlock[] = [{
+        kind: "chart",
+        chart_type: block.chart_type,
+        title: block.title,
+        categories: block.categories,
+        series: block.series,
+        colors: block.colors,
+        legend: block.legend,
+        data_labels: block.data_labels,
         width_cm: block.width_cm,
         height_cm: block.height_cm,
         page_break_before: block.page_break_before,
@@ -425,6 +538,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         column_alignments: block.column_alignments,
         summary_row: block.summary_row,
         zebra: block.zebra,
+        cell_styles: block.cell_styles,
       })
       return result
     }
@@ -488,12 +602,12 @@ const AggregateCell = z
           .number()
           .int()
           .min(2)
-          .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1),
+          .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3),
         end_row: z
           .number()
           .int()
           .min(2)
-          .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
+          .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3)
           .describe(
             "Inclusive Excel row within the selected source worksheet data. Same-sheet ranges must end strictly above this formula cell.",
           ),
@@ -610,7 +724,7 @@ const SpreadsheetRangeRef = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([1-9
   const toColumn = match[3]!.charCodeAt(0) - 64
   const fromRow = Number(match[2])
   const toRow = Number(match[4])
-  if (fromColumn > toColumn || fromRow > toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
+  if (fromColumn > toColumn || fromRow > toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3)
     ctx.addIssue({ code: "custom", message: "range must be a forward cell rectangle within the worksheet plan grid" })
 })
 
@@ -659,21 +773,23 @@ const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([
   const toColumn = match[3]!.charCodeAt(0) - 64
   const fromRow = Number(match[2])
   const toRow = Number(match[4])
-  if (fromColumn >= toColumn || fromRow >= toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1)
+  if (fromColumn >= toColumn || fromRow >= toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3)
     ctx.addIssue({ code: "custom", message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
 })
 const SpreadsheetChart = z
   .object({
-    chart_type: z.enum(["column", "bar", "line", "area", "pie", "doughnut", "scatter"]),
+    chart_type: z.enum(["column", "bar", "line", "area", "pie", "doughnut", "scatter", "waterfall", "combo", "radar"]),
     title: officeXmlText().trim().min(1).max(160),
     category_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
     value_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns).optional(),
     value_columns: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)).min(1).max(12).optional(),
-    end_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 1),
+    end_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3),
     anchor: SpreadsheetChartAnchor,
     legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
     data_labels: z.boolean().optional(),
     colors: z.array(HexColor).min(1).max(12).optional(),
+    disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
+    axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
   })
   .strict()
   .superRefine((chart, ctx) => {
@@ -758,9 +874,15 @@ export const AuthorOfficeSpreadsheetInput = z
             tab_color: HexColor.optional(),
             financial_color_coding: z.boolean().optional(),
             conditional_formats: z.array(SpreadsheetConditionalFormat).max(8).optional(),
+            title: Text.min(1).max(200).optional(),
+            subtitle: Text.min(1).max(300).optional(),
+            show_gridlines: z.boolean().optional(),
+            print_landscape: z.boolean().optional(),
+            fit_to_page: z.boolean().optional(),
           })
           .strict()
           .superRefine((sheet, ctx) => {
+            const headerRow = sheetHeaderRow(sheet)
             if (sheet.column_number_formats && sheet.column_number_formats.length !== sheet.columns.length)
               ctx.addIssue({
                 code: "custom",
@@ -806,9 +928,12 @@ export const AuthorOfficeSpreadsheetInput = z
                   break
                 }
               }
-              if (chart.end_row > sheet.rows.length + 1)
+              const anchorMatch = /^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/.exec(chart.anchor)
+              if (anchorMatch && Number(anchorMatch[4]) > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + headerRow)
+                ctx.addIssue({ code: "custom", path: [...field, "anchor"], message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
+              if (chart.end_row <= headerRow || chart.end_row > sheet.rows.length + headerRow)
                 ctx.addIssue({ code: "custom", path: [...field, "end_row"], message: "chart end row must belong to this worksheet" })
-              for (const row of sheet.rows.slice(0, chart.end_row - 1)) {
+              for (const row of sheet.rows.slice(0, Math.max(0, chart.end_row - headerRow))) {
                 const category = row[chart.category_column - 1]
                 if (chart.chart_type === "scatter" ? typeof category !== "number" || !Number.isFinite(category) : typeof category !== "string" || category.length === 0)
                   ctx.addIssue({ code: "custom", path: [...field, "category_column"], message: chart.chart_type === "scatter" ? "scatter X coordinates must be finite literal numeric cells" : "chart categories must be nonempty literal text cells" })
@@ -857,10 +982,13 @@ export const AuthorOfficeSpreadsheetInput = z
             })
             return
           }
+          const sourceHeaderRow = sheetHeaderRow(source)
+          const currentHeaderRow = sheetHeaderRow(sheet)
           if (
+            formula.start_row < sourceHeaderRow + 1 ||
             formula.end_row < formula.start_row ||
-            formula.end_row > source.rows.length + 1 ||
-            (source === sheet && formula.end_row >= index + 2)
+            formula.end_row > source.rows.length + sourceHeaderRow ||
+            (source === sheet && formula.end_row >= index + currentHeaderRow + 1)
           ) {
             ctx.addIssue({
               code: "custom",
@@ -883,7 +1011,7 @@ export const AuthorOfficeSpreadsheetInput = z
             return
           }
           for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
-            const literal = source.rows[sourceRow - 2]?.[formula.column - 1]
+            const literal = source.rows[sourceRow - sourceHeaderRow - 1]?.[formula.column - 1]
             const validSource =
               formula.function === "COUNTA"
                 ? literal === null ||
@@ -1240,10 +1368,11 @@ export async function authorOfficeArtifact(input: Operation) {
       const commands: Array<Record<string, unknown>> = []
       if (plan.profile === "office.document@1") {
         const theme = DOCUMENT_THEME_PALETTES[plan.theme ?? "executive"]
+        const cjkLocale = isCjkLocale(plan.locale)
         const blocks = documentNativeBlocks(plan)
         const neededStyles = new Set<string>(["BodyModern"])
         for (const block of blocks) {
-          if (block.kind === "picture") {
+          if (block.kind === "picture" || block.kind === "chart") {
             neededStyles.add("Figure")
             continue
           }
@@ -1257,6 +1386,9 @@ export async function authorOfficeArtifact(input: Operation) {
           else if (block.semantic === "quote") neededStyles.add("Quote")
           else if (block.semantic === "caption") neededStyles.add("Caption")
           else if (block.semantic === "divider") neededStyles.add("Divider")
+        }
+        if (plan.first_page_different) {
+          commands.push({ command: "set", path: "/", props: { titlePage: "true" } })
         }
         for (const style of neededStyles) {
           commands.push({
@@ -1316,11 +1448,11 @@ export async function authorOfficeArtifact(input: Operation) {
                   cols: String(block.columns.length),
                   width: "100%",
                   layout: "fixed",
-                  padding: "90",
+                  padding: "110",
                   "border.top": `single;12;${theme.accentRuleColor}`,
                   "border.bottom": `single;6;${theme.tableBorderColor}`,
                   "border.horizontal": "none",
-                  "border.vertical": `single;8;FFFFFF`,
+                  "border.vertical": `single;12;FFFFFF`,
                   "border.left": "none",
                   "border.right": "none",
                 },
@@ -1332,19 +1464,29 @@ export async function authorOfficeArtifact(input: Operation) {
                 const isValueRow = rowIndex === 1
                 row.forEach((text, columnIndex) => {
                   const cellPath = `${rowPath}/tc[${columnIndex + 1}]`
+                  const tone = block.kpi_tones?.[columnIndex]
+                  const noteColor =
+                    tone === "positive"
+                      ? theme.positiveColor
+                      : tone === "negative"
+                        ? theme.negativeColor
+                        : tone === "accent"
+                          ? theme.accentRuleColor
+                          : theme.mutedColor
+                  const noteBold = !isLabelRow && !isValueRow && (tone === "positive" || tone === "negative" || tone === "accent")
                   commands.push({ command: "set", path: cellPath, props: { shd: theme.kpiCardBg } })
                   commands.push({
                     command: "set",
                     path: `${cellPath}/p[1]`,
                     props: {
                       text: documentText(text).replaceAll("\n", "\v"),
-                      size: isValueRow ? "15.5pt" : "9.5pt",
-                      bold: String(isValueRow),
-                      color: isLabelRow ? theme.kpiLabelColor : isValueRow ? theme.kpiValueColor : theme.mutedColor,
+                      size: isValueRow ? "17pt" : isLabelRow ? "9pt" : "9.5pt",
+                      bold: String(isValueRow || noteBold),
+                      color: isLabelRow ? theme.kpiLabelColor : isValueRow ? theme.kpiValueColor : noteColor,
                       align: "center",
                       firstLineIndent: "0pt",
-                      spaceBefore: isLabelRow ? "4pt" : "0pt",
-                      spaceAfter: isLabelRow ? "1pt" : isValueRow ? "1pt" : "4pt",
+                      spaceBefore: isLabelRow ? "6pt" : isValueRow ? "2pt" : "1pt",
+                      spaceAfter: isLabelRow ? "2pt" : isValueRow ? "2pt" : "6pt",
                     },
                   })
                 })
@@ -1371,6 +1513,9 @@ export async function authorOfficeArtifact(input: Operation) {
                 ...(block.column_widths_twips ? { colWidths: block.column_widths_twips.join(",") } : {}),
               },
             })
+            const cellStyleMap = new Map(
+              (block.cell_styles ?? []).map((style) => [`${style.row}:${style.col}`, style]),
+            )
             rows.forEach((row, rowIndex) => {
               const rowPath = `${tablePath}/tr[${rowIndex + 1}]`
               const isHeader = rowIndex === 0
@@ -1384,14 +1529,15 @@ export async function authorOfficeArtifact(input: Operation) {
               row.forEach((text, columnIndex) => {
                 const cellPath = `${rowPath}/tc[${columnIndex + 1}]`
                 const align = block.column_alignments?.[columnIndex]
+                const customStyle = !isHeader ? cellStyleMap.get(`${rowIndex}:${columnIndex + 1}`) : undefined
                 commands.push({
                   command: "set",
                   path: `${cellPath}/p[1]`,
                   props: {
                     text: documentText(text).replaceAll("\n", "\v"),
-                    size: isHeader ? "10.5pt" : "10.5pt",
-                    bold: String(isHeader || isSummary),
-                    color: isHeader ? theme.tableHeaderColor : theme.bodyColor,
+                    size: "10.5pt",
+                    bold: String(customStyle?.bold ?? (isHeader || isSummary)),
+                    color: customStyle?.color ? stripHex(customStyle.color) : isHeader ? theme.tableHeaderColor : theme.bodyColor,
                     ...(align ? { align } : {}),
                     firstLineIndent: "0pt",
                     spaceAfter: "0pt",
@@ -1403,8 +1549,13 @@ export async function authorOfficeArtifact(input: Operation) {
                   commands.push({
                     command: "set",
                     path: cellPath,
-                    props: { shd: theme.tableSummaryBg, "border.top": `single;6;${theme.tableHeaderBorderColor}` },
+                    props: {
+                      shd: customStyle?.fill ? stripHex(customStyle.fill) : theme.tableSummaryBg,
+                      "border.top": `single;6;${theme.tableHeaderBorderColor}`,
+                    },
                   })
+                } else if (customStyle?.fill) {
+                  commands.push({ command: "set", path: cellPath, props: { shd: stripHex(customStyle.fill) } })
                 } else if (isZebra) {
                   commands.push({ command: "set", path: cellPath, props: { shd: theme.tableZebraBg } })
                 }
@@ -1413,6 +1564,42 @@ export async function authorOfficeArtifact(input: Operation) {
             continue
           }
           bodyParagraphIndex++
+          if (block.kind === "chart") {
+            const chartColors = (block.colors ? block.colors.map(stripHex) : theme.chartColors.slice(0, Math.max(1, block.series.length))).join(",")
+            commands.push({
+              command: "add",
+              parent: "/body",
+              type: "p",
+              props: {
+                text: "",
+                style: "Figure",
+                align: "center",
+                firstLineIndent: "0pt",
+                spaceBefore: "8pt",
+                spaceAfter: "4pt",
+                ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+              },
+            })
+            commands.push({
+              command: "add",
+              parent: `/body/p[${bodyParagraphIndex}]`,
+              type: "chart",
+              props: {
+                chartType: block.chart_type,
+                title: block.title,
+                categories: block.categories.join(","),
+                data: block.series.map((series) => `${series.name}:${series.values.join(",")}`).join(";"),
+                colors: chartColors,
+                width: `${block.width_cm ?? 14.5}cm`,
+                height: `${block.height_cm ?? 7.8}cm`,
+                legend: block.legend ?? (block.series.length > 1 ? "bottom" : "none"),
+                ...(block.data_labels ? { dataLabels: "value" } : {}),
+                gridlines: "E2E8F0:0.5",
+                roundedcorners: "true",
+              },
+            })
+            continue
+          }
           if (block.kind === "picture") {
             const staged = await stagePicture({
               projectID: currentProjectID,
@@ -1486,29 +1673,67 @@ export async function authorOfficeArtifact(input: Operation) {
                   : tone === "success"
                     ? theme.calloutSuccessBorder
                     : theme.calloutBorder
-            commands.push({
-              command: "add",
-              parent: "/body",
-              type: "p",
-              props: {
-                text: documentText(block.text).replaceAll("\n", "\v"),
-                style: "Callout",
-                size: "10.5pt",
-                color: theme.bodyColor,
-                fill: bg,
-                "pbdr.left": `single;24;${borderColor};10`,
-                "pbdr.top": `single;6;${bg};8`,
-                "pbdr.bottom": `single;6;${bg};8`,
-                "pbdr.right": `single;6;${bg};10`,
-                indent: "8pt",
-                rightIndent: "8pt",
-                firstLineIndent: "0pt",
-                spaceBefore: "10pt",
-                spaceAfter: "14pt",
-                lineSpacing: "1.38",
-                ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
-              },
-            })
+            if (block.callout_title && block.callout_body !== undefined) {
+              commands.push({
+                command: "add",
+                parent: "/body",
+                type: "p",
+                props: {
+                  text: documentText(block.callout_title).replaceAll("\n", "\v"),
+                  style: "Callout",
+                  size: "10.5pt",
+                  bold: "true",
+                  color: borderColor,
+                  fill: bg,
+                  "pbdr.left": `single;24;${borderColor};12`,
+                  "pbdr.top": `single;6;${bg};8`,
+                  "pbdr.bottom": `single;6;${bg};8`,
+                  "pbdr.right": `single;6;${bg};12`,
+                  indent: "8pt",
+                  rightIndent: "8pt",
+                  firstLineIndent: "0pt",
+                  spaceBefore: "10pt",
+                  spaceAfter: "14pt",
+                  lineSpacing: "1.42",
+                  ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+                },
+              })
+              commands.push({
+                command: "add",
+                parent: `/body/p[${bodyParagraphIndex}]`,
+                type: "run",
+                props: {
+                  text: `\v${documentText(block.callout_body).replaceAll("\n", "\v")}`,
+                  size: "10.5pt",
+                  bold: "false",
+                  color: theme.bodyColor,
+                },
+              })
+            } else {
+              commands.push({
+                command: "add",
+                parent: "/body",
+                type: "p",
+                props: {
+                  text: documentText(block.text).replaceAll("\n", "\v"),
+                  style: "Callout",
+                  size: "10.5pt",
+                  color: theme.bodyColor,
+                  fill: bg,
+                  "pbdr.left": `single;24;${borderColor};12`,
+                  "pbdr.top": `single;6;${bg};8`,
+                  "pbdr.bottom": `single;6;${bg};8`,
+                  "pbdr.right": `single;6;${bg};12`,
+                  indent: "8pt",
+                  rightIndent: "8pt",
+                  firstLineIndent: "0pt",
+                  spaceBefore: "10pt",
+                  spaceAfter: "14pt",
+                  lineSpacing: "1.42",
+                  ...(block.page_break_before === undefined ? {} : { pageBreakBefore: String(block.page_break_before) }),
+                },
+              })
+            }
             continue
           }
           if (block.semantic === "quote") {
@@ -1520,7 +1745,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 text: documentText(block.text).replaceAll("\n", "\v"),
                 style: "Quote",
                 size: "10.5pt",
-                italic: "true",
+                italic: String(!cjkLocale),
                 color: theme.mutedColor,
                 fill: theme.quoteBg,
                 "pbdr.left": `single;18;${theme.quoteBorder};10`,
@@ -1569,7 +1794,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 text: documentText(block.text).replaceAll("\n", "\v"),
                 style: "Caption",
                 size: "9.5pt",
-                italic: "true",
+                italic: String(!cjkLocale),
                 color: theme.mutedColor,
                 firstLineIndent: "0pt",
                 spaceBefore: "2pt",
@@ -1699,35 +1924,74 @@ export async function authorOfficeArtifact(input: Operation) {
         // Declare every worksheet before writing formulas, including references
         // to sheets later in the plan. Only native evaluation calculates values.
         plan.sheets.forEach((sheet, index) => {
+          const headerRow = sheetHeaderRow(sheet)
           const lastColLetter = String.fromCharCode(64 + sheet.columns.length)
-          const lastRowNumber = sheet.rows.length + 1
-          const sheetProps: Record<string, string> = {
-            name: sheet.name,
-            ...(sheet.freeze_header ? { freeze: "A2" } : {}),
-            ...(sheet.auto_filter ? { autoFilter: `A1:${lastColLetter}${lastRowNumber}` } : {}),
+          const lastRowNumber = sheet.rows.length + headerRow
+          const extraSheetProps: Record<string, string> = {
+            ...(sheet.freeze_header ? { freeze: `A${headerRow + 1}` } : {}),
+            ...(sheet.auto_filter ? { autoFilter: `A${headerRow}:${lastColLetter}${lastRowNumber}` } : {}),
             ...(sheet.tab_color ? { tabColor: stripHex(sheet.tab_color) } : {}),
+            ...(sheet.show_gridlines === false ? { gridlines: "false" } : {}),
+            ...(sheet.print_landscape ? { orientation: "landscape" } : {}),
+            ...(sheet.fit_to_page ? { fitToPage: "1x1" } : {}),
+            ...(sheet.print_landscape || sheet.fit_to_page ? { printTitleRows: `${headerRow}:${headerRow}` } : {}),
           }
           commands.push(
             index === 0
-              ? { command: "set", path: "/Sheet1", props: sheetProps }
+              ? { command: "set", path: "/Sheet1", props: { name: sheet.name } }
               : { command: "add", parent: "/", type: "sheet", props: { name: sheet.name } },
           )
-          if (index > 0 && (sheet.freeze_header || sheet.auto_filter || sheet.tab_color)) {
+          if (Object.keys(extraSheetProps).length > 0) {
             commands.push({
               command: "set",
               path: `/${sheet.name}`,
+              props: extraSheetProps,
+            })
+          }
+          let bannerRow = 0
+          if (sheet.title) {
+            bannerRow++
+            commands.push({
+              command: "set",
+              path: `/${sheet.name}/A${bannerRow}`,
               props: {
-                ...(sheet.freeze_header ? { freeze: "A2" } : {}),
-                ...(sheet.auto_filter ? { autoFilter: `A1:${lastColLetter}${lastRowNumber}` } : {}),
-                ...(sheet.tab_color ? { tabColor: stripHex(sheet.tab_color) } : {}),
+                value: sheet.title,
+                type: "string",
+                "font.size": "14pt",
+                bold: "true",
+                "font.color": theme.summaryColor,
+                "alignment.horizontal": "left",
+                "alignment.vertical": "center",
+                ...(sheet.columns.length > 1 ? { merge: `A${bannerRow}:${lastColLetter}${bannerRow}` } : {}),
+                ...(!sheet.subtitle ? { "border.bottom": "thin" } : {}),
               },
             })
+            commands.push({ command: "set", path: `/${sheet.name}/row[${bannerRow}]`, props: { height: "28" } })
+          }
+          if (sheet.subtitle) {
+            bannerRow++
+            commands.push({
+              command: "set",
+              path: `/${sheet.name}/A${bannerRow}`,
+              props: {
+                value: sheet.subtitle,
+                type: "string",
+                "font.size": "9.5pt",
+                "font.color": "64748B",
+                "alignment.horizontal": "left",
+                "alignment.vertical": "center",
+                ...(sheet.columns.length > 1 ? { merge: `A${bannerRow}:${lastColLetter}${bannerRow}` } : {}),
+                "border.bottom": "thin",
+              },
+            })
+            commands.push({ command: "set", path: `/${sheet.name}/row[${bannerRow}]`, props: { height: "20" } })
           }
         })
         // Populate all literal sources before evaluating any formula, so native
         // persisted caches and text readback agree for forward sheet references.
         for (const formulas of [false, true]) {
           plan.sheets.forEach((sheet) => {
+            const headerRow = sheetHeaderRow(sheet)
             const summaryRowSet = new Set(sheet.summary_rows ?? [])
             const useZebra = sheet.zebra ?? true
             const useFinColor = sheet.financial_color_coding === true
@@ -1740,8 +2004,10 @@ export async function authorOfficeArtifact(input: Operation) {
                 const isZebra = !isHeader && !isSummary && useZebra && rowIndex % 2 === 0
                 const numberFormat = spreadsheetCellNumberFormat(value, sheet.column_number_formats?.[columnIndex])
                 const isNumericOrFormula = typeof value === "number" || isFormulaCell(value)
-                const hAlign =
+                const baseAlign =
                   sheet.column_alignments?.[columnIndex] ?? (isHeader ? undefined : isNumericOrFormula ? "right" : "left")
+                // Keep header text left of Excel's right-edge AutoFilter dropdown button.
+                const hAlign = isHeader && sheet.auto_filter && baseAlign === "right" ? "left" : baseAlign
                 let fontColor: string | undefined
                 if (isHeader) {
                   fontColor = theme.headerColor
@@ -1756,7 +2022,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 }
                 commands.push({
                   command: "set",
-                  path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`,
+                  path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + headerRow}`,
                   props: {
                     ...(isAggregateCell(value)
                       ? { formula: aggregateFormula(value) }
@@ -1768,6 +2034,7 @@ export async function authorOfficeArtifact(input: Operation) {
                             type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
                           }),
                     "font.size": "11pt",
+                    "alignment.vertical": "center",
                     ...(fontColor ? { "font.color": fontColor } : {}),
                     ...(isHeader
                       ? { bold: "true", fill: theme.headerBg, "border.bottom": "thin" }
@@ -1786,6 +2053,16 @@ export async function authorOfficeArtifact(input: Operation) {
           })
         }
         plan.sheets.forEach((sheet) => {
+          const headerRow = sheetHeaderRow(sheet)
+          const summaryRowSet = new Set(sheet.summary_rows ?? [])
+          commands.push({ command: "set", path: `/${sheet.name}/row[${headerRow}]`, props: { height: "26" } })
+          for (let dataIdx = 1; dataIdx <= sheet.rows.length; dataIdx++) {
+            commands.push({
+              command: "set",
+              path: `/${sheet.name}/row[${headerRow + dataIdx}]`,
+              props: { height: summaryRowSet.has(dataIdx) ? "24" : "22" },
+            })
+          }
           commands.push({ command: "set", path: `/${sheet.name}`, props: { autofit: "true" } })
           sheet.column_widths?.forEach((width, column) => {
             if (width === null) return
@@ -1804,7 +2081,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 props: {
                   type: "databar",
                   ref: rule.range,
-                  color: stripHex(rule.color ?? `#${theme.chartColors[1] ?? "2563EB"}`),
+                  color: safeDataBarColor(rule.color ?? theme.databarColor),
                 },
               })
             } else if (rule.kind === "colorscale") {
@@ -1842,6 +2119,9 @@ export async function authorOfficeArtifact(input: Operation) {
             const seriesCols = chartSeriesColumns(chart)
             const firstValCol = String.fromCharCode(64 + seriesCols[0]!)
             const lastValCol = String.fromCharCode(64 + seriesCols[seriesCols.length - 1]!)
+            const resolvedColors = (
+              chart.colors ? chart.colors.map(stripHex) : theme.chartColors.slice(0, Math.max(1, seriesCols.length))
+            ).join(",")
             commands.push({
               command: "add",
               parent: `/${sheet.name}`,
@@ -1851,12 +2131,16 @@ export async function authorOfficeArtifact(input: Operation) {
                 ...(chart.chart_type === "scatter" ? { scatterStyle: "marker" } : {}),
                 title: chart.title,
                 "title.lang": plan.locale,
-                dataRange: `${firstValCol}1:${lastValCol}${chart.end_row}`,
-                categories: `${category}2:${category}${chart.end_row}`,
+                dataRange: `${firstValCol}${headerRow}:${lastValCol}${chart.end_row}`,
+                categories: `${category}${headerRow + 1}:${category}${chart.end_row}`,
                 anchor: chart.anchor,
+                colors: resolvedColors,
+                gridlines: "E2E8F0:0.5",
+                roundedCorners: "true",
                 ...(chart.legend ? { legend: chart.legend } : {}),
                 ...(chart.data_labels ? { dataLabels: "value" } : {}),
-                ...(chart.colors ? { colors: chart.colors.map(stripHex).join(",") } : {}),
+                ...(chart.disp_units ? { dispunits: chart.disp_units } : {}),
+                ...(chart.axis_num_fmt ? { axisnumfmt: chart.axis_num_fmt } : {}),
               },
             })
           }
@@ -1898,7 +2182,7 @@ export async function authorOfficeArtifact(input: Operation) {
             blocks.map((block) =>
               block.kind === "table"
                 ? { type: "table" }
-                : block.kind === "picture"
+                : block.kind === "picture" || block.kind === "chart"
                   ? { type: "paragraph", text: "" }
                   : { type: "paragraph", text: documentText(block.text) },
             ),
@@ -1982,6 +2266,7 @@ export async function authorOfficeArtifact(input: Operation) {
           const actual = content.sheets[index]!
           if (actual.name !== sheet.name)
             throw new Error("Office spreadsheet readback does not match the worksheet order and names")
+          const headerRow = sheetHeaderRow(sheet)
           const nativeSheet = await readOfficeSpreadsheetSheet(native, output, sheet.name)
           const cells = new Map(nativeSheet.cells.map((cell) => [cell.address, cell]))
           if (nativeSheet.charts.length !== (sheet.charts?.length ?? 0))
@@ -1989,8 +2274,10 @@ export async function authorOfficeArtifact(input: Operation) {
           for (const [chartIndex, planned] of (sheet.charts ?? []).entries()) {
             const chart = nativeSheet.charts[chartIndex]!
             const seriesCols = chartSeriesColumns(planned)
-            const expectedX = Array.from({ length: planned.end_row - 1 }, (_, row) => {
-              const cell = cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + 2}`)
+            const dataStartRow = headerRow + 1
+            const dataPointCount = planned.end_row - headerRow
+            const expectedX = Array.from({ length: dataPointCount }, (_, row) => {
+              const cell = cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + dataStartRow}`)
               return Number(cell?.computedValue ?? cell?.value)
             })
             if (
@@ -2004,7 +2291,7 @@ export async function authorOfficeArtifact(input: Operation) {
                   !spreadsheetChartNumericValuesMatch(chart.format.categories, expectedX)
                 : chart.format.categories !==
                   sheet.rows
-                    .slice(0, planned.end_row - 1)
+                    .slice(0, dataPointCount)
                     .map((row) => row[planned.category_column - 1])
                     .join(","))
             )
@@ -2013,8 +2300,8 @@ export async function authorOfficeArtifact(input: Operation) {
               )
             for (const [seriesIndex, valueCol] of seriesCols.entries()) {
               const series = chart.children[seriesIndex]?.format
-              const expected = Array.from({ length: planned.end_row - 1 }, (_, row) => {
-                const cell = cells.get(`${String.fromCharCode(64 + valueCol)}${row + 2}`)
+              const expected = Array.from({ length: dataPointCount }, (_, row) => {
+                const cell = cells.get(`${String.fromCharCode(64 + valueCol)}${row + dataStartRow}`)
                 return Number(cell?.computedValue ?? cell?.value)
               })
               if (
@@ -2024,10 +2311,10 @@ export async function authorOfficeArtifact(input: Operation) {
                   series?.categoriesRef,
                   sheet.name,
                   planned.category_column,
-                  2,
+                  dataStartRow,
                   planned.end_row,
                 ) ||
-                !spreadsheetChartReferenceMatches(series?.valuesRef, sheet.name, valueCol, 2, planned.end_row) ||
+                !spreadsheetChartReferenceMatches(series?.valuesRef, sheet.name, valueCol, dataStartRow, planned.end_row) ||
                 !spreadsheetChartNumericValuesMatch(series?.values, expected)
               )
                 throw new Error(
@@ -2078,7 +2365,8 @@ export async function authorOfficeArtifact(input: Operation) {
           }
           ;[sheet.columns, ...sheet.rows].forEach((row, rowIndex) =>
             row.forEach((value, columnIndex) => {
-              const address = `${String.fromCharCode(65 + columnIndex)}${rowIndex + 1}`
+              const excelRow = rowIndex + headerRow
+              const address = `${String.fromCharCode(65 + columnIndex)}${excelRow}`
               const cell = cells.get(address)
               const aggregate = isAggregateCell(value) ? aggregateFormula(value) : undefined
               const expression = isExpressionCell(value) ? normalizedExpressionFormula(value) : undefined
@@ -2124,7 +2412,7 @@ export async function authorOfficeArtifact(input: Operation) {
                     },
                   )
               }
-              const viewCellText = actual.rows.find((row) => row.row === rowIndex + 1)?.cells[address] ?? ""
+              const viewCellText = actual.rows.find((row) => row.row === excelRow)?.cells[address] ?? ""
               const expectedView =
                 formula !== undefined
                   ? cell!.value
@@ -2255,7 +2543,12 @@ export async function validateOfficeArtifact(input: Operation) {
       const issues = await native.json(["view", sourcePath, "issues", "--json"])
       assertWorkArtifactRuntimeIssues(issues, "OfficeCLI issue inspection")
       const documentTables: Awaited<ReturnType<typeof readOfficeDocumentTable>>[] = []
+      let firstPageDifferent = false
       if (parsed.profile === "office.document@1") {
+        const rootInfo = await native.json(["get", sourcePath, "/", "--json"])
+        const rootFormat = (rootInfo.data as { results?: Array<{ format?: { titlePage?: boolean } }> } | undefined)
+          ?.results?.[0]?.format
+        firstPageDifferent = rootFormat?.titlePage === true
         const content = await native.json(["view", sourcePath, "text", "--json"])
         const elements = z
           .object({ elements: z.array(z.object({ type: z.string(), path: z.string() })) })
@@ -2268,7 +2561,7 @@ export async function validateOfficeArtifact(input: Operation) {
       const rendered = await renderOfficeHtml({
         html: html.stdout.toString("utf8"),
         ...(parsed.profile === "office.document@1"
-          ? { format: "docx" as const, documentTables }
+          ? { format: "docx" as const, documentTables, firstPageDifferent }
           : { format: "xlsx" as const }),
         directory,
         executionAuthority: input.executionAuthority,
