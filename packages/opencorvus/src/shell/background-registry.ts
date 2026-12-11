@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer"
+
 export interface BackgroundProcessSnapshot {
   id: string
   sessionID: string
@@ -46,10 +48,10 @@ interface ManagedBackgroundProcess {
   endedAt: number | null
   /** Ring buffer of retained UTF-8 output text. */
   buffer: string
-  /** Monotonic total bytes received since process start. */
-  totalBytes: number
-  /** Byte offset of buffer[0] within totalBytes stream. */
-  bufferStartOffset: number
+  /** Character cursor of buffer[0] in the original output stream. */
+  bufferStartCursor: number
+  /** UTF-8 bytes discarded from the retained output. */
+  droppedBytes: number
   stopFn: (reason: string) => Promise<number | null>
   writeInputFn?: (data: string, options?: { eof?: boolean }) => Promise<void>
   stdinClosed: boolean
@@ -70,6 +72,7 @@ function notifyWaiters(entry: ManagedBackgroundProcess) {
 }
 
 function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot {
+  const retainedBytes = Buffer.byteLength(entry.buffer, "utf8")
   return {
     id: entry.id,
     sessionID: entry.sessionID,
@@ -81,11 +84,17 @@ function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot 
     exitCode: entry.exitCode,
     startedAt: entry.startedAt,
     endedAt: entry.endedAt,
-    outputBytes: entry.totalBytes,
-    retainedBytes: entry.buffer.length,
-    droppedBytes: entry.bufferStartOffset,
+    outputBytes: entry.droppedBytes + retainedBytes,
+    retainedBytes,
+    droppedBytes: entry.droppedBytes,
     canAcceptInput: entry.status === "running" && Boolean(entry.writeInputFn) && !entry.stdinClosed,
   }
+}
+
+function splitsSurrogatePair(text: string, offset: number): boolean {
+  const before = text.charCodeAt(offset - 1)
+  const after = text.charCodeAt(offset)
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff
 }
 
 function pruneSessionOverflow(sessionID: string) {
@@ -121,8 +130,8 @@ export function register(input: RegisterBackgroundProcessInput) {
     startedAt: Date.now(),
     endedAt: null,
     buffer: "",
-    totalBytes: 0,
-    bufferStartOffset: 0,
+    bufferStartCursor: 0,
+    droppedBytes: 0,
     stopFn: input.stop,
     writeInputFn: input.writeInput,
     stdinClosed: !input.writeInput,
@@ -140,12 +149,13 @@ export function register(input: RegisterBackgroundProcessInput) {
   return {
     append(text: string) {
       if (!text) return
-      entry.totalBytes += text.length
       entry.buffer += text
       if (entry.buffer.length > MAX_RETAINED_CHARS) {
-        const overflow = entry.buffer.length - MAX_RETAINED_CHARS
+        let overflow = entry.buffer.length - MAX_RETAINED_CHARS
+        if (splitsSurrogatePair(entry.buffer, overflow)) overflow++
+        entry.droppedBytes += Buffer.byteLength(entry.buffer.slice(0, overflow), "utf8")
         entry.buffer = entry.buffer.slice(overflow)
-        entry.bufferStartOffset += overflow
+        entry.bufferStartCursor += overflow
       }
       notifyWaiters(entry)
     },
@@ -204,10 +214,15 @@ export async function readOutput(input: {
 }): Promise<BackgroundProcessReadResult | undefined> {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
-  const requestedCursor = Math.max(0, input.cursor ?? entry.bufferStartOffset)
+  const requestedCursor = Math.max(0, input.cursor ?? entry.bufferStartCursor)
   const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000))
 
-  if (waitMs > 0 && entry.status === "running" && requestedCursor >= entry.totalBytes && !input.abort?.aborted) {
+  if (
+    waitMs > 0 &&
+    entry.status === "running" &&
+    requestedCursor >= entry.bufferStartCursor + entry.buffer.length &&
+    !input.abort?.aborted
+  ) {
     await new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(timer)
@@ -221,12 +236,15 @@ export async function readOutput(input: {
     })
   }
 
-  const effectiveStart = Math.max(requestedCursor, entry.bufferStartOffset)
-  const truncated = requestedCursor < entry.bufferStartOffset
-  const sliceStart = Math.max(0, effectiveStart - entry.bufferStartOffset)
+  const effectiveStart = Math.max(requestedCursor, entry.bufferStartCursor)
+  const truncated = requestedCursor < entry.bufferStartCursor
+  let sliceStart = Math.max(0, effectiveStart - entry.bufferStartCursor)
+  if (splitsSurrogatePair(entry.buffer, sliceStart)) sliceStart--
   const maxChars = Math.max(256, Math.min(input.maxChars ?? MAX_READ_CHARS, MAX_READ_CHARS))
-  const output = entry.buffer.slice(sliceStart, sliceStart + maxChars)
-  const nextCursor = effectiveStart + output.length
+  let sliceEnd = sliceStart + maxChars
+  if (splitsSurrogatePair(entry.buffer, sliceEnd)) sliceEnd--
+  const output = entry.buffer.slice(sliceStart, sliceEnd)
+  const nextCursor = entry.bufferStartCursor + sliceStart + output.length
   return {
     snapshot: toSnapshot(entry),
     output,
@@ -254,7 +272,7 @@ export async function writeInput(input: {
   if (!entry.writeInputFn || entry.stdinClosed) {
     throw new Error(`Background process '${entry.id}' stdin is closed or unavailable.`)
   }
-  const beforeCursor = entry.totalBytes
+  const beforeCursor = entry.bufferStartCursor + entry.buffer.length
   await entry.writeInputFn(input.data, { eof: input.eof })
   if (input.eof) entry.stdinClosed = true
   return readOutput({
@@ -283,11 +301,13 @@ export async function stop(input: {
       notifyWaiters(entry)
     }
   }
+  let sliceStart = Math.max(0, entry.buffer.length - 8_192)
+  if (splitsSurrogatePair(entry.buffer, sliceStart)) sliceStart++
   return {
     snapshot: toSnapshot(entry),
-    output: entry.buffer.slice(-Math.min(entry.buffer.length, 8_192)),
-    nextCursor: entry.totalBytes,
-    truncated: entry.buffer.length > 8_192 || entry.bufferStartOffset > 0,
+    output: entry.buffer.slice(sliceStart),
+    nextCursor: entry.bufferStartCursor + entry.buffer.length,
+    truncated: sliceStart > 0 || entry.bufferStartCursor > 0,
   }
 }
 
