@@ -1,6 +1,16 @@
 #!/bin/sh
 set -e
 pre_push_refs=$(cat)
+
+run_tree_check() (
+  check_path=$1
+  check_treeish=$2
+  # Execute the policy from the same commit as the module and release graph it checks.
+  check_source=$(git show "$check_treeish:$check_path") || exit $?
+  cd "${check_path%/*}" || exit $?
+  printf '%s\n' "$check_source" | bun run - --treeish "$check_treeish"
+)
+
 # Check if bun version matches package.json
 # keep in sync with packages/script/src/index.ts semver qualifier
 bun -e '
@@ -26,8 +36,8 @@ bun run check:architecture-index
 bun run check:package-topology
 printf '%s\n' "$pre_push_refs" | while read -r local_ref local_sha remote_ref remote_sha; do
   if [ -n "$local_sha" ] && [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
-    bun run check:release-mutation-topology --treeish "$local_sha"
-    bun run check:module-topology --treeish "$local_sha"
+    run_tree_check script/check-release-mutation-topology.ts "$local_sha"
+    run_tree_check packages/opencorvus/script/check/module-topology.ts "$local_sha"
   fi
 done
 # Block in-tree secrets before they reach a remote branch. The script exits 1 on any hit and prints

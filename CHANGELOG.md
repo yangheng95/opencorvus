@@ -43,6 +43,7 @@
 - 流式会话在可恢复的中断后按已有工具事实继续，保留取消及重试上限；脱离当前唤醒的工作进程不再误继承该唤醒的中止。
 - 统一子代理的启动、继续、分叉与取消。单轮中止作用于所属会话，任务级停止或显式级联会按子会话归属清理。
 - 避免同一来源反复触发压缩，收敛编排上下文引用；修正文件检查点的并发与同毫秒顺序，以及文件回退重复应用。
+- 待机会话在持久消息、控制请求或租约状态发生变化时收到唤醒，减少空闲时的数据库轮询。
 - 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
 - 表格生成合并同表列宽回查，减少原生进程反复冷启动；Office 渲染记录真实完成阶段。原生验收保留失败输入并覆盖完整四阶段生命周期，生产资源限制保持。
 - 项目记忆中的待送达请求或其他会话目标只作为背景；本轮执行以实际送达对话和执行合同为准。
@@ -67,7 +68,7 @@
 - 这是 0.2 系列的预发布版本。Beta 安装包使用独立桌面更新通道；稳定通道用户可从版本发布页主动下载 Beta 安装包。
 - 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。仓库本地钩子须在用户全局 trusted_hook_projects 中授信，项目不能自行授信；内网 HTTP 钩子须显式设置 allow_private_network: true。脚本沙箱不提供宿主进程、环境、模块加载或直接文件/网络 API；WASM 线性内存上限64 MiB，栈上限1 MiB。
 - 代码智能需要可用且已配置的语言服务器；检查点数量有界，不代替项目备份。缓存效果依赖服务商、请求与历史变化，不保证固定命中率。
-- 数据库自动升级至版本20，保留用户数据，迁移历史任务结清事实，并加入历史全文索引与持久消息队列；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
+- 数据库自动升级至版本21，保留用户数据和历史任务结清事实，并为现有会话回填按顺序追加的事件日志。本版也加入历史全文索引与持久消息队列。请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
 - 使用定时触发历史 API 的客户端须接收 createdAt 和可空 startedAt，Run 自身时间语义保持。任务客户端改用派生的 running/inactive 活动状态。跨任务作品引用采用 task_artifact 并提供精确定位信息。
 - 阅读状态继续使用按真实服务、资源与发布内容隔离的有界进程内记忆，不保证页面刷新或进程重启恢复；下载已发起提示不等于已证明浏览器落盘完成。
 - 调度中止仍是协作式，忽略信号的物理执行保留所有权直至结清；本版时间投影修正不代表新增执行调度或强制终止能力。
@@ -113,6 +114,7 @@
 - Resume recoverable streaming-session interruptions from existing tool facts, honoring cancellation and bounded retries. Detached workers no longer inherit cancellation from the wake they have left.
 - Unify subagent launch, resume, fork and cancellation. A single-turn abort applies to its owning session. Task-level stops and explicit cascading stops apply to the associated child sessions.
 - Stop repeated compaction of the same source and bound orchestrator context references. Correct concurrent checkpoint capture, same-millisecond ordering and overlapping file rewinds.
+- Wake standby sessions when durable messages, control requests or leases change, reducing idle database polling.
 - Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.
 - Batch column-width readback per worksheet to reduce repeated native cold starts, and report actual completed Office-rendering stages. Native qualification retains failure inputs and budgets the complete four-stage lifecycle while keeping production resource limits.
 - Treat remembered pending inputs and other sessions' goals as background. The delivered conversation and execution contract establish the current turn's work.
@@ -137,7 +139,7 @@
 - This is a prerelease of the 0.2 series. Beta installers use the dedicated desktop update channel, and stable-channel users can download the beta installer from its release page.
 - The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation. Repository-local hooks require user-global trusted_hook_projects approval and cannot self-authorize; private-network HTTP hooks require explicit allow_private_network: true. The script sandbox exposes no host process/environment, module loader or direct file/network APIs; WASM linear memory is capped at 64 MiB and the stack at 1 MiB.
 - Code intelligence requires available, configured language servers. Bounded checkpoints do not replace project backups. Cache effectiveness depends on providers, requests and history changes; no fixed hit rate is guaranteed.
-- The database automatically migrates to version 20, preserving user data, migrating historical task settlement facts and adding historical full-text indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
+- The database automatically migrates to version 21, preserving user data and historical task settlement facts while backfilling an ordered, append-only event log for existing sessions. This release also adds full-text history indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading. Mixed-version editing has not been separately qualified.
 - Fire-history API clients must accept createdAt and nullable startedAt. Individual Run timestamps keep their meaning. Task clients use derived running/inactive activity. Cross-task artifact references use task_artifact with an exact locator.
 - Reading state remains bounded process memory scoped to the actual service, resource and published content; refresh/restart restoration is not guaranteed. Download initiation feedback does not prove completion on the browser's filesystem.
 - Scheduler cancellation remains cooperative. Physical work ignoring cancellation retains ownership until settlement; corrected time projection adds neither a new scheduler nor forced termination.
