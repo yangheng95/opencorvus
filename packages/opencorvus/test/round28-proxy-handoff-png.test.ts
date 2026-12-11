@@ -4,7 +4,7 @@ import { PNG } from "pngjs"
 import { Global } from "../src/global"
 import { pngLuminanceVariance } from "../src/runtime/png-metrics"
 import { SystemProxy } from "../src/runtime/system-proxy"
-import { childRestartHandoff } from "../src/server/restart-handoff"
+import { childRestartHandoff, restartReplacementEnvironment } from "../src/server/restart-handoff"
 
 describe("Round 28: runtime/system-proxy parsing boundary contract", () => {
   test("Windows registry parser rejects malformed ProxyEnable and unsupported-only ProxyServer while retaining PAC fallback", () => {
@@ -137,6 +137,35 @@ describe("Round 28: server/restart-handoff root containment and port bounds", ()
     expect(() =>
       withHandoffEnv({ ...basePayload, root: path.join(canonicalRoot, "..", "other-dir") }, () => childRestartHandoff()),
     ).toThrow("Restart handoff root is outside its runtime")
+  })
+
+  test("strips supervisor-owned restart env case-insensitively on Windows and accepts extended-length handoff roots", () => {
+    const cleaned = restartReplacementEnvironment(
+      {
+        KEEP_ME: "yes",
+        OPENCORVUS_PROCESS_OCCURRENCE_PATH: "stale-upper",
+        opencorvus_process_occurrence_id: "stale-lower",
+      },
+      { OpenCorvus_Process_Shutdown_Request_Path: "stale-mixed" },
+    )
+    expect(cleaned.KEEP_ME).toBe("yes")
+    expect(cleaned.OPENCORVUS_PROCESS_OCCURRENCE_PATH).toBeUndefined()
+    if (process.platform === "win32") {
+      expect(cleaned.opencorvus_process_occurrence_id).toBeUndefined()
+      expect(cleaned.OpenCorvus_Process_Shutdown_Request_Path).toBeUndefined()
+
+      const canonicalRoot = path.join(path.resolve(Global.Path.temporary), "supervisor-round41")
+      const extendedPayload = {
+        protocol: 1,
+        requestID: "req-round41",
+        root: `\\\\?\\${canonicalRoot}`,
+        owner: { occurrenceID: "occ-1", pid: 1234, processInstanceID: "win32:1" },
+        hostname: "127.0.0.1",
+        port: 7878,
+      }
+      const accepted = withHandoffEnv(extendedPayload, () => childRestartHandoff())
+      expect(accepted?.root).toBe(path.resolve(`\\\\?\\${canonicalRoot}`))
+    }
   })
 })
 

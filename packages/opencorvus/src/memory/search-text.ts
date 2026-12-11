@@ -63,8 +63,23 @@ export function memorySourceExcerpt(
   if (left === undefined || right === undefined) throw new MemorySearchExcerptError()
   left = Math.max(0, left - EXCERPT_CONTEXT_CODE_UNITS)
   right = Math.min(source.length, right + EXCERPT_CONTEXT_CODE_UNITS)
-  if (left > 0 && source.charCodeAt(left) >= 0xdc00 && source.charCodeAt(left) <= 0xdfff) left -= 1
-  if (right < source.length && source.charCodeAt(right - 1) >= 0xd800 && source.charCodeAt(right - 1) <= 0xdbff)
+  if (
+    left > 0 &&
+    source.charCodeAt(left) >= 0xdc00 &&
+    source.charCodeAt(left) <= 0xdfff &&
+    source.charCodeAt(left - 1) >= 0xd800 &&
+    source.charCodeAt(left - 1) <= 0xdbff
+  ) {
+    left -= 1
+  }
+  if (
+    right < source.length &&
+    source.charCodeAt(right - 1) >= 0xd800 &&
+    source.charCodeAt(right - 1) <= 0xdbff &&
+    source.charCodeAt(right) >= 0xdc00 &&
+    source.charCodeAt(right) <= 0xdfff
+  ) {
     right += 1
+  }
   return `${left ? "…" : ""}${source.slice(left, right)}${right < source.length ? "…" : ""}`
 }

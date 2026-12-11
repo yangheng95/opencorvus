@@ -22,9 +22,16 @@ const Ready = Base.extend({ url: z.string() }).strict()
 const Failed = Base.extend({ error: z.string() }).strict()
 const SUPERVISOR_OWNED_RESTART_ENV = ["OPENCORVUS_PROCESS_OCCURRENCE_ID", "OPENCORVUS_PROCESS_OCCURRENCE_PATH",
   "OPENCORVUS_PREDECESSOR_PROCESS_OCCURRENCE_PATH", "OPENCORVUS_PROCESS_SHUTDOWN_REQUEST_PATH"] as const
+const SUPERVISOR_OWNED_RESTART_ENV_SET = new Set<string>(SUPERVISOR_OWNED_RESTART_ENV)
 
 export function restartReplacementEnvironment(base: Record<string, string>, overrides?: Record<string, string>) {
   const environment = { ...base, ...overrides }
+  if (process.platform === "win32") {
+    for (const key of Object.keys(environment)) {
+      if (SUPERVISOR_OWNED_RESTART_ENV_SET.has(key.toUpperCase())) delete environment[key]
+    }
+    return environment
+  }
   for (const name of SUPERVISOR_OWNED_RESTART_ENV) delete environment[name]
   return environment
 }
@@ -32,11 +39,7 @@ const sameOwner = (left: z.infer<typeof Owner>, right: z.infer<typeof Owner>) =>
   left.pid === right.pid && left.processInstanceID === right.processInstanceID && left.occurrenceID === right.occurrenceID
 
 function samePath(left: string, right: string): boolean {
-  const resolvedLeft = path.resolve(left)
-  const resolvedRight = path.resolve(right)
-  return process.platform === "win32"
-    ? resolvedLeft.toLowerCase() === resolvedRight.toLowerCase()
-    : resolvedLeft === resolvedRight
+  return Filesystem.normalizeForCompare(left) === Filesystem.normalizeForCompare(right)
 }
 
 export function childRestartHandoff(): RestartHandoff | undefined {

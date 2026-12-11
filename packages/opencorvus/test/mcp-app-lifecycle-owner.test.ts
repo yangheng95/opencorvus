@@ -181,3 +181,56 @@ test("returns a typed owner conflict for one provider name with a different immu
     }),
   )
 })
+
+test("serializes concurrent per-call lifecycle transitions and truncates error messages without splitting UTF-16 surrogates", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { session, assistant } = await assistantOccurrence()
+      const controller = createMcpAppToolLifecycle({
+        sessionID: session.id,
+        messageID: assistant.id,
+        binding: binding("c".repeat(64)),
+        authority: { kind: "configured" },
+      })
+
+      await Promise.all([
+        controller.partial("call_serialized", { value: "step-1" }),
+        controller.input("call_serialized", { value: "step-2" }),
+        controller.complete("call_serialized", { value: "step-3" }, { content: [{ type: "text", text: "ok" }] }),
+      ])
+
+      await controller.fail("call_surrogate", { value: "err" }, "x".repeat(1_999) + "🧮" + "tail")
+
+      const parts = await MessageStore.parts(assistant.id)
+      const lifecycles = parts
+        .filter((part): part is Extract<typeof part, { type: "interactive-artifact" }> => part.type === "interactive-artifact")
+        .map((part) => {
+          const artifact = findInteractiveArtifact({
+            projectID: Instance.project.id,
+            sessionID: session.id,
+            artifactID: part.artifactID,
+          })
+          if (!artifact || artifact.payload.renderer !== "mcp-app@1") {
+            throw new Error(`Expected MCP App artifact ${part.artifactID}`)
+          }
+          return artifact.payload.tool.lifecycle
+        })
+
+      const completed = lifecycles.find((item) => item.status === "completed")
+      expect(completed).toEqual({
+        status: "completed",
+        input: { value: "step-3" },
+        result: { content: [{ type: "text", text: "ok" }] },
+      })
+
+      const failed = lifecycles.find((item) => item.status === "error")
+      expect(failed?.status).toBe("error")
+      if (failed?.status === "error") {
+        expect(failed.message.length).toBe(1_999)
+        expect(failed.message.isWellFormed()).toBe(true)
+      }
+    },
+  })
+}, 60_000)

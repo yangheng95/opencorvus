@@ -66,3 +66,13 @@ test("a delimiter collision retains the explicit original-content integrity erro
     memorySourceExcerpt("raw <match> content", "raw <match> content", { start: "<match>", end: "</match>" }),
   ).toThrow(expect.objectContaining({ name: "MemorySearchExcerptError", code: "MEMORY_SEARCH_EXCERPT_MISMATCH" }))
 })
+
+test("keeps exact context window bounds when lone surrogates sit at slice edges", () => {
+  const source = "A" + "\uDC00" + "x".repeat(79) + "结算" + "y".repeat(79) + "\uD800" + "Z"
+  const markers = { start: "<match>", end: "</match>" }
+  const highlighted =
+    "A" + "\uDC00" + "x".repeat(79) + markers.start + memoryIndexTextV1("结算") + markers.end + "y".repeat(79) + "\uD800" + "Z"
+  expect(memorySourceExcerpt(source, highlighted, markers)).toBe(
+    "…" + "\uDC00" + "x".repeat(79) + "结算" + "y".repeat(79) + "\uD800" + "…",
+  )
+})

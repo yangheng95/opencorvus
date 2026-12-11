@@ -64,7 +64,7 @@ export namespace DecisionLogBundle {
       taskID,
       projectDir,
       path: absolute,
-      bytes: body.length,
+      bytes: Buffer.byteLength(body, "utf8"),
     })
     return absolute
   }

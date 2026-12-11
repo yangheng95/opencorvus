@@ -77,6 +77,16 @@ type RunningArtifact = {
   input: Record<string, unknown>
 }
 
+function truncateUTF16Safe(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value
+  let end = maxLength
+  if (end > 0) {
+    const last = value.charCodeAt(end - 1)
+    if (last >= 0xd800 && last <= 0xdbff) end -= 1
+  }
+  return value.slice(0, end)
+}
+
 export function createMcpAppToolLifecycle(input: {
   sessionID: string
   messageID: string
@@ -94,6 +104,7 @@ export function createMcpAppToolLifecycle(input: {
   })
   const identitySha256 = canonicalDigestSource("mcp-app-tool-lifecycle-identity-v1", identity).sha256
   const calls = new Map<string, Promise<RunningArtifact>>()
+  const updates = new Map<string, Promise<unknown>>()
 
   const start = (toolCallID: string): Promise<RunningArtifact> => {
     let pending = calls.get(toolCallID)
@@ -119,11 +130,13 @@ export function createMcpAppToolLifecycle(input: {
       return { artifact, input: {} }
     })()
     calls.set(toolCallID, pending)
-    pending.catch(() => calls.delete(toolCallID))
+    pending.catch(() => {
+      if (calls.get(toolCallID) === pending) calls.delete(toolCallID)
+    })
     return pending
   }
 
-  const update = async (
+  const update = (
     toolCallID: string,
     lifecycle:
       | { status: "input-streaming"; partialInput: Record<string, unknown> }
@@ -132,14 +145,25 @@ export function createMcpAppToolLifecycle(input: {
       | { status: "cancelled"; input: Record<string, unknown>; reason?: string }
       | { status: "error"; input: Record<string, unknown>; message: string },
   ) => {
-    const current = await start(toolCallID)
-    if ("input" in lifecycle) current.input = lifecycle.input
-    return updateMcpAppToolLifecycle({
-      sessionID: input.sessionID,
-      artifactID: current.artifact.id,
-      projectID: Instance.project.id,
-      lifecycle: McpAppToolLifecycle.parse(lifecycle),
-    })
+    const previous = updates.get(toolCallID) ?? Promise.resolve()
+    const run = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const current = await start(toolCallID)
+        if ("input" in lifecycle) current.input = lifecycle.input
+        return updateMcpAppToolLifecycle({
+          sessionID: input.sessionID,
+          artifactID: current.artifact.id,
+          projectID: Instance.project.id,
+          lifecycle: McpAppToolLifecycle.parse(lifecycle),
+        })
+      })
+    updates.set(toolCallID, run)
+    const cleanup = () => {
+      if (updates.get(toolCallID) === run) updates.delete(toolCallID)
+    }
+    void run.then(cleanup, cleanup)
+    return run
   }
 
   return {
@@ -162,7 +186,7 @@ export function createMcpAppToolLifecycle(input: {
       return update(toolCallID, {
         status: "cancelled",
         input: toolInput,
-        ...(reason?.trim() ? { reason: reason.trim().slice(0, 2_000) } : {}),
+        ...(reason?.trim() ? { reason: truncateUTF16Safe(reason.trim(), 2_000) } : {}),
       })
     },
     fail(toolCallID: string, toolInput: Record<string, unknown>, error: unknown) {
@@ -170,7 +194,7 @@ export function createMcpAppToolLifecycle(input: {
       return update(toolCallID, {
         status: "error",
         input: toolInput,
-        message: (message.trim() || "MCP App tool execution failed").slice(0, 2_000),
+        message: truncateUTF16Safe(message.trim() || "MCP App tool execution failed", 2_000),
       })
     },
   }

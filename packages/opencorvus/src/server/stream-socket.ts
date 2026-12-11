@@ -73,7 +73,11 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     } catch {
       return failure(400, "invalid-target", "The stream target must belong to this server")
     }
-    if (target.origin !== base.origin || target.hash || target.pathname === STREAM_SOCKET_PATH)
+    if (
+      target.origin !== base.origin ||
+      target.hash ||
+      target.pathname.replace(/\/+$/, "") === STREAM_SOCKET_PATH
+    )
       return failure(400, "invalid-target", "The stream target must belong to this server")
     const body = await request.arrayBuffer()
     if (method === "GET" && body.byteLength)
@@ -134,15 +138,21 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
     tickets.delete(token!)
     clearTimeout(ticket.timer)
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+    let cancelPromise: Promise<void> | undefined
     let socket: SocketChannel | undefined
     let closed = false
     let drained: (() => void) | undefined
+    const cancelReader = () => {
+      if (!reader) return Promise.resolve()
+      cancelPromise ??= reader.cancel().catch(() => undefined)
+      return cancelPromise
+    }
     const close = () => {
       if (closed) return
       closed = true
       owners.delete(owner)
       ticket.controller.abort()
-      void reader?.cancel().catch(() => undefined)
+      void cancelReader()
       drained?.()
       drained = undefined
       try {
@@ -150,7 +160,7 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
       } catch {}
     }
     const send = async (data: string | Uint8Array) => {
-      if (closed) return
+      if (closed || data.length === 0) return
       const count = socket!.send(data)
       if (count === 0) throw new Error("Stream socket closed while sending")
       if (count === -1)
@@ -195,10 +205,10 @@ export function createStreamSocketTransport(dispatch: (request: Request) => Prom
             }
           } finally {
             close()
+            await cancelReader()
             try {
-              await reader?.cancel()
+              reader?.releaseLock()
             } catch {}
-            reader?.releaseLock()
           }
         })()
       },

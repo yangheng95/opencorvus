@@ -1,11 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test"
 import {
   STREAM_SOCKET_METHOD_HEADER,
+  STREAM_SOCKET_PATH,
   STREAM_SOCKET_PROTOCOL,
   STREAM_SOCKET_TARGET_HEADER,
   STREAM_SOCKET_TICKET_PREFIX,
 } from "@opencorvus-ai/transport-protocol"
-import { createStreamSocketTransport } from "@/server/stream-socket"
+import { createStreamSocketTransport, type StreamSocketOwner } from "@/server/stream-socket"
 import { abortAfterAny } from "@/util/abort"
 import { abortableIterable, withStreamActivity } from "@/util/stream-activity"
 
@@ -169,6 +170,87 @@ describe("Round 11 createStreamSocketTransport ticket hygiene contract", () => {
 
       const afterRedeem = await bridge.prepare(prepareRequest())
       expect(afterRedeem.status).toBe(200)
+    } finally {
+      bridge.dispose()
+    }
+  })
+
+  test("rejects trailing-slash self-target and ignores zero-length chunks without falsely closing the stream", async () => {
+    const encoder = new TextEncoder()
+    const bridge = createStreamSocketTransport(() => {
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(0))
+          controller.enqueue(encoder.encode("data: ok\n\n"))
+          controller.close()
+        },
+      })
+      return new Response(stream, { headers: { "content-type": "text/event-stream" } })
+    })
+    try {
+      const selfTarget = await bridge.prepare(
+        new Request("http://127.0.0.1:7878/global/transport/stream-ticket", {
+          method: "POST",
+          headers: {
+            origin: "http://127.0.0.1:7878",
+            [STREAM_SOCKET_METHOD_HEADER]: "GET",
+            [STREAM_SOCKET_TARGET_HEADER]: `${STREAM_SOCKET_PATH}/`,
+          },
+        }),
+      )
+      expect(selfTarget.status).toBe(400)
+      expect(((await selfTarget.json()) as { data: { code: string } }).data.code).toBe("invalid-target")
+
+      const prepared = await bridge.prepare(
+        new Request("http://127.0.0.1:7878/global/transport/stream-ticket", {
+          method: "POST",
+          headers: {
+            origin: "http://127.0.0.1:7878",
+            [STREAM_SOCKET_METHOD_HEADER]: "GET",
+            [STREAM_SOCKET_TARGET_HEADER]: "/global/event",
+          },
+        }),
+      )
+      expect(prepared.status).toBe(200)
+      const { ticket } = (await prepared.json()) as { ticket: string }
+
+      let capturedOwner: StreamSocketOwner | undefined
+      const upgradeRes = bridge.upgrade(
+        new Request("http://127.0.0.1:7878/global/transport/stream", {
+          headers: {
+            origin: "http://127.0.0.1:7878",
+            host: "127.0.0.1:7878",
+            "sec-websocket-protocol": `${STREAM_SOCKET_PROTOCOL}, ${STREAM_SOCKET_TICKET_PREFIX}${ticket}`,
+          },
+        }),
+        {
+          upgrade: (_req, options) => {
+            capturedOwner = options.data
+            return true
+          },
+        },
+      )
+      expect(upgradeRes).toBeUndefined()
+      expect(capturedOwner).toBeDefined()
+
+      const frames: Array<string | Uint8Array> = []
+      const closed = Promise.withResolvers<void>()
+      capturedOwner!.open({
+        send(data) {
+          frames.push(data)
+          return data.length
+        },
+        close() {
+          closed.resolve()
+        },
+      })
+      await closed.promise
+
+      expect(frames.map((frame) => (typeof frame === "string" ? frame : new TextDecoder().decode(frame)))).toEqual([
+        JSON.stringify({ type: "response", status: 200, statusText: "", streaming: true }),
+        "data: ok\n\n",
+        JSON.stringify({ type: "end" }),
+      ])
     } finally {
       bridge.dispose()
     }
