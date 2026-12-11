@@ -12,9 +12,42 @@ const retainedComponentBudgets = [] as const
 const cleanImportEntrypoints = [
   "packages/opencorvus/src/project/implicit-project.ts",
   "packages/opencorvus/src/mcp/browser/builtin.ts",
+  "packages/opencorvus/src/runtime/agent-loop.ts",
   "packages/opencorvus/src/session/loop.ts",
   "packages/opencorvus/src/config/config.ts",
 ] as const
+const forbiddenDependencyRules: ReadonlyArray<{
+  source: string
+  forbiddenTargetPrefixes: readonly string[]
+  reason: string
+}> = [
+  {
+    source: "packages/opencorvus/src/runtime/agent-loop.ts",
+    forbiddenTargetPrefixes: [
+      "packages/opencorvus/src/orchestrator/",
+      "packages/opencorvus/src/engine/",
+      "packages/opencorvus/src/mission/",
+      "packages/opencorvus/src/expert-squad/",
+      "packages/opencorvus/src/scheduler/",
+      "packages/opencorvus/src/protocol/",
+      "packages/opencorvus/src/agent/",
+    ],
+    reason: "AgentLoop microkernel must remain business-domain agnostic",
+  },
+  {
+    source: "packages/opencorvus/src/runtime/turn-budget.ts",
+    forbiddenTargetPrefixes: [
+      "packages/opencorvus/src/orchestrator/",
+      "packages/opencorvus/src/engine/",
+      "packages/opencorvus/src/mission/",
+      "packages/opencorvus/src/expert-squad/",
+      "packages/opencorvus/src/scheduler/",
+      "packages/opencorvus/src/protocol/",
+      "packages/opencorvus/src/agent/",
+    ],
+    reason: "AgentLoop turn-budget primitives must remain business-domain agnostic",
+  },
+]
 const cleanImportTimeoutMs = 120_000
 const snapshotMaterializationPaths = [
   // Workspace links under packages/opencorvus/node_modules are relative to
@@ -206,6 +239,45 @@ function resolveProductionModule(from: string, specifier: string, modules: Reado
   return undefined
 }
 
+function anyModuleSpecifier(statement: ts.Statement): string | undefined {
+  if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+    return statement.moduleSpecifier.text
+  }
+  if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)) {
+    return statement.moduleSpecifier.text
+  }
+  return undefined
+}
+
+async function checkForbiddenDependencies(
+  snapshotRoot: string,
+  files: readonly string[],
+): Promise<string[]> {
+  const modules = new Set(files)
+  const failures: string[] = []
+  for (const rule of forbiddenDependencyRules) {
+    if (!modules.has(rule.source)) continue
+    const source = await readFile(path.join(snapshotRoot, rule.source), "utf8")
+    const sourceFile = ts.createSourceFile(
+      rule.source,
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      rule.source.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+    )
+    for (const statement of sourceFile.statements) {
+      const specifier = anyModuleSpecifier(statement)
+      if (!specifier) continue
+      const target = resolveProductionModule(rule.source, specifier, modules)
+      if (!target) continue
+      if (rule.forbiddenTargetPrefixes.some((prefix) => target.startsWith(prefix))) {
+        failures.push(`forbidden dependency ${rule.source} -> ${target} (${rule.reason})`)
+      }
+    }
+  }
+  return failures
+}
+
 async function runtimeGraph(
   snapshotRoot: string,
   files: readonly string[],
@@ -374,6 +446,7 @@ async function main() {
     if (selfReferences.length > 0) {
       failures.push(`self-references: ${selfReferences.join(", ")}`)
     }
+    failures.push(...(await checkForbiddenDependencies(snapshot.root, files)))
     failures.push(...(await checkCleanImports(snapshot.root)))
 
     if (failures.length > 0) {

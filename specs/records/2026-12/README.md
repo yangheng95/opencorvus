@@ -10,6 +10,7 @@
 
 - [全仓横向排查与隐患治理方案：SQLite 热路径索引失效、错误摘要泄漏、会话原标题回退与开源文件图标全覆盖](2026-12-11-horizontal-hardening-sql-errors-icons.md)
 - [WebUI 任务加载卡死、`Failed to set directory` 报错、原始堆栈泄漏与顶部菜单栏折叠根因修复](2026-12-11-webui-task-load-stall-and-ui-fixes.md)
+- [Harness 收敛重构 Step 11：拆分 `session/loop.ts` 为业务无关的 `AgentLoop` 微内核与领域适配器](2026-12-11-harness-step11-agent-loop-microkernel-and-adapters.md)
 - [Harness 收敛重构 Step 10：权限热路径快慢双轨化并从 `session/loop.ts` 抽离 630 行恢复重建分支](2026-12-11-harness-step10-permission-fast-path-and-recovery-extraction.md)
 - [Harness 收敛重构 Step 09：拆除 Capability 落盘存证快照、实施单调追加 Reveal 并抽离精简工具面解析器](2026-12-11-harness-step09-live-capability-surface-and-resolver.md)
 - [Harness 收敛重构 Step 06b：将 Doom-Loop 改造为“软警告可恢复 + 硬阈值熔断”两级机制](2026-12-11-harness-step06b-two-tier-doom-loop-breaker.md)

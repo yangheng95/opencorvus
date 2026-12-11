@@ -568,3 +568,10 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - **队列原文编辑**：纯文本待处理输入使用唯一多行原文编辑器，保留正文换行和首尾空白；非空校验不改写实际提交文本。Enter保存、Shift+Enter换行，输入法合成中的Enter保持原生行为；取消编辑保留上次已保存的Inbox正文。预览压缩空白只用于显示摘要，不得回写编辑内容；含附件条目继续遵守既有不可行内编辑契约。
 - **Continuous Goal 礼让**：当目标会话 `SessionInbox.hasPending(sessionID)` 为真时，`goalContinuationFrontier` 暂缓自动续轮，避免自主目标循环抢跑人类排队或驻留输入。
 - **传输与快照一致**：`session.connected` 快照内联 `conversationSnapshot.inbox`，后续状态变化通过 `SessionInbox.Event.Updated` 经 `session-mirror` 以临时协议事件 `session.inbox.updated` 推送给连接端，前端以单调递增的 `revision` 守卫防止乱序覆盖。
+
+## 业务无关 `AgentLoop` 微内核与领域适配器边界
+
+核心 ReAct（Reasoning and Acting，推理与行动）单步状态机与上下文预算/压缩熔断算法独立沉淀在 `src/runtime/agent-loop.ts` 与 `src/runtime/turn-budget.ts` 中，并通过单一的 `TurnLifecycleAdapter` 接口与上层业务域解耦：
+
+- **强制单向拓扑红线**：`src/runtime/agent-loop.ts` 与 `src/runtime/turn-budget.ts` 严禁直接导入（含 `import type`）`src/orchestrator/`、`src/engine/`、`src/mission/`、`src/expert-squad/`、`src/agent/`、`src/scheduler/`、`src/protocol/` 下的任何模块；该边界由 `bun run check:module-topology` 机械检查并把 `src/runtime/agent-loop.ts` 列入 `cleanImportEntrypoints`。
+- **领域适配器外置**：Task-root / Orchestrator 激活与决策回执适配收敛于 `src/orchestrator/task-root-turn-adapter.ts`；专家团 Worker 描述符与模型解析收敛于 `src/agent/worker-turn-adapter.ts`；普通对话 / Mission 的 `SessionInbox` 准入与能力授权收敛于 `src/session/conversation-turn-adapter.ts`；跨进程中断助手与领域工具恢复收敛于 `src/session/interrupted-assistant-recovery.ts`。`src/session/loop.ts` 仅作为宿主运行态装配层，组合微内核与上述适配器并维护 Prompt 所有权、Standby 唤醒与 Compaction 控制执行。
