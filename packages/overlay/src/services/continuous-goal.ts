@@ -53,9 +53,8 @@ export function observeContinuousGoalRefresh(
       properties?.info?.role === "assistant" &&
       typeof properties.info.time?.completed === "number") ||
     (event.type === "agent.execution.lifecycle" && properties?.status?.type === "terminal") ||
-    event.type === "task.completed" ||
-    event.type === "task.failed" ||
-    event.type === "task.cancelled"
+    event.type === "task.settled" ||
+    event.type === "task.stop.settled"
   )
     reason = "settled"
   if (!reason) return

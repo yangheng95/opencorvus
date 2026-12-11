@@ -6,6 +6,14 @@ import {
 } from "../../src/engine/task-creation-contract"
 import { expertSquadPackageRevisionBinding } from "../../src/engine/expert-squad-package-revision-binding"
 import { persistTask, type PersistTaskInput } from "../../src/engine/pipeline"
+import { EngineTaskRootIngressTable } from "../../src/engine/engine.sql"
+import { recordTaskInfrastructureErrorInTransaction } from "../../src/engine/persist"
+import {
+  recordTaskRootIngressDispositionInTransaction,
+  taskRootIngressDispositionInTransaction,
+} from "../../src/engine/task-root-ingress-disposition"
+import { Identifier } from "../../src/id/id"
+import { Database, eq } from "../../src/storage/db"
 
 /**
  * Establish a Task fixture whose creation ingress is outside the test's scope.
@@ -79,5 +87,36 @@ export function persistEstablishedTask(input: Omit<PersistTaskInput, "creationCo
         creator,
       },
     }),
+  })
+}
+
+export function settleEstablishedTaskIdle(taskID: string, now = Date.now()): void {
+  Database.immediateTransaction((db) => {
+    const ingresses = db
+      .select({ id: EngineTaskRootIngressTable.id, executionEpoch: EngineTaskRootIngressTable.execution_epoch })
+      .from(EngineTaskRootIngressTable)
+      .where(eq(EngineTaskRootIngressTable.task_id, taskID))
+      .all()
+    for (const ingress of ingresses) {
+      if (taskRootIngressDispositionInTransaction(db, { taskID, ingressID: ingress.id })) continue
+      const gateID = Identifier.deterministic("artifact", `fixture-settled-idle\0${taskID}\0${ingress.id}`)
+      recordTaskInfrastructureErrorInTransaction(db, {
+        id: gateID,
+        taskID,
+        component: "test-fixture",
+        operation: "surface-operator-gated-ingress",
+        reason: "Fixture Task settled idle",
+        context: { ingressID: ingress.id, state: "exhausted", gateReason: "fixture_settled" },
+        now,
+      })
+      recordTaskRootIngressDispositionInTransaction(db, {
+        taskID,
+        ingressID: ingress.id,
+        executionEpoch: ingress.executionEpoch,
+        disposition: "exhausted",
+        evidenceIDs: [gateID],
+        now: now + 1,
+      })
+    }
   })
 }

@@ -822,14 +822,14 @@ def natural_terminal(observation: dict[str, Any]) -> bool:
         return False
     if observation["entrypoint"] == "task":
         return bool(observation["tasks"]) and all(
-            task["board"]["task"]["status"] in {"completed", "failed"} for task in observation["tasks"]
+            task["board"]["task"]["status"] == "inactive" for task in observation["tasks"]
         )
     record = observation["mission_record"]
     return bool(
         (record.get("outcome") or {}).get("kind") in {"accepted", "blocked"}
         and observation["mission_status"].get("status") == "inactive"
         and record.get("interruptible") is False
-        and all(row.get("lifecycleStatus") in {"completed", "failed"}
+        and all(row.get("status") == "inactive"
                 for row in observation["mission_status"].get("tasks") or [])
     )
 

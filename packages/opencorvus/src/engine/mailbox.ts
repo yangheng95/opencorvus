@@ -111,8 +111,7 @@ function protocolEventTaskJoin() {
 }
 
 const canonicalMailboxPresentation = {
-  "task.completed": { category: "status", attention: false },
-  "task.failed": { category: "notification", attention: true },
+  "task.settled": { category: "status", attention: false },
   "task.infrastructure.failed": { category: "notification", attention: true },
   "interaction.requested": { category: "notification", attention: true },
   "agent.coordination.requested": { category: "notification", attention: true },
@@ -121,7 +120,7 @@ const canonicalMailboxPresentation = {
   "agent.coordination.cancelled": { category: "status", attention: false },
 } as const satisfies Record<string, { category: MailboxCategory; attention: boolean }>
 
-const excludedSystemMailboxEventTypes = new Set(["task.cancelled"])
+const excludedSystemMailboxEventTypes = new Set(["task.stop.settled"])
 
 interface MailboxState {
   readAt?: number

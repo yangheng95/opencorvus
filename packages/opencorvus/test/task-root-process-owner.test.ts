@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease, projectTaskRootIngress } from "@/engine/task-root-fact-store"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { observeProcessLiveness } from "@/engine/process-liveness"
 import { configureTaskIngressRunner, readTaskRootIngressEvidence, reconcileTaskControlPlane, taskControlDriverSnapshot, TestHooks } from "@/engine/task-root-ingress-delivery"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
@@ -51,7 +50,6 @@ async function taskFrame(directory: string) {
     db.insert(EngineTaskTable).values({ id: taskID, project_id: Instance.project.id,
       session_id: root.id, source: "test", product_pillar: "code", title: "Physical owner observation",
       request: "Recover the original accepted input from its exact physical owner", time_created: now }).run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.physical-owner" })
     return acceptTaskRootIngressInTransaction(db, { taskID, executionEpoch: 1, source: "inline",
       sourceID: Identifier.ascending("call"), inlinePayload: { note: "Original owner input" },
       semanticTurnLimit: 3, activationLimit: 4, now })

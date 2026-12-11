@@ -6,8 +6,8 @@ import { projectToolPartInTransaction } from "@/session/tool-part-facts"
 import { Message } from "@/session/message"
 import { SessionWakeReason } from "@/session/wake-reason"
 import { listMissionTasks } from "@/engine/store"
-import { deriveTaskStatus } from "@/engine/task-status"
-import { terminalLifecycleReferenceMatchesTaskRow } from "@/engine/terminal-lifecycle-reference"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import { sameTaskObservationAnchor } from "@/engine/task-observation-schema"
 import { AutomationFireTable, AutomationTable } from "@/scheduler/automation.sql"
 import { resolveMissionArtifactReadAcceptancesBeforeCompletion } from "@/agent/artifact-read-facts"
 import type { MissionSession } from "./session"
@@ -28,18 +28,17 @@ const MissionBoardProjection = z.object({
   outcome: MissionOutcomeFact.optional(),
 })
 
-type MissionTaskLifecycleStatus = "active" | "completed" | "failed" | "cancelled"
-
 export type MissionBoardProjectionInput = {
   interruptible: boolean
   pendingInteractions: number
-  taskLifecycleStatuses: MissionTaskLifecycleStatus[]
+  taskActivityStates: Array<{
+    activityStatus: "running" | "inactive"
+    cancellationStatus: "none" | "cancelling"
+  }>
   outcome?: Pick<MissionOutcomeFactValue, "kind" | "summary">
 }
 
 export type MissionBoardProjectionValue = z.infer<typeof MissionBoardProjection>
-
-const terminalTaskStatuses = new Set<MissionTaskLifecycleStatus>(["completed", "failed", "cancelled"])
 
 function deriveMissionBoardLane(input: MissionBoardProjectionInput): z.infer<typeof MissionBoardLane> {
   const rules: Array<{ lane: z.infer<typeof MissionBoardLane>; matches: boolean }> = [
@@ -47,17 +46,19 @@ function deriveMissionBoardLane(input: MissionBoardProjectionInput): z.infer<typ
     { lane: "attention", matches: input.outcome?.kind === "blocked" },
     {
       lane: "attention",
-      matches: input.pendingInteractions > 0 || input.taskLifecycleStatuses.includes("cancelled"),
+      matches: input.pendingInteractions > 0,
     },
     {
       lane: "running",
-      matches: input.interruptible || input.taskLifecycleStatuses.some((status) => status === "active"),
+      matches:
+        input.interruptible ||
+        input.taskActivityStates.some((task) => task.activityStatus === "running" || task.cancellationStatus === "cancelling"),
     },
     {
       lane: "review",
       matches:
-        input.taskLifecycleStatuses.length > 0 &&
-        input.taskLifecycleStatuses.every((status) => terminalTaskStatuses.has(status)),
+        input.taskActivityStates.length > 0 &&
+        input.taskActivityStates.every((task) => task.activityStatus === "inactive" && task.cancellationStatus === "none"),
     },
     { lane: "backlog", matches: true },
   ]
@@ -135,7 +136,7 @@ function currentMissionOutcome(session: MissionSession): MissionOutcomeFactValue
     let receiptRows: Array<{
       task_id: string
       evidence_locators: z.infer<typeof MissionBlockReceipt>["task_reviews"][number]["evidence_locators"]
-      terminal_lifecycle_reference: z.infer<typeof MissionBlockReceipt>["task_reviews"][number]["terminal_lifecycle_reference"]
+      task_observation: z.infer<typeof MissionBlockReceipt>["task_reviews"][number]["task_observation"]
     }>
     let receipt: {
       mission_id: string
@@ -177,13 +178,11 @@ function currentMissionOutcome(session: MissionSession): MissionOutcomeFactValue
     if (reviewedIDs.size !== receiptRows.length || reviewedIDs.size !== currentTasks.length ||
       currentTasks.some((task) => {
         const review = receiptRows.find((entry) => entry.task_id === task.id)
-        const status = deriveTaskStatus(task)
-        return !review || (blocked ? status !== "completed" && status !== "failed" : status !== "completed") ||
-          !terminalLifecycleReferenceMatchesTaskRow(review.terminal_lifecycle_reference, task)
+        const currentAnchor = currentTaskObservationAnchor(task.id)
+        return !review || !currentAnchor.settled || !sameTaskObservationAnchor(review.task_observation, currentAnchor)
       })) continue
-    if (blocked && !currentTasks.some((task) => deriveTaskStatus(task) === "failed")) continue
     const receiptInputRows = receiptRows.map(
-      ({ terminal_lifecycle_reference: _reference, ...review }) => review,
+      ({ task_observation: _observation, ...review }) => review,
     )
     const receiptByTaskID = new Map(receiptRows.map((review) => [review.task_id, review]))
     const resolvedAcceptances = resolveMissionArtifactReadAcceptancesBeforeCompletion({
@@ -197,7 +196,7 @@ function currentMissionOutcome(session: MissionSession): MissionOutcomeFactValue
         }
         return {
           taskID: review.task_id,
-          terminalLifecycleReference: receiptReview.terminal_lifecycle_reference,
+          taskObservation: receiptReview.task_observation,
           references: review.evidence_read_refs,
         }
       }),

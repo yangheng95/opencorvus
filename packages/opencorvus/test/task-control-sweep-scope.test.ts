@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { eq } from "@/storage/db"
-import { appendTaskOpenedInTransaction, appendTaskReopenedInTransaction } from "@/engine/task-lifecycle"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import {
   reconcileTaskControlPlane,
   taskControlDriverSnapshot,
@@ -28,7 +30,7 @@ async function waitForRecovery(ready: () => boolean) {
   }
 }
 
-function seedTask(input: { rootSessionID: string; title: string; terminal?: boolean; postTerminalIngress?: boolean }) {
+function seedTask(input: { rootSessionID: string; title: string; settled?: boolean; stopped?: boolean; followUpIngress?: boolean }) {
   const taskID = Identifier.ascending("task")
   const now = Date.now()
   Database.immediateTransaction((db) => {
@@ -44,8 +46,7 @@ function seedTask(input: { rootSessionID: string; title: string; terminal?: bool
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: input.rootSessionID, now, source: "test.sweep" })
-    acceptTaskRootIngressInTransaction(db, {
+    const head = acceptTaskRootIngressInTransaction(db, {
       taskID,
       executionEpoch: 1,
       source: "inline",
@@ -55,28 +56,72 @@ function seedTask(input: { rootSessionID: string; title: string; terminal?: bool
       activationLimit: 4,
       now: now + 1,
     })
-    if (input.terminal) {
-      ProtocolStore.appendEventInTransaction({
-        kind: "event",
-        type: "task.completed",
-        aggregate: "task",
-        aggregate_id: taskID,
-        task_id: null,
-        session_id: input.rootSessionID,
-        source: "test.sweep",
-        emitted_at: now + 2,
-        payload: { execution_epoch: 1 },
+    if (input.settled) {
+      const req = EngineProtocol.emitInTransaction(
+        Event.TaskStopRequested,
+        {
+          taskID,
+          stopped_through_epoch: 1,
+          stopped_through_sequence: head.sequence,
+          actor: "user",
+          surface: "api",
+          reason: "settled idle fixture",
+          summary: "Stop requested: settled idle fixture",
+        },
+        { source: "task.cancel", taskID, correlationID: `sweep-idle:${taskID}`, emittedAt: now + 2 },
+      )
+      const settled = EngineProtocol.emitInTransaction(
+        Event.TaskStopSettled,
+        {
+          taskID,
+          stopped_through_epoch: 1,
+          stopped_through_sequence: head.sequence,
+          reason: "settled idle fixture",
+          summary: "Task stopped",
+        },
+        { source: "task.cancel", taskID, causationID: req.id, correlationID: `sweep-idle:${taskID}`, emittedAt: now + 2 },
+      )
+      recordTaskRootIngressDispositionInTransaction(db, {
+        taskID,
+        ingressID: head.id,
+        executionEpoch: 1,
+        disposition: "terminal_inapplicable",
+        evidenceIDs: [settled.id],
+        now: now + 2,
       })
     }
-    if (input.postTerminalIngress) {
-      // The terminal-conversation carve-out: acceptance admits operator input
-      // after the terminal boundary, and it relies on the same wake edges as
-      // ordinary ingress.
+    if (input.stopped) {
+      const req = EngineProtocol.emitInTransaction(
+        Event.TaskStopRequested,
+        {
+          taskID,
+          stopped_through_epoch: 1,
+          stopped_through_sequence: head.sequence,
+          actor: "user",
+          surface: "api",
+          reason: "stop wave one",
+          summary: "Stop requested: stop wave one",
+        },
+        { source: "task.cancel", taskID, correlationID: `sweep-stop:${taskID}`, emittedAt: now + 2 },
+      )
+      EngineProtocol.emitInTransaction(
+        Event.TaskStopSettled,
+        {
+          taskID,
+          stopped_through_epoch: 1,
+          stopped_through_sequence: head.sequence,
+          reason: "stop wave one",
+          summary: "Task stopped",
+        },
+        { source: "task.cancel", taskID, causationID: req.id, correlationID: `sweep-stop:${taskID}`, emittedAt: now + 2 },
+      )
+    }
+    if (input.followUpIngress) {
       acceptTaskRootIngressInTransaction(db, {
         taskID,
         executionEpoch: 1,
         source: "inline",
-        sourceID: `post-terminal-${taskID}`,
+        sourceID: `follow-up-${taskID}`,
         inlinePayload: { note: `${input.title} follow-up` },
         semanticTurnLimit: 3,
         activationLimit: 4,
@@ -88,14 +133,14 @@ function seedTask(input: { rootSessionID: string; title: string; terminal?: bool
 }
 
 describe("Task-control sweep scope", () => {
-  test("sweeps only Tasks whose lifecycle can still enable an ingress", async () => {
+  test("sweeps only Tasks holding unsettled ingress work", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const root = await Session.create({ kind: "root", title: "Sweep root" })
         const open = seedTask({ rootSessionID: root.id, title: "Open Task" })
-        const finished = seedTask({ rootSessionID: root.id, title: "Finished Task", terminal: true })
+        seedTask({ rootSessionID: root.id, title: "Settled Idle Task", settled: true })
 
         const activated: string[] = []
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({
@@ -107,9 +152,6 @@ describe("Task-control sweep scope", () => {
         await reconcileTaskControlPlane()
         await waitForRecovery(() => activated.length === 1)
 
-        // A terminal Task whose history is settled absorbs every further fact,
-        // so scanning it can only cost a full evidence read per heartbeat. It
-        // must not be swept.
         expect({
           swept: taskControlDriverSnapshot()
             .map((entry) => entry.taskID)
@@ -120,17 +162,17 @@ describe("Task-control sweep scope", () => {
     })
   })
 
-  test("keeps sweeping a terminal Task that holds an unsettled post-terminal ingress", async () => {
+  test("sweeps a stopped Task that holds an unsettled follow-up ingress past the stop wave", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const root = await Session.create({ kind: "root", title: "Terminal conversation root" })
-        const finished = seedTask({
+        const root = await Session.create({ kind: "root", title: "Post-stop follow-up root" })
+        const stoppedWithFollowUp = seedTask({
           rootSessionID: root.id,
-          title: "Finished Task with follow-up",
-          terminal: true,
-          postTerminalIngress: true,
+          title: "Stopped Task with follow-up",
+          stopped: true,
+          followUpIngress: true,
         })
 
         const activatedIngressSources: string[] = []
@@ -147,9 +189,6 @@ describe("Task-control sweep scope", () => {
           },
         })
 
-        // The project-wide sweep — not a direct single-Task request — must
-        // find it: this is the recovery path after the acceptance-time edge
-        // was lost to a crash, where no direct request will ever arrive.
         await reconcileTaskControlPlane()
         await waitForRecovery(() => activatedIngressSources.length === 1)
 
@@ -157,136 +196,8 @@ describe("Task-control sweep scope", () => {
           swept: taskControlDriverSnapshot().map((entry) => entry.taskID),
           activatedIngressSources,
         }).toEqual({
-          swept: [finished],
-          // The pre-terminal head ingress reduced to terminal_inapplicable, so
-          // the post-terminal conversation is the activated frontier.
-          activatedIngressSources: [`post-terminal-${finished}`],
-        })
-      },
-    })
-  })
-
-  test("keeps only the current reopened epoch and conservatively admits an equal-time terminal ingress", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const root = await Session.create({ kind: "root", title: "Reopened frontier root" })
-        const reopened = seedTask({
-          rootSessionID: root.id,
-          title: "Reopened Task",
-          terminal: true,
-          postTerminalIngress: true,
-        })
-        const equalBoundary = Identifier.ascending("task")
-        let equalIngressID = ""
-        const now = Date.now() + 100
-        Database.immediateTransaction((db) => {
-          appendTaskReopenedInTransaction({
-            db,
-            taskID: reopened,
-            sessionID: root.id,
-            now,
-            source: "test.sweep.reopen",
-          })
-          acceptTaskRootIngressInTransaction(db, {
-            taskID: reopened,
-            executionEpoch: 2,
-            source: "inline",
-            sourceID: `current-epoch-${reopened}`,
-            inlinePayload: { note: "current epoch" },
-            semanticTurnLimit: 3,
-            activationLimit: 4,
-            now: now + 1,
-          })
-
-          db.insert(EngineTaskTable)
-            .values({
-              id: equalBoundary,
-              project_id: Instance.project.id,
-              session_id: root.id,
-              source: "test",
-              product_pillar: "code",
-              title: "Equal boundary Task",
-              request: "Keep an ingress accepted at the exact terminal instant",
-              time_created: now + 2,
-            })
-            .run()
-          appendTaskOpenedInTransaction({
-            db,
-            taskID: equalBoundary,
-            sessionID: root.id,
-            now: now + 2,
-            source: "test.sweep.equal",
-          })
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.completed",
-            aggregate: "task",
-            aggregate_id: equalBoundary,
-            task_id: null,
-            session_id: root.id,
-            source: "test.sweep.equal",
-            emitted_at: now + 3,
-            payload: { execution_epoch: 1 },
-          })
-          equalIngressID = acceptTaskRootIngressInTransaction(db, {
-            taskID: equalBoundary,
-            executionEpoch: 1,
-            source: "inline",
-            sourceID: `equal-terminal-${equalBoundary}`,
-            inlinePayload: { note: "equal terminal instant" },
-            semanticTurnLimit: 3,
-            activationLimit: 4,
-            now: now + 3,
-          }).id
-        })
-
-        const activatedSources: string[] = []
-        using _runner = TaskControlTestHooks.replaceTaskIngressRunner({
-          runner: async ({ wakeID }) => {
-            const source = Database.use((db) =>
-              db
-                .select({ sourceID: EngineTaskRootIngressTable.source_id })
-                .from(EngineTaskRootIngressTable)
-                .where(eq(EngineTaskRootIngressTable.id, wakeID!))
-                .get(),
-            )
-            if (source) activatedSources.push(source.sourceID)
-          },
-        })
-
-        const equalBoundaryDisposition = () =>
-          Database.use(
-            (db) =>
-              db
-                .select({ disposition: EngineArtifactTable.payload })
-                .from(EngineArtifactTable)
-                .where(eq(EngineArtifactTable.kind, "task_root_ingress_disposition"))
-                .all()
-                .find((row) => row.disposition?.ingress_id === equalIngressID)?.disposition.disposition,
-          )
-
-        await reconcileTaskControlPlane()
-        await waitForRecovery(
-          () =>
-            activatedSources.length === 1 &&
-            equalBoundaryDisposition() === "terminal_inapplicable" &&
-            !taskControlDriverSnapshot().some((entry) => entry.taskID === equalBoundary),
-        )
-
-        expect({
-          swept: taskControlDriverSnapshot()
-            .map((entry) => entry.taskID)
-            .toSorted(),
-          activatedSources,
-          equalBoundaryDisposition: equalBoundaryDisposition(),
-        }).toEqual({
-          // Equality stays a conservative discovery boundary. The exact
-          // reducer then records it terminal-inapplicable without executing.
-          swept: [reopened],
-          activatedSources: [`current-epoch-${reopened}`],
-          equalBoundaryDisposition: "terminal_inapplicable",
+          swept: [stoppedWithFollowUp],
+          activatedIngressSources: [`follow-up-${stoppedWithFollowUp}`],
         })
       },
     })

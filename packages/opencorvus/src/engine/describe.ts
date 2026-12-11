@@ -17,8 +17,6 @@ import type { EvidenceLocator } from "@opencorvus-ai/plugin/artifact-catalog"
 import z from "zod"
 import { createDecisionLog, type DecisionEntry } from "@/decision-log"
 import { renderUserRequestSection } from "@/intent/request-prompt"
-import { deriveTaskStatus } from "./task-status"
-import { taskLifecycleProjection, type TaskLifecycleProjection } from "./task-lifecycle"
 import { ToolFailureCause, renderToolFailureCause } from "@/session/tool-failure-cause"
 import { SessionStatus } from "@/session/status"
 import { Database, and, asc, desc, eq, isNotNull, or, sql } from "@/storage/db"
@@ -31,7 +29,6 @@ import { findDispatchSettlementByDispatchID } from "./dispatch-settlement"
 import { type SelectedWorkflowBinding } from "./workflow-binding"
 import { readTaskWorkflowReferences } from "./workflow-binding-facts"
 import { taskExecutionProjectionForTask } from "@/orchestrator/task-event"
-import { findTaskCompletionDecisionForTerminalTime } from "./completion-decision-read"
 import { parseProcessRecoveryFactContext, type ProcessRecoveryFactContext } from "./process-recovery-fact"
 import { validateProcessPhysicalEvidence } from "@/runtime/process-occurrence"
 
@@ -340,11 +337,9 @@ interface TaskScheduledWaitDesc {
 export interface TaskDesc {
   id: string
   title: string
-  status: string
-  execution_lifecycle: TaskLifecycleProjection
+  status: "running" | "inactive"
   source: string
   request: string
-  error?: string
   clarifications?: string
   goals: GoalDesc[]
   /** Actual immutable dispatch/Session observations and optional references reconstructed
@@ -854,16 +849,13 @@ async function describeTaskFromRow(task: TaskRow): Promise<TaskDesc> {
   const completedToolCallRefs = listCompletedToolCallRefs(task)
   const agentMessageRefs = listAgentMessageRefs(task)
   const taskScheduledWaits = describeTaskScheduledWaits(task.id)
-  const lifecycle = taskLifecycleProjection(task.id)
 
   return {
     id: task.id,
     title: task.title,
-    status: deriveTaskStatus({ lifecycle_status: lifecycle.status }),
-    execution_lifecycle: lifecycle,
+    status: task.activity_status,
     source: task.source,
     request: task.request,
-    error: lifecycle.terminalError,
     clarifications: clarificationTranscriptSection(task.id) || undefined,
     goals,
     ...(workflowExecution ? { dispatch_execution: workflowExecution } : {}),
@@ -1072,20 +1064,11 @@ function renderOrphanedCompletedToolCallRefs(input: {
 }
 
 /** Render canonical Task identity alongside the current ingress, independently of worker lifecycle facts. */
-export function renderTaskExecutionFact(lifecycle: TaskLifecycleProjection): string {
+export function renderTaskExecutionFact(input: { taskID: string; activityStatus: "running" | "inactive" }): string {
   return (
-    `CURRENT TASK LIFECYCLE FACT: task_id=${lifecycle.taskID}; execution_epoch=${lifecycle.epoch}; ` +
-    `task_status=${lifecycle.status}; opened_event_id=${lifecycle.openedEventID}; ` +
-    `terminal_event_id=${JSON.stringify(lifecycle.terminalEventID ?? null)}. ` +
-    "This is the current Task occurrence, distinct from every worker Session lifecycle and every historical Task occurrence." +
-    (lifecycle.previousTerminal
-      ? ` PREVIOUS TASK TERMINAL FACT: execution_epoch=${lifecycle.previousTerminal.epoch}; ` +
-        `task_status=${lifecycle.previousTerminal.status}; terminal_event_id=${lifecycle.previousTerminal.terminalEventID}.` +
-        (lifecycle.status === "active"
-          ? " This Task epoch has already been reopened. A report/status answer can reuse verified existing evidence, " +
-            "but when no independent work or wait remains, deliver the answer and make the current epoch's lifecycle decision in this Turn."
-          : "")
-      : "")
+    `CURRENT TASK CONTEXT: task_id=${input.taskID}; activity_status=${input.activityStatus}. ` +
+    "This Task is an interactive multi-turn workspace without terminal lifecycle states; respond naturally when done, " +
+    "or dispatch workers / wait when independent work remains."
   )
 }
 
@@ -1094,7 +1077,7 @@ export function renderTaskDescription(desc: TaskDesc): string {
   const lines: string[] = []
   lines.push(`## Task: ${desc.title} (${desc.status})`)
   lines.push(`Task source: ${desc.source}`)
-  lines.push(renderTaskExecutionFact(desc.execution_lifecycle))
+  lines.push(renderTaskExecutionFact({ taskID: desc.id, activityStatus: desc.status }))
   lines.push(renderUserRequestSection({ heading: "## Request", request: desc.request, taskID: desc.id }))
   if (desc.current_process_prompt_owners && desc.current_process_prompt_owners.length > 0) {
     lines.push("## Current-process prompt owners")
@@ -1104,14 +1087,13 @@ export function renderTaskDescription(desc: TaskDesc): string {
       lines.push(`- session=${owner.session_id}; kind=${owner.session_kind}; lifecycle=${owner.lifecycle_status}`)
     }
     lines.push(
-      "These are current-now ephemeral prompt-controller facts from this exact Host process, including when the durable view is rewound. Ownership alone does not mean a worker is executing: use the lifecycle field. These observations do not mutate Delivery Slice contracts or Task lifecycle.",
+      "These are current-now ephemeral prompt-controller facts from this exact Host process, including when the durable view is rewound. Ownership alone does not mean a worker is executing: use the lifecycle field. These observations do not mutate Delivery Slice contracts.",
     )
   }
   lines.push("## Durable evidence")
   lines.push(
     "The Task Artifact Catalog is the only durable evidence inventory. Use artifact_search to enumerate it, pass artifact_locator_ref to artifact_read until complete, and pass artifact_read_ref to artifact_select for each semantic source of a typed output. Complete but unselected reads remain observations; zero selections are valid. This Task description does not copy Artifact IDs, payload summaries, paths, or domain inventories.",
   )
-  if (desc.error) lines.push(`Error: ${desc.error}`)
   lines.push(`Runtime facts: agent_parallelism=${desc.budget.max_executor_groups}.`)
 
   const workflowExecutionLines = renderTaskDispatchExecution(desc.dispatch_execution)

@@ -178,7 +178,6 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { coordinationHandoffPrompt } from "@/prompt/fragments/coordination-handoff"
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
-import { taskRootIngressSemanticTurnLimit } from "@/engine/task-root-ingress-policy-read"
 import { requireTask } from "@/engine/store"
 import { bindRuntimeToolFactories, createRuntimeToolOwner } from "./runtime-tool-owner"
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
@@ -192,7 +191,6 @@ import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/schedul
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { findAgentCoordinationRequest } from "@/engine/agent-coordination"
 import { listTaskRootIngresses } from "@/engine/task-root-fact-store"
-import { createTerminalConversationAuthority } from "@/orchestrator/terminal-conversation-authority"
 import {
   orchestratorCommittedDecisionInParts,
   type OrchestratorDecisionToolName,
@@ -223,30 +221,8 @@ muteAISdkWarnings()
 const STRUCTURED_OUTPUT_DESCRIPTION =
   "Record structured data matching the requested schema when it is useful; also summarize the turn in the visible assistant message."
 
-function taskRootDecisionGapStepIDs(message: Message.WithParts): string[] {
-  return message.parts
-    .filter((part): part is Message.StepFinishPart => part.type === "step-finish" && part.reason !== "tool-calls")
-    .map((part) => part.id)
-}
-
 function taskRootAssistantCommittedDecision(message: Message.WithParts): OrchestratorDecisionToolName | undefined {
   return orchestratorCommittedDecisionInParts(message.parts)
-}
-
-function taskRootAssistantHasDecisionReceipt(message: Message.WithParts): boolean {
-  return taskRootAssistantCommittedDecision(message) !== undefined
-}
-
-function taskRootDecisionRepairPrompt(input: { attempt: number; limit: number }): string {
-  return [
-    "<task-root-decision-repair>",
-    `The previous streamed Provider step ended without a valid Task-root decision receipt (attempt ${input.attempt} of ${input.limit}).`,
-    "Any text you already streamed is visible to the operator and remains part of this same assistant response. Do not repeat or paraphrase that answer.",
-    "Continue the same visible assistant Turn and now call exactly one valid current decision Tool, using the active frontier dispatch Tool when the decision contains parallel workers.",
-    "Complete the missing control receipt using the callable Tool's exact argument schema and current Task facts. A restriction on product work does not waive this protocol receipt; it does prohibit unrequested commands, edits, research or delegation. Do not resume historical work merely to finish the receipt.",
-    "Inspect facts only when the decision still requires them. Add visible prose only for a material correction or new information. The Host will not infer or choose the decision for you.",
-    "</task-root-decision-repair>",
-  ].join("\n")
 }
 
 export { visibleChatSkillNames }
@@ -1548,13 +1524,6 @@ export namespace SessionLoop {
     }
     if (taskRootAssistant?.info.time.completed !== undefined) return "stop" as const
     const openTaskRootAssistant = taskRootAssistant
-    const taskRootDecisionGapCount = openTaskRootAssistant
-      ? taskRootDecisionGapStepIDs(openTaskRootAssistant).length
-      : 0
-    const taskRootSemanticTurnLimit =
-      taskRootActivation && runtimeIdentity?.identityKind === "projected-scheduler" && runtimeIdentity.taskIngressID
-        ? taskRootIngressSemanticTurnLimit(runtimeIdentity.taskIngressID)
-        : undefined
     if (
       openTaskRootAssistant &&
       (openTaskRootAssistant.info.modelID !== input.model.id ||
@@ -1621,20 +1590,19 @@ export namespace SessionLoop {
         message.structured = structured
         if (message.finish === "tool-calls" && !message.error) message.finish = "stop"
       },
-      retainAssistantForNextProviderStep:
-        taskRootActivation && taskRootSemanticTurnLimit !== undefined
-          ? async (message) => {
-              const persisted = await MessageStore.get({
-                sessionID: input.sessionID,
-                messageID: assistantMessage.id,
-              })
-              if (taskRootAssistantHasDecisionReceipt(persisted)) {
-                message.finish = "stop"
-                return false
-              }
-              return taskRootDecisionGapStepIDs(persisted).length < taskRootSemanticTurnLimit
+      retainAssistantForNextProviderStep: taskRootActivation
+        ? async (message) => {
+            const persisted = await MessageStore.get({
+              sessionID: input.sessionID,
+              messageID: assistantMessage.id,
+            })
+            if (taskRootAssistantCommittedDecision(persisted) !== undefined) {
+              message.finish = "stop"
+              return false
             }
-          : undefined,
+            return message.finish?.includes("tool") ?? false
+          }
+        : undefined,
     })
     using _ = defer(() => InstructionPrompt.clear(processor.message.id))
 
@@ -1786,20 +1754,6 @@ export namespace SessionLoop {
     if (isLastStep) {
       initialSystem.push(MAX_STEPS)
       initialSystemLabels.push("max-steps")
-    }
-    const needsTaskRootDecisionRepair =
-      openTaskRootAssistant &&
-      taskRootSemanticTurnLimit !== undefined &&
-      taskRootDecisionGapCount > 0 &&
-      !taskRootAssistantHasDecisionReceipt(openTaskRootAssistant)
-    if (needsTaskRootDecisionRepair && taskRootSemanticTurnLimit !== undefined) {
-      initialSystem.push(
-        taskRootDecisionRepairPrompt({
-          attempt: Math.min(taskRootDecisionGapCount + 1, taskRootSemanticTurnLimit),
-          limit: taskRootSemanticTurnLimit,
-        }),
-      )
-      initialSystemLabels.push("task-root-decision-repair")
     }
 
     // Live session-state blocks are runtime system context for the current model
@@ -2250,19 +2204,6 @@ export namespace SessionLoop {
     }
     const request = findAgentCoordinationRequest({ taskID, requestID: persistedInput.request_id })
     if (!request) throw new Error(`Recovered coordination request ${persistedInput.request_id} is missing`)
-    let terminalConversationAuthority: ReturnType<typeof createTerminalConversationAuthority> | undefined
-    if (persistedInput.decision === "acknowledge_terminal") {
-      const ingress = listTaskRootIngresses(taskID, request.payload.execution_epoch).find(
-        (candidate) => candidate.source === "engine_artifact" && candidate.source_id === request.artifactID,
-      )
-      if (!ingress)
-        throw new Error(`Recovered coordination request ${request.artifactID} has no exact Task-root ingress`)
-      terminalConversationAuthority = createTerminalConversationAuthority({
-        taskID,
-        ingressID: ingress.id,
-        event: { coordinationRequest: { requestID: request.artifactID } },
-      })
-    }
     const tool = createExactOrchestratorTool({
       toolID: "respond_agent_coordination",
       taskID,
@@ -2272,7 +2213,6 @@ export namespace SessionLoop {
       // Recovery must not reinterpret that occurrence through mutable current
       // config, profile, package, or projected-agent defaults.
       dispatchAgents: [],
-      ...(terminalConversationAuthority ? { terminalConversationAuthority } : {}),
     })
     if (!tool?.execute) throw new Error("Recovered respond_agent_coordination Tool is no longer projected")
     const raw = await tool.execute(input.part.state.input, {

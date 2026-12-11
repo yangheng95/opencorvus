@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { clearRewindCursor, rewindTask, taskRewindCursor } from "@/engine/rewind"
 import { Event } from "@/engine/model"
 import { Identifier } from "@/id/id"
@@ -35,7 +34,6 @@ describe("Task rewind fact projection", () => {
             request: "Project one cursor",
             time_created: now,
           }).run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: session.id, now, source: "test.task-rewind" })
         })
 
         expect(await rewindTask({ taskID, anchor: { kind: "cursorTime", cursorTime: now + 10 } })).toMatchObject({

@@ -19,7 +19,7 @@ import { serverErrorResponse } from "../src/server/error-handler"
 import { Auth } from "../src/auth"
 import { Config } from "../src/config/config"
 import { ProtocolEventTable } from "../src/protocol/protocol.sql"
-import { taskLifecycleProjection } from "../src/engine/task-lifecycle"
+import { latestSettledTaskStopWaveInTransaction } from "../src/engine/task-stop-fence"
 import { MissionExecutionClosureTestHooks } from "../src/mission/execution-closure"
 import { openMissionThroughRealWake } from "./fixture/mission-opened"
 import { PersistedProjectContext } from "../src/server/persisted-project-context"
@@ -394,7 +394,7 @@ describe("Mission durable activity", () => {
           close: currentMissionExecutionClosure(mission.id),
           deleteRequests: retentionFacts.filter((fact) => fact.type === "mission.retention.delete_requested").length,
           deletedBoundaries: retentionFacts.filter((fact) => fact.type === "session.deleted").length,
-          childLifecycle: taskLifecycleProjection(taskID),
+          childStopSettled: Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, taskID)?.settledEventID)),
           retainedTaskID: task?.id,
         }).toEqual({
           status: 200,
@@ -402,7 +402,7 @@ describe("Mission durable activity", () => {
           close: before,
           deleteRequests: 1,
           deletedBoundaries: 1,
-          childLifecycle: expect.objectContaining({ taskID, status: "cancelled" }),
+          childStopSettled: true,
           retainedTaskID: taskID,
         })
       },

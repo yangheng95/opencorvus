@@ -83,7 +83,7 @@ describe("Engine Git closed execution environment", () => {
           await fs.rm(path.join(project.path, "space name.txt"))
           await fs.mkdir(path.join(project.path, "space name.txt"))
           await fs.writeFile(path.join(project.path, "space name.txt", "nested.txt"), "replacement bytes")
-          const completed = await EngineGit.complete(requireTask(taskID))
+          const completed = await EngineGit.captureCheckpoint(requireTask(taskID))
           expect((completed.task.metadata as any).git.result.mode).toBe("created_commit")
           const resultCommit = (completed.task.metadata as any).git.result.commit
 
@@ -215,7 +215,7 @@ describe("Engine Git closed execution environment", () => {
 
           const resultBytes = Buffer.from([...source, 42])
           await fs.writeFile(path.join(project.path, "sha256.bin"), resultBytes)
-          const completed = await EngineGit.complete(requireTask(taskID))
+          const completed = await EngineGit.captureCheckpoint(requireTask(taskID))
           const metadata = (completed.task.metadata as any).git.result
           const blob = await requireSuccess(
             await hostGit(["show", `${metadata.commit}:sha256.bin`], { cwd: project.path }),

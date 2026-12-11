@@ -71,7 +71,7 @@ export function protocolEventRequiresPayloadOrderKey(type: string): boolean {
 }
 
 async function publishEventSideEffects(input: EventInput, event: EventView) {
-  if (input.aggregate === "task" && TASK_TERMINAL_EVENT_TYPES.has(input.type)) {
+  if (input.aggregate === "task" && TASK_LIVE_REPLAY_RETIRE_EVENT_TYPES.has(input.type)) {
     retireTaskLiveReplay(input.aggregate_id)
   }
   await dispatchEvent(event)
@@ -276,7 +276,7 @@ const taskLiveSequences = new Map<string, number>()
 const taskLiveReplayEvents = new Map<string, EventView[]>()
 const taskLiveRetentionFloors = new Map<string, number>()
 let taskLiveReplaySweepStarted = false
-const TASK_TERMINAL_EVENT_TYPES = new Set(["task.completed", "task.failed", "task.cancelled"])
+const TASK_LIVE_REPLAY_RETIRE_EVENT_TYPES = new Set(["task.settled", "task.stop.settled", "task.deleted"])
 
 function eventKey(input: { aggregate: ProtocolAggregate; aggregate_id: string }) {
   return `${input.aggregate}:${input.aggregate_id}`

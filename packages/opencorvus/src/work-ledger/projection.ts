@@ -11,8 +11,7 @@ import {
   WorkLedgerRow,
   WorkLedgerTaskRow,
 } from "@opencorvus-ai/transport-protocol"
-import { EngineTaskTable } from "@/engine/engine.sql"
-import { deriveTaskStatus } from "@/engine/task-status"
+import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { findTask, listTaskRows, pendingInteractionCounts } from "@/engine/store"
 import { missionRecord, missionTaskBinding, type MissionTaskProjectionValue } from "@/mission/projection"
 import { missionSessionFromInfo } from "@/mission/session"
@@ -25,10 +24,7 @@ import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Database, eq, sql } from "@/storage/db"
-import { activityFromTaskExecution } from "@/status/task-status-snapshot"
 import { rightSidebarConversationExperience } from "@/chat/session"
-import { pendingTaskCancellationProjection } from "@/engine/cancellation-projection"
-import { TASK_OPEN_EVENT_TYPES, TASK_TERMINAL_EVENT_TYPES } from "@/engine/task-lifecycle"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
 export {
@@ -128,10 +124,8 @@ function workLedgerTaskFromMissionTask(
     directory: task.directory,
     created: task.created,
     started: task.started,
-    completed: task.completed,
     updated: task.updated,
     pinned: task.pinned,
-    lifecycleStatus: task.lifecycleStatus,
     cancellationStatus: task.cancellationStatus,
     activityStatus: task.activityStatus,
     priority: task.priority,
@@ -148,7 +142,6 @@ function workLedgerTaskFromTaskID(taskID: string, pendingInteractions: ReadonlyM
   if (!task) throw new Error(`Work Ledger task candidate missing task row: ${taskID}`)
   const item = listTaskRows([task])[0]
   if (!item) throw new Error(`Work Ledger task candidate missing task projection: ${taskID}`)
-  const lifecycleStatus = deriveTaskStatus(task)
   const binding = missionTaskBinding(task)
   return WorkLedgerTaskRow.parse({
     kind: "task",
@@ -158,17 +151,10 @@ function workLedgerTaskFromTaskID(taskID: string, pendingInteractions: ReadonlyM
     directory: item.directory,
     created: task.time_created,
     started: task.time_started,
-    completed: task.time_completed ?? undefined,
     updated: task.time_updated,
     pinned: task.time_pinned !== null,
-    lifecycleStatus,
-    cancellationStatus:
-      lifecycleStatus === "cancelled"
-        ? "cancelled"
-        : pendingTaskCancellationProjection(task.id)
-          ? "cancelling"
-          : "none",
-    activityStatus: activityFromTaskExecution(task.id, lifecycleStatus),
+    cancellationStatus: task.stopping ? "cancelling" : "none",
+    activityStatus: task.activity_status,
     priority: task.priority,
     source: task.source,
     productPillar: task.product_pillar,
@@ -271,48 +257,25 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
             AND mission_root.kind = 'mission'
             AND json_extract(mission_root.metadata, '$.mission.id') = json_extract(${EngineTaskTable.metadata}, '$.mission.id')
         )`
-  const openEventTypes = sql.join(
-    TASK_OPEN_EVENT_TYPES.map((type) => sql`${type}`),
-    sql`, `,
-  )
-  const terminalEventTypes = sql.join(
-    TASK_TERMINAL_EVENT_TYPES.map((type) => sql`${type}`),
-    sql`, `,
-  )
-  const taskLifecycleUpdated = sql<number>`max(
+  const taskActivityUpdated = sql<number>`max(
     ${EngineTaskTable.time_created},
     coalesce(
       (
-        SELECT current_terminal.emitted_at
-        FROM ${ProtocolEventTable} AS current_terminal
-        WHERE current_terminal.aggregate_type = 'task'
-          AND current_terminal.aggregate_id = ${EngineTaskTable.id}
-          AND current_terminal.type IN (${terminalEventTypes})
-          AND json_extract(current_terminal.payload, '$.execution_epoch') = (
-            SELECT max(json_extract(latest_open.payload, '$.execution_epoch'))
-            FROM ${ProtocolEventTable} AS latest_open
-            WHERE latest_open.aggregate_type = 'task'
-              AND latest_open.aggregate_id = ${EngineTaskTable.id}
-              AND latest_open.type IN (${openEventTypes})
-          )
-        LIMIT 1
+        SELECT max(ingress.time_accepted)
+        FROM ${EngineTaskRootIngressTable} AS ingress
+        WHERE ingress.task_id = ${EngineTaskTable.id}
       ),
+      0
+    ),
+    coalesce(
       (
-        SELECT current_open.emitted_at
-        FROM ${ProtocolEventTable} AS current_open
-        WHERE current_open.aggregate_type = 'task'
-          AND current_open.aggregate_id = ${EngineTaskTable.id}
-          AND current_open.type IN (${openEventTypes})
-          AND json_extract(current_open.payload, '$.execution_epoch') = (
-            SELECT max(json_extract(latest_open.payload, '$.execution_epoch'))
-            FROM ${ProtocolEventTable} AS latest_open
-            WHERE latest_open.aggregate_type = 'task'
-              AND latest_open.aggregate_id = ${EngineTaskTable.id}
-              AND latest_open.type IN (${openEventTypes})
-          )
-        LIMIT 1
+        SELECT max(ev.emitted_at)
+        FROM ${ProtocolEventTable} AS ev
+        WHERE ev.aggregate_type = 'task'
+          AND ev.aggregate_id = ${EngineTaskTable.id}
+          AND ev.type IN ('task.settled', 'task.stop.requested', 'task.stop.settled')
       ),
-      ${EngineTaskTable.time_created}
+      0
     )
   )`
   return Database.use((db) =>
@@ -418,7 +381,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           COALESCE(task_session.directory, ${ProjectTable.worktree}, '') AS directory,
           ${EngineTaskTable.title} AS title,
           ${EngineTaskTable.time_created} AS created,
-          ${taskLifecycleUpdated} AS updated
+          ${taskActivityUpdated} AS updated
           ,CASE WHEN ${EngineTaskTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
         FROM ${EngineTaskTable}
         LEFT JOIN ${SessionTable} AS task_session ON ${EngineTaskTable.session_id} = task_session.id

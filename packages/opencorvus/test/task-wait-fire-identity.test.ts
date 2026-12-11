@@ -14,7 +14,8 @@ import {
 } from "../src/engine/task-root-ingress-delivery"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { createTaskWait, listTaskWaits, TaskWaitIngressLineageError } from "../src/engine/task-wait"
-import { appendTaskReopenedInTransaction } from "../src/engine/task-lifecycle"
+import { Event } from "../src/engine/model"
+import { EngineProtocol } from "../src/engine/protocol"
 import { acquireControlLease, releaseControlLease } from "../src/engine/control-lease"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "../src/engine/task-root-fact-store"
 import { Identifier } from "../src/id/id"
@@ -451,25 +452,37 @@ describe("native Task wait occurrence", () => {
           reason: "epoch one only",
           occurrence,
         })
-        Database.immediateTransaction((db) => {
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.completed",
-            aggregate: "task",
-            aggregate_id: task.taskID,
-            task_id: null,
-            session_id: task.root.id,
-            source: "test",
-            emitted_at: Date.now(),
-            payload: { execution_epoch: 1 },
-          })
-          appendTaskReopenedInTransaction({
-            db,
-            taskID: task.taskID,
-            sessionID: task.root.id,
-            now: Date.now() + 1,
-            source: "test",
-          })
+        Database.immediateTransaction(() => {
+          const stopReq = EngineProtocol.emitInTransaction(
+            Event.TaskStopRequested,
+            {
+              taskID: task.taskID,
+              stopped_through_epoch: 1,
+              stopped_through_sequence: 1,
+              actor: "user",
+              surface: "api",
+              reason: "stop wave one",
+              summary: "Stop requested: stop wave one",
+            },
+            { source: "task.cancel", taskID: task.taskID, correlationID: "wait-stop-1", emittedAt: Date.now() },
+          )
+          EngineProtocol.emitInTransaction(
+            Event.TaskStopSettled,
+            {
+              taskID: task.taskID,
+              stopped_through_epoch: 1,
+              stopped_through_sequence: 1,
+              reason: "stop wave one",
+              summary: "Task stopped",
+            },
+            {
+              source: "task.cancel",
+              taskID: task.taskID,
+              causationID: stopReq.id,
+              correlationID: "wait-stop-1",
+              emittedAt: Date.now() + 1,
+            },
+          )
         })
         expect(listTaskWaits(task.taskID)).toMatchObject([
           { id: wait.id, executionEpoch: 1, status: "terminal_inapplicable" },

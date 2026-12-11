@@ -8,7 +8,6 @@ import {
 } from "@/engine/process-liveness"
 import { reconcileTaskControlPlane } from "@/engine/task-root-ingress-delivery"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "@/engine/task-root-fact-store"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import {
@@ -66,7 +65,6 @@ describe("runtime physical process identity", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.process-liveness" })
           return acceptTaskRootIngressInTransaction(db, {
             taskID,
             executionEpoch: 1,

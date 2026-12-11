@@ -13,7 +13,7 @@ import { workLedgerProject } from "../services/work-ledger"
 import { projectDirectoryHints, projectDirectoryLabel, projectLedgerDisplayName, projectNameWithDirectoryHint } from "../utils/project-directory"
 import { detailStamp, relativeTime } from "../utils/time"
 import { localeTag, t } from "../utils/i18n"
-import { taskLifecycleStatusLabel } from "../utils/status-labels"
+import { taskActivityStatusLabel } from "../utils/status-labels"
 import { MissionCreateDialog, type MissionCreateRequest, type MissionManualCreateRequest } from "./MissionCreateDialog"
 import { Badge, type BadgeTone } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -59,10 +59,8 @@ export interface MissionBoardProps {
   onDeleteMission: (mission: MissionRecord) => Promise<boolean>
 }
 
-function taskStatusTone(status: MissionTask["lifecycleStatus"]): BadgeTone {
-  if (status === "completed") return "ok"
-  if (status === "failed" || status === "cancelled") return "bad"
-  return "accent"
+function taskStatusTone(status: MissionTask["activityStatus"]): BadgeTone {
+  return status === "running" ? "accent" : "muted"
 }
 
 function missionDirectoryLabel(directory: string): string {
@@ -118,15 +116,15 @@ function MissionBoardCard(props: {
   const taskCounts = createMemo(() =>
     props.mission.tasks.reduce(
       (counts, task) => {
-        counts[task.lifecycleStatus] += 1
+        counts[task.activityStatus] += 1
         return counts
       },
-      { active: 0, completed: 0, failed: 0, cancelled: 0 },
+      { running: 0, inactive: 0 },
     ),
   )
   const taskProgressLabel = createMemo(() =>
     t("mission_board.task_progress", {
-      completed: taskCounts().completed.toLocaleString(localeTag()),
+      inactive: taskCounts().inactive.toLocaleString(localeTag()),
       total: props.mission.tasks.length.toLocaleString(localeTag()),
     }),
   )
@@ -207,22 +205,16 @@ function MissionBoardCard(props: {
             <progress
               class="mission-board-card__progress"
               max={props.mission.tasks.length}
-              value={taskCounts().completed}
+              value={taskCounts().inactive}
               aria-label={taskProgressLabel()}
             />
-            <Show when={taskCounts().completed < props.mission.tasks.length}>
+            <Show when={taskCounts().running > 0}>
               <span class="mission-board-card__task-counts">
-                <For each={["active", "failed", "cancelled"] as const}>
-                  {(status) => (
-                    <Show when={taskCounts()[status] > 0}>
-                      <Badge size="sm" tone={taskStatusTone(status)}>
-                        {t(`mission_board.task_count.${status}`, {
-                          count: taskCounts()[status].toLocaleString(localeTag()),
-                        })}
-                      </Badge>
-                    </Show>
-                  )}
-                </For>
+                <Badge size="sm" tone={taskStatusTone("running")}>
+                  {t("mission_board.task_count.running", {
+                    count: taskCounts().running.toLocaleString(localeTag()),
+                  })}
+                </Badge>
               </span>
             </Show>
           </Show>
@@ -249,16 +241,18 @@ function MissionBoardCard(props: {
                   title={task.title}
                   aria-label={t("mission_board.open_task", {
                     title: task.title,
-                    status: taskLifecycleStatusLabel(task.lifecycleStatus),
+                    status: taskActivityStatusLabel(task.activityStatus),
                   })}
                   disabled={props.actionBusy}
                   onClick={() => props.onOpenTask(task)}
                 >
                   <span class="mission-board-card__task-title">{task.title}</span>
                   <span class="mission-board-card__task-meta">
-                    <Badge size="sm" tone={taskStatusTone(task.lifecycleStatus)}>
-                      {taskLifecycleStatusLabel(task.lifecycleStatus)}
-                    </Badge>
+                    <Show when={task.activityStatus === "running"}>
+                      <Badge size="sm" tone={taskStatusTone(task.activityStatus)}>
+                        {taskActivityStatusLabel(task.activityStatus)}
+                      </Badge>
+                    </Show>
                     <Icon name="chevron" size="compact" />
                   </span>
                 </Button>

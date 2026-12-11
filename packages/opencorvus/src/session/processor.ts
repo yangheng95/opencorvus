@@ -2297,6 +2297,7 @@ export namespace SessionProcessor {
             forgetMidStreamToolContinuations(input.sessionID)
           }
           if (needsCompaction) return "compact"
+          if (completedOwnerBoundary) return "stop"
           if (parkAfterToolResult) return "stop"
           if (coordinationHandoff) return "stop"
           if (input.assistantMessage.error) return "stop"

@@ -4,12 +4,14 @@ import { EngineArtifactTable, EngineTaskRootIngressTable } from "@/engine/engine
 import { insertEngineArtifact } from "@/engine/artifact"
 import { currentControlLeaseInTransaction } from "@/engine/control-lease"
 import { Identifier } from "@/id/id"
-import { ActiveTaskExecutionReferenceSchema } from "@/engine/task-artifact-observation-schema"
-import { taskLifecycleProjectionInTransaction } from "@/engine/task-lifecycle"
+import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
+import { taskHasUnsettledWorkInTransaction } from "@/engine/task-observation"
+import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { MissionAcceptanceGapSchema, type MissionAcceptanceGap } from "./acceptance-gap"
 import {
   appendTaskAcceptanceLedgerRevisionInTransaction,
+  currentTaskAcceptanceRepairInTransaction,
   readLatestTaskAcceptanceLedgerInTransaction,
   MissionAcceptanceGapIntegrityError,
   MissionAcceptanceLedgerConflictError,
@@ -27,7 +29,7 @@ export const MissionAcceptanceExtensionRequestSchema = z
     tool_part_id: z.string().min(1),
     message_id: z.string().min(1),
     ingress_artifact_id: z.string().min(1),
-    active_execution_reference: ActiveTaskExecutionReferenceSchema,
+    observed_task_anchor: TaskObservationAnchorSchema,
     expected_ledger_artifact_id: z.string().min(1),
     acceptance_gap: MissionAcceptanceGapSchema,
     time_accepted: z.number().int().positive(),
@@ -110,12 +112,12 @@ export function readMissionAcceptanceExtensionOutcome(db: Database.TxOrDb, taskI
 export function requireAcceptanceScopeExtension(previous: TaskAcceptanceLedgerProjection, gap: MissionAcceptanceGap) {
   const prior = previous.revision.gap
   if (
-    canonicalJSONValue(prior.reviewed_terminal_lifecycle_reference) !==
-    canonicalJSONValue(gap.reviewed_terminal_lifecycle_reference)
+    canonicalJSONValue(prior.reviewed_task_observation) !==
+    canonicalJSONValue(gap.reviewed_task_observation)
   )
     throw new MissionAcceptanceGapIntegrityError(
       previous.revision.task_id,
-      "An active extension must retain its original reviewed terminal reference.",
+      "An active extension must retain its original reviewed Task observation anchor.",
     )
   const nextByID = new Map(gap.criteria.map((criterion) => [criterion.criterion_id, criterion]))
   for (const criterion of prior.criteria) {
@@ -163,18 +165,15 @@ export function applyMissionAcceptanceExtensionAtLease(
   if (existing) return existing
   const request = recorded.request
   const current = readLatestTaskAcceptanceLedgerInTransaction(db, ingress.task_id)
-  const lifecycle = taskLifecycleProjectionInTransaction(db, ingress.task_id)
+  const activeRepair = currentTaskAcceptanceRepairInTransaction(db, ingress.task_id)
+  const running = taskHasUnsettledWorkInTransaction(db, ingress.task_id) && !isTaskStoppingInTransaction(db, ingress.task_id)
   let result: z.infer<typeof MissionAcceptanceExtensionOutcomeSchema>["result"]
-  if (
-    lifecycle.status !== "active" ||
-    lifecycle.epoch !== request.active_execution_reference.executionEpoch ||
-    lifecycle.openedEventID !== request.active_execution_reference.openedEventID
-  ) {
+  if (!running || !activeRepair) {
     result = {
       kind: "rejected",
       code: "execution_changed",
       current_ledger_artifact_id: current?.artifactID ?? null,
-      message: "The observed active Task execution changed.",
+      message: "The observed active Task repair wave changed or already settled.",
     }
   } else if (!current || current.artifactID !== request.expected_ledger_artifact_id) {
     result = {
@@ -194,7 +193,6 @@ export function applyMissionAcceptanceExtensionAtLease(
         db,
         taskID: ingress.task_id,
         artifactID: ledgerID,
-        executionEpoch: lifecycle.epoch,
         expectedPreviousArtifactID: current.artifactID,
         gap: request.acceptance_gap,
         now,

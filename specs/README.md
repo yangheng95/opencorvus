@@ -1,7 +1,7 @@
 # Specs Storage Index
 
+- [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](records/2026-12/2026-12-11-stateless-squad-task-architecture.md)
 - [文件修改汇总与单条比较的统计语义](records/2026-12/2026-12-11-change-evidence-review.md)
-
 - [对话导出的工具诊断交接](records/2026-12/2026-12-11-conversation-error-export.md)
 
 - [Harness 收敛重构 Step 09：拆除 Capability 落盘存证快照、实施单调追加 Reveal 并抽离精简工具面解析器](records/2026-12/2026-12-11-harness-step09-live-capability-surface-and-resolver.md)

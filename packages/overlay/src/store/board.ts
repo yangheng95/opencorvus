@@ -803,17 +803,16 @@ export function activeTaskID(): string {
   return source?.kind === "task" ? source.id : ""
 }
 
-/** The Task's own terminal fact ends retained execution displays without
+/** Settled stop waves end retained pre-stop execution displays without
  * rewriting their original lifecycle, Message or Tool records. */
 export function cancelledTaskExecutionEndedAt(source: BoardSource | null, startedAt: number): number | undefined {
   const board = boardStore.board
   if (source?.kind !== "task" || board?.task.id !== source.id || !Number.isFinite(startedAt) || startedAt <= 0) {
     return undefined
   }
-  return board.executionProjection.terminalOccurrences.find(
-    (terminal: { status: string; terminalAt: number }) =>
-      terminal.status === "cancelled" && terminal.terminalAt >= startedAt,
-  )?.terminalAt
+  return board.executionProjection.stopBoundaries.find(
+    (stop: { settledAt: number }) => stop.settledAt >= startedAt,
+  )?.settledAt
 }
 
 export function activeBrowserPreviewTaskID(): string {
@@ -972,9 +971,12 @@ function visibleTaskIndex(): Map<string, any> {
 
 // ── Task state classifiers ──
 
-const INTERRUPTABLE_STATUSES = new Set(["active"])
-
-const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"])
+/**
+ * Returns true when the currently selected task is actively running.
+ */
+export function isTaskActive(): boolean {
+  return boardStore.board?.task?.status === "running"
+}
 
 /**
  * Returns true when the currently selected task can be interrupted (stopped).
@@ -982,14 +984,6 @@ const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"])
  * the stop button's availability.
  */
 export function isTaskInterruptable(): boolean {
-  const status = boardStore.board?.task?.status
-  return !!status && INTERRUPTABLE_STATUSES.has(status)
-}
-
-/**
- * Returns true when the currently selected task is in a terminal state.
- */
-export function isTaskTerminal(): boolean {
-  const status = boardStore.board?.task?.status
-  return !!status && TERMINAL_STATUSES.has(status)
+  const task = boardStore.board?.task
+  return task?.status === "running" || task?.cancellation?.status === "cancelling"
 }

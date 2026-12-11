@@ -10,7 +10,6 @@ import {
 import { projectDeclaredTurnOutputs, resolveCompletionArtifactEntries } from "../../src/conversation/turn-artifacts"
 import { recordEngineArtifact } from "../../src/engine/artifact"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "../../src/engine/task-lifecycle"
 import { recordDesignResourceManifest } from "../../src/frontend-design/design-resource-manifest"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
@@ -48,13 +47,6 @@ async function taskFixture(directory: string): Promise<{ taskID: string; scope: 
             time_updated: now,
           })
           .run()
-        appendTaskOpenedInTransaction({
-          db,
-          taskID,
-          sessionID: session.id,
-          now,
-          source: "test",
-        })
       })
       return {
         taskID,

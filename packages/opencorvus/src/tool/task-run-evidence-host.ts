@@ -9,14 +9,9 @@ import {
 } from "@opencorvus-ai/plugin"
 import { asc, Database, eq, inArray } from "@/storage/db"
 import { EngineArtifactVersionTable, EngineTaskTable } from "@/engine/engine.sql"
-import { deriveTaskStatus } from "@/engine/task-status"
-import { Event } from "@/engine/model"
-import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference-schema"
-import { resolveTerminalLifecycleReference, terminalLifecycleReferenceMatchesTaskRow } from "@/engine/terminal-lifecycle-reference"
 import { WorkerTurnDescriptorTable } from "@/session/session.sql"
 import { ProviderUsageEventTable } from "@/usage/usage.sql"
 import { withTaskArtifactSnapshotCatalog } from "@/task-artifact/store"
-import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { TaskPackageRevisionBindingPayloadSchema } from "@/engine/task-package-revision-binding"
 import { SelectedWorkflowBindingSchema } from "@/engine/workflow-binding"
 import { WorkerTurnDescriptor } from "@/agent/worker-turn-descriptor"
@@ -79,24 +74,23 @@ export async function collectTaskRunEvidence(input: {
     z.record(z.string(), z.unknown()).parse(projectedTask.metadata).git,
   )
   const baselineMetadata = z.record(z.string(), z.unknown()).parse(gitMetadata.baseline)
-  const terminalOccurrence = request.terminalOccurrence.status === "completed" ||
-    request.terminalOccurrence.status === "failed" || request.terminalOccurrence.status === "cancelled"
-  const liveObservationTime = request.terminalOccurrence.status === "inactive"
-    ? request.terminalOccurrence.last_activity.time_updated
-    : request.terminalOccurrence.status === "awaiting_interaction"
-      ? request.terminalOccurrence.time_created
-      : undefined
-  const evidenceCheckpoint = terminalOccurrence
-    ? { kind: "terminal_git" as const, ...checkpointFact(
-        durableTask.id,
-        EngineGit.terminalEvidenceCheckpoint(durableTask),
-        "result",
-      ) }
-    : {
-        kind: "live_observation" as const,
-        tree_sha256: await executionCapsuleSourceTreeDigest(taskProjectDirectory),
-        time_observed: liveObservationTime!,
-      }
+  const liveObservationTime =
+    request.terminalOccurrence.status === "inactive"
+      ? request.terminalOccurrence.last_activity.time_updated
+      : request.terminalOccurrence.time_created
+  const persistedResult =
+    request.terminalOccurrence.status === "inactive" ? EngineGit.resultCheckpoint(durableTask) : undefined
+  const evidenceCheckpoint =
+    persistedResult && !("error" in persistedResult)
+      ? {
+          kind: "terminal_git" as const,
+          ...checkpointFact(durableTask.id, persistedResult, "result"),
+        }
+      : {
+          kind: "live_observation" as const,
+          tree_sha256: await executionCapsuleSourceTreeDigest(taskProjectDirectory),
+          time_observed: liveObservationTime,
+        }
   return withTaskArtifactSnapshotCatalog(
     { projectID: input.projectID, projectDirectory: taskProjectDirectory, taskID: request.taskID },
     (taskArtifactRecords) =>
@@ -106,7 +100,7 @@ export async function collectTaskRunEvidence(input: {
           throw new Error(`Task ${request.taskID} is not owned by Project ${input.projectID}`)
         }
         const task = projectTaskRowInTransaction(db, persistedTask)
-        const status = deriveTaskStatus(task)
+        const status = task.activity_status
         if (!task.session_id) throw new Error(`Task ${request.taskID} has no root Session identity`)
 
         const durableActivity = readTaskDurableActivityScope(db, task)
@@ -170,7 +164,7 @@ export async function collectTaskRunEvidence(input: {
         // EngineGit.prepare validates creation identity before the first execution.
         // A resumed occurrence retains that identity and captures its own baseline.
         const workflowDigests = currentArtifacts
-          .filter((artifact) => artifact.kind === "dispatch_lineage" || artifact.kind === "task_completion_decision")
+          .filter((artifact) => artifact.kind === "dispatch_lineage")
           .map((artifact) => {
             const payload = z
               .object({ workflow_binding: SelectedWorkflowBindingSchema })
@@ -205,55 +199,7 @@ export async function collectTaskRunEvidence(input: {
         })
         const runtimeSnapshotDigests = [...descriptorRuntimeDigests, ...taskArtifactRuntimeDigests]
         const occurrence = request.terminalOccurrence
-        if (occurrence.status === "completed" || occurrence.status === "failed" || occurrence.status === "cancelled") {
-          const lifecycle = TerminalLifecycleReferenceSchema.parse({
-            terminalEventID: occurrence.lifecycle.terminalEventID,
-          })
-          const resolvedLifecycle = resolveTerminalLifecycleReference(task.id, lifecycle)
-          if (!terminalLifecycleReferenceMatchesTaskRow(lifecycle, task)) {
-            throw new Error(`Task ${task.id} terminal lifecycle reference is not its current terminal occurrence`)
-          }
-          const event = db
-            .select()
-            .from(ProtocolEventTable)
-            .where(eq(ProtocolEventTable.id, lifecycle.terminalEventID))
-            .get()
-          const payload = event?.payload ?? {}
-          const eventType = {
-            completed: Event.TaskCompleted.type,
-            failed: Event.TaskFailed.type,
-            cancelled: Event.TaskCancelled.type,
-          }[resolvedLifecycle.terminalStatus]
-          if (
-            !event ||
-            event.aggregate_type !== "task" ||
-            event.aggregate_id !== task.id ||
-            event.task_id !== null ||
-            event.type !== eventType ||
-            event.emitted_at !== resolvedLifecycle.timeCompleted ||
-            payload.error !== resolvedLifecycle.terminalError ||
-            payload.terminalReason !== resolvedLifecycle.terminalReason
-          ) {
-            throw new Error(
-              `Task ${task.id} terminal lifecycle reference conflicts with event ${lifecycle.terminalEventID}`,
-            )
-          }
-        }
-        if (occurrence.status === "completed") {
-          const completionDecisionID = occurrence.completion_decision_artifact_id
-          const decision = currentArtifacts.find(
-            (artifact) => artifact.id === completionDecisionID && artifact.kind === "task_completion_decision",
-          )
-          const lifecycle = resolveTerminalLifecycleReference(
-            task.id,
-            TerminalLifecycleReferenceSchema.parse({ terminalEventID: occurrence.lifecycle.terminalEventID }),
-          )
-          if (!decision || decision.time_created !== lifecycle.timeCompleted) {
-            throw new Error(`Task ${task.id} completion decision Artifact is not exact for this terminal occurrence`)
-          }
-        }
         if (occurrence.status === "inactive") {
-          if (status !== "active") throw new Error(`Inactive Trial outcome requires an active Task execution`)
           const latest = durableActivity.latest
           if (
             !latest ||
@@ -265,8 +211,6 @@ export async function collectTaskRunEvidence(input: {
           }
         }
         if (occurrence.status === "awaiting_interaction") {
-          if (status !== "active")
-            throw new Error(`Awaiting-interaction Trial outcome requires an active Task execution`)
           const interaction = interactions.find(
             (candidate) => candidate.id === occurrence.interaction_request_id && candidate.status === "pending",
           )
@@ -292,8 +236,6 @@ export async function collectTaskRunEvidence(input: {
             request_sha256: createHash("sha256").update(task.request).digest("hex"),
             status,
             time_started: task.time_started,
-            time_completed: task.time_completed,
-            error: task.error,
           },
           revision_facts: {
             installed_resolved_digest: creationBinding.package_revision.package_digest,

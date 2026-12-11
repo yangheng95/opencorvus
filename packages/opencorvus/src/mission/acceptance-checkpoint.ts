@@ -14,16 +14,16 @@ export interface AcceptanceCheckpointProjection {
 function logicalCheckpointID(input: {
   sessionID: string
   taskID: string
-  executionEpoch: number
+  ledgerRevision: number
   ledgerRevisionArtifactID: string
   gapID: string
 }) {
   return Identifier.deterministic(
     "session_control",
     [
-      "mission-acceptance-logical-checkpoint-v2",
+      "mission-acceptance-logical-checkpoint-v3",
       input.taskID,
-      input.executionEpoch,
+      input.ledgerRevision,
       input.ledgerRevisionArtifactID,
       input.gapID,
       input.sessionID,
@@ -79,13 +79,13 @@ export async function createAcceptanceEpochCheckpoint(input: {
   taskID: string
   ledgerRevisionArtifactID: string
   gap: MissionAcceptanceGap
-  executionEpoch: number
+  ledgerRevision: number
   workflowNodeID?: string | null
 }): Promise<AcceptanceCheckpointProjection> {
   const logicalID = logicalCheckpointID({
     sessionID: input.sessionID,
     taskID: input.taskID,
-    executionEpoch: input.executionEpoch,
+    ledgerRevision: input.ledgerRevision,
     ledgerRevisionArtifactID: input.ledgerRevisionArtifactID,
     gapID: input.gap.gap_id,
   })
@@ -98,14 +98,14 @@ export async function createAcceptanceEpochCheckpoint(input: {
   const attempt = (current?.attempt ?? 0) + 1
   const id = Identifier.deterministic(
     "session_control",
-    ["mission-acceptance-checkpoint-attempt-v2", logicalID, attempt].join("\0"),
+    ["mission-acceptance-checkpoint-attempt-v3", logicalID, attempt].join("\0"),
   )
   const focus = JSON.stringify({
     kind: "mission_acceptance_epoch_checkpoint",
     logical_checkpoint_id: logicalID,
     checkpoint_attempt: attempt,
     task_id: input.taskID,
-    execution_epoch: input.executionEpoch,
+    ledger_revision: input.ledgerRevision,
     ledger_revision_artifact_id: input.ledgerRevisionArtifactID,
     gap_id: input.gap.gap_id,
     workflow_node_id: input.workflowNodeID ?? null,

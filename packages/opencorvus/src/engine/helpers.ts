@@ -2,7 +2,7 @@ import z from "zod"
 import { Database, and, eq } from "@/storage/db"
 import { Budget } from "./model"
 import { EngineConfig } from "./config"
-import { EngineInteractionOutcomeTable, EngineInteractionRequestTable, type EngineBudget, type EngineTaskStatus } from "./engine.sql"
+import { EngineInteractionOutcomeTable, EngineInteractionRequestTable, type EngineBudget } from "./engine.sql"
 import type { TaskRow } from "./store"
 import { listInteractions } from "./store"
 
@@ -11,13 +11,6 @@ export { deriveTitle } from "@/title/derive"
 // orchestratorState moved to ./orchestrator-state — see that file's header
 // for the cycle rationale. Helpers must not run `Instance.state(...)` at
 // module-init because helpers is re-exported through the engine barrel.
-
-export function progressStatus(status: EngineTaskStatus) {
-  if (status === "completed") return "completed" as const
-  if (status === "cancelled") return "cancelled" as const
-  if (status === "failed") return "failed" as const
-  return "active" as const
-}
 
 export function budgetRow(input?: z.infer<typeof Budget>): EngineBudget | undefined {
   if (!input) return undefined

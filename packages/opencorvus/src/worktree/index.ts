@@ -32,7 +32,6 @@ import { WorktreeReadiness } from "./readiness"
 import { activeTaskProcessBindingRoots } from "@/engine/task-execution-capsule-binding"
 import { Ownership } from "@/engine/ownership"
 import { findTask } from "@/engine/store"
-import { isTaskTerminal } from "@/engine/task-status"
 import { releaseManagedWorktreeSessionOwner as releaseManagedSessionOwner } from "@/worktree/managed-session-owner"
 import { ProjectDirectoryAdmission } from "@/project/directory-admission"
 import { Filesystem } from "@/util/filesystem"
@@ -125,11 +124,13 @@ export namespace Worktree {
   // One filesystem lease serializes every repository mutation across this
   // process and sibling OpenCorvus processes. proper-lockfile owns renewal;
   // the adjacent JSON file is atomic diagnostic metadata, not a second lock.
-  export async function withGitLock<T>(fn: (lease: ProjectGitLock.Lease) => Promise<T>): Promise<T> {
-    return ProjectGitLock.withLease(
-      { projectID: Instance.project.id, primaryWorktreeDir: Instance.project.worktree },
-      fn,
-    )
+  export async function withGitLock<T>(
+    fn: (lease: ProjectGitLock.Lease) => Promise<T>,
+    target?: { projectID: string; primaryWorktreeDir: string },
+  ): Promise<T> {
+    const projectID = target?.projectID ?? Instance.project.id
+    const primaryWorktreeDir = target?.primaryWorktreeDir ?? Instance.project.worktree
+    return ProjectGitLock.withLease({ projectID, primaryWorktreeDir }, fn)
   }
 
   /**
@@ -1619,7 +1620,7 @@ export namespace Worktree {
               worktreeDir: directoryIdentity.requested,
               canReleaseDeadOwner: (taskID) => {
                 const task = findTask(taskID)
-                return !task || (projectDelete && task.project_id === projectID && isTaskTerminal(task))
+                return !task || (projectDelete && task.project_id === projectID && task.activity_status === "inactive")
               },
             })
             if (markerProof.status === "owned") return WorktreeOwnershipCriticalSection.owned()
@@ -1799,16 +1800,28 @@ export namespace Worktree {
 
   export async function releaseManagedWorktreeTaskOwners(
     taskID: string,
-    options?: { signal?: AbortSignal },
+    options?: { projectID?: string; primaryWorktreeDir?: string; signal?: AbortSignal },
   ): Promise<void> {
     options?.signal?.throwIfAborted()
+    const target =
+      options?.projectID && options?.primaryWorktreeDir
+        ? { projectID: options.projectID, primaryWorktreeDir: options.primaryWorktreeDir }
+        : (() => {
+            const current = Instance.current()
+            if (current) return { projectID: current.project.id, primaryWorktreeDir: current.project.worktree }
+            const task = findTask(taskID)
+            const project = task ? Project.get(task.project_id) : undefined
+            if (!project) return undefined
+            return { projectID: project.id, primaryWorktreeDir: project.worktree }
+          })()
+    if (!target) return
     await withGitLock(async () => {
       options?.signal?.throwIfAborted()
       Ownership.Worktree.requireCompleteRelease(
-        await Ownership.Worktree.releaseTaskOwners({ primaryWorktreeDir: Instance.project.worktree, taskID }),
+        await Ownership.Worktree.releaseTaskOwners({ primaryWorktreeDir: target.primaryWorktreeDir, taskID }),
       )
       options?.signal?.throwIfAborted()
-    })
+    }, target)
   }
 
   export async function reconcileOrphanWorktreeOwners(): Promise<Ownership.Worktree.ReconcileReceipt> {
@@ -1818,7 +1831,7 @@ export namespace Worktree {
         primaryWorktreeDir,
         canReleaseDeadOwner: (taskID) => {
           const task = findTask(taskID)
-          return !task || isTaskTerminal(task)
+          return !task || task.activity_status === "inactive"
         },
       })
       return result

@@ -8,7 +8,6 @@ import { settleDispatchOrReturnExisting } from "@/engine/dispatch-settlement"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { TestHooks as Control } from "@/engine/task-root-ingress-delivery"
-import { appendTaskReopenedInTransaction } from "@/engine/task-lifecycle"
 import { readTaskWorkerTerminalOccurrence } from "@/engine/task-worker-terminal-facts"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -303,15 +302,6 @@ describe("settled worker lifecycle recovery", () => {
           old = await fixture.turn()
         fixture.settle(old.dispatchID)
         await fixture.complete()
-        Database.immediateTransaction((db) =>
-          appendTaskReopenedInTransaction({
-            db,
-            taskID: fixture.taskID,
-            sessionID: fixture.root.id,
-            source: "test",
-            now: Date.now() + 2,
-          }),
-        )
         const deliveryOwnerID = `runtime:settled-lifecycle:${Identifier.ascending("call")}`
         const current = await fixture.turn(true, deliveryOwnerID)
         await using peer = childProcessIdentity(deliveryOwnerID)

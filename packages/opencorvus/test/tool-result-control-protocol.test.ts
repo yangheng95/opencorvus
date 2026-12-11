@@ -26,11 +26,8 @@ import {
   EngineTaskWaitRegistrationTable,
 } from "../src/engine/engine.sql"
 import { acquireTaskRootIngressLease } from "../src/engine/task-root-fact-store"
-import { deriveTaskStatus } from "../src/engine/task-status"
-import { taskLifecycleProjection } from "../src/engine/task-lifecycle"
 import { Event } from "../src/engine/model"
 import { EngineProtocol } from "../src/engine/protocol"
-import { terminalTask, updateTask } from "../src/engine/state"
 import { createDispatchLineageOrigin, listDispatchLineage } from "../src/engine/dispatch-lineage"
 import { TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
 import { materializeTestDispatchCreatorOccurrence, recordTestDispatchLineage } from "./fixture/dispatch-lineage"
@@ -99,7 +96,6 @@ import { createHarnessGrantSet } from "../src/capability/harness-projection"
 import { harnessGrantedRefs } from "../src/capability/harness-projection"
 import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 import { createRuntimeToolOwner } from "../src/session/runtime-tool-owner"
-import { noActionTaskObservation } from "../src/orchestrator/no-action-tool"
 import { testRuntimeToolFactories } from "./fixture/runtime-tool-owner"
 
 const model = {
@@ -665,7 +661,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
 async function productionCoordinationResponder(input: {
   worker: Awaited<ReturnType<typeof projectedWorkerDecisionSurface>>
   requestID: string
-  decision: "cancel_worker" | "ask_user" | "fail_task" | "redispatch"
+  decision: "cancel_worker" | "ask_user" | "redispatch"
   callID: string
 }) {
   const orchestrator = await Session.create({
@@ -777,43 +773,6 @@ describe("single Tool-result turn-control protocol", () => {
           existing_owner: { source: "structured" },
           incoming_owner: { source: "projected" },
         } satisfies Partial<ProviderToolNameCollisionError>)
-      },
-    })
-  })
-
-  test("projects the typed no_action receipt on the production scheduler Tool surface", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const fixture = await projectedSchedulerSurface({
-          projectPath: project.path,
-          permissionMode: "full_access",
-          activeLocalRefs: ["no_action"],
-        })
-        const projected = fixture.tools.no_action
-        if (!projected?.execute) throw new Error("Production scheduler projection omitted no_action")
-        const input = {
-          reason: "Lifecycle evidence is reconciled.",
-          observed_task: noActionTaskObservation(taskLifecycleProjection(fixture.taskID)),
-        }
-        const result = await projected.execute(
-          input,
-          { toolCallId: "call_projected_no_action", messages: [], abortSignal: fixture.abort },
-        )
-        expect({
-          toolNames: Object.keys(fixture.tools),
-          result,
-          control: toolResultControl((result as { metadata: Record<string, unknown> }).metadata),
-        }).toEqual({
-          toolNames: expect.arrayContaining(["no_action"]),
-          result: {
-            title: "Current Ingress Reconciled",
-            output: JSON.stringify(input),
-            metadata: expect.any(Object),
-          },
-          control: { kind: "immediate_park" },
-        })
       },
     })
   })
@@ -1137,95 +1096,6 @@ describe("single Tool-result turn-control protocol", () => {
           sessionID:fixture.session.id,toolName:"wait",providerKind:"builtin",providerID:"wait",
         })
         authorization.mockRestore()
-        await SessionRuntimeContractStore.dispose(fixture.session.id)
-      },
-    })
-  }, 120_000)
-
-  for (const terminalAction of ["complete_task", "fail_task"] as const) {
-    test(`executes the real projected manage_task ${terminalAction} producer`, async () => {
-      await using project = await memoryProject()
-      await Instance.provide({
-        directory: project.path,
-        fn: async () => {
-          const fixture = await projectedSchedulerSurface({
-            projectPath: project.path,
-            permissionMode: "full_access",
-            activeLocalRefs: ["manage_task"],
-          })
-          const manageTask = fixture.tools.manage_task
-          if (!manageTask?.execute) throw new Error("Projected scheduler manage_task is unavailable")
-          const args =
-            terminalAction === "complete_task"
-              ? {
-                  action: terminalAction,
-                  summary: "Focused Tool-result control acceptance is complete",
-                  evidence_locators: [],
-                  deliverable_artifact_locators: [],
-                  accepted_delivery_slice_revision_ids: [],
-                  workflow_id: null,
-                }
-              : {
-                  action: terminalAction,
-                  error: "Exact external force-majeure evidence prevents completion",
-                }
-          const callID = `call_manage_${terminalAction}`
-          const result = await manageTask.execute(args, {
-            toolCallId: callID,
-            messages: [],
-            abortSignal: fixture.abort,
-          })
-          const persisted = await MessageStore.get({ sessionID: fixture.session.id, messageID: fixture.assistant.id })
-          const task = requireTask(fixture.taskID)
-          expect({
-            control: toolResultControl((result as any).metadata),
-            status: deriveTaskStatus(task),
-            error: task.error,
-            part: persisted.parts.find((part) => part.type === "tool" && part.callID === callID),
-          }).toMatchObject({
-            control: { kind: "immediate_park" },
-            status: terminalAction === "complete_task" ? "completed" : "failed",
-            error: terminalAction === "complete_task" ? null : args.error,
-            part: { type: "tool", state: { status: "running", input: args } },
-          })
-          await SessionRuntimeContractStore.dispose(fixture.session.id)
-        },
-      })
-    }, 120_000)
-  }
-
-  test("keeps a rejected projected completion occurrence ordinary", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const fixture = await projectedSchedulerSurface({
-          projectPath: project.path,
-          permissionMode: "full_access",
-          activeLocalRefs: ["manage_task"],
-        })
-        await terminalTask(
-          requireTask(fixture.taskID),
-          { status: "failed", error: "Existing terminal authority", time_completed: Date.now() },
-          "Existing terminal authority",
-        )
-        const manageTask = fixture.tools.manage_task
-        if (!manageTask?.execute) throw new Error("Projected scheduler manage_task is unavailable")
-        // No per-call authority wrapper: the lifecycle Tool's own invariant
-        // answers with a model-visible rejection and the durable status holds.
-        const rejection = await manageTask.execute(
-          {
-            action: "complete_task",
-            summary: "Must reuse the existing terminal authority",
-            evidence_locators: [],
-            deliverable_artifact_locators: [],
-            accepted_delivery_slice_revision_ids: [],
-            workflow_id: null,
-          },
-          { toolCallId: "call_rejected_completion", messages: [], abortSignal: fixture.abort },
-        )
-        expect(JSON.stringify(rejection)).toContain("already terminal with status=failed")
-        expect(deriveTaskStatus(requireTask(fixture.taskID))).toBe("failed")
         await SessionRuntimeContractStore.dispose(fixture.session.id)
       },
     })
@@ -1855,8 +1725,8 @@ describe("single Tool-result turn-control protocol", () => {
     })
   }, 120_000)
 
-  test.each(["cancel_worker", "ask_user", "fail_task"] as const)(
-    "fences a live production %s owner after Task terminal and reopen",
+  test.each(["cancel_worker", "ask_user"] as const)(
+    "fences a live production %s owner after a Task stop wave settles",
     async (decision) => {
       await using project = await memoryProject()
       await Instance.provide({
@@ -1867,7 +1737,7 @@ describe("single Tool-result turn-control protocol", () => {
             "request_orchestrator_decision",
             {
               summary: `Fence stale ${decision}`,
-              details: `The exact ${decision} effect must remain owned by its accepting Task execution.`,
+              details: `The exact ${decision} effect must remain owned by its accepting Task wave.`,
               blocking: true,
               requested_decision: `Choose ${decision} only for this exact execution`,
               evidence_locators: [],
@@ -1894,19 +1764,15 @@ describe("single Tool-result turn-control protocol", () => {
           const execution = responder.execute()
           const actionID = await admission
 
-          await terminalTask(
-            requireTask(worker.taskID),
-            { status: "failed", error: `Concurrent terminal before ${decision}` },
-            `Concurrent terminal before ${decision}`,
-            {
-              preExecutionInfrastructureFailure: {
-                code: "IMMUTABLE_CREATION_WORKSPACE_MISMATCH",
-                initialTreeSHA256: "1".repeat(64),
-                executionTreeSHA256: "2".repeat(64),
-              },
+          await EngineService.cancelTask(worker.taskID, {
+            origin: {
+              actor: "user",
+              source: "task.cancel",
+              surface: "api",
+              requestID: `fence-stop-${decision}`,
+              reason: `Concurrent stop before ${decision}`,
             },
-          )
-          await updateTask(requireTask(worker.taskID), { status: "active" }, `Reopen before stale ${decision}`)
+          })
           const before = Database.use((db) => ({
             questions: db
               .select({ id: BusPublicationOutboxTable.occurrence_id })
@@ -1922,17 +1788,6 @@ describe("single Tool-result turn-control protocol", () => {
                 and(
                   eq(EngineArtifactTable.kind, "agent_coordination_action_outcome"),
                   eq(EngineArtifactTable.task_id, worker.taskID),
-                ),
-              )
-              .all().length,
-            taskFailures: db
-              .select({ id: ProtocolEventTable.id })
-              .from(ProtocolEventTable)
-              .where(
-                and(
-                  eq(ProtocolEventTable.aggregate_type, "task"),
-                  eq(ProtocolEventTable.aggregate_id, worker.taskID),
-                  eq(ProtocolEventTable.type, "task.failed"),
                 ),
               )
               .all().length,
@@ -1957,28 +1812,17 @@ describe("single Tool-result turn-control protocol", () => {
                 ),
               )
               .all().length,
-            taskFailures: db
-              .select({ id: ProtocolEventTable.id })
-              .from(ProtocolEventTable)
-              .where(
-                and(
-                  eq(ProtocolEventTable.aggregate_type, "task"),
-                  eq(ProtocolEventTable.aggregate_id, worker.taskID),
-                  eq(ProtocolEventTable.type, "task.failed"),
-                ),
-              )
-              .all().length,
           }))
           expect({
             after,
             before,
             action: findAgentCoordinationAction({ taskID: worker.taskID, actionID }),
-            taskStatus: deriveTaskStatus(requireTask(worker.taskID)),
+            taskStatus: requireTask(worker.taskID).activity_status,
           }).toEqual({
             after: before,
             before,
             action: expect.objectContaining({ payload: expect.objectContaining({ status: "superseded" }) }),
-            taskStatus: "active",
+            taskStatus: "inactive",
           })
           await SessionRuntimeContractStore.dispose(worker.session.id)
         },
@@ -1987,7 +1831,7 @@ describe("single Tool-result turn-control protocol", () => {
     180_000,
   )
 
-  test("terminalizes a running old-epoch coordination Tool without replaying its effect", async () => {
+  test("terminalizes a running stopped-wave coordination Tool without replaying its effect", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1997,7 +1841,7 @@ describe("single Tool-result turn-control protocol", () => {
           "request_orchestrator_decision",
           {
             summary: "Recover an old coordination Tool",
-            details: "The dead process left a running Tool Part before the Task reopened.",
+            details: "The dead process left a running Tool Part before a stop wave settled.",
             blocking: true,
             requested_decision: "Ask the operator only in the accepting execution",
             evidence_locators: [],
@@ -2028,19 +1872,15 @@ describe("single Tool-result turn-control protocol", () => {
           payload: { status: "pending", action: "ask_user" },
         })
 
-        await terminalTask(
-          requireTask(worker.taskID),
-          { status: "failed", error: "Old coordination owner ended" },
-          "Old coordination owner ended",
-          {
-            preExecutionInfrastructureFailure: {
-              code: "IMMUTABLE_CREATION_WORKSPACE_MISMATCH",
-              initialTreeSHA256: "1".repeat(64),
-              executionTreeSHA256: "2".repeat(64),
-            },
+        await EngineService.cancelTask(worker.taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            surface: "api",
+            requestID: "stop-old-coordination-tool",
+            reason: "Old coordination owner ended",
           },
-        )
-        await updateTask(requireTask(worker.taskID), { status: "active" }, "Reopen after old coordination owner ended")
+        })
         const effectsBefore = Database.use((db) => ({
           questions: db
             .select({ id: BusPublicationOutboxTable.occurrence_id })
@@ -2072,7 +1912,6 @@ describe("single Tool-result turn-control protocol", () => {
         )
         expect({
           request: findAgentCoordinationRequest({ taskID: worker.taskID, requestID: requestControl.request_id }),
-          taskEpoch: taskLifecycleProjection(worker.taskID).epoch,
           assistantFinish: recovered?.info.role === "assistant" ? recovered.info.finish : undefined,
           tool: recoveredPart,
           effectsAfter: Database.use((db) => ({
@@ -2094,7 +1933,6 @@ describe("single Tool-result turn-control protocol", () => {
           })),
         }).toMatchObject({
           request: { payload: { status: "superseded", execution_epoch: 1 } },
-          taskEpoch: 2,
           assistantFinish: "tool-calls",
           tool: {
             type: "tool",
@@ -2107,8 +1945,8 @@ describe("single Tool-result turn-control protocol", () => {
                   taskID: worker.taskID,
                   actionID: committedResponse.payload.action_id,
                   expectedExecutionEpoch: 1,
-                  currentExecutionEpoch: 2,
-                  currentTaskStatus: "active",
+                  currentExecutionEpoch: 1,
+                  currentTaskStatus: "running",
                 },
               },
             },
@@ -2289,19 +2127,15 @@ describe("single Tool-result turn-control protocol", () => {
           throw new Error("Pending redispatch action was not persisted")
         }
 
-        await terminalTask(
-          requireTask(worker.taskID),
-          { status: "failed", error: "Concurrent terminal before redispatch" },
-          "Concurrent terminal before redispatch",
-          {
-            preExecutionInfrastructureFailure: {
-              code: "IMMUTABLE_CREATION_WORKSPACE_MISMATCH",
-              initialTreeSHA256: "1".repeat(64),
-              executionTreeSHA256: "2".repeat(64),
-            },
+        await EngineService.cancelTask(worker.taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            surface: "api",
+            requestID: "stop-before-stale-redispatch",
+            reason: "Concurrent stop before redispatch",
           },
-        )
-        await updateTask(requireTask(worker.taskID), { status: "active" }, "Reopen before stale redispatch")
+        })
         const target = worker.projection.workerCapability
         const workflowProjection = {
           packageRevision: worker.packageRevision,
@@ -2321,6 +2155,7 @@ describe("single Tool-result turn-control protocol", () => {
               workScope: { kind: "task" },
               workflowBinding: selectedWorkflowBinding({ projection: workflowProjection, workflowID: null }),
               workflowNodeID: worker.dispatchLineage.payload.workflow_node_id,
+              workflowOccurrenceID: worker.dispatchLineage.payload.workflow_occurrence_id,
               coordinationActionID: action.payload.action_id,
               continuationOfDispatchID: worker.dispatchLineage.dispatchID,
               adapterInput: {},
@@ -2331,13 +2166,13 @@ describe("single Tool-result turn-control protocol", () => {
           `Dispatch coordination action ${action.payload.action_id} is not the exact pending redispatch authority`,
         )
         expect({
-          taskStatus: deriveTaskStatus(requireTask(worker.taskID)),
+          taskStatus: requireTask(worker.taskID).activity_status,
           action: findAgentCoordinationAction({ taskID: worker.taskID, actionID: action.payload.action_id }),
           successor: listDispatchLineage(worker.taskID).filter(
             (lineage) => lineage.payload.coordination_action_id === action.payload.action_id,
           ),
         }).toMatchObject({
-          taskStatus: "active",
+          taskStatus: "inactive",
           action: { payload: { status: "superseded" } },
           successor: [],
         })
@@ -2346,20 +2181,20 @@ describe("single Tool-result turn-control protocol", () => {
     })
   }, 180_000)
 
-  test("rejects same-epoch terminal and deleted Tasks before persisting an active coordination action", async () => {
+  test("rejects stopped and deleted Tasks before persisting an active coordination action", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        for (const boundary of ["terminal", "deleted"] as const) {
+        for (const boundary of ["stopped", "deleted"] as const) {
           const worker = await projectedWorkerDecisionSurface({ projectPath: project.path })
           const requestResult = await worker.executeWorkerTool(
             "request_orchestrator_decision",
             {
-              summary: `Fence a same-epoch ${boundary} response`,
-              details: "No active coordination action may be born after the Task execution closes.",
+              summary: `Fence a ${boundary} response`,
+              details: "No active coordination action may be born after the Task stop wave settles.",
               blocking: true,
-              requested_decision: "Ask the user only while this execution is active",
+              requested_decision: "Ask the user only while this wave is active",
               evidence_locators: [],
               severity: "blocked",
             },
@@ -2373,25 +2208,21 @@ describe("single Tool-result turn-control protocol", () => {
             decision: "ask_user",
             callID: `call_response_same_epoch_${boundary}`,
           })
-          await terminalTask(
-            requireTask(worker.taskID),
-            { status: "failed", error: `Same-epoch ${boundary} boundary` },
-            `Same-epoch ${boundary} boundary`,
-            {
-              preExecutionInfrastructureFailure: {
-                code: "IMMUTABLE_CREATION_WORKSPACE_MISMATCH",
-                initialTreeSHA256: "3".repeat(64),
-                executionTreeSHA256: "4".repeat(64),
-              },
+          await EngineService.cancelTask(worker.taskID, {
+            origin: {
+              actor: "user",
+              source: "task.cancel",
+              surface: "api",
+              requestID: `stop-boundary-${boundary}`,
+              reason: `Stop wave ${boundary} boundary`,
             },
-          )
+          })
           if (boundary === "deleted") {
             Database.immediateTransaction(() => {
               EngineProtocol.emitInTransaction(
                 Event.TaskDeleted,
                 {
                   taskID: worker.taskID,
-                  executionEpoch: 1,
                   summary: "Task deleted by explicit operator action",
                 },
                 { source: "task.delete", taskID: worker.taskID },
@@ -2410,7 +2241,7 @@ describe("single Tool-result turn-control protocol", () => {
               )
               .all(),
           )
-          if (boundary === "terminal") {
+          if (boundary === "stopped") {
             await expect(responder.execute()).rejects.toBeInstanceOf(AgentCoordinationActionSupersededError)
           } else {
             await expect(responder.execute()).rejects.toMatchObject({ name: "NotFoundError" })
@@ -2430,155 +2261,6 @@ describe("single Tool-result turn-control protocol", () => {
           expect({ before, after }).toEqual({ before: [], after: [] })
           await SessionRuntimeContractStore.dispose(worker.session.id)
         }
-      },
-    })
-  }, 180_000)
-
-  test("settles and replays the production A2A fail_task control writer", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const worker = await projectedWorkerDecisionSurface({ projectPath: project.path })
-        const requestArgs = {
-          summary: "Force-majeure evidence requires scheduler settlement",
-          details: "The exact external authority is unavailable and cannot be repaired inside this Task.",
-          blocking: true,
-          requested_decision: "Settle the force-majeure failure",
-          evidence_locators: [],
-          severity: "failure" as const,
-        }
-        const requestResult = await worker.executeWorkerTool(
-          "request_orchestrator_decision",
-          requestArgs,
-          "call_a2a_request",
-        )
-        const requestControl = toolResultControl((requestResult as any).metadata)
-        if (requestControl?.kind !== "handoff_drain") throw new Error("Worker request did not produce handoff control")
-        await SessionRuntimeContractStore.dispose(worker.session.id)
-
-        const orchestrator = await Session.create({
-          kind: "orchestrator",
-          parentID: worker.root.id,
-          title: "A2A fail_task scheduler occurrence",
-        })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: orchestrator.id,
-          role: "user",
-          author: "user",
-          time: { created: Date.now() },
-          agent: "orchestrator",
-          model: { providerID: model.providerID, modelID: model.id },
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          parentID: user.id,
-          sessionID: orchestrator.id,
-          role: "assistant",
-          author: "orchestrator",
-          agent: "orchestrator",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          modelID: model.id,
-          providerID: model.providerID,
-          time: { created: Date.now() },
-        })
-        const callID = "call_a2a_fail_task"
-        const toolPart = await Session.updatePart({
-          id: Identifier.ascending("part"),
-          sessionID: orchestrator.id,
-          messageID: assistant.id,
-          type: "tool",
-          callID,
-          tool: "respond_agent_coordination",
-          state: {
-            status: "running",
-            input: {
-              request_id: requestControl.request_id,
-              decision: "fail_task",
-              message: "The exact external authority is unavailable",
-              reason: "Force majeure is proven by the worker evidence",
-            },
-            time: { start: Date.now() },
-          },
-        })
-        const raw = createOrchestratorTools({
-          taskID: worker.taskID,
-          agentSessionID: orchestrator.id,
-          sendSchedulerMessage,
-          dispatchAgents: [
-            ...worker.scheduler.skillProjection.schedulerOnlyAgents,
-            ...worker.scheduler.skillProjection.projectedAgents,
-          ],
-        }).tools as Record<string, any>
-        const respond = raw.respond_agent_coordination
-        if (!respond?.execute) throw new Error("respond_agent_coordination is unavailable")
-        const args = {
-          request_id: requestControl.request_id,
-          decision: "fail_task",
-          message: "The exact external authority is unavailable",
-          reason: "Force majeure is proven by the worker evidence",
-        }
-        const options = {
-          toolCallId: callID,
-          messages: [],
-          abortSignal: new AbortController().signal,
-          opencorvus: {
-            sessionID: orchestrator.id,
-            messageID: assistant.id,
-            toolCallID: callID,
-            toolPartID: toolPart.id,
-            visibleToolName: "respond_agent_coordination",
-          },
-        }
-        let crashInjected = false
-        using _failSettlementCut = AgentCoordinationToolTestHooks.replaceAfterFailSettlement(() => {
-          if (crashInjected) return
-          crashInjected = true
-          throw new Error("Injected crash after atomic TaskFailed coordination settlement")
-        })
-        await expect(respond.execute(args, options)).rejects.toThrow(
-          "Injected crash after atomic TaskFailed coordination settlement",
-        )
-        const committedBeforeProjectionRepair = {
-          taskStatus: deriveTaskStatus(requireTask(worker.taskID)),
-          action: exactCoordinationForRequest(worker.taskID, requestControl.request_id).action,
-        }
-        const replaySurface = createOrchestratorTools({
-          taskID: worker.taskID,
-          agentSessionID: orchestrator.id,
-          sendSchedulerMessage,
-          dispatchAgents: [
-            ...worker.scheduler.skillProjection.schedulerOnlyAgents,
-            ...worker.scheduler.skillProjection.projectedAgents,
-          ],
-        }).tools as Record<string, any>
-        const replayRespond = replaySurface.respond_agent_coordination
-        if (!replayRespond?.execute) throw new Error("respond_agent_coordination replay is unavailable")
-        const replayed = await replayRespond.execute(args, options)
-        const { response, action } = exactCoordinationForRequest(worker.taskID, requestControl.request_id)
-        expect({
-          crashInjected,
-          committedBeforeProjectionRepair,
-          replayedControl: toolResultControl(replayed.metadata),
-          replayedOutput: replayed.output,
-          taskStatus: deriveTaskStatus(requireTask(worker.taskID)),
-          response,
-          action,
-        }).toMatchObject({
-          crashInjected: true,
-          committedBeforeProjectionRepair: {
-            taskStatus: "failed",
-            action: { payload: { action: "fail_task", status: "completed" } },
-          },
-          replayedControl: { kind: "immediate_park" },
-          replayedOutput: expect.stringContaining("Repaired the exact worker Turn projection from the committed outcome"),
-          taskStatus: "failed",
-          response: { payload: { request_id: requestControl.request_id, decision: "fail_task" } },
-          action: { payload: { action: "fail_task", status: "completed" } },
-        })
       },
     })
   }, 180_000)
@@ -2677,7 +2359,7 @@ describe("single Tool-result turn-control protocol", () => {
       "turn_control_exclusive",
     )
     const prepared = SessionLoop.prepareProviderTool({
-      name: "complete_task",
+      name: "dispatch_agents",
       source: "extra",
       model,
       tool: exclusive,

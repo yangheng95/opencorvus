@@ -24,7 +24,6 @@ import { localeTag, t, tc } from "../utils/i18n"
 import { interactionResponseText } from "../utils/transcript"
 import {
   isCardRenderableMessagePartType,
-  isNoActionDecisionToolPart,
   isCollapsedExecutionMessagePart,
   executionDisclosureKey,
   partitionMessagePartRenderRuns,
@@ -633,7 +632,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
   structuredResponses?: CardNode["structuredResponses"]
   turnProcess?: CardTurnProcessMeta
 }) {
-  const displayParts = createMemo(() => props.parts.filter((part) => !isNoActionDecisionToolPart(part)))
+  const displayParts = createMemo(() => props.parts)
   const contextSources = createMemo(() => sourceParts(displayParts()))
   const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, props.attachmentParts ?? props.parts)
   const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
