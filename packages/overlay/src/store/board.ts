@@ -29,6 +29,7 @@ export interface TaskSelectionError {
   taskID: string
   directory: string
   title: string
+  summary?: string
   details: string
 }
 

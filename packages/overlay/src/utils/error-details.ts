@@ -11,6 +11,57 @@ export function formatErrorDetails(err: unknown): string {
   return errorDetails(err, new Set())
 }
 
+/**
+ * Extract a concise, user-facing single-line summary without raw JavaScript
+ * bundle stack frames. Full stack traces and response bodies remain available
+ * via `formatErrorDetails` inside collapsible diagnostic disclosures.
+ */
+export function formatErrorSummary(err: unknown): string {
+  return errorSummary(err, new Set())
+}
+
+function stripStackFrames(text: string): string {
+  const normalized = text.replace(/\r\n/g, "\n").trim()
+  if (!normalized) return ""
+  const lines = normalized.split("\n")
+  const firstLine = lines[0]?.trim() || ""
+  const inlineFrame = firstLine.search(/\s+at\s+(?:async\s+)?[\w$.<>[\]]+\s*\((?:https?:|file:|tauri:|<)/)
+  const cleaned = inlineFrame > 0 ? firstLine.slice(0, inlineFrame).trim() : firstLine
+  return cleaned.replace(/^(?:Error|TypeError|DOMException):\s*/, "").trim() || cleaned
+}
+
+function errorSummary(err: unknown, ancestors: Set<Error>): string {
+  if (err == null) return ""
+  if (err instanceof Error) {
+    if (ancestors.has(err)) return err.message.trim() || err.name
+    const branch = new Set(ancestors)
+    branch.add(err)
+    const meta = err as Error & { summary?: unknown; body?: unknown }
+    const receipt = readConfigMutationReceipt(meta.body)
+    const primary =
+      receipt?.data.message?.trim() ||
+      (typeof meta.summary === "string" && meta.summary.trim() ? meta.summary.trim() : "") ||
+      stripStackFrames(err.message) ||
+      err.name
+    const causeText = err.cause === undefined ? "" : errorSummary(err.cause, branch)
+    if (causeText && !primary.toLowerCase().includes(causeText.toLowerCase())) {
+      return `${primary}: ${causeText}`
+    }
+    return primary
+  }
+  if (typeof err === "string") return stripStackFrames(err)
+  const receipt = readConfigMutationReceipt(err)
+  if (receipt?.data.message?.trim()) return receipt.data.message.trim()
+  if (typeof err === "object") {
+    const record = err as Record<string, unknown>
+    for (const key of ["message", "error", "detail"]) {
+      const value = record[key]
+      if (typeof value === "string" && value.trim()) return stripStackFrames(value)
+    }
+  }
+  return stripStackFrames(String(err))
+}
+
 function errorDetails(err: unknown, ancestors: Set<Error>): string {
   if (err == null) return ""
   if (err instanceof Error) {

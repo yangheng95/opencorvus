@@ -11,7 +11,7 @@ import { timelineOrderKey } from "@/timeline/order"
 import { taskTerminalOccurrences } from "@/engine/task-lifecycle"
 import type { TaskTerminalOccurrence } from "@/engine/task-lifecycle-schema"
 
-interface ConversationAgentSessionLedgerRow {
+export interface ConversationAgentSessionLedgerRow {
   sessionID: string
   orderKey: string
   stage: SessionKind
@@ -261,6 +261,48 @@ export function listConversationAgentSessionsForSessionTree(input: {
         FROM session s
         JOIN session_tree st ON s.parent_id = st.id
         WHERE s.project_id = ${input.projectID}
+      ),
+      ranked_wtd AS (
+        SELECT
+          wtd.session_id,
+          wtd.id,
+          wtd.agent,
+          wtd.hash,
+          wtd.payload,
+          json_extract(wtd.payload, '$.messageAuthority.user_message_id') AS user_message_id,
+          ROW_NUMBER() OVER (PARTITION BY wtd.session_id ORDER BY wtd.time_created DESC, wtd.id DESC) AS rn
+        FROM worker_turn_descriptor wtd
+        JOIN session_tree st ON st.id = wtd.session_id
+      ),
+      latest_wtd AS (
+        SELECT session_id, id, agent, hash, payload, user_message_id
+        FROM ranked_wtd
+        WHERE rn = 1
+      ),
+      session_lifecycle_events AS (
+        SELECT pe.aggregate_id AS sid, pe.id, pe.emitted_at, pe.payload
+        FROM protocol_event pe
+        JOIN session_tree st ON st.id = pe.aggregate_id
+        WHERE pe.aggregate_type = 'session'
+          AND pe.type = 'agent.execution.lifecycle'
+        UNION ALL
+        SELECT pe.session_id AS sid, pe.id, pe.emitted_at, pe.payload
+        FROM protocol_event pe
+        JOIN session_tree st ON st.id = pe.session_id
+        WHERE pe.session_id IS NOT NULL
+          AND pe.aggregate_type <> 'session'
+          AND pe.type = 'agent.execution.lifecycle'
+      ),
+      ranked_pe AS (
+        SELECT
+          e.sid,
+          e.emitted_at,
+          e.payload,
+          ROW_NUMBER() OVER (PARTITION BY e.sid ORDER BY e.emitted_at DESC, e.id DESC) AS rn
+        FROM session_lifecycle_events e
+        LEFT JOIN latest_wtd lw ON lw.session_id = e.sid
+        WHERE lw.id IS NULL
+           OR json_extract(e.payload, '$.inputMessageID') = lw.user_message_id
       )
       SELECT
         s.id AS sessionID,
@@ -282,50 +324,8 @@ export function listConversationAgentSessionsForSessionTree(input: {
         (SELECT count(*) FROM message m WHERE m.session_id = s.id) AS messageCount
       FROM session s
       JOIN session_tree st ON st.id = s.id
-      LEFT JOIN worker_turn_descriptor wtd
-        ON wtd.session_id = s.id
-       AND NOT EXISTS (
-         SELECT 1 FROM worker_turn_descriptor wtd_newer
-         WHERE wtd_newer.session_id = wtd.session_id
-           AND (
-             wtd_newer.time_created > wtd.time_created
-             OR (
-               wtd_newer.time_created = wtd.time_created
-               AND wtd_newer.id > wtd.id
-            )
-          )
-      )
-      LEFT JOIN protocol_event pe
-        ON (
-         (pe.aggregate_type = 'session' AND pe.aggregate_id = s.id)
-         OR pe.session_id = s.id
-       )
-       AND pe.type = 'agent.execution.lifecycle'
-       AND (
-         wtd.id IS NULL
-         OR json_extract(pe.payload, '$.inputMessageID') =
-            json_extract(wtd.payload, '$.messageAuthority.user_message_id')
-       )
-       AND NOT EXISTS (
-         SELECT 1 FROM protocol_event pe_newer
-         WHERE (
-           (pe_newer.aggregate_type = 'session' AND pe_newer.aggregate_id = s.id)
-           OR pe_newer.session_id = s.id
-         )
-           AND pe_newer.type = 'agent.execution.lifecycle'
-           AND (
-             wtd.id IS NULL
-             OR json_extract(pe_newer.payload, '$.inputMessageID') =
-                json_extract(wtd.payload, '$.messageAuthority.user_message_id')
-           )
-           AND (
-             pe_newer.emitted_at > pe.emitted_at
-             OR (
-               pe_newer.emitted_at = pe.emitted_at
-               AND pe_newer.id > pe.id
-             )
-           )
-       )
+      LEFT JOIN latest_wtd wtd ON wtd.session_id = s.id
+      LEFT JOIN ranked_pe pe ON pe.sid = s.id AND pe.rn = 1
       ORDER BY s.time_created, s.id
     `),
   )
@@ -360,7 +360,7 @@ export function isAgentInvocationSession(row: ConversationAgentSessionLedgerRow)
 function sessionInvocationTopologyFromLedger(input: {
   taskID: string
   rootSessionID?: string
-  sessions: ConversationAgentSessionLedgerRow[]
+  sessions: readonly ConversationAgentSessionLedgerRow[]
 }): SessionInvocationTopology {
   const ledgerByID = new Map(input.sessions.map((row) => [row.sessionID, row]))
   const includedSessionIDs = new Set(
@@ -430,8 +430,11 @@ function sessionInvocationTopologyFromLedger(input: {
   }
 }
 
-export function taskExecutionProjectionForTask(taskID: string): TaskExecutionProjection {
-  const sessions = listTaskConversationAgentSessions(taskID)
+export function taskExecutionProjectionForTask(
+  taskID: string,
+  options?: { sessions?: readonly ConversationAgentSessionLedgerRow[] },
+): TaskExecutionProjection {
+  const sessions = options?.sessions ?? listTaskConversationAgentSessions(taskID)
   const sessionsByID = new Map(sessions.map((session) => [session.sessionID, session]))
   const rows = Database.use((db) =>
     db.all<{
@@ -491,6 +494,7 @@ export function taskExecutionProjectionForTask(taskID: string): TaskExecutionPro
       latest: current?.latest,
     })
   }
+  const identityByExecution = new Map<string, ReturnType<typeof persistedExecutionIdentity>>()
   for (const row of rows) {
     const session = sessionsByID.get(row.sessionID)
     if (!session || !isAgentInvocationSession(session)) {
@@ -499,10 +503,15 @@ export function taskExecutionProjectionForTask(taskID: string): TaskExecutionPro
     if (!row.inputMessageID || !row.statusType || !(row.emittedAt > 0)) {
       throw new Error(`Task ${taskID} execution event ${row.eventID} has incomplete occurrence identity`)
     }
-    const identity = persistedExecutionIdentity({
-      sessionID: row.sessionID,
-      inputMessageID: row.inputMessageID,
-    })
+    const executionKey = `${row.sessionID}\0${row.inputMessageID}`
+    let identity = identityByExecution.get(executionKey)
+    if (!identity) {
+      identity = persistedExecutionIdentity({
+        sessionID: row.sessionID,
+        inputMessageID: row.inputMessageID,
+      })
+      identityByExecution.set(executionKey, identity)
+    }
     const event: AgentExecutionLifecycleEvent = {
       eventID: row.eventID,
       sequence: row.sequence,
@@ -542,7 +551,10 @@ export function taskExecutionProjectionForTask(taskID: string): TaskExecutionPro
   }
 }
 
-export function sessionInvocationTopologyForTask(taskID: string): SessionInvocationTopology {
+export function sessionInvocationTopologyForTask(
+  taskID: string,
+  options?: { sessions?: readonly ConversationAgentSessionLedgerRow[] },
+): SessionInvocationTopology {
   const row = Database.use((db) =>
     db
       .select({
@@ -560,9 +572,11 @@ export function sessionInvocationTopologyForTask(taskID: string): SessionInvocat
   return sessionInvocationTopologyFromLedger({
     taskID,
     rootSessionID: row.sessionID,
-    sessions: listConversationAgentSessionsForSessionTree({
-      sessionID: row.sessionID,
-      projectID: row.projectID,
-    }),
+    sessions:
+      options?.sessions ??
+      listConversationAgentSessionsForSessionTree({
+        sessionID: row.sessionID,
+        projectID: row.projectID,
+      }),
   })
 }

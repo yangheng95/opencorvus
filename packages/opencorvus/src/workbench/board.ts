@@ -28,7 +28,12 @@ import { Database, and, desc, eq, sql } from "@/storage/db"
 import { timelineOrderKey } from "@/timeline/order"
 import { compileBrief } from "./brief"
 import { Project } from "@/project/project"
-import { sessionInvocationTopologyForTask, taskExecutionProjectionForTask } from "@/orchestrator/task-event"
+import {
+  listTaskConversationAgentSessions,
+  sessionInvocationTopologyForTask,
+  taskExecutionProjectionForTask,
+  type ConversationAgentSessionLedgerRow,
+} from "@/orchestrator/task-event"
 import { parseAcceptanceSpecs } from "@/acceptance/types"
 import { requirementIDsFromAcceptanceSpecs } from "@/requirements/traceability"
 import { ArchitectContractGraphSchema } from "@/architect/contract-graph"
@@ -53,11 +58,16 @@ function artifactPayloadRecord(payload: unknown): Record<string, unknown> {
   return payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {}
 }
 
-export function compileBoard(input: { taskID: string }) {
+export function compileBoard(input: {
+  taskID: string
+  agentSessions?: readonly ConversationAgentSessionLedgerRow[]
+}) {
   const task = findTask(input.taskID)
   if (!task) throw new Error(`Task not found: ${input.taskID}`)
   const lastSequence = latestTaskProtocolSequence(task.id)
-  const board: ReturnType<typeof buildBoard> = JSON.parse(JSON.stringify(buildBoard(task, taskDirectory(task), lastSequence)))
+  const board: ReturnType<typeof buildBoard> = JSON.parse(
+    JSON.stringify(buildBoard(task, taskDirectory(task), lastSequence, input.agentSessions)),
+  )
   const digest = canonicalDigestSource("opencorvus.task-board-json.v1", board).sha256
   return { ...board, snapshotVersion: `W/"task-board-v1:${digest}"` }
 }
@@ -66,6 +76,7 @@ function buildBoard(
   task: TaskRow,
   directory: string,
   lastSequence = latestTaskProtocolSequence(task.id),
+  preloadedAgentSessions?: readonly ConversationAgentSessionLedgerRow[],
 ) {
   const goals = listCurrentGoals(task.id)
   const interactions = listInteractions(task.id).toReversed()
@@ -90,7 +101,8 @@ function buildBoard(
       .all(),
   )
   const pendingInteractions = interactions.filter((item) => item.status === "pending")
-  const executionProjection = taskExecutionProjectionForTask(task.id)
+  const agentSessions = preloadedAgentSessions ?? listTaskConversationAgentSessions(task.id)
+  const executionProjection = taskExecutionProjectionForTask(task.id, { sessions: agentSessions })
   const currentFailure = boardFailure({
     task,
     interactions: pendingInteractions,
@@ -131,7 +143,7 @@ function buildBoard(
         updated: item.time_updated,
       },
     })),
-    sessionInvocationTopology: sessionInvocationTopologyForTask(task.id),
+    sessionInvocationTopology: sessionInvocationTopologyForTask(task.id, { sessions: agentSessions }),
     executionProjection,
     processIncidents: taskProcessIncidents(task.id, executionProjection),
     artifacts: artifacts.map((item) => {

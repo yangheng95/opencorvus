@@ -1904,6 +1904,21 @@
   overflow-wrap: anywhere;
 }
 
+.chat-empty-error-diagnostics {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  max-width: calc(460px * var(--ui-scale));
+}
+
+.chat-empty-error-diagnostic {
+  width: 100%;
+  text-align: left;
+  max-block-size: calc(180px * var(--ui-scale));
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
 .chat-empty-actions {
   display: flex;
   align-items: center;

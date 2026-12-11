@@ -1197,12 +1197,31 @@ export namespace PermissionAuthority {
   export const replyUser = fn(UserReply, async (input) => replyValidated({ ...input, autoReply: false }))
 
   export async function list(): Promise<Request[]> {
-    const requested = requestedRows()
+    const requested = pendingRequestedRows()
     return requested.filter((row) => !decisionFor(row.request_id)).map(requestFromRow)
   }
 
   export function pendingForTask(taskID: string): Request[] {
-    return requestedRows({ taskID }).filter(row => !decisionFor(row.request_id)).map(requestFromRow)
+    return pendingRequestedRows({ taskID }).filter(row => !decisionFor(row.request_id)).map(requestFromRow)
+  }
+
+  /** Pre-filter to requests with no decision slot row via permission_ledger_decision_slot_idx
+   *  before running full graph qualification on remaining pending candidates. */
+  function pendingRequestedRows(input: { projectID?: string; sessionID?: string; messageID?: string; taskID?: string } = {}): LedgerRow[] {
+    const rows = Database.use((db) => db.select().from(PermissionLedgerTable).where(and(
+      eq(PermissionLedgerTable.event_type, "requested"),
+      input.projectID === undefined ? undefined : eq(PermissionLedgerTable.project_id, input.projectID),
+      input.sessionID === undefined ? undefined : eq(PermissionLedgerTable.session_id, input.sessionID),
+      input.messageID === undefined ? undefined : eq(PermissionLedgerTable.message_id, input.messageID),
+      input.taskID === undefined ? undefined : eq(PermissionLedgerTable.task_id, input.taskID),
+      sql`NOT EXISTS (SELECT 1 FROM permission_ledger d WHERE d.decision_slot = ${PermissionLedgerTable.request_id})`,
+    )).orderBy(asc(sql`rowid`)).all())
+    const seen = new Set<string>()
+    return rows.filter((row) => {
+      if (seen.has(row.request_id)) return false
+      seen.add(row.request_id)
+      return true
+    })
   }
 
   /** The request identity, not the number of observed ledger events, owns an

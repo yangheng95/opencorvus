@@ -3052,7 +3052,14 @@ function OverlayRoot() {
       }
       conversationTitle={() => {
         settingsStore.locale
-        const activeItem = readableSelectedItem()
+        const selected = boardStore.selectedSource
+        const activeItem =
+          readableSelectedItem() ??
+          (selected?.kind === "task"
+            ? workLedgerActiveItem({ taskID: selected.id })
+            : selected?.kind === "session"
+              ? workLedgerActiveItem({ sessionID: selected.id })
+              : null)
         return missionSubmitActive()
           ? t("mission.launcher.title")
           : conversationSubmitActive()

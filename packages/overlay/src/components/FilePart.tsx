@@ -24,6 +24,8 @@ import { attachmentDownloadFilename } from "../services/attachment-reference"
 import { formatErrorDetails } from "../utils/error-details"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 import { fileEditorReserved, openSourceFileEditor, revealFileExplorerFolder } from "../services/file-workbench"
 import { activeDirectory } from "../services/workspace"
 import { boardStore, selectedConversationDirectory } from "../store/board"
@@ -445,7 +447,7 @@ function AuthedImage(props: { url: string; name: string; filename?: string; alt:
 
   return (
     <Show when={!objectUrl.error} fallback={<LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading} onRetry={() => void refetch()} />}>
-      <Show when={!objectUrl.loading && objectUrl()} fallback={composerThumbnail() ? <span class="chat-attachment-icon">{props.alt.split(".").pop()?.toUpperCase()}</span> : <div role="status">{t("common.loading")}</div>}>
+      <Show when={!objectUrl.loading && objectUrl()} fallback={composerThumbnail() ? <span class="chat-attachment-icon" aria-hidden="true"><Icon name={fileIconName(props.filename || props.alt, "image/*")} size="medium" /></span> : <div role="status">{t("common.loading")}</div>}>
         {(resolved) => (
           <div class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
             <PreviewableImage

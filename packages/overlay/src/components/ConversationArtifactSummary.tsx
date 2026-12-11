@@ -21,6 +21,7 @@ import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { FileRowContent } from "./ui/FileRow"
+import { fileIconName } from "../utils/file-icon"
 import { Tooltip } from "./ui/Tooltip"
 import { ChangeLineStats, changeStatusLabel } from "./DiffView"
 
@@ -160,7 +161,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
                 >
                   <FileRowContent
                     name={filePathLabel(row.file)}
-                    icon="file-document"
+                    icon={fileIconName(row.targetPath || row.file)}
                     detail={fileRowDetail(row)}
                     trailing={
                       <span class="conversation-artifact-summary__file-stats">

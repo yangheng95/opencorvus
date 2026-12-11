@@ -8,6 +8,7 @@ import { distinctIdentitySuffix } from "../utils/identity-suffix"
 import { ConversationArtifactInspector } from "./ConversationArtifactInspector"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 import { ArtifactResourceDownload } from "./ArtifactResourceDownload"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { Feedback } from "./ui/Feedback"
@@ -78,11 +79,6 @@ function outputPrimaryLabel(output: DeclaredOutputRow): string {
 
 function outputSecondaryLabel(output: DeclaredOutputRow): string {
   return [...new Set(output.declarations.map((declaration) => producerLabel(declaration.producer)))].join(", ")
-}
-
-function outputMeta(output: DeclaredOutputRow): string {
-  const extension = output.resource.path.split(".").at(-1)?.toUpperCase()
-  return extension && extension.length <= 8 ? extension : output.resource.media_type
 }
 
 export function ConversationTurnArtifactSummary(props: { summary: Summary; onContentChanged?: () => void }) {
@@ -208,7 +204,7 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
                           }}
                         >
                           <span class="conversation-artifact-summary__format" aria-hidden="true">
-                            {outputMeta(output)}
+                            <Icon name={fileIconName(output.resource.path, output.resource.media_type)} size="medium" />
                           </span>
                           <span class="conversation-artifact-summary__artifact-copy">
                             <strong>{title}</strong>

@@ -2,6 +2,8 @@ import type { StoredAttachmentReference } from "../services/attachment-reference
 import { openAttachmentPreview } from "../services/attachment-preview"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 
 export function ComposerAttachmentPreview(props: { attachment: StoredAttachmentReference; displayLabel: string }) {
   return (
@@ -19,7 +21,9 @@ export function ComposerAttachmentPreview(props: { attachment: StoredAttachmentR
         label: props.displayLabel, trigger: event.currentTarget,
       })}
     >
-      <span class="chat-attachment-icon">{props.attachment.filename.split(".").pop()?.toUpperCase() || "FILE"}</span>
+      <span class="chat-attachment-icon" aria-hidden="true">
+        <Icon name={fileIconName(props.attachment.filename, props.attachment.mime)} size="medium" />
+      </span>
       <span class="chat-attachment-name">{props.displayLabel}</span>
     </Button>
   )

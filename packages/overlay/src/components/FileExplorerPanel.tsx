@@ -15,6 +15,7 @@ import {
 } from "solid-js"
 import { classifyEntryBasename } from "@opencorvus-ai/util/entry-basename"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
+import { fileIconName } from "../utils/file-icon"
 import { ContextMenu } from "./ui/ContextMenu"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { dialogOpeningFocusTarget } from "./ui/Dialog"
@@ -2545,7 +2546,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
             onDrop={(event) => void handleExplorerDrop(event, rowDropDirectory())}
             onClick={(event) => handleRowClick(event, item(), activate)}
           >
-            <FileRowContent name={filePathLabel(item().name)} icon={isDirectory() ? "folder" : "file-document"} detail={directoryDetail()} />
+            <FileRowContent name={filePathLabel(item().name)} icon={isDirectory() ? "folder" : fileIconName(item().name)} detail={directoryDetail()} />
           </ContextMenu.Trigger>
           {renderItemContextMenu(item, () => ({ isDirectory: isDirectory(), activate }))}
         </ContextMenu.Root>
@@ -2627,7 +2628,7 @@ export function FileExplorerPanel(props: FileExplorerPanelProps = {}) {
         >
           <FileRowContent
             name={filePathLabel(node().name)}
-            icon={isDirectory() ? (row().expanded ? "folder-open" : "folder") : "file-document"}
+            icon={isDirectory() ? (row().expanded ? "folder-open" : "folder") : fileIconName(node().name)}
             expandable={isDirectory()}
             expanded={row().expanded}
             trailing={readStatus()}

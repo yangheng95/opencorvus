@@ -1109,11 +1109,19 @@ export async function applyDirectory(next: string, options: ApplyDirectoryOption
   }
 
   console.log("[applyDir] checking connection")
-  const ok = await checkConnection({ background: true, authority })
+  let unavailableCause: unknown
+  const ok = await checkConnection({
+    background: true,
+    authority,
+    onUnavailable: (_authority, cause) => {
+      unavailableCause = cause
+      return undefined
+    },
+  })
   if (!owns()) return false
   if (!ok) {
-    console.warn("[applyDir] connection failed, rejecting switch")
-    throw new Error("Failed to set directory")
+    console.warn("[applyDir] connection failed, rejecting switch", unavailableCause)
+    throw new Error(t("cwd.set_failed"), unavailableCause !== undefined ? { cause: unavailableCause } : undefined)
   }
 
   console.log("[applyDir] switching", { from: curDir, to: next, save })
