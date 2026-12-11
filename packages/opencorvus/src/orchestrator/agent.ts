@@ -75,11 +75,8 @@ import { provideInitializedProjectExecution } from "@/project/independent-projec
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
 import { cancelSessionPromptInScope } from "@/engine/cancellation-scope"
-import {
-  createExecutionCancellationOrigin,
-  isExecutionCancellationError,
-  isTaskWideCancellationReason,
-} from "@/session/prompt/cancellation"
+import { isExecutionCancellationError } from "@/session/prompt/cancellation"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { bindRuntimeToolFactories, createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 import { createExactOrchestratorTool } from "./tools"
 import { attachmentPromptSection } from "@/agent/prompt-projection"
@@ -663,90 +660,44 @@ export namespace Orchestrator {
       })
 
       // Abort hooks translate external interrupts to SessionPrompt.cancel on
-      // the orchestrator session so the loop releases its processor cleanly.
-      // Only Task/Mission/Project/Process-wide destructive cancellation cascades
-      // to descendant sessions; a single ephemeral Orchestrator wake abort
-      // (e.g. wake preemption or compaction interruption) must not kill detached
-      // Task-owned background workers that will deliver their own durable wakes.
+      // the orchestrator session via the shared SubagentRuntime cancellation
+      // seam. Only Task/Mission/Project/Process-wide destructive cancellation
+      // cascades bottom-up to descendant sessions; ephemeral wake aborts stay
+      // isolated to the orchestrator root session.
       const abortProjectID = Instance.project.id
-      const abortPrompt = () => {
-        void (async () => {
-          const origin = isExecutionCancellationError(executionSignal.reason)
-            ? executionSignal.reason.origin
-            : createExecutionCancellationOrigin({
-                actor: "orchestrator",
-                source: "orchestrator.abort_cascade",
-                surface: "orchestrator",
-                reason: "Orchestrator execution signal aborted",
-                targetSessionID: agentSession.id,
-                taskID,
-              })
-          if (!isTaskWideCancellationReason(executionSignal.reason)) {
-            cancelSessionPromptInScope({
-              session: agentSession,
-              taskID,
-              handle: "orchestrator.wake-abort",
-              origin: { ...origin, targetSessionID: agentSession.id },
-              settleBeforeReuse: false,
-            })
-            return
-          }
-          try {
-            const ids = await Session.treeInProject({
-              sessionID: agentSession.id,
-              projectID: abortProjectID,
-            })
-            for (const descendantID of ids.slice().reverse()) {
-              const descendant = descendantID === agentSession.id ? agentSession : await Session.get(descendantID)
-              cancelSessionPromptInScope({
-                session: descendant,
-                taskID,
-                handle: "orchestrator.abort-cascade",
-                origin: { ...origin, targetSessionID: descendant.id },
-                settleBeforeReuse: false,
-              })
-            }
-          } catch (err) {
-            log.warn("orchestrator abort cascade failed", {
-              taskID,
-              sessionID: agentSession.id,
-              error: err instanceof Error ? err.message : String(err),
-            })
-            cancelSessionPromptInScope({
-              session: agentSession,
-              taskID,
-              handle: "orchestrator.abort-cascade",
-              origin: { ...origin, targetSessionID: agentSession.id },
-              settleBeforeReuse: false,
-            })
-            throw err
-          }
-        })()
-      }
-      executionSignal.addEventListener("abort", abortPrompt, { once: true })
+      const resolveAbortOrigin = SubagentRuntime.createCancellationOriginResolver({
+        signal: executionSignal,
+        targetSessionID: agentSession.id,
+        fallback: {
+          actor: "orchestrator",
+          source: "orchestrator.abort_cascade",
+          surface: "orchestrator",
+          reason: "Orchestrator execution signal aborted",
+          taskID,
+        },
+      })
+      const abortBridge = SubagentRuntime.bridgeAbortSignal({
+        signal: executionSignal,
+        session: agentSession,
+        projectID: abortProjectID,
+        cascadePolicy: "task-wide-only",
+        resolveOrigin: resolveAbortOrigin,
+        cancelSession: ({ session: target, origin, cascaded }) => {
+          cancelSessionPromptInScope({
+            session: target,
+            taskID,
+            handle: cascaded ? "orchestrator.abort-cascade" : "orchestrator.wake-abort",
+            origin,
+            settleBeforeReuse: false,
+          })
+        },
+      })
 
-      // Subscribe to session-level errors so critical stream failures still
-      // flip the task to failed. SessionLoop publishes Session.Event.Error on
-      // provider / processor faults; collecting them here reproduces the
-      // the pre-migration runtime.failures snapshot at a coarser granularity.
       const streamErrors: Array<{ reason: string; errorName?: string }> = []
-      const errorUnsub = Bus.subscribe(Session.Event.Error, (evt) => {
-        // The published payload is a NamedError-shaped object produced by
-        // Message.fromError(...).toObject(): { name, data: { message, ... } }.
-        // Reading `props.error.message` directly comes back undefined and
-        // surfaced as the generic "unknown session error" — hiding the
-        // actual provider error (e.g. HTTP 429 quota) from the orchestrator
-        // wake context. Unwrap data.message first so the real reason flows
-        // into the artifact and the next decision turn.
-        const props = evt.properties as {
-          sessionID: string
-          streamRequest?: { agentID: string }
-          error: { name?: string; message?: string; data?: { message?: string } }
-        }
-        if (props.sessionID !== agentSession.id) return
-        if (props.streamRequest && props.streamRequest.agentID !== host.name) return
-        const msg = props.error?.data?.message ?? props.error?.message ?? "unknown session error"
-        streamErrors.push({ reason: msg, errorName: props.error?.name })
+      const errorUnsub = SubagentRuntime.subscribeSessionStreamErrors({
+        sessionID: agentSession.id,
+        agentID: host.name,
+        onError: (err) => streamErrors.push({ reason: err.reason, errorName: err.name }),
       })
 
       // 5. Run the orchestrator session — tools via SessionRuntimeContract.
@@ -755,13 +706,11 @@ export namespace Orchestrator {
       let promptGenerationOwner: AbortSignal | undefined
       const finalMessagePromptOwner = () => {
         if (!finalMessage) return undefined
-        const owner = SessionPrompt.messageOwner(agentSession.id, finalMessage.info.id)
-        if (!owner && SessionPrompt.hasGeneration(agentSession.id)) {
-          throw new Error(
-            `Session ${agentSession.id} final message ${finalMessage.info.id} has no prompt generation receipt`,
-          )
-        }
-        return owner
+        return SubagentRuntime.verifyPromptGenerationOwner({
+          sessionID: agentSession.id,
+          finalMessageID: finalMessage.info.id,
+          authority: SessionPrompt,
+        })
       }
       const promptBoundaryMessageID = await latestSessionMessageID(agentSession.id)
       let installedRuntimeContract: SessionPrompt.SessionRuntimeContract | undefined
@@ -1021,7 +970,7 @@ export namespace Orchestrator {
         const resources = SessionPrompt.clearSessionRuntimeContract(agentSession.id)
         await resources?.mcp.close()
         errorUnsub()
-        executionSignal.removeEventListener("abort", abortPrompt)
+        abortBridge.dispose()
       }
 
       const assistantInfo = finalMessage?.info as Message.Assistant | undefined

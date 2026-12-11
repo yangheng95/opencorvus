@@ -574,5 +574,12 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 核心 ReAct（Reasoning and Acting，推理与行动）单步状态机与上下文预算/压缩熔断算法独立沉淀在 `src/runtime/agent-loop.ts` 与 `src/runtime/turn-budget.ts` 中，并通过单一的 `TurnLifecycleAdapter` 接口与上层业务域解耦：
 
-- **强制单向拓扑红线**：`src/runtime/agent-loop.ts` 与 `src/runtime/turn-budget.ts` 严禁直接导入（含 `import type`）`src/orchestrator/`、`src/engine/`、`src/mission/`、`src/expert-squad/`、`src/agent/`、`src/scheduler/`、`src/protocol/` 下的任何模块；该边界由 `bun run check:module-topology` 机械检查并把 `src/runtime/agent-loop.ts` 列入 `cleanImportEntrypoints`。
+- **强制单向拓扑红线**：`src/runtime/agent-loop.ts`、`src/runtime/turn-budget.ts` 与 `src/runtime/subagent-runtime.ts` 严禁直接导入（含 `import type`）`src/orchestrator/`、`src/engine/`、`src/mission/`、`src/expert-squad/`、`src/agent/`、`src/scheduler/`、`src/protocol/` 下的任何模块；该边界由 `bun run check:module-topology` 机械检查并把 `src/runtime/agent-loop.ts` 与 `src/runtime/subagent-runtime.ts` 列入 `cleanImportEntrypoints`。
 - **领域适配器外置**：Task-root / Orchestrator 激活与决策回执适配收敛于 `src/orchestrator/task-root-turn-adapter.ts`；专家团 Worker 描述符与模型解析收敛于 `src/agent/worker-turn-adapter.ts`；普通对话 / Mission 的 `SessionInbox` 准入与能力授权收敛于 `src/session/conversation-turn-adapter.ts`；跨进程中断助手与领域工具恢复收敛于 `src/session/interrupted-assistant-recovery.ts`。`src/session/loop.ts` 仅作为宿主运行态装配层，组合微内核与上述适配器并维护 Prompt 所有权、Standby 唤醒与 Compaction 控制执行。
+
+## 统一子代理执行原语（`SubagentRuntime`）与声明式 `AgentProfile`
+
+会话内委派子代理（`src/tool/delegate-agent.ts`）、专家团 Worker 执行器（`src/agent/runner.ts`）与 Task 编排器（`src/orchestrator/agent.ts`）共享同一业务无关子代理运行底座 `src/runtime/subagent-runtime.ts` 与声明式角色配置 `src/agent/profile.ts`：
+
+- **`SubagentRuntime` 原语**：统一提供 `spawn` / `resume` / `fork` / `cancel` / `awaitResult` 以及共享的 `createCancellationOriginResolver`、`bridgeAbortSignal`、`subscribeSessionStreamErrors`、`verifyPromptGenerationOwner`、`extractTextHandoff`。取消桥接显式区分瞬态单会话取消（`cascadePolicy: "never"` 或非任务级 `task-wide-only`，保护后台分离 Worker）与任务级自底向上树级联取消（`Session.treeInProject` 逆序）。
+- **声明式 `AgentProfileRegistry`**：将固定角色（`AgentRoleID`）、13 种 Worker 运行时模板（`RuntimeTemplateID`）与会话内委派子代理（`delegated-default` / `delegated-read-only`）收敛为单一深度冻结且经 Zod 校验的声明式档案（工具集、默认开关、只读权限边界、工作树策略 `inherit | isolated-task-worktree | explicit` 与运行时契约），由 `delegate_agent` 等宿主直接消费。

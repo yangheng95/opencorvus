@@ -116,6 +116,7 @@ import { AgentRunError, buildHardErrorFromFinalMessage } from "./run-error"
 import type { SessionKind } from "@/session/session.sql"
 import type { Tool as AITool } from "ai"
 import { AgentTrace } from "@/trace"
+import { SubagentRuntime, type SubagentAbortBridge } from "@/runtime/subagent-runtime"
 import { SessionContext } from "@/session/context"
 import { recordTaskInfrastructureError, recordToolExecuteError } from "@/engine/persist"
 import { cancelSessionPromptInScope } from "@/engine/cancellation-scope"
@@ -1311,40 +1312,21 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       // against that lineage; the predecessor's selection is historical.
     }
 
-    // ── 5. Stream-error capture + abort propagation ──────────────────────
-    // Bus payload is the NamedError shape from Message.fromError().toObject():
-    // `{ name, data: { message, ... } }`. Reading `error.message` directly came
-    // back undefined and lost the actual provider/stream cause (e.g. 429 body,
-    // ECONNRESET, context-overflow detail). Unwrap data.message first so sub-
-    // agent (build/architect/...) failure reasons are honest, matching the
-    // orchestrator/agent.ts unwrap.
-    let rawParentSignalOrigin: ReturnType<typeof createExecutionCancellationOrigin> | undefined
-    const parentSignalOrigin = () => {
-      if (isExecutionCancellationError(input.signal?.reason)) {
-        return { ...input.signal.reason.origin, targetSessionID: session.id }
-      }
-      rawParentSignalOrigin ??= createExecutionCancellationOrigin({
+    // ── 5. Stream-error capture + abort propagation (via shared SubagentRuntime) ──
+    const parentSignalOrigin = SubagentRuntime.createCancellationOriginResolver({
+      signal: input.signal,
+      targetSessionID: session.id,
+      fallback: {
         actor: "runtime",
         source: "agent.parent_signal",
         surface: "agent",
         requestID: dispatchTurn?.current_dispatch_id ?? session.id,
         reason: "parent Agent signal aborted",
-        targetSessionID: session.id,
         taskID: input.taskID,
-      })
-      return rawParentSignalOrigin
-    }
-    const abortPrompt = () => {
-      cancelSessionPromptInScope({
-        session,
-        taskID: input.taskID,
-        handle: `${kind}.agent.signal`,
-        origin: parentSignalOrigin(),
-        settleBeforeReuse: true,
-      })
-    }
+      },
+    })
     let errorUnsub: (() => void) | undefined
-    let abortListenerInstalled = false
+    let abortBridge: SubagentAbortBridge | undefined
 
     const installedMcpOwner = SessionRuntimeContractStore.get(session.id)?.resources?.mcp
     const mcpOwner =
@@ -1428,16 +1410,10 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     }
     const { SessionPrompt } = await import("@/session/prompt")
     try {
-      errorUnsub = Bus.subscribe(Session.Event.Error, (evt) => {
-        const props = evt.properties as {
-          sessionID: string
-          streamRequest?: { agentID: string }
-          error: { name?: string; message?: string; data?: { message?: string } }
-        }
-        if (props.sessionID !== session.id) return
-        if (props.streamRequest && props.streamRequest.agentID !== capabilityIdentity.agentID) return
-        const reason = props.error?.data?.message ?? props.error?.message ?? "unknown error"
-        streamErrors.push({ reason, name: props.error?.name })
+      errorUnsub = SubagentRuntime.subscribeSessionStreamErrors({
+        sessionID: session.id,
+        agentID: capabilityIdentity.agentID,
+        onError: (err) => streamErrors.push(err),
       })
       log.info(`${agentID} agent starting`, {
         kind,
@@ -1684,10 +1660,23 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       })
       untransferredMcpOwner = undefined
       if (input.signal) {
-        input.signal.addEventListener("abort", abortPrompt, { once: true })
-        abortListenerInstalled = true
+        abortBridge = SubagentRuntime.bridgeAbortSignal({
+          signal: input.signal,
+          session,
+          cascadePolicy: "never",
+          resolveOrigin: parentSignalOrigin,
+          cancelSession: ({ session: target, origin }) => {
+            cancelSessionPromptInScope({
+              session: target,
+              taskID: input.taskID,
+              handle: `${kind}.agent.signal`,
+              origin,
+              settleBeforeReuse: true,
+            })
+          },
+        })
         if (input.signal.aborted) {
-          abortPrompt()
+          void abortBridge.trigger()
           throw new ExecutionCancellationError({
             source: "session_prompt",
             message: "aborted after initial dispatch authority commit",
@@ -1759,10 +1748,8 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
       } catch (err) {
         log.warn("agent runner error subscription cleanup failed", { agentID, sessionID: session.id, err })
       }
-      if (abortListenerInstalled) {
-        input.signal?.removeEventListener("abort", abortPrompt)
-        abortListenerInstalled = false
-      }
+      abortBridge?.dispose()
+      abortBridge = undefined
       disposeLifecycle()
     }
 

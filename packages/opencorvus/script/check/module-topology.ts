@@ -13,6 +13,7 @@ const cleanImportEntrypoints = [
   "packages/opencorvus/src/project/implicit-project.ts",
   "packages/opencorvus/src/mcp/browser/builtin.ts",
   "packages/opencorvus/src/runtime/agent-loop.ts",
+  "packages/opencorvus/src/runtime/subagent-runtime.ts",
   "packages/opencorvus/src/session/loop.ts",
   "packages/opencorvus/src/config/config.ts",
 ] as const
@@ -46,6 +47,19 @@ const forbiddenDependencyRules: ReadonlyArray<{
       "packages/opencorvus/src/agent/",
     ],
     reason: "AgentLoop turn-budget primitives must remain business-domain agnostic",
+  },
+  {
+    source: "packages/opencorvus/src/runtime/subagent-runtime.ts",
+    forbiddenTargetPrefixes: [
+      "packages/opencorvus/src/orchestrator/",
+      "packages/opencorvus/src/engine/",
+      "packages/opencorvus/src/mission/",
+      "packages/opencorvus/src/expert-squad/",
+      "packages/opencorvus/src/scheduler/",
+      "packages/opencorvus/src/protocol/",
+      "packages/opencorvus/src/agent/",
+    ],
+    reason: "SubagentRuntime primitives must remain business-domain agnostic and acyclic",
   },
 ]
 const cleanImportTimeoutMs = 120_000

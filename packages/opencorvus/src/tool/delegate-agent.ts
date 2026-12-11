@@ -1,44 +1,19 @@
+import { AgentProfileRegistry } from "@/agent/profile"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "@/agent/run-error"
-import { CapabilityRules } from "@/capability/rules"
+import { EffectiveConfig } from "@/config/effective"
+import { Provider } from "@/provider/provider"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
-import { SessionStatus } from "@/session/status"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
-import { Message } from "@/session/message"
-import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
-import z from "zod"
-import { Tool } from "./tool"
 import {
   WORK_ARTIFACT_DELIVER_TOOL_ID,
   WORK_ARTIFACT_INSPECT_TOOL_ID,
   WORK_ARTIFACT_VALIDATE_TOOL_ID,
-  WORK_PARENT_ONLY_TOOL_IDS,
 } from "@/work/harness"
-import { EffectiveConfig } from "@/config/effective"
-import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
-import { Provider } from "@/provider/provider"
-import { GLOBAL_TOOL_IDS } from "./tool-id-catalog"
-import { createExecutionCancellationOrigin, isExecutionCancellationError } from "@/session/prompt/cancellation"
-import { PANEL_LEAF_TOOL_IDS } from "@/panel/action-ids"
+import z from "zod"
+import { Tool } from "./tool"
 
 const DELEGATE_AGENT_TOOL_ID = "delegate_agent" as const
-
-const LOCAL_DELEGATE_DISABLED_TOOLS = [
-  DELEGATE_AGENT_TOOL_ID,
-  ...PANEL_LEAF_TOOL_IDS,
-  "schedule",
-  "mission_state",
-  "question",
-  "memory",
-  ...WORK_PARENT_ONLY_TOOL_IDS,
-] as const
-
-const LOCAL_DELEGATE_READ_ONLY_DISABLED_TOOLS = [
-  ...new Set([
-    ...LOCAL_DELEGATE_DISABLED_TOOLS,
-    ...GLOBAL_TOOL_IDS.filter((toolID) => !isWorkspaceReadOnlyBuiltin(toolID, {})),
-  ]),
-] as const
 
 const DelegateAgentParameters = z
   .object({
@@ -94,10 +69,6 @@ function requireParentModel(value: unknown): ParentModel {
   return { providerID: model.providerID, id: model.id }
 }
 
-function abortError(signal: AbortSignal): Error {
-  return signal.reason instanceof Error ? signal.reason : new DOMException("delegate_agent aborted", "AbortError")
-}
-
 function delegatedInstruction(input: {
   instruction: string
   parentAgent: "coding" | "chat" | "work"
@@ -142,9 +113,6 @@ export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
     ) {
       throw new Error(`delegate_agent is available only to coding, chat, or work, found ${JSON.stringify(ctx.agent)}`)
     }
-    if (ctx.abort.aborted) {
-      throw abortError(ctx.abort)
-    }
     const parent = await Session.get(ctx.sessionID)
     const readOnly = input.read_only === true
     let model: ParentModel
@@ -156,23 +124,29 @@ export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
     } else {
       model = requireParentModel(ctx.extra?.model)
     }
-    const disabledTools = readOnly ? LOCAL_DELEGATE_READ_ONLY_DISABLED_TOOLS : LOCAL_DELEGATE_DISABLED_TOOLS
-    const deniedPermissions: CapabilityRules.Ruleset = disabledTools.map((permission) => ({
-      permission,
-      pattern: "*",
-      action: "deny" as const,
-    }))
-    const childPermission = CapabilityRules.merge(parent.permission ?? [], deniedPermissions)
-    const { SessionPrompt } = await import("@/session/prompt")
-    const child = await Session.createNext({
+    const profile = AgentProfileRegistry.resolveDelegatedProfile({ readOnly })
+    const childPermission = AgentProfileRegistry.mergeDelegatedPermissions(profile, parent.permission)
+    const handle = await SubagentRuntime.spawn({
       kind: "assistant",
       parentID: parent.id,
+      parentSessionID: parent.id,
       directory: parent.directory,
+      projectDirectory: parent.directory,
       title: `Delegated: ${input.instruction.slice(0, 80)}`,
+      agent: ctx.agent,
+      author: ctx.agent,
+      model: { providerID: model.providerID, modelID: model.id },
+      promptText: delegatedInstruction({
+        instruction: input.instruction,
+        parentAgent: ctx.agent,
+        readOnly,
+      }),
+      tools: profile.toolSet.defaultSwitches,
       permission: childPermission,
       metadata: {
         delegation: {
           kind: "session-local",
+          profileID: profile.id,
           parentAgent: ctx.agent,
           parentMessageID: ctx.messageID,
           parentToolCallID: ctx.callID,
@@ -180,151 +154,39 @@ export const DelegateAgentTool = Tool.define(DELEGATE_AGENT_TOOL_ID, {
           ...(input.model ? { model: `${model.providerID}/${model.id}` } : {}),
         },
       },
-    })
-    let rawParentOrigin: ReturnType<typeof createExecutionCancellationOrigin> | undefined
-    const childCancellationOrigin = () => {
-      if (isExecutionCancellationError(ctx.abort.reason)) {
-        return { ...ctx.abort.reason.origin, targetSessionID: child.id }
-      }
-      rawParentOrigin ??= createExecutionCancellationOrigin({
+      signal: ctx.abort,
+      fallbackCancellation: {
         actor: "runtime",
         source: "delegate_agent.parent_signal",
         surface: "agent",
         requestID: ctx.callID,
         reason: "delegate_agent parent signal aborted",
-        targetSessionID: child.id,
         messageID: ctx.messageID,
         toolCallID: ctx.callID,
-      })
-      return rawParentOrigin
-    }
-    const abortChild = () => SessionPrompt.cancel(child.id, child.directory, childCancellationOrigin())
-    let promptGenerationOwner: AbortSignal | undefined
-    let inputMessageID: string | undefined
-    let finalMessageID: string | undefined
-    let abortListenerInstalled = false
-    try {
-      ctx.metadata({
-        title: child.title,
-        metadata: { childSessionID: child.id, parentSessionID: parent.id, agent: ctx.agent },
-      })
-      ctx.abort.addEventListener("abort", abortChild, { once: true })
-      abortListenerInstalled = true
-      if (ctx.abort.aborted) {
-        abortChild()
-        throw abortError(ctx.abort)
-      }
-      const result = await SessionPrompt.prompt(
-        {
-          sessionID: child.id,
-          model: { providerID: model.providerID, modelID: model.id },
-          agent: ctx.agent,
-          author: ctx.agent,
-          tools: Object.fromEntries(disabledTools.map((toolID) => [toolID, false])),
-          parts: [
-            {
-              type: "text",
-              text: delegatedInstruction({
-                instruction: input.instruction,
-                parentAgent: ctx.agent,
-                readOnly,
-              }),
-            },
-          ],
-        },
-        {
-          beforeLoop: async () => {
-            await Session.setPermission({ sessionID: child.id, permission: childPermission })
-          },
-        },
-      )
-      if (result.info.role !== "assistant" || result.info.sessionID !== child.id) {
-        throw new AgentRunError(child.kind, `${ctx.agent} returned a Message outside its child assistant reply`)
-      }
-      inputMessageID = result.info.parentID
-      finalMessageID = result.info.id
-      promptGenerationOwner = SessionPrompt.messageOwner(child.id, result.info.id)
-      if (!promptGenerationOwner && SessionPrompt.hasGeneration(child.id)) {
-        throw new Error(
-          `delegate_agent child ${child.id} final message ${result.info.id} has no prompt generation receipt`,
-        )
-      }
-      if (ctx.abort.aborted) throw abortError(ctx.abort)
-      const hardError = buildHardErrorFromFinalMessage({ kind: child.kind, agentName: ctx.agent, finalMessage: result })
-      if (hardError) throw hardError
-      if (result.info.error && Message.AbortedError.isInstance(result.info.error)) {
-        throw new Message.AbortedError(result.info.error.data, { cause: result.info.error })
-      }
-      if (!isCompletedReplyToUserMessage(result, inputMessageID)) {
-        throw new AgentRunError(child.kind, `${ctx.agent} returned an unsettled child reply`)
-      }
-      const handoff = result.parts
-        .filter((part): part is Extract<(typeof result.parts)[number], { type: "text" }> => part.type === "text")
-        .map((part) => part.text.trim())
-        .filter(Boolean)
-        .join("\n\n")
-      if (!handoff) throw new AgentRunError(child.kind, `${ctx.agent} returned an empty text handoff`)
-      const output = JSON.stringify(
-        DelegateAgentOutcomeSchema.parse({
-          kind: "terminal_success",
-          session_id: child.id,
-          final_message_id: result.info.id,
-          handoff,
-        }),
-      )
-      await SessionStatus.set(
-        child.id,
-        { type: "terminal", reason: "completed", final_message_id: finalMessageID },
-        { promptGenerationOwner, inputMessageID },
-      )
-      await dispatchRuntimeDeclarativeHook({
-        name: "subagent.stop",
-        projectDir: parent.directory,
-        input: {
-          sessionID: child.id,
-          parentSessionID: parent.id,
-          agent: ctx.agent,
-          finalMessageID,
-        },
-        output: { text: handoff },
-      })
-      return {
-        title: child.title,
-        metadata: { childSessionID: child.id, parentSessionID: parent.id, agent: ctx.agent },
-        output,
-      }
-    } catch (error) {
-      if (
-        ctx.abort.aborted ||
-        isExecutionCancellationError(error) ||
-        (error != null && Message.AbortedError.isInstance(error))
-      ) {
-        if (ctx.abort.aborted) SessionPrompt.cancel(child.id, child.directory, childCancellationOrigin())
-        await SessionStatus.set(
-          child.id,
-          {
-            type: "terminal",
-            reason: "aborted",
-            error: ctx.abort.aborted ? abortError(ctx.abort).message : (error as Error).message,
-            ...(finalMessageID ? { final_message_id: finalMessageID } : {}),
-          },
-          { promptGenerationOwner, inputMessageID },
-        )
-      } else {
-        await SessionStatus.set(
-          child.id,
-          {
-            type: "terminal",
-            reason: "error",
-            error: error instanceof Error ? error.message : String(error),
-            ...(finalMessageID ? { final_message_id: finalMessageID } : {}),
-          },
-          { promptGenerationOwner, inputMessageID },
-        )
-      }
-      throw error
-    } finally {
-      if (abortListenerInstalled) ctx.abort.removeEventListener("abort", abortChild)
+      },
+      onSessionStarted: (child) => {
+        ctx.metadata({
+          title: child.title,
+          metadata: { childSessionID: child.id, parentSessionID: parent.id, agent: ctx.agent },
+        })
+      },
+      classifyFinalMessageError: ({ session, agent, finalMessage }) =>
+        buildHardErrorFromFinalMessage({ kind: session.kind, agentName: agent, finalMessage }),
+      createRunError: (kind, message) => new AgentRunError(kind, message),
+    })
+    const outcome = await SubagentRuntime.awaitResult(handle)
+    const output = JSON.stringify(
+      DelegateAgentOutcomeSchema.parse({
+        kind: "terminal_success",
+        session_id: outcome.session.id,
+        final_message_id: outcome.finalMessageID,
+        handoff: outcome.handoff,
+      }),
+    )
+    return {
+      title: outcome.session.title,
+      metadata: { childSessionID: outcome.session.id, parentSessionID: parent.id, agent: ctx.agent },
+      output,
     }
   },
 })
