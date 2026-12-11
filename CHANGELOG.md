@@ -4,7 +4,7 @@
 
 ## 未发布
 
-## 0.1.64 - 2026-12-12
+## 0.2.0beta - 2026-12-12
 
 ### zh-CN
 
@@ -62,6 +62,7 @@
 
 #### 升级影响与已知限制
 
+- 这是 0.2 系列的预发布版本。Beta 安装包使用独立桌面更新通道；稳定通道用户可从版本发布页主动下载 Beta 安装包。
 - 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。仓库本地钩子须在用户全局 trusted_hook_projects 中授信，项目不能自行授信；内网 HTTP 钩子须显式设置 allow_private_network: true。脚本沙箱不提供宿主进程、环境、模块加载或直接文件/网络 API；WASM 线性内存上限64 MiB，栈上限1 MiB。
 - 代码智能需要可用且已配置的语言服务器；检查点数量有界，不代替项目备份。缓存效果依赖服务商、请求与历史变化，不保证固定命中率。
 - 数据库自动升级至版本20，保留用户数据，迁移历史任务结清事实，并加入历史全文索引与持久消息队列；请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
@@ -129,6 +130,7 @@
 
 #### Upgrade impact and known limitations
 
+- This is a prerelease of the 0.2 series. Beta installers use the dedicated desktop update channel, and stable-channel users can download the beta installer from its release page.
 - The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation. Repository-local hooks require user-global trusted_hook_projects approval and cannot self-authorize; private-network HTTP hooks require explicit allow_private_network: true. The script sandbox exposes no host process/environment, module loader or direct file/network APIs; WASM linear memory is capped at 64 MiB and the stack at 1 MiB.
 - Code intelligence requires available, configured language servers. Bounded checkpoints do not replace project backups. Cache effectiveness depends on providers, requests and history changes; no fixed hit rate is guaranteed.
 - The database automatically migrates to version 20, preserving user data, migrating historical task settlement facts and adding historical full-text indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading; mixed-version editing has not been separately qualified.
