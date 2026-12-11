@@ -26,3 +26,5 @@
 - [Office严格Provider输入合同](office-strict-provider-contract.json)：补齐当前严格协议的明确null占位，原完整7项8断言；保留504/935部分CI事实和正常push并发拒绝/普通同步证据。
 
 - [信号透传与 hook 来源复核](signal-and-hook-source-review.json)：macOS 原生名称、真实轮次回调11项75断言及整例预算；保留首次失败和共享 tree 未提交 LSP 用例的准确边界。
+
+- [完整 Linux 的技能引用合同修复](skill-reference-contract-repair.json)：935份完整文件结果、真实父/复核SkillTool读取三项17断言及权限/资格合同，保留共享tree失败和新CI实际dispatch事实。

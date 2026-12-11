@@ -1,0 +1,94 @@
+{
+  "version": "0.1.64",
+  "parent": "9b7b6f30963e8490f9a8568af85180ec2f10bea4",
+  "originalRun": {
+    "runID": 48745252925,
+    "source": "289032dff462c25bbd586edc0b26386426837169",
+    "linuxJobID": 149850555543,
+    "completedBackendFiles": 935,
+    "successfulBackendFiles": 932,
+    "failedFiles": [
+      "test/run-script-result-integrity.test.ts",
+      "test/provider-tool-structural-union.test.ts",
+      "test/work-artifact/review-skill-access.test.ts"
+    ],
+    "scope": "Actual all backend-file rows in uploaded Linux log. macOS/Windows and overall required-job outcome remain separate, still pending."
+  },
+  "repair": {
+    "file": "packages/opencorvus/test/work-artifact/review-skill-access.test.ts",
+    "failure": "Both parent/review roles loaded the real current 55-line document reference but asserted two retired sentences.",
+    "change": "Verify the current profile identity and concrete native column-width units/header guidance. Keep actual SkillTool metadata, security five-line read, execution permissions and missing_required_tool contract. Assert the four relevant skill records with arrayContaining so unrelated compatible skills can coexist.",
+    "productionChanged": false,
+    "firstLocalFailure": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/work-artifact/review-skill-access.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 1,
+      "elapsedSeconds": 37.581,
+      "log": "review-skill-current-reference.log"
+    },
+    "firstFailureCause": "Another owner uncommitted full_access auto-grant adds three compatible built-in skills. Original four records were all correct; exact whole-list equality failed before document checks. No peer production changes adopted.",
+    "originalCompleteFile": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/work-artifact/review-skill-access.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 41.687,
+      "log": "review-skill-current-reference-final.log"
+    },
+    "pass": 3,
+    "assertions": 17
+  },
+  "sourceDelivery": {
+    "push": {
+      "command": [
+        "python",
+        ".scratch/release-0.1.64/push-signal-hook.py"
+      ],
+      "cwd": ".",
+      "exitCode": 0,
+      "elapsedSeconds": 419.371,
+      "log": "signal-hook-push.log"
+    },
+    "actualCI": {
+      "source": "9b7b6f30963e8490f9a8568af85180ec2f10bea4",
+      "runID": 48757572073,
+      "createdAt": "2026-12-11T09:48:24Z",
+      "event": "workflow_dispatch",
+      "workflow": ".github/workflows/test.yml",
+      "testFiles": "",
+      "scope": "complete suite, isolated existing manual concurrency",
+      "dispatchResponse": {
+        "workflow_run_id": 48757572073,
+        "run_url": "https://api.github.com/repos/yangheng95/opencorvus/actions/runs/48757572073",
+        "html_url": "https://github.com/yangheng95/opencorvus/actions/runs/48757572073"
+      }
+    },
+    "reconciliation": "Actual dispatch completed before the attempted private deferral. Existing receipt was reconciled, obsolete deferral removed, and no repeat dispatch or cancellation occurred."
+  },
+  "docs": {
+    "command": [
+      "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+      "run",
+      "docs:check"
+    ],
+    "cwd": ".",
+    "exitCode": 0,
+    "elapsedSeconds": 6.038,
+    "log": "skill-reference-final-docs.log"
+  },
+  "unmet": [
+    "New exact repaired source complete three-platform CI with all required jobs",
+    "Canonical native and paired website publication",
+    "Public and visible bundled bilingual verification"
+  ],
+  "realExternalModelRequests": 0
+}
