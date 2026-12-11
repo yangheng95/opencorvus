@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
+import type { Event } from "@opencorvus-ai/sdk"
 import type { ChannelAdapter, IncomingMessage } from "../src/adapter"
 import { sdkMock } from "./sdk-mock"
 
@@ -179,10 +180,9 @@ describe("channel runtime channel protocol", () => {
     expect(sent).toEqual(["ch-1:root-1:Failed to handle message."])
   })
 
-  test("publishes Task completion back to the bound discord thread", async () => {
+  test("publishes successive Task settlements to the bound Discord thread", async () => {
     const sent: string[] = []
-    const uploads: Array<{ channel: string; thread: string; filename: string; title?: string }> = []
-    const a = adapter("discord", sent, uploads)
+    const a = adapter("discord", sent, [])
     const core = new ChannelRuntime({ channelProtocol: true }) as unknown as {
       adapters: ChannelAdapter[]
       client: {
@@ -216,22 +216,34 @@ describe("channel runtime channel protocol", () => {
 
     await core.handleMessage(incoming("discord", "run evaluation"))
     await core.handleEvent({
-      type: "task.completed",
+      type: "task.settled",
       properties: {
         taskID: "task_2",
-        status: "completed",
+        ingressID: "ingress_initial_evaluation",
+        dispositionID: "disposition_initial_evaluation",
         summary: "All checks passed",
       },
-    })
+    } satisfies Extract<Event, { type: "task.settled" }>)
+    await core.handleEvent({
+      type: "task.settled",
+      properties: {
+        taskID: "task_2",
+        ingressID: "ingress_follow_up_evaluation",
+        dispositionID: "disposition_follow_up_evaluation",
+        summary: "",
+      },
+    } satisfies Extract<Event, { type: "task.settled" }>)
 
-    expect(sent).toEqual(["ch-1:root-1:Task accepted: `task_2`", "ch-1:root-1:Task completed: All checks passed"])
-    expect(uploads).toHaveLength(0)
+    expect(sent).toEqual([
+      "ch-1:root-1:Task accepted: `task_2`",
+      "ch-1:root-1:Task update: All checks passed",
+      "ch-1:root-1:Task settled",
+    ])
   })
 
-  test("hydrates task completion bindings from durable task bindings after runtime restart", async () => {
+  test("hydrates Task thread bindings for a settlement after runtime restart", async () => {
     const sent: string[] = []
-    const uploads: Array<{ channel: string; thread: string; filename: string; title?: string }> = []
-    const a = adapter("discord", sent, uploads)
+    const a = adapter("discord", sent, [])
     const bindingCalls: Array<unknown> = []
     const core = new ChannelRuntime({ channelProtocol: true }) as unknown as {
       adapters: ChannelAdapter[]
@@ -273,17 +285,17 @@ describe("channel runtime channel protocol", () => {
     }
 
     await core.handleEvent({
-      type: "task.completed",
+      type: "task.settled",
       properties: {
         taskID: "task_3",
-        status: "completed",
+        ingressID: "ingress_after_restart",
+        dispositionID: "disposition_after_restart",
         summary: "Accepted after restart",
       },
-    })
+    } satisfies Extract<Event, { type: "task.settled" }>)
 
     expect(bindingCalls).toEqual([{ taskID: "task_3" }])
-    expect(sent).toEqual(["ch-durable:root-durable:Task completed: Accepted after restart"])
-    expect(uploads).toHaveLength(0)
+    expect(sent).toEqual(["ch-durable:root-durable:Task update: Accepted after restart"])
   })
 
   test("routes feishu messages through the shared channel protocol", async () => {
