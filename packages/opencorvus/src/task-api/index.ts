@@ -6,8 +6,17 @@ import {
   readMissionAcceptanceExtensionOutcome,
   requireAcceptanceScopeExtension,
 } from "@/mission/acceptance-extension"
-import { ActiveTaskExecutionReferenceSchema } from "@/engine/task-artifact-observation-schema"
-import { assertCurrentTaskArtifactObservation } from "@/engine/task-artifact-observation"
+import {
+  TaskObservationAnchorSchema,
+  sameTaskObservationAnchor,
+  type TaskObservationAnchor,
+} from "@/engine/task-observation-schema"
+import {
+  assertCurrentTaskObservationAnchor,
+  currentTaskObservationAnchor,
+  currentTaskObservationAnchorInTransaction,
+  taskHasUnsettledWorkInTransaction,
+} from "@/engine/task-observation"
 import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -45,11 +54,11 @@ import {
   requireSchedulerDelivery,
   schedulerDeliveryIdentity,
   schedulerTargetOccurrenceIdentity,
-  SchedulerTargetOccurrenceStaleError,
   schedulerSourceBodyInTransaction,
   settleSchedulerDeliveryInTransaction,
   type SchedulerDeliveryReceipt,
 } from "@/protocol/delivery"
+import { signalSchedulerMessageDrain } from "@/protocol/scheduler-drain-signal"
 import type { SchedulerEndpoint, SchedulerMessageKind } from "@/protocol/schema"
 import { EngineProtocol } from "@/engine/protocol"
 import { ensureGitProjectMetadata } from "@/engine/git-project-metadata"
@@ -107,7 +116,14 @@ import {
   type EngineInteractionStatus,
   type EngineMetadata,
 } from "@/engine/engine.sql"
-import { taskLifecycleProjectionInTransaction, taskLifecycleProjection } from "@/engine/task-lifecycle"
+import {
+  findPendingTaskStopWaveInTransaction,
+  isTaskStoppingInTransaction,
+  latestTaskIngressFrontierInTransaction,
+  listTaskStopWavesInTransaction,
+  taskStopCoversIngress,
+} from "@/engine/task-stop-fence"
+import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import { OperatorSteerRequestConflictError } from "@/engine/agent-coordination-errors"
 import { insertEngineArtifact } from "@/engine/artifact"
 import { buildObservationCleanupRowsForTask, settleBuildObservationCleanup } from "@/engine/build-observation-cleanup"
@@ -147,7 +163,7 @@ import {
   UpdateGoalTitleInput,
   UpdateTaskChecksInput,
 } from "@/engine/model"
-import { budgetRow, deriveTitle, progressStatus } from "@/engine/helpers"
+import { budgetRow, deriveTitle } from "@/engine/helpers"
 import { orchestratorState } from "@/engine/orchestrator-state"
 import { writeTaskChecks } from "@/engine/checks"
 import {
@@ -160,30 +176,13 @@ import {
   type DispatchTaskLoopResult,
   taskCwd,
 } from "@/engine/task-root-ingress-delivery"
-import { openTaskForContinuationInTransaction } from "@/engine/task-intent-open"
 import {
   applyGoalGraphMutationInTransaction,
   type ApplyGoalGraphMutationInput,
 } from "@/engine/persist"
 import { EngineInteraction } from "@/engine/interaction"
-import { terminalTask } from "@/engine/state"
 import { prepareTaskAttachmentAppends, type TaskInputFileRef } from "@/engine/task-file-reference"
 import { requireTaskInCurrentProject } from "@/engine/task-project-read"
-import { findTaskCompletionDecisionForTerminalTime } from "@/engine/completion-decision-read"
-import {
-  requireCurrentTerminalLifecycleReference,
-  TerminalLifecycleReferenceSchema,
-  type TerminalLifecycleReference,
-} from "@/engine/terminal-lifecycle-reference"
-import { sameTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference-schema"
-import {
-  deriveTaskStatus,
-  isTaskActive,
-  isTaskCancelled,
-  isTaskCompleted,
-  isTaskFailed,
-  isTaskTerminal,
-} from "@/engine/task-status"
 import { persistTask } from "@/engine/pipeline"
 import { SessionPromptState } from "@/session/prompt/state"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -214,13 +213,14 @@ import {
 } from "@/engine/cancellation-scope"
 import { createTaskCancellationIncomplete } from "@/engine/cancellation-error"
 import {
+  TASK_STOP_SETTLED_EVENT_TYPE,
   TaskCancellationOrigin,
   type TaskCancellationOrigin as TaskCancellationOriginValue,
 } from "@/engine/cancellation-origin"
 import {
   findPendingTaskCancellationRequestEvent,
   pendingTaskCancellationProjection,
-  taskCancellationProjection,
+  settledTaskStopProjection,
 } from "@/engine/cancellation-projection"
 import { collectTaskAgentLifecycleHandles, requestTaskAgentLifecycleCancellation } from "@/engine/task-agent-lifecycle"
 import {
@@ -273,6 +273,7 @@ import {
 } from "@/mission/acceptance-gap"
 import {
   appendTaskAcceptanceLedgerRevisionInTransaction,
+  currentTaskAcceptanceRepair,
   readLatestTaskAcceptanceLedger,
   MissionAcceptanceLedgerConflictError,
 } from "@/mission/acceptance-ledger"
@@ -412,23 +413,14 @@ export const SessionDeletionInProgressError = NamedError.create(
     .strict(),
 )
 
-export const TaskCancellationLifecycleConflictError = NamedError.create(
-  "TaskCancellationLifecycleConflictError",
-  z.object({
-    message: z.string(),
-    taskID: z.string(),
-    lifecycle: z.enum(["completed", "failed"]),
-  }),
-)
-
 export const MissionTaskResumeLifecycleConflictError = NamedError.create(
   "MissionTaskResumeLifecycleConflictError",
   z.object({
     message: z.string(),
     taskID: z.string(),
-    reviewedTerminalLifecycleReference: TerminalLifecycleReferenceSchema,
-    currentTerminalLifecycleReference: TerminalLifecycleReferenceSchema.optional(),
-    currentLifecycle: z.enum(["active", "completed", "failed", "cancelled"]),
+    reviewedTaskObservation: TaskObservationAnchorSchema,
+    currentTaskObservation: TaskObservationAnchorSchema,
+    currentStatus: z.enum(["running", "inactive"]),
   }),
 )
 
@@ -608,10 +600,9 @@ function appendTaskDeletedBoundaryInTransaction(db: Database.TxOrDb, task: TaskR
     )
     .get()
   if (existing) return
-  const lifecycle = taskLifecycleProjectionInTransaction(db, task.id)
   EngineProtocol.emitInTransaction(
     Event.TaskDeleted,
-    { taskID: task.id, executionEpoch: lifecycle.epoch, summary: "Task deleted by explicit operator action" },
+    { taskID: task.id, summary: "Task deleted by explicit operator action" },
     { source: "task.delete", taskID: task.id },
   )
   const project = db
@@ -624,7 +615,6 @@ function appendTaskDeletedBoundaryInTransaction(db: Database.TxOrDb, task: TaskR
     Event.TaskDeleted,
     {
       taskID: task.id,
-      executionEpoch: lifecycle.epoch,
       summary: "Task deleted by explicit operator action",
     },
     { projectID: project.id, directory: Filesystem.resolve(project.directory) },
@@ -665,7 +655,7 @@ function publishSideChatDeletedInTransaction(session: Session.Info): void {
   }, owner)
 }
 
-function assertTasksRemainTerminalForPhysicalDelete(db: Database.TxOrDb, tasks: readonly TaskRow[]): void {
+function assertTasksRemainIdleForPhysicalDelete(db: Database.TxOrDb, tasks: readonly TaskRow[]): void {
   for (const expected of tasks) {
     const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, expected.id)).get()
     const current = persisted ? projectTaskRowInTransaction(db, persisted) : undefined
@@ -673,12 +663,13 @@ function assertTasksRemainTerminalForPhysicalDelete(db: Database.TxOrDb, tasks: 
       !current ||
       current.project_id !== expected.project_id ||
       current.session_id !== expected.session_id ||
-      !isTaskTerminal(current)
+      current.activity_status !== "inactive" ||
+      current.stopping
     ) {
       throw createTaskCancellationIncomplete({
         taskID: expected.id,
         handle: `physical Task deletion ${expected.id}`,
-        cause: "Task identity changed or the Task was reopened after execution settlement",
+        cause: "Task identity changed or new work started after execution settlement",
       })
     }
   }
@@ -825,6 +816,7 @@ export interface CancelTaskOptions extends TaskCancellationSettlementOptions {
 
 type TaskCancellationOperation = {
   promise: Promise<boolean>
+  requestEventID: Promise<string>
   options: CancelTaskOptions
 }
 
@@ -832,7 +824,7 @@ const cancellationOperations = new Map<string, TaskCancellationOperation>()
 const CANCELLATION_CONVERGENCE_LEASE_MS = 10_000
 const CANCELLATION_CONVERGENCE_HEARTBEAT_MS = 2_000
 
-async function acquireCancellationConvergence(taskID: string) {
+async function acquireCancellationConvergence(taskID: string, requestEventID: string) {
   // The durable lease guarantees some process eventually acquires, so waiting
   // forever only hides a stuck owner. Past this deadline the caller fails, the
   // control-plane scan paces the Task under backoff, and a later scan retries.
@@ -840,23 +832,20 @@ async function acquireCancellationConvergence(taskID: string) {
   for (;;) {
     const now = Date.now()
     const claimed = Database.immediateTransaction((db) => {
-      const lifecycle = taskLifecycleProjectionInTransaction(db, taskID)
-      if (lifecycle.status === "cancelled") return undefined
-      if (lifecycle.status !== "cancelling" || !lifecycle.requestEventID) {
-        throw new Error(`Task ${taskID} has no durable cancellation request to converge`)
-      }
+      const pending = findPendingTaskStopWaveInTransaction(db, taskID)
+      if (!pending || pending.requestEventID !== requestEventID) return undefined
       const activationID = Identifier.ascending("activity")
       const ownerOccurrenceID = `task-cancellation:${process.pid}:${randomUUID()}`
       const acquired = acquireControlLeaseInTransaction(db, {
         target: "lifecycle",
-        targetID: lifecycle.requestEventID,
+        targetID: pending.requestEventID,
         ownerOccurrenceID,
         now,
         leaseMilliseconds: CANCELLATION_CONVERGENCE_LEASE_MS,
         leaseID: activationID,
       })
       if (!acquired.acquired) return false
-      return { activationID: acquired.lease.id, ownerOccurrenceID, requestEventID: lifecycle.requestEventID }
+      return { activationID: acquired.lease.id, ownerOccurrenceID, requestEventID: pending.requestEventID }
     })
     if (claimed === undefined) return undefined
     if (claimed) {
@@ -1103,11 +1092,15 @@ async function finishTaskOperatorMessage(taskID: string, accepted: { ingressID: 
   if (message.info.role !== "user") {
     throw new Error(`Task-root Message ${message.info.id} is not an accepted user Message.`)
   }
-  const userMessage = projectPersistedTaskMessage({ info: message.info, parts: message.parts }, taskID)
   const wakeStatus = await dispatchPersistedTaskLoop(taskID, ingressID)
   if (wakeStatus === "ignored") {
     throw new Error(`Task ${taskID} operator message was recorded, but the orchestrator wake was ignored.`)
   }
+  const latest = Database.transaction((db) => {
+    const task = requireTaskInCurrentProject(taskID)
+    return getTaskRootMessageInTransaction(db, task, message.info.id)
+  })
+  const userMessage = projectPersistedTaskMessage({ info: latest.info, parts: latest.parts }, taskID)
   return { ingressID, userMessage, wakeStatus }
 }
 
@@ -1344,21 +1337,11 @@ async function prepareProject(project?: string) {
 }
 
 function taskSummary(rows: TaskRow[]) {
-  const completed = rows
-    .filter((row) => typeof row.time_completed === "number")
-    .map((row) => (row.time_completed ?? 0) - row.time_started)
-    .filter((value) => value > 0)
-    .sort((a, b) => a - b)
-
+  const running = rows.filter((row) => row.activity_status === "running").length
   return {
     total_tasks: rows.length,
-    open_tasks: rows.filter((row) => !isTaskTerminal(row)).length,
-    running_tasks: rows.filter((row) => isTaskActive(row)).length,
-    blocked_tasks: 0,
-    completed_tasks: rows.filter((row) => isTaskCompleted(row)).length,
-    failed_tasks: rows.filter((row) => isTaskFailed(row)).length,
-    cancelled_tasks: rows.filter((row) => isTaskCancelled(row)).length,
-    median_completion_ms: completed.length === 0 ? undefined : completed[Math.floor((completed.length - 1) / 2)],
+    running_tasks: running,
+    inactive_tasks: rows.length - running,
   }
 }
 
@@ -1689,22 +1672,11 @@ export namespace EngineService {
     const task = requireTaskInCurrentProject(target.task_id)
     const occurrenceIDs = schedulerTargetOccurrenceIdentity(delivery.id)
     const rootKind = delivery.source.kind === "mission_scheduler" ? "mission" : "orchestrator"
-    const expectedEpoch = delivery.message.target_task_execution_epoch
-    if (expectedEpoch === null) {
-      throw new Error(`Scheduler Task delivery ${delivery.id} has no target Task occurrence.`)
-    }
-    const currentEpoch = Database.use((db) => taskLifecycleProjectionInTransaction(db, task.id).epoch)
-    if (currentEpoch !== expectedEpoch) {
-      throw new Error(
-        `Scheduler Task delivery ${delivery.id} targets epoch ${expectedEpoch}, current Task epoch is ${currentEpoch}.`,
-      )
-    }
     const deliveryReference = SchedulerDeliveryReference.parse({
       eventID: delivery.event.id,
       inboxID: delivery.id,
       sequence: delivery.event.sequence,
       threadID: delivery.message.thread_id,
-      targetTaskExecutionEpoch: expectedEpoch,
       ...(delivery.event.replyTo ? { replyTo: delivery.event.replyTo } : {}),
     })
     const bundle = await buildTaskSessionMessageBundle(
@@ -1736,25 +1708,16 @@ export namespace EngineService {
         Database.use((db) => {
           const persistedTask = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, task.id)).get()
           const currentTask = persistedTask ? projectTaskRowInTransaction(db, persistedTask) : undefined
-          if (!currentTask || !isTaskActive(currentTask) || currentTask.session_id !== target.root_session_id) {
+          if (!currentTask || taskDeletedInTransaction(db, task.id) || currentTask.session_id !== target.root_session_id) {
             throw new Error(
-              `Scheduler delivery ${delivery.id} cannot materialize into Task ${task.id} after its active root changed.`,
+              `Scheduler delivery ${delivery.id} cannot materialize into Task ${task.id} after its root changed or was deleted.`,
             )
-          }
-          const committedEpoch = taskLifecycleProjectionInTransaction(db, task.id).epoch
-          if (committedEpoch !== expectedEpoch) {
-            throw new SchedulerTargetOccurrenceStaleError({
-              message: `Scheduler delivery ${delivery.id} targets stale Task ${task.id} epoch ${expectedEpoch}; current epoch is ${committedEpoch}.`,
-              taskID: task.id,
-              expectedEpoch,
-              currentEpoch: committedEpoch,
-            })
           }
           const currentBody = schedulerSourceBodyInTransaction(db, {
             source: delivery.source,
             sourceMessageID: delivery.message.source_message_id,
             sourcePartID: delivery.message.source_part_id,
-            sourceTerminalEventID: delivery.message.source_terminal_event_id,
+            sourceSettlementEventID: delivery.message.source_settlement_event_id,
           })
           if (currentBody !== input.message) {
             throw new Error(`Scheduler delivery ${delivery.id} source body changed before Task materialization.`)
@@ -2455,10 +2418,10 @@ export namespace EngineService {
     )
     try {
       // Ingress facts are immutable: explicit Task deletion cascades them, and
-      // ordinary cancellation never rewrites or deletes accepted history.
-      if (!isTaskTerminal(task)) {
+      // ordinary wave stops never rewrite or delete accepted history.
+      if (task.activity_status === "running" || task.stopping) {
         if (!options?.origin) {
-          throw new Error(`deleteTask requires cancellation origin while task ${taskID} is non-terminal.`)
+          throw new Error(`deleteTask requires cancellation origin while task ${taskID} is running.`)
         }
         await cancelTask(taskID, { ...options, origin: options.origin })
         task = requireTaskInCurrentProject(taskID)
@@ -2476,15 +2439,16 @@ export namespace EngineService {
         },
         options,
       )
+      await Worktree.releaseManagedWorktreeTaskOwners(task.id)
       const cleanupTarget = taskCleanupTarget(task)
       await settleTaskCleanupOwners([cleanupTarget])
       if (options?.projectDeletionAdmission) return true
       // Explicit Task deletion is an immutable tombstone boundary. The Task
-      // creation input, Session/Message graph, effects, lifecycle, interactions,
+      // creation input, Session/Message graph, effects, interactions,
       // progress and Artifacts remain one replayable fact graph; ordinary
       // queries hide the aggregate by reducing the tombstone.
       Database.immediateTransaction((db) => {
-        assertTasksRemainTerminalForPhysicalDelete(db, [task])
+        assertTasksRemainIdleForPhysicalDelete(db, [task])
         deadLetterSchedulerTaskDeliveriesInTransaction(db, {
           taskIDs: [task.id],
           errorName: "SchedulerRecipientDeletedError",
@@ -2522,11 +2486,11 @@ export namespace EngineService {
         executionCancellationOrigin,
       )
       try {
-        // Ingress facts are immutable: explicit Task deletion cascades them, and
-        // ordinary cancellation never rewrites or deletes accepted history.
-        if (!isTaskTerminal(task)) {
+        // Ingress facts are immutable: explicit Task archive settles any live wave
+        // without rewriting accepted history.
+        if (task.activity_status === "running" || task.stopping) {
           if (!options?.origin) {
-            throw new Error(`setTaskArchived requires cancellation origin while task ${taskID} is non-terminal.`)
+            throw new Error(`setTaskArchived requires cancellation origin while task ${taskID} is running.`)
           }
           await cancelTask(taskID, { ...options, origin: options.origin })
           task = requireTaskInCurrentProject(taskID)
@@ -2544,6 +2508,7 @@ export namespace EngineService {
           },
           options,
         )
+        await Worktree.releaseManagedWorktreeTaskOwners(task.id)
         const timeUpdated = Date.now()
         const { pauseContinuousGoalForArchive } = await import("@/continuous-goal/store")
         Database.transaction((db) => {
@@ -2833,50 +2798,37 @@ export namespace EngineService {
   }
 
   export async function requestTaskCancellation(taskID: string, options: CancelTaskOptions) {
-    const task = requireTaskInCurrentProject(taskID)
-    if (isTaskCancelled(task)) {
-      await reconcileCancelledTaskPermissions(task.id)
-      return taskCancellationProjection(taskID)
-    }
-    if (isTaskTerminal(task)) {
-      const lifecycle = deriveTaskStatus(task) as "completed" | "failed"
-      throw new TaskCancellationLifecycleConflictError({
-        message: `Task ${taskID} is already ${lifecycle}; cancellation accepts only a nonterminal or cancelled Task.`,
-        taskID,
-        lifecycle,
-      })
-    }
-    const operation = cancelTask(taskID, options)
-    let convergenceFailure: unknown
-    void operation.catch((error) => {
-      convergenceFailure = error
-      log.error("accepted Task cancellation convergence failed", {
+    const joined = startTaskCancellationOperation(taskID, options)
+    void joined.promise.catch((error) => {
+      log.error("accepted Task stop convergence failed", {
         taskID,
         error: error instanceof Error ? error.message : String(error),
         errorName: error instanceof Error ? error.name : undefined,
       })
     })
-    const receiptDeadline = Date.now() + 1_000
-    while (Date.now() < receiptDeadline) {
-      if (convergenceFailure) throw convergenceFailure
-      const current = requireTaskInCurrentProject(taskID)
-      if (isTaskCancelled(current)) return taskCancellationProjection(taskID)
-      const pending = pendingTaskCancellationProjection(taskID)
-      if (pending) return pending
-      await Bun.sleep(5)
+    const requestEventID = await joined.requestEventID
+    const pending = pendingTaskCancellationProjection(taskID)
+    if (pending && pending.requestEventID === requestEventID) return pending
+    const settled = Database.use((db) => {
+      const wave = listTaskStopWavesInTransaction(db, taskID).find((w) => w.requestEventID === requestEventID)
+      return wave?.settledEventID ? settledTaskStopProjection(taskID, wave.settledEventID) : undefined
+    })
+    if (settled) return settled
+    await joined.promise
+    const afterSettle = Database.use((db) => {
+      const wave = listTaskStopWavesInTransaction(db, taskID).find((w) => w.requestEventID === requestEventID)
+      return wave?.settledEventID ? settledTaskStopProjection(taskID, wave.settledEventID) : undefined
+    })
+    if (!afterSettle) {
+      throw new Error(`Task ${taskID} stop wave ${requestEventID} did not produce a projection`)
     }
-    throw new Error(`Task ${taskID} cancellation did not persist an accepted receipt within 1000ms`)
+    return afterSettle
   }
 
   /**
-   * Drive one Task's requested cancellation to convergence.
+   * Drive one Task's requested stop wave to convergence.
    *
-   * A cancellation that fails midway leaves the Task in `cancelling`, where
-   * every ingress reduces to a state no fact append can leave. Running this
-   * only at project bootstrap made a restart the sole escape; the control-plane
-   * scan calls it on every pass over a `cancelling` Task instead.
-   *
-   * Returns whether a pending request existed.
+   * Returns whether a pending stop request existed.
    */
   export async function reconcilePendingTaskCancellation(taskID: string): Promise<boolean> {
     const pending = findPendingTaskCancellationRequestEvent(taskID)
@@ -2887,25 +2839,9 @@ export namespace EngineService {
 
   export async function reconcilePendingTaskCancellations(): Promise<number> {
     const rows = listProjectTasks(Instance.project.id, Number.MAX_SAFE_INTEGER)
-      .filter((task) => isTaskActive(task) || isTaskCancelled(task))
     const operations: Promise<void>[] = []
     let recovered = 0
     for (const row of rows) {
-      if (isTaskCancelled(row)) {
-        // Older runtimes could commit Task cancellation while an Ask-me
-        // decision remained pending. Retire it through the same ledger writer;
-        // the original terminal Task event and completed effects stay intact.
-        operations.push(
-          reconcileCancelledTaskPermissions(row.id).then(() => undefined).catch((error) => {
-            log.error("cancelled Task permission reconciliation failed", {
-              taskID: row.id,
-              error: error instanceof Error ? error.message : String(error),
-            })
-            throw error
-          }),
-        )
-        continue
-      }
       const pending = findPendingTaskCancellationRequestEvent(row.id)
       if (!pending) continue
       operations.push(
@@ -2914,7 +2850,7 @@ export namespace EngineService {
             recovered += 1
           })
           .catch((error) => {
-            log.error("recovered Task cancellation convergence failed", {
+            log.error("recovered Task stop convergence failed", {
               taskID: row.id,
               requestEventID: pending.requested.id,
               error: error instanceof Error ? error.message : String(error),
@@ -2925,11 +2861,8 @@ export namespace EngineService {
     }
     const settled = await Promise.allSettled(operations)
     const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
-    // Each failure is already recorded per Task above. Rethrowing here would
-    // discard that isolation and let one stuck cancellation fail project open,
-    // which strands every other Task in the Project behind it.
     if (failures.length > 0) {
-      log.error("pending Task cancellations remain unconverged after recovery", {
+      log.error("pending Task stops remain unconverged after recovery", {
         failed: failures.length,
         attempted: operations.length,
       })
@@ -2937,24 +2870,28 @@ export namespace EngineService {
     return recovered
   }
 
-  export async function reconcileCancelledTaskPermissions(taskID: string): Promise<number> {
-    const boundary = Database.immediateTransaction(() => {
-      const task = requireTaskInCurrentProject(taskID)
-      if (!isTaskCancelled(task)) return
-      return {
-        task,
-        cancellation: taskCancellationProjection(taskID),
-        requestIDs: PermissionAuthority.pendingForTask(taskID).map((request) => request.id),
-      }
-    })
-    if (!boundary || boundary.requestIDs.length === 0) return 0
-    const { task, cancellation, requestIDs } = boundary
-    const handles = await collectTaskAgentLifecycleHandles(task)
-    return PermissionAuthority.cancelPendingForSessions(handles.sessionIDs, cancellation.reason, "system", { requestIDs })
+  export function cancelTask(taskID: string, options: CancelTaskOptions): Promise<boolean> {
+    return startTaskCancellationOperation(taskID, options).promise
   }
 
-  export function cancelTask(taskID: string, options: CancelTaskOptions): Promise<boolean> {
-    return joinTaskCancellation(taskID, options, async (operationOptions) => {
+  function startTaskCancellationOperation(taskID: string, options: CancelTaskOptions): TaskCancellationOperation {
+    requireTaskInCurrentProject(taskID)
+    const existing = cancellationOperations.get(taskID)
+    if (existing) {
+      if (options.projectDeletionAdmission) existing.options.projectDeletionAdmission = options.projectDeletionAdmission
+      return existing
+    }
+    const operationOptions = { ...options }
+    const requestEventDeferred = Promise.withResolvers<string>()
+    let requestEventResolved = false
+    void requestEventDeferred.promise.catch(() => undefined)
+    const onRequestCommitted = (eventID: string) => {
+      if (requestEventResolved) return
+      requestEventResolved = true
+      requestEventDeferred.resolve(eventID)
+    }
+    const authority = RuntimeExecutionSettlement.reserve("task_cancellation", `task-cancellation:${taskID}`)
+    const operation = (async () => {
       const task = requireTaskInCurrentProject(taskID)
       const project = Project.get(task.project_id)
       if (!project) throw new NotFoundError({ message: `Project not found: ${task.project_id}` })
@@ -2963,31 +2900,23 @@ export namespace EngineService {
         ? runWithProjectDeletionIdentity({
             directory: project.worktree,
             projectDeletionAdmission: operationOptions.projectDeletionAdmission,
-            fn: () => cancelTaskOnce(taskID, operationOptions),
+            fn: () => cancelTaskOnce(taskID, operationOptions, onRequestCommitted),
           })
         : runWithIndependentProjectIdentity({
             directory: project.worktree,
-            fn: () => cancelTaskOnce(taskID, operationOptions),
+            fn: () => cancelTaskOnce(taskID, operationOptions, onRequestCommitted),
           })
+    })()
+    void operation.catch((error) => {
+      if (requestEventResolved) return
+      requestEventResolved = true
+      requestEventDeferred.reject(error)
     })
-  }
-
-  function joinTaskCancellation(
-    taskID: string,
-    options: CancelTaskOptions,
-    start: (operationOptions: CancelTaskOptions) => Promise<boolean>,
-  ): Promise<boolean> {
-    const task = requireTaskInCurrentProject(taskID)
-    if (isTaskCancelled(task)) return reconcileCancelledTaskPermissions(task.id).then(() => true)
-    const existing = cancellationOperations.get(taskID)
-    if (existing) {
-      if (options.projectDeletionAdmission) existing.options.projectDeletionAdmission = options.projectDeletionAdmission
-      return existing.promise
+    const joined: TaskCancellationOperation = {
+      promise: operation,
+      requestEventID: requestEventDeferred.promise,
+      options: operationOptions,
     }
-    const operationOptions = { ...options }
-    const authority = RuntimeExecutionSettlement.reserve("task_cancellation", `task-cancellation:${taskID}`)
-    const operation = start(operationOptions)
-    const joined = { promise: operation, options: operationOptions }
     authority.settleWith(operation)
     cancellationOperations.set(taskID, joined)
     void operation
@@ -2995,10 +2924,14 @@ export namespace EngineService {
         if (cancellationOperations.get(taskID) === joined) cancellationOperations.delete(taskID)
       })
       .catch(() => undefined)
-    return operation
+    return joined
   }
 
-  async function cancelTaskOnce(taskID: string, options: CancelTaskOptions): Promise<boolean> {
+  async function cancelTaskOnce(
+    taskID: string,
+    options: CancelTaskOptions,
+    onRequestCommitted?: (eventID: string) => void,
+  ): Promise<boolean> {
     const task = requireTaskInCurrentProject(taskID)
     if (!task.session_id) throw new Error(`Task ${taskID} has no root Session`)
     const origin = TaskCancellationOrigin.parse(options.origin)
@@ -3008,54 +2941,45 @@ export namespace EngineService {
         projectID: task.project_id,
       })
     }
+    let stopRequestedPub: Bus.Publication | undefined
     const cancellationRequest = Database.immediateTransaction((db) => {
       const current = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
-      if (!current) throw new NotFoundError({ message: `Task not found: ${taskID}` })
-      const lifecycle = taskLifecycleProjectionInTransaction(db, taskID)
-      if (lifecycle.status === "completed" || lifecycle.status === "failed") {
-        throw new TaskCancellationLifecycleConflictError({
-          message: `Task ${taskID} is already ${lifecycle.status}; cancellation accepts only an open or cancelled Task.`,
-          taskID,
-          lifecycle: lifecycle.status,
-        })
+      if (!current || taskDeletedInTransaction(db, taskID)) {
+        throw new NotFoundError({ message: `Task not found: ${taskID}` })
       }
-      if (lifecycle.status === "cancelled") return ProtocolStore.latestTaskEvent(taskID, "task.cancelled")!
-      if (lifecycle.status === "cancelling" && lifecycle.requestEventID) {
-        return ProtocolStore.requireEvent(lifecycle.requestEventID)
+      const existingPending = findPendingTaskStopWaveInTransaction(db, taskID)
+      if (existingPending) {
+        return ProtocolStore.requireEvent(existingPending.requestEventID)
       }
-      const requested = EngineProtocol.emitInTransaction(
-        Event.TaskCancellationRequested,
-        {
-          actor: origin.actor,
-          surface: origin.surface,
-          reason: origin.reason,
-          summary: `Cancellation requested: ${origin.reason}`,
-          execution_epoch: lifecycle.epoch,
-          ...(origin.messageID ? { messageID: origin.messageID } : {}),
-          ...(origin.toolCallID ? { toolCallID: origin.toolCallID } : {}),
-          ...(origin.toolPartID ? { toolPartID: origin.toolPartID } : {}),
-          ...(origin.missionID ? { missionID: origin.missionID } : {}),
-        },
-        {
-          source: origin.source,
-          taskID,
-          sessionID: origin.sessionID,
-          correlationID: origin.requestID,
-        },
-      )
+      const frontier = latestTaskIngressFrontierInTransaction(db, taskID)
+      const payload = {
+        taskID,
+        stopped_through_epoch: frontier.epoch,
+        stopped_through_sequence: frontier.sequence,
+        actor: origin.actor,
+        surface: origin.surface,
+        reason: origin.reason,
+        summary: `Stop requested: ${origin.reason}`,
+        ...(origin.messageID ? { messageID: origin.messageID } : {}),
+        ...(origin.toolCallID ? { toolCallID: origin.toolCallID } : {}),
+        ...(origin.toolPartID ? { toolPartID: origin.toolPartID } : {}),
+        ...(origin.missionID ? { missionID: origin.missionID } : {}),
+      }
+      const requested = EngineProtocol.emitInTransaction(Event.TaskStopRequested, payload, {
+        source: origin.source,
+        taskID,
+        sessionID: origin.sessionID,
+        correlationID: origin.requestID,
+      })
+      stopRequestedPub = Bus.publishOwnedInTransaction(Event.TaskStopRequested, payload)
       return requested
     })
+    onRequestCommitted?.(cancellationRequest.id)
+    await stopRequestedPub
     const parsedCancellation = findPendingTaskCancellationRequestEvent(taskID)
     if (!parsedCancellation || parsedCancellation.requested.id !== cancellationRequest.id) {
-      // A different process may have settled the same cancellation during
-      // Project identity acquisition or after the request transaction.
-      if (isTaskCancelled(requireTaskInCurrentProject(taskID))) {
-        await reconcileCancelledTaskPermissions(taskID)
-        return true
-      }
-      throw new Error(
-        `Task ${taskID} cancellation request ${cancellationRequest.id} is not the durable pending authority`,
-      )
+      // Another process may have already settled this stop wave.
+      return true
     }
     const cancellationOrigin = parsedCancellation.request.origin
     const { initializeProjectCleanupControl } = await import("@/project/bootstrap")
@@ -3073,10 +2997,10 @@ export namespace EngineService {
       ...(cancellationOrigin.toolPartID ? { toolPartID: cancellationOrigin.toolPartID } : {}),
       causationEventID: cancellationRequest.id,
     })
-    const convergenceOwner = await acquireCancellationConvergence(taskID)
+    const convergenceOwner = await acquireCancellationConvergence(taskID, cancellationRequest.id)
     if (!convergenceOwner) return true
     const logConvergenceStage = (stage: string) =>
-      log.info("Task cancellation convergence stage", {
+      log.info("Task stop convergence stage", {
         taskID,
         requestEventID: cancellationRequest.id,
         stage,
@@ -3089,14 +3013,10 @@ export namespace EngineService {
         task.session_id,
         executionCancellationOrigin,
       )
-      const taskDirectory = taskCwd(taskID)
       const decisions = createDecisionLog(taskID)
       const promptSettleInactivityMs = options.promptSettleInactivityMs ?? CANCEL_PROMPT_SETTLE_INACTIVITY_MS
       const ingressSettleInactivityMs = options.ingressSettleInactivityMs ?? CANCEL_INGRESS_SETTLE_INACTIVITY_MS
 
-      // Helper: log + decision_log breadcrumb when an abort cannot be proven.
-      // Cancellation success must mean the owned handle stopped; otherwise the
-      // route returns a typed conflict instead of stamping a false terminal task.
       const onAbortFailure = (label: string, err: unknown, refs: Record<string, unknown>): never => {
         log.warn(`${label} failed during cancelTask`, {
           taskID,
@@ -3112,8 +3032,7 @@ export namespace EngineService {
             ...refs,
             error: err instanceof Error ? err.message : String(err),
           }),
-          reason:
-            "session prompt or ingress settlement failed; cancellation is incomplete and task status was not marked cancelled.",
+          reason: "session prompt or ingress settlement failed; stop wave was not settled.",
         })
         throw createTaskCancellationIncomplete({ taskID, handle: label, cause: err })
       }
@@ -3121,7 +3040,7 @@ export namespace EngineService {
       convergenceOwner.assertActive()
       const lifecycle = await requestTaskAgentLifecycleCancellation({
         task,
-        reason: "task cancelled",
+        reason: "task stopped",
         handle: "task-api.cancel-task",
         origin: executionCancellationOrigin,
         signal: convergenceOwner.signal,
@@ -3151,8 +3070,7 @@ export namespace EngineService {
             error instanceof Error ? error.message : String(error),
           ),
         }),
-        reason:
-          "Task cancellation proved every task-owned physical prompt handle stopped before terminal status; historical lifecycle and coordination facts are not retention gates.",
+        reason: "Task stop proved every task-owned physical prompt handle stopped before settling the stop wave.",
       })
       convergenceOwner.assertActive()
       logConvergenceStage("task_root_ingress_waiting")
@@ -3160,51 +3078,119 @@ export namespace EngineService {
         task.session_id,
         ingressSettleInactivityMs,
         convergenceOwner.signal,
-      ).catch((err) => onAbortFailure("Task root ingress idle before cancellation terminal write", err, {}))
+      ).catch((err) => onAbortFailure("Task root ingress idle before stop settlement", err, {}))
       logConvergenceStage("task_root_ingress_idle")
       convergenceOwner.assertActive()
       await PermissionAuthority.cancelPendingForSessions(lifecycle.sessionIDs, cancellationOrigin.reason)
       convergenceOwner.assertActive()
       logConvergenceStage("permission_decisions_settled")
-      const terminalResult = await ProcessSupervisor.withTaskCancellationBarrier(
+      let stopSettledPub: Bus.Publication | undefined
+      let settledWave = false
+      await ProcessSupervisor.withTaskCancellationBarrier(
         taskID,
-        () =>
-          terminalTask(
-            task,
-            {
-              status: "cancelled",
-              error: "task cancelled",
-            },
-            "Task cancelled",
-            {
-              projectDir: taskDirectory,
-              cancellationRequest: { eventID: cancellationRequest.id },
-              transactionEffect(db) {
-                convergenceOwner.assertInTransaction(db)
-              },
-            },
-          ),
+        async () => {
+          Database.immediateTransaction((db) => {
+            convergenceOwner.assertInTransaction(db)
+            const currentPending = findPendingTaskStopWaveInTransaction(db, taskID)
+            if (!currentPending || currentPending.requestEventID !== cancellationRequest.id) return
+            const persistedTask = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
+            if (!persistedTask || taskDeletedInTransaction(db, taskID)) return
+            const now = Date.now()
+            const settledPayload = {
+              taskID,
+              stopped_through_epoch: currentPending.stoppedThroughEpoch,
+              stopped_through_sequence: currentPending.stoppedThroughSequence,
+              summary: "Task stopped",
+              reason: cancellationOrigin.reason,
+            }
+            const settledEvent = EngineProtocol.emitInTransaction(Event.TaskStopSettled, settledPayload, {
+              source: cancellationOrigin.source,
+              taskID,
+              sessionID: cancellationOrigin.sessionID,
+              causationID: cancellationRequest.id,
+              correlationID: cancellationOrigin.requestID,
+              emittedAt: now,
+            })
+            stopSettledPub = Bus.publishOwnedInTransaction(Event.TaskStopSettled, settledPayload)
+
+            const unsettledIngresses = db
+              .select()
+              .from(EngineTaskRootIngressTable)
+              .where(
+                and(
+                  eq(EngineTaskRootIngressTable.task_id, taskID),
+                  sql`NOT EXISTS (
+                    SELECT 1 FROM engine_artifact disposition
+                    WHERE disposition.task_id = ${EngineTaskRootIngressTable.task_id}
+                      AND disposition.kind = 'task_root_ingress_disposition'
+                      AND json_extract(disposition.payload, '$.ingress_id') = ${EngineTaskRootIngressTable.id}
+                  )`,
+                ),
+              )
+              .all()
+            for (const row of unsettledIngresses) {
+              if (
+                !taskStopCoversIngress(currentPending, {
+                  executionEpoch: row.execution_epoch,
+                  sequence: row.sequence,
+                })
+              ) {
+                continue
+              }
+              recordTaskRootIngressDispositionInTransaction(db, {
+                taskID,
+                ingressID: row.id,
+                executionEpoch: row.execution_epoch,
+                disposition: "terminal_inapplicable",
+                evidenceIDs: [settledEvent.id],
+                now,
+              })
+            }
+
+            if (cancellationOrigin.source !== "mission.delete" && persistedTask.session_id) {
+              const parsedCreator = TaskCreatorMetadata.safeParse(persistedTask.metadata)
+              if (parsedCreator.success && parsedCreator.data.actor === "mission") {
+                const creator = parsedCreator.data
+                const missionSession = db
+                  .select({ id: SessionTable.id })
+                  .from(SessionTable)
+                  .where(eq(SessionTable.id, creator.mission.session_id))
+                  .get()
+                if (missionSession && !Session.deletedInTransaction(db, creator.mission.session_id)) {
+                  enqueueSchedulerMessageInTransaction(db, {
+                    invocationID: `task-stopped:${settledEvent.id}`,
+                    kind: "notification",
+                    source: {
+                      kind: "task_scheduler",
+                      project_id: persistedTask.project_id,
+                      task_id: taskID,
+                      root_session_id: persistedTask.session_id,
+                    },
+                    target: {
+                      kind: "mission_scheduler",
+                      project_id: persistedTask.project_id,
+                      mission_id: creator.mission.id,
+                      session_id: creator.mission.session_id,
+                    },
+                    subject: `Task ${taskID} stopped`,
+                    sourceSettlementEventID: settledEvent.id,
+                  })
+                  Database.effect(() => signalSchedulerMessageDrain())
+                }
+              }
+            }
+            settledWave = true
+          })
+          await stopSettledPub
+        },
         { signal: convergenceOwner.signal },
       )
-      logConvergenceStage("terminal_committed")
-      if (!isTaskCancelled(terminalResult)) {
-        decisions.append({
-          phase: "cancel",
-          key: "terminal_race",
-          value: JSON.stringify({
-            taskID,
-            cancellationRequestEventID: cancellationRequest.id,
-            terminalStatus: deriveTaskStatus(terminalResult),
-          }),
-          reason: "A different terminal task transition committed before cancellation.",
-        })
-        throw createTaskCancellationIncomplete({
-          taskID,
-          handle: "task terminal race",
-          cause: new Error(
-            `Task ${taskID} reached ${deriveTaskStatus(terminalResult)} before cancellation could commit its terminal event.`,
-          ),
-        })
+      logConvergenceStage("stop_wave_settled")
+      if (settledWave) {
+        await Worktree.releaseManagedWorktreeTaskOwners(taskID)
+        // Any follow-up ingress queued after the stop frontier while the wave
+        // was stopping can now proceed immediately.
+        requestTaskControlScanInBackground(taskID, "task.stop.settled")
       }
       return true
     } finally {
@@ -3483,18 +3469,19 @@ export namespace EngineService {
       const tasksForDelete: TaskRow[] = []
       if (input?.deleteTasks) {
         for (const item of boundTasks) {
-          if (isTaskTerminal(item)) {
+          if (item.activity_status === "inactive" && !item.stopping) {
             tasksForDelete.push(item)
             continue
           }
           if (!input.cancellationOrigin) {
-            throw new Error(`deleteSession requires cancellation origin while task ${item.id} is non-terminal.`)
+            throw new Error(`deleteSession requires cancellation origin while task ${item.id} is running.`)
           }
           await cancelTask(item.id, { origin: input.cancellationOrigin })
           tasksForDelete.push(requireTaskInCurrentProject(item.id))
         }
         for (const item of tasksForDelete) {
           await awaitTaskRootIngressSettled(item, CANCEL_INGRESS_SETTLE_INACTIVITY_MS)
+          await Worktree.releaseManagedWorktreeTaskOwners(item.id)
         }
       }
       const cleanupTargets = tasksForDelete.map(taskCleanupTarget)
@@ -3519,7 +3506,7 @@ export namespace EngineService {
             }
             assertSessionDeletionPromptOwnersSettledInTransaction(db, ids)
             PermissionAuthority.assertRequestsSettledForSessionsInTransaction(db, ids)
-            assertTasksRemainTerminalForPhysicalDelete(db, tasksForDelete)
+            assertTasksRemainIdleForPhysicalDelete(db, tasksForDelete)
             deadLetterSchedulerSessionDeliveriesInTransaction(db, {
               sessionIDs: ids,
               errorName: "SchedulerRecipientDeletedError",
@@ -3636,7 +3623,7 @@ export namespace EngineService {
             )
           }
         }
-        assertTasksRemainTerminalForPhysicalDelete(db, tasksForDelete)
+        assertTasksRemainIdleForPhysicalDelete(db, tasksForDelete)
         deadLetterSchedulerSessionDeliveriesInTransaction(db, {
           sessionIDs: ids,
           errorName: "SchedulerRecipientDeletedError",
@@ -3759,40 +3746,21 @@ export namespace EngineService {
     }
   }
 
-  function missionTaskResumeLifecycleConflict(input: { task: TaskRow; reviewed: TerminalLifecycleReference }) {
-    const lifecycle = deriveTaskStatus(input.task)
+  function missionTaskResumeObservationConflict(input: { task: TaskRow; reviewed: TaskObservationAnchor }) {
+    const currentObservation = currentTaskObservationAnchor(input.task.id)
     return new MissionTaskResumeLifecycleConflictError({
-      message: `Task ${input.task.id} lifecycle is ${lifecycle}; re-query the Task and review its current terminal occurrence before resuming.`,
+      message: `Task ${input.task.id} observed state changed (status=${input.task.activity_status}, settled=${currentObservation.settled}); re-query the Task and review its current idle state before resuming.`,
       taskID: input.task.id,
-      reviewedTerminalLifecycleReference: input.reviewed,
-      ...(isTaskTerminal(input.task)
-        ? { currentTerminalLifecycleReference: requireCurrentTerminalLifecycleReference(input.task.id) }
-        : {}),
-      currentLifecycle: lifecycle,
+      reviewedTaskObservation: input.reviewed,
+      currentTaskObservation: currentObservation,
+      currentStatus: input.task.activity_status,
     })
-  }
-
-  function missionTaskCancellationAuthority(task: TaskRow) {
-    const terminalLifecycleReference = requireCurrentTerminalLifecycleReference(task.id)
-    const cancellation = taskCancellationProjection(task.id)
-    return {
-      kind: "cancellation_authority_required" as const,
-      task_id: task.id,
-      terminal_lifecycle_reference: terminalLifecycleReference,
-      cancellation: {
-        actor: cancellation.actor,
-        source: cancellation.source,
-        request_event_id: cancellation.requestEventID,
-        terminal_event_id: cancellation.terminalEventID,
-        reason: cancellation.reason,
-      },
-    }
   }
 
   export async function extendMissionTaskAcceptance(input: {
     taskID: string
     importer: CrossTaskArtifactImporter
-    activeExecutionReference: z.infer<typeof ActiveTaskExecutionReferenceSchema>
+    observedTaskAnchor: TaskObservationAnchor
     expectedAcceptanceLedgerArtifactID: string
     acceptanceGap: MissionAcceptanceGap
     completeEvidenceLocators: ArtifactReadLocator[]
@@ -3806,7 +3774,7 @@ export namespace EngineService {
       importer: input.importer,
     })
     const gap = MissionAcceptanceGapSchema.parse(input.acceptanceGap)
-    const reference = ActiveTaskExecutionReferenceSchema.parse(input.activeExecutionReference)
+    const observedAnchor = TaskObservationAnchorSchema.parse(input.observedTaskAnchor)
     const find = () =>
       Database.use((db) =>
         readMissionAcceptanceExtensionRequest(db, task.id, { toolCallID: input.importer.toolCallID }),
@@ -3819,45 +3787,46 @@ export namespace EngineService {
         r.panel_message_id !== input.importer.messageID ||
         r.tool_part_id !== input.toolPartID ||
         r.expected_ledger_artifact_id !== input.expectedAcceptanceLedgerArtifactID ||
-        canonicalJSONValue(r.active_execution_reference) !== canonicalJSONValue(reference) ||
+        canonicalJSONValue(r.observed_task_anchor) !== canonicalJSONValue(observedAnchor) ||
         canonicalJSONValue(r.acceptance_gap) !== canonicalJSONValue(gap)
       )
         throw new Error("Mission extension replay identity changed")
       const outcome = Database.use((db) => readMissionAcceptanceExtensionOutcome(db, task.id, r.ingress_artifact_id))
-      const lifecycle = taskLifecycleProjection(task.id)
+      const activeRepair = currentTaskAcceptanceRepair(task.id)
+      const running = Database.use(
+        (db) => taskHasUnsettledWorkInTransaction(db, task.id) && !isTaskStoppingInTransaction(db, task.id),
+      )
       return {
         kind: "accepted" as const,
         request_artifact_id: recorded.artifactID,
         ...r,
         application: outcome
           ? { ...outcome.outcome.result, outcome_artifact_id: outcome.artifactID }
-          : lifecycle.status !== "active" || lifecycle.epoch !== reference.executionEpoch
-            ? { kind: "inapplicable" as const, lifecycle: lifecycle.status, execution_epoch: lifecycle.epoch }
+          : !running || !activeRepair
+            ? { kind: "inapplicable" as const, status: running ? ("running" as const) : ("inactive" as const) }
             : { kind: "pending" as const },
       }
     }
     const previousRequest = find()
     if (previousRequest) return response(previousRequest)
     const validate = () => {
-      assertCurrentTaskArtifactObservation(
-        task.id,
-        { terminal_lifecycle_reference: null, active_execution_reference: reference },
-        "Mission acceptance extension",
-      )
-      const lifecycle = taskLifecycleProjection(task.id)
-      if (lifecycle.status !== "active")
-        throw new Error(`Mission extension requires active execution, received ${lifecycle.status}`)
+      const current = assertCurrentTaskObservationAnchor(task.id, observedAnchor, "Mission acceptance extension")
+      if (current.settled) {
+        throw new Error("Mission extension requires a running Task repair wave, received settled idle Task")
+      }
+      const activeRepair = currentTaskAcceptanceRepair(task.id)
       const previous = readLatestTaskAcceptanceLedger(task.id)
       if (
+        !activeRepair ||
         !previous ||
         previous.artifactID !== input.expectedAcceptanceLedgerArtifactID ||
-        previous.revision.execution_epoch !== reference.executionEpoch
+        activeRepair.artifactID !== input.expectedAcceptanceLedgerArtifactID
       )
         throw new MissionAcceptanceLedgerConflictError(
           task.id,
           input.expectedAcceptanceLedgerArtifactID,
           previous?.artifactID ?? null,
-          "Mission extension requires the current execution's exact ledger.",
+          "Mission extension requires the active repair wave's exact current ledger.",
         )
       requireAcceptanceScopeExtension(previous, gap)
     }
@@ -3868,7 +3837,7 @@ export namespace EngineService {
     )
     if (unreadEvidenceLocators.length)
       throw new MissionTaskResumeEvidenceError({
-        message: "Mission extension evidence requires complete reads from the observed execution.",
+        message: "Mission extension evidence requires complete reads from the observed Task state.",
         taskID: task.id,
         unreadEvidenceLocators,
       })
@@ -3899,7 +3868,7 @@ export namespace EngineService {
             tool_part_id: input.toolPartID,
             message_id: bundle.info.id,
             ingress_artifact_id: ingressID,
-            active_execution_reference: reference,
+            observed_task_anchor: observedAnchor,
             expected_ledger_artifact_id: input.expectedAcceptanceLedgerArtifactID,
             acceptance_gap: gap,
             time_accepted: now,
@@ -3940,7 +3909,7 @@ export namespace EngineService {
   export async function resumeMissionTask(input: {
     taskID: string
     importer: CrossTaskArtifactImporter
-    reviewedTerminalLifecycleReference: TerminalLifecycleReference
+    reviewedTaskObservation: TaskObservationAnchor
     expectedAcceptanceLedgerArtifactID: string | null
     acceptanceGap: MissionAcceptanceGap
     completeEvidenceLocators: ArtifactReadLocator[]
@@ -3948,10 +3917,10 @@ export namespace EngineService {
     artifactSources?: readonly CrossTaskArtifactSource[]
   }) {
     const artifactSources = CrossTaskArtifactSourceListSchema.parse(input.artifactSources ?? [])
-    const reviewed = TerminalLifecycleReferenceSchema.parse(input.reviewedTerminalLifecycleReference)
+    const reviewed = TaskObservationAnchorSchema.parse(input.reviewedTaskObservation)
     const acceptanceGap = MissionAcceptanceGapSchema.parse(input.acceptanceGap)
-    if (!sameTerminalLifecycleReference(acceptanceGap.reviewed_terminal_lifecycle_reference, reviewed)) {
-      throw new Error(`Mission acceptance gap ${acceptanceGap.gap_id} does not bind the reviewed terminal occurrence.`)
+    if (!sameTaskObservationAnchor(acceptanceGap.reviewed_task_observation, reviewed)) {
+      throw new Error(`Mission acceptance gap ${acceptanceGap.gap_id} does not bind the reviewed Task observation.`)
     }
     const evidenceLocators = z
       .array(ArtifactReadLocatorSchema)
@@ -3975,14 +3944,9 @@ export namespace EngineService {
         wake_status: "accepted" as const,
       }
     }
-    if (!isTaskTerminal(task)) throw missionTaskResumeLifecycleConflict({ task, reviewed })
-    const currentReference = requireCurrentTerminalLifecycleReference(input.taskID)
-    if (!sameTerminalLifecycleReference(reviewed, currentReference)) {
-      throw missionTaskResumeLifecycleConflict({ task, reviewed })
-    }
-    if (isTaskCancelled(task)) return missionTaskCancellationAuthority(task)
-    if (!isTaskCompleted(task) && !isTaskFailed(task)) {
-      throw missionTaskResumeLifecycleConflict({ task, reviewed })
+    const currentObservation = currentTaskObservationAnchor(input.taskID)
+    if (!currentObservation.settled || !sameTaskObservationAnchor(reviewed, currentObservation)) {
+      throw missionTaskResumeObservationConflict({ task, reviewed })
     }
 
     const completeKeys = new Set(input.completeEvidenceLocators.map(artifactReadLocatorKey))
@@ -4040,116 +4004,103 @@ export namespace EngineService {
         panelMessageID: input.importer.messageID,
         toolCallID: input.importer.toolCallID,
         toolPartID: input.toolPartID,
-        reviewedTerminalLifecycleReference: reviewed,
+        reviewedTaskObservation: reviewed,
         acceptanceLedgerRevisionArtifactID: acceptanceLedgerArtifactID,
         acceptanceGap,
       },
     })
     let durableReceipt: { artifactID: string; receipt: z.infer<typeof MissionTaskResumeReceiptSchema> } | undefined
-    try {
-      await SessionPromptState.runTaskRootIngress({
-        rootSessionID: task.session_id!,
-        wakeID: `mission-acceptance-resume:${input.importer.toolCallID}`,
-        run: async () => {
-          const committed = readMissionTaskResumeReceipt(input.taskID, { toolCallID: input.importer.toolCallID })
-          if (committed) {
-            assertMissionTaskResumeReceiptIdentity(committed, { ...input, acceptanceGap })
-            durableReceipt = committed
-            return
-          }
-          const persisted = await Session.persistMessageWithCommit(bundle, () => {
-            Database.use((db) => {
-              const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
-              if (!persisted) throw new NotFoundError({ message: `Task not found: ${input.taskID}` })
-              const current = projectTaskRowInTransaction(db, persisted)
-              if (!isTaskTerminal(current)) throw missionTaskResumeLifecycleConflict({ task: current, reviewed })
-              const transactionReference = requireCurrentTerminalLifecycleReference(input.taskID)
-              if (!sameTerminalLifecycleReference(reviewed, transactionReference)) {
-                throw missionTaskResumeLifecycleConflict({ task: current, reviewed })
-              }
-              if (isTaskCancelled(current)) throw missionTaskResumeLifecycleConflict({ task: current, reviewed })
-              persistPreparedCrossTaskArtifactImports(db, {
-                targetTaskID: input.taskID,
-                prepared: preparedImports.imports,
-                authorities: preparedImports.authorities,
-                timeCreated: now,
-              })
-              const artifactImports = listCrossTaskArtifactImportMappings(input.taskID).filter((mapping) =>
-                requestedImports.some((source) => sameCrossTaskArtifactImportSet([source], importsFromMappings([mapping]))),
-              )
-              if (!sameCrossTaskArtifactImportSet(importsFromMappings(artifactImports), requestedImports)) {
-                throw new Error(`Task ${input.taskID} resume did not persist its exact requested Artifact imports.`)
-              }
-              const openedTask = openTaskForContinuationInTransaction({ db, taskID: input.taskID, now })
-              appendTaskRewindClearedInTransaction(input.taskID, now, "mission.acceptance_resume")
-              const executionEpoch = taskLifecycleProjectionInTransaction(db, input.taskID).epoch
-              appendTaskAcceptanceLedgerRevisionInTransaction({
-                db,
-                taskID: input.taskID,
-                artifactID: acceptanceLedgerArtifactID,
-                executionEpoch,
-                expectedPreviousArtifactID: input.expectedAcceptanceLedgerArtifactID,
-                gap: acceptanceGap,
-                now,
-              })
-              const ingressArtifactID = persistMissionAcceptanceResumeIngressInTransaction(db, {
-                task: openedTask,
-                event,
-                now,
-              })
-              EngineProtocol.emitInTransaction(
-                Event.TaskMessageRecorded,
-                {
-                  taskID: input.taskID,
-                  source: "mission.acceptance_resume",
-                  summary: "Mission acceptance repair message recorded",
-                  messageID: bundle.info.id,
-                },
-                { taskID: input.taskID, sessionID: input.importer.sessionID, source: "mission.acceptance_resume" },
-              )
-              const receipt = MissionTaskResumeReceiptSchema.parse({
-                protocol: "mission-acceptance-resume-receipt",
-                task_id: input.taskID,
-                mission_id: input.importer.missionID,
-                mission_session_id: input.importer.sessionID,
-                panel_message_id: input.importer.messageID,
-                tool_call_id: input.importer.toolCallID,
-                tool_part_id: input.toolPartID,
-                message_id: bundle.info.id,
-                wake_id: bundle.info.id,
-                ingress_artifact_id: ingressArtifactID,
-                acceptance_ledger_revision_artifact_id: acceptanceLedgerArtifactID,
-                prior_terminal_lifecycle_reference: reviewed,
-                acceptance_gap: acceptanceGap,
-                artifact_sources: artifactSources,
-                artifact_imports: artifactImports,
-                time_accepted: now,
-              })
-              const artifactID = insertEngineArtifact(db, {
-                taskID: input.taskID,
-                kind: "mission_acceptance_resume_receipt",
-                label: "accepted",
-                payload: receipt,
-                timeCreated: now,
-              })
-              durableReceipt = { artifactID, receipt }
+    await SessionPromptState.runTaskRootIngress({
+      rootSessionID: task.session_id!,
+      wakeID: `mission-acceptance-resume:${input.importer.toolCallID}`,
+      run: async () => {
+        const committed = readMissionTaskResumeReceipt(input.taskID, { toolCallID: input.importer.toolCallID })
+        if (committed) {
+          assertMissionTaskResumeReceiptIdentity(committed, { ...input, acceptanceGap })
+          durableReceipt = committed
+          return
+        }
+        const persisted = await Session.persistMessageWithCommit(bundle, () => {
+          Database.use((db) => {
+            const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
+            if (!persisted || taskDeletedInTransaction(db, input.taskID)) {
+              throw new NotFoundError({ message: `Task not found: ${input.taskID}` })
+            }
+            const current = projectTaskRowInTransaction(db, persisted)
+            const transactionObservation = currentTaskObservationAnchorInTransaction(db, input.taskID)
+            if (!transactionObservation.settled || !sameTaskObservationAnchor(reviewed, transactionObservation)) {
+              throw missionTaskResumeObservationConflict({ task: current, reviewed })
+            }
+            persistPreparedCrossTaskArtifactImports(db, {
+              targetTaskID: input.taskID,
+              prepared: preparedImports.imports,
+              authorities: preparedImports.authorities,
+              timeCreated: now,
             })
+            const artifactImports = listCrossTaskArtifactImportMappings(input.taskID).filter((mapping) =>
+              requestedImports.some((source) => sameCrossTaskArtifactImportSet([source], importsFromMappings([mapping]))),
+            )
+            if (!sameCrossTaskArtifactImportSet(importsFromMappings(artifactImports), requestedImports)) {
+              throw new Error(`Task ${input.taskID} resume did not persist its exact requested Artifact imports.`)
+            }
+            appendTaskRewindClearedInTransaction(input.taskID, now, "mission.acceptance_resume")
+            appendTaskAcceptanceLedgerRevisionInTransaction({
+              db,
+              taskID: input.taskID,
+              artifactID: acceptanceLedgerArtifactID,
+              expectedPreviousArtifactID: input.expectedAcceptanceLedgerArtifactID,
+              gap: acceptanceGap,
+              now,
+            })
+            const ingressArtifactID = persistMissionAcceptanceResumeIngressInTransaction(db, {
+              task: current,
+              event,
+              now,
+            })
+            EngineProtocol.emitInTransaction(
+              Event.TaskMessageRecorded,
+              {
+                taskID: input.taskID,
+                source: "mission.acceptance_resume",
+                summary: "Mission acceptance repair message recorded",
+                messageID: bundle.info.id,
+              },
+              { taskID: input.taskID, sessionID: input.importer.sessionID, source: "mission.acceptance_resume" },
+            )
+            const receipt = MissionTaskResumeReceiptSchema.parse({
+              protocol: "mission-acceptance-resume-receipt",
+              task_id: input.taskID,
+              mission_id: input.importer.missionID,
+              mission_session_id: input.importer.sessionID,
+              panel_message_id: input.importer.messageID,
+              tool_call_id: input.importer.toolCallID,
+              tool_part_id: input.toolPartID,
+              message_id: bundle.info.id,
+              wake_id: bundle.info.id,
+              ingress_artifact_id: ingressArtifactID,
+              acceptance_ledger_revision_artifact_id: acceptanceLedgerArtifactID,
+              prior_task_observation: reviewed,
+              acceptance_gap: acceptanceGap,
+              artifact_sources: artifactSources,
+              artifact_imports: artifactImports,
+              time_accepted: now,
+            })
+            const artifactID = insertEngineArtifact(db, {
+              taskID: input.taskID,
+              kind: "mission_acceptance_resume_receipt",
+              label: "accepted",
+              payload: receipt,
+              timeCreated: now,
+            })
+            durableReceipt = { artifactID, receipt }
           })
-          if (persisted.info.role !== "user" || persisted.info.author !== "mission") {
-            throw new Error(`Mission acceptance-resume message ${persisted.info.id} has invalid persisted participant.`)
-          }
-        },
-      })
-    } catch (error) {
-      const current = requireTaskInCurrentProject(input.taskID)
-      if (isTaskCancelled(current)) return missionTaskCancellationAuthority(current)
-      throw error
-    }
+        })
+        if (persisted.info.role !== "user" || persisted.info.author !== "mission") {
+          throw new Error(`Mission acceptance-resume message ${persisted.info.id} has invalid persisted participant.`)
+        }
+      },
+    })
     if (!durableReceipt) throw new Error(`Mission acceptance-resume transaction committed without a receipt.`)
-    // The acceptance owner serializes the Message, epoch, ledger, ingress and
-    // receipt transaction. Reconciliation must begin only after that physical
-    // owner is released: activating the persisted ingress while still holding
-    // the same root owner would queue behind itself and deadlock.
     const wakeStatus: DispatchTaskLoopResult = await dispatchPersistedTaskLoop(
       input.taskID,
       durableReceipt.receipt.ingress_artifact_id,
@@ -4161,58 +4112,6 @@ export namespace EngineService {
       wake_status: wakeStatus,
     }
   }
-
-  /**
-   * An operator message resumes the Task it is addressed to.
-   *
-   * A Task is only terminal to the machinery, never to the operator: the thing
-   * they are looking at is a conversation with an agent, so telling it what to
-   * do next has to be the way to continue it. Before this, a message on a
-   * terminal Task woke a conversation-only Turn — the agent replied and no work
-   * happened — and resuming meant finding a separate control. That reads as the
-   * product being broken, and it is a second vocabulary for what the message
-   * already says.
-   *
-   * Reopening is one durable act: a new execution epoch, with the prior
-   * terminal occurrence left intact as an immutable fact at its old epoch. The
-   * message then lands on the new epoch as ordinary ingress. "Just asking a
-   * question" needs no mode of its own: the Orchestrator reuses the prior
-   * evidence, delivers its answer and closes this new epoch when no independent
-   * progress remains. An ingress-only no_action receipt does not close it.
-   *
-   * Cancelled reopens too. Cancellation ends an *occurrence*, which is why the
-   * ingress reduction calls it `terminal_inapplicable` for "a cancelled, closed,
-   * or superseded epoch" — the epoch, not the Task. Excluding it left one
-   * terminal state whose only exit was a dedicated Retry control, which is the
-   * exact shape this reform exists to remove: a state you cannot leave with an
-   * ordinary action. The "stray message" it was guarding against cannot happen —
-   * non-operator delivery can never obtain reopen authority, so the only thing
-   * that reaches here is the operator's own explicit message, and a person
-   * typing into a stopped conversation is asking for it to continue.
-   *
-   * Deletion is the boundary that does fence a reopen, and the tracked contract
-   * says so explicitly: `task.deleted` fences every new ingress, lease, reopen,
-   * scheduler, Artifact, and activity write. Acceptance refuses the ingress a
-   * moment later regardless, so without this guard a deleted Task would take an
-   * epoch bump for a message that is then refused.
-   */
-  function reopenTerminalTaskForOperatorMessage(taskID: string): void {
-    Database.transaction((db) => reopenTerminalTaskForOperatorMessageInTransaction(db, taskID))
-  }
-
-  function reopenTerminalTaskForOperatorMessageInTransaction(db: Database.TxOrDb, taskID: string): void {
-    const persisted = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
-    if (!persisted) throw new NotFoundError({ message: `Task not found: ${taskID}` })
-    if (taskDeletedInTransaction(db, taskID)) return
-    const current = projectTaskRowInTransaction(db, persisted)
-    if (!isTaskTerminal(current)) return
-    openTaskForContinuationInTransaction({ db, taskID, now: Date.now() })
-  }
-
-  /** The reopen rule is the whole contract of this change and is asserted
-   *  directly; driving it through the HTTP path would only add model config and
-   *  loop dispatch, neither of which this rule depends on. */
-  export const OperatorMessageResumeTestHooks = { reopenTerminalTaskForOperatorMessage }
 
   export async function handleTaskMessage(taskID: string, raw: z.input<typeof TaskMessageInput>) {
     const input = TaskMessageInput.parse(raw)
@@ -4306,12 +4205,11 @@ export namespace EngineService {
       acceptanceEffects: (db) => {
         preparedOverlay?.commitInTransaction(db)
         preparedAttachments?.commitInTransaction(db)
-        reopenTerminalTaskForOperatorMessageInTransaction(db, taskID)
       },
     }))
   }
 
-  /** A real goal-controller Message and its exact epoch/ingress commit together. */
+  /** A real goal-controller Message and its exact ingress commit together. */
   export async function deliverContinuousGoalMessage(input: {
     owner: import("@/continuous-goal/store").GoalOwner
     goal: import("@/continuous-goal/schema").ContinuousGoalView
@@ -4332,9 +4230,6 @@ export namespace EngineService {
     await Session.persistMessageWithCommit(bundle, () => {
       Database.use((db) => {
         admitGoalContinuation(input.owner, input.goal, input.request)
-        const lifecycle = taskLifecycleProjectionInTransaction(db, task.id)
-        if (lifecycle.status === "completed" || lifecycle.status === "failed")
-          openTaskForContinuationInTransaction({ db, taskID: task.id, now: bundle.info.time.created })
         ingressID = persistTaskRootMessageIngressInTransaction(db, {
           task, messageID: bundle.info.id, kind: "goal-controller", now: bundle.info.time.created,
         })
@@ -4377,7 +4272,7 @@ export namespace EngineService {
     return {
       appended: true,
       orchestratorWoken: wake.wakeStatus === "accepted",
-      status: deriveTaskStatus(requireTaskInCurrentProject(taskID)) as string,
+      status: requireTaskInCurrentProject(taskID).activity_status,
     }
   }
 }

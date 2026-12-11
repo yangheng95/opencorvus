@@ -1,20 +1,19 @@
 import z from "zod"
-import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference"
 import { MissionAcceptanceGapSchema } from "@/mission/acceptance-gap"
 import { ArtifactLocatorSchema } from "@opencorvus-ai/plugin/artifact-catalog"
-import { ActiveTaskExecutionReferenceSchema } from "@/engine/task-artifact-observation-schema"
+import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
 
 const PanelTaskAcceptanceLedger = z
   .object({
     artifact_id: z.string().min(1),
     revision: z.number().int().positive(),
-    execution_epoch: z.number().int().positive(),
     previous_revision_artifact_id: z.string().min(1).nullable(),
     gap: MissionAcceptanceGapSchema,
   })
   .strict()
 
-const PanelTaskStatus = z.enum(["active", "completed", "failed", "cancelled"])
+const PanelTaskStatus = z.enum(["running", "inactive"])
+const PanelTaskCancellationStatus = z.enum(["none", "cancelling"])
 export const PanelTaskFailureResult = z.object({
   source: z.string().optional(),
   title: z.string().optional(),
@@ -36,17 +35,16 @@ export const PanelQueryTaskListRow = z
     taskID: z.string(),
     title: z.string(),
     status: PanelTaskStatus,
+    cancellationStatus: PanelTaskCancellationStatus.optional(),
   })
   .strict()
 export const PanelQueryTaskSummaryRow = PanelQueryTaskListRow.extend({
   created: z.number().optional(),
   started: z.number(),
-  completed: z.number().optional(),
   error: z.string().optional(),
   result: PanelTaskResult,
   pendingInteractions: z.number().int().nonnegative().optional(),
-  terminal_lifecycle_reference: TerminalLifecycleReferenceSchema.optional(),
-  active_execution_reference: ActiveTaskExecutionReferenceSchema.optional(),
+  task_observation: TaskObservationAnchorSchema.optional(),
   acceptance_ledger: PanelTaskAcceptanceLedger.optional(),
   board: z.object({ headline: z.string().optional(), summary: z.string().optional() }).optional(),
   plan: z

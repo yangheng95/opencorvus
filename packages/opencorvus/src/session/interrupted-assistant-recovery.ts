@@ -2,13 +2,11 @@ import type { ToolExecutionOptions } from "ai"
 import { findAgentCoordinationRequest } from "@/engine/agent-coordination"
 import { AgentCoordinationActionSupersededError } from "@/engine/agent-coordination-errors"
 import { findDispatchLineageByToolExecution } from "@/engine/dispatch-lineage"
-import { listTaskRootIngresses } from "@/engine/task-root-fact-store"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import {
   recoverInterruptedDispatchAgentsPart,
   type DispatchAgentsRecoveryTool,
 } from "@/orchestrator/dispatch-agents-recovery"
-import { createTerminalConversationAuthority } from "@/orchestrator/terminal-conversation-authority"
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { recoverScheduledToolPart } from "@/scheduler/tool-recovery"
@@ -47,19 +45,6 @@ async function recoverInterruptedAgentCoordinationPart(input: {
   }
   const request = findAgentCoordinationRequest({ taskID, requestID: persistedInput.request_id })
   if (!request) throw new Error(`Recovered coordination request ${persistedInput.request_id} is missing`)
-  let terminalConversationAuthority: ReturnType<typeof createTerminalConversationAuthority> | undefined
-  if (persistedInput.decision === "acknowledge_terminal") {
-    const ingress = listTaskRootIngresses(taskID, request.payload.execution_epoch).find(
-      (candidate) => candidate.source === "engine_artifact" && candidate.source_id === request.artifactID,
-    )
-    if (!ingress)
-      throw new Error(`Recovered coordination request ${request.artifactID} has no exact Task-root ingress`)
-    terminalConversationAuthority = createTerminalConversationAuthority({
-      taskID,
-      ingressID: ingress.id,
-      event: { coordinationRequest: { requestID: request.artifactID } },
-    })
-  }
   const tool = createExactOrchestratorTool({
     toolID: "respond_agent_coordination",
     taskID,
@@ -69,7 +54,6 @@ async function recoverInterruptedAgentCoordinationPart(input: {
     // Recovery must not reinterpret that occurrence through mutable current
     // config, profile, package, or projected-agent defaults.
     dispatchAgents: [],
-    ...(terminalConversationAuthority ? { terminalConversationAuthority } : {}),
   })
   if (!tool?.execute) throw new Error("Recovered respond_agent_coordination Tool is no longer projected")
   const raw = await tool.execute(input.part.state.input, {

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
-import { appendTaskOpenedInTransaction, taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { isTaskStopping, latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
@@ -27,7 +29,6 @@ describe("active operator immutable ingress", () => {
           id: taskID, project_id: Instance.project.id, session_id: root.id, source: "test",
           product_pillar: "code", title: "Operator input", request: "Keep this exact input", time_created: now,
         }).run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.operator" })
       })
       const messageID = Identifier.ascending("message")
       const partID = Identifier.ascending("part")
@@ -54,20 +55,47 @@ describe("active operator immutable ingress", () => {
     } })
   })
 
-  test("reduces cancellation request and terminal outcome from one epoch fact stream", async () => {
+  test("reduces stop request and settled wave outcome from one stop-fence fact stream", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
       const taskID = Identifier.ascending("task")
       const root = await Session.create({ kind: "root", title: "Cancellation facts" })
       const now = Date.now()
-      Database.immediateTransaction((db) => {
+      const request = Database.immediateTransaction((db) => {
         db.insert(EngineTaskTable).values({ id: taskID, project_id: Instance.project.id, session_id: root.id, source: "test", product_pillar: "code", title: "Cancellation facts", request: "Cancel once", time_created: now }).run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.cancel" })
-        ProtocolStore.appendEventInTransaction({ kind: "command", type: "task.cancellation.requested", aggregate: "task", aggregate_id: taskID, task_id: null, session_id: root.id, source: "operator", emitted_at: now + 1, payload: { execution_epoch: 1, reason: "operator requested" } })
+        return EngineProtocol.emitInTransaction(
+          Event.TaskStopRequested,
+          {
+            taskID,
+            stopped_through_epoch: 1,
+            stopped_through_sequence: 0,
+            actor: "user",
+            surface: "api",
+            reason: "operator requested",
+            summary: "Stop requested: operator requested",
+          },
+          { source: "task.cancel", taskID, correlationID: "cancel-once", emittedAt: now + 1 },
+        )
       })
-      expect(taskLifecycleProjection(taskID)).toMatchObject({ epoch: 1, status: "cancelling" })
-      Database.immediateTransaction((db) => ProtocolStore.appendEventInTransaction({ kind: "event", type: "task.cancelled", aggregate: "task", aggregate_id: taskID, task_id: null, session_id: root.id, source: "host", emitted_at: now + 2, payload: { execution_epoch: 1, reason: "operator requested" } }))
-      expect(taskLifecycleProjection(taskID)).toMatchObject({ epoch: 1, status: "cancelled", terminalAt: now + 2 })
+      expect(isTaskStopping(taskID)).toBe(true)
+      Database.immediateTransaction(() =>
+        EngineProtocol.emitInTransaction(
+          Event.TaskStopSettled,
+          {
+            taskID,
+            stopped_through_epoch: 1,
+            stopped_through_sequence: 0,
+            reason: "operator requested",
+            summary: "Task stopped",
+          },
+          { source: "task.cancel", taskID, causationID: request.id, correlationID: "cancel-once", emittedAt: now + 2 },
+        ),
+      )
+      expect(isTaskStopping(taskID)).toBe(false)
+      expect(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, taskID))).toMatchObject({
+        requestEventID: request.id,
+        settledAt: now + 2,
+      })
     } })
   })
 })

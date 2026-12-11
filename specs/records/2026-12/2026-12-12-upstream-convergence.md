@@ -34,4 +34,8 @@
 
 ## 实际结果
 
-待实施与合并后补充，当前不宣称通过或已推送。
+已分三范围提交 e63025c99、56f40fc60、96deb4307。第二次 fetch 获得 b4744edc38；普通 merge 进入 9 个可解释冲突。四个源码文本冲突分别是迁移路径与上游相同 import 重叠、store 的新 Task observation/stop-fence 替换旧 status、ingress 的独立 Instance 归属 import，以及 agent 删除 TerminalConversationAuthority 的 import。保留上游当前语义并使用迁移后的唯一路径，不恢复旧状态读取。
+
+另外三个 modify/delete 是上游已删除的 terminal-conversation-authority、task-root-status-input 和 no-action-tool.test，当前本地只改其 import。全仓剩余引用仅在这三个旧文件自身和 agent 冲突内；解析 agent 后随上游删除，不保留兼容实现或过期测试。两个索引冲突中的上游导出/排查链接在本地合并结果其它位置已存在；保留本地新增 TaskPlan 记录，逐项确认链接仍保留，避免重复追加。原冲突文件已精确保存供审查。
+
+检查与真实验收仍待执行，当前不宣称通过或已推送。

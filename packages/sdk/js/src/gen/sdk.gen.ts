@@ -5158,7 +5158,7 @@ export class Control extends HeyApiClient {
              */
             max_bytes?: number
             /**
-             * One to eight exact Completion Decision Message identities or Host-returned continuations, each Message listed once.
+             * One to eight exact Task participant Message identities or Host-returned continuations, each Message listed once.
              */
             messages: Array<{
               /**
@@ -5166,11 +5166,11 @@ export class Control extends HeyApiClient {
                */
               byte_offset?: number
               /**
-               * Exact Message ID named by the current Completion Decision.
+               * Exact Message ID belonging to this Task Session.
                */
               messageID: string
               /**
-               * Exact Session ID named by the current Completion Decision.
+               * Exact Session ID belonging to this Task.
                */
               sessionID: string
               /**
@@ -5179,7 +5179,7 @@ export class Control extends HeyApiClient {
               text_part_id?: string
             }>
             /**
-             * Terminal source Task in the current Mission lineage.
+             * Source Task in the current Mission lineage.
              */
             taskID: string
           }
@@ -5232,7 +5232,7 @@ export class Control extends HeyApiClient {
                 }
             >
             /**
-             * Current failed child Task in this Mission lineage.
+             * Current child Task in this Mission lineage.
              */
             taskID: string
           }
@@ -5247,7 +5247,7 @@ export class Control extends HeyApiClient {
              */
             task_acceptances: Array<{
               /**
-               * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current terminal occurrence.
+               * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.
                */
               evidence_read_refs: Array<string>
               /**
@@ -5263,15 +5263,15 @@ export class Control extends HeyApiClient {
              */
             summary: string
             /**
-             * Complete current child-Task set and exact fully read evidence for each terminal occurrence.
+             * Complete current child-Task set and exact fully read evidence for each settled idle observation.
              */
             task_reviews: Array<{
               /**
-               * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current terminal occurrence.
+               * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.
                */
               evidence_read_refs: Array<string>
               /**
-               * Current terminal child Task reviewed before blocking this Mission.
+               * Current idle child Task reviewed before blocking this Mission.
                */
               task_id: string
             }>
@@ -5552,7 +5552,7 @@ export class Control extends HeyApiClient {
           }
         | {
             /**
-             * Full next ledger, retaining the original reviewed occurrence and all open grants; current_ledger_revision_artifact_id must name the active execution's exact current ledger. Use complete reads bound to the current active Task observation.
+             * Full next ledger, retaining the original reviewed observation anchor and all open grants; current_ledger_revision_artifact_id must name the active repair wave's exact current ledger. Use complete reads bound to the current Task observation.
              */
             acceptance_gap: {
               criteria: Array<
@@ -5576,18 +5576,9 @@ export class Control extends HeyApiClient {
                     responsibility:
                       | {
                           /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                            */
                           kind: "task_owner"
-                        }
-                      | {
-                          /**
-                           * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                           */
-                          failure_reference: {
-                            terminalEventID: string
-                          }
-                          kind: "task_initialization"
                         }
                       | {
                           kind: "workflow_node"
@@ -5620,18 +5611,9 @@ export class Control extends HeyApiClient {
                     responsibility:
                       | {
                           /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                            */
                           kind: "task_owner"
-                        }
-                      | {
-                          /**
-                           * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                           */
-                          failure_reference: {
-                            terminalEventID: string
-                          }
-                          kind: "task_initialization"
                         }
                       | {
                           kind: "workflow_node"
@@ -5664,18 +5646,9 @@ export class Control extends HeyApiClient {
                     responsibility:
                       | {
                           /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                            */
                           kind: "task_owner"
-                        }
-                      | {
-                          /**
-                           * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                           */
-                          failure_reference: {
-                            terminalEventID: string
-                          }
-                          kind: "task_initialization"
                         }
                       | {
                           kind: "workflow_node"
@@ -5706,7 +5679,7 @@ export class Control extends HeyApiClient {
           }
         | {
             /**
-             * Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the next execution epoch. The Host renders the visible Mission repair Message from this single structure.
+             * Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the repair wave. The Host renders the visible Mission repair Message from this single structure.
              */
             acceptance_gap: {
               criteria: Array<
@@ -5730,18 +5703,9 @@ export class Control extends HeyApiClient {
                     responsibility:
                       | {
                           /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                            */
                           kind: "task_owner"
-                        }
-                      | {
-                          /**
-                           * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                           */
-                          failure_reference: {
-                            terminalEventID: string
-                          }
-                          kind: "task_initialization"
                         }
                       | {
                           kind: "workflow_node"
@@ -5774,18 +5738,9 @@ export class Control extends HeyApiClient {
                     responsibility:
                       | {
                           /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                            */
                           kind: "task_owner"
-                        }
-                      | {
-                          /**
-                           * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                           */
-                          failure_reference: {
-                            terminalEventID: string
-                          }
-                          kind: "task_initialization"
                         }
                       | {
                           kind: "workflow_node"
@@ -5818,18 +5773,9 @@ export class Control extends HeyApiClient {
                     responsibility:
                       | {
                           /**
-                           * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                           * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                            */
                           kind: "task_owner"
-                        }
-                      | {
-                          /**
-                           * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                           */
-                          failure_reference: {
-                            terminalEventID: string
-                          }
-                          kind: "task_initialization"
                         }
                       | {
                           kind: "workflow_node"
@@ -5857,54 +5803,48 @@ export class Control extends HeyApiClient {
             }
             action: "resume_task"
             /**
-             * Explicit additional cross-Task evidence to deliver atomically with this same-Task resume. Uses the current Mission's completion-decision or terminal-lifecycle authority. Only this flat source set is imported; provenance references never authorize recursive delivery. Exact existing imports are reused and the accepted receipt records actual mappings.
+             * Explicit additional cross-Task evidence to deliver atomically with this same-Task repair. Provide {authority:'task_artifact',source_task_id,locator}. Only this flat source set is imported; exact existing imports are reused and the accepted receipt records actual mappings.
              */
-            artifact_sources?: Array<
-              | {
-                  authority: "completion_decision"
-                  source_task_id: string
-                }
-              | {
-                  authority: "terminal_lifecycle"
-                  locator:
-                    | {
-                        artifact_id: string
-                        catalog_revision: number
-                        expected_sha256: string
-                        source: "engine_artifact"
+            artifact_sources?: Array<{
+              authority: "task_artifact"
+              locator:
+                | {
+                    artifact_id: string
+                    catalog_revision: number
+                    expected_sha256: string
+                    source: "engine_artifact"
+                  }
+                | {
+                    snapshot: {
+                      manifest_sha256: string
+                      project_id: string
+                      schema_version: 2
+                      snapshot_id: string
+                      task_id: string
+                    }
+                    source: "task_artifact_snapshot"
+                  }
+                | {
+                    ref: {
+                      bytes: number
+                      media_type: string
+                      path: string
+                      sha256: string
+                      snapshot: {
+                        manifest_sha256: string
+                        project_id: string
+                        schema_version: 2
+                        snapshot_id: string
+                        task_id: string
                       }
-                    | {
-                        snapshot: {
-                          manifest_sha256: string
-                          project_id: string
-                          schema_version: 2
-                          snapshot_id: string
-                          task_id: string
-                        }
-                        source: "task_artifact_snapshot"
-                      }
-                    | {
-                        ref: {
-                          bytes: number
-                          media_type: string
-                          path: string
-                          sha256: string
-                          snapshot: {
-                            manifest_sha256: string
-                            project_id: string
-                            schema_version: 2
-                            snapshot_id: string
-                            task_id: string
-                          }
-                          tree: string
-                        }
-                        source: "task_artifact_resource"
-                      }
-                  source_task_id: string
-                }
-            >
+                      tree: string
+                    }
+                    source: "task_artifact_resource"
+                  }
+              source_task_id: string
+            }>
             /**
-             * Completed or failed source Task in the current Mission lineage.
+             * Settled idle source Task in the current Mission lineage.
              */
             taskID: string
           }
@@ -8235,50 +8175,44 @@ export class Task extends HeyApiClient {
     parameters: {
       query_directory?: string
       "init-git"?: boolean
-      artifactSources?: Array<
-        | {
-            authority: "completion_decision"
-            source_task_id: string
-          }
-        | {
-            authority: "terminal_lifecycle"
-            locator:
-              | {
-                  artifact_id: string
-                  catalog_revision: number
-                  expected_sha256: string
-                  source: "engine_artifact"
+      artifactSources?: Array<{
+        authority: "task_artifact"
+        locator:
+          | {
+              artifact_id: string
+              catalog_revision: number
+              expected_sha256: string
+              source: "engine_artifact"
+            }
+          | {
+              snapshot: {
+                manifest_sha256: string
+                project_id: string
+                schema_version: 2
+                snapshot_id: string
+                task_id: string
+              }
+              source: "task_artifact_snapshot"
+            }
+          | {
+              ref: {
+                bytes: number
+                media_type: string
+                path: string
+                sha256: string
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
                 }
-              | {
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  source: "task_artifact_snapshot"
-                }
-              | {
-                  ref: {
-                    bytes: number
-                    media_type: string
-                    path: string
-                    sha256: string
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    tree: string
-                  }
-                  source: "task_artifact_resource"
-                }
-            source_task_id: string
-          }
-      >
+                tree: string
+              }
+              source: "task_artifact_resource"
+            }
+        source_task_id: string
+      }>
       attachments?: Array<
         | {
             filename?: string
@@ -9190,7 +9124,7 @@ export class Task extends HeyApiClient {
   /**
    * Get task status
    *
-   * Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. The Task `status` field is normalized to "running" or "inactive"; each Goal detail independently exposes exact activity associations, review associations, and Completion Decision acceptance. Raw active, completed, failed, and cancelled lifecycle facts remain available only as lifecycleStatus.
+   * Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. The Task `status` field is normalized to "running" or "inactive"; each Goal detail independently exposes exact activity and review associations.
    */
   public status<ThrowOnError extends boolean = false>(
     parameters: {
@@ -10550,7 +10484,7 @@ export class Mission extends HeyApiClient {
   /**
    * Get Mission status
    *
-   * Collect current Mission and Task activity with each Task's diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. Mission and Task `status` fields are normalized to "running" or "inactive"; each Goal detail independently exposes exact activity associations, review associations, and Completion Decision acceptance. Raw active, completed, failed, and cancelled lifecycle facts remain available only as lifecycleStatus.
+   * Collect current Mission and Task activity with each Task's diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. Mission and Task `status` fields are normalized to "running" or "inactive"; each Goal detail independently exposes exact activity and review associations.
    */
   public status<ThrowOnError extends boolean = false>(
     parameters: {

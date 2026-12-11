@@ -1,13 +1,62 @@
-import { settleScriptedStatusInput } from "./fixture/task-root-status-input"
 import { afterEach, expect, test } from "bun:test"
 import { EngineService } from "@/task-api"
 import { Instance } from "@/project/instance"
 import { InstanceBootstrap } from "@/project/bootstrap"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { requireTask } from "@/engine/store"
 import { acquireTaskRootIngressLease, projectTaskRootIngress } from "@/engine/task-root-fact-store"
 import { readTaskRootIngressEvidence, reconcileTaskControlPlane, TestHooks } from "@/engine/task-root-ingress-delivery"
+import { latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
+import { Session } from "@/session"
+import { Message } from "@/session/message"
+import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+async function settleNaturalReplyInput(input: {
+  taskID: string
+  wakeID: string
+  activationID: string
+  directory: string
+}) {
+  const rootSessionID = requireTask(input.taskID).session_id
+  if (!rootSessionID) throw new Error(`Task ${input.taskID} has no root session`)
+  const orchestrator = await Session.create({
+    kind: "orchestrator",
+    parentID: rootSessionID,
+    title: "Scripted natural reply",
+  })
+  const now = Date.now()
+  const messageID = Identifier.ascending("message")
+  const info: Message.Assistant = {
+    id: messageID,
+    sessionID: orchestrator.id,
+    parentID: Identifier.ascending("message"),
+    role: "assistant",
+    author: "orchestrator",
+    time: { created: now, completed: now + 1 },
+    agent: "orchestrator",
+    providerID: "test",
+    modelID: "local-protocol-model",
+    path: { cwd: input.directory, root: input.directory },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+    finish: "stop",
+    taskIngress: { id: input.wakeID, kind: "task_creation", activationID: input.activationID },
+  }
+  await Session.persistMessage({
+    info,
+    parts: [
+      {
+        id: Identifier.ascending("part"),
+        sessionID: orchestrator.id,
+        messageID,
+        type: "text",
+        text: "Settled naturally without lifecycle tool.",
+      },
+    ],
+  })
+  return { messageID }
+}
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -37,12 +86,10 @@ test("public inputs queue behind a real activation and advance after the actual 
             firstStarted.resolve(wakeID)
             await releaseFirst.promise
           }
-          const result = await settleScriptedStatusInput({
+          const result = await settleNaturalReplyInput({
             taskID,
-            event,
             wakeID,
             activationID,
-            predecessorID,
             directory: project.path,
           })
           if (activated.length === 2) secondFinished.resolve()
@@ -96,7 +143,7 @@ test("public inputs queue behind a real activation and advance after the actual 
           { state: "resolved", decisionIDs: [expect.any(String)] },
           { state: "resolved", decisionIDs: [expect.any(String)] },
         ])
-        expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "active", epoch: 1 })
+        expect(requireTask(taskID).activity_status).toBe("inactive")
       } finally {
         releaseFirst.resolve()
         if (taskID)
@@ -110,7 +157,8 @@ test("public inputs queue behind a real activation and advance after the actual 
             },
           })
       }
-      expect(taskLifecycleProjection(taskID!)).toMatchObject({ status: "cancelled", epoch: 1 })
+      expect(requireTask(taskID!).activity_status).toBe("inactive")
+      expect(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, taskID!)?.settledEventID)).toBeTruthy()
     },
   })
 }, 60_000)

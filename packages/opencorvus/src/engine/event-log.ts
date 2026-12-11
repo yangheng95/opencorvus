@@ -18,10 +18,9 @@ import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 const LOGGED_TYPES = new Set([
   "task.created",
   "task.updated",
-  "task.cancellation.requested",
-  "task.completed",
-  "task.failed",
-  "task.cancelled",
+  "task.settled",
+  "task.stop.requested",
+  "task.stop.settled",
   "interaction.requested",
   "interaction.resolved",
   "task.infrastructure.failed",
@@ -206,13 +205,13 @@ export namespace EngineEventLog {
         tl(ctx, `[${elapsed(ctx)}] TASK → ${status}  ${summary}`)
         nd(ctx, { at: now, elapsed_ms: ms, type, taskID, status, summary })
         break
-      case "task.cancellation.requested": {
+      case "task.stop.requested": {
         const actor = String(p.actor ?? "")
         const surface = String(p.surface ?? "")
         const reason = String(p.reason ?? "")
         tl(
           ctx,
-          `[${elapsed(ctx)}] CANCEL requested actor=${actor} surface=${surface} source=${event.source}  ${clip(reason)}`,
+          `[${elapsed(ctx)}] STOP requested actor=${actor} surface=${surface} source=${event.source}  ${clip(reason)}`,
         )
         nd(ctx, {
           at: now,
@@ -230,9 +229,8 @@ export namespace EngineEventLog {
         })
         break
       }
-      case "task.completed":
-      case "task.failed":
-      case "task.cancelled": {
+      case "task.settled":
+      case "task.stop.settled": {
         const verb = type.slice("task.".length).toUpperCase()
         tl(ctx, `[${elapsed(ctx)}] TASK ${verb}  ${summary}`)
         nd(ctx, {

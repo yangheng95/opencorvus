@@ -12,7 +12,6 @@ import {
 import { prepareTestProcessSupervisor } from "./prepare-test-process-supervisor"
 import { assertCopiedOAuthAccess, CredentialRedactor, RealProviderAudit } from "./real-provider-audit"
 import { VERIFICATION_DISCIPLINE } from "../src/prompt/fragments/verification-discipline"
-import { CompleteTaskInputSchema } from "../src/orchestrator/task-lifecycle-input"
 import APPLY_PATCH_DESCRIPTION from "../src/tool/apply_patch.txt"
 
 const prefix = "DELIVERY_SCOPE_"
@@ -94,7 +93,6 @@ try {
       redactor,
       probes: [
         { id: "shared-verification-policy", text: VERIFICATION_DISCIPLINE },
-        { id: "completion-summary-schema", text: CompleteTaskInputSchema.shape.summary.description! },
         { id: "patch-operation-contract", text: APPLY_PATCH_DESCRIPTION },
       ],
     }),
@@ -107,9 +105,8 @@ try {
     { Session },
     { EngineTaskTable },
     { readTaskDurableActivityScope },
-    { projectTaskRowInTransaction },
+    { projectTaskRowInTransaction, requireTask },
     { projectToolPartInTransaction },
-    { taskLifecycleProjection },
     { listOwnedPromptSessionsForTask },
     { listenWithRecoveredServerRuntime, requireRecoveredServerRuntime },
     { recoverStartedTaskExecutions, assertStartedTaskProjectRecoverySucceeded },
@@ -124,7 +121,6 @@ try {
     import("@/engine/durable-activity"),
     import("@/engine/store"),
     import("@/session/tool-part-facts"),
-    import("@/engine/task-lifecycle"),
     import("@/engine/runtime"),
     import("@/cli/server-runtime"),
     import("@/engine/host-recovery"),
@@ -270,11 +266,11 @@ try {
             ...scope,
             tools: scope.toolRequests.map((tool) => projectToolPartInTransaction(db, tool)),
             activity: scope.sessions.map((session) => SessionStatus.getActivity(session.id)),
-            lifecycle: taskLifecycleProjection(taskID!),
+            taskActivity: requireTask(taskID!).activity_status,
           }
         })
         settled =
-          ["completed", "failed", "cancelled"].includes(snapshot.lifecycle.status) &&
+          snapshot.taskActivity === "inactive" &&
           listOwnedPromptSessionsForTask(taskID!).length === 0
       }
       const next = JSON.stringify({ snapshot, requests: audit.requests })

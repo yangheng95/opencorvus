@@ -14,7 +14,6 @@ import {
 } from "@/engine/task-root-fact-store"
 import { joinProcessLiveness } from "@/engine/process-liveness"
 import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { taskRootIngressWakeInstant } from "@/engine/task-root-ingress-reducer"
 import { restartTaskControlProjectFrontier } from "@/engine/task-root-ingress-disposition"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
@@ -132,7 +131,6 @@ describe("Task-control liveness", () => {
       const ingress = Database.immediateTransaction((db) => {
         db.insert(EngineTaskTable).values({ id: taskID, project_id: Instance.project.id, session_id: root.id,
           source: "test", product_pillar: "code", title: "Acceptance latency", request: "Answer a status question", time_created: now }).run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.acceptance" })
         return acceptTaskRootIngressInTransaction(db, { taskID, executionEpoch: 1, source: "inline", sourceID: "acceptance-latency",
           inlinePayload: { note: "Answer a status question" }, semanticTurnLimit: 3, activationLimit: 4, now })
       })
@@ -182,7 +180,6 @@ describe("Task-control liveness", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.deadline" })
           return acceptTaskRootIngressInTransaction(db, {
             taskID,
             executionEpoch: 1,
@@ -294,7 +291,6 @@ describe("Task-control liveness", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.liveness" })
           return acceptTaskRootIngressInTransaction(db, {
             taskID,
             executionEpoch: 1,
@@ -389,7 +385,6 @@ describe("Task-control compaction coexistence", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.compaction" })
           return acceptTaskRootIngressInTransaction(db, {
             taskID,
             executionEpoch: 1,
@@ -1229,13 +1224,6 @@ describe("Task-control driver", () => {
                 time_created: now + index,
               })
               .run()
-            appendTaskOpenedInTransaction({
-              db,
-              taskID,
-              sessionID: root.id,
-              now: now + index,
-              source: "test.heartbeat",
-            })
             acceptTaskRootIngressInTransaction(db, {
               taskID,
               executionEpoch: 1,
@@ -1248,14 +1236,14 @@ describe("Task-control driver", () => {
             })
             ProtocolStore.appendEventInTransaction({
               kind: "event",
-              type: "task.completed",
+              type: "task.deleted",
               aggregate: "task",
               aggregate_id: taskID,
               task_id: null,
               session_id: root.id,
               source: "test.heartbeat",
               emitted_at: now + index + 1,
-              payload: { execution_epoch: 1 },
+              payload: {},
             })
           }
           return Array.from({ length: 33 }, (_, index) => {
@@ -1272,13 +1260,6 @@ describe("Task-control driver", () => {
                 time_created: now + 10_000 + index,
               })
               .run()
-            appendTaskOpenedInTransaction({
-              db,
-              taskID,
-              sessionID: root.id,
-              now: now + 10_000 + index,
-              source: "test.heartbeat",
-            })
             acceptTaskRootIngressInTransaction(db, {
               taskID,
               executionEpoch: 1,
@@ -1404,7 +1385,6 @@ describe("Task-control driver", () => {
                 time_created: now,
               })
               .run()
-            appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.rowid" })
             acceptTaskRootIngressInTransaction(db, {
               taskID,
               executionEpoch: 1,
@@ -1456,7 +1436,6 @@ describe("Task-control driver", () => {
                 time_created: acceptedAt,
               })
               .run()
-            appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now: acceptedAt, source: "test.vacuum" })
             acceptTaskRootIngressInTransaction(db, {
               taskID,
               executionEpoch: 1,

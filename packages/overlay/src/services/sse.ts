@@ -40,7 +40,7 @@ import { AppLog } from "../utils/log"
 import {
   pauseSelectedTaskSseActivity,
   recordSelectedTaskSseEventActivity,
-  selectedTaskSseLifecycleStatus,
+  selectedTaskSseActivityStatus,
   taskRuntimeActivityKey,
 } from "./task-runtime-activity"
 import { refreshActiveComposerModelFromSession } from "./composer-model"
@@ -134,15 +134,15 @@ function selectedTaskRuntimeKey(taskID: string): string {
 
 function recordSelectedTaskSseUpdate(event: any, taskID: string): void {
   const task = boardStore.board?.task
-  const lifecycleStatus = selectedTaskSseLifecycleStatus(event)
+  const activityStatus = selectedTaskSseActivityStatus(event)
   recordSelectedTaskSseEventActivity({
     event,
     task,
     taskID,
-    active: task?.status === "active" || lifecycleStatus === "active",
+    active: task?.status === "running" || activityStatus === "running",
   })
   const key = selectedTaskRuntimeKey(taskID)
-  if (lifecycleStatus && lifecycleStatus !== "active") {
+  if (activityStatus === "inactive") {
     pauseSelectedTaskSseActivity(key)
   }
 }

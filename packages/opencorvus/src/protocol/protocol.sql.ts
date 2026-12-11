@@ -45,24 +45,19 @@ export const ProtocolEventTable = sqliteTable(
     uniqueIndex("protocol_event_scheduler_reply_idx")
       .on(table.reply_to)
       .where(sql`${table.type} = 'scheduler.message' AND ${table.kind} = 'reply' AND ${table.reply_to} IS NOT NULL`),
-    uniqueIndex("protocol_event_task_epoch_open_idx")
-      .on(table.aggregate_id, sql<number>`json_extract(${table.payload}, '$.execution_epoch')`)
-      .where(
-        sql`${table.aggregate_type} = 'task' AND ${table.type} IN ('task.execution.opened', 'task.execution.reopened')`,
-      ),
-    uniqueIndex("protocol_event_task_epoch_terminal_idx")
-      .on(table.aggregate_id, sql<number>`json_extract(${table.payload}, '$.execution_epoch')`)
-      .where(
-        sql`${table.aggregate_type} = 'task' AND ${table.type} IN ('task.cancelled', 'task.completed', 'task.failed')`,
-      ),
-    uniqueIndex("protocol_event_task_epoch_boundary_request_idx")
-      .on(table.aggregate_id, sql<number>`json_extract(${table.payload}, '$.execution_epoch')`)
-      .where(sql`${table.aggregate_type} = 'task' AND ${table.type} IN ('task.cancellation.requested')`),
-    index("protocol_event_task_cancellation_frontier_idx").on(
+    index("protocol_event_task_stop_frontier_idx").on(
       table.project_id,
       table.aggregate_type,
       table.type,
     ),
+    index("protocol_event_task_stop_requested_idx")
+      .on(table.aggregate_id, table.id)
+      .where(sql`${table.aggregate_type} = 'task' AND ${table.type} = 'task.stop.requested'`),
+    uniqueIndex("protocol_event_task_stop_settled_idx")
+      .on(table.causation_id)
+      .where(
+        sql`${table.aggregate_type} = 'task' AND ${table.type} = 'task.stop.settled' AND ${table.causation_id} IS NOT NULL`,
+      ),
     uniqueIndex("protocol_event_task_deleted_idx")
       .on(table.aggregate_id)
       .where(sql`${table.aggregate_type} = 'task' AND ${table.type} = 'task.deleted'`),

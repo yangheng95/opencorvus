@@ -31,7 +31,6 @@ import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolv
 import { Session } from "@/session"
 import { ProjectMemory } from "@/memory/project-memory"
 import { acceptTaskRootIngressInTransaction, DEFAULT_TASK_ROOT_INGRESS_POLICY } from "./task-root-fact-store"
-import { appendTaskOpenedInTransaction } from "./task-lifecycle"
 import { insertTaskCreationContract, type TaskCreationContractFact } from "./task-creation-contract"
 
 const log = Log.create({ service: "engine-pipeline" })
@@ -167,13 +166,6 @@ export function persistTask(input: PersistTaskInput) {
     }
     const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
     if (!task) throw new Error(`Task ${input.taskID} disappeared during active occurrence creation`)
-    appendTaskOpenedInTransaction({
-      db,
-      taskID: input.taskID,
-      sessionID: input.rootSession.id,
-      now: input.now,
-      source: "engine.pipeline",
-    })
     const initialIngressID = acceptTaskRootIngressInTransaction(db, {
       taskID: input.taskID,
       executionEpoch: 1,

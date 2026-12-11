@@ -18,11 +18,6 @@ import {
   type ArtifactSelectOutput,
 } from "@opencorvus-ai/plugin/artifact-catalog"
 import {
-  sameTerminalLifecycleReference,
-  TerminalLifecycleReferenceSchema,
-  type TerminalLifecycleReference,
-} from "@/engine/terminal-lifecycle-reference-schema"
-import {
   MessageTable,
   PartTable as SessionPartTable,
   ToolPartOutcomeTable,
@@ -35,12 +30,19 @@ import { PermissionExecutionResultTable } from "@/permission/permission.sql"
 import type { Database } from "@/storage/db"
 import { and, asc, desc, eq, gt, inArray, or, sql } from "drizzle-orm"
 import z from "zod"
-import { TaskArtifactObservationFields, refineTaskArtifactObservation, taskArtifactObservation, sameTaskArtifactObservation, type TaskArtifactObservation } from "@/engine/task-artifact-observation-schema"
+import {
+  TaskArtifactObservationFields,
+  sameTaskArtifactObservation,
+  sameTaskObservationAnchor,
+  taskArtifactObservation,
+  type TaskArtifactObservation,
+  type TaskObservationAnchor,
+} from "@/engine/task-observation-schema"
 
 export const PanelArtifactReadReferenceFactSchema = ArtifactReadReferenceChunkSchema.extend({
   taskID: z.string().min(1),
   ...TaskArtifactObservationFields,
-}).superRefine(refineTaskArtifactObservation)
+})
 
 export const PanelArtifactReadReferenceInputSchema = z
   .object({
@@ -81,7 +83,6 @@ export type ArtifactFactScope = {
   excludeMessageID?: string
   beforeMessage?: { timeCreated: number; messageID: string }
   panelTaskID?: string
-  terminalLifecycleReference?: TerminalLifecycleReference
   observation?: TaskArtifactObservation
 }
 
@@ -266,7 +267,6 @@ type ReadAtom = {
   request: z.infer<typeof ArtifactReadReferenceInputSchema>
   chunk: z.infer<typeof ArtifactReadReferenceChunkSchema>
   taskID?: string
-  terminalLifecycleReference?: TerminalLifecycleReference
   observation?: TaskArtifactObservation
   fact: ArtifactReadWindowFact
 }
@@ -310,23 +310,17 @@ function readAtoms(requestData: unknown, output: string): ReadAtom[] {
     const { artifact_transport_version, artifact_locator_ref, artifact_read_ref, ...fields } = chunk
     const {
       taskID: _taskID,
-      terminal_lifecycle_reference: _terminal,
-      active_execution_reference: _active,
+      task_observation: _taskObservation,
       ...canonical
     } = fields as typeof fields & {
       taskID?: string
-      terminal_lifecycle_reference?: TerminalLifecycleReference | null
-      active_execution_reference?: unknown
+      task_observation?: TaskObservationAnchor
     }
     result.push({
       request,
       chunk,
       taskID,
-      observation: "terminal_lifecycle_reference" in chunk ? taskArtifactObservation(chunk as TaskArtifactObservation) : undefined,
-      terminalLifecycleReference:
-        "terminal_lifecycle_reference" in chunk && chunk.terminal_lifecycle_reference !== null
-          ? TerminalLifecycleReferenceSchema.parse(chunk.terminal_lifecycle_reference)
-          : undefined,
+      observation: _taskObservation ? taskArtifactObservation({ task_observation: _taskObservation }) : undefined,
       fact: {
         request: ArtifactReadInputSchema.parse({
           locator: chunk.locator,
@@ -412,12 +406,6 @@ export function completeArtifactReadLocatorsForSessionInTransaction(
   const facts = readRowsForSession(db, sessionID, options)
     .flatMap((row) => row.atoms)
     .filter((atom) => options?.panelTaskID === undefined || atom.taskID === options.panelTaskID)
-    .filter(
-      (atom) =>
-        options?.terminalLifecycleReference === undefined ||
-        (atom.terminalLifecycleReference !== undefined &&
-          sameTerminalLifecycleReference(atom.terminalLifecycleReference, options.terminalLifecycleReference)),
-    )
     .filter((atom) => !options?.observation || (atom.observation !== undefined && sameTaskArtifactObservation(atom.observation, options.observation)))
     .map((atom) => atom.fact)
   return auditArtifactReadLocatorsFromFacts(facts).completeLocators
@@ -576,7 +564,6 @@ export function completeArtifactReadsBeforePanelActionInTransaction(
     assistantMessageID: string
     toolPartID: string
     taskID: string
-    terminalLifecycleReference?: TerminalLifecycleReference
     observation?: TaskArtifactObservation
   },
 ): ArtifactReadLocator[] {
@@ -585,7 +572,6 @@ export function completeArtifactReadsBeforePanelActionInTransaction(
     turnParentMessageID: scope.turnParentMessageID,
     before: scope.before,
     panelTaskID: input.taskID,
-    terminalLifecycleReference: input.terminalLifecycleReference,
     observation: input.observation,
   })
 }
@@ -666,7 +652,7 @@ export function resolvePanelArtifactReadReferencesBeforeActionInTransaction(
 
 export type MissionArtifactReadAcceptanceInput = {
   taskID: string
-  terminalLifecycleReference: TerminalLifecycleReference
+  taskObservation: TaskObservationAnchor
   references: readonly z.infer<typeof ArtifactReadReferenceSchema>[]
 }
 
@@ -715,12 +701,12 @@ export function resolveMissionArtifactReadAcceptancesBeforeCompletionInTransacti
         throw new ArtifactReferenceAmbiguityError(reference, "Persisted Mission Artifact read reference is ambiguous")
       if (
         atom.taskID !== acceptance.taskID ||
-        !atom.terminalLifecycleReference ||
-        !sameTerminalLifecycleReference(atom.terminalLifecycleReference, acceptance.terminalLifecycleReference)
+        !atom.observation ||
+        !sameTaskObservationAnchor(atom.observation.task_observation, acceptance.taskObservation)
       ) {
         throw new ArtifactReferenceResolutionError(
           reference,
-          "Artifact read does not belong to the accepted Task terminal occurrence",
+          "Artifact read does not belong to the accepted Task observation",
         )
       }
       const facts = factsByTaskID.get(acceptance.taskID) ?? []

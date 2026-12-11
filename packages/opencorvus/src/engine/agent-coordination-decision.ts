@@ -1,6 +1,6 @@
-export const AGENT_COORDINATION_ACTIVE_DECISIONS = ["cancel_worker", "redispatch", "fail_task", "ask_user"] as const
+export const AGENT_COORDINATION_ACTIVE_DECISIONS = ["cancel_worker", "redispatch", "ask_user"] as const
 
-export const AGENT_COORDINATION_DECISIONS = [...AGENT_COORDINATION_ACTIVE_DECISIONS, "acknowledge_terminal"] as const
+export const AGENT_COORDINATION_DECISIONS = [...AGENT_COORDINATION_ACTIVE_DECISIONS] as const
 
 export type AgentCoordinationDecision = (typeof AGENT_COORDINATION_DECISIONS)[number]
 

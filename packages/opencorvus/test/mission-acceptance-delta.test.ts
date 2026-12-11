@@ -20,10 +20,8 @@ import type { DispatchLineageRow } from "@/engine/dispatch-lineage-facts"
 import { recordEngineArtifact } from "@/engine/artifact"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { requireTask } from "@/engine/store"
-import { terminalTask } from "@/engine/state"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
 import { TestHooks as TaskControlTestHooks } from "@/engine/task-root-ingress-delivery"
 import {
   acceptanceRepairEvidenceLocators,
@@ -41,11 +39,18 @@ import { Database, eq } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
+import { recordDispatchSettlement } from "@/engine/dispatch-settlement"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
-import { persistEstablishedTask } from "./fixture/engine-task"
+import { persistEstablishedTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
-const terminal = { terminalEventID: "pev_acceptance_terminal" }
+const anchor = {
+  taskID: "tsk_acceptance",
+  latestIngressID: "art_acceptance_ingress",
+  latestArtifactRevision: 1,
+  latestOrchestratorMessageID: "msg_acceptance_orch",
+  settled: true,
+}
 const firstLocator = {
   source: "engine_artifact" as const,
   artifact_id: "art_acceptance_first",
@@ -143,17 +148,17 @@ function openCriterion(
 }
 
 function gap(criteria: MissionAcceptanceGap["criteria"], gapID = "gap-acceptance"): MissionAcceptanceGap {
-  return { gap_id: gapID, reviewed_terminal_lifecycle_reference: terminal, criteria }
+  return { gap_id: gapID, reviewed_task_observation: anchor, criteria }
 }
 
 function ledgerProjection(criteria: MissionAcceptanceGap["criteria"]): TaskAcceptanceLedgerProjection {
   return {
     artifactID: "art_acceptance_ledger_r1",
     revision: {
-      protocol: "task-acceptance-ledger-v2",
+      protocol: "task-acceptance-ledger-v3",
       revision: 1,
       task_id: "tsk_acceptance",
-      execution_epoch: 2,
+      base_settlement_event_id: null,
       previous_revision_artifact_id: null,
       gap: gap(criteria, "gap-r1"),
       time_recorded: 1,
@@ -187,7 +192,7 @@ describe("Mission acceptance baseline readiness", () => {
           },
         ],
       },
-      reviewedTerminalLifecycleReference: terminal,
+      reviewedTaskObservation: anchor,
       evidenceByReadReference: new Map([["ar_acceptance_first", firstLocator]]),
     })
     expect({ gap: materialized, message: renderMissionAcceptanceRepairMessage(materialized) }).toMatchObject({
@@ -310,7 +315,7 @@ describe("Mission acceptance baseline readiness", () => {
           workflowReferences: [workflowBinding],
           gap: {
             ...gap(criteria, "renamed-gap"),
-            reviewed_terminal_lifecycle_reference: { terminalEventID: "pev_another_terminal" },
+            reviewed_task_observation: { ...anchor, latestArtifactRevision: 2 },
           },
         }),
       ).toThrow("Acceptance ledger revision requires at least one new or changed criterion.")
@@ -377,7 +382,7 @@ describe("Mission acceptance baseline readiness", () => {
       acceptance_repair: {
         gap_id: "gap-builder-r2",
         ledger_revision_artifact_id: "art_acceptance_ledger_r2",
-        execution_epoch: 3,
+        ledger_revision: 2,
         criteria: [criterion],
         checkpoint_required: false,
       },
@@ -434,7 +439,7 @@ describe("Mission acceptance baseline readiness", () => {
       acceptance_repair: {
         gap_id: "gap-builder-r2",
         ledger_revision_artifact_id: "art_acceptance_ledger_r2",
-        execution_epoch: 3,
+        ledger_revision: 2,
         criteria: [criterion],
         checkpoint_required: true,
       },
@@ -473,14 +478,7 @@ describe("Mission acceptance baseline readiness", () => {
     const baseline = {
       id: "tsk_acceptance",
       title: "Acceptance repair",
-      status: "active",
-      execution_lifecycle: {
-        taskID: "tsk_acceptance",
-        epoch: 1,
-        openedEventID: "pev_open",
-        openedAt: 1,
-        status: "active",
-      },
+      status: "running",
       source: "mission",
       request: "Repair the failed criterion",
       goals: [],
@@ -488,13 +486,7 @@ describe("Mission acceptance baseline readiness", () => {
     } satisfies TaskDesc
     const current = {
       ...baseline,
-      status: "failed",
-      execution_lifecycle: {
-        ...baseline.execution_lifecycle,
-        status: "failed",
-        terminalEventID: "pev_failed",
-        terminalAt: 2,
-      },
+      status: "inactive",
     } satisfies TaskDesc
     const first = renderTaskProjectionContext(undefined, baseline)
     const second = renderTaskProjectionContext(first.baseline, current)
@@ -588,61 +580,8 @@ describe("Mission acceptance baseline readiness", () => {
     expect(renderMissionAcceptanceRepairMessage(carried)).toContain("Task accountable owner")
   })
 
-  test("initialization responsibility follows the original failed boundary across workflow selection", () => {
-    const responsibility = { kind: "task_initialization" as const, failure_reference: terminal }
-    const initial = gap([openCriterion({ responsibility })])
-    const checked = validateTaskAcceptanceLedgerTransition({
-      taskID: "tsk_initialization",
-      gap: initial,
-      previous: undefined,
-      workflowReferences: [],
-      initializationFailureByEventID: () => ({ taskID: "tsk_initialization", executionEpoch: 1 }),
-    })
-    expect(checked.criteria[0]!.responsibility).toEqual(responsibility)
-    const prior = ledgerProjection(initial.criteria)
-    const next = {
-      ...gap([openCriterion({ responsibility, actionSequence: 2 })]),
-      reviewed_terminal_lifecycle_reference: { terminalEventID: "pev_later_failure" },
-    }
-    const carried = validateTaskAcceptanceLedgerTransition({
-      taskID: "tsk_initialization",
-      gap: next,
-      previous: prior,
-      workflowReferences: [workflowBinding],
-      initializationFailureByEventID: () => ({ taskID: "tsk_initialization", executionEpoch: 1 }),
-    })
-    expect(carried.criteria[0]!.responsibility).toEqual(responsibility)
-  })
-
-  test.each(["unknown", "foreign", "stale"] as const)(
-    "initialization reference %s produces the precise integrity error",
-    (scope) => {
-      const responsibility = {
-        kind: "task_initialization" as const,
-        failure_reference: scope === "stale" ? { terminalEventID: "pev_old" } : terminal,
-      }
-    let error: unknown
-    try {
-        validateTaskAcceptanceLedgerTransition({
-          taskID: "tsk_initialization",
-          gap: gap([openCriterion({ responsibility })]),
-          previous: undefined,
-          workflowReferences: [],
-          initializationFailureByEventID: () =>
-            scope === "unknown"
-              ? undefined
-              : { taskID: scope === "foreign" ? "tsk_foreign" : "tsk_initialization", executionEpoch: 1 },
-        })
-      } catch (caught) {
-        error = caught
-      }
-    expect(error).toBeInstanceOf(MissionAcceptanceGapIntegrityError)
-    expect(error).toMatchObject({ code: "mission_acceptance_gap_integrity", taskID: "tsk_initialization" })
-    },
-  )
-
-  test.each(["workflow", "initialization", "completed", "dispatched"] as const)(
-    "%s terminal occurrence produces its exact Mission acceptance-resume contract",
+  test.each(["workflow", "task_owner"] as const)(
+    "%s settled observation produces its exact Mission acceptance-resume contract",
     async (scope) => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -703,51 +642,43 @@ describe("Mission acceptance baseline readiness", () => {
           },
           nodes: [{ node_id: "builder", agent_id: "base", depends_on: [] }],
         }
-          if (scope === "workflow")
-            recordEngineArtifact({
-          taskID,
-          kind: "task_completion_decision",
-          label: "accepted-terminal-binding",
-              payload: {
-                workflow_binding: boundWorkflow,
-                orchestrator_session_id: rootSession.id,
-                orchestrator_message_id: Identifier.ascending("message"),
-                tool_call_id: "call_accepted_terminal_reference",
-                tool_part_id: Identifier.ascending("part"),
-                evidence_locators: [],
-                deliverable_artifact_locators: [],
-                worker_artifact_locators: [],
-                accepted_delivery_slice_revision_ids: [],
-                time_recorded: now + 1,
-              },
-          timeCreated: now + 1,
-        })
-        if (scope === "dispatched") {
+        if (scope === "workflow") {
           const dispatchID = Identifier.ascending("artifact")
-            const origin = createDispatchLineageOrigin({
-              taskID,
-              dispatchID,
-              orchestratorSessionID: rootSession.id,
-              orchestratorMessageID: Identifier.ascending("message"),
-              toolPartID: Identifier.ascending("part"),
-              toolCallID: "call_initialization_existing_dispatch",
-              targetAgentID: "base",
-              projectedWorkerIdentity: {
-                agentID: "base",
-                baseRole: "delegated-worker",
-                sessionKind: "delegated-worker",
-                dispatchAdapterID: "delegated_worker",
-                runtimeTemplateABIVersion: 1,
-                dispatchAdapterABIVersion: 1,
-                projectionHash: "b".repeat(64),
-              },
-              workScope: { kind: "task" },
-              workflowBinding: boundWorkflow,
-              workflowNodeID: "builder",
-              workflowOccurrenceID: dispatchID,
+          const origin = createDispatchLineageOrigin({
+            taskID,
+            dispatchID,
+            orchestratorSessionID: rootSession.id,
+            orchestratorMessageID: Identifier.ascending("message"),
+            toolPartID: Identifier.ascending("part"),
+            toolCallID: "call_workflow_existing_dispatch",
+            targetAgentID: "base",
+            projectedWorkerIdentity: {
+              agentID: "base",
+              baseRole: "delegated-worker",
+              sessionKind: "delegated-worker",
+              dispatchAdapterID: "delegated_worker",
+              runtimeTemplateABIVersion: 1,
+              dispatchAdapterABIVersion: 1,
+              projectionHash: "b".repeat(64),
+            },
+            workScope: { kind: "task" },
+            workflowBinding: boundWorkflow,
+            workflowNodeID: "builder",
+            workflowOccurrenceID: dispatchID,
             adapterInput: { instruction: "Produce the receipt" },
           })
-          recordTestDispatchLineage({ origin, childSessionID: Identifier.ascending("session") })
+          const childSessionID = Identifier.ascending("session")
+          recordTestDispatchLineage({ origin, childSessionID })
+          recordDispatchSettlement({
+            taskID,
+            dispatchID,
+            outcome: {
+              kind: "terminal_success",
+              session_id: childSessionID,
+              final_message_id: Identifier.ascending("message"),
+            },
+            now: now + 1,
+          })
         }
         const evidenceArtifactID = recordEngineArtifact({
           taskID,
@@ -765,43 +696,30 @@ describe("Mission acceptance baseline readiness", () => {
           catalog_revision: evidenceRow.catalog_revision,
           expected_sha256: evidenceRow.payload_sha256,
         }
-        await terminalTask(
-          requireTask(taskID),
-            {
-              status: scope === "completed" ? "completed" : "failed",
-              error: scope === "completed" ? null : "Initial receipt was incomplete",
-              time_started: now,
-              time_completed: now + 3,
-            },
-          "Initial delivery failed acceptance",
-        )
-        const terminalReference = requireCurrentTerminalLifecycleReference(taskID)
+        settleEstablishedTaskIdle(taskID, now + 3)
+        const observedAnchor = currentTaskObservationAnchor(taskID)
         const acceptanceGap = {
           gap_id: "gap-transaction-r1",
-          reviewed_terminal_lifecycle_reference: terminalReference,
+          reviewed_task_observation: observedAnchor,
           criteria: [
             {
               ...openCriterion({
                 observation: [evidenceLocator as typeof firstLocator],
-                  responsibility:
-                    scope !== "workflow"
-                      ? {
-                  kind: "task_initialization" as const,
-                  failure_reference: terminalReference,
-                        }
-                      : {
-                  kind: "workflow_node" as const,
-                  workflow_id: boundWorkflow.workflow_id,
-                  workflow_node_id: "builder",
-                },
+                responsibility:
+                  scope === "task_owner"
+                    ? { kind: "task_owner" as const }
+                    : {
+                        kind: "workflow_node" as const,
+                        workflow_id: boundWorkflow.workflow_id,
+                        workflow_node_id: "builder",
+                      },
               }),
               finding: "The reviewed receipt is incomplete.",
             },
           ],
         }
         using _ingressRunner = TaskControlTestHooks.replaceTaskIngressRunner({ runner: async () => ({}) })
-          const resume = () =>
-            EngineService.resumeMissionTask({
+        const result = await EngineService.resumeMissionTask({
           taskID,
           importer: {
             missionID: mission.missionID,
@@ -809,44 +727,30 @@ describe("Mission acceptance baseline readiness", () => {
             messageID: "msg_acceptance_panel",
             toolCallID: "call_acceptance_resume",
           },
-          reviewedTerminalLifecycleReference: terminalReference,
+          reviewedTaskObservation: observedAnchor,
           expectedAcceptanceLedgerArtifactID: null,
           acceptanceGap,
           completeEvidenceLocators: [evidenceLocator],
           toolPartID: "prt_acceptance_resume",
         })
-        if (scope === "completed" || scope === "dispatched") {
-            await expect(resume()).rejects.toMatchObject({
-              name: "MissionAcceptanceGapIntegrityError",
-              code: "mission_acceptance_gap_integrity",
-              taskID,
-            })
-            expect(taskLifecycleProjection(taskID)).toMatchObject({
-              status: scope === "completed" ? "completed" : "failed",
-              epoch: 1,
-              terminalEventID: terminalReference.terminalEventID,
-            })
-          return
-        }
-        const result = await resume()
         const ledger = readLatestTaskAcceptanceLedger(taskID)
         const activeRepair = currentTaskAcceptanceRepair(taskID)
-          expect(activeRepair).toMatchObject({
-            executionEpoch: 2,
-            artifactID: ledger!.artifactID,
-            revision: { gap: acceptanceGap },
-          })
+        expect(activeRepair).toMatchObject({
+          ledgerRevision: 1,
+          artifactID: ledger!.artifactID,
+          revision: { gap: acceptanceGap },
+        })
         const messages = await Session.messages({ sessionID: rootSession.id })
         const repairMessage = messages.find((message) => message.info.id === result.message_id)
         expect({
           result,
-          lifecycle: taskLifecycleProjection(taskID),
+          activity: requireTask(taskID).activity_status,
           ledger,
           repairText: repairMessage?.parts.find((part) => part.type === "text")?.text,
         }).toMatchObject({
           result: { kind: "resumed", acceptance_ledger_revision_artifact_id: ledger?.artifactID },
-          lifecycle: { status: "active", epoch: 2 },
-          ledger: { revision: { protocol: "task-acceptance-ledger-v2", revision: 1, execution_epoch: 2 } },
+          activity: "running",
+          ledger: { revision: { protocol: "task-acceptance-ledger-v3", revision: 1 } },
           repairText: expect.stringContaining("# Mission acceptance repair"),
         })
       },

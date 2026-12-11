@@ -30,7 +30,6 @@ import {
   schedulerSourceBodyInTransaction,
   SchedulerMessageConflictError,
   MissionSchedulerOccurrenceClosedError,
-  SchedulerTargetOccurrenceStaleError,
   settleSchedulerDeliveryInTransaction,
   type SchedulerDeliveryReceipt,
 } from "./delivery"
@@ -100,7 +99,7 @@ export async function sendSchedulerMessage(input: {
   subject: string
   sourceMessageID?: string
   sourcePartID?: string
-  sourceTerminalEventID?: string
+  sourceSettlementEventID?: string
 }): Promise<SchedulerDeliveryReceipt> {
   const source = SchedulerEndpoint.parse(input.source)
   let target: SchedulerEndpoint
@@ -143,7 +142,7 @@ export async function sendSchedulerMessage(input: {
       subject: input.subject,
       sourceMessageID: input.sourceMessageID,
       sourcePartID: input.sourcePartID,
-      sourceTerminalEventID: input.sourceTerminalEventID,
+      sourceSettlementEventID: input.sourceSettlementEventID,
       correlationID,
       threadID,
       replyTo: input.replyTo,
@@ -162,7 +161,7 @@ async function sourceMessageText(delivery: ReturnType<typeof requireSchedulerDel
       source: delivery.source,
       sourceMessageID: delivery.message.source_message_id,
       sourcePartID: delivery.message.source_part_id,
-      sourceTerminalEventID: delivery.message.source_terminal_event_id,
+      sourceSettlementEventID: delivery.message.source_settlement_event_id,
     }),
   )
   const digest = createHash("sha256").update(body).digest("hex")
@@ -249,7 +248,7 @@ async function drainMissionRecipient(sessionID: string, signal: AbortSignal): Pr
                   source: delivery.source,
                   sourceMessageID: delivery.message.source_message_id,
                   sourcePartID: delivery.message.source_part_id,
-                  sourceTerminalEventID: delivery.message.source_terminal_event_id,
+                  sourceSettlementEventID: delivery.message.source_settlement_event_id,
                 })
                 const currentDigest = createHash("sha256").update(currentBody).digest("hex")
                 if (currentDigest !== delivery.message.source_body_sha256 || currentBody !== message) {
@@ -347,8 +346,7 @@ async function drainTaskRecipient(taskID: string, signal?: AbortSignal): Promise
       if (current.status !== "leased" || current.leaseOwner !== ownerID) continue
       if (
         current.attempt >= MAX_DELIVERY_ATTEMPTS ||
-        /after its active root changed/.test(String(error)) ||
-        SchedulerTargetOccurrenceStaleError.isInstance(error)
+        /after its active root changed/.test(String(error))
       ) {
         deadLetterSchedulerDelivery({ inboxID: current.id, ownerID, error })
         continue

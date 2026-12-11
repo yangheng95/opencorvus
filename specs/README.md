@@ -7,7 +7,7 @@
 - [文件读取期间的导航反馈](records/2026-12/2026-12-12-file-navigation-feedback.md)
 
 - [环境修改来源与文档相对文件交接](records/2026-12/2026-12-11-project-change-context.md)
-
+- [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](records/2026-12/2026-12-11-stateless-squad-task-architecture.md)
 - [文件修改汇总与单条比较的统计语义](records/2026-12/2026-12-11-change-evidence-review.md)
 
 - [Harness 收敛重构 Step 05b-2：冻结会话期 `TaskPlan` 基线并将 `ContinuousGoal` 提升至静态 `system[0]` 前缀](records/2026-12/2026-12-12-harness-step05b2-frozen-task-plan-and-continuous-goal-prefix.md)

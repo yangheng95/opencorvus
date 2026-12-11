@@ -28,11 +28,6 @@ import { DATABASE_MIGRATIONS } from "./migrations"
 import { standaloneScheduledConversationIdentityIssues } from "@/scheduler/scheduled-conversation-identity"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Identifier } from "@/id/id"
-import {
-  TASK_CANCELLED_EVENT_TYPE,
-  projectTaskCancellationEventChain,
-  type TaskCancellationProtocolEvent,
-} from "@/engine/cancellation-origin"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { assertEngineArtifactPayloadIdentity } from "@/engine/artifact-catalog-metadata"
 import { GoalWorkloadArtifactSchema } from "@/engine/goal-workload-types"
@@ -182,64 +177,6 @@ function unavailableDataFromSqlite(
   return data
 }
 
-type PersistedCancellationEventRow = {
-  id: string
-  kind: string
-  type: string
-  aggregate_type: string
-  aggregate_id: string
-  task_id: string | null
-  session_id: string | null
-  source: string
-  causation_id: string | null
-  correlation_id: string | null
-  seq: number
-  emitted_at: number
-  payload: string | Record<string, unknown> | null
-}
-
-function quoteLiteral(value: string) {
-  return `'${value.replaceAll("'", "''")}'`
-}
-
-function protocolPayload(value: PersistedCancellationEventRow["payload"]): Record<string, unknown> | undefined {
-  if (value === null) return undefined
-  const parsed = typeof value === "string" ? JSON.parse(value) : value
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Cancellation protocol event payload must be a JSON object.")
-  }
-  return parsed as Record<string, unknown>
-}
-
-function cancellationEventView(
-  row: PersistedCancellationEventRow | undefined,
-): TaskCancellationProtocolEvent | undefined {
-  if (!row) return undefined
-  return {
-    id: row.id,
-    kind: row.kind,
-    type: row.type,
-    aggregate: row.aggregate_type,
-    aggregateID: row.aggregate_id,
-    taskID: row.task_id ?? undefined,
-    sessionID: row.session_id ?? undefined,
-    source: row.source,
-    causationID: row.causation_id ?? undefined,
-    correlationID: row.correlation_id ?? undefined,
-    sequence: row.seq,
-    payload: protocolPayload(row.payload),
-    time: {
-      emitted: row.emitted_at,
-    },
-  }
-}
-
-/**
- * Current Data Definition Language shape alone cannot prove that historical
- * cancellation facts satisfy the canonical causal contract. Validate the
- * exact same pure event-chain projection used by normal Task reads before the
- * database becomes available to any route.
- */
 function assertGoalWorkloadCoverageIntegrity(db: SQLiteBunDatabase<typeof ApplicationSchema>, dbPath: string): void {
   const rows = db
     .select()
@@ -731,10 +668,8 @@ function assertCurrentDataIntegrity(
      WHERE type = 'scheduler.message'
        AND CASE
          WHEN json_valid(payload) = 0 THEN 1
-         WHEN json_extract(payload, '$.protocol') IS NOT 'scheduler-message-v3' THEN 1
+         WHEN json_extract(payload, '$.protocol') IS NOT 'scheduler-message-v4' THEN 1
          WHEN json_type(payload, '$.invocation_id') IS NOT 'text' THEN 1
-         WHEN json_type(payload, '$.source_task_execution_epoch') IS NULL THEN 1
-         WHEN json_type(payload, '$.target_task_execution_epoch') IS NULL THEN 1
          ELSE 0
        END = 1
      ORDER BY id
@@ -743,10 +678,10 @@ function assertCurrentDataIntegrity(
   if (legacySchedulerMessage) {
     throw new DatabaseUnavailableError({
       message:
-        `OpenCorvus database contains scheduler Message ${legacySchedulerMessage.id} from the prior Task occurrence epoch at ${dbPath}. ` +
-        "Its source and target execution occurrences cannot be reconstructed; a validated data migration or repair is required.",
+        `OpenCorvus database contains scheduler Message ${legacySchedulerMessage.id} from an unmigrated protocol version at ${dbPath}. ` +
+        "A validated data migration or repair is required.",
       path: dbPath,
-      operation: "Database.Client.dataIntegrity.schedulerMessageOccurrenceEpoch",
+      operation: "Database.Client.dataIntegrity.schedulerMessageProtocol",
       code: "DATA_MIGRATION_REQUIRED",
     })
   }
@@ -769,48 +704,6 @@ function assertCurrentDataIntegrity(
   }
 
   assertGoalWorkloadCoverageIntegrity(db, dbPath)
-
-  const tasks = queryAllFinalized<{ id: string }>(
-    sqlite,
-    `SELECT id
-     FROM engine_task
-     WHERE metadata IS NOT NULL
-       AND json_valid(metadata) = 1
-       AND json_type(metadata, '$.cancelled') = 'true'
-     ORDER BY id`,
-  )
-
-  for (const task of tasks) {
-    const taskID = task.id
-    const terminal = queryAllFinalized<PersistedCancellationEventRow>(
-      sqlite,
-      `SELECT * FROM protocol_event
-       WHERE type = ${quoteLiteral(TASK_CANCELLED_EVENT_TYPE)}
-         AND (aggregate_id = ${quoteLiteral(taskID)} OR task_id = ${quoteLiteral(taskID)})
-       ORDER BY seq DESC, emitted_at DESC, id DESC
-       LIMIT 1`,
-    )[0]
-    const requested = terminal?.causation_id
-      ? queryAllFinalized<PersistedCancellationEventRow>(
-          sqlite,
-          `SELECT * FROM protocol_event WHERE id = ${quoteLiteral(terminal.causation_id)} LIMIT 1`,
-        )[0]
-      : undefined
-
-    try {
-      projectTaskCancellationEventChain(taskID, cancellationEventView(terminal), cancellationEventView(requested))
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      throw new DatabaseUnavailableError({
-        message:
-          `OpenCorvus database contains a cancelled Task with incomplete causal protocol facts: ${taskID}. ` +
-          `Existing data is retained; cancellation provenance requires explicit recovery. ${reason}`,
-        path: dbPath,
-        operation: "Database.Client.dataIntegrity",
-        code: "DATA_INTEGRITY_ERROR",
-      })
-    }
-  }
 }
 
 function checkpointSqlite(sqlite: BunDatabase, mode: "PASSIVE" | "TRUNCATE", source: "open" | "close" | "maintenance") {

@@ -9,7 +9,6 @@ import { dispatchLineageRow, type DispatchLineageRow } from "./dispatch-lineage-
 import { parseDispatchSettlementPayload, type DispatchSettlementRow } from "./dispatch-settlement"
 import { EngineArtifactTable, EngineTaskRootIngressTable, type EngineMetadata } from "./engine.sql"
 import { Identifier } from "@/id/id"
-import { TASK_BOUNDARY_REQUEST_EVENT_TYPES } from "./task-lifecycle"
 import { readSettledTaskWorkerLifecycleInTransaction } from "./task-worker-terminal-facts"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Database, and, asc, desc, eq, gt, or, sql } from "@/storage/db"
@@ -665,28 +664,29 @@ function dispatchRecoveryExecutionOccurrenceQuery(
     SELECT
       requested.task_id AS taskID,
       requested.execution_epoch AS executionEpoch,
-      (
-        SELECT MAX(json_extract(opened.payload, '$.execution_epoch'))
-        FROM protocol_event AS opened
-        WHERE opened.aggregate_type='task'
-          AND opened.aggregate_id=requested.task_id
-          AND opened.type IN ('task.execution.opened','task.execution.reopened')
+      COALESCE(
+        (
+          SELECT MAX(ingress.execution_epoch)
+          FROM engine_task_root_ingress AS ingress
+          WHERE ingress.task_id=requested.task_id
+        ),
+        1
       ) AS currentEpoch,
+      0 AS terminal,
       EXISTS (
         SELECT 1
-        FROM protocol_event AS terminal
-        WHERE terminal.aggregate_type='task'
-          AND terminal.aggregate_id=requested.task_id
-          AND terminal.type IN ('task.cancelled','task.completed','task.failed')
-          AND json_extract(terminal.payload, '$.execution_epoch')=requested.execution_epoch
-      ) AS terminal,
-      EXISTS (
-        SELECT 1
-        FROM protocol_event AS boundary
-        WHERE boundary.aggregate_type='task'
-          AND boundary.aggregate_id=requested.task_id
-          AND boundary.type IN (${sql.join(TASK_BOUNDARY_REQUEST_EVENT_TYPES.map((type) => sql`${type}`), sql`, `)})
-          AND json_extract(boundary.payload, '$.execution_epoch')=requested.execution_epoch
+        FROM protocol_event AS pending_stop
+        WHERE pending_stop.aggregate_type='task'
+          AND pending_stop.aggregate_id=requested.task_id
+          AND pending_stop.type='task.stop.requested'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM protocol_event AS settled_stop
+            WHERE settled_stop.aggregate_type='task'
+              AND settled_stop.aggregate_id=requested.task_id
+              AND settled_stop.type='task.stop.settled'
+              AND settled_stop.causation_id=pending_stop.id
+          )
       ) AS boundaryRequested,
       EXISTS (
         SELECT 1
@@ -832,6 +832,43 @@ export function dispatchRecoveryCandidatesInTransaction(
     ) {
       excluded.add(key)
     }
+  }
+  const stoppedLineageRows =
+    lineages.length === 0
+      ? []
+      : db.all<{ taskID: string; dispatchID: string }>(sql`
+          WITH requested(task_id, dispatch_id, orchestrator_message_id) AS (VALUES ${sql.join(
+            lineages.map(
+              (lineage) => sql`(${lineage.taskID}, ${lineage.dispatchID}, ${lineage.payload.orchestrator_message_id})`,
+            ),
+            sql`, `,
+          )})
+          SELECT requested.task_id AS taskID, requested.dispatch_id AS dispatchID
+          FROM requested
+          WHERE EXISTS (
+            SELECT 1
+            FROM message creator
+            JOIN engine_control_activation_lease activation
+              ON activation.id = json_extract(creator.data, '$.activationID')
+             AND activation.target = 'task_root_ingress'
+            JOIN engine_task_root_ingress ingress
+              ON ingress.id = activation.target_id
+            JOIN protocol_event settled_stop
+              ON settled_stop.aggregate_type = 'task'
+             AND settled_stop.aggregate_id = requested.task_id
+             AND settled_stop.type = 'task.stop.settled'
+            WHERE creator.id = requested.orchestrator_message_id
+              AND (
+                ingress.execution_epoch < json_extract(settled_stop.payload, '$.stopped_through_epoch')
+                OR (
+                  ingress.execution_epoch = json_extract(settled_stop.payload, '$.stopped_through_epoch')
+                  AND ingress.sequence <= json_extract(settled_stop.payload, '$.stopped_through_sequence')
+                )
+              )
+          )
+        `)
+  for (const row of stoppedLineageRows) {
+    excluded.add(dispatchPairKey(row.taskID, row.dispatchID))
   }
   return lineages.filter((lineage) => !excluded.has(dispatchPairKey(lineage.taskID, lineage.dispatchID)))
 }

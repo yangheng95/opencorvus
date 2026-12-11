@@ -6,7 +6,7 @@ import { Config } from "@/config/config"
 import { listDispatchLineage } from "@/engine/dispatch-lineage"
 import { findDispatchSettlementByDispatchID } from "@/engine/dispatch-settlement"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { requireTask } from "@/engine/store"
 import {
   reconcileTaskControlPlane,
   TestHooks as IngressTestHooks,
@@ -15,8 +15,8 @@ import {
 import { Identifier } from "@/id/id"
 import { Orchestrator } from "@/orchestrator/agent"
 import { waitForDetachedDispatchPipelinesForTest } from "@/orchestrator/dispatch-agent-tool"
-import { noActionTaskObservation } from "@/orchestrator/no-action-tool"
 import { Instance } from "@/project/instance"
+import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
@@ -452,13 +452,6 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
 
         // Orchestrator turns (identified by dispatch_agents tool surface).
         if (tools.includes("dispatch_agents")) {
-          if (taskLifecycleProjection(taskID).status !== "active") {
-            return sseToolCall(reqID, target.modelID, `no_action_${orchestratorStep}`, "no_action", {
-              observed_task: noActionTaskObservation(taskLifecycleProjection(taskID)),
-              reason: "Task already reached terminal completed status.",
-            })
-          }
-
           orchestratorStep += 1
           const serialized = JSON.stringify(body.messages ?? [])
           const lineages = listDispatchLineage(taskID)
@@ -664,32 +657,13 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
             })
           }
 
-          // Step 7: Complete the Task referencing orchestrator + all settled worker messages.
+          // Step 7: Reply directly in natural prose to settle the Task to idle without any terminal lifecycle tool.
           if (orchestratorStep === 7) {
-            const tester = lineages.find((item) => item.payload.target_agent_id === "base-tester")!
-            const researcher = lineages.find((item) => item.payload.target_agent_id === "base-researcher")!
-            const developer = lineages.find((item) => item.payload.target_agent_id === "base-developer")!
-            const evidenceLocators: Array<Record<string, string>> = [
-              { source: "session", session_id: tester.payload.orchestrator_session_id },
-            ]
-            for (const member of [researcher, developer, tester]) {
-              const outcome = findDispatchSettlementByDispatchID({ taskID, dispatchID: member.dispatchID })!.payload
-                .outcome
-              if (!("final_message_id" in outcome)) throw new Error(`Expected worker message: ${outcome.kind}`)
-              evidenceLocators.push({
-                source: "session_message",
-                session_id: member.payload.child_session_id,
-                message_id: outcome.final_message_id,
-              })
-            }
-            return sseToolCall(reqID, target.modelID, "complete_squad_task", "manage_task", {
-              action: "complete_task",
-              summary: `Parallel squad completed cleanly after compaction and interruption recovery (${researcherTrace}, ${developerTrace}, ${testerTrace}).`,
-              workflow_id: "planner-parallel-delivery",
-              evidence_locators: evidenceLocators,
-              deliverable_artifact_locators: [],
-              accepted_delivery_slice_revision_ids: [],
-            })
+            return sseText(
+              reqID,
+              target.modelID,
+              `Parallel squad settled cleanly after compaction and interruption recovery (${researcherTrace}, ${developerTrace}, ${testerTrace}).`,
+            )
           }
 
           const lastTool = (body.messages ?? []).findLast((m: any) => m.role === "tool")
@@ -791,11 +765,11 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
             { actor: "user" },
           )
 
-          // Drive planner -> parallel researcher+developer -> read -> compaction -> interruption -> recovery -> tester -> complete_task.
-          for (let round = 0; round < 10 && taskLifecycleProjection(taskID).status !== "completed"; round++) {
+          // Drive planner -> parallel researcher+developer -> read -> compaction -> interruption -> recovery -> tester -> natural prose settlement.
+          for (let round = 0; round < 10 && !ProtocolStore.latestTaskEvent(taskID, "task.settled"); round++) {
             await waitForIngressDeliveryHooksForTest()
             await waitForDetachedDispatchPipelinesForTest()
-            if (interruptedOnce && taskLifecycleProjection(taskID).status === "active") {
+            if (interruptedOnce && !ProtocolStore.latestTaskEvent(taskID, "task.settled")) {
               await reconcileTaskControlPlane(taskID)
             }
           }
@@ -806,9 +780,13 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
           expect(compactionCalls).toBeGreaterThanOrEqual(1)
           expect(targetsAtInterruption).toEqual(["base-developer", "base-planner", "base-researcher"])
 
-          // Verify clean convergence to completed with ZERO duplicate dispatches!
+          // Verify clean stateless idle convergence with ZERO duplicate dispatches!
           expect(attempts).toBeGreaterThanOrEqual(2)
-          expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "completed", epoch: 1 })
+          expect(requireTask(taskID).activity_status).toBe("inactive")
+          expect(ProtocolStore.latestTaskEvent(taskID, "task.settled")).toMatchObject({
+            taskID,
+            type: "task.settled",
+          })
           const afterRecovery = listDispatchLineage(taskID)
           expect(afterRecovery.map((item) => item.payload.target_agent_id).toSorted()).toEqual([
             "base-developer",

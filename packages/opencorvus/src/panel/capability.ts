@@ -262,7 +262,7 @@ const PanelCapabilityRegistry = list(
     action: "query_task",
     description:
       "List or inspect Tasks as structured JSON. Omit taskIDs to list recent Project Tasks, or all Tasks owned by the current Mission. " +
-      "Pass up to 50 taskIDs for canonical status, results and active execution or terminal lifecycle references used in reconciliation. " +
+      "Pass up to 50 taskIDs for canonical activity status (running/inactive), results, and immutable Task observation anchors used in reconciliation. " +
       "Use include to add board summaries or goals/planning-artifact locators. Listing returns identity/title/status only; " +
       "inspect explicit IDs before Artifact catalog reads or acceptance. Artifact bodies are read through the Artifact tools.",
     kind: "query",
@@ -288,7 +288,7 @@ const PanelCapabilityRegistry = list(
   item({
     action: "query_task_artifacts",
     description:
-      "Query up to eight owned Task catalogs or independent search conditions in one queries array. First batch panel_query_task for the source Tasks in the same physical Turn. Start each page_number at 1 and merge next_queries cursor/page fields (excluding request_index) into their original queries[request_index] and resubmit pending_queries items for remaining pages. The Host binds and revalidates the observed active execution or terminal occurrence and authenticated cursors. Use arrays of exact kinds/types/labels to combine related filters. Results carry short artifact_locator_ref values for one batched panel_read_task_artifact call. Active Task inspection supplies evidence for coordination, not terminal acceptance. For a completed Task select its current Completion Decision and required evidence; for a failed Task select its dispatch_settlement and available worker Artifacts. Catalog membership alone is not acceptance evidence.",
+      "Query up to eight owned Task catalogs or independent search conditions in one queries array. First batch panel_query_task for the source Tasks in the same physical Turn. Start each page_number at 1 and merge next_queries cursor/page fields (excluding request_index) into their original queries[request_index] and resubmit pending_queries items for remaining pages. The Host binds and revalidates the observed Task observation anchor and authenticated cursors. Use arrays of exact kinds/types/labels to combine related filters. Results carry short artifact_locator_ref values for one batched panel_read_task_artifact call. Running Task inspection supplies evidence for coordination, not settled acceptance. For an idle Task select its deliverables, dispatch_settlement, and required worker Artifacts. Catalog membership alone is not acceptance evidence.",
     kind: "query",
     surfaces: allProjectSurfaces,
     params: {
@@ -298,7 +298,7 @@ const PanelCapabilityRegistry = list(
   item({
     action: "read_task_artifact",
     description:
-      "Read up to eight exact Artifacts together in one reads array, using Host-minted catalog references from owned Tasks in this Mission lineage. One aggregate output budget is shared. Pass returned next_reads unchanged until complete. Active execution reads support supervision and coordination; only reads bound to the current terminal occurrence support acceptance or resume. Retain each occurrence-bound artifact_read_ref from the full chunk sequence. Batch independent required documents instead of making one call per document.",
+      "Read up to eight exact Artifacts together in one reads array, using Host-minted catalog references from owned Tasks in this Mission lineage. One aggregate output budget is shared. Pass returned next_reads unchanged until complete. Running reads support supervision and coordination; only reads bound to the current settled idle Task observation support acceptance, block, or resume. Retain each observation-bound artifact_read_ref from the full chunk sequence. Batch independent required documents instead of making one call per document.",
     kind: "query",
     surfaces: ["panel"],
     params: {
@@ -312,16 +312,16 @@ const PanelCapabilityRegistry = list(
   item({
     action: "read_task_message",
     description:
-      "Read a bounded batch of exact visible participant Messages named by the current terminal Task Completion Decision. First query the Task and completely read that Completion Decision Artifact; then copy its exact orchestrator identity and decision-named session_message identities into one messages array. The Host atomically validates every identity and returns each real participant's agent identity plus visible text-Part byte windows under one aggregate UTF-8 byte and Part-count bound. When complete is false, pass next_messages unchanged to continue the same exact batch. This never selects latest Messages, expands Task history, synthesizes a conclusion, or exposes hidden reasoning and Tool payloads.",
+      "Read a bounded batch of exact visible participant Messages from a child Task in the current Mission lineage. First query the Task with panel_query_task; then pass exact sessionID and messageID pairs (for example, the Orchestrator reply or worker final message) into one messages array. The Host validates Mission lineage and Task observation freshness and returns each real participant's agent identity plus visible text-Part byte windows under one aggregate UTF-8 byte and Part-count bound. When complete is false, pass next_messages unchanged to continue the same exact batch.",
     kind: "query",
     surfaces: ["panel"],
     params: {
-      taskID: z.string().min(1).describe("Terminal source Task in the current Mission lineage."),
+      taskID: z.string().min(1).describe("Source Task in the current Mission lineage."),
       messages: z
         .array(
           z.object({
-            sessionID: z.string().min(1).describe("Exact Session ID named by the current Completion Decision."),
-            messageID: z.string().min(1).describe("Exact Message ID named by the current Completion Decision."),
+            sessionID: z.string().min(1).describe("Exact Session ID belonging to this Task."),
+            messageID: z.string().min(1).describe("Exact Message ID belonging to this Task Session."),
             text_part_id: z.string().min(1).optional().describe("Exact text Part ID returned in next_messages."),
             byte_offset: z.coerce
               .number()
@@ -336,7 +336,7 @@ const PanelCapabilityRegistry = list(
         .min(1)
         .max(8)
         .describe(
-          "One to eight exact Completion Decision Message identities or Host-returned continuations, each Message listed once.",
+          "One to eight exact Task participant Message identities or Host-returned continuations, each Message listed once.",
         ),
       max_bytes: z.coerce
         .number()
@@ -350,18 +350,18 @@ const PanelCapabilityRegistry = list(
   item({
     action: "read_task_dispatch_evidence",
     description:
-      "Read exact real worker final Messages and their causal Tool evidence from dispatch_settlement Artifacts of a failed Task in this Mission. First query the current terminal Task, completely read the relevant dispatch_settlement Artifacts from its catalog, then select sources with kind=dispatch_result and their outcome.final_message_id as message_id; use kind=dispatch_origin with an exact dispatch_id for the root Tool facts preceding that dispatch. The Host binds the current terminal occurrence and Mission ownership; the shared read_agent_message projection validates Task/Session/Message identity, returns paged actual Tool facts and redacts sensitive fields. This is evidence for Mission judgment and same-Task repair, not a Completion Decision or a business-success verdict.",
+      "Read exact real worker final Messages and their causal Tool evidence from dispatch_settlement Artifacts of a child Task in this Mission. First query the Task, completely read the relevant dispatch_settlement Artifacts from its catalog, then select sources with kind=dispatch_result and their outcome.final_message_id as message_id; use kind=dispatch_origin with an exact dispatch_id for the root Tool facts preceding that dispatch. The Host binds the current Task observation anchor and Mission ownership; the shared read_agent_message projection validates Task/Session/Message identity, returns paged actual Tool facts and redacts sensitive fields.",
     kind: "query",
     surfaces: ["panel"],
     params: {
-      taskID: z.string().min(1).describe("Current failed child Task in this Mission lineage."),
+      taskID: z.string().min(1).describe("Current child Task in this Mission lineage."),
       ...ReadAgentMessageInputSchema.shape,
     },
   }),
   item({
     action: "complete_mission",
     description:
-      "Record the current Mission outcome as accepted only after completely reading the exact current completed child-Task evidence. The visible Tool result is the durable completion fact; later Mission input requires a newer decision.",
+      "Record the current Mission outcome as accepted only after all child Tasks are settled idle and you have completely read their exact current evidence. The visible Tool result is the durable completion fact; later Mission input requires a newer decision.",
     kind: "mutation",
     surfaces: ["panel"],
     params: MissionCompletionInput.shape,
@@ -369,7 +369,7 @@ const PanelCapabilityRegistry = list(
   item({
     action: "block_mission",
     description:
-      "Record an evidenced blocked Mission outcome when the complete current child-Task set is terminal, at least one Task failed, and the remaining original obligation requires external authority or a capability unavailable to this Mission. Supply every Task's exact fully read terminal evidence and name each unmet obligation. The Host validates identity and evidence completeness, not whether the business blocker is genuine. This is a durable business outcome, not Mission abort or accepted completion.",
+      "Record an evidenced blocked Mission outcome when the complete current child-Task set is settled idle and the remaining original obligation requires external authority or a capability unavailable to this Mission. Supply every Task's exact fully read idle evidence and name each unmet obligation. The Host validates identity and evidence completeness, not whether the business blocker is genuine. This is a durable business outcome, not Mission abort or accepted completion.",
     kind: "mutation",
     surfaces: ["panel"],
     params: MissionBlockInput.shape,
@@ -396,7 +396,7 @@ const PanelCapabilityRegistry = list(
         ),
       request_id: z.string().optional().describe("External request ID used for idempotent task creation."),
       artifact_sources: CrossTaskArtifactSourceListSchema.optional().describe(
-        "Mission-only cross-Task delivery authorities. For a completed source, provide only {authority:'completion_decision',source_task_id}; the Host imports the complete current deliverable set without copied locator IDs. For failed/cancelled recovery, provide {authority:'terminal_lifecycle',source_task_id,locator}.",
+        "Mission-only cross-Task delivery authorities. Provide {authority:'task_artifact',source_task_id,locator} for each explicit Artifact to import from an owned source Task.",
       ),
       model: z
         .string()
@@ -487,29 +487,29 @@ const PanelCapabilityRegistry = list(
   item({
     action: "extend_task_acceptance",
     description:
-      "Request additional evidence-backed repair obligations on the current active Mission-owned Task, in the same execution epoch. Preserve every existing open criterion exactly; reopen contradicted accepted criteria or add open criteria. Acceptance is pending until the Task-root input lease applies it; query/read the request and outcome Artifacts for the actual result. This never revokes running worker grants or completes the Task.",
+      "Request additional evidence-backed repair obligations on a currently running Mission-owned Task repair wave. Preserve every existing open criterion exactly; reopen contradicted accepted criteria or add open criteria. Acceptance is pending until the Task-root input lease applies it; query/read the request and outcome Artifacts for the actual result. This never revokes running worker grants.",
     kind: "mutation",
     surfaces: ["panel"],
     params: {
       taskID: z.string().min(1),
       acceptance_gap: MissionAcceptanceGapInputSchema.describe(
-        "Full next ledger, retaining the original reviewed occurrence and all open grants; current_ledger_revision_artifact_id must name the active execution's exact current ledger. Use complete reads bound to the current active Task observation.",
+        "Full next ledger, retaining the original reviewed observation anchor and all open grants; current_ledger_revision_artifact_id must name the active repair wave's exact current ledger. Use complete reads bound to the current Task observation.",
       ),
     },
   }),
   item({
     action: "resume_task",
     description:
-      "Resume the same completed or failed Mission-owned Task from an evidence-backed acceptance gap. This writes one visible Mission message and opens a new execution occurrence; scheduler_message remains communication-only and never reopens a terminal Task.",
+      "Deliver an evidence-backed acceptance repair message to an idle Mission-owned Task. This writes one visible Mission repair message, appends the acceptance-ledger revision, and wakes the Task.",
     kind: "mutation",
     surfaces: ["panel"],
     params: {
-      taskID: z.string().min(1).describe("Completed or failed source Task in the current Mission lineage."),
+      taskID: z.string().min(1).describe("Settled idle source Task in the current Mission lineage."),
       acceptance_gap: MissionAcceptanceGapInputSchema.describe(
-        "Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the next execution epoch. The Host renders the visible Mission repair Message from this single structure.",
+        "Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the repair wave. The Host renders the visible Mission repair Message from this single structure.",
       ),
       artifact_sources: CrossTaskArtifactSourceListSchema.optional().describe(
-        "Explicit additional cross-Task evidence to deliver atomically with this same-Task resume. Uses the current Mission's completion-decision or terminal-lifecycle authority. Only this flat source set is imported; provenance references never authorize recursive delivery. Exact existing imports are reused and the accepted receipt records actual mappings.",
+        "Explicit additional cross-Task evidence to deliver atomically with this same-Task repair. Provide {authority:'task_artifact',source_task_id,locator}. Only this flat source set is imported; exact existing imports are reused and the accepted receipt records actual mappings.",
       ),
     },
   }),

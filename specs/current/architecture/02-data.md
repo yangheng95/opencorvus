@@ -458,36 +458,21 @@ Task-current Spec/Plan 指针或 latest-wins 选择器。Slice contract 的唯�
 初始 revision；operator 修改 Goal 时追加同一 logical identity 的新 revision，禁止覆盖
 旧 revision 或写入 execution bookkeeping。`engine_task`
 的唯一直接表写入文件是 `engine/task.ts`；task creation、metadata/touch、
-budget/title edits、physical delete、queue reorder/claim、lifecycle state updates
+budget/title edits、physical delete、queue reorder/claim
 和 rewind cursor mutation 都只能通过这个 task writer 变更 task row。
-Task completion 不写入可覆盖的 Task JSON 槽位。每次完成都追加一个
-`engine_artifact[kind="task_completion_decision"]`，保存真实 Orchestrator
-Session/message/tool-call/tool-part 身份和经过类型、存在性、Task 归属校验的证据引用。
-这些关系由唯一的 `recordTaskCompletionDecision` writer 在追加前从持久化
-Session/message/tool part/Slice revision/artifact 事实中验证，调用方不能以预检结果绕过。
-重新打开 Task 不删除历史决策；只有 artifact `time_created` 与当前
-`engine_task.time_completed` 精确相等的决策才投影为当前 `completionDecision`。
-叙事 summary 留在真实 assistant message 和 progress 事实中，不复制进完成决策 artifact。
-对绑定 virtual workflow 的 Task，完成前还要从当前 Artifact catalog 枚举没有下游消费者的
-terminal node agent 所发布的全部 current `expert_output`。这些精确 locator 必须全部出现在
-Completion Decision 的 evidence 或 deliverable 集合；缺少任一项时返回
-`TASK_COMPLETION_EVIDENCE_INCOMPLETE`，Task 保持非终态。direct Task 与仍被下游消费的中间 node
-不适用这一 terminal-output 完整性规则，避免把过程证据误投影为用户交付。
-在完成 checkpoint 之前，`complete_task` 还会在同一个 `engine_task.metadata` 权威面取得
-`task-completion-closure-v1` 执行收敛租约；取得事务同时要求既有 dispatch 全部结算，
-`dispatch_lineage` 唯一 writer 则在其写入事务中拒绝 closure 后的新 lineage。失败或被其他终态
-竞争者击败的完成调用释放租约；retry/replan 打开新 execution epoch 时原子删除旧租约；独占项目
-进程启动时只清理非终态 Task 的遗留租约；成功完成后的租约保留为该 epoch 的收敛 receipt，但不
-替代不可变 `TaskCompletionDecision`。
 
-成功完成与后续业务 Message 的接纳使用同一事务边界：当前 Task、Project 和 execution epoch
-内尚未激活且没有不可变 disposition 的 Message ingress 必须先沿原 FIFO 处理。
-完成事务在该情况下整体回滚终态和 Completion Decision，释放自己的 closure，并返回真实的
-`Completion Deferred` Tool 结果来结束旧 Turn。原 Tool 决策结算旧 ingress；Task 保持 active，
-原队列继续处理相同 Message 和 ingress，不换 epoch 或复制输入。显式取消及失败仍按各自
-终止授权收敛，生命周期、等待及恢复通知继续使用原终态合同。
+专家团 Task 不再拥有 `completed` / `failed` / `cancelled` / `execution_epoch` 终态状态机，
+也不再写入 `task_completion_decision` 或 `task-completion-closure-v1` 租约。
+Task 仅通过实时运行活动态 `activity_status`（`running` / `inactive`）与瞬态波次停止围栏
+（`task.stop.requested` → `task.stop.settled`）表达执行状态。
+Orchestrator 的自然回复或调度决策结算当前 `task_root_ingress` 后，若当前无未结清
+ingress、dispatch、wait、interaction 或 stop 围栏，则在同事务中发出 `task.settled`
+协议事件，将 Task 恢复为 `inactive` 空闲态并可直接受理后续多轮对话。
+历史数据库经版本化迁移 `0020-stateless-squad-task` 升级时，保留全部历史消息与产物，
+并为历史终态之前尚未落盘的旧 ingress 补记不可变 `task_root_ingress_disposition`，
+使旧任务静默恢复为空闲可读且可直接续聊。
 
-Expert output publication 在同一个 Artifact 写事务中读取 Task terminal 状态；终态之后只允许内容和
+Expert output publication 在同一个 Artifact 写事务中校验 Task 未删除且未处于当前停止波次；停止波次结清后，新的执行波次可继续发布不可变 Artifact。
 identity 完全相同的 idempotent replay，拒绝新的不同产物。
 idempotent expert output 的业务 ID 由 canonical publication material 经统一 deterministic Identifier
 生成且总长不超过 24；完整 payload SHA-256 继续独立存储并进入 exact locator。若短 ID 已被不同

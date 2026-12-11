@@ -37,14 +37,16 @@ export function selectedTaskSseActivityAt(event: any): number {
   throw new Error(`selected-task SSE event ${type || "<unknown>"} missing positive emittedAt/timestamp`)
 }
 
-export function selectedTaskSseLifecycleStatus(event: any): string {
+export function selectedTaskSseActivityStatus(event: any): "" | "running" | "inactive" {
   const properties = eventProperties(event)
   const status = properties.status
-  if (typeof status === "string" && status) return status
+  if (status === "running" || status === "inactive") return status
   const type = String(event?.type || "")
-  if (type === "task.completed") return "completed"
-  if (type === "task.failed") return "failed"
-  if (type === "task.cancelled") return "cancelled"
+  if (type === "agent.execution.lifecycle") {
+    const lifecycleType = typeof status === "object" && status ? String(status.type || "") : ""
+    if (lifecycleType === "streaming" || lifecycleType === "retry") return "running"
+  }
+  if (type === "task.settled" || type === "task.stop.settled") return "inactive"
   return ""
 }
 

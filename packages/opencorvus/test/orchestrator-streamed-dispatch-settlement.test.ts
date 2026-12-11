@@ -20,8 +20,6 @@ import { persistArchitectGoalProjection } from "@/engine/persist"
 import { EngineGit } from "@/engine/git"
 import { requireCurrentGoalContext, requireTask } from "@/engine/store"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
-import { noActionTaskObservation } from "@/orchestrator/no-action-tool"
 import { Identifier } from "@/id/id"
 
 import { Orchestrator } from "@/orchestrator/agent"
@@ -47,11 +45,6 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { projectSelectedDispatchReportQuotes, selectedDispatchReportPrompt, TaskEvidenceSourceError } from "@/tool/read-agent-message"
 import { appendTaskAttachment } from "@/engine/task-file-reference"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
-
-function observedTask() {
-  const task = Database.use((db) => db.select().from(EngineTaskTable).get())!
-  return noActionTaskObservation(taskLifecycleProjection(task.id))
-}
 
 const model = { providerID: "streamed-dispatch", modelID: "settlement" }
 
@@ -182,8 +175,8 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
               !names.includes(dispatchToolName)
             ) {
               return toolStream("capability_search", {
-                queries: [dispatchToolName, "no_action"],
-                exact_refs: [dispatchToolName, "no_action"].map((local_ref) =>
+                queries: [dispatchToolName],
+                exact_refs: [dispatchToolName].map((local_ref) =>
                   capabilityRef({
                     kind: "tool",
                     source: "platform",
@@ -278,10 +271,17 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
                   }),
                 )
               }
-              return toolStream("no_action", {
-                observed_task: observedTask(),
-                reason: "The current dispatch is already executing or settled.",
-              })
+              return {
+                stream: simulateReadableStream({
+                  chunks: [
+                    { type: "stream-start", warnings: [] },
+                    { type: "text-start", id: "orch-settle" },
+                    { type: "text-delta", id: "orch-settle", delta: "The current dispatch is already settled." },
+                    { type: "text-end", id: "orch-settle" },
+                    { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
+                  ],
+                }),
+              }
             }
             if (delegatedSelection) {
               expect(names).toContain("read_agent_message")
@@ -363,7 +363,6 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
         } as never)
         const authSpy = spyOn(Auth, "get").mockResolvedValue(undefined)
         const gitPrepareSpy = spyOn(EngineGit, "prepare").mockImplementation(async (task) => ({ task }))
-        const gitCompleteSpy = spyOn(EngineGit, "complete").mockImplementation(async (task) => ({ task }))
         const prepare = WorkerTurnDescriptor.prepare
         const fault = spyOn(WorkerTurnDescriptor, "prepare").mockImplementation((input) => {
           if (input.payload.dispatchTurn?.kind === "continuation" && !failedDispatchID) {
@@ -516,7 +515,6 @@ for (const { collection, selectGoals, delegatedSelection = false } of [
           expect(WorkerTurnDescriptor.latestForSession(descriptor.sessionID)).toEqual(descriptor)
         } finally {
           fault.mockRestore()
-          gitCompleteSpy.mockRestore()
           gitPrepareSpy.mockRestore()
           authSpy.mockRestore()
           providerSpy.mockRestore()
@@ -595,9 +593,9 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
           const toolNames = Array.isArray(options.tools)
             ? options.tools.map((item) => item.name)
             : Object.keys(options.tools ?? {})
-          if (collection && toolNames.includes("capability_search") && !toolNames.includes(dispatchToolName) && (rootProviderRequests === 0 || workerProviderRequests > 0)) {
+          if (collection && toolNames.includes("capability_search") && !toolNames.includes(dispatchToolName) && rootProviderRequests === 0) {
             capabilityProviderRequests++
-            const names = [dispatchToolName, "no_action"]
+            const names = [dispatchToolName]
             return { stream: simulateReadableStream({ chunks: [
               { type: "stream-start", warnings: [] },
               { type: "tool-call", toolCallId: `reveal_${capabilityProviderRequests}`, toolName: "capability_search", input: JSON.stringify({ queries: names, exact_refs: names.map((local_ref) => capabilityRef({ kind: "tool", source: "platform", owner_ref: "runtime-projection:orchestrator", local_ref })), limit: 5 }) },
@@ -639,19 +637,20 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
               { type: "finish", finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage },
             ] }) }
           }
-          if (toolNames.includes("no_action")) {
+          if (toolNames.includes(dispatchToolName)) {
             rootProviderRequests++
             return {
               stream: simulateReadableStream({
                 chunks: [
                   { type: "stream-start", warnings: [] },
+                  { type: "text-start", id: `orch-settle-${rootProviderRequests}` },
                   {
-                    type: "tool-call",
-                    toolCallId: `call_lifecycle_reconciled_${rootProviderRequests}`,
-                    toolName: "no_action",
-                    input: JSON.stringify({ observed_task: observedTask(), reason: "Reconcile the controlled test ingress against its current Task facts." }),
+                    type: "text-delta",
+                    id: `orch-settle-${rootProviderRequests}`,
+                    delta: "Reconciled the current Task facts.",
                   },
-                  { type: "finish", finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage },
+                  { type: "text-end", id: `orch-settle-${rootProviderRequests}` },
+                  { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
                 ],
               }),
             }
@@ -689,7 +688,6 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
       } as never)
       const authSpy = spyOn(Auth, "get").mockResolvedValue(undefined)
       const gitPrepareSpy = spyOn(EngineGit, "prepare").mockImplementation(async (task) => ({ task }))
-      const gitCompleteSpy = spyOn(EngineGit, "complete").mockImplementation(async (task) => ({ task }))
 
       const workerAdapter: any = collection ? DelegatedWorkerAgent : IntentAnalysisAgent
       const method = collection ? "run" : "analyze"
@@ -758,11 +756,11 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
           calls: toolParts.map((part) => part.tool),
           ingress: taskRootIngressDebugProjection(taskID).map((entry) => entry.projection.state),
         }).toEqual({
-          taskError: null,
+          taskError: undefined,
           rootProviderRequests: preparationFails ? 2 : 1,
           providerFacts: Array.from({ length: (preparationFails ? 2 : 1) + capabilityProviderRequests }, () => ({ id: expect.any(String), messageID: assistantIDs[0] })),
           dispatchReceipts: recoveryCase ? ["completed", "completed"] : ["completed"],
-          calls: recoveryCase ? [dispatchToolName, dispatchToolName] : preparationFails ? [dispatchToolName, "no_action"] : [dispatchToolName],
+          calls: recoveryCase ? [dispatchToolName, dispatchToolName] : [dispatchToolName],
           ingress: ["resolved"],
         })
         const receipt = toolParts.filter((part) => part.tool === dispatchToolName).at(-1)!
@@ -771,13 +769,12 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
         const accepted = value.members[0].outcome
         if (preparationFails && !recoveryCase) {
           expect(accepted).toMatchObject({ kind: "infrastructure_failure", operation: collection ? "delegated_worker_adapter" : "analyze_intent_adapter" })
-          expect(orchestratorCommittedDecisionInParts(toolParts)).toBe("no_action")
           await Database.awaitEffectIdle(30_000)
           Database.close()
           Database.Client()
           const reopened = await MessageStore.get({ sessionID: orchestrator.id, messageID: assistantIDs[0]! })
-          expect({ decision: orchestratorCommittedDecisionInParts(reopened.parts), projection: taskRootIngressDebugProjection(taskID)[0]!.projection.state })
-            .toEqual({ decision: "no_action", projection: "resolved" })
+          expect({ finish: reopened.info.role === "assistant" ? reopened.info.finish : undefined, projection: taskRootIngressDebugProjection(taskID)[0]!.projection.state })
+            .toEqual({ finish: "stop", projection: "resolved" })
           return
         }
         expect(accepted.kind).toBe("accepted")
@@ -804,8 +801,10 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
         for (const child of await Session.children(orchestrator.id)) {
           await SessionPrompt.waitForFinish(child.id, project.path)
         }
-        await waitForIngressDeliveryHooksForTest()
-        await SessionPrompt.waitForFinish(orchestrator.id, project.path)
+        for (let i = 0; i < 4; i++) {
+          await waitForDetachedDispatchPipelinesForTest()
+          await waitForIngressDeliveryHooksForTest()
+        }
         await Database.awaitEffectIdle(30_000)
         expect({ rootProviderRequests, workerProviderRequests }).toEqual({
           rootProviderRequests: recoveryCase ? 3 : 2,
@@ -828,7 +827,6 @@ test(`${dispatchToolName} (${profile}): ` + (authorityFailure ? "streamed author
         preparationSpy?.mockRestore()
         authoritySpy?.mockRestore()
         releaseWorker()
-        gitCompleteSpy.mockRestore()
         gitPrepareSpy.mockRestore()
         authSpy.mockRestore()
         providerSpy.mockRestore()
@@ -854,7 +852,7 @@ for (const secondFails of [false, true]) {
   const target = profile === "light" ? "light-planner" : "base-planner"
   test(
     `${dispatchToolName} (${profile}): ` + (secondFails
-      ? "streamed failed dispatch siblings release their claims before an exclusive no_action receipt"
+      ? "streamed failed dispatch siblings release their claims before natural prose settlement"
       : "streamed dispatch success survives a late sibling failure and persists the exclusive decision conflict"),
     async () => {
       using _durableDrain = Bus.TestHooks.suppressAutomaticDurableDrain()
@@ -964,9 +962,13 @@ for (const secondFails of [false, true]) {
               const toolNames = Array.isArray(options.tools)
                 ? options.tools.map((tool) => tool.name)
                 : Object.keys(options.tools ?? {})
-              if (toolNames.length === 1 && toolNames[0] === "capability_search" &&
-                (!dispatchStreamStarted || secondFails || workerFinished)) {
-                const names = dispatchStreamStarted ? ["no_action"] : [dispatchToolName, "no_action"]
+              const isOrchestrator =
+                toolNames.includes(dispatchToolName) ||
+                toolNames.includes("dispatch_agent") ||
+                toolNames.includes("wait") ||
+                (toolNames.length === 1 && toolNames[0] === "capability_search")
+              if (isOrchestrator && toolNames.includes("capability_search") && !toolNames.includes(dispatchToolName) && !dispatchStreamStarted) {
+                const names = [dispatchToolName]
                 return {
                   stream: simulateReadableStream({
                     chunks: [
@@ -1002,29 +1004,28 @@ for (const secondFails of [false, true]) {
                             })),
                             dispatches: [dispatchInput("A"), dispatchInput("B")],
                           }),
-                      ...(!secondFails ? [toolCall("call_stagger_c", "no_action", {
-                        observed_task: observedTask(),
-                        reason: "Reconcile the current lifecycle alongside the declared dispatches.",
+                      ...(!secondFails ? [toolCall("call_stagger_c", dispatchToolName, {
+                        team: [{
+                          name: "C", target, responsibility: "Duplicate exclusive dispatch",
+                          boundary: "Read-only Task evidence", expected_result: "Should conflict", depends_on: [],
+                        }],
+                        dispatches: [dispatchInput("C")],
                       })] : []),
                       finish,
                     ],
                   }),
                 }
               }
-              if (toolNames.includes("no_action")) {
-                // Failed calls permit the next Provider step to choose again;
-                // the Task-root assistant Turn keeps its identity.
-                const callID = decisionEmitted ? `call_stagger_lifecycle_${Identifier.ascending("call")}` : "call_stagger_c"
+              if (isOrchestrator) {
                 decisionEmitted = true
                 return {
                   stream: simulateReadableStream({
                     chunks: [
                       { type: "stream-start", warnings: [] },
-                      toolCall(callID, "no_action", {
-                        observed_task: observedTask(),
-                        reason: "The current lifecycle fact has been reconciled.",
-                      }),
-                      finish,
+                      { type: "text-start", id: "stagger-settle" },
+                      { type: "text-delta", id: "stagger-settle", delta: "Both partition admissions failed; reporting to operator." },
+                      { type: "text-end", id: "stagger-settle" },
+                      { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage },
                     ],
                   }),
                 }
@@ -1060,7 +1061,6 @@ for (const secondFails of [false, true]) {
           } as never)
           const authSpy = spyOn(Auth, "get").mockResolvedValue(undefined)
           const gitPrepareSpy = spyOn(EngineGit, "prepare").mockImplementation(async (task) => ({ task }))
-          const gitCompleteSpy = spyOn(EngineGit, "complete").mockImplementation(async (task) => ({ task }))
           try {
             const taskID = await EngineService.createTask(
               {
@@ -1089,9 +1089,9 @@ for (const secondFails of [false, true]) {
             await waitForPart("call_stagger_collection", "completed")
             order.push("collection:durable_completed")
             await waitForIngressDeliveryHooksForTest()
-            const finalPart = await waitForPart("call_stagger_c", secondFails ? "completed" : "error")
+            const finalPart = secondFails ? undefined : await waitForPart("call_stagger_c", "error")
             const assistant = await MessageStore.get({ sessionID: rootSessionID, messageID: rootAssistantID })
-            const expectedDecision = secondFails ? "no_action" : dispatchToolName
+            const expectedDecision = secondFails ? undefined : dispatchToolName
             expect(order).toEqual(
               ["call_stagger_a:claimed", "call_stagger_b:claimed", ...(!secondFails ? ["call_stagger_b:descriptor_committed"] : []), "collection:durable_completed"],
             )
@@ -1105,10 +1105,14 @@ for (const secondFails of [false, true]) {
                     part.tool !== "capability_search",
                 )
                 .map((part) => (part.type === "tool" ? { callID: part.callID, status: part.state.status } : undefined)),
-            ).toEqual([
-              { callID: "call_stagger_collection", status: "completed" },
-              { callID: "call_stagger_c", status: secondFails ? "completed" : "error" },
-            ])
+            ).toEqual(
+              secondFails
+                ? [{ callID: "call_stagger_collection", status: "completed" }]
+                : [
+                    { callID: "call_stagger_collection", status: "completed" },
+                    { callID: "call_stagger_c", status: "error" },
+                  ],
+            )
             {
               const part = await waitForPart("call_stagger_collection", "completed")
               if (part.state.status !== "completed") throw new Error("Expected the completed collection receipt")
@@ -1118,10 +1122,8 @@ for (const secondFails of [false, true]) {
                 { index: 1, status: "completed", kind: secondFails ? "infrastructure_failure" : "accepted" },
               ])
             }
-            if (finalPart.state.status === "error") {
+            if (finalPart && finalPart.state.status === "error") {
               expect(finalPart.state.failure.name).toBe("ToolTurnExecutionConflictError")
-            } else if (finalPart.state.status === "completed") {
-              expect(toolResultControl(finalPart.state.metadata)).toEqual({ kind: "immediate_park" })
             }
             if (!secondFails) {
               const descriptor = WorkerTurnDescriptor.findForDispatch({
@@ -1137,8 +1139,10 @@ for (const secondFails of [false, true]) {
             for (const child of await Session.children(rootSessionID)) {
               await SessionPrompt.waitForFinish(child.id, project.path)
             }
-            await waitForIngressDeliveryHooksForTest()
-            await SessionPrompt.waitForFinish(rootSessionID, project.path)
+            for (let i = 0; i < 4; i++) {
+              await waitForDetachedDispatchPipelinesForTest()
+              await waitForIngressDeliveryHooksForTest()
+            }
             await Database.awaitEffectIdle(30_000)
             Database.close()
             Database.Client()
@@ -1153,7 +1157,6 @@ for (const secondFails of [false, true]) {
             secondFailure.resolve()
             workerFinished = true
             workerFinish.resolve()
-            gitCompleteSpy.mockRestore()
             gitPrepareSpy.mockRestore()
             authSpy.mockRestore()
             providerSpy.mockRestore()

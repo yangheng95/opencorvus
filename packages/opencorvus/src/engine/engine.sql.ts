@@ -13,8 +13,6 @@ export type EngineBudget = {
 
 export type EngineMetadata = Record<string, unknown>
 
-export type EngineTaskStatus = "active" | "completed" | "failed" | "cancelled"
-
 export type EngineTaskPriority = "critical" | "high" | "normal" | "low"
 export type EngineGoalPriority = "blocking" | "advisory"
 // Goal is a versioned Delivery Slice contract. It owns no execution or
@@ -629,9 +627,6 @@ export const EngineArtifactTable = sqliteTable(
       .where(
         sql`${table.kind} = 'dispatch_lineage' AND json_type(${table.payload}, '$.coordination_action_id') = 'text'`,
       ),
-    uniqueIndex("engine_artifact_task_completion_decision_time_idx")
-      .on(table.task_id, table.time_created)
-      .where(sql`${table.kind} = 'task_completion_decision'`),
     uniqueIndex("engine_agent_coordination_worker_occurrence_idx")
       .on(
         table.task_id,

@@ -22,7 +22,7 @@ import { selectedWorkflowBinding } from "../src/engine/workflow-binding"
 import { taskRequestSHA256 } from "../src/orchestrator/dispatch-turn-projection"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { reconcileSettledDispatchDelivery, reconcileTaskControlPlane, taskControlDriverSnapshot, TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
-import { taskLifecycleProjection } from "../src/engine/task-lifecycle"
+import { findPendingTaskStopWave } from "../src/engine/task-stop-fence"
 import { detachDispatchExecution, waitForDetachedDispatchPipelinesForTest } from "../src/orchestrator/dispatch-agent-tool"
 import { PromptProfileResolver } from "../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../src/id/id"
@@ -232,7 +232,7 @@ describe("cross-process dispatch abandonment", () => {
         finish()
         await waitForDetachedDispatchPipelinesForTest()
         expect(deliveries).toEqual(["already_delivered"])
-        expect(taskLifecycleProjection(taskID)).toMatchObject({ epoch: 1, status: "cancelling", requestEventID: cancellation.id })
+        expect(findPendingTaskStopWave(taskID)).toMatchObject({ requestEventID: cancellation.id })
         expect(findDispatchSettlementByDispatchID({ taskID, dispatchID })).toEqual(settlement)
       },
     })
@@ -265,11 +265,11 @@ describe("cross-process dispatch abandonment", () => {
           // on every heartbeat — the cross-process kill loop this fences.
           expect({
             deliveryOwner: lineage.payload.delivery_owner,
-            taskStatus: taskLifecycleProjection(taskID).status,
+            taskStatus: requireTask(taskID).activity_status,
             scheduled: taskControlDriverSnapshot().find((entry) => entry.taskID === taskID)?.wakeAt,
           }).toEqual({
             deliveryOwner: { kind: "runtime_process", process_occurrence_id: PEER },
-            taskStatus: "active",
+            taskStatus: "running",
             scheduled: expect.any(Number),
           })
           trace("assertion:complete")

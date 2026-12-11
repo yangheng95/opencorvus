@@ -4,9 +4,6 @@ import { artifactCatalogAuthority, readTaskArtifact } from "@/artifact-catalog"
 import { recordEngineArtifact } from "@/engine/artifact"
 import { EngineArtifactTable } from "@/engine/engine.sql"
 import { requireTask } from "@/engine/store"
-import { terminalTask } from "@/engine/state"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
 import { TestHooks as TaskControlTestHooks } from "@/engine/task-root-ingress-delivery"
 import { Identifier } from "@/id/id"
 import { materializeMissionAcceptanceGap } from "@/mission/acceptance-gap"
@@ -25,13 +22,12 @@ import { PanelArtifactQuerySchema } from "@/panel/capability"
 import { readMissionTaskResumeReceipt } from "@/mission/acceptance-resume-receipt"
 import type { OrchestratorEvent } from "@/engine/orchestrator-event"
 import { renderWakeProvenanceNotice } from "@/orchestrator/agent"
-import { createExactOrchestratorTool } from "@/orchestrator/tools"
-import { noActionTaskObservation } from "@/orchestrator/no-action-tool"
 import {
+  currentTaskObservationAnchor,
   currentTaskArtifactObservation,
   assertCurrentTaskArtifactObservation,
-} from "@/engine/task-artifact-observation"
-import { TaskArtifactObservationSchema } from "@/engine/task-artifact-observation-schema"
+} from "@/engine/task-observation"
+import { TaskArtifactObservationSchema, TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { openMissionThroughRealWake } from "./fixture/mission-opened"
 
@@ -59,20 +55,28 @@ function evidence(taskID: string, label: string, value: unknown): ArtifactReadLo
   }
 }
 
-test("Artifact observations bind exactly one lifecycle authority", () => {
-  const active = {
-    terminal_lifecycle_reference: null,
-    active_execution_reference: { openedEventID: "pev_test_observation", executionEpoch: 2 },
+test("Artifact observations bind an exact TaskObservationAnchor", () => {
+  const running = {
+    task_observation: {
+      taskID: "tsk_test_observation",
+      latestIngressID: "art_ingress_1",
+      latestArtifactRevision: 4,
+      latestOrchestratorMessageID: null,
+      settled: false,
+    },
   }
-  const terminal = { terminal_lifecycle_reference: { terminalEventID: "pev_test_terminal" } }
-  expect(TaskArtifactObservationSchema.parse(active)).toEqual(active)
-  expect(TaskArtifactObservationSchema.parse(terminal)).toEqual(terminal)
-  for (const invalid of [{ terminal_lifecycle_reference: null }, { ...active, ...terminal }]) {
-    expect(TaskArtifactObservationSchema.safeParse(invalid)).toMatchObject({
-      success: false,
-      error: { issues: [expect.objectContaining({ code: "custom", path: ["active_execution_reference"] })] },
-    })
+  const settled = {
+    task_observation: {
+      taskID: "tsk_test_observation",
+      latestIngressID: "art_ingress_1",
+      latestArtifactRevision: 5,
+      latestOrchestratorMessageID: "msg_orch_1",
+      settled: true,
+    },
   }
+  expect(TaskArtifactObservationSchema.parse(running)).toEqual(running)
+  expect(TaskArtifactObservationSchema.parse(settled)).toEqual(settled)
+  expect(TaskObservationAnchorSchema.safeParse({ taskID: "" }).success).toBe(false)
 })
 
 test("Panel catalog pages bind a first query or an explicit continuation", () => {
@@ -140,20 +144,19 @@ test("Mission inspects active repair evidence while formal mutation retains its 
           decision: "accepted test precondition",
         })
         const missingB = evidence(taskID, "local-protocol-test-B", { criterion: "B", initialization: "missing" })
-        const task = requireTask(taskID)
-        await terminalTask(
-          task,
-          {
-            status: "failed",
-            error: "LOCAL PROTOCOL TEST: initialization B is incomplete",
-            time_started: task.time_started ?? Date.now(),
-            time_completed: Date.now(),
+        await EngineService.cancelTask(taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            surface: "api",
+            requestID: "local-protocol-test:settle-initial",
+            reason: "Settle initial ingress so Task observation anchor is idle",
           },
-          "Local protocol test precondition: failed initialization",
-        )
-        const terminal = requireCurrentTerminalLifecycleReference(taskID)
-        const terminalObservation = currentTaskArtifactObservation(taskID)
-        expect(terminalObservation).toEqual({ terminal_lifecycle_reference: terminal })
+        })
+        const settledAnchor = currentTaskObservationAnchor(taskID)
+        expect(settledAnchor.settled).toBe(true)
+        const settledObservation = currentTaskArtifactObservation(taskID)
+        expect(settledObservation).toEqual({ task_observation: settledAnchor })
         const importer = { missionID: mission.missionID, sessionID: mission.id }
         for (const locator of [originalA, reviewedA, missingB]) {
           const read = await EngineService.readMissionTaskArtifact({
@@ -164,9 +167,9 @@ test("Mission inspects active repair evidence while formal mutation retains its 
           expect(read).toMatchObject({ chunk: { complete: true, locator } })
           expect(JSON.parse(read.chunk!.text!)).toMatchObject({ scope: "local_protocol_test" })
         }
-        const responsibility = { kind: "task_initialization" as const, failure_reference: terminal }
+        const responsibility = { kind: "task_owner" as const }
         const originalGap = materializeMissionAcceptanceGap({
-          reviewedTerminalLifecycleReference: terminal,
+          reviewedTaskObservation: settledAnchor,
           evidenceByReadReference: new Map([
             ["ar_local_protocol_A", originalA],
             ["ar_local_protocol_A_review", reviewedA],
@@ -217,7 +220,7 @@ test("Mission inspects active repair evidence while formal mutation retains its 
             toolCallID: "local-protocol-driver:first-review",
           },
           toolPartID: "prt_local_protocol_driver",
-          reviewedTerminalLifecycleReference: terminal,
+          reviewedTaskObservation: settledAnchor,
           expectedAcceptanceLedgerArtifactID: null,
           acceptanceGap: originalGap,
           completeEvidenceLocators: [originalA, reviewedA, missingB],
@@ -227,36 +230,21 @@ test("Mission inspects active repair evidence while formal mutation retains its 
         expect(delivered).toMatchObject({ missionAcceptanceResume: {
           missionID: mission.missionID, missionSessionID: mission.id, messageID: first.message_id,
           panelMessageID: firstInput.importer.messageID, toolCallID: firstInput.importer.toolCallID,
-          toolPartID: firstInput.toolPartID, reviewedTerminalLifecycleReference: terminal,
+          toolPartID: firstInput.toolPartID, reviewedTaskObservation: settledAnchor,
           acceptanceLedgerRevisionArtifactID: first.acceptance_ledger_revision_artifact_id, acceptanceGap: originalGap,
         } })
         expect(renderWakeProvenanceNotice(delivered, taskID, first.ingress_artifact_id))
           .toContain(`acceptance_ledger_revision_artifact_id=${first.acceptance_ledger_revision_artifact_id}`)
         const originalLedger = readLatestTaskAcceptanceLedger(taskID)!
-        const statusDecision = createExactOrchestratorTool({ toolID: "no_action", taskID,
-          agentSessionID: requireTask(taskID).session_id!, dispatchAgents: [] })
-        const statusInput = { observed_task: noActionTaskObservation(taskLifecycleProjection(taskID)),
-          reason: "LOCAL TOOL CONTRACT: this status inquiry is answered; the independent repair input retains its obligation." }
-        const statusResult = await statusDecision.execute!(statusInput, {} as never) as { output: string }
-        expect(JSON.parse(statusResult.output)).toEqual(statusInput)
-        expect({ lifecycle: taskLifecycleProjection(taskID), ledger: readLatestTaskAcceptanceLedger(taskID) })
-          .toMatchObject({ lifecycle: { status: "active", epoch: 2 }, ledger: originalLedger })
         activeObservation = currentTaskArtifactObservation(taskID)
-        expect(activeObservation).toEqual({
-          terminal_lifecycle_reference: null,
-          active_execution_reference: {
-            openedEventID: taskLifecycleProjection(taskID).openedEventID,
-            executionEpoch: 2,
-          },
-        })
-        expect(() => assertCurrentTaskArtifactObservation(taskID, terminalObservation, "protocol test")).toThrow(
-          `terminal occurrence changed for Task ${taskID}`,
+        expect(activeObservation.task_observation.settled).toBe(false)
+        expect(() => assertCurrentTaskArtifactObservation(taskID, settledObservation, "protocol test")).toThrow(
+          `observed state changed for Task ${taskID}`,
         )
-        expect({ lifecycle: taskLifecycleProjection(taskID), ledger: originalLedger.revision }).toMatchObject({
-          lifecycle: { status: "active", epoch: 2 },
+        expect({ activity: requireTask(taskID).activity_status, ledger: originalLedger.revision }).toMatchObject({
+          activity: "running",
           ledger: {
             revision: 1,
-            execution_epoch: 2,
             gap: {
               criteria: [
                 { criterion_id: "A", state: "accepted" },
@@ -281,9 +269,6 @@ test("Mission inspects active repair evidence while formal mutation retains its 
           read: ArtifactReadInputSchema.parse({ locator: contraryA }),
         })
         expect(missionRead).toEqual(taskRead)
-        expect(() => EngineService.requireMissionArtifactSource(taskID, importer)).toThrow(
-          `Cross-Task Artifact source ${taskID} is not terminal`,
-        )
         await expect(
           EngineService.readMissionTaskArtifact({
             taskID,
@@ -293,7 +278,7 @@ test("Mission inspects active repair evidence while formal mutation retains its 
         ).rejects.toThrow(`outside Mission unrelated-mission lineage`)
 
         const attemptedGap = materializeMissionAcceptanceGap({
-          reviewedTerminalLifecycleReference: terminal,
+          reviewedTaskObservation: settledAnchor,
           evidenceByReadReference: new Map([
             ["ar_local_protocol_A", originalA],
             ["ar_local_protocol_A_review", reviewedA],
@@ -358,28 +343,25 @@ test("Mission inspects active repair evidence while formal mutation retains its 
           }),
         ).rejects.toMatchObject({
           name: "MissionTaskResumeLifecycleConflictError",
-          data: { taskID, currentLifecycle: "active", reviewedTerminalLifecycleReference: terminal },
         })
         const replay = await EngineService.resumeMissionTask(firstInput)
         expect({
           receipt: replay.receipt_artifact_id,
           message: replay.message_id,
           ledger: readLatestTaskAcceptanceLedger(taskID),
-          lifecycle: taskLifecycleProjection(taskID),
+          activity: requireTask(taskID).activity_status,
         }).toMatchObject({
           receipt: first.receipt_artifact_id,
           message: first.message_id,
           ledger: originalLedger,
-          lifecycle: { status: "active", epoch: 2 },
+          activity: "running",
         })
-        // Domain-writer contract only: this driver does not grant Mission a new
-        // active API, synthesize a participant decision, or change the Task epoch.
         const revisionID = Identifier.ascending("artifact")
         const revised = Database.immediateTransaction((db) => appendTaskAcceptanceLedgerRevisionInTransaction({
-          db, taskID, artifactID: revisionID, executionEpoch: 2,
+          db, taskID, artifactID: revisionID,
           expectedPreviousArtifactID: originalLedger.artifactID, gap: attemptedGap, now: Date.now(),
         }))
-        expect(revised.revision).toMatchObject({ revision: 2, execution_epoch: 2,
+        expect(revised.revision).toMatchObject({ revision: 2, protocol: "task-acceptance-ledger-v3",
           previous_revision_artifact_id: originalLedger.artifactID,
           gap: { criteria: [{ criterion_id: "A", state: "open", disposition: "stale_evidence" }, originalGap.criteria[1]] },
         })
@@ -391,17 +373,17 @@ test("Mission inspects active repair evidence while formal mutation retains its 
           message_id: first.message_id, task_id: taskID,
         })
         expect(() => Database.immediateTransaction((db) => appendTaskAcceptanceLedgerRevisionInTransaction({
-          db, taskID, artifactID: Identifier.ascending("artifact"), executionEpoch: 2,
+          db, taskID, artifactID: Identifier.ascending("artifact"),
           expectedPreviousArtifactID: originalLedger.artifactID, gap: attemptedGap, now: Date.now(),
         }))).toThrow(`Task ${taskID} acceptance ledger changed; query the current Task before resuming.`)
         expect(() => Database.immediateTransaction((db) => appendTaskAcceptanceLedgerRevisionInTransaction({
-          db, taskID, artifactID: Identifier.ascending("artifact"), executionEpoch: 2,
+          db, taskID, artifactID: Identifier.ascending("artifact"),
           expectedPreviousArtifactID: revisionID, gap: { ...attemptedGap, gap_id: "renamed-without-progress" }, now: Date.now(),
         }))).toThrow("Acceptance ledger revision requires at least one new or changed criterion.")
-        expect({ ledger: readLatestTaskAcceptanceLedger(taskID), lifecycle: taskLifecycleProjection(taskID) })
-          .toMatchObject({ ledger: revised, lifecycle: { status: "active", epoch: 2 } })
+        expect({ ledger: readLatestTaskAcceptanceLedger(taskID), activity: requireTask(taskID).activity_status })
+          .toMatchObject({ ledger: revised, activity: "running" })
       } finally {
-        if (taskLifecycleProjection(taskID).status === "active") {
+        if (requireTask(taskID).activity_status === "running") {
           await EngineService.cancelTask(taskID, {
             origin: {
               actor: "user",
@@ -413,9 +395,9 @@ test("Mission inspects active repair evidence while formal mutation retains its 
           })
         }
       }
-      expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "cancelled", epoch: 2 })
+      expect(requireTask(taskID).activity_status).toBe("inactive")
       expect(() => assertCurrentTaskArtifactObservation(taskID, activeObservation!, "protocol test")).toThrow(
-        `active execution changed for Task ${taskID}`,
+        `observed state changed for Task ${taskID}`,
       )
     },
   })

@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { insertEngineInteractionRequest } from "@/engine/interaction-request"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { EngineService } from "@/task-api"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -37,7 +36,6 @@ async function seedReconciliationGate(projectPath: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.gate" })
     return insertEngineInteractionRequest(db, {
       taskID,
       sessionID: root.id,

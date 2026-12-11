@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Hono } from "hono"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction, taskLifecycleProjectionInTransaction } from "@/engine/task-lifecycle"
-import { findTask, taskDeletedInTransaction } from "@/engine/store"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { findTask, projectTaskRowInTransaction, taskDeletedInTransaction } from "@/engine/store"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
@@ -50,12 +50,14 @@ async function createTaskWithUnresolvedProviderEffect(label: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({
-      db,
+    acceptTaskRootIngressInTransaction(db, {
       taskID,
-      sessionID: root.id,
+      executionEpoch: 1,
+      source: "task",
+      sourceID: taskID,
+      semanticTurnLimit: 10,
+      activationLimit: 20,
       now,
-      source: "test.destructive-control",
     })
   })
   const control = await Session.updateMessage({
@@ -91,7 +93,8 @@ async function createTaskWithUnresolvedProviderEffect(label: string) {
     model: "deepseek-chat",
   })
   const missingLifecycleInputMessageID = Identifier.ascending("message")
-  const nextTaskSequence = Math.max(...ProtocolStore.listTaskEvents(taskID).map((event) => event.sequence)) + 1
+  const events = ProtocolStore.listTaskEvents(taskID)
+  const nextTaskSequence = (events.length > 0 ? Math.max(...events.map((event) => event.sequence)) : 0) + 1
   Database.immediateTransaction((db) => {
     db.insert(ProtocolEventTable)
       .values({
@@ -151,30 +154,29 @@ function seedUnrelatedInvalidSchedulerWake(sessionID: string) {
 }
 
 function destructiveControlProjection(taskID: string, providerRequestID: string) {
-  return Database.use((db) => ({
-    lifecycle: taskLifecycleProjectionInTransaction(db, taskID).status,
-    archivedAt: db
-      .select({ value: EngineTaskTable.time_archived })
-      .from(EngineTaskTable)
-      .where(eq(EngineTaskTable.id, taskID))
-      .get()?.value,
-    deleted: taskDeletedInTransaction(db, taskID),
-    cancellationBoundaries: db
-      .select({ id: ProtocolEventTable.id })
-      .from(ProtocolEventTable)
-      .where(and(eq(ProtocolEventTable.aggregate_id, taskID), eq(ProtocolEventTable.type, "task.cancelled")))
-      .all().length,
-    providerRequest: db
-      .select({ id: ProviderActivityRequestTable.id })
-      .from(ProviderActivityRequestTable)
-      .where(eq(ProviderActivityRequestTable.id, providerRequestID))
-      .get()?.id,
-    providerOutcome: db
-      .select({ id: ProviderActivityOutcomeTable.id })
-      .from(ProviderActivityOutcomeTable)
-      .where(eq(ProviderActivityOutcomeTable.request_id, providerRequestID))
-      .get()?.id,
-  }))
+  return Database.use((db) => {
+    const row = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
+    return {
+      activity: row ? projectTaskRowInTransaction(db, row).activity_status : undefined,
+      archivedAt: row?.time_archived,
+      deleted: taskDeletedInTransaction(db, taskID),
+      stopSettledBoundaries: db
+        .select({ id: ProtocolEventTable.id })
+        .from(ProtocolEventTable)
+        .where(and(eq(ProtocolEventTable.aggregate_id, taskID), eq(ProtocolEventTable.type, "task.stop.settled")))
+        .all().length,
+      providerRequest: db
+        .select({ id: ProviderActivityRequestTable.id })
+        .from(ProviderActivityRequestTable)
+        .where(eq(ProviderActivityRequestTable.id, providerRequestID))
+        .get()?.id,
+      providerOutcome: db
+        .select({ id: ProviderActivityOutcomeTable.id })
+        .from(ProviderActivityOutcomeTable)
+        .where(eq(ProviderActivityOutcomeTable.request_id, providerRequestID))
+        .get()?.id,
+    }
+  })
 }
 
 describe("destructive control event independence", () => {
@@ -201,10 +203,10 @@ describe("destructive control event independence", () => {
         }).toMatchObject({
           archived: true,
           task: { id: fixture.taskID },
-          lifecycle: "cancelled",
+          activity: "inactive",
           archivedAt: expect.any(Number),
           deleted: false,
-          cancellationBoundaries: 1,
+          stopSettledBoundaries: 1,
           providerRequest: fixture.providerRequestID,
           providerOutcome: undefined,
         })
@@ -235,9 +237,10 @@ describe("destructive control event independence", () => {
         }).toEqual({
           deleted: true,
           publicTask: undefined,
-          lifecycle: "cancelled",
+          activity: "inactive",
           archivedAt: null,
-          cancellationBoundaries: 1,
+          deleted: true,
+          stopSettledBoundaries: 1,
           providerRequest: fixture.providerRequestID,
           providerOutcome: undefined,
         })

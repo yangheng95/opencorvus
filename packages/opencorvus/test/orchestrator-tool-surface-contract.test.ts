@@ -24,7 +24,6 @@
 import { afterAll, expect, test } from "bun:test"
 import { ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS, TASK_OWNER_REGISTRY_TOOL_IDS } from "../src/agent/tool-pool-data"
 import { EngineTaskTable } from "../src/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "../src/engine/task-lifecycle"
 import { Identifier } from "../src/id/id"
 import { ORCHESTRATOR_DECISION_TOOL_NAMES } from "../src/engine/decision-tool-names"
 import { createOrchestratorTools, OrchestratorToolsTestHooks } from "../src/orchestrator/tools"
@@ -67,12 +66,9 @@ async function orchestratorToolSurface(
         product_pillar: "code",
         title,
         request: "Assemble the public Orchestrator Tool surface.",
-        time_started: now,
         time_created: now,
-        time_updated: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.tool-surface-contract" })
   })
 
   const { tools } = createOrchestratorTools({
@@ -151,37 +147,24 @@ test("builds every scheduler-projectable built-in Tool an expert-squad manifest 
   })
 })
 
-test("exposes scope-based completion judgment on the actual public management Tool", async () => {
+test("exposes delivery slice management actions on the public management Tool", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const { tools } = await orchestratorToolSurface(
-        "Completion verification scope",
+        "Delivery slice management scope",
         sendSchedulerMessage,
         "manage_task",
       )
       const management = tools.manage_task as {
-        description: string
-        inputSchema: { options: Array<{ shape: { action: { value: string }; summary?: { description?: string } } }> }
+        inputSchema: { options: Array<{ shape: { action: { value: string } } }> }
       }
-      expect(management.description).toContain(
-        "Apply the shared verification discipline to the promised scope before accepting",
-      )
-      const completion = management.inputSchema.options.find((option) => option.shape.action.value === "complete_task")
-      expect(completion?.shape.summary?.description).toContain(
-        "supported input scope to independent correctness evidence and actual final-deliverable consumption",
-      )
-      expect(management.description).toContain("measured outcome quality and the strategy actually delivered")
-      expect(completion?.shape.summary?.description).toContain(
-        "measured quality, the selected strategy, and its actual released execution",
-      )
-      expect(completion?.shape.summary?.description).toContain(
-        "Validate acceptance and rejection classifications against the original field-specific contracts",
-      )
-      expect(completion?.shape.summary?.description).toContain(
-        "Bind producer self-check coverage to actually constructed inputs, executed final-entry checks and distinguishing assertions",
-      )
+      expect(management.inputSchema.options.map((option) => option.shape.action.value)).toEqual([
+        "add_goal",
+        "modify_goal",
+        "delete_goal",
+      ])
     },
   })
 })

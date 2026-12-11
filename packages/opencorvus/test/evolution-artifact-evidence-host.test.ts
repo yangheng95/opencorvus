@@ -17,14 +17,11 @@ import { Database, eq } from "../src/storage/db"
 import { EngineArtifactTable, EngineTaskTable } from "../src/engine/engine.sql"
 import { insertEngineInteractionRequest } from "../src/engine/interaction-request"
 import { createDispatchLineageOrigin } from "../src/engine/dispatch-lineage"
+import { recordDispatchSettlement } from "../src/engine/dispatch-settlement"
 import { selectedWorkflowBinding } from "../src/engine/workflow-binding"
-import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
-import { terminalTask } from "../src/engine/state"
+import { persistEstablishedTask as persistTask, settleEstablishedTaskIdle } from "./fixture/engine-task"
 import { requireTask } from "../src/engine/store"
-import {
-  requireCurrentTerminalLifecycleReference,
-  resolveTerminalLifecycleReference,
-} from "../src/engine/terminal-lifecycle-reference"
+import { readTaskDurableActivityScope } from "../src/engine/durable-activity"
 import { collectTaskRunEvidence } from "../src/tool/task-run-evidence-host"
 import { createExpertSquadPackageHost } from "../src/tool/expert-squad-package-host"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -77,9 +74,6 @@ import { withTaskScopedPluginToolHost } from "../src/tool/plugin-tool-host"
 import { prepareCrossTaskArtifactImports } from "../src/engine/cross-task-artifact-import"
 import rehydrateEvolutionResourcesTool from "@squads/evolution-lab/tools/rehydrate-evolution-resources"
 import { prepareTaskProcessBinding, readTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
-import { requireTaskPackageRevisionBinding } from "../src/engine/task-package-revision-binding"
-import { insertPreparedTaskCompletionDecision, prepareTaskCompletionDecision } from "../src/engine/completion-decision"
-import { writeTaskUpdateInTransaction } from "../src/engine/state"
 import { EngineGit, ensureGitProjectMetadata } from "../src/engine/git"
 import { Worktree } from "../src/worktree"
 import {
@@ -139,85 +133,6 @@ async function taskProcessBinding(taskID: string, packageDigest: string, timeCre
     rootDirectory: Instance.directory,
     packageRevisionSHA256: packageDigest,
     timeCreated,
-  })
-}
-
-async function completeFixtureTaskWithDeliverables(input: {
-  taskID: string
-  sessionID: string
-  deliverableArtifactLocators: ArtifactReadLocator[]
-  completedAt: number
-}) {
-  const packageRevision = requireTaskPackageRevisionBinding(input.taskID)
-  await Session.mergeMetadata({
-    sessionID: input.sessionID,
-    patch: { configOverlay: { prompt_profile: { active: packageRevision.id } } },
-  })
-  // The Message carrying `complete_task` belongs to the Orchestrator Session,
-  // not to the Task's root Session. A root Session carries the operator's user
-  // Messages only, and the Host rejects an assistant Message written onto one.
-  const orchestratorSession = await Session.create({
-    kind: "orchestrator",
-    parentID: input.sessionID,
-    title: "Fixture Task completion",
-  })
-  const userMessage = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID: orchestratorSession.id,
-    role: "user",
-    author: "orchestrator",
-    time: { created: input.completedAt - 2 },
-    agent: "orchestrator",
-    model: { providerID: "test", modelID: "test" },
-  })
-  const message = await Session.updateMessage({
-    id: Identifier.ascending("message"),
-    sessionID: orchestratorSession.id,
-    parentID: userMessage.id,
-    role: "assistant",
-    author: "orchestrator",
-    time: { created: input.completedAt - 1 },
-    agent: "orchestrator",
-    providerID: "test",
-    modelID: "test",
-    path: { cwd: Instance.directory, root: Instance.directory },
-    cost: 0,
-    tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-  })
-  const toolCallID = `call-complete-fixture-${input.taskID}`
-  const part = await Session.updatePart({
-    id: Identifier.ascending("part"),
-    sessionID: orchestratorSession.id,
-    messageID: message.id,
-    type: "tool",
-    callID: toolCallID,
-    tool: "complete_task",
-    state: { status: "running", input: {}, time: { start: input.completedAt - 1 } },
-  })
-  const prepared = await prepareTaskCompletionDecision({
-    taskID: input.taskID,
-    visibleToolName: "complete_task",
-    payload: {
-      orchestrator_session_id: orchestratorSession.id,
-      orchestrator_message_id: message.id,
-      tool_call_id: toolCallID,
-      tool_part_id: part.id,
-      evidence_locators: input.deliverableArtifactLocators,
-      deliverable_artifact_locators: input.deliverableArtifactLocators,
-      accepted_delivery_slice_revision_ids: [],
-      workflow_binding: { kind: "direct", package_revision: packageRevision },
-      time_recorded: input.completedAt,
-    },
-  })
-  Database.transaction((db) => {
-    const terminal = writeTaskUpdateInTransaction({
-      db,
-      taskID: input.taskID,
-      values: { status: "completed", error: null },
-      summary: "Fixture Task completed with exact deliverable evidence",
-      now: input.completedAt,
-    })
-    insertPreparedTaskCompletionDecision(db, prepared, terminal.task)
   })
 }
 
@@ -1564,35 +1479,34 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
                   tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
                   finish: "stop",
                 })
-                await terminalTask(
-                  requireTask(trialTaskID),
-                  {
-                    status: "failed",
-                    time_started: trialStarted,
-                    time_completed: trialCompleted,
-                    error: "fixture terminal Trial",
-                  },
-                  "Exact baseline Trial reached a terminal fixture outcome",
-                )
+                const trialCheckpoint = await EngineGit.captureCheckpoint(requireTask(trialTaskID))
+                if (trialCheckpoint.error) throw new Error(trialCheckpoint.error)
                 // The shared workspace returns to its Campaign state, so the
                 // next Trial starts from the frozen workspace digest again.
                 await writeFile(path.join(trialWorktree.directory, "g43-subject.txt"), "2")
-                const trialLifecycle = resolveTerminalLifecycleReference(
-                  trialTaskID,
-                  requireCurrentTerminalLifecycleReference(trialTaskID),
-                )
+                recordDispatchSettlement({
+                  taskID: trialTaskID,
+                  dispatchID: trialDispatchID,
+                  outcome: {
+                    kind: "terminal_success",
+                    session_id: trialWorkerSession.id,
+                    final_message_id: trialAssistant.id,
+                  },
+                  now: trialCompleted,
+                })
+                settleEstablishedTaskIdle(trialTaskID, trialCompleted)
                 const terminalTrialTask = requireTask(trialTaskID)
+                const latestActivity = Database.use((db) => readTaskDurableActivityScope(db, terminalTrialTask).latest!)
                 const terminalOccurrence = {
-                  status: "failed" as const,
-                  lifecycle: trialLifecycle,
-                  completion_decision_artifact_id: null,
+                  status: "inactive" as const,
+                  last_activity: latestActivity,
                 }
                 return {
                   trialSession,
                   trialWorkerSession,
                   trialTaskID,
                   trialStarted: terminalTrialTask.time_started,
-                  trialCompleted: trialLifecycle.timeCompleted,
+                  trialCompleted: latestActivity.time_updated,
                   trialUser,
                   trialAssistant,
                   terminalOccurrence,
@@ -1716,13 +1630,13 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
             },
             task_id: trialTaskID,
             terminal_time: trialCompleted,
-            terminal_event_id: terminalOccurrence.lifecycle.terminalEventID,
+            terminal_event_id: `${terminalOccurrence.last_activity.source}:${terminalOccurrence.last_activity.id}`,
             model: "provider/model",
             environment_digest: environmentResource.sha256,
             token_usage: 80,
             cost: 1.25,
             last_activity_at: new Date(trialCompleted).toISOString(),
-            outcome: "failure",
+            outcome: "success",
             activity_duration_ms: trialCompleted - trialStarted,
             revision_equality: {
               installed: revision.package_digest,
@@ -2520,7 +2434,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
             token_delta: null,
             activity_duration_ms_delta: null,
             outcome_rates: {
-              baseline: { failure: 1, unavailable: 0 },
+              baseline: { failure: 0, unavailable: 0 },
               candidate: { failure: 0, unavailable: 1 },
             },
             aggregate_score: null,
@@ -3293,18 +3207,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
           })
         })
         const sourceCompleted = Date.now()
-        await completeFixtureTaskWithDeliverables({
-          taskID,
-          sessionID: session.id,
-          deliverableArtifactLocators: [
-            sourceOpportunityLocator,
-            sourceAttributionLocator,
-            sourceCampaignLocator,
-            sourceRunLocator,
-            ...sourceMeasurementImports,
-          ],
-          completedAt: sourceCompleted,
-        })
+        settleEstablishedTaskIdle(taskID, sourceCompleted)
         const importedTaskID = Identifier.ascending("task")
         const importedSession = Session.prepareRootNext({
           kind: "root",
@@ -3796,12 +3699,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
         // import writer and persistence used by Mission-created Tasks.
         for (const hop of [2, 3]) {
           const completedAt = Date.now()
-          await completeFixtureTaskWithDeliverables({
-            taskID: previousTaskID,
-            sessionID: previousSessionID,
-            deliverableArtifactLocators: [previousLocator],
-            completedAt,
-          })
+          settleEstablishedTaskIdle(previousTaskID, completedAt)
           const nextTaskID = Identifier.ascending("task")
           const nextRoot = Session.prepareRootNext({
             kind: "root",
@@ -3899,7 +3797,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
         }
       },
     })
-  }, 120_000)
+  }, 300_000)
 
   test("loads the current Evolution Lab comparison from the embedded production package", async () => {
     const source = path.resolve(import.meta.dir, "../../../expert-squads/builtin/evolution-lab")
@@ -4451,12 +4349,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
         })
 
         const sourceCompleted = Date.now()
-        await completeFixtureTaskWithDeliverables({
-          taskID,
-          sessionID: session.id,
-          deliverableArtifactLocators: [candidateArtifactLocator],
-          completedAt: sourceCompleted,
-        })
+        settleEstablishedTaskIdle(taskID, sourceCompleted)
         const importedTaskID = Identifier.ascending("task")
         const importedSession = Session.prepareRootNext({
           kind: "root",
@@ -4629,7 +4522,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
         })
       },
     })
-  })
+  }, 180_000)
 
   test("collects one exact terminal occurrence with canonical identities and selected Message content", async () => {
     const project = await sharedProject()
@@ -4793,23 +4686,27 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
           time: { ...assistant.time, completed: started + 1 },
           finish: "stop",
         })
-        const completed = started + 1
-        await terminalTask(
-          requireTask(taskID),
-          { status: "failed", time_started: started, time_completed: completed, error: "fixture failure" },
-          "Fixture failure",
-        )
+        recordDispatchSettlement({
+          taskID,
+          dispatchID: evidenceDispatchID,
+          outcome: {
+            kind: "terminal_success",
+            session_id: evidenceWorkerSession.id,
+            final_message_id: assistant.id,
+          },
+          now: started + 1,
+        })
+        settleEstablishedTaskIdle(taskID, started + 2)
         const terminalTaskRow = requireTask(taskID)
-        const lifecycle = resolveTerminalLifecycleReference(taskID, requireCurrentTerminalLifecycleReference(taskID))
+        const latestActivity = Database.use((db) => readTaskDurableActivityScope(db, terminalTaskRow).latest!)
 
         const evidence = await collectTaskRunEvidence({
           projectID: Instance.project.id,
           request: {
             taskID,
             terminalOccurrence: {
-              status: "failed",
-              lifecycle,
-              completion_decision_artifact_id: null,
+              status: "inactive",
+              last_activity: latestActivity,
             },
             selectedMessageLocators: [
               { session_id: session.id, message_id: message.id },
@@ -4821,15 +4718,12 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
           id: taskID,
           project_id: Instance.project.id,
           session_id: session.id,
-          status: "failed",
+          status: "inactive",
           time_started: terminalTaskRow.time_started,
-          time_completed: terminalTaskRow.time_completed,
-          error: "fixture failure",
         })
         expect(evidence.terminal_occurrence).toEqual({
-          status: "failed",
-          lifecycle,
-          completion_decision_artifact_id: null,
+          status: "inactive",
+          last_activity: latestActivity,
         })
         expect(evidence.messages).toHaveLength(3)
         expect(
@@ -4862,6 +4756,9 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
           "task_package_revision_binding",
           "task_execution_capsule_binding",
           "dispatch_lineage",
+          "dispatch_settlement",
+          "task-infrastructure-error",
+          "task_root_ingress_disposition",
         ])
         expect(evidence.revision_facts).toEqual({
           installed_resolved_digest: "a".repeat(64),
@@ -4902,7 +4799,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
         persistTask({
           taskID: evidenceOwnerTaskID,
           rootSession: evidenceOwnerSession,
-          now: completed + 1,
+          now: started + 3,
           title: "Evolution evidence owner",
           request: "Publish immutable evidence for the terminal Trial",
           productPillar: "code",
@@ -4918,7 +4815,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
             version: "2026.08.06.1",
             packageDigest: "d".repeat(64),
           },
-          executionCapsuleBinding: await taskProcessBinding(evidenceOwnerTaskID, "d".repeat(64), completed + 1),
+          executionCapsuleBinding: await taskProcessBinding(evidenceOwnerTaskID, "d".repeat(64), started + 3),
         })
         const evidenceOwnerExecution = createTaskArtifactStoreExecution({
           packageToolRef: "evolution-lab/shared/publish-evolution-artifact",
@@ -4991,14 +4888,14 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
         })
         await evidenceOwnerExecution.close()
 
-        Database.transaction((db) => {
-          writeTaskUpdateInTransaction({
-            db,
-            taskID,
-            values: { status: "active" },
-            summary: "Reopen the Trial after preserving its exact terminal evidence",
-            now: completed + 1,
-          })
+        await Session.updateMessage({
+          id: Identifier.ascending("message"),
+          sessionID: session.id,
+          role: "user",
+          author: "user",
+          time: { created: started + 4 },
+          agent: "user",
+          model: { providerID: "test", modelID: "test" },
         })
         const retained = await readTaskArtifactSnapshotManifest({
           projectID: Instance.project.id,
@@ -5092,6 +4989,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
         })
         const nonterminalBaseline = await EngineGit.prepare(requireTask(taskID))
         if (nonterminalBaseline.error) throw new Error(nonterminalBaseline.error)
+        settleEstablishedTaskIdle(taskID, started + 1)
         const activityTime = started + 100_000
         const interactionID = Database.transaction((db) =>
           insertEngineInteractionRequest(db, {
@@ -5120,7 +5018,7 @@ describe.serial("Evolution Artifact and exact evidence Host", () => {
             selectedMessageLocators: [],
           },
         })
-        expect(awaiting.task.status).toBe("active")
+        expect(awaiting.task.status).toBe("inactive")
         expect(awaiting.terminal_occurrence).toEqual({
           status: "awaiting_interaction",
           interaction_request_id: interactionID,

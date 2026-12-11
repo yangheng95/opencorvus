@@ -6,7 +6,8 @@ import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
 import { ensureMissionSession } from "@/mission/session"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction, appendTaskReopenedInTransaction } from "@/engine/task-lifecycle"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { ProtocolStore } from "@/protocol/store"
 import { persistTaskRootMessageIngressInTransaction } from "@/engine/task-root-ingress-delivery"
 import { Identifier } from "@/id/id"
@@ -85,7 +86,6 @@ async function taskOwner(mission?: { id: string; missionID: string }) {
           : {}),
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID: id, sessionID: root.id, now: Date.now(), source: "test" })
   })
   return { owner: resolveGoalOwner({ kind: "task", id }), root }
 }
@@ -452,29 +452,33 @@ describe("durable continuous goal contracts", () => {
         expect(goalOwnerForAgent(scheduler.id)).toEqual(owner)
         expect(inheritedContinuousGoal(worker.id)?.id).toBe(goal.id)
         expect(errorCode(() => goalOwnerForAgent(worker.id))).toBe("owner_forbidden")
-        Database.immediateTransaction(() =>
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.cancelled",
-            aggregate: "task",
-            aggregate_id: owner.id,
-            session_id: root.id,
-            source: "test",
-            payload: { execution_epoch: 1 },
-          }),
-        )
+        Database.immediateTransaction(() => {
+          const requested = EngineProtocol.emitInTransaction(
+            Event.TaskStopRequested,
+            {
+              taskID: owner.id,
+              stopped_through_epoch: 1,
+              stopped_through_sequence: 0,
+              actor: "user",
+              surface: "api",
+              reason: "operator stopped task",
+              summary: "Stop requested: operator stopped task",
+            },
+            { source: "task.cancel", taskID: owner.id, correlationID: "cg-stop-1" },
+          )
+          EngineProtocol.emitInTransaction(
+            Event.TaskStopSettled,
+            {
+              taskID: owner.id,
+              stopped_through_epoch: 1,
+              stopped_through_sequence: 0,
+              reason: "operator stopped task",
+              summary: "Task stopped",
+            },
+            { source: "task.cancel", taskID: owner.id, causationID: requested.id, correlationID: "cg-stop-1" },
+          )
+        })
         expect(readContinuousGoal(owner)).toMatchObject({ id: goal.id, status: "paused", reason: "owner_cancelled" })
-        const reopened = Database.immediateTransaction((db) =>
-          appendTaskReopenedInTransaction({
-            db,
-            taskID: owner.id,
-            sessionID: root.id,
-            now: Date.now(),
-            source: "test.operator",
-          }),
-        )
-        expect(reopened).toMatchObject({ epoch: 2, status: "active" })
-        expect(readContinuousGoal(owner)).toMatchObject({ status: "paused", reason: "owner_cancelled" })
         expect(await reconcileContinuousGoal(owner)).toBe("paused")
         const resumed = updateContinuousGoal(
           owner,

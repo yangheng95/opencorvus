@@ -1,7 +1,7 @@
 import z from "zod"
 import { Database, and, eq, sql } from "@/storage/db"
 import { EngineArtifactTable } from "@/engine/engine.sql"
-import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference-schema"
+import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
 import { MissionAcceptanceGapSchema } from "./acceptance-gap"
 import {
   CrossTaskArtifactSourceListSchema,
@@ -26,7 +26,7 @@ export const MissionTaskResumeReceiptSchema = z
     wake_id: z.string().min(1),
     ingress_artifact_id: z.string().min(1),
     acceptance_ledger_revision_artifact_id: z.string().min(1),
-    prior_terminal_lifecycle_reference: TerminalLifecycleReferenceSchema,
+    prior_task_observation: TaskObservationAnchorSchema,
     acceptance_gap: MissionAcceptanceGapSchema,
     artifact_sources: CrossTaskArtifactSourceListSchema.optional(),
     artifact_imports: z.array(CrossTaskArtifactImportMappingSchema).optional(),

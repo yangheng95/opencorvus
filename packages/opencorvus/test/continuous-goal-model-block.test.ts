@@ -8,7 +8,6 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database, sql } from "@/storage/db"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { ensureMissionSession } from "@/mission/session"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
@@ -47,7 +46,6 @@ async function ownerFor(kind: ContinuousGoalOwner["kind"]) {
           time_updated: Date.now(),
         })
         .run()
-      appendTaskOpenedInTransaction({ db, taskID: id, sessionID: session.id, now: Date.now(), source: "test" })
     })
     return resolveGoalOwner({ kind, id })
   }

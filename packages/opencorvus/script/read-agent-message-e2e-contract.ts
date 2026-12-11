@@ -1,10 +1,18 @@
-import { TaskCompletionDecisionPayloadSchema } from "@/engine/completion-decision-facts"
+import z from "zod"
 
-const CompletionEvidence = TaskCompletionDecisionPayloadSchema.pick({
-  orchestrator_session_id: true,
-  orchestrator_message_id: true,
-  evidence_locators: true,
-}).strip()
+const SessionMessageLocatorSchema = z.object({
+  source: z.literal("session_message"),
+  session_id: z.string().min(1),
+  message_id: z.string().min(1),
+})
+
+const CompletionEvidence = z
+  .object({
+    orchestrator_session_id: z.string().min(1),
+    orchestrator_message_id: z.string().min(1),
+    evidence_locators: z.array(SessionMessageLocatorSchema),
+  })
+  .strip()
 
 export class EvidenceReaderSchemaOrderError extends Error {
   override readonly name = "EvidenceReaderSchemaOrderError"

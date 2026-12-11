@@ -22,9 +22,9 @@ import {
   isOrchestratorDecisionToolName,
   orchestratorDecisionToolCompletionEffect,
 } from "./decision-tool-names"
-import { Instance } from "@/project/instance"
+import { Instance, reenterActiveInstance, runOutsideInstanceContext } from "@/project/instance"
+import { Project } from "@/project/project"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
-import { reenterActiveInstance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
@@ -70,7 +70,19 @@ import {
 } from "./engine.sql"
 import { findTask, taskDeletedInTransaction, type TaskRow } from "./store"
 import { projectInteractionRowInTransaction } from "./store"
-import { taskLifecycleProjectionInTransaction } from "./task-lifecycle"
+import {
+  currentTaskIngressEpochInTransaction,
+  findPendingTaskStopWaveInTransaction,
+  isTaskStoppingInTransaction,
+  taskStopCoversIngress,
+} from "./task-stop-fence"
+import { taskHasUnsettledWorkInTransaction } from "./task-observation"
+import { EngineProtocol } from "./protocol"
+import { Event } from "./model"
+import { Bus } from "@/bus"
+import { TaskCreatorMetadata } from "@/task-api/task-creator"
+import { enqueueSchedulerMessageInTransaction } from "@/protocol/delivery"
+import { signalSchedulerMessageDrain } from "@/protocol/scheduler-drain-signal"
 import {
   acceptTaskRootIngressInTransaction,
   acquireTaskRootIngressLease,
@@ -86,7 +98,6 @@ import type {
   ActivityRequestFact,
   AssistantTurnFact,
   DecisionFact,
-  DecisionGapFact,
   InteractionFact,
   TaskLifecycleFact,
   TaskRootIngressProjection,
@@ -276,20 +287,11 @@ export function persistTaskRootIngressInTransaction(
 ): string {
   if (!task.session_id)
     throw new TaskRootIngressError(`Task ${task.id} has no root Session`, "session_not_bound", task.id)
-  const lifecycle = taskLifecycleProjectionInTransaction(db, task.id)
-  const sourceKind = taskRootIngressSourceKind(event)
-  const terminalConversation = sourceKind === "operator_message" || sourceKind === "coordination_request"
-  if (lifecycle.status !== "active" && !terminalConversation) {
-    throw new TaskRootIngressError(
-      `Task ${task.id} epoch ${lifecycle.epoch} does not accept ordinary ingress while ${lifecycle.status}`,
-      "task_terminal",
-      task.id,
-    )
-  }
+  const epoch = currentTaskIngressEpochInTransaction(db, task.id)
   const source = sourceForEvent(OrchestratorEventSchema.parse(event), identity)
   return acceptTaskRootIngressInTransaction(db, {
     taskID: task.id,
-    executionEpoch: lifecycle.epoch,
+    executionEpoch: epoch,
     ...source,
     ...DEFAULT_TASK_ROOT_INGRESS_POLICY,
     now,
@@ -531,8 +533,7 @@ function eventForTaskRootMessage(ingress: typeof EngineTaskRootIngressTable.$inf
         provenance.taskID !== ingress.task_id ||
         message.author !== "mission" ||
         message.sessionID !== task.session_id ||
-        request.message_id !== message.id ||
-        request.active_execution_reference.executionEpoch !== ingress.execution_epoch
+        request.message_id !== message.id
       )
         throw new MissionAcceptanceGapIntegrityError(
           ingress.task_id,
@@ -547,7 +548,6 @@ function eventForTaskRootMessage(ingress: typeof EngineTaskRootIngressTable.$inf
       if (application?.outcome.result.kind === "applied") {
         const ledger = readTaskAcceptanceLedgerArtifact(ingress.task_id, application.outcome.result.ledger_artifact_id)
         if (
-          ledger.revision.execution_epoch !== ingress.execution_epoch ||
           ledger.revision.previous_revision_artifact_id !== request.expected_ledger_artifact_id ||
           canonicalJSONValue(ledger.revision.gap) !== canonicalJSONValue(request.acceptance_gap)
         )
@@ -563,7 +563,7 @@ function eventForTaskRootMessage(ingress: typeof EngineTaskRootIngressTable.$inf
             panelMessageID: request.panel_message_id,
             toolCallID: request.tool_call_id,
             toolPartID: request.tool_part_id,
-            reviewedTerminalLifecycleReference: request.acceptance_gap.reviewed_terminal_lifecycle_reference,
+            reviewedTaskObservation: request.acceptance_gap.reviewed_task_observation,
             acceptanceLedgerRevisionArtifactID: ledger.artifactID,
             acceptanceGap: ledger.revision.gap,
           },
@@ -603,10 +603,9 @@ function eventForTaskRootMessage(ingress: typeof EngineTaskRootIngressTable.$inf
       message.sessionID !== task.session_id ||
       receipt.message_id !== message.id ||
       receipt.wake_id !== message.id ||
-      ledger.revision.execution_epoch !== ingress.execution_epoch ||
       canonicalJSONValue(ledger.revision.gap) !== canonicalJSONValue(receipt.acceptance_gap) ||
-      receipt.prior_terminal_lifecycle_reference.terminalEventID !==
-        receipt.acceptance_gap.reviewed_terminal_lifecycle_reference.terminalEventID
+      canonicalJSONValue(receipt.prior_task_observation) !==
+        canonicalJSONValue(receipt.acceptance_gap.reviewed_task_observation)
     ) {
       throw new TaskRootIngressIntegrityError(
         ingress.id,
@@ -621,7 +620,7 @@ function eventForTaskRootMessage(ingress: typeof EngineTaskRootIngressTable.$inf
         panelMessageID: receipt.panel_message_id,
         toolCallID: receipt.tool_call_id,
         toolPartID: receipt.tool_part_id,
-        reviewedTerminalLifecycleReference: receipt.prior_terminal_lifecycle_reference,
+        reviewedTaskObservation: receipt.prior_task_observation,
         acceptanceLedgerRevisionArtifactID: receipt.acceptance_ledger_revision_artifact_id,
         acceptanceGap: ledger.revision.gap,
       },
@@ -704,7 +703,6 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
     return {
       turns: [],
       decisions: [],
-      decisionGaps: [],
       interactions: [],
       activityRequests: [],
       activityOutcomes: [],
@@ -722,7 +720,6 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
     .all()
   const turns: AssistantTurnFact[] = []
   const decisions: DecisionFact[] = []
-  const decisionGaps: DecisionGapFact[] = []
   const activityRequests: ActivityRequestFact[] = []
   const activityOutcomes: ActivityOutcomeFact[] = []
   const assistantIDs = new Set<string>()
@@ -826,22 +823,6 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
         decisions.push({ id: part.id, assistantMessageID: assistant.id, command: part.tool })
       }
     }
-    const stepFinishRows = db
-      .select({ id: PartTable.id, data: PartTable.data })
-      .from(PartTable)
-      .where(eq(PartTable.message_id, assistant.id))
-      .orderBy(asc(PartTable.time_created), asc(PartTable.id))
-      .all()
-    for (const step of stepFinishRows) {
-      const data = step.data as { type?: unknown; reason?: unknown }
-      if (data.type !== "step-finish" || typeof data.reason !== "string") continue
-      if (data.reason === "tool-calls") continue
-      decisionGaps.push({
-        id: step.id,
-        activationID: assistant.activationID,
-        assistantMessageID: assistant.id,
-      })
-    }
     if (!assistant.time.completed) continue
     if (!isSettledReplyToUserMessage({ info: assistant, parts: toolParts }, assistant.parentID)) {
       throw new TaskRootIngressIntegrityError(
@@ -851,11 +832,12 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
     }
     const predecessorID = control.predecessor_id
     const outstanding = toolParts.some((part) => part.state.status === "running")
-    const boundary: AssistantTurnFact["boundary"] = assistant.error
-      ? "provider_error"
-      : assistant.finish?.includes("tool") || outstanding
-        ? "tool_calls"
-        : "final"
+    const boundary: AssistantTurnFact["boundary"] =
+      assistant.error || assistant.finish === "error"
+        ? "provider_error"
+        : assistant.finish?.includes("tool") || outstanding || !assistant.finish || assistant.summary === true
+          ? "tool_calls"
+          : "final"
     turns.push({
       id: assistant.id,
       activationID: assistant.activationID,
@@ -905,7 +887,7 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
       })
     }
   }
-  return { turns, decisions, decisionGaps, interactions, activityRequests, activityOutcomes }
+  return { turns, decisions, interactions, activityRequests, activityOutcomes }
 }
 
 function ensureActivityReconciliationInteractions(
@@ -1323,21 +1305,27 @@ function exactTaskRootDecisionOccurrenceInTransaction(
   db: Database.TxOrDb,
   input: { ingressID: string; decisionIDs: readonly string[] },
 ): TaskRootDecisionOccurrence {
-  const requests = db
-    .select({ id: ToolPartRequestTable.id, assistantMessageID: ToolPartRequestTable.message_id })
-    .from(ToolPartRequestTable)
-    .where(inArray(ToolPartRequestTable.id, [...input.decisionIDs]))
-    .all()
-  if (
-    requests.length !== input.decisionIDs.length ||
-    new Set(requests.map((row) => row.assistantMessageID)).size !== 1
-  ) {
-    throw new Error(`Task-root ingress ${input.ingressID} decisions do not share one exact assistant occurrence`)
+  let assistantMessageID: string
+  if (input.decisionIDs.length === 1 && input.decisionIDs[0]!.startsWith("msg_")) {
+    assistantMessageID = input.decisionIDs[0]!
+  } else {
+    const requests = db
+      .select({ id: ToolPartRequestTable.id, assistantMessageID: ToolPartRequestTable.message_id })
+      .from(ToolPartRequestTable)
+      .where(inArray(ToolPartRequestTable.id, [...input.decisionIDs]))
+      .all()
+    if (
+      requests.length !== input.decisionIDs.length ||
+      new Set(requests.map((row) => row.assistantMessageID)).size !== 1
+    ) {
+      throw new Error(`Task-root ingress ${input.ingressID} decisions do not share one exact assistant occurrence`)
+    }
+    assistantMessageID = requests[0]!.assistantMessageID
   }
   const assistantRow = db
     .select({ id: MessageTable.id, sessionID: MessageTable.session_id, data: MessageTable.data })
     .from(MessageTable)
-    .where(eq(MessageTable.id, requests[0]!.assistantMessageID))
+    .where(eq(MessageTable.id, assistantMessageID))
     .get()
   if (!assistantRow) throw new Error(`Task-root ingress ${input.ingressID} decision assistant is missing`)
   const assistant = Message.Assistant.parse({
@@ -1379,24 +1367,113 @@ function exactTaskRootDecisionOccurrenceInTransaction(
 
 function taskRootLifecycleDispositionEvidence(input: {
   lifecycle: readonly TaskLifecycleFact[]
-  boundary: "deleted" | "reopened" | "cancelled" | "closed"
+  boundary: "deleted" | "stopped"
   executionEpoch: number
+  sequence: number
   timeAccepted: number
 }): TaskLifecycleFact | undefined {
   return input.lifecycle
     .filter((fact) => {
       if (input.boundary === "deleted") return fact.kind === "deleted" && fact.time >= input.timeAccepted
-      if (input.boundary === "reopened") {
-        return (fact.kind === "opened" || fact.kind === "reopened") && fact.epoch > input.executionEpoch
-      }
-      if (fact.epoch !== input.executionEpoch || fact.time < input.timeAccepted) return false
-      return input.boundary === "cancelled" ? fact.kind === "cancelled" : fact.kind === "closed"
+      return (
+        fact.kind === "stop_settled" &&
+        taskStopCoversIngress(fact, { executionEpoch: input.executionEpoch, sequence: input.sequence })
+      )
     })
-    .toSorted(
-      (left, right) =>
-        left.sequence - right.sequence ||
-        compareCanonicalStrings(left.id, right.id),
-    )[0]
+    .toSorted((left, right) => left.sequence - right.sequence || compareCanonicalStrings(left.id, right.id))[0]
+}
+
+function taskHasPendingInteractionsInTransaction(db: Database.TxOrDb, taskID: string): boolean {
+  const rows = db
+    .select({ interaction: EngineInteractionRequestTable })
+    .from(EngineInteractionRequestTable)
+    .innerJoin(
+      ProtocolEventTable,
+      and(
+        eq(ProtocolEventTable.type, "interaction.requested"),
+        eq(ProtocolEventTable.aggregate_type, "task"),
+        eq(ProtocolEventTable.aggregate_id, taskID),
+        eq(ProtocolEventTable.interaction_id, EngineInteractionRequestTable.id),
+      ),
+    )
+    .all()
+  return rows.some((row) => projectInteractionRowInTransaction(db, row.interaction).status === "pending")
+}
+
+function notifyMissionOnTaskIdleSettlementInTransaction(
+  db: Database.TxOrDb,
+  input: {
+    taskID: string
+    ingressID: string
+    dispositionID: string
+    assistantMessageID?: string
+    now: number
+  },
+): void {
+  if (taskDeletedInTransaction(db, input.taskID)) return
+  if (taskHasUnsettledWorkInTransaction(db, input.taskID)) return
+  if (taskHasPendingInteractionsInTransaction(db, input.taskID)) return
+  const taskRow = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, input.taskID)).get()
+  if (!taskRow) return
+  const summary = `Task ${input.taskID} settled ingress ${input.ingressID}`
+  const settledEvent = EngineProtocol.emitInTransaction(
+    Event.TaskSettled,
+    {
+      taskID: input.taskID,
+      ingressID: input.ingressID,
+      dispositionID: input.dispositionID,
+      ...(input.assistantMessageID ? { assistantMessageID: input.assistantMessageID } : {}),
+      summary,
+    },
+    { source: "task-control", taskID: input.taskID, emittedAt: input.now },
+  )
+  Bus.publishOwnedInTransaction(Event.TaskSettled, {
+    taskID: input.taskID,
+    ingressID: input.ingressID,
+    dispositionID: input.dispositionID,
+    ...(input.assistantMessageID ? { assistantMessageID: input.assistantMessageID } : {}),
+    summary,
+  })
+  const parsedCreator = TaskCreatorMetadata.safeParse(taskRow.metadata)
+  const project = Project.get(taskRow.project_id)
+  const releaseTarget = project ? { projectID: project.id, primaryWorktreeDir: project.worktree } : undefined
+  Database.effect(() => {
+    void runOutsideInstanceContext(() =>
+      import("@/worktree").then(({ Worktree }) =>
+        Worktree.releaseManagedWorktreeTaskOwners(input.taskID, releaseTarget),
+      ),
+    ).catch((error) => {
+      log.error("failed to release managed worktree task owners on idle settlement", {
+        taskID: input.taskID,
+        error,
+      })
+    })
+  })
+  if (!parsedCreator.success || parsedCreator.data.actor !== "mission") return
+  const creator = parsedCreator.data
+  if (!taskRow.session_id) throw new Error(`Mission-owned Task ${input.taskID} has no root Session.`)
+  enqueueSchedulerMessageInTransaction(db, {
+    invocationID: `task-settled:${input.ingressID}`,
+    kind: "notification",
+    source: {
+      kind: "task_scheduler",
+      project_id: taskRow.project_id,
+      task_id: taskRow.id,
+      root_session_id: taskRow.session_id,
+    },
+    target: {
+      kind: "mission_scheduler",
+      project_id: taskRow.project_id,
+      mission_id: creator.mission.id,
+      session_id: creator.mission.session_id,
+    },
+    subject: `Task ${taskRow.id} settled`,
+    sourceSettlementEventID: settledEvent.id,
+    correlationID: settledEvent.id,
+    threadID: `task:${taskRow.id}:settlement`,
+    now: input.now,
+  })
+  Database.effect(() => signalSchedulerMessageDrain())
 }
 
 function recordAbsorbingTaskRootIngressDisposition(input: {
@@ -1432,8 +1509,7 @@ function recordAbsorbingTaskRootIngressDisposition(input: {
         current.state === "host_fault"
           ? `Exit: later ingresses continue only after this abandonment receipt commits; repair the Host invariant ` +
             `it names, then send a new operator message to redo this work.`
-          : `Exit: later ingresses continue past it; send a new operator message to redo the abandoned work, ` +
-            `or retry the Task for a fresh budget.`
+          : `Exit: later ingresses continue past it; send a new operator message to redo the abandoned work.`
       const gateInput = {
         id: gateID,
         taskID: input.taskID,
@@ -1453,6 +1529,7 @@ function recordAbsorbingTaskRootIngressDisposition(input: {
         lifecycle: facts.lifecycle,
         boundary: current.boundary,
         executionEpoch: facts.ingress.executionEpoch,
+        sequence: facts.ingress.sequence,
         timeAccepted: facts.ingress.timeAccepted,
       })
       if (!lifecycle) {
@@ -1469,16 +1546,24 @@ function recordAbsorbingTaskRootIngressDisposition(input: {
       evidenceIDs,
       now: input.now,
     }
-    if (current.state === "resolved") {
-      recordTaskRootIngressDispositionInTransaction(db, {
-        ...common,
-        disposition: "resolved",
-        decisionOccurrence: decisionOccurrence!,
-      })
-    } else {
-      recordTaskRootIngressDispositionInTransaction(db, {
-        ...common,
-        disposition: current.state === "host_fault" ? "operator_abandoned" : current.state,
+    const dispositionID =
+      current.state === "resolved"
+        ? recordTaskRootIngressDispositionInTransaction(db, {
+            ...common,
+            disposition: "resolved",
+            decisionOccurrence: decisionOccurrence!,
+          })
+        : recordTaskRootIngressDispositionInTransaction(db, {
+            ...common,
+            disposition: current.state === "host_fault" ? "operator_abandoned" : current.state,
+          })
+    if (current.state !== "terminal_inapplicable") {
+      notifyMissionOnTaskIdleSettlementInTransaction(db, {
+        taskID: input.taskID,
+        ingressID: input.ingressID,
+        dispositionID,
+        assistantMessageID: decisionOccurrence?.assistant_message_id,
+        now: input.now,
       })
     }
   })
@@ -1852,27 +1937,24 @@ async function scanTaskControlPlane(
     runtimeState().dispatchRecoveryCursors.delete(taskID)
     return { activated: 0 }
   }
-  let lifecycle = Database.use((db) => taskLifecycleProjectionInTransaction(db, taskID))
-  if (lifecycle.status === "cancelling") {
-    // A boundary request that failed midway leaves a status no fact append can
-    // leave, and every ingress under it reduces to the same. Re-attempting
-    // convergence here is what makes the escape independent of a restart; a
-    // throw becomes an ordinary scan fault and is paced by the driver.
+  let pendingStop = Database.use((db) => findPendingTaskStopWaveInTransaction(db, taskID))
+  if (pendingStop) {
     const reconcile = cancellationReconciler()
     if (reconcile) await reconcile(taskID)
-    lifecycle = Database.use((db) => taskLifecycleProjectionInTransaction(db, taskID))
-    if (lifecycle.status === "cancelling") {
+    pendingStop = Database.use((db) => findPendingTaskStopWaveInTransaction(db, taskID))
+    if (pendingStop) {
       if (!reconcile) {
-        // No converger exists for this boundary in this runtime. The periodic
-        // wake alone would poll it silently forever — an invisible stall, the
-        // exact condition operator gates exist to name. Surfacing is
-        // deterministic per (task, epoch, status), so repeated observation
-        // reuses one artifact.
-        surfaceUnconvergedTaskBoundary({ taskID, epoch: lifecycle.epoch, status: lifecycle.status, now: Date.now() })
+        surfaceUnconvergedTaskBoundary({
+          taskID,
+          epoch: pendingStop.stoppedThroughEpoch,
+          status: "cancelling",
+          now: Date.now(),
+        })
       }
       return { activated: 0, wakeAt: Date.now() + CANCELLATION_RECONCILE_WAKE_MS }
     }
-    return { activated: 0 }
+    // After a stop wave settles, continue scanning immediately so any queued
+    // follow-up ingress accepted past the stop wave's sequence activates now.
   }
   const directory = Instance.directory
   return await Database.runOutsideContext(() => reenterActiveInstance({
@@ -1883,23 +1965,25 @@ async function scanTaskControlPlane(
 
 async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlScanContext): Promise<TaskControlScanResult> {
   if (!currentProjectOwnsTask(taskID)) return { activated: 0 }
-  let lifecycle = Database.use((db) => taskLifecycleProjectionInTransaction(db, taskID))
-  if (lifecycle.status === "cancelling") return { activated: 0, wakeAt: Date.now() + CANCELLATION_RECONCILE_WAKE_MS }
-  await IntentBundle.ensure(taskID)
-  if (lifecycle.status === "active") {
-    Database.immediateTransaction((db) => {
-      const current = taskLifecycleProjectionInTransaction(db, taskID)
-      if (current.status !== "active" || current.epoch !== lifecycle.epoch) return
-      const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
-      if (!task) return
-      materializeDueTaskWaitInTransaction(db, { task, executionEpoch: current.epoch, now: Date.now() })
-    })
-    lifecycle = Database.use((db) => taskLifecycleProjectionInTransaction(db, taskID))
+  if (Database.use((db) => isTaskStoppingInTransaction(db, taskID))) {
+    return { activated: 0, wakeAt: Date.now() + CANCELLATION_RECONCILE_WAKE_MS }
   }
+  await IntentBundle.ensure(taskID)
+  const epoch = Database.use((db) => currentTaskIngressEpochInTransaction(db, taskID))
+  Database.immediateTransaction((db) => {
+    if (isTaskStoppingInTransaction(db, taskID) || taskDeletedInTransaction(db, taskID)) return
+    const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, taskID)).get()
+    if (!task) return
+    materializeDueTaskWaitInTransaction(db, {
+      task,
+      executionEpoch: currentTaskIngressEpochInTransaction(db, taskID),
+      now: Date.now(),
+    })
+  })
   const taskWaitWakeAt = Database.use((db) =>
-    lifecycle.status === "active"
-      ? nextTaskWaitDueAtInTransaction(db, { taskID, executionEpoch: lifecycle.epoch })
-      : undefined,
+    isTaskStoppingInTransaction(db, taskID)
+      ? undefined
+      : nextTaskWaitDueAtInTransaction(db, { taskID, executionEpoch: epoch }),
   )
   // Worker completion is delivered by an in-process callback owned by the
   // dispatching runtime. That owner can vanish (crash, kill, OOM) after the
@@ -1919,7 +2003,7 @@ async function scanTaskRuntimeControlPlane(taskID: string, context: TaskControlS
     const page = Database.use((db) =>
       taskRootIngressReconciliationPageInTransaction(db, {
         taskID,
-        executionEpoch: lifecycle.epoch,
+        executionEpoch: epoch,
         ...(after ? { after } : {}),
         limit: 32,
       }),
@@ -2248,7 +2332,7 @@ export async function dispatchTaskLoop(input: DispatchTaskLoopInput): Promise<Di
   const accept = (db: Database.TxOrDb): DispatchTaskLoopResult => {
     if (input.admitInTransaction && !input.admitInTransaction(db)) return "ignored"
     if (event.dispatchInfrastructureFailure) {
-      const epoch = taskLifecycleProjectionInTransaction(db, task.id).epoch
+      const epoch = currentTaskIngressEpochInTransaction(db, task.id)
       if (
         countInfrastructureFailureIngressesInTransaction(db, task.id, epoch) >= TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET
       ) {
@@ -2378,7 +2462,6 @@ export function taskRootIngressDebugProjection(taskID: string, now = Date.now())
             expiresAt: lease.expiresAt,
           })),
           semanticTurnIDs: taskRootIngressSemanticTurnIDs(facts),
-          decisionGapStepIDs: facts.decisionGaps.map((gap) => gap.id),
           semanticAttemptIDs: taskRootIngressSemanticAttemptIDs(facts),
           decisions: facts.decisions.map((decision) => ({
             receiptID: decision.id,
@@ -2445,7 +2528,7 @@ export function persistProcessShutdownRecoveryHandoffs(input: {
       // occurrence admits a new recovery input; cancellation and terminal
       // conversations retain their existing durable authorities. The caller
       // still cancels and awaits every physical owner in all lifecycle states.
-      if (taskLifecycleProjectionInTransaction(db, task.id).status !== "active") return []
+      if (isTaskStoppingInTransaction(db, task.id)) return []
       // Write the exact current context consumed by the single strict reader.
       // A predecessor payload belongs to an incompatible database epoch.
       const affectedSubjects = item.ownedSessionIDs.toSorted().flatMap((sessionID) => {
