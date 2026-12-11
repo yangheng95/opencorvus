@@ -1,0 +1,66 @@
+{
+  "version": "0.1.64",
+  "preparedAtParent": "bc58f435ffd10b1c7b8d8c5d08979c52830db4e2",
+  "previousCI": {
+    "runID": 48745252925,
+    "source": "289032dff462c25bbd586edc0b26386426837169",
+    "linuxJobID": 149850555543,
+    "uploadedCompletedPrefix": 504,
+    "totalBackendFiles": 935,
+    "knownFailedFiles": [
+      "test/run-script-result-integrity.test.ts",
+      "test/provider-tool-structural-union.test.ts"
+    ],
+    "scope": "Uploaded prefix only; remaining platform execution still pending."
+  },
+  "fixtureRepair": {
+    "file": "packages/opencorvus/test/provider-tool-structural-union.test.ts",
+    "actualFailure": "Ajv rejected the manually authored strict Provider input before canonical validation.",
+    "cause": "The Office schema added optional workbook/sheet fields. Strict OpenAI projection requires their explicit nullable placeholders; the old fixture omitted theme and nineteen sheet fields.",
+    "change": "List theme and all nineteen new worksheet options explicitly as null. Retain strict Ajv validation and exact canonical en-US locale, literal blank-cell null and numeric zero output.",
+    "productionChanged": false,
+    "otherCaller": "office-spreadsheet-plan uses canonical materialization directly, without the strict Provider schema; its optional-field inputs remain valid."
+  },
+  "checks": {
+    "originalCompleteFile": {
+      "command": [
+        "C:/Users/hengu/.codex/opencorvus-product-iteration/2026-10-25/member-live-lifecycle-588b-bundle/bin/bun.exe",
+        "run",
+        "test",
+        "test/provider-tool-structural-union.test.ts"
+      ],
+      "cwd": "packages\\opencorvus",
+      "exitCode": 0,
+      "elapsedSeconds": 11.356,
+      "log": "provider-office-strict-contract.log"
+    },
+    "pass": 7,
+    "assertions": 8
+  },
+  "reviewedAdditionalCommit": {
+    "sha": "bc58f435ffd10b1c7b8d8c5d08979c52830db4e2",
+    "scope": "Other authorized owner documentation and original public validation for pending prompt/queue commits; no product or release logic changed.",
+    "evidence": "specs/records/2026-12/2026-12-11-queue-multiline-edit.md"
+  },
+  "previousNormalPush": {
+    "commandReceipt": {
+      "command": [
+        "python",
+        ".scratch/release-0.1.64/push-output-drain.py"
+      ],
+      "cwd": ".",
+      "exitCode": 1,
+      "elapsedSeconds": 370.581,
+      "log": "output-drain-push.log"
+    },
+    "status": "All hooks passed; remote ref compare-and-swap rejected concurrent update from expected 289032dff to actual 6729ec393.",
+    "reconciliation": "Fresh fetch, ordinary upstream merge and full pending review; no rebase or forced update. No drain-full CI dispatch or release tag was created."
+  },
+  "unmet": [
+    "New exact-source full CI with current 936-file backend inventory and complete service suite",
+    "Formal native and paired website publication",
+    "Public and visible bundled bilingual verification"
+  ],
+  "credentialsUsedForModels": false,
+  "realExternalModelRequests": 0
+}
