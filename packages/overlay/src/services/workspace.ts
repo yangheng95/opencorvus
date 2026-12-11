@@ -35,6 +35,7 @@ import { fileReferenceReveal, type FileReference, type FileReferenceLocation } f
 import { projectDirectoryKey } from "../utils/project-directory"
 import { isAbsoluteServerPath, normalizeWorkspaceDirectoryInput, pathWithForwardSeparators } from "../utils/server-path"
 import { AppLog } from "../utils/log"
+import { formatErrorSummary } from "../utils/error-details"
 import { t } from "../utils/i18n"
 import {
   apiJson,
@@ -759,10 +760,10 @@ export function getTasksSeq(): number {
   return tasksSeq
 }
 
-/** Produce a user-facing error message: translated key + error detail. */
+/** Produce a user-facing error message: translated key + error summary (with cause, without JS stack frames). */
 function errorText(key: string, error: unknown): string {
-  const detail = error instanceof Error ? error.message : String(error ?? "")
-  return `${t(key)}: ${detail}`
+  const detail = formatErrorSummary(error)
+  return detail ? `${t(key)}: ${detail}` : t(key)
 }
 
 // ── Path utilities (internal) ──

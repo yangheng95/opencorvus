@@ -182,6 +182,7 @@ import {
   formatErrorDetails,
   runPostCommitUiEffect,
 } from "./services/diagnostics"
+import { formatErrorSummary } from "./utils/error-details"
 import { showAppDialog } from "./services/app-dialog"
 import {
   applyDirectory,
@@ -398,7 +399,7 @@ const BROWSER_RESIZE_OBSERVER_DELIVERY_MESSAGES = new Set([
 ])
 
 function runtimeErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return formatErrorSummary(error)
 }
 
 function isBrowserResizeObserverDeliveryError(error: unknown): boolean {

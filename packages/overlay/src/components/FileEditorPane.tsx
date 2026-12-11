@@ -26,6 +26,7 @@ import { activeDirectory } from "../services/workspace"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
+import { fileIconName } from "../utils/file-icon"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
 import {
   classifyProjectPathInput,
@@ -1356,7 +1357,7 @@ export function FileEditorPane(props: {
             >
               <Switch fallback={
                 <div class="file-editor-empty" classList={{ "file-editor-empty--archive": Boolean(zipSource()) }}>
-                  <Show when={!zipSource()}><Icon name="file-document" size="medium" /></Show>
+                  <Show when={!zipSource()}><Icon name={fileIconName(fileTitle())} size="medium" /></Show>
                   <Show when={!zipSource()}><p>{t(projectBinary() ? "file_editor.binary_download_hint" : "file_editor.binary")}</p></Show>
                   <Show when={binarySizeLabel()}>{(size) => <p>{size()}</p>}</Show>
                   <Show when={zipSource()}>{(source) => <ZipPreview name={fileTitle()} source={source()} />}</Show>

@@ -577,6 +577,7 @@ function AuthedPdf(props: { url: string; name: string; displayLabel?: string }) 
 function FallbackDownload(props: { url: string; name: string; displayLabel?: string; mime: string }) {
   return (
     <div class="msg-file-chip">
+      <Icon name={fileIconName(props.name, props.mime)} size="compact" />
       <span class="msg-file-chip__name">{props.displayLabel ?? props.name}</span>
       <Show when={props.mime}>
         <span class="msg-file-chip__mime" title={props.mime}>

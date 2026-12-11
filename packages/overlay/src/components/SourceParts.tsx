@@ -6,6 +6,7 @@ import { shortRelativePath } from "../utils/tool"
 import { pathWithForwardSeparators } from "../utils/server-path"
 import { localeTag, t } from "../utils/i18n"
 import { Icon, type IconName } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 import { Tooltip } from "./ui/Tooltip"
 import { Disclosure } from "./ui/Disclosure"
 import { Button } from "./ui/Button"
@@ -135,7 +136,9 @@ function repeatsFileDirectory(source: ConversationSourcePart, previous: Conversa
 }
 
 function sourceIcon(source: ConversationSourcePart): IconName {
-  return source.type === "source-url" ? "web-search" : source.type === "source-file" ? "file-document" : "channel-link"
+  if (source.type === "source-url") return "web-search"
+  if (source.type === "source-file") return fileIconName(source.path || source.filename || source.title, source.mediaType)
+  return "channel-link"
 }
 
 export function SourceSearchContext(props: { source: ConversationSourcePart }) {
@@ -512,7 +515,7 @@ function SourceEntry(props: { source: ConversationSourcePart; index: number; sho
                       setFileExcerptOpen(false)
                     }}
                   >
-                    <Icon name="file-document" size="compact" />
+                    <Icon name={fileIconName(props.source.path || props.source.filename || props.source.title, props.source.mediaType)} size="compact" />
                     {fileOpenLabel()}
                   </Button>
                 </Show>

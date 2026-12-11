@@ -1,6 +1,7 @@
 import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord, AgentActivityStatus } from "./agent-activity"
 import type { IconName } from "../components/ui/Icon"
+import { fileIconName } from "./file-icon"
 import { CONVERSATION_AGENT_ACTIVITY_LIMIT } from "@opencorvus-ai/transport-protocol"
 import { compareTimelineOrderKeys, requireTimelineOrderKey } from "./timeline-order"
 import { describeCurrentToolPart, type ToolDisplayStatus } from "./tool"
@@ -418,7 +419,7 @@ export function subagentLatestStatusLine(
       }
     }
     if (event.kind === "file") {
-      return { text: compactProgressText(event.filename, 140), tone: "neutral", mono: true, icon: "file-document" }
+      return { text: compactProgressText(event.filename, 140), tone: "neutral", mono: true, icon: fileIconName(event.filename) }
     }
     return { text: compactProgressText(event.text, 160), tone: "neutral" }
   }

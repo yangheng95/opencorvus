@@ -38,6 +38,7 @@ import { retrySelectedTaskSelection } from "../services/task"
 import {
   workLedgerProject,
   workLedgerProjects,
+  workLedgerSessionExecution,
   workLedgerTaskExecution,
   type WorkLedgerItemRow,
 } from "../services/work-ledger"
@@ -738,7 +739,9 @@ export function Conversation(props: {
   const selectedBoardTask = () => boardStore.board?.task ?? null
   const selectedTaskTitle = () => {
     if (isSessionSource()) {
-      return clipText(sessionBoard()?.title || boardStore.selectedSource?.id || "")
+      const sessionID = String(boardStore.selectedSource?.id || "")
+      const ledgerSession = sessionID ? workLedgerSessionExecution(sessionID) : null
+      return clipText(sessionBoard()?.title || ledgerSession?.title || sessionID)
     }
     const item = selectedTaskItem() || taskContextItem()
     const ledgerTask = currentTaskID() ? workLedgerTaskExecution(currentTaskID()) : null

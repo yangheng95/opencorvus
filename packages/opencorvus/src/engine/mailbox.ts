@@ -2,8 +2,8 @@ import { EvidenceLocatorListSchema, type EvidenceLocator } from "@opencorvus-ai/
 import { BusEvent } from "@/bus/bus-event"
 import { EngineProtocol } from "@/engine/protocol"
 import { Event } from "@/engine/model"
-import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
-import { protocolTimelineOrderKey } from "@/protocol/store"
+import { ProtocolEventTable } from "@/protocol/protocol.sql"
+import { ProtocolStore, protocolTimelineOrderKey } from "@/protocol/store"
 import { ProjectTable } from "@/project/project.sql"
 import { Database, and, desc, eq, inArray, or } from "@/storage/db"
 import { EngineTaskTable } from "./engine.sql"
@@ -357,15 +357,10 @@ export function listRecentTaskMailboxMessages(
   taskID: string,
   limit = MAILBOX_SCHEDULER_MESSAGE_LIMIT,
 ): MailboxSchedulerMessage[] {
-  return Database.use((db) =>
-    db
-      .select({ event: ProtocolEventTable })
-      .from(ProtocolEventTable)
-      .where(and(protocolEventBelongsToTask(taskID), eq(ProtocolEventTable.type, MAILBOX_MESSAGE_EVENT_TYPE)))
-      .orderBy(desc(ProtocolEventTable.emitted_at), desc(ProtocolEventTable.id))
-      .limit(Math.max(1, limit))
-      .all(),
-  ).map(({ event }) => {
+  return ProtocolStore.listTaskScopedEventRowsByType(taskID, MAILBOX_MESSAGE_EVENT_TYPE, {
+    order: "emitted_desc",
+    limit: Math.max(1, limit),
+  }).map((event) => {
     const payload = projectMailboxAgentMessagePayload(event)
     if (payload.taskID !== taskID) {
       throw new Error(`Mailbox event ${event.id} payload task ${payload.taskID} does not match indexed task ${taskID}`)
@@ -392,18 +387,12 @@ export function recordMailboxMessage(input: MailboxAgentMessagePayloadType & { c
   const parsed = MailboxAgentMessagePayload.parse(payloadInput)
   let result: { id: string; createdNow: boolean; payload: MailboxAgentMessagePayloadType } | undefined
   Database.immediateTransaction((db) => {
-    const existing = db
-      .select()
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          eq(ProtocolEventTable.type, MAILBOX_MESSAGE_EVENT_TYPE),
-          protocolEventBelongsToTask(parsed.taskID),
-          eq(ProtocolEventTable.session_id, parsed.sessionID),
-          eq(ProtocolEventTable.correlation_id, correlationID),
-        ),
-      )
-      .get()
+    const existing = ProtocolStore.findTaskScopedEventRowInTransaction(db, {
+      taskID: parsed.taskID,
+      type: MAILBOX_MESSAGE_EVENT_TYPE,
+      sessionID: parsed.sessionID,
+      correlationID,
+    })
     if (existing) {
       const payload = projectMailboxAgentMessagePayload(existing)
       if (JSON.stringify(payload) !== JSON.stringify(parsed)) {

@@ -8,13 +8,13 @@
 import z from "zod"
 import { Identifier } from "@/id/id"
 import { MessageTable } from "@/session/session.sql"
-import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, eq } from "@/storage/db"
 import { Log } from "@/util/log"
 import { taskIDForSession } from "./task-session-lineage"
 import { Event } from "./model"
 import { EngineProtocol } from "./protocol"
 import { findTask } from "./store"
-import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
+import { ProtocolStore } from "@/protocol/store"
 
 const log = Log.create({ service: "engine-rewind" })
 export const RewindTaskInput = z.object({
@@ -79,14 +79,7 @@ export async function rewindTask(raw: RewindTaskInput): Promise<RewindTaskResult
     })()
 
     const now = Date.now()
-    const nextCount = Database.use(
-      (db) =>
-        db
-          .select({ count: sql<number>`count(*)` })
-          .from(ProtocolEventTable)
-          .where(and(protocolEventBelongsToTask(input.taskID), eq(ProtocolEventTable.type, Event.TaskRewound.type)))
-          .get()!.count + 1,
-    )
+    const nextCount = ProtocolStore.countTaskScopedEventsByType(input.taskID, Event.TaskRewound.type) + 1
     const anchorEventID = input.anchor.kind === "cursorTime" ? input.anchor.anchorEventID : input.anchor.messageID
 
     EngineProtocol.emitInTransaction(
@@ -148,11 +141,10 @@ export async function clearRewindCursorForSession(sessionID: string): Promise<vo
 }
 
 export function taskRewindCursor(taskID: string): number | null {
-  return Database.use((db) => {
-    const event = db.select({ payload: ProtocolEventTable.payload }).from(ProtocolEventTable)
-      .where(and(protocolEventBelongsToTask(taskID), eq(ProtocolEventTable.type, Event.TaskRewound.type)))
-      .orderBy(sql`${ProtocolEventTable.seq} DESC`, sql`${ProtocolEventTable.id} DESC`).get()
-    const cursor = event?.payload?.cursorTime
-    return Number.isSafeInteger(cursor) && Number(cursor) > 0 ? Number(cursor) : null
-  })
+  const event = ProtocolStore.listTaskScopedEventRowsByType(taskID, Event.TaskRewound.type, {
+    order: "seq_desc",
+    limit: 1,
+  })[0]
+  const cursor = event?.payload?.cursorTime
+  return Number.isSafeInteger(cursor) && Number(cursor) > 0 ? Number(cursor) : null
 }

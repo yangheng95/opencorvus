@@ -24,6 +24,7 @@ import {
   EngineTaskTable,
 } from "@/engine"
 import { ProtocolEventTable, protocolEventBelongsToTask } from "@/protocol/protocol.sql"
+import { ProtocolStore } from "@/protocol/store"
 import { Database, and, desc, eq, sql } from "@/storage/db"
 import { timelineOrderKey } from "@/timeline/order"
 import { compileBrief } from "./brief"
@@ -193,19 +194,14 @@ function latestTaskProtocolSequence(taskID: string) {
 }
 
 function taskProcessIncidents(taskID: string, executionProjection: ReturnType<typeof taskExecutionProjectionForTask>) {
-  const streamRows = Database.use((db) =>
-    db
-      .select({
-        eventID: ProtocolEventTable.id,
-        sessionID: ProtocolEventTable.session_id,
-        emittedAt: ProtocolEventTable.emitted_at,
-        payload: ProtocolEventTable.payload,
-      })
-      .from(ProtocolEventTable)
-      .where(and(protocolEventBelongsToTask(taskID), eq(ProtocolEventTable.type, "session.error")))
-      .orderBy(ProtocolEventTable.emitted_at, ProtocolEventTable.seq)
-      .all(),
-  )
+  const streamRows = ProtocolStore.listTaskScopedEventRowsByType(taskID, "session.error", {
+    order: "emitted_asc",
+  }).map((row) => ({
+    eventID: row.id,
+    sessionID: row.session_id,
+    emittedAt: row.emitted_at,
+    payload: row.payload,
+  }))
   const streamIncidents = streamRows.map((row) => {
     if (!row.sessionID) throw new Error(`Task ${taskID} process incident ${row.eventID} has no Session identity`)
     const payload = artifactPayloadRecord(row.payload)

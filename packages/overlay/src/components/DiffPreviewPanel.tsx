@@ -20,6 +20,7 @@ import { boardStore } from "../store/board"
 import { Panel } from "./ui/Panel"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 import { Feedback } from "./ui/Feedback"
 import { t } from "../utils/i18n"
 import { filePathLabel } from "@opencorvus-ai/util/file-path-label"
@@ -179,7 +180,7 @@ export function DiffPreviewPanel(props: DiffPreviewPanelProps) {
           title={t("diff.open_current_file_hint")}
           onClick={() => void openCurrentFile()}
         >
-          <Icon name={opening() ? "loading" : "file-document"} />
+          <Icon name={opening() ? "loading" : fileIconName(props.currentFilePath)} />
           {t("diff.open_current_file")}
         </Button>
       </>

@@ -17,6 +17,7 @@ import { shortRelativePath } from "../utils/tool"
 import { virtualListPageIndex } from "../utils/virtual-list-navigation"
 import { ChangeLineStats, changeStatusLabel, type FileChange } from "./DiffView"
 import { Icon } from "./ui/Icon"
+import { fileIconName } from "../utils/file-icon"
 import { Button } from "./ui/Button"
 import { FileRowContent } from "./ui/FileRow"
 import { SegmentedControl, type SegmentedControlOption } from "./ui/SegmentedControl"
@@ -113,7 +114,7 @@ function ChangeRowContent(props: { row: ChangeRowModel; showScope: boolean }) {
   return (
     <FileRowContent
       name={props.row.fileName}
-      icon="file-document"
+      icon={fileIconName(props.row.item.file || props.row.fileName)}
       detail={props.row.directory}
       prefix={
         props.showScope ? (

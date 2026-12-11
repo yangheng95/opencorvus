@@ -332,3 +332,26 @@ test("describeToolCall formats background process tool calls using snapshot desc
   expect(listCall.icon).toBe("terminal")
   expect(listCall.detail).toContain("2")
 })
+
+test("subagentRowPresentation resolves semantic Lucide file icons for file progress events", () => {
+  const formatFiles = (files: string) => `Edited ${files}`
+  const cases = [
+    ["artifacts/equity_curve.png", "file-image"],
+    ["src/engine/backtest.py", "file-code"],
+    ["deliverables/attribution.xlsx", "file-spreadsheet"],
+  ] as const
+  for (const [filename, expectedIcon] of cases) {
+    const row = subagentRowPresentation({
+      record: { status: "running" },
+      events: [{ id: `f-${filename}`, kind: "file", filename }],
+      formatEditedFiles: formatFiles,
+      emptyLabel: "Waiting",
+    })
+    expect(row.primary).toEqual({
+      text: filename,
+      tone: "neutral",
+      mono: true,
+      icon: expectedIcon,
+    })
+  }
+})

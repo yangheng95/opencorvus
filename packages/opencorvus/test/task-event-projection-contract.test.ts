@@ -470,3 +470,150 @@ test("resolves latest session lifecycle across session and task aggregates and p
     },
   })
 })
+
+test("indexed ProtocolStore task-scoped helpers preserve aggregate/task_id union and corruption visibility", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const now = Date.now()
+      const root = await Session.create({ kind: "root", title: "Indexed task-scoped root" })
+      const otherRoot = await Session.create({ kind: "root", title: "Other indexed root" })
+      const session = await Session.create({ kind: "delegated-worker", parentID: root.id, title: "Child worker" })
+      const taskID = Identifier.ascending("task")
+      const otherTaskID = Identifier.ascending("task")
+      Database.use((db) => {
+        for (const [id, sessionID, title] of [
+          [taskID, root.id, "Indexed task-scoped lookup"],
+          [otherTaskID, otherRoot.id, "Other task isolation"],
+        ] as const) {
+          db.insert(EngineTaskTable)
+            .values({
+              id,
+              project_id: Instance.project.id,
+              session_id: sessionID,
+              source: "test",
+              product_pillar: "code",
+              title,
+              request: "Verify indexed task-scoped protocol queries",
+              metadata: { actor: "user" },
+              time_created: now,
+            })
+            .run()
+        }
+      })
+      const sessionID = session.id
+
+      const taskAggOld = Database.transaction(() =>
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "task.rewound",
+          aggregate: "task",
+          aggregate_id: taskID,
+          task_id: null,
+          session_id: sessionID,
+          source: "test.indexed-task-scoped",
+          correlation_id: "corr-agg",
+          emitted_at: now + 10,
+          payload: { cursorTime: 100 },
+        }),
+      )
+      const sessionOwnedMid = Database.transaction(() =>
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "task.rewound",
+          aggregate: "session",
+          aggregate_id: sessionID,
+          task_id: taskID,
+          session_id: null,
+          source: "test.indexed-task-scoped",
+          correlation_id: "corr-owned",
+          emitted_at: now + 20,
+          payload: { cursorTime: 200 },
+        }),
+      )
+      const otherTaskEvent = Database.transaction(() =>
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "task.rewound",
+          aggregate: "task",
+          aggregate_id: otherTaskID,
+          task_id: null,
+          session_id: sessionID,
+          source: "test.indexed-task-scoped",
+          correlation_id: "corr-other",
+          emitted_at: now + 25,
+          payload: { cursorTime: 999 },
+        }),
+      )
+
+      expect(ProtocolStore.countTaskScopedEventsByType(taskID, "task.rewound")).toBe(2)
+      expect(
+        ProtocolStore.listTaskScopedEventRowsByType(taskID, "task.rewound", { order: "emitted_asc" }).map((r) => r.id),
+      ).toEqual([taskAggOld.id, sessionOwnedMid.id])
+      expect(
+        ProtocolStore.listTaskScopedEventRowsByType(taskID, "task.rewound", { order: "emitted_desc", limit: 1 }).map(
+          (r) => r.id,
+        ),
+      ).toEqual([sessionOwnedMid.id])
+
+      const foundAgg = Database.use((db) =>
+        ProtocolStore.findTaskScopedEventRowInTransaction(db, {
+          taskID,
+          type: "task.rewound",
+          sessionID,
+          correlationID: "corr-agg",
+        }),
+      )
+      const foundOwned = Database.use((db) =>
+        ProtocolStore.findTaskScopedEventRowInTransaction(db, {
+          taskID,
+          type: "task.rewound",
+          correlationID: "corr-owned",
+        }),
+      )
+      expect(foundAgg?.id).toBe(taskAggOld.id)
+      expect(foundOwned?.id).toBe(sessionOwnedMid.id)
+      expect(otherTaskEvent.id).not.toBe(foundOwned?.id)
+
+      // latestTaskEvent must surface a newer corrupted non-task aggregate claiming taskID via aggregate_id
+      const validTerminal = Database.transaction(() =>
+        ProtocolStore.appendEventInTransaction({
+          kind: "event",
+          type: "task.cancelled",
+          aggregate: "task",
+          aggregate_id: taskID,
+          task_id: null,
+          source: "test.indexed-latest",
+          emitted_at: now + 30,
+          payload: { reason: "valid" },
+        }),
+      )
+      expect(ProtocolStore.latestTaskEvent(taskID, "task.cancelled")?.id).toBe(validTerminal.id)
+
+      const corruptedTerminalID = Identifier.ascending("protocol_event")
+      Database.use((db) =>
+        db
+          .insert(ProtocolEventTable)
+          .values({
+            id: corruptedTerminalID,
+            kind: "event",
+            type: "task.cancelled",
+            aggregate_type: "session",
+            aggregate_id: taskID,
+            project_id: Instance.project.id,
+            task_id: null,
+            session_id: null,
+            source: "test.indexed-latest",
+            seq: validTerminal.sequence + 5,
+            emitted_at: now + 40,
+            payload: { reason: "corrupted-aggregate" },
+          })
+          .run(),
+      )
+      const observed = ProtocolStore.latestTaskEvent(taskID, "task.cancelled")
+      expect(observed?.id).toBe(corruptedTerminalID)
+      expect(observed?.aggregate).toBe("session")
+    },
+  })
+})

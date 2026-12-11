@@ -146,7 +146,7 @@ export function PreviewableImage(props: {
       />
       <Show when={failed()}>
         <span class="msg-image-failure" role="status">
-          <Icon name="file-document" size="compact" />
+          <Icon name="file-image" size="compact" />
           <span>{t("image_preview.load_failed")}</span>
         </span>
       </Show>

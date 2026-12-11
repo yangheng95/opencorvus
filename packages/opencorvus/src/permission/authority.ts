@@ -8,6 +8,7 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database, and, asc, desc, eq, inArray, isNotNull, sql } from "@/storage/db"
+import { alias } from "drizzle-orm/sqlite-core"
 import { fn } from "@/util/fn"
 import { Log } from "@/util/log"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
@@ -684,13 +685,45 @@ export namespace PermissionAuthority {
   }
 
   function activeGrant(db: Database.TxOrDb, request: Request): LedgerRow | undefined {
-    const grants = db.select().from(PermissionLedgerTable).where(and(
-      eq(PermissionLedgerTable.event_type, "grant_created"), permissionRequestOwnerBelongsToProject(request.projectID),
-    )).orderBy(desc(sql`rowid`)).all()
-    const terminal = db.select({ source: PermissionLedgerTable.source_event_id }).from(PermissionLedgerTable).where(and(
-      inArray(PermissionLedgerTable.event_type, ["revoked", "expired"]), isNotNull(PermissionLedgerTable.source_event_id),
-    )).all()
-    const inactive = new Set(terminal.map(row => row.source))
+    const owner = alias(PermissionLedgerTable, "owner")
+    const grantRows = db
+      .select({ grant: PermissionLedgerTable })
+      .from(owner)
+      .innerJoin(
+        PermissionLedgerTable,
+        and(
+          eq(PermissionLedgerTable.request_id, owner.request_id),
+          eq(PermissionLedgerTable.event_type, "grant_created"),
+        ),
+      )
+      .where(and(eq(owner.event_type, "requested"), eq(owner.project_id, request.projectID)))
+      .orderBy(desc(sql`${PermissionLedgerTable}.rowid`))
+      .all()
+    const seenGrantIDs = new Set<string>()
+    const grants = grantRows
+      .map((entry) => entry.grant)
+      .filter((grant) => {
+        if (seenGrantIDs.has(grant.id)) return false
+        seenGrantIDs.add(grant.id)
+        return true
+      })
+    if (grants.length === 0) return undefined
+    const grantRequestIDs = [...new Set(grants.map((grant) => grant.request_id))]
+    const inactive = new Set<string | null>()
+    for (let offset = 0; offset < grantRequestIDs.length; offset += 256) {
+      const terminal = db
+        .select({ source: PermissionLedgerTable.source_event_id })
+        .from(PermissionLedgerTable)
+        .where(
+          and(
+            inArray(PermissionLedgerTable.request_id, grantRequestIDs.slice(offset, offset + 256)),
+            inArray(PermissionLedgerTable.event_type, ["revoked", "expired"]),
+            isNotNull(PermissionLedgerTable.source_event_id),
+          ),
+        )
+        .all()
+      for (const row of terminal) inactive.add(row.source)
+    }
     return grants.find(grant => {
       const facts = readPermissionRequestFacts(db, grant.request_id)
       if (!facts?.authority || facts.authority.id !== grant.id)
@@ -1224,6 +1257,39 @@ export namespace PermissionAuthority {
     })
   }
 
+  /** Pre-filter cold-open recovery to requests that either have no decision slot
+   *  yet or have not recorded a terminal retirement / non-resumable failure fact,
+   *  so converged historical ledgers avoid O(N) N+1 graph qualification on open. */
+  function openContinuationRequestedRows(input: { projectID?: string }): LedgerRow[] {
+    const rows = Database.use((db) =>
+      db
+        .select()
+        .from(PermissionLedgerTable)
+        .where(
+          and(
+            eq(PermissionLedgerTable.event_type, "requested"),
+            input.projectID === undefined ? undefined : eq(PermissionLedgerTable.project_id, input.projectID),
+            sql`(
+              NOT EXISTS (SELECT 1 FROM permission_ledger d WHERE d.decision_slot = ${PermissionLedgerTable.request_id})
+              OR NOT EXISTS (
+                SELECT 1 FROM permission_ledger t
+                WHERE t.request_id = ${PermissionLedgerTable.request_id}
+                  AND t.event_type IN ('stale', 'denied', 'cancelled', 'execution_failed', 'outcome_unknown')
+              )
+            )`,
+          ),
+        )
+        .orderBy(asc(sql`rowid`))
+        .all(),
+    )
+    const seen = new Set<string>()
+    return rows.filter((row) => {
+      if (seen.has(row.request_id)) return false
+      seen.add(row.request_id)
+      return true
+    })
+  }
+
   /** The request identity, not the number of observed ledger events, owns an
    * invocation. Keep its first immutable owner and retain the full audit log. */
   function requestedRows(input: { projectID?: string; sessionID?: string; messageID?: string; taskID?: string } = {}): LedgerRow[] {
@@ -1409,7 +1475,7 @@ export namespace PermissionAuthority {
   export async function resumeApprovedContinuations(): Promise<number> {
     const scanStarted = Date.now()
     const projectID = Instance.project.id
-    const requested = requestedRows({ projectID })
+    const requested = openContinuationRequestedRows({ projectID })
     let resumed = 0
     let replayed = 0
     let live = 0
@@ -1714,12 +1780,37 @@ export namespace PermissionAuthority {
   }
 
   export function reconcileInterruptedAttempts(): number {
-    const starts = Database.use((db) =>
-      db.select().from(PermissionLedgerTable).where(and(
-        eq(PermissionLedgerTable.event_type, "execution_started"),
-        permissionRequestOwnerBelongsToProject(Instance.project.id),
-      )).all(),
+    const owner = alias(PermissionLedgerTable, "owner")
+    const joinedStarts = Database.use((db) =>
+      db
+        .select({ start: PermissionLedgerTable })
+        .from(owner)
+        .innerJoin(
+          PermissionLedgerTable,
+          and(
+            eq(PermissionLedgerTable.request_id, owner.request_id),
+            eq(PermissionLedgerTable.event_type, "execution_started"),
+          ),
+        )
+        .where(
+          and(
+            eq(owner.event_type, "requested"),
+            eq(owner.project_id, Instance.project.id),
+            sql`(${PermissionLedgerTable.attempt_id} IS NULL OR NOT EXISTS (
+              SELECT 1 FROM permission_ledger o WHERE o.outcome_slot = ${PermissionLedgerTable.attempt_id}
+            ))`,
+          ),
+        )
+        .all(),
     )
+    const seenStartIDs = new Set<string>()
+    const starts = joinedStarts
+      .map((entry) => entry.start)
+      .filter((start) => {
+        if (seenStartIDs.has(start.id)) return false
+        seenStartIDs.add(start.id)
+        return true
+      })
     let reconciled = 0
     // One malformed or unreadable ledger row degrades its own attempt only.
     // This runs inside project open, so throwing here would let a single bad

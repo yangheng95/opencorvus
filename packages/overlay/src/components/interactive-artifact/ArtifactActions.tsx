@@ -7,6 +7,8 @@ import { captureResourceAuthority, isApiAuthorityCurrent, type ApiAuthority } fr
 import { boardStore } from "../../store/board"
 import { copyText } from "../../services/clipboard"
 import { reportError } from "../../services/diagnostics"
+import { formatErrorDetails, formatErrorSummary } from "../../utils/error-details"
+import { fileIconName } from "../../utils/file-icon"
 import { t } from "../../utils/i18n"
 import { useDisclosure } from "../../solid/disclosure"
 import { Button } from "../ui/Button"
@@ -50,7 +52,12 @@ export function ArtifactActions(props: {
     })
   }
   const reportActionError = (error: unknown, id = "artifact-action") => {
-    reportError({ id, title: t("common.error"), message: error instanceof Error ? error.message : String(error) })
+    reportError({
+      id,
+      title: t("common.error"),
+      message: formatErrorSummary(error),
+      details: formatErrorDetails(error),
+    })
     props.onActionError(error)
   }
   const owns = (entry: Action) => operation() === entry && !entry.controller.signal.aborted && matchesCurrent(entry)
@@ -201,7 +208,7 @@ export function ArtifactActions(props: {
                     if (owns(entry)) showFeedback(entry, "download-started")
                   }, file)}
                 >
-                  <Icon name="file-document" size="compact" />
+                  <Icon name={fileIconName(file.filename, file.mime)} size="compact" />
                   <span>{file.filename}</span>
                 </DropdownMenu.Item>
               )}
