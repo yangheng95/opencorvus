@@ -67,15 +67,34 @@ test.each([["conversation", 0], ["conversation", 7], ["task", 0], ["task", 7]] a
       const ctx = await context(kind)
       const result = await (await BashTool.init()).execute({ command: command("completed.cjs"),
         description: "Observe a real completed background command", background: true, timeout: 10_000 }, ctx)
-      expect({ ...result.metadata }).toMatchObject({ background: true, exit, pid: expect.any(Number), process_id: expect.any(String) })
-      expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout, stderr }, null, 2), exit,
-        terminalReceipt(exit, result.metadata.pid, result.metadata.process_id)))
+      const { pid, process_id: processID } = result.metadata
+      expect({ ...result.metadata }).toMatchObject({ background: true, pid: expect.any(Number), process_id: expect.any(String) })
       expect(result.metadata.output).toBe(result.output)
-      const observed = await (await ProcessTool.init()).execute({ action: "output", process_id: result.metadata.process_id! }, ctx)
-      expect(observed.metadata.snapshot).toMatchObject({ id: result.metadata.process_id, sessionID: ctx.sessionID,
-        pid: result.metadata.pid, status: "exited", exitCode: exit, endedAt: expect.any(Number) })
-      expect(observed.output).toContain(stdout)
-      expect(observed.output).toContain(stderr)
+      if (result.metadata.exit === null) {
+        expect(result.output).toContain(`bash tool returned while command continues running in background (pid=${pid})`)
+      } else {
+        expect(result.metadata.exit).toBe(exit)
+        expect(result.output).toBe(shellResultOutput(JSON.stringify({ stdout, stderr }, null, 2), exit,
+          terminalReceipt(exit, pid, processID)))
+      }
+
+      const processTool = await ProcessTool.init()
+      const deadline = performance.now() + 15_000
+      try {
+        let observed = await processTool.execute({ action: "output", process_id: processID! }, ctx)
+        while (observed.metadata.snapshot?.status === "running" && performance.now() < deadline) {
+          observed = await processTool.execute({ action: "output", process_id: processID!,
+            cursor: observed.metadata.nextCursor, wait_ms: Math.max(0, Math.ceil(deadline - performance.now())) }, ctx)
+        }
+        expect(observed.metadata.snapshot).toMatchObject({ id: processID, sessionID: ctx.sessionID,
+          pid, status: "exited", exitCode: exit, endedAt: expect.any(Number) })
+        const finalOutput = await processTool.execute({ action: "output", process_id: processID! }, ctx)
+        expect(finalOutput.output).toContain(stdout)
+        expect(finalOutput.output).toContain(stderr)
+        expect(finalOutput.metadata.snapshot?.outputBytes).toBe(Buffer.byteLength(stdout + stderr))
+      } finally {
+        await ProcessSupervisor.disposeLiveProcessesUnder(project.path)
+      }
     } })
   }, 30_000,
 )

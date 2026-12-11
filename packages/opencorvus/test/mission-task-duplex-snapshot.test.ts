@@ -60,12 +60,22 @@ describe("Mission Task duplex snapshot", () => {
   })
 
   test("accepts one causal terminal reconciliation per Task and reports repeated-read trajectory mismatch", () => {
+    const taskA = Identifier.ascending("task")
+    const taskB = Identifier.ascending("task")
+    const readA = "ar_1234567890abcdeA"
+    const readB = "ar_1234567890abcdeB"
     const part = (tool: string, input: Record<string, unknown>, start: number, output = "{}") => ({
       id: `${tool}:${start}`, sessionID: "mission", tool, state: { status: "completed", input, output, time: { start, end: start + 1 } },
     })
     const readOutput = (taskID: string, readRef: string) => JSON.stringify({ results: [{ request_index: 0, value: {
       taskID,
-      terminal_lifecycle_reference: { terminalEventID: `terminal-${taskID}` },
+      task_observation: {
+        taskID,
+        latestIngressID: `ingress-${taskID}`,
+        latestArtifactRevision: 1,
+        latestOrchestratorMessageID: `msg-${taskID}`,
+        settled: true,
+      },
       artifact_transport_version: 2,
       artifact_locator_ref: "al_1234567890abcdef",
       artifact_read_ref: readRef,
@@ -76,49 +86,51 @@ describe("Mission Task duplex snapshot", () => {
     const parts = [
       part("panel_create_task", { title: "B" }, 1),
       part("panel_create_task", { title: "A" }, 3),
-      part("panel_query_task", { taskIDs: ["B"] }, 5),
-      part("panel_query_task_artifacts", { queries: [{ taskID: "B", page_number: 1 }] }, 7, '{"results":[{"request_index":0,"value":{"entries":[]}}]}'),
-      part("panel_read_task_artifact", { reads: [{ taskID: "B" }] }, 9, readOutput("B", "ar_1234567890abcdeB")),
-      part("panel_query_task", { taskIDs: ["A"] }, 11),
-      part("panel_query_task_artifacts", { queries: [{ taskID: "A", page_number: 1 }] }, 13, '{"results":[{"request_index":0,"value":{"entries":[]}}]}'),
-      part("panel_read_task_artifact", { reads: [{ taskID: "A" }] }, 15, readOutput("A", "ar_1234567890abcdeA")),
+      part("panel_query_task", { taskIDs: [taskB] }, 5),
+      part("panel_query_task_artifacts", { queries: [{ taskID: taskB, page_number: 1 }] }, 7, '{"results":[{"request_index":0,"value":{"entries":[]}}]}'),
+      part("panel_read_task_artifact", { reads: [{ taskID: taskB }] }, 9, readOutput(taskB, readB)),
+      part("panel_query_task", { taskIDs: [taskA] }, 11),
+      part("panel_query_task_artifacts", { queries: [{ taskID: taskA, page_number: 1 }] }, 13, '{"results":[{"request_index":0,"value":{"entries":[]}}]}'),
+      part("panel_read_task_artifact", { reads: [{ taskID: taskA }] }, 15, readOutput(taskA, readA)),
       part("publish_interactive_artifact", {}, 17),
       part("panel_complete_mission", {
         summary: "Both exact terminal occurrences accepted",
         task_acceptances: [
-          { task_id: "A", evidence_read_refs: ["ar_1234567890abcdeA"] },
-          { task_id: "B", evidence_read_refs: ["ar_1234567890abcdeB"] },
+          { task_id: taskA, evidence_read_refs: [readA] },
+          { task_id: taskB, evidence_read_refs: [readB] },
         ],
       }, 21),
     ]
     const evaluate = (toolParts = parts) => missionTaskDuplexReconciliationEvidence({
-      missionSessionID: "mission", completionPartID: "panel_complete_mission:21", taskIDs: ["A", "B"], toolParts,
+      missionSessionID: "mission", completionPartID: "panel_complete_mission:21", taskIDs: [taskA, taskB], toolParts,
     })
     expect(evaluate()).toEqual({
       ready: true, status: "accepted", completionObserved: true, creationCount: 2, publicationCount: 1, completionCount: 1,
-      tasks: ["A", "B"].map((taskID) => ({
+      tasks: [[taskA, readA], [taskB, readB]].map(([taskID, readReference]) => ({
         taskID, queryCount: 1, catalogCount: 1, readCount: 1,
-        readReference: `ar_1234567890abcde${taskID}`, retainedReadAccepted: true, causalOrder: true,
+        readReference, retainedReadAccepted: true, causalOrder: true,
       })),
     })
     const batched = evaluate([
       parts[0]!, parts[1]!,
-      part("panel_query_task", { taskIDs: ["A", "B"] }, 5),
-      part("panel_query_task_artifacts", { queries: [{ taskID: "B" }, { taskID: "A" }] }, 7,
+      part("panel_query_task", { taskIDs: [taskA, taskB] }, 5),
+      part("panel_query_task_artifacts", { queries: [{ taskID: taskB }, { taskID: taskA }] }, 7,
         JSON.stringify({ results: [{ request_index: 1, value: { entries: [] } }, { request_index: 0, value: { entries: [] } }] })),
-      part("panel_read_task_artifact", { reads: [{ taskID: "A" }, { taskID: "B" }] }, 9,
+      part("panel_read_task_artifact", { reads: [{ taskID: taskA }, { taskID: taskB }] }, 9,
         JSON.stringify({ results: [
-          { request_index: 1, value: JSON.parse(readOutput("B", "ar_1234567890abcdeB")).results[0].value },
-          { request_index: 0, value: JSON.parse(readOutput("A", "ar_1234567890abcdeA")).results[0].value },
+          { request_index: 1, value: JSON.parse(readOutput(taskB, readB)).results[0].value },
+          { request_index: 0, value: JSON.parse(readOutput(taskA, readA)).results[0].value },
         ] })),
       parts[8]!, parts[9]!,
     ])
     expect({ status: batched.status, references: batched.tasks.map((task) => task.readReference) }).toEqual({
-      status: "accepted", references: ["ar_1234567890abcdeA", "ar_1234567890abcdeB"],
+      status: "accepted", references: [readA, readB],
     })
-    const repeated = evaluate([...parts, part("panel_read_task_artifact", { reads: [{ taskID: "A" }] }, 19, readOutput("A", "ar_abcdefghijklmnop"))])
+    const repeated = evaluate([...parts,
+      part("panel_read_task_artifact", { reads: [{ taskID: taskA }] }, 19, readOutput(taskA, "ar_abcdefghijklmnop")),
+    ])
     expect({ status: repeated.status, counts: repeated.tasks.map(({ taskID, readCount }) => ({ taskID, readCount })) }).toEqual({
-      status: "trajectory_mismatch", counts: [{ taskID: "A", readCount: 2 }, { taskID: "B", readCount: 1 }],
+      status: "trajectory_mismatch", counts: [{ taskID: taskA, readCount: 2 }, { taskID: taskB, readCount: 1 }],
     })
     const premature = evaluate(parts.map((item) => item.tool === "publish_interactive_artifact"
       ? part(item.tool, item.state.input, 6) : item))
@@ -130,7 +142,7 @@ describe("Mission Task duplex snapshot", () => {
       ? { ...item, state: { ...item.state, status: "running" } } : item)
     expect([evaluate(pendingSnapshot).status, evaluate().status]).toEqual(["pending_completion", "accepted"])
     expect(missionTaskDuplexReconciliationEvidence({
-      missionSessionID: "mission", completionPartID: "newer-completion", taskIDs: ["A", "B"], toolParts: parts,
+      missionSessionID: "mission", completionPartID: "newer-completion", taskIDs: [taskA, taskB], toolParts: parts,
     }).status).toBe("pending_completion")
   })
 
