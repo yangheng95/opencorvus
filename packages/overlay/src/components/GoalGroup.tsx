@@ -52,7 +52,7 @@ interface GoalProjection {
     deliverySliceRevisionID: string
     judgment: "accepted" | "rejected" | "inconclusive"
   }>
-  acceptance: { accepted: boolean; completionDecisionArtifactID?: string }
+  acceptance: { accepted: boolean }
   /** Typed acceptance specs from the backend (board.ts). */
   acceptanceSpecs?: AcceptanceSpecLike[]
   priority: "blocking" | "advisory"

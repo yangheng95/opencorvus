@@ -7,8 +7,6 @@ import { Config } from "@/config/config"
 import { Database, eq } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskTable } from "@/engine/engine.sql"
 import { requireTask, sessionIDsForTask } from "@/engine/store"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
-import { noActionTaskObservation } from "@/orchestrator/no-action-tool"
 import { TestHooks as Ingress, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
 import { Orchestrator } from "@/orchestrator/agent"
 import { readLatestTaskAcceptanceLedger } from "@/mission/acceptance-ledger"
@@ -255,11 +253,6 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
           if (names.includes("dispatch_agent")) {
             rootStep++
             taskID ||= Database.use((db) => db.select().from(EngineTaskTable).get())!.id
-            if (taskLifecycleProjection(taskID).status !== "active")
-              return call("no_action", {
-                observed_task: noActionTaskObservation(taskLifecycleProjection(taskID)),
-                reason: "The terminal Task receipt is reconciled.",
-              })
             const developer = lineage("base-developer")
             const tester = lineage("base-tester")
             const repair = readLatestTaskAcceptanceLedger(taskID)
@@ -289,10 +282,7 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
             })
             if (!developer) return dispatch("base-developer", false)
             if (!repair && outcome(developer.dispatch_id))
-              return call("manage_task", {
-                action: "fail_task",
-                error: "The transport ended after a committed operation; independent verification is still owed.",
-              })
+              return answer("The transport ended after a committed operation; independent verification is still owed.")
             if (repair && !developer.continuation_of_dispatch_id) return dispatch("base-developer", true)
             if (repair && outcome(developer.dispatch_id)?.kind === "terminal_success" && !tester) {
               if (!staleSourceAttempted) {
@@ -323,18 +313,8 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
               return dispatch("base-tester", true)
             }
             if (tester && outcome(tester.dispatch_id)?.kind === "terminal_success")
-              return call("manage_task", {
-                action: "complete_task",
-                summary: "Recovered delivery independently verified.",
-                workflow_id: "execution-verification",
-                evidence_locators: [],
-                deliverable_artifact_locators: [],
-                accepted_delivery_slice_revision_ids: [],
-              })
-            return call("no_action", {
-              observed_task: noActionTaskObservation(taskLifecycleProjection(taskID)),
-              reason: "The exact lifecycle receipt has already been reconciled.",
-            })
+              return answer("Recovered delivery independently verified.")
+            return answer("Current Task update acknowledged.")
           }
           if (system.includes("# Base Developer")) {
             const step = developerStep++
@@ -411,9 +391,9 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
           if (failures.length) throw new Error(failures.join("\n"))
           taskID ||= outputs("panel_create_task").at(-1)?.task_id ?? ""
           const step = missionStep++
-          if (step > 0 && taskID && taskLifecycleProjection(taskID).status === "active") {
+          if (step > 0 && taskID && requireTask(taskID).activity_status === "running") {
             missionStep--
-            return answer("The Task is still running; its terminal delivery owns the next acceptance decision.")
+            return answer("The Task is still running; its idle settlement owns the next acceptance decision.")
           }
           if (step === 4 && !names.includes("panel_resume_task")) {
             missionStep--
@@ -564,7 +544,7 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
               )
             : []
           const observed = benchmarkActivitySignature({
-            board: { task: taskID ? { id: taskID, ...taskLifecycleProjection(taskID) } : undefined, artifacts },
+            board: { task: taskID ? { id: taskID, status: requireTask(taskID).activity_status } : undefined, artifacts },
             transcript: [...messages, ...workerMessages],
             trace: [],
             benchmarkEventCount: 0,
@@ -588,7 +568,7 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
               JSON.stringify({
                 missionErrors: errors.map((p) => (p as any).state),
                 calls,
-                task: taskID ? taskLifecycleProjection(taskID) : null,
+                task: taskID ? { status: requireTask(taskID).activity_status } : null,
                 workerErrors: workerMessages
                   .flatMap((m) => [
                     { message: m.info.id, agent: m.info.agent, error: (m.info as any).error },
@@ -615,7 +595,7 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
                 inactivityMs,
                 lastActivityAt: activity.deadline - inactivityMs,
                 observedAt: Date.now(),
-                task: taskID ? taskLifecycleProjection(taskID) : null,
+                task: taskID ? { status: requireTask(taskID).activity_status } : null,
                 sessionActivity: benchmarkSessionActivity({
                   sessionIDs: [mission.id, ...workerSessionIDs],
                   readActivity: SessionStatus.getActivity,
@@ -705,8 +685,8 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
           developerStep: 5,
           testerStep: 2,
         })
-        expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "completed", epoch: 2 })
-        expect(readLatestTaskAcceptanceLedger(taskID)?.revision.execution_epoch).toBe(2)
+        expect(requireTask(taskID).activity_status).toBe("inactive")
+        expect(readLatestTaskAcceptanceLedger(taskID)?.revision.revision).toBe(1)
         const descriptors = Database.use((db) =>
           db.select().from(WorkerTurnDescriptorTable).where(eq(WorkerTurnDescriptorTable.task_id, taskID)).all(),
         )
@@ -720,7 +700,7 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
           missionBoardProjection(mission, {
             interruptible: false,
             pendingInteractions: 0,
-            taskLifecycleStatuses: ["completed"],
+            taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
           }),
         ).toMatchObject({ lane: "completed" })
         const snapshot = databaseSnapshot(Database.Path())

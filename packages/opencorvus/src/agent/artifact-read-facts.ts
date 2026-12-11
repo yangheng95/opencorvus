@@ -11,12 +11,10 @@ import { Database } from "@/storage/db"
 import { PanelArtifactQuerySchema } from "@/panel/capability"
 import {
   TaskArtifactObservationFields,
-  refineTaskArtifactObservation,
   taskArtifactObservation,
   sameTaskArtifactObservation,
   type TaskArtifactObservation,
-} from "@/engine/task-artifact-observation-schema"
-import type { TerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference-schema"
+} from "@/engine/task-observation-schema"
 
 import {
   ArtifactReferenceAmbiguityError,
@@ -62,7 +60,6 @@ const PanelArtifactReferencePageFactSchema = z
     ),
   })
   .passthrough()
-  .superRefine(refineTaskArtifactObservation)
 
 const PanelArtifactContinuationFactSchema = z.object({
   results: z.array(

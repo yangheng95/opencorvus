@@ -362,21 +362,6 @@ export function taskControlProjectFrontierSliceInTransaction(
                 EngineTaskRootIngressTable.id,
                 rawIngress.map((row) => row.id),
               ),
-              sql`${EngineTaskRootIngressTable.execution_epoch} = (
-                SELECT MAX(json_extract(opened.payload, '$.execution_epoch'))
-                FROM protocol_event opened
-                WHERE opened.aggregate_type = 'task'
-                  AND opened.aggregate_id = ${EngineTaskRootIngressTable.task_id}
-                  AND opened.type IN ('task.execution.opened','task.execution.reopened')
-              )`,
-              sql`NOT EXISTS (
-                SELECT 1 FROM protocol_event terminal INDEXED BY protocol_event_task_epoch_terminal_idx
-                WHERE terminal.aggregate_type = 'task'
-                  AND terminal.aggregate_id = ${EngineTaskRootIngressTable.task_id}
-                  AND terminal.type IN ('task.cancelled','task.completed','task.failed')
-                  AND json_extract(terminal.payload, '$.execution_epoch') = ${EngineTaskRootIngressTable.execution_epoch}
-                  AND terminal.emitted_at > ${EngineTaskRootIngressTable.time_accepted}
-              )`,
               sql`NOT EXISTS (
                 SELECT 1 FROM engine_artifact disposition
                 WHERE disposition.task_id = ${EngineTaskRootIngressTable.task_id}
@@ -420,25 +405,28 @@ export function taskControlProjectFrontierSliceInTransaction(
       : db
           .select({ id: EngineTaskWaitRegistrationTable.id })
           .from(EngineTaskWaitRegistrationTable)
+          .innerJoin(
+            EngineTaskRootIngressTable,
+            eq(EngineTaskRootIngressTable.id, EngineTaskWaitRegistrationTable.creator_ingress_id),
+          )
           .where(
             and(
               inArray(
                 EngineTaskWaitRegistrationTable.id,
                 rawWaits.map((row) => row.id),
               ),
-              sql`${EngineTaskWaitRegistrationTable.execution_epoch} = (
-                SELECT MAX(json_extract(opened.payload, '$.execution_epoch'))
-                FROM protocol_event opened
-                WHERE opened.aggregate_type = 'task'
-                  AND opened.aggregate_id = ${EngineTaskWaitRegistrationTable.task_id}
-                  AND opened.type IN ('task.execution.opened','task.execution.reopened')
-              )`,
               sql`NOT EXISTS (
-                SELECT 1 FROM protocol_event terminal INDEXED BY protocol_event_task_epoch_terminal_idx
-                WHERE terminal.aggregate_type = 'task'
-                  AND terminal.aggregate_id = ${EngineTaskWaitRegistrationTable.task_id}
-                  AND terminal.type IN ('task.cancelled','task.completed','task.failed')
-                  AND json_extract(terminal.payload, '$.execution_epoch') = ${EngineTaskWaitRegistrationTable.execution_epoch}
+                SELECT 1 FROM protocol_event settled_stop
+                WHERE settled_stop.aggregate_type = 'task'
+                  AND settled_stop.aggregate_id = ${EngineTaskWaitRegistrationTable.task_id}
+                  AND settled_stop.type = 'task.stop.settled'
+                  AND (
+                    ${EngineTaskRootIngressTable.execution_epoch} < json_extract(settled_stop.payload, '$.stopped_through_epoch')
+                    OR (
+                      ${EngineTaskRootIngressTable.execution_epoch} = json_extract(settled_stop.payload, '$.stopped_through_epoch')
+                      AND ${EngineTaskRootIngressTable.sequence} <= json_extract(settled_stop.payload, '$.stopped_through_sequence')
+                    )
+                  )
               )`,
               sql`NOT EXISTS (
                 SELECT 1 FROM engine_task_wait_settlement settlement
@@ -470,7 +458,7 @@ export function taskControlProjectFrontierSliceInTransaction(
             and(
               eq(ProtocolEventTable.project_id, input.projectID),
               eq(ProtocolEventTable.aggregate_type, "task"),
-              eq(ProtocolEventTable.type, "task.cancellation.requested"),
+              eq(ProtocolEventTable.type, "task.stop.requested"),
               sourceAfter(cancellationPosition),
             ),
           )
@@ -490,14 +478,17 @@ export function taskControlProjectFrontierSliceInTransaction(
                 rawCancellations.map((row) => row.id),
               ),
               sql`NOT EXISTS (
-                SELECT 1 FROM protocol_event later_boundary
-                WHERE later_boundary.aggregate_type = 'task'
-                  AND later_boundary.aggregate_id = ${ProtocolEventTable.aggregate_id}
-                  AND later_boundary.seq > ${ProtocolEventTable.seq}
-                  AND later_boundary.type IN (
-                    'task.cancelled','task.completed','task.failed',
-                    'task.execution.opened','task.execution.reopened','task.deleted'
-                  )
+                SELECT 1 FROM protocol_event settled_stop
+                WHERE settled_stop.aggregate_type = 'task'
+                  AND settled_stop.aggregate_id = ${ProtocolEventTable.aggregate_id}
+                  AND settled_stop.type = 'task.stop.settled'
+                  AND settled_stop.causation_id = ${ProtocolEventTable.id}
+              )`,
+              sql`NOT EXISTS (
+                SELECT 1 FROM protocol_event deleted
+                WHERE deleted.aggregate_type = 'task'
+                  AND deleted.aggregate_id = ${ProtocolEventTable.aggregate_id}
+                  AND deleted.type = 'task.deleted'
               )`,
             ),
           )

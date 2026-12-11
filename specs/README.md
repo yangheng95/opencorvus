@@ -3,9 +3,8 @@
 - [Harness 深度缺陷收敛与对标修复方案（KV Cache 前缀守卫、PreToolUse 权限排序、读写并发锁、Linux 沙箱代理桥接与编辑/待机加固）](records/2026-12/2026-12-12-harness-parity-defects-remediation.md)
 
 - [环境修改来源与文档相对文件交接](records/2026-12/2026-12-11-project-change-context.md)
-
+- [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](records/2026-12/2026-12-11-stateless-squad-task-architecture.md)
 - [文件修改汇总与单条比较的统计语义](records/2026-12/2026-12-11-change-evidence-review.md)
-
 - [对话导出的工具诊断交接](records/2026-12/2026-12-11-conversation-error-export.md)
 
 - [Harness 收敛重构 Step 11：拆分 `session/loop.ts` 为业务无关的 `AgentLoop` 微内核与领域适配器](records/2026-12/2026-12-11-harness-step11-agent-loop-microkernel-and-adapters.md)

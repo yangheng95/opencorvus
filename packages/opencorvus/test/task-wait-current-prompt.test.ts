@@ -3,7 +3,8 @@ import { describeTask, renderTaskDescription } from "@/engine/describe"
 import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { acceptTaskRootIngressInTransaction, acquireTaskRootIngressLease } from "@/engine/task-root-fact-store"
-import { appendTaskReopenedInTransaction } from "@/engine/task-lifecycle"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { createTaskWait, listTaskWaits } from "@/engine/task-wait"
 import { Identifier } from "@/id/id"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
@@ -190,27 +191,39 @@ test("Task prompt renders the ordered SQL-bounded waits from only the current re
       })
       const epochTwoNow = task.now + 200
       const epochTwoIngress = Database.immediateTransaction((db) => {
-        ProtocolStore.appendEventInTransaction({
-          kind: "event",
-          type: "task.completed",
-          aggregate: "task",
-          aggregate_id: task.taskID,
-          task_id: null,
-          session_id: task.root.id,
-          source: "test",
-          emitted_at: task.now + 100,
-          payload: { execution_epoch: 1 },
-        })
-        appendTaskReopenedInTransaction({
-          db,
-          taskID: task.taskID,
-          sessionID: task.root.id,
-          now: task.now + 101,
-          source: "test",
-        })
+        const stopReq = EngineProtocol.emitInTransaction(
+          Event.TaskStopRequested,
+          {
+            taskID: task.taskID,
+            stopped_through_epoch: 1,
+            stopped_through_sequence: 1,
+            actor: "user",
+            surface: "api",
+            reason: "stop wave one",
+            summary: "Stop requested: stop wave one",
+          },
+          { source: "task.cancel", taskID: task.taskID, correlationID: "wait-prompt-stop", emittedAt: task.now + 100 },
+        )
+        EngineProtocol.emitInTransaction(
+          Event.TaskStopSettled,
+          {
+            taskID: task.taskID,
+            stopped_through_epoch: 1,
+            stopped_through_sequence: 1,
+            reason: "stop wave one",
+            summary: "Task stopped",
+          },
+          {
+            source: "task.cancel",
+            taskID: task.taskID,
+            causationID: stopReq.id,
+            correlationID: "wait-prompt-stop",
+            emittedAt: task.now + 101,
+          },
+        )
         return acceptTaskRootIngressInTransaction(db, {
           taskID: task.taskID,
-          executionEpoch: 2,
+          executionEpoch: 1,
           source: "inline",
           sourceID: "current-wait-prompt-epoch-two",
           inlinePayload: { purpose: "Current Task wait prompt evidence" },
@@ -222,7 +235,7 @@ test("Task prompt renders the ordered SQL-bounded waits from only the current re
       const epochTwoRows = await createWaitBatch({
         taskID: task.taskID,
         sessionID: task.scheduler.id,
-        executionEpoch: 2,
+        executionEpoch: 1,
         creatorIngressID: epochTwoIngress.id,
         now: epochTwoNow + 20,
         waits: [

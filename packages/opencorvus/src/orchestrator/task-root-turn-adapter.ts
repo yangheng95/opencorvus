@@ -5,7 +5,6 @@ import {
   type OrchestratorDecisionToolName,
 } from "@/orchestrator/decision-tool-names"
 import { TaskRootIngressIntegrityError } from "@/engine/task-root-ingress-integrity"
-import { taskRootIngressSemanticTurnLimit } from "@/engine/task-root-ingress-policy-read"
 import { Identifier } from "@/id/id"
 import type { Provider } from "@/provider/provider"
 import { isSettledReplyToUserMessage } from "@/session/completed-reply"
@@ -18,32 +17,10 @@ import {
 } from "@/session/runtime-contract"
 import { NotFoundError } from "@/storage/db"
 
-export function taskRootDecisionGapStepIDs(message: Message.WithParts): string[] {
-  return message.parts
-    .filter((part): part is Message.StepFinishPart => part.type === "step-finish" && part.reason !== "tool-calls")
-    .map((part) => part.id)
-}
-
 export function taskRootAssistantCommittedDecision(
   message: Message.WithParts,
 ): OrchestratorDecisionToolName | undefined {
   return orchestratorCommittedDecisionInParts(message.parts)
-}
-
-export function taskRootAssistantHasDecisionReceipt(message: Message.WithParts): boolean {
-  return taskRootAssistantCommittedDecision(message) !== undefined
-}
-
-export function taskRootDecisionRepairPrompt(input: { attempt: number; limit: number }): string {
-  return [
-    "<task-root-decision-repair>",
-    `The previous streamed Provider step ended without a valid Task-root decision receipt (attempt ${input.attempt} of ${input.limit}).`,
-    "Any text you already streamed is visible to the operator and remains part of this same assistant response. Do not repeat or paraphrase that answer.",
-    "Continue the same visible assistant Turn and now call exactly one valid current decision Tool, using the active frontier dispatch Tool when the decision contains parallel workers.",
-    "Complete the missing control receipt using the callable Tool's exact argument schema and current Task facts. A restriction on product work does not waive this protocol receipt; it does prohibit unrequested commands, edits, research or delegation. Do not resume historical work merely to finish the receipt.",
-    "Inspect facts only when the decision still requires them. Add visible prose only for a material correction or new information. The Host will not infer or choose the decision for you.",
-    "</task-root-decision-repair>",
-  ].join("\n")
 }
 
 export type TaskRootActivationAssistant = Message.WithParts & { info: Message.Assistant }
@@ -153,13 +130,6 @@ export function prepareTaskRootTurnStep(input: {
     return { kind: "already-completed" }
   }
   const openTaskRootAssistant = taskRootAssistant
-  const taskRootDecisionGapCount = openTaskRootAssistant
-    ? taskRootDecisionGapStepIDs(openTaskRootAssistant).length
-    : 0
-  const taskRootSemanticTurnLimit =
-    taskRootActivation && runtimeIdentity?.identityKind === "projected-scheduler" && runtimeIdentity.taskIngressID
-      ? taskRootIngressSemanticTurnLimit(runtimeIdentity.taskIngressID)
-      : undefined
   if (
     openTaskRootAssistant &&
     (openTaskRootAssistant.info.modelID !== input.model.id ||
@@ -179,43 +149,26 @@ export function prepareTaskRootTurnStep(input: {
     )
   }
 
-  const extraSystemBlocks: Array<{ label: string; text: string }> = []
-  const needsTaskRootDecisionRepair =
-    openTaskRootAssistant &&
-    taskRootSemanticTurnLimit !== undefined &&
-    taskRootDecisionGapCount > 0 &&
-    !taskRootAssistantHasDecisionReceipt(openTaskRootAssistant)
-  if (needsTaskRootDecisionRepair && taskRootSemanticTurnLimit !== undefined) {
-    extraSystemBlocks.push({
-      label: "task-root-decision-repair",
-      text: taskRootDecisionRepairPrompt({
-        attempt: Math.min(taskRootDecisionGapCount + 1, taskRootSemanticTurnLimit),
-        limit: taskRootSemanticTurnLimit,
-      }),
-    })
-  }
-
   return {
     kind: "active",
     taskRootActivation,
     openTaskRootAssistant,
     retainAssistantOnToolContinuation: Boolean(taskRootActivation),
     stopAfterAssistantCompletion: Boolean(taskRootActivation),
-    retainAssistantForNextProviderStep:
-      taskRootActivation && taskRootSemanticTurnLimit !== undefined
-        ? async (message) => {
-            const persisted = await MessageStore.get({
-              sessionID: input.sessionID,
-              messageID: message.id,
-            })
-            if (taskRootAssistantHasDecisionReceipt(persisted)) {
-              message.finish = "stop"
-              return false
-            }
-            return taskRootDecisionGapStepIDs(persisted).length < taskRootSemanticTurnLimit
+    retainAssistantForNextProviderStep: taskRootActivation
+      ? async (message) => {
+          const persisted = await MessageStore.get({
+            sessionID: input.sessionID,
+            messageID: message.id,
+          })
+          if (taskRootAssistantCommittedDecision(persisted) !== undefined) {
+            message.finish = "stop"
+            return false
           }
-        : undefined,
-    extraSystemBlocks,
+          return message.finish?.includes("tool") ?? false
+        }
+      : undefined,
+    extraSystemBlocks: [],
   }
 }
 

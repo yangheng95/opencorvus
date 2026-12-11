@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -74,7 +73,6 @@ describe("accepted Task-root Message delivery", () => {
           time_created: now,
         })
         .run()
-      appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.operator" })
     })
     const orchestrator = await Session.create({ kind: "orchestrator", title: `Agent: ${title}`, parentID: root.id })
     const messageID = Identifier.ascending("message")

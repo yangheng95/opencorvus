@@ -49,7 +49,7 @@ type ChannelResult = {
 type EventPermissionAsked = Extract<Event, { type: "permission.asked" }>
 type EventMessageUpdated = Extract<Event, { type: "message.updated" }>
 type EventMessagePartUpdated = Extract<Event, { type: "message.part.updated" }>
-type EventTaskCompleted = Extract<Event, { type: "task.completed" }>
+type EventTaskSettled = Extract<Event, { type: "task.settled" }>
 const MIRROR_PREFIX = "[opencorvus-mirror]"
 type PendingPromptExecution = {
   executionId: string
@@ -1074,14 +1074,13 @@ export class ChannelRuntime {
   }
 
   private async handleEvent(event: Event): Promise<void> {
-    // Task completion is the single terminal delivery fact. Push it back to
-    // every channel thread bound to the Task without recreating an evaluation
-    // lifecycle in the channel runtime.
-    if (event.type === "task.completed") {
-      const info = (event as EventTaskCompleted).properties
+    // Task turn settlement is the single delivery edge when a Task settles to
+    // idle. Push its summary back to every channel thread bound to the Task.
+    if (event.type === "task.settled") {
+      const info = (event as EventTaskSettled).properties
       const sessions = await this.findTaskBindingsForEvent(info.taskID)
       if (sessions.length === 0) return
-      const msg = `Task completed: ${info.summary}`
+      const msg = info.summary ? `Task update: ${info.summary}` : "Task settled"
       for (const session of sessions) {
         await this.safeSend(session.adapter, session.channel, session.thread, msg)
       }

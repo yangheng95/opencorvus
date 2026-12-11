@@ -30,13 +30,15 @@ import {
   EngineInteractionRequestTable,
   EngineInteractionOutcomeTable,
   EngineProgressSnapshotTable,
+  EngineTaskRootIngressTable,
   EngineTaskTable,
   type EngineBudget,
   type EngineArtifactKind,
   type EngineMetadata,
 } from "./engine.sql"
-import { deriveTaskStatus, taskTerminalReason } from "./task-status"
-import { pendingTaskCancellationProjection, taskCancellationProjection } from "./cancellation-projection"
+import { pendingTaskCancellationProjection } from "./cancellation-projection"
+import { isTaskStoppingInTransaction } from "./task-stop-fence"
+import { taskActivityStatusInTransaction, taskHasRecoverableWorkInTransaction } from "./task-observation"
 import { GoalWorkloadArtifactSchema, type GoalWorkloadArtifact } from "@/goal-workload-analyst/types"
 import { validateGoalWorkloadArtifactRelationalIntegrity } from "@/goal-workload-analyst/relational-integrity"
 import { RequirementSetArtifactPayloadSchema, type RequirementSet } from "@/requirements/types"
@@ -44,7 +46,6 @@ import {
   BuildFileObservation as SnapshotBuildFileObservation,
   type BuildFileObservation as SnapshotBuildFileObservationData,
 } from "@/snapshot/types"
-import { findTaskCompletionDecisionForTerminalTime } from "./completion-decision-read"
 import {
   ArtifactReadLocatorSchema,
   type ArtifactReadLocator,
@@ -67,18 +68,14 @@ import { assertEngineArtifactPayloadIdentity } from "./artifact-catalog-metadata
 import { type ArchitectContractGraph } from "@/architect/contract-graph"
 import { requireTaskPackageRevisionBinding } from "./task-package-revision-binding"
 import { resolveDeliverySliceRevisionIdentity, type DeliverySliceRevisionIdentity } from "./delivery-slice"
-import { taskLifecycleProjectionAtInTransaction, taskLifecycleProjectionInTransaction, type TaskLifecycleProjection } from "./task-lifecycle"
 
 type PersistedTaskRow = typeof EngineTaskTable.$inferSelect
 export type TaskRow = PersistedTaskRow & {
-  /** Read-only lifecycle projections retained in the service ABI. */
+  /** Read-only runtime activity projections derived from live/persisted facts. */
   time_started: number
-  time_completed: number | null
   time_updated: number
-  error: string | null
-  lifecycle_status: "active" | "cancelling" | "completed" | "failed" | "cancelled"
-  execution_lifecycle: TaskLifecycleProjection
-  terminal_reason?: "interrupted"
+  activity_status: "running" | "inactive"
+  stopping: boolean
 }
 export type GoalRow = typeof EngineGoalTable.$inferSelect
 type PersistedInteractionRow = typeof EngineInteractionRequestTable.$inferSelect
@@ -237,16 +234,34 @@ export function assertTaskNotDeletedInTransaction(db: Database.TxOrDb, taskID: s
 
 export function projectTaskRowInTransaction(db: Database.TxOrDb, row: PersistedTaskRow): TaskRow {
   assertTaskNotDeletedInTransaction(db, row.id)
-  const lifecycle = taskLifecycleProjectionInTransaction(db, row.id)
+  const sessionUpdated = row.session_id
+    ? db
+        .select({ timeUpdated: SessionTable.time_updated })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, row.session_id))
+        .get()?.timeUpdated
+    : undefined
+  const latestIngress = db
+    .select({ timeAccepted: EngineTaskRootIngressTable.time_accepted })
+    .from(EngineTaskRootIngressTable)
+    .where(eq(EngineTaskRootIngressTable.task_id, row.id))
+    .orderBy(desc(EngineTaskRootIngressTable.time_accepted), desc(EngineTaskRootIngressTable.id))
+    .limit(1)
+    .get()?.timeAccepted
+  const latestArtifact = db
+    .select({ timeUpdated: EngineArtifactTable.time_updated })
+    .from(EngineArtifactTable)
+    .where(eq(EngineArtifactTable.task_id, row.id))
+    .orderBy(desc(EngineArtifactTable.time_updated), desc(EngineArtifactTable.id))
+    .limit(1)
+    .get()?.timeUpdated
+  const timeUpdated = Math.max(row.time_created, sessionUpdated ?? 0, latestIngress ?? 0, latestArtifact ?? 0)
   return {
     ...row,
-    time_started: lifecycle.openedAt,
-    time_completed: lifecycle.terminalAt ?? null,
-    time_updated: Math.max(row.time_created, lifecycle.terminalAt ?? lifecycle.openedAt),
-    error: lifecycle.status === "failed" || lifecycle.status === "cancelled" ? (lifecycle.terminalError ?? lifecycle.status) : null,
-    lifecycle_status: lifecycle.status,
-    execution_lifecycle: lifecycle,
-    ...(lifecycle.terminalReason ? { terminal_reason: lifecycle.terminalReason } : {}),
+    time_started: row.time_created,
+    time_updated: timeUpdated,
+    activity_status: taskActivityStatusInTransaction(db, row.id),
+    stopping: isTaskStoppingInTransaction(db, row.id),
   }
 }
 
@@ -287,25 +302,6 @@ function missionTaskConditions(input: { projectID: string; missionID: string; se
   ] as const
 }
 
-function activeTaskLifecycleCondition() {
-  return sql`(
-    SELECT mission_child_lifecycle.type
-    FROM protocol_event AS mission_child_lifecycle
-    WHERE mission_child_lifecycle.aggregate_type = 'task'
-      AND mission_child_lifecycle.aggregate_id = ${EngineTaskTable.id}
-      AND mission_child_lifecycle.type IN (
-        'task.execution.opened',
-        'task.execution.reopened',
-        'task.cancellation.requested',
-        'task.completed',
-        'task.failed',
-        'task.cancelled'
-      )
-    ORDER BY mission_child_lifecycle.seq DESC, mission_child_lifecycle.id DESC
-    LIMIT 1
-  ) IN ('task.execution.opened', 'task.execution.reopened', 'task.cancellation.requested')`
-}
-
 export function listActiveMissionTaskIDsPageInTransaction(
   db: Database.TxOrDb,
   input: {
@@ -319,21 +315,26 @@ export function listActiveMissionTaskIDsPageInTransaction(
   if (!Number.isSafeInteger(input.limit) || input.limit <= 0 || input.limit > 64) {
     throw new Error("Active Mission Task page limit must be between 1 and 64")
   }
-  return db
+  const rows = db
     .select({ id: EngineTaskTable.id })
     .from(EngineTaskTable)
     .where(
       and(
         ...missionTaskConditions(input),
         isNull(EngineTaskTable.time_archived),
-        activeTaskLifecycleCondition(),
         ...(input.afterTaskID ? [gt(EngineTaskTable.id, input.afterTaskID)] : []),
       ),
     )
     .orderBy(EngineTaskTable.id)
-    .limit(input.limit)
     .all()
-    .map((row) => row.id)
+  const active: string[] = []
+  for (const row of rows) {
+    if (taskDeletedInTransaction(db, row.id)) continue
+    if (taskActivityStatusInTransaction(db, row.id) !== "running") continue
+    active.push(row.id)
+    if (active.length >= input.limit) break
+  }
+  return active
 }
 
 export function findActiveMissionTaskIDInTransaction(
@@ -998,19 +999,21 @@ export function listProjectTasks(projectID: string, limit = 50): TaskRow[] {
   )
 }
 
-export function listStartedIncompleteTaskIDs(input?: { projectID?: string }): string[] {
+export function listRecoverableTaskIDs(input?: { projectID?: string }): string[] {
   return Database.use((db) => {
-    const rows = db.select().from(EngineTaskTable)
+    const rows = db
+      .select({ id: EngineTaskTable.id })
+      .from(EngineTaskTable)
       .where(and(isNull(EngineTaskTable.time_archived), ...(input?.projectID ? [eq(EngineTaskTable.project_id, input.projectID)] : [])))
       .all()
-    return projectTaskRowsInTransaction(db, rows).filter((task) => task.lifecycle_status === "active" || task.lifecycle_status === "cancelling").map((task) => task.id)
+    return rows
+      .filter((row) => !taskDeletedInTransaction(db, row.id) && taskHasRecoverableWorkInTransaction(db, row.id))
+      .map((row) => row.id)
   })
 }
 
 function matchesTaskStatus(task: TaskRow, status: string): boolean {
-  return status === "active"
-    ? task.lifecycle_status === "active" || task.lifecycle_status === "cancelling"
-    : task.lifecycle_status === status
+  return task.activity_status === status
 }
 
 /** 按关键词和/或状态搜索 project 内的 task. */
@@ -1089,14 +1092,6 @@ export function listSnapshots(taskID: string) {
 }
 
 export function viewTask(row: TaskRow, input?: { directory?: string }) {
-  const status = deriveTaskStatus(row)
-  const completionDecision =
-    status === "completed" && row.time_completed != null
-      ? findTaskCompletionDecisionForTerminalTime({
-          taskID: row.id,
-          timeCompleted: row.time_completed,
-        })
-      : undefined
   return {
     id: row.id,
     orderKey: timelineOrderKey({
@@ -1112,28 +1107,10 @@ export function viewTask(row: TaskRow, input?: { directory?: string }) {
     productPillar: row.product_pillar,
     title: row.title,
     request: row.request,
-    status,
-    executionLifecycle: row.execution_lifecycle,
-    terminalReason: taskTerminalReason(row),
-    cancellation:
-      status === "cancelled" ? taskCancellationProjection(row.id) : pendingTaskCancellationProjection(row.id),
+    status: row.activity_status,
+    cancellation: pendingTaskCancellationProjection(row.id),
     priority: row.priority,
     packageRevisionBinding: requireTaskPackageRevisionBinding(row.id),
-    error: row.error ?? undefined,
-    completionDecision: completionDecision
-      ? {
-          artifactLocator: completionDecision.locator,
-          orchestratorSessionID: completionDecision.payload.orchestrator_session_id,
-          orchestratorMessageID: completionDecision.payload.orchestrator_message_id,
-          toolCallID: completionDecision.payload.tool_call_id,
-          toolPartID: completionDecision.payload.tool_part_id,
-          evidenceLocators: completionDecision.payload.evidence_locators,
-          deliverableArtifactLocators: completionDecision.payload.deliverable_artifact_locators,
-          acceptedDeliverySliceRevisionIDs: completionDecision.payload.accepted_delivery_slice_revision_ids,
-          workflowBinding: completionDecision.payload.workflow_binding,
-          timeRecorded: completionDecision.payload.time_recorded,
-        }
-      : undefined,
     budget: budgetModel(row.budget),
     metadata: row.metadata ?? undefined,
     attachments: row.attachments ?? undefined,
@@ -1141,7 +1118,6 @@ export function viewTask(row: TaskRow, input?: { directory?: string }) {
       created: row.time_created,
       updated: row.time_updated,
       started: row.time_started,
-      completed: row.time_completed ?? undefined,
       archived: row.time_archived ?? undefined,
     },
   }
@@ -1162,16 +1138,13 @@ export function viewTaskListTask(row: TaskRow, input?: { directory?: string }) {
     source: row.source,
     productPillar: row.product_pillar,
     title: row.title,
-    status: deriveTaskStatus(row),
-    executionLifecycle: row.execution_lifecycle,
-    terminalReason: taskTerminalReason(row),
+    status: row.activity_status,
     priority: row.priority,
     packageRevisionBinding: requireTaskPackageRevisionBinding(row.id),
     time: {
       created: row.time_created,
       updated: row.time_updated,
       started: row.time_started,
-      completed: row.time_completed ?? undefined,
       archived: row.time_archived ?? undefined,
     },
   }
@@ -1211,14 +1184,9 @@ export function viewInteraction(row: InteractionRow) {
 }
 
 export function viewSnapshot(row: ProgressRow) {
-  const lifecycle = Database.use((db) => taskLifecycleProjectionAtInTransaction(db, row.task_id, row.time_created))
   return {
     id: row.id,
     taskID: row.task_id,
-    status: deriveTaskStatus({
-      lifecycle_status: lifecycle.status,
-      terminal_reason: lifecycle.terminalReason,
-    }),
     summary: row.summary,
     payload: row.payload ?? undefined,
     time: {

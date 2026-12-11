@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
 import { EngineTaskCreationContractTable, EngineTaskTable } from "../src/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "../src/engine/task-lifecycle"
-import { deriveTaskStatus } from "../src/engine/task-status"
+import { acceptTaskRootIngressInTransaction } from "../src/engine/task-root-fact-store"
+import { latestSettledTaskStopWaveInTransaction } from "../src/engine/task-stop-fence"
 import { listMissionTasks, requireTask } from "../src/engine/store"
 import { closeMissionExecutionOperation, currentMissionExecutionClosure } from "../src/mission/execution-closure"
 import { ensureMissionSession } from "../src/mission/session"
@@ -192,24 +192,15 @@ async function seedMissionChild(
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({
-      db,
+    if (terminal) return
+    acceptTaskRootIngressInTransaction(db, {
       taskID,
-      sessionID: root.id,
+      executionEpoch: 1,
+      source: "task",
+      sourceID: taskID,
+      semanticTurnLimit: 10,
+      activationLimit: 20,
       now,
-      source: "test.mission-bounded-child",
-    })
-    if (!terminal) return
-    ProtocolStore.appendEventInTransaction({
-      kind: "event",
-      type: "task.completed",
-      aggregate: "task",
-      aggregate_id: taskID,
-      task_id: null,
-      session_id: root.id,
-      source: "test.mission-bounded-child",
-      emitted_at: now + 1,
-      payload: { execution_epoch: 1 },
     })
   })
   return taskID
@@ -416,19 +407,14 @@ describe("Mission Task creation exact opened occurrence", () => {
           part: owner.part,
         })
         expect(replay).toEqual(first)
-        const task = requireTask(taskID)
-        Database.immediateTransaction(() => {
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.completed",
-            aggregate: "task",
-            aggregate_id: taskID,
-            task_id: null,
-            session_id: task.session_id,
-            source: "test.panel-create-retention",
-            emitted_at: Date.now(),
-            payload: { execution_epoch: 1 },
-          })
+        await EngineService.cancelTask(taskID, {
+          origin: {
+            actor: "user",
+            source: "task.cancel",
+            surface: "api",
+            requestID: "test-panel-create-retention-settle",
+            reason: "Settle task idle before retention delete",
+          },
         })
         expect(await EngineService.deleteTask(taskID, { projectID: Instance.project.id })).toBe(true)
         const unavailable = await recoverPanelCreationToolPart({
@@ -516,11 +502,11 @@ describe("Mission Task creation exact opened occurrence", () => {
             missionID: mission.missionID,
             sessionID: mission.id,
           }).map((task) => task.id),
-          taskStatus: deriveTaskStatus(committed),
+          taskStatus: committed.activity_status,
           closureState: currentMissionExecutionClosure(mission.id)?.state,
         }).toEqual({
           missionChildren: [taskID],
-          taskStatus: "active",
+          taskStatus: "running",
           closureState: "opened",
         })
 
@@ -539,10 +525,12 @@ describe("Mission Task creation exact opened occurrence", () => {
 
         expect({
           closureState: closed.state,
-          childStatus: deriveTaskStatus(requireTask(taskID)),
+          childStatus: requireTask(taskID).activity_status,
+          childStopped: Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, taskID)?.settledEventID)),
         }).toEqual({
           closureState: "closed",
-          childStatus: "cancelled",
+          childStatus: "inactive",
+          childStopped: true,
         })
       },
     })
@@ -600,8 +588,14 @@ describe("Mission Task creation exact opened occurrence", () => {
           closureState: closed.state,
           observedBatchSizes,
           maximumActiveCancellations,
-          activeOutcomes: activeTaskIDs.map((taskID) => deriveTaskStatus(requireTask(taskID))),
-          terminalOutcomes: terminalTaskIDs.map((taskID) => deriveTaskStatus(requireTask(taskID))),
+          activeOutcomes: activeTaskIDs.map((taskID) => ({
+            activity: requireTask(taskID).activity_status,
+            stopped: Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, taskID)?.settledEventID)),
+          })),
+          terminalOutcomes: terminalTaskIDs.map((taskID) => ({
+            activity: requireTask(taskID).activity_status,
+            stopped: Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, taskID)?.settledEventID)),
+          })),
           childCount: listMissionTasks({
             projectID: mission.projectID,
             missionID: mission.missionID,
@@ -611,8 +605,8 @@ describe("Mission Task creation exact opened occurrence", () => {
           closureState: "closed",
           observedBatchSizes: [4, 4, 1],
           maximumActiveCancellations: 4,
-          activeOutcomes: Array.from({ length: 9 }, () => "cancelled"),
-          terminalOutcomes: Array.from({ length: 70 }, () => "completed"),
+          activeOutcomes: Array.from({ length: 9 }, () => ({ activity: "inactive", stopped: true })),
+          terminalOutcomes: Array.from({ length: 70 }, () => ({ activity: "inactive", stopped: false })),
           childCount: 79,
         })
       },

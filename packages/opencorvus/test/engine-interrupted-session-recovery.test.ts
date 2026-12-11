@@ -4,7 +4,6 @@ import { createDispatchLineageOrigin } from "@/engine/dispatch-lineage"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { EngineControlActivationLeaseTable, EngineTaskTable } from "@/engine/engine.sql"
 import { findTask } from "@/engine/store"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import {
   acceptTaskRootIngressInTransaction,
   acquireTaskRootIngressLease,
@@ -76,7 +75,6 @@ async function persistCrashedProviderActivityTask(input: { projectPath: string; 
         time_created: startedAt,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now: startedAt, source: `test.${input.label}` })
     return acceptTaskRootIngressInTransaction(db, {
       taskID,
       executionEpoch: 1,

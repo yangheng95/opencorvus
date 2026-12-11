@@ -5,7 +5,6 @@ import { Bus } from "@/bus"
 import { rightSidebarConversationMetadata } from "@/chat/identity"
 import { ConfigPaths } from "@/config/paths"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { File } from "@/file"
@@ -675,10 +674,10 @@ test("global ledger stream fans out durable Task events to every affected projec
     expect((await next("work-ledger.connected")).type).toBe("work-ledger.connected")
     const affected: Array<{ project: typeof first; taskID: string }> = []
     for (const [index, type] of [
-      "task.completed",
-      "task.failed",
+      "task.settled",
+      "task.infrastructure.failed",
       "interaction.requested",
-      "task.cancelled",
+      "task.stop.settled",
     ].entries()) {
       const project = index % 2 === 0 ? first : second
       const event = await Instance.provide({
@@ -700,7 +699,6 @@ test("global ledger stream fans out durable Task events to every affected projec
                 time_created: Date.now(),
               })
               .run()
-            appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now: Date.now(), source: "test.work-ledger-fanout" })
           })
           return ProtocolStore.appendEvent({
             kind: "event",
@@ -708,13 +706,16 @@ test("global ledger stream fans out durable Task events to every affected projec
             aggregate: "task",
             aggregate_id: taskID,
             source: "test.work-ledger-fanout",
-            payload: { execution_epoch: 1 },
+            payload:
+              type === "task.stop.settled"
+                ? { stopped_through_epoch: 1, stopped_through_sequence: 0 }
+                : { summary: type },
           })
         },
       })
       await Database.awaitEffectIdle(5_000)
       affected.push({ project, taskID: event.taskID! })
-      if (type !== "task.cancelled") {
+      if (type !== "task.stop.settled") {
         expect(await next("mailbox.changed", type, event.taskID)).toEqual({
           type: "mailbox.changed",
           sourceType: type,

@@ -51,8 +51,7 @@ verifier check the resulting evidence; this is a recoverable finding, not force 
 When the request needs a computed business value, require the verifier's independently
 reconstructed terms, source coordinates and formula before accepting the value. A worker's
 single updated rate or final number is not evidence for unexamined base or adjustment terms.
-Use `fail_task` only when exact evidence establishes the exceptional authority or platform
-boundary described by that Tool, after supported same-Task correction is exhausted.
+Report an authority or platform blocker in your final reply only when exact evidence establishes the exceptional authority or platform boundary, after supported same-Task correction is exhausted.
 
 A blocked lookup needs the verifier's independent source check, including a simpler query
 when an exact-name match was empty. For a requested business notification, require evidence

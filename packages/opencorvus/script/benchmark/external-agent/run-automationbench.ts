@@ -1066,7 +1066,7 @@ function missionReachedNaturalTerminal(current: Awaited<ReturnType<typeof observ
   return (
     current.missionStatus.status === "inactive" &&
     current.missionRecord.interruptible === false &&
-    statuses.every((task: any) => ["completed", "failed", "cancelled"].includes(String(task.lifecycleStatus)))
+    statuses.every((task: any) => String(task.status) === "inactive")
   )
 }
 

@@ -1704,7 +1704,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
         const repair = descriptorDispatchTurn.acceptance_repair
         const ledger = readTaskAcceptanceLedgerArtifact(input.taskID, repair.ledger_revision_artifact_id)
         if (
-          ledger.revision.execution_epoch !== repair.execution_epoch ||
+          ledger.revision.revision !== repair.ledger_revision ||
           ledger.revision.gap.gap_id !== repair.gap_id
         ) {
           throw new AgentRunError(kind, `acceptance repair checkpoint does not match its ledger revision`)
@@ -1723,7 +1723,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
             taskID: input.taskID,
             ledgerRevisionArtifactID: ledger.artifactID,
             gap: ledger.revision.gap,
-            executionEpoch: repair.execution_epoch,
+            ledgerRevision: repair.ledger_revision,
             workflowNodeID: descriptorDispatchTurn.workflow_node_id,
           })
         }

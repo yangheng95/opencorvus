@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineArtifactTable, EngineControlActivationLeaseTable, EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { acceptTaskRootIngressInTransaction, projectTaskRootIngress } from "@/engine/task-root-fact-store"
 import {
   reconcileTaskControlPlane,
@@ -60,7 +59,6 @@ async function seedCorruptActivation(projectPath: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.integrity" })
     return acceptTaskRootIngressInTransaction(db, {
       taskID,
       executionEpoch: 1,

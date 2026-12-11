@@ -3,9 +3,8 @@
 - [Harness 深度缺陷收敛与对标修复方案（KV Cache 前缀守卫、PreToolUse 权限排序、读写并发锁、Linux 沙箱代理桥接与编辑/待机加固）](2026-12-12-harness-parity-defects-remediation.md)
 
 - [环境修改来源与文档相对文件交接](2026-12-11-project-change-context.md)
-
+- [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](2026-12-11-stateless-squad-task-architecture.md)
 - [文件修改汇总与单条比较的统计语义](2026-12-11-change-evidence-review.md)
-
 - [对话导出的工具诊断交接](2026-12-11-conversation-error-export.md)
 
 - [全仓横向排查与隐患治理方案：SQLite 热路径索引失效、错误摘要泄漏、会话原标题回退与开源文件图标全覆盖](2026-12-11-horizontal-hardening-sql-errors-icons.md)

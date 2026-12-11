@@ -199,7 +199,7 @@ test("Task baseline and result checkpoints preserve terminal link blobs and curr
         expect({ code: result.exitCode, bytes: result.stdout }).toEqual({ code: 0, bytes: target })
       }
       await fs.writeFile(path.join(project.path, "data/note.txt"), "checkpoint result\n")
-      const completed = await EngineGit.complete(requireTask(taskID))
+      const completed = await EngineGit.captureCheckpoint(requireTask(taskID))
       const second = (completed.task.metadata.git as { result: { commit: string } }).result.commit
       expect(completed.task.id).toBe(taskID)
       expect(typeof second).toBe("string")

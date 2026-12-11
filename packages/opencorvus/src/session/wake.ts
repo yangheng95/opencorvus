@@ -20,7 +20,6 @@ import {
   type ConversationExperience,
 } from "@/chat/session"
 import z from "zod"
-import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference-schema"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import {
   createExecutionCancellationOrigin,

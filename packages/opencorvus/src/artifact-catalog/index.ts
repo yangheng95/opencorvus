@@ -40,7 +40,8 @@ import {
   EngineTaskTable,
   type EngineArtifactKind,
 } from "@/engine/engine.sql"
-import { projectTaskRowInTransaction, requireTask } from "@/engine/store"
+import { requireTask, taskDeletedInTransaction } from "@/engine/store"
+import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
 import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
 import { Database, and, desc, eq, lte, sql } from "@/storage/db"
 import { artifactPackageRevision } from "@/session/runtime-contract"
@@ -2103,22 +2104,24 @@ export class TaskArtifactPublicationClosedError extends Error {
 
   constructor(
     readonly taskID: string,
-    readonly timeCompleted: number,
+    readonly reason: string,
   ) {
-    super(`Task ${taskID} completed at ${timeCompleted}; new expert Artifact publication is closed`)
+    super(`Task ${taskID} ${reason}; new expert Artifact publication is closed`)
   }
 }
 
 function assertExpertArtifactPublicationOpenInTransaction(db: Database.TxOrDb, taskID: string): void {
   const persisted = db
-    .select()
+    .select({ id: EngineTaskTable.id })
     .from(EngineTaskTable)
     .where(eq(EngineTaskTable.id, taskID))
     .get()
   if (!persisted) throw new Error(`engineArtifacts.publish Task ${taskID} does not exist`)
-  const task = projectTaskRowInTransaction(db, persisted)
-  if (task.time_completed !== null) {
-    throw new TaskArtifactPublicationClosedError(taskID, task.time_completed)
+  if (taskDeletedInTransaction(db, taskID)) {
+    throw new TaskArtifactPublicationClosedError(taskID, "was deleted")
+  }
+  if (isTaskStoppingInTransaction(db, taskID)) {
+    throw new TaskArtifactPublicationClosedError(taskID, "is stopping")
   }
 }
 

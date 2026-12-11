@@ -85,10 +85,11 @@ import { createExactOrchestratorTool } from "./tools"
 import { attachmentPromptSection } from "@/agent/prompt-projection"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { requireTask, type TaskRow } from "@/engine/store"
-import { terminalTask } from "@/engine/state"
 import { Database, NotFoundError, desc, eq } from "@/storage/db"
 import { MessageTable, PartTable } from "@/session/session.sql"
-import { recordTaskInfrastructureError } from "@/engine/persist"
+import { EngineTaskRootIngressTable } from "@/engine/engine.sql"
+import { recordTaskInfrastructureError, recordTaskInfrastructureErrorInTransaction } from "@/engine/persist"
+import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
 import { taskRootIngressSourceKind, type TaskRootIngressSourceKind } from "@/engine/task-root-ingress-source"
 import {
   describeProcessRecoveryFact,
@@ -97,7 +98,6 @@ import {
   renderTaskExecutionFact,
   type TaskDesc,
 } from "@/engine/describe"
-import { deriveTaskStatus, isTaskTerminal } from "@/engine/task-status"
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
 import { TaskCreatorMetadata } from "@/task-api/task-creator"
 import { prepareTaskRootMessageDelivery, getTaskRootMessage } from "@/task-api/task-root-message"
@@ -111,7 +111,6 @@ import { isDeepStrictEqual } from "node:util"
 import { createHash } from "node:crypto"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import { missionAcceptanceRepairForEvent, type OrchestratorEvent } from "./event"
-import type { TerminalConversationAuthority } from "./terminal-conversation-authority"
 import type { OrchestratorTaskErrorEnvelope } from "./error-envelope"
 import { assertTaskRootSessionLineage, taskOrchestratorSession } from "./task-session"
 import { orchestratorControlOccurrenceIdentity } from "./control-message-identity"
@@ -238,8 +237,48 @@ async function recordOrchestratorSessionErrorEnvelope(input: {
   })
 }
 
+function exhaustFailedIngressIfPresent(input: {
+  taskID: string
+  wakeID?: string
+  reason: string
+  errorName: string
+  sessionID?: string
+  now: number
+}): void {
+  if (!input.wakeID) return
+  Database.immediateTransaction((db) => {
+    const ingress = db
+      .select({ id: EngineTaskRootIngressTable.id, executionEpoch: EngineTaskRootIngressTable.execution_epoch })
+      .from(EngineTaskRootIngressTable)
+      .where(eq(EngineTaskRootIngressTable.id, input.wakeID!))
+      .get()
+    if (!ingress) return
+    const gateID = Identifier.deterministic("artifact", `task-control-operator-gate-v2\0${ingress.id}\0exhausted\0runtime`)
+    recordTaskInfrastructureErrorInTransaction(db, {
+      id: gateID,
+      taskID: input.taskID,
+      component: "orchestrator-runtime",
+      operation: "surface-operator-gated-ingress",
+      reason: input.reason,
+      errorName: input.errorName,
+      sessionID: input.sessionID,
+      context: { ingressID: ingress.id, state: "exhausted", gateReason: "runtime_error" },
+      now: input.now,
+    })
+    recordTaskRootIngressDispositionInTransaction(db, {
+      taskID: input.taskID,
+      ingressID: ingress.id,
+      executionEpoch: ingress.executionEpoch,
+      disposition: "exhausted",
+      evidenceIDs: [gateID],
+      now: input.now,
+    })
+  })
+}
+
 async function settleOrchestratorStartupFailure(input: {
   taskID: string
+  wakeID?: string
   session?: Session.Info
   envelope: OrchestratorTaskErrorEnvelope
   taskError: string
@@ -255,16 +294,7 @@ async function settleOrchestratorStartupFailure(input: {
     sessionID: input.session?.id,
     now,
   })
-  const task = requireTask(input.taskID)
-  if (isTaskTerminal(task)) return
   if (input.envelope.errorName === TASK_ROOT_INTEGRITY_ERROR_NAME) {
-    // Same rule as the execution-failure path below: this is a Host fault, and
-    // a Host fault settles on its own ingress — the control plane reduces it to
-    // `host_fault`, surfaces it, and lets the FIFO continue. Terminally failing
-    // the user's Task on top of that would convert the Host's broken write into
-    // the user's dead Task. Startup was the asymmetric hole — the first
-    // activation's failure kept the Task open, then the lease-expiry retry hit
-    // the identical fault *here* and terminally failed it after all.
     log.error("Task-root integrity fault ended Orchestrator startup; the Task stays open", {
       taskID: input.taskID,
       sessionID: input.session?.id,
@@ -272,18 +302,19 @@ async function settleOrchestratorStartupFailure(input: {
     })
     return
   }
-  await terminalTask(
-    task,
-    {
-      status: "failed",
-      error: input.taskError,
-    },
-    `Orchestrator startup failed: ${input.envelope.message}`,
-  )
+  exhaustFailedIngressIfPresent({
+    taskID: input.taskID,
+    wakeID: input.wakeID,
+    reason,
+    errorName: input.envelope.errorName,
+    sessionID: input.session?.id,
+    now,
+  })
 }
 
 async function settleOrchestratorExecutionFailure(input: {
   taskID: string
+  wakeID?: string
   session?: Session.Info
   inputMessageID?: string
   envelope: OrchestratorTaskErrorEnvelope
@@ -306,14 +337,7 @@ async function settleOrchestratorExecutionFailure(input: {
       },
     })
   }
-  const task = requireTask(input.taskID)
-  if (isTaskTerminal(task)) return
   if (input.envelope.errorName === TASK_ROOT_INTEGRITY_ERROR_NAME) {
-    // A Task-root integrity violation is a Host fault, which settles on the
-    // exact ingress that observed it: the reduction returns `host_fault`, the
-    // scan surfaces it and moves to the next ingress. Terminally failing the
-    // Task on top of that invents a durable user state out of a Host defect,
-    // and it is what turned one refused assistant append into a dead Task.
     log.error("Task-root integrity fault ended an Orchestrator Turn; the Task stays open", {
       taskID: input.taskID,
       sessionID: input.session?.id,
@@ -321,15 +345,14 @@ async function settleOrchestratorExecutionFailure(input: {
     })
     return
   }
-  await terminalTask(
-    task,
-    {
-      status: "failed",
-      error: input.taskError,
-    },
-    `Orchestrator execution interrupted: ${input.envelope.message}`,
-    { terminalReason: "interrupted" },
-  )
+  exhaustFailedIngressIfPresent({
+    taskID: input.taskID,
+    wakeID: input.wakeID,
+    reason,
+    errorName: input.envelope.errorName,
+    sessionID: input.session?.id,
+    now,
+  })
 }
 
 type TaskAttachmentInventoryRef = {
@@ -416,52 +439,18 @@ export namespace Orchestrator {
     activationID?: string,
     predecessorID?: string,
   ): Promise<string | undefined> {
-    return processInvocation(taskID, event, wakeSignal, undefined, wakeID, activationID, predecessorID)
-  }
-
-  export async function processTerminalConversation(input: {
-    taskID: string
-    event: OrchestratorEvent
-    authority: TerminalConversationAuthority
-    signal?: AbortSignal
-    activationID: string
-    predecessorID: string
-  }): Promise<string> {
-    const messageID = await processInvocation(
-      input.taskID,
-      input.event,
-      input.signal,
-      input.authority,
-      input.authority.ingressID,
-      input.activationID,
-      input.predecessorID,
-    )
-    if (!messageID) {
-      throw new Error(`Terminal conversation ${input.authority.ingressID} completed without an assistant message`)
-    }
-    return messageID
+    return processInvocation(taskID, event, wakeSignal, wakeID, activationID, predecessorID)
   }
 
   async function processInvocation(
     taskID: string,
     event?: OrchestratorEvent,
     wakeSignal?: AbortSignal,
-    terminalConversationAuthority?: TerminalConversationAuthority,
     wakeID?: string,
     activationID?: string,
     predecessorID?: string,
   ): Promise<string | undefined> {
     const task = requireTask(taskID)
-    const terminalConversation = terminalConversationAuthority !== undefined
-    if (terminalConversation && !isTaskTerminal(task)) {
-      throw new Error(
-        `Terminal conversation ingress ${terminalConversationAuthority.ingressID} requires a terminal Task`,
-      )
-    }
-    if (!terminalConversation && isTaskTerminal(task)) {
-      log.info("terminal task process ignored", { taskID, status: deriveTaskStatus(task), note: event?.note })
-      return
-    }
 
     const executionSignal = wakeSignal ?? new AbortController().signal
 
@@ -537,7 +526,6 @@ export namespace Orchestrator {
           dispatchAgents: schedulerDispatchAgents,
           rootMessage: event?.rootMessage,
           missionAcceptanceRepair: missionAcceptanceRepairForEvent(event),
-          terminalConversationAuthority,
         })
       const materializeProjectedTool = async (toolID: string) => {
         if (builtInToolIDs.has(toolID)) return materializeBuiltInTool(toolID)
@@ -646,14 +634,8 @@ export namespace Orchestrator {
         }
         projection.push({
           label: "runtime:orchestrator-current-task-execution",
-          text: renderTaskExecutionFact(liveTaskProjection.execution_lifecycle),
+          text: renderTaskExecutionFact({ taskID, activityStatus: liveTaskProjection.status }),
         })
-        if (terminalConversation) {
-          projection.push({
-            label: "runtime:orchestrator-terminal-conversation",
-            text: `This is a terminal conversation-only Turn for ingress ${terminalConversationAuthority.ingressID}. Answer the visible request or acknowledge the exact coordination request. Keep Task lifecycle unchanged. Do not dispatch product work, create a wait/question, or call Task lifecycle tools. A real new operator message is what opens further work.`,
-          })
-        }
         return {
           parts: projection.map((part) => part.text),
           labels: projection.map((part) => part.label),
@@ -821,7 +803,7 @@ export namespace Orchestrator {
             // creator occurrence is carried by its real user Message, so it
             // reaches the same boundary through Session standby instead of
             // arming a second wake during that Message's commit.
-            runOnce: terminalConversation || !appendCreatorMessage,
+            runOnce: !appendCreatorMessage,
             resources: {
               mcp: schedulerMcpOwner,
               tools: createRuntimeToolOwner({
@@ -882,6 +864,7 @@ export namespace Orchestrator {
                 control: currentControlMessage,
               }),
               hooks: {
+                skipPendingDelivery: true,
                 preflightBundle: () => assertOrchestratorControlIdentityUnoccupied(currentControlMessage),
                 beforeVisibilityEffects: () =>
                   Database.effect(() => {
@@ -963,7 +946,7 @@ export namespace Orchestrator {
             taskID,
             ledgerRevisionArtifactID: repair.artifactID,
             gap: repair.revision.gap,
-            executionEpoch: repair.executionEpoch,
+            ledgerRevision: repair.ledgerRevision,
           })
         }
         finalMessage = await SessionPrompt.withPromptOwnerCapture(
@@ -1060,8 +1043,14 @@ export namespace Orchestrator {
         if (hardError) throw hardError
       }
 
-      const taskTerminal = !executionSignal.aborted && streamErrors.length === 0 && isTaskTerminal(requireTask(taskID))
-      if (taskTerminal) {
+      const settledNaturalReply =
+        !executionSignal.aborted &&
+        streamErrors.length === 0 &&
+        Boolean(assistantInfo?.finish) &&
+        !assistantInfo?.finish?.includes("tool") &&
+        assistantInfo?.finish !== "error" &&
+        !assistantInfo?.error
+      if (settledNaturalReply) {
         await publishSessionStatus(
           agentSession,
           { type: "terminal", reason: "completed" },
@@ -1205,10 +1194,10 @@ export namespace Orchestrator {
           if (!(settlementError instanceof NotFoundError)) throw settlementError
         }
       }
-      if (terminalConversation) throw error
       if (failedBeforeMessageMaterialized) {
         await settleOrchestratorStartupFailure({
           taskID,
+          wakeID,
           session: agentSessionInfo,
           envelope: structured.envelope,
           taskError: structured.taskError,
@@ -1253,6 +1242,7 @@ export namespace Orchestrator {
         try {
           await settleOrchestratorExecutionFailure({
             taskID,
+            wakeID,
             session: agentSessionInfo,
             inputMessageID: executionInputMessageID,
             envelope: structured.envelope,
@@ -1349,11 +1339,10 @@ export function renderWakeProvenanceNotice(event?: OrchestratorEvent, taskID?: s
     const resume = missionAcceptanceRepairForEvent(event)!
     lines.push(
       `Current Mission acceptance ${resume.mode}: mission_id=${resume.missionID}; mission_session_id=${resume.missionSessionID}; ` +
-        `message_id=${resume.messageID}; reviewed_terminal_event=${resume.reviewedTerminalLifecycleReference.terminalEventID}; ` +
+        `message_id=${resume.messageID}; reviewed_task_observation=${JSON.stringify(resume.reviewedTaskObservation)}; ` +
         `acceptance_ledger_revision_artifact_id=${resume.acceptanceLedgerRevisionArtifactID}; ` +
         `acceptance_gap=${JSON.stringify(resume.acceptanceGap)}. ` +
-        `${resume.mode === "resume" ? "This Mission gap opened a new non-terminal Task execution." : "This Mission extension added obligations in the current Task execution; all prior open grants remain unchanged."} Use the real Message and canonical ledger identified above. ${renderAcceptanceRepairEvidenceGuidance()} Continue existing responsible or verifying nodes in their original lineage; a required node of the same selected virtual workflow that has never committed an occurrence uses its initial Turn. Every such Turn names the current gap and its scoped criteria. A current-input no_action receipt cannot discharge these Task obligations: consume this gap through the corresponding initial or continuation Turn, or make the evidence-backed complete/fail lifecycle decision when current evidence proves closure or irreducible force majeure. The Host does not prescribe a worker, verdict, or completion outcome.`,
-      renderCurrentOccurrenceDecisionObligation(),
+        `Use the real Message and canonical ledger identified above. ${renderAcceptanceRepairEvidenceGuidance()} Continue existing responsible or verifying nodes in their original lineage; a required node of the same selected virtual workflow that has never committed an occurrence uses its initial Turn. Every such Turn names the current gap and its scoped criteria. Address the gap through the corresponding worker Turn(s) or explain the evidence-backed result directly in your reply.`,
     )
   }
 
@@ -1549,6 +1538,7 @@ export async function materializeOrReuseCurrentOrchestratorControlMessage(input:
     assertOrchestratorControlIdentityUnoccupied(input.control)
     disposition = "created"
     await SessionPrompt.prompt(orchestratorControlPromptInput(input), {
+      skipPendingDelivery: true,
       beforeVisibilityEffects: input.beforeVisibilityEffects,
       preflightBundle: () => {
         input.commitParticipantDelivery?.()
@@ -1610,10 +1600,6 @@ function requireCurrentAgentLifecycleFact(
     emittedAt: exact.time.emitted,
     summary: exact.summary,
   }
-}
-
-function renderCurrentOccurrenceDecisionObligation(): string {
-  return "Before this decision pass ends, record at least one current scheduling or lifecycle decision with its matching real tool call; a prose-only response, a copied historical terminal summary, or a claim that the Task is still completed/cancelled does not settle this active occurrence."
 }
 
 // ---------------------------------------------------------------------------

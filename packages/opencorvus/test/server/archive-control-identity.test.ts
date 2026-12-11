@@ -5,7 +5,9 @@ import { createRightSidebarConversationSession } from "@/chat/session"
 import { ConfigPaths } from "@/config/paths"
 import { createContinuousGoal, readContinuousGoal, resolveGoalOwner } from "@/continuous-goal/store"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction, taskLifecycleProjectionInTransaction } from "@/engine/task-lifecycle"
+import { projectTaskRowInTransaction } from "@/engine/store"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { ensureMissionSession } from "@/mission/session"
@@ -38,14 +40,23 @@ function request(directory: string, route: string, body: object) {
 async function openedTask(mission?: { id: string; missionID: string }) {
   const root = await Session.create({ kind: "root", title: "Archive original task root" })
   const id = Identifier.ascending("task")
+  const now = Date.now()
   Database.immediateTransaction(db => {
     db.insert(EngineTaskTable).values({
       id, project_id: Instance.project.id, session_id: root.id,
       source: mission ? "mission" : "test", product_pillar: "work", title: "Archive original task",
-      request: "Retain the original execution history", time_created: Date.now(),
+      request: "Retain the original execution history", time_created: now,
       metadata: mission ? { actor: "mission", mission: { id: mission.missionID, session_id: mission.id } } : { actor: "user" },
     }).run()
-    appendTaskOpenedInTransaction({ db, taskID: id, sessionID: root.id, now: Date.now(), source: "test.archive" })
+    acceptTaskRootIngressInTransaction(db, {
+      taskID: id,
+      executionEpoch: 1,
+      source: "task",
+      sourceID: id,
+      semanticTurnLimit: 10,
+      activationLimit: 20,
+      now,
+    })
   })
   return { id, root }
 }
@@ -103,7 +114,7 @@ for (const experience of ["chat", "work"] as const) {
   }, 60_000)
 }
 
-test("cold Task archive settles its original opened occurrence and restoration retains that terminal fact", async () => {
+test("cold Task archive settles running activity and restoration retains idle history", async () => {
   await using project = await memoryProject("archive-task")
   const task = await Instance.provideProjectIdentity({ directory: project.path, fn: () => openedTask() })
   await unavailableModel(project.path)
@@ -111,16 +122,25 @@ test("cold Task archive settles its original opened occurrence and restoration r
   const route = `/task/${task.id}/archive`
   const archived = await request(project.path, route, { archived: true, surface: "api", reason: "Operator archives original task" })
   expect({ status: archived.status, body: await archived.json() }).toEqual({ status: 200, body: true })
-  const projection = () => Database.use(db => ({
-    task: db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, task.id)).get(),
-    lifecycle: taskLifecycleProjectionInTransaction(db, task.id),
-  }))
-  const terminal = await Instance.provideProjectIdentity({ directory: project.path, fn: projection })
-  expect(terminal).toMatchObject({ task: { id: task.id, time_archived: expect.any(Number) }, lifecycle: { status: "cancelled" } })
+  const projection = () => Database.use(db => {
+    const row = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, task.id)).get()!
+    return {
+      task: row,
+      projected: projectTaskRowInTransaction(db, row),
+    }
+  })
+  const archivedState = await Instance.provideProjectIdentity({ directory: project.path, fn: projection })
+  expect(archivedState).toMatchObject({
+    task: { id: task.id, time_archived: expect.any(Number) },
+    projected: { activity_status: "inactive" },
+  })
   const restored = await request(project.path, route, { archived: false })
   expect({ status: restored.status, body: await restored.json() }).toEqual({ status: 200, body: true })
   const final = await Instance.provideProjectIdentity({ directory: project.path, fn: projection })
-  expect({ archived: final.task?.time_archived, lifecycle: final.lifecycle }).toEqual({ archived: null, lifecycle: terminal.lifecycle })
+  expect({ archived: final.task.time_archived, activity: final.projected.activity_status }).toEqual({
+    archived: null,
+    activity: "inactive",
+  })
 }, 60_000)
 
 test("archived Task deletion and replay commit to the original project while another archive stays readable", async () => {
@@ -169,10 +189,17 @@ test("cold Mission archive closes its original child Task and restoration retain
   })
   const projection = () => ({
     closure: currentMissionExecutionClosure(fixture.mission.id),
-    task: Database.use(db => taskLifecycleProjectionInTransaction(db, fixture.task.id)),
+    stop: Database.use(db => latestSettledTaskStopWaveInTransaction(db, fixture.task.id)),
+    activity: Database.use(db =>
+      projectTaskRowInTransaction(db, db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, fixture.task.id)).get()!).activity_status,
+    ),
   })
   const terminal = await Instance.provideProjectIdentity({ directory: project.path, fn: projection })
-  expect(terminal).toMatchObject({ closure: { state: "closed", source: "mission.archive" }, task: { status: "cancelled" } })
+  expect(terminal).toMatchObject({
+    closure: { state: "closed", source: "mission.archive" },
+    stop: { settledEventID: expect.any(String) },
+    activity: "inactive",
+  })
   const restored = await request(project.path, route, { archived: false })
   expect({ status: restored.status, body: await restored.json() }).toMatchObject({ status: 200, body: { sessionID: fixture.mission.id } })
   expect(await Instance.provideProjectIdentity({ directory: project.path, fn: projection })).toEqual(terminal)

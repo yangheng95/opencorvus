@@ -952,7 +952,7 @@ function WorkLedgerTaskChildRow(props: {
       data-ui="work-ledger-child-task"
       data-kind="task"
       data-task-id={props.task.id}
-      data-status={props.task.lifecycleStatus}
+      data-status={props.task.activityStatus}
       style={{ "--work-row-child-insertion-index": String(props.insertionIndex) }}
     >
       <WorkLedgerRowView

@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineControlActivationLeaseTable, EngineTaskTable } from "@/engine/engine.sql"
-import {
-  acquireTaskCompletionClosureInTransaction,
-  releaseTaskCompletionClosureInTransaction,
-  TaskCompletionClosureConflictError,
-} from "@/engine/task-completion-closure"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
 import { acceptTaskRootIngressInTransaction, projectTaskRootIngress } from "@/engine/task-root-fact-store"
+import { findPendingTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import {
   configureTaskCancellationReconciler,
   reconcileTaskControlPlane,
@@ -46,7 +43,6 @@ function seedCancellingTask(rootSessionID: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: rootSessionID, now, source: "test.cancel" })
     const accepted = acceptTaskRootIngressInTransaction(db, {
       taskID,
       executionEpoch: 1,
@@ -57,35 +53,45 @@ function seedCancellingTask(rootSessionID: string) {
       activationLimit: 4,
       now: now + 1,
     })
-    ProtocolStore.appendEventInTransaction({
-      kind: "event",
-      type: "task.cancellation.requested",
-      aggregate: "task",
-      aggregate_id: taskID,
-      task_id: null,
-      session_id: rootSessionID,
-      source: "test.cancel",
-      emitted_at: now + 2,
-      payload: { execution_epoch: 1 },
-    })
+    EngineProtocol.emitInTransaction(
+      Event.TaskStopRequested,
+      {
+        taskID,
+        stopped_through_epoch: 1,
+        stopped_through_sequence: accepted.sequence,
+        actor: "user",
+        surface: "api",
+        reason: "stalled stop",
+        summary: "Stop requested: stalled stop",
+      },
+      { source: "task.cancel", taskID, correlationID: `cancel:${taskID}`, emittedAt: now + 2 },
+    )
     return accepted
   })
   return { taskID, ingressID: ingress.id, rootSessionID }
 }
 
-function settleCancellation(taskID: string, rootSessionID: string) {
+function settleCancellation(taskID: string, _rootSessionID: string) {
   Database.immediateTransaction((db) => {
-    ProtocolStore.appendEventInTransaction({
-      kind: "event",
-      type: "task.cancelled",
-      aggregate: "task",
-      aggregate_id: taskID,
-      task_id: null,
-      session_id: rootSessionID,
-      source: "test.cancel",
-      emitted_at: Date.now(),
-      payload: { execution_epoch: 1 },
-    })
+    const pending = findPendingTaskStopWaveInTransaction(db, taskID)
+    if (!pending) return
+    EngineProtocol.emitInTransaction(
+      Event.TaskStopSettled,
+      {
+        taskID,
+        stopped_through_epoch: pending.stoppedThroughEpoch,
+        stopped_through_sequence: pending.stoppedThroughSequence,
+        reason: "stalled stop",
+        summary: "Task stopped",
+      },
+      {
+        source: "task.cancel",
+        taskID,
+        causationID: pending.requestEventID,
+        correlationID: `cancel:${taskID}`,
+        emittedAt: Date.now(),
+      },
+    )
   })
 }
 
@@ -111,7 +117,6 @@ describe("cancellation convergence from the control-plane scan", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.cancel.coalesced" })
         })
         const seedTaskID = Identifier.ascending("task")
         Database.immediateTransaction((db) => {
@@ -127,24 +132,19 @@ describe("cancellation convergence from the control-plane scan", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({
-            db,
-            taskID: seedTaskID,
-            sessionID: root.id,
-            now,
-            source: "test.cancel.cursor-seed",
-          })
-          ProtocolStore.appendEventInTransaction({
-            kind: "event",
-            type: "task.cancellation.requested",
-            aggregate: "task",
-            aggregate_id: seedTaskID,
-            task_id: null,
-            session_id: root.id,
-            source: "test.cancel.cursor-seed",
-            emitted_at: now + 1_000,
-            payload: { execution_epoch: 1 },
-          })
+          EngineProtocol.emitInTransaction(
+            Event.TaskStopRequested,
+            {
+              taskID: seedTaskID,
+              stopped_through_epoch: 1,
+              stopped_through_sequence: 0,
+              actor: "user",
+              surface: "api",
+              reason: "seed cursor",
+              summary: "Stop requested: seed cursor",
+            },
+            { source: "task.cancel", taskID: seedTaskID, correlationID: `seed:${seedTaskID}`, emittedAt: now + 1_000 },
+          )
         })
         let projectFrontier = TaskControlTestHooks.currentProjectFrontierSlice()
         while (projectFrontier.next) {
@@ -173,18 +173,20 @@ describe("cancellation convergence from the control-plane scan", () => {
             if (scannedTaskID !== taskID) return
             if (pass !== 0 || appended) return
             appended = true
-            Database.immediateTransaction((db) => {
-              ProtocolStore.appendEventInTransaction({
-                kind: "event",
-                type: "task.cancellation.requested",
-                aggregate: "task",
-                aggregate_id: taskID,
-                task_id: null,
-                session_id: root.id,
-                source: "test.cancel.coalesced",
-                emitted_at: now - 1_000,
-                payload: { execution_epoch: 1 },
-              })
+            Database.immediateTransaction(() => {
+              EngineProtocol.emitInTransaction(
+                Event.TaskStopRequested,
+                {
+                  taskID,
+                  stopped_through_epoch: 1,
+                  stopped_through_sequence: 0,
+                  actor: "user",
+                  surface: "api",
+                  reason: "late coalesced stop",
+                  summary: "Stop requested: late coalesced stop",
+                },
+                { source: "task.cancel", taskID, correlationID: `cancel:${taskID}`, emittedAt: now - 1_000 },
+              )
             })
             lateCancellationProjectDiscovery = TaskControlTestHooks.currentProjectFrontierSlice(
               projectCheckpoint,
@@ -247,77 +249,6 @@ describe("cancellation convergence from the control-plane scan", () => {
           stalled: { attempts: 1, projection: "cancelling", armed: true },
           converged: "terminal_inapplicable",
         })
-      },
-    })
-  })
-})
-
-describe("Task completion closure", () => {
-  test("frees the closure when the terminal transaction refuses", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const root = await Session.create({ kind: "root", title: "Closure root" })
-        const taskID = Identifier.ascending("task")
-        const now = Date.now()
-        Database.immediateTransaction((db) => {
-          db.insert(EngineTaskTable)
-            .values({
-              id: taskID,
-              project_id: Instance.project.id,
-              session_id: root.id,
-              source: "test",
-              product_pillar: "code",
-              title: "Closure release",
-              request: "Release a completion closure whose terminal transaction refused",
-              time_created: now,
-            })
-            .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.closure" })
-        })
-
-        const acquire = (ownerID: string) =>
-          Database.transaction((db) =>
-            acquireTaskCompletionClosureInTransaction(db, {
-              taskID,
-              ownerID,
-              orchestratorSessionID: root.id,
-              orchestratorMessageID: Identifier.ascending("message"),
-              toolCallID: Identifier.ascending("call"),
-              toolPartID: Identifier.ascending("part"),
-              timeAcquired: Date.now(),
-            }),
-          )
-
-        acquire("owner-first")
-        let conflicted = false
-        try {
-          acquire("owner-second")
-        } catch (error) {
-          conflicted = error instanceof TaskCompletionClosureConflictError
-        }
-
-        const released = Database.transaction((db) =>
-          releaseTaskCompletionClosureInTransaction(db, { taskID, ownerID: "owner-first" }),
-        )
-        // Without the release the next attempt waits out the full lease while
-        // the model retries into that window.
-        const reacquired = acquire("owner-second")
-
-        expect({
-          conflicted,
-          released,
-          reacquiredBy: reacquired.owner_id,
-          liveLeases: Database.use(
-            (db) =>
-              db
-                .select()
-                .from(EngineControlActivationLeaseTable)
-                .all()
-                .filter((row) => row.target === "lifecycle" && row.expires_at > Date.now()).length,
-          ),
-        }).toEqual({ conflicted: true, released: true, reacquiredBy: "owner-second", liveLeases: 1 })
       },
     })
   })
