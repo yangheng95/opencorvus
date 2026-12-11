@@ -1483,28 +1483,26 @@
   align-items: center;
   gap: var(--ui-gap-xs);
   color: var(--text-muted);
-  font-size: var(--ui-font-caption);
+  font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-body);
-  line-height: var(--ui-line-height-tight);
+  line-height: var(--ui-line-height-normal);
   width: auto;
-  height: calc(22px * var(--ui-scale));
-  min-height: calc(22px * var(--ui-scale));
-  padding-inline: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--border) 68%, transparent);
+  height: calc(24px * var(--ui-scale));
+  min-height: calc(24px * var(--ui-scale));
+  padding-inline: 0 var(--ui-gap-3xs);
+  border: 0;
   border-radius: var(--oc-radius-xs);
-  background: color-mix(in srgb, var(--surface-inset) 45%, transparent);
+  background: transparent;
   max-width: 100%;
   min-width: 0;
-  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    color var(--ui-duration-fast) var(--ui-timing-standard);
+  transition: background-color var(--ui-duration-fast) ease,
+    color var(--ui-duration-fast) ease;
 }
 
 .msg-sources__remaining.oc-disclosure > .msg-sources__heading:hover,
 .msg-sources__remaining.oc-disclosure > .msg-sources__heading:focus-visible {
-  border-color: var(--border);
-  background: var(--hover-wash);
-  color: var(--text-strong);
+  background: transparent;
+  color: var(--text-soft);
 }
 
 .msg-sources__list {
@@ -1725,6 +1723,7 @@ button.msg-source-chip .msg-source-chip__filename {
   --oc-button-color: var(--text-muted);
   flex: none;
   border-radius: var(--oc-radius-xs);
+  font-weight: var(--ui-font-weight-body);
   transition:
     opacity var(--ui-duration-fast) ease,
     background-color var(--ui-duration-fast) ease,
@@ -1734,7 +1733,7 @@ button.msg-source-chip .msg-source-chip__filename {
 @media (hover: hover) {
   .msg-source-entry__row .msg-source-copy.oc-button,
   .msg-source-entry__row .msg-source-excerpt-open.oc-button {
-    opacity: var(--ui-opacity-hidden);
+    opacity: var(--ui-opacity-dim);
   }
 
   .msg-source-entry__row:is(:hover, :focus-within) .msg-source-copy.oc-button,
@@ -1761,7 +1760,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-source-copy.oc-button:hover,
 .msg-source-copy.oc-button:focus-visible {
   --oc-button-bg: var(--hover-wash);
-  --oc-button-color: var(--text-strong);
+  --oc-button-color: var(--text-soft);
 }
 
 .msg-source-copy.oc-button[data-copied="true"] {
@@ -1928,11 +1927,19 @@ button.msg-source-chip .msg-source-chip__filename {
   height: var(--oc-icon-size-standard);
   margin-inline-start: var(--ui-gap-xs);
   color: inherit;
-  transition: transform var(--ui-duration-fast) ease;
+  opacity: var(--ui-opacity-dim);
+  transition:
+    transform var(--ui-duration-fast) ease,
+    opacity var(--ui-duration-fast) ease;
+}
+
+.turn-process__toggle:is(:hover, :focus-visible) .turn-process__chevron,
+.turn-process[data-open="true"] .turn-process__chevron {
+  opacity: var(--ui-opacity-full);
 }
 
 .turn-process[data-open="true"] .turn-process__chevron {
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 
 .turn-process__body {
@@ -1948,7 +1955,7 @@ button.msg-source-chip .msg-source-chip__filename {
   margin-block: var(--ui-gap-xs);
 }
 
-/* ── DSH Shared 24px DisclosureRow Grammar (leading icon morph + 2px dot) ── */
+/* ── Shared 24px DisclosureRow Grammar (permanent semantic icon + trailing ›/⌄ chevron + 2px dot) ── */
 .msg-disclosure-leading {
   position: relative;
   display: inline-flex;
@@ -1965,38 +1972,30 @@ button.msg-source-chip .msg-source-chip__filename {
   --oc-icon-render-size: var(--oc-icon-size-standard);
 }
 
-.msg-disclosure-leading__idle {
+.msg-disclosure-chevron {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
+  width: var(--oc-icon-size-compact);
+  height: var(--oc-icon-size-compact);
+  margin-inline-start: var(--ui-gap-xs);
+  color: inherit;
+  opacity: var(--ui-opacity-faint);
+  transition:
+    transform var(--ui-duration-fast) ease,
+    opacity var(--ui-duration-fast) ease;
+}
+
+.msg-work-details > .oc-button[data-ui="work-details-toggle"]:is(:hover, :focus-visible) .msg-disclosure-chevron,
+.msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:is(:hover, :focus-visible) .msg-disclosure-chevron {
+  opacity: var(--ui-opacity-subtle);
+}
+
+.msg-work-details[data-expanded="true"] > .oc-button[data-ui="work-details-toggle"] .msg-disclosure-chevron,
+.msg-delegated-context[data-expanded="true"] > .oc-button[data-ui="delegated-context-toggle"] .msg-disclosure-chevron {
   opacity: var(--ui-opacity-full);
-  transition: opacity var(--ui-duration-fast) ease;
-}
-
-.msg-disclosure-leading__hover {
-  position: absolute;
-  inset: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  opacity: var(--ui-opacity-hidden);
-  transition: opacity var(--ui-duration-fast) ease;
-}
-
-@media (hover: hover) {
-  .msg-work-details > .oc-button[data-ui="work-details-toggle"]:hover .msg-disclosure-leading__idle,
-  .msg-work-details > .oc-button[data-ui="work-details-toggle"]:focus-visible .msg-disclosure-leading__idle,
-  .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:hover .msg-disclosure-leading__idle,
-  .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:focus-visible .msg-disclosure-leading__idle {
-    opacity: var(--ui-opacity-hidden);
-  }
-
-  .msg-work-details > .oc-button[data-ui="work-details-toggle"]:hover .msg-disclosure-leading__hover,
-  .msg-work-details > .oc-button[data-ui="work-details-toggle"]:focus-visible .msg-disclosure-leading__hover,
-  .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:hover .msg-disclosure-leading__hover,
-  .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:focus-visible .msg-disclosure-leading__hover {
-    opacity: var(--ui-opacity-full);
-  }
+  transform: rotate(90deg);
 }
 
 .msg-disclosure-dot {
@@ -2063,10 +2062,12 @@ button.msg-source-chip .msg-source-chip__filename {
   max-width: 100%;
   min-width: 0;
   margin-inline-start: 0;
-  border-radius: 0;
+  padding-inline-end: var(--ui-gap-3xs);
+  border-radius: var(--oc-radius-xs);
   justify-content: flex-start;
   text-align: left;
   font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-normal);
   transition: color var(--ui-duration-fast) ease;
 }
@@ -2074,6 +2075,12 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:is(:hover, :focus-visible) {
   --oc-button-bg: transparent;
   --oc-button-color: var(--text-soft);
+}
+
+.msg-delegated-context > .oc-button[data-ui="delegated-context-toggle"]:focus-visible {
+  box-shadow: none;
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: var(--ui-gap-3xs);
 }
 
 .msg-delegated-context[data-expanded="true"] > .oc-button[data-ui="delegated-context-toggle"] {
@@ -3865,6 +3872,7 @@ button.msg-source-chip .msg-source-chip__filename {
   color: inherit;
   font-family: var(--font);
   font-size: inherit;
+  font-weight: var(--ui-font-weight-body);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3883,10 +3891,12 @@ button.msg-source-chip .msg-source-chip__filename {
   max-width: 100%;
   min-width: 0;
   margin-inline-start: 0;
-  border-radius: 0;
+  padding-inline-end: var(--ui-gap-3xs);
+  border-radius: var(--oc-radius-xs);
   justify-content: flex-start;
   text-align: left;
   font-size: var(--ui-font-body);
+  font-weight: var(--ui-font-weight-body);
   line-height: var(--ui-line-height-normal);
   transition: color var(--ui-duration-fast) ease;
 }
@@ -3897,6 +3907,12 @@ button.msg-source-chip .msg-source-chip__filename {
   --oc-button-border: 0 solid transparent;
   --oc-button-color: var(--text-soft);
   --oc-button-shadow: none;
+}
+
+.msg-work-details > .oc-button[data-ui="work-details-toggle"]:focus-visible {
+  box-shadow: none;
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: var(--ui-gap-3xs);
 }
 
 .msg-work-details[data-expanded="true"] > .oc-button[data-ui="work-details-toggle"] {

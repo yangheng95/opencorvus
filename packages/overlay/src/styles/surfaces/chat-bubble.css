@@ -517,19 +517,22 @@
 
 .chat-bubble-row[data-kind="agent"]
   .card-message-run
-  > [data-quotation-message]:has(+ .msg-work-details)
+  > [data-quotation-message]:has(+ :is(.msg-work-details, .msg-execution-overview))
   > .msg-text
   > :last-child,
 .chat-bubble-row[data-kind="agent"]
   .card-message-run
-  > [data-quotation-message]:has(+ .msg-work-details)
+  > [data-quotation-message]:has(+ :is(.msg-work-details, .msg-execution-overview))
   > .msg-text
   > .md-frozen-block:last-child
   > :last-child {
   margin-bottom: 0;
 }
 
-.chat-bubble-row[data-kind="agent"] .card-message-run > [data-quotation-message] + .msg-work-details {
+.chat-bubble-row[data-kind="agent"]
+  .card-message-run
+  > [data-quotation-message]
+  + :is(.msg-work-details, .msg-execution-overview) {
   margin-top: var(--conversation-transcript-run-gap);
 }
 
@@ -613,6 +616,8 @@
 }
 
 .chat-bubble .card-message-run--execution + .card-message-run--execution,
+.chat-bubble .card-message-run:has(> .msg-execution-overview:last-child) + .card-message-run--execution,
+.chat-bubble .card-message-run:has(> .msg-execution-overview:last-child) + .card-message-run:has(> .msg-delegated-context),
 .chat-bubble .card-message-run:has(> .msg-delegated-context) + .card-message-run--execution,
 .chat-bubble .card-message-run--execution + .card-message-run:has(> .msg-delegated-context),
 .chat-bubble .card-message-run:has(> .msg-delegated-context) + .card-message-run:has(> .msg-delegated-context) {
@@ -620,13 +625,13 @@
 }
 
 .chat-bubble-row[data-kind="agent"]
-  .card-message-run:has(> .msg-work-details)
+  .card-message-run:has(> :is(.msg-work-details, .msg-execution-overview))
   + .card-message-run
   > [data-quotation-message]
   > .msg-text
   > :first-child,
 .chat-bubble-row[data-kind="agent"]
-  .card-message-run:has(> .msg-work-details)
+  .card-message-run:has(> :is(.msg-work-details, .msg-execution-overview))
   + .card-message-run
   > [data-quotation-message]
   > .msg-text

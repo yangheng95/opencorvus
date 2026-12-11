@@ -2,6 +2,8 @@
 
 - [上游收敛：真实业务、页面与交付证据](artifacts/2026-12-12-upstream-convergence-review.zip)
 
+- [对话流过程披露、焦点态、间距分组与来源行统一修复方案](records/2026-12/2026-12-12-transcript-disclosure-clarity.md)
+
 - [共享模块迁移、Task 测试与上游同步收敛](records/2026-12/2026-12-12-upstream-convergence.md)
 
 - [Harness 深度缺陷收敛与对标修复方案（KV Cache 前缀守卫、PreToolUse 权限排序、读写并发锁、Linux 沙箱代理桥接与编辑/待机加固）](records/2026-12/2026-12-12-harness-parity-defects-remediation.md)

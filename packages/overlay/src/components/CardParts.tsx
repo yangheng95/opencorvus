@@ -367,21 +367,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
         onClick={() => setCardExpanded(key(), !expanded())}
       >
         <span class="msg-disclosure-leading msg-work-details__tool-icon" aria-hidden="true">
-          <Show
-            when={expanded()}
-            fallback={
-              <>
-                <span class="msg-disclosure-leading__idle">
-                  <Icon name={latest()?.icon ?? "edit"} size="compact" />
-                </span>
-                <span class="msg-disclosure-leading__hover">
-                  <Icon name="chevron-down" size="compact" />
-                </span>
-              </>
-            }
-          >
-            <Icon name="chevron-up" size="compact" />
-          </Show>
+          <Icon name={latest()?.icon ?? "edit"} size="compact" />
         </span>
         <Show when={tools().length > 1}>
           <span class="msg-work-details__count">{t("card.activity.tools", { count: number(tools().length) })}</span>
@@ -410,6 +396,9 @@ function ExecutionEventRun(props: PartCollectionProps) {
             </Show>
           </span>
         </Show>
+        <span class="msg-disclosure-chevron" aria-hidden="true">
+          <Icon name="chevron" size="compact" />
+        </span>
       </Button>
       <Show when={expanded()}>
         <div class="msg-work-details__body">
@@ -684,7 +673,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
           >
             <span class="turn-process__label">{turnProcessLabel()}</span>
             <span class="turn-process__chevron" aria-hidden="true">
-              <Icon name="chevron-down" size="compact" />
+              <Icon name="chevron" size="compact" />
             </span>
           </button>
           <Show when={processOpen()}>

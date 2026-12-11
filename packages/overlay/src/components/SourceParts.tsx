@@ -637,7 +637,7 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
     <div ref={group} class="msg-sources" role="group" aria-label={t("chat.sources")} data-ui="message-sources"
       data-source-group-key={key()} data-source-identities={JSON.stringify(props.sources.map(sourceIdentity))}>
       <Key each={props.sources.slice(0, 1)} by={sourceIdentity}>
-        {(source) => <SourceEntry source={source()} index={0} showIndex={props.sources.length > 1} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} />}
+        {(source) => <SourceEntry source={source()} index={0} showIndex={props.sources.length > 1 && expanded()} omitDirectoryCaption={false} attachmentCaption={attachmentCaption(source())} />}
       </Key>
       <Show when={props.sources.length > 1}>
         <Disclosure.Root

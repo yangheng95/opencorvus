@@ -30,23 +30,12 @@ export function DelegatedContextDisclosure(props: { id: string; kind: "message" 
         }}
       >
         <span class="msg-disclosure-leading msg-delegated-context__icon" aria-hidden="true">
-          <Show
-            when={expanded()}
-            fallback={
-              <>
-                <span class="msg-disclosure-leading__idle">
-                  <Icon name="git-branch" size="compact" />
-                </span>
-                <span class="msg-disclosure-leading__hover">
-                  <Icon name="chevron-down" size="compact" />
-                </span>
-              </>
-            }
-          >
-            <Icon name="chevron-up" size="compact" />
-          </Show>
+          <Icon name="git-branch" size="compact" />
         </span>
         <span class="msg-delegated-context__label">{label()}</span>
+        <span class="msg-disclosure-chevron" aria-hidden="true">
+          <Icon name="chevron" size="compact" />
+        </span>
       </Button>
       <Show when={expanded()}>
         <div class="msg-delegated-context__body">{props.children}</div>

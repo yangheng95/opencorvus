@@ -2599,6 +2599,8 @@
 }
 
 .subagent-conversation-panel__scroll .card-message-run--execution + .card-message-run--execution,
+.subagent-conversation-panel__scroll .card-message-run:has(> .msg-execution-overview:last-child) + .card-message-run--execution,
+.subagent-conversation-panel__scroll .card-message-run:has(> .msg-execution-overview:last-child) + .card-message-run:has(> .msg-delegated-context),
 .subagent-conversation-panel__scroll .card-message-run:has(> .msg-delegated-context) + .card-message-run--execution,
 .subagent-conversation-panel__scroll .card-message-run--execution + .card-message-run:has(> .msg-delegated-context),
 .subagent-conversation-panel__scroll .card-message-run:has(> .msg-delegated-context) + .card-message-run:has(> .msg-delegated-context) {
