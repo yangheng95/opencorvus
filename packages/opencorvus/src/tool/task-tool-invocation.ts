@@ -13,6 +13,7 @@ export type TaskToolInvocationIdentity = Readonly<{
   providerKind: ToolInvocationProviderKind
   providerID: string
   providerDigest?: string
+  requiresMcpExecutionContext?: boolean
   args: unknown
 }>
 export type TaskToolInvocationExpectedIdentity = Pick<
@@ -62,6 +63,7 @@ export async function withTaskToolInvocation<T>(
         providerKind: identity.providerKind,
         providerID: identity.providerID,
         providerDigest: identity.providerDigest,
+        requiresMcpExecutionContext: identity.requiresMcpExecutionContext,
         toolName: identity.providerName,
         args: identity.args,
       },

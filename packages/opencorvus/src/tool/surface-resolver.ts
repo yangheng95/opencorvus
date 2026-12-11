@@ -655,6 +655,7 @@ function wrapExtraTool(
             : projectedBinding
               ? `${projectedBinding.projectionHash}:${projectedBinding.mcpServerConfigSHA256 ?? projectedBinding.packageRevision.packageDigest}`
               : undefined,
+        requiresMcpExecutionContext: Boolean(mcpAuthorityBinding),
         args: toolInput,
       }
       const executeProjectedTool = () =>

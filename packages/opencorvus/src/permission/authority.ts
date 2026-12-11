@@ -891,6 +891,7 @@ export namespace PermissionAuthority {
     providerKind: z.infer<typeof ToolInvocationProviderKind>
     providerID: string
     providerDigest?: string
+    requiresMcpExecutionContext?: boolean
     toolName: string
     args: unknown
   }>
@@ -1047,8 +1048,11 @@ export namespace PermissionAuthority {
     // `permission_execution_result` result-blob serialization.
     const canUseFastPath =
       !expectedRequestID &&
+      !input.requiresMcpExecutionContext &&
       request.providerKind !== "mcp" &&
       request.providerKind !== "mcp_app" &&
+      request.providerKind !== "browser" &&
+      request.providerKind !== "computer" &&
       (ruleOutcome.decision === "deny" || request.mode === "full_access" || ruleOutcome.decision === "allow")
 
     if (canUseFastPath) {
