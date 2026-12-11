@@ -59,3 +59,9 @@ live snapshot 精确重跑原 95607→009164/0，1 通过/6 断言，真实后�
 真实 IAB（In-App Browser，应用内浏览器）2/tab92 保持可见，仅进行网页操作，12 张原始 JPG 已逐张人工查看：完成答复/金额表、来源打开报告、12 行逐项与六区汇总、相对链接进入 reports/data 文件、返回恢复报告原链接焦点、透明代理真实 3000ms 传输延迟下 Reload→链接得到忙碌反馈、零延迟恢复后的就绪重试提示、显式重试进入正确 CSV 且反馈消退。一次 Back 浏览器操作超时后重绑同页检查发现仍是 CSV，按新状态重试后成功；未把超时尝试冒充返回通过，也未重启用户窗口或服务。透明代理只转发原字节与真实升级连接，不模拟产品响应。
 
 页面前后通过真实 export API 比较全部 19 条业务 Message/Part，完全相等。正常请求停止后原开发进程 87506→4ec241/0、透明传输 41441→6e90a1/0 均实际 join。21 个物理流全部完整结束，19 个逻辑 Provider activity 均 done，failed/aborted/retry 均为 0；成对凭据副本已退役，原 auth/models 字节均一致。原冻结命令 5612→7b1a49/0，只冻结该新源一次；后续仅只读核对。保护清单、可审查档案及正常 push 结果待补，当前不宣称已推送。
+
+原保护核对 84139→065a85/0，完整保留 64 源/3 档案/3292 消息；扩展核对原 31662→01a3ef/0，当前唯一清单为 65 源/3 档案/3313 消息。新源 101 表、289 文件、554 trace、21 规范消息（含两条预检），全部冻结且永久只读。公开复核 ZIP 原 11f0ac/0，54 条目、12 张原始 JPG、1405713 字节，实际 CRC 与精确条目集合通过；只含公开输入/输出、脱敏概要与 checker/验证结果，排除凭据、模型目录、数据库、规范全文和原 Provider traces。
+
+另一轮索引失败后不再依据“系统里有 Git 进程”推断这个锁有持有者。按 Microsoft [RmRegisterResources](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmregisterresources) / [RmGetList](https://learn.microsoft.com/en-us/windows/win32/api/restartmanager/nf-restartmanager-rmgetlist) 对精确 index.lock 做资源使用者查询，450a6e/0 返回 0 个使用者、锁 0 字节且已稳定 173 秒；再次核对同一 mtime 后移到第二份私有备份，提交正常完成为 0c694b53e。未终止任何 Git 或用户进程，残留原因未知。随后远端出现 6aa7fc579，第一次 merge 的内部索引保存失败，保留现场；重试普通 merge 原 67010→6e2c85/0 为 c307d7889，仅合并已在本地包含的上游历史，无新增文件语义变化，不使用 stash/rebase/强推。
+
+完整待推集合另出现已授权发布维护提交 5c14cf9bc，涉及可移植 authoring 投影与 QuickJS（独立 JavaScript 虚拟机）结果契约。已读实际 diff 和原发布规格的用户要求及实际验证，追加其精确正向文件检查。首次启动未运行任何测试：Python WinError2 表明 bun 命令不再存在；实际 ~/.bun/bin 仅剩已安装的 bunx.exe，删除原因未知，不误报权限、产品或测试失败。按官方 [单一可执行文件说明](https://bun.com/docs/installation) 与 [1.4.3 发布身份](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.3)，复制现有安装的同一二进制到本批私有 tools/bun.exe；实际 --revision 为 1.4.3+c6da4a4d3，与前述验收版本相同。只给本批检查和 hook 进程设置 PATH，不改用户安装、系统 PATH、版本约束或安全配置，再重跑原检查。
