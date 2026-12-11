@@ -182,8 +182,6 @@ function launch(phase: string) {
       "127.0.0.1",
       "--port",
       "0",
-      "--project-dir",
-      cases[0]!.project,
       "--startup-receipt",
       receipt,
       "--startup-occurrence",
@@ -788,7 +786,7 @@ try {
   await ready(backend)
   for (const item of cases) {
     const opened = await json(backend, item.project, "/project/current") as Row
-    assert.equal(path.resolve(opened.worktree), path.resolve(item.project), "Open this exact Project runtime")
+    assert.equal(path.resolve(opened.worktree), path.resolve(item.project), "Resolve this exact Project identity")
   }
   const after = await waitFor("both recovered ingress receipts", backend, () => {
     const snapshots = cases.map(facts)

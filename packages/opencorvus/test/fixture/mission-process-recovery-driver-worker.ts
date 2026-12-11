@@ -223,9 +223,13 @@ async function run() {
             : undefined
         let recovered
         try {
+          const admissionDeadlineAt = deadlineDelay > 0 ? Date.now() + deadlineDelay : undefined
+          if (admissionDeadlineAt !== undefined) {
+            await publishJSONBarrier(path.join(barrierDirectory, "admission-deadline.json"), { admissionDeadlineAt })
+          }
           recovered = await recoverMissionProcessSession(mission.id, {
             signal: caller.signal,
-            ...(deadlineDelay > 0 ? { admissionDeadlineAt: Date.now() + deadlineDelay } : {}),
+            ...(admissionDeadlineAt !== undefined ? { admissionDeadlineAt } : {}),
           })
         } finally {
           if (callerTimer) clearTimeout(callerTimer)

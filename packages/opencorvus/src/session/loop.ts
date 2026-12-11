@@ -3437,10 +3437,12 @@ export namespace SessionLoop {
                     `${currentRuntimeContract.identity.inputMessageID}, but Session ${sessionID} current input is ${lastUser.id}`,
                 )
               }
+              const lastAssistantWithParts = lastAssistant
+                ? msgs.find((message) => message.info.id === lastAssistant.id)
+                : undefined
               const lastUserAlreadySettled =
-                lastAssistant !== undefined &&
-                Message.acceptsInputMessage(lastAssistant, lastUser.id) &&
-                lastAssistant.time.completed !== undefined
+                lastAssistantWithParts !== undefined &&
+                isSettledReplyToUserMessage(lastAssistantWithParts, lastUser.id)
               if (
                 inboxEligibleSession &&
                 !abort.aborted &&
@@ -3524,6 +3526,20 @@ export namespace SessionLoop {
                     finalizedTerminalTurn = true
                     break
                   }
+                  if (
+                    inboxEligibleSession &&
+                    !abort.aborted &&
+                    ownerGeneration &&
+                    SessionInbox.hasPendingNextStep(sessionID)
+                  ) {
+                    const steeredBatch = await claimAndAdmitSessionInbox({
+                      session,
+                      target: "next_step",
+                      ownerGeneration,
+                      abort,
+                    })
+                    if (steeredBatch) acceptedInputMessageIDs = undefined
+                  }
                   continue
                 }
                 const result = await executeCompactionControl({
@@ -3602,6 +3618,20 @@ export namespace SessionLoop {
                   )
                 }
                 flushCallbacks(sessionID, publishedSummary, directory, "summary", compactionControl.id)
+                if (
+                  inboxEligibleSession &&
+                  !abort.aborted &&
+                  ownerGeneration &&
+                  SessionInbox.hasPendingNextStep(sessionID)
+                ) {
+                  const steeredBatch = await claimAndAdmitSessionInbox({
+                    session,
+                    target: "next_step",
+                    ownerGeneration,
+                    abort,
+                  })
+                  if (steeredBatch) acceptedInputMessageIDs = undefined
+                }
                 continue
               }
 

@@ -573,12 +573,18 @@ for (const mode of ["admission-deadline", "caller-abort", "typed-caller-abort"] 
       owner.child.kill()
       await owner.child.exited
       recovery = startWorker("recovery-run", input, provider.apiURL, {
-        ...(mode === "admission-deadline" ? { deadlineMilliseconds: 3000 } : { callerAbortMilliseconds: 1 }),
+        ...(mode === "admission-deadline" ? { deadlineMilliseconds: 15_000 } : { callerAbortMilliseconds: 1 }),
         ...(mode === "typed-caller-abort" ? { callerAbortKind: "typed" as const } : {}),
       })
       await waitForProviderRequests(provider, 2, recovery)
       if (mode === "admission-deadline") {
-        await Bun.sleep(3200)
+        await waitForFile(path.join(input.barrier, "admission-deadline.json"), recovery)
+        const { admissionDeadlineAt } = JSON.parse(
+          fs.readFileSync(path.join(input.barrier, "admission-deadline.json"), "utf8"),
+        ) as { admissionDeadlineAt: number }
+        const remaining = admissionDeadlineAt - Date.now()
+        if (remaining > 0) await Bun.sleep(remaining + 300)
+        else await Bun.sleep(300)
         provider.promptRequests()[1]!.release()
         await waitForFile(path.join(input.barrier, "recovery-ready.json"), recovery)
         const settled = await waitForRecoveryReplySettlement(input, sessionID, recovery)

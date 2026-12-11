@@ -4,6 +4,7 @@ import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Log } from "@/util/log"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
+import { MessageStore } from "./message-store"
 import { SessionPrompt } from "./prompt"
 import {
   createExecutionCancellationOrigin,
@@ -51,19 +52,20 @@ export namespace SessionInboxRunner {
           directory,
           signal: reservation.signal,
           fn: async () => {
-            reservation.signal.throwIfAborted()
-            await SessionPrompt.withPromptOwnerCapture(
-              sessionID,
-              (owner) => {
-                promptOwner = owner
-              },
-              () =>
-                SessionPrompt.loop({
-                  sessionID,
-                  resume_existing: false,
-                }),
-            )
-            await SessionPrompt.waitForFinish(sessionID, directory)
+            while (!reservation.signal.aborted) {
+              await SessionPrompt.withPromptOwnerCapture(
+                sessionID,
+                (owner) => {
+                  promptOwner = owner
+                },
+                () =>
+                  SessionPrompt.loop({
+                    sessionID,
+                    resume_existing: false,
+                  }),
+              )
+              if (!SessionInbox.hasPending(sessionID) && !MessageStore.hasPendingInput(sessionID)) break
+            }
           },
         })
       })
