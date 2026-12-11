@@ -214,7 +214,7 @@ test("durable Message completion automatically retires its actual completed Tool
 })
 
 for (const mode of ["full_access", "ask"] as const) {
-  test(`${mode} replay retains one requested owner and its original result`, async () => {
+  test(`${mode} replay retains one requested owner and its ${mode === "ask" ? "original cached result" : "lightweight fast-path execution"}`, async () => {
     await using project = await memoryProject()
     const filePath = path.join(path.dirname(project.path), `permission-replay-${Identifier.ascending("part")}.txt`)
     await fs.writeFile(filePath, "Actual replay result.\n")
@@ -245,7 +245,7 @@ for (const mode of ["full_access", "ask"] as const) {
             replayed,
             executions,
             requested: (await PermissionAuthority.history()).filter((row) => row.event_type === "requested").length,
-          }).toEqual({ replayed: value.result, executions: 1, requested: 1 })
+          }).toEqual({ replayed: value.result, executions: mode === "ask" ? 1 : 2, requested: 1 })
         },
       })
     } finally {

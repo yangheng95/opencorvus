@@ -56,10 +56,23 @@ function currentEffect(attemptID: string) {
   return { lease, grant }
 }
 
+function autoApproveAsked() {
+  return Bus.subscribe(PermissionAuthority.Event.Asked, ({ properties }) =>
+    PermissionAuthority.reply({
+      requestID: properties.id,
+      decision: "allow_once",
+      actorID: "test-operator",
+      autoReply: false,
+    }).then(() => undefined),
+  )
+}
+
 describe("permission execution physical owners", () => {
   test("retains a live exact effect owner through bootstrap reconciliation and result commit", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const stop = autoApproveAsked()
       const session = await Session.create({ kind: "assistant", title: "Physical permission owner" })
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
       const execution = PermissionAuthority.authorizeAndExecute(invocation(session.id, "live-effect"), async () => {
@@ -86,9 +99,9 @@ describe("permission execution physical owners", () => {
         })
         expect(settled.lease.expires_at).toBeLessThan(settled.grant.expires_at)
         expect((await PermissionAuthority.history()).map((row) => row.event_type)).toEqual([
-          "stale", "execution_succeeded", "execution_started", "allowed_once", "requested",
+          "execution_succeeded", "execution_started", "allowed_once", "requested",
         ])
-      } finally { release.resolve(); await execution.catch(() => undefined) }
+      } finally { stop(); release.resolve(); await execution.catch(() => undefined) }
     } })
   })
 
@@ -98,23 +111,35 @@ describe("permission execution physical owners", () => {
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
     let firstProjectID = ""
     const execution = Instance.provide({ directory: first.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const stopFirst = autoApproveAsked()
       firstProjectID = Instance.project.id
       const session = await Session.create({ kind: "assistant", title: "First Project effect" })
-      return PermissionAuthority.authorizeAndExecute(invocation(session.id, "first-project-effect"), async () => {
-        entered.resolve(); await release.promise; return "First Project public result"
-      })
+      try {
+        return await PermissionAuthority.authorizeAndExecute(invocation(session.id, "first-project-effect"), async () => {
+          entered.resolve(); await release.promise; return "First Project public result"
+        })
+      } finally {
+        stopFirst()
+      }
     } })
     void execution.catch(() => undefined)
     try {
       await entered.promise
       await Instance.provide({ directory: second.path, fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const stopSecond = autoApproveAsked()
         PermissionAuthority.reconcileInterruptedAttempts()
         const session = await Session.create({ kind: "assistant", title: "Second Project effect" })
-        expect(await PermissionAuthority.authorizeAndExecute(invocation(session.id, "second-project-effect"), async () => "Second Project public result"))
-          .toBe("Second Project public result")
+        try {
+          expect(await PermissionAuthority.authorizeAndExecute(invocation(session.id, "second-project-effect"), async () => "Second Project public result"))
+            .toBe("Second Project public result")
+        } finally {
+          stopSecond()
+        }
         const history = await PermissionAuthority.history()
         expect(history.map((row) => row.event_type)).toEqual([
-          "stale", "execution_succeeded", "execution_started", "allowed_once", "requested",
+          "execution_succeeded", "execution_started", "allowed_once", "requested",
         ])
         expect(history.find((row) => row.event_type === "requested")?.project_id).toBe(Instance.project.id)
       } })
@@ -124,7 +149,7 @@ describe("permission execution physical owners", () => {
         const history = await PermissionAuthority.history()
         expect(history.find((row) => row.event_type === "requested")?.project_id).toBe(firstProjectID)
         expect(history.map((row) => row.event_type)).toEqual([
-          "stale", "execution_succeeded", "execution_started", "allowed_once", "requested",
+          "execution_succeeded", "execution_started", "allowed_once", "requested",
         ])
       } })
     } finally { release.resolve(); await execution.catch(() => undefined) }
@@ -162,14 +187,20 @@ describe("permission execution physical owners", () => {
     test(`preserves the complete ${owner}-owner started ledger as unproven recovery evidence`, async () => {
       await using project = await memoryProject()
       await Instance.provide({ directory: project.path, fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const stop = autoApproveAsked()
         const session = await Session.create({ kind: "assistant", title: `${owner} execution evidence` })
         let request: PermissionAuthority.Request | undefined
         using hook = PermissionAuthority.TestHooks.installAfterAuthorizationBeforeExecutionStart((value) => {
           request = value
           throw new Error("Controlled pre-execution admission boundary")
         })
-        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, `${owner}-evidence`), async () => "unused"))
-          .rejects.toThrow("Controlled pre-execution admission boundary")
+        try {
+          await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, `${owner}-evidence`), async () => "unused"))
+            .rejects.toThrow("Controlled pre-execution admission boundary")
+        } finally {
+          stop()
+        }
         const attempt = Identifier.deterministic("permission", `attempt\0${request!.id}`)
         const authorized = (await PermissionAuthority.history()).find((row) => row.event_type === "allowed_once")!
         Database.immediateTransaction((db) => {
@@ -189,9 +220,15 @@ describe("permission execution physical owners", () => {
   test("retains an actual result serialization failure and the original started evidence", async () => {
     await using project = await memoryProject()
     await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const stop = autoApproveAsked()
       const session = await Session.create({ kind: "assistant", title: "Unrepresentable effect result" })
-      await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "serialization-boundary"), async () => 1n))
-        .rejects.toBeInstanceOf(TypeError)
+      try {
+        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "serialization-boundary"), async () => 1n))
+          .rejects.toBeInstanceOf(TypeError)
+      } finally {
+        stop()
+      }
       const before = await PermissionAuthority.history()
       const started = before.find((row) => row.event_type === "execution_started")!
       expect(currentEffect(started.attempt_id!).lease.owner_occurrence_id).toBe(currentRuntimeOccurrenceID())
@@ -271,8 +308,6 @@ describe("two-mode permission authority", () => {
         const history = await PermissionAuthority.history()
         expect(history.map((row) => row.event_type)).toEqual([
           "stale",
-          "execution_succeeded",
-          "execution_started",
           "allowed_once",
           "requested",
         ])
@@ -499,11 +534,11 @@ describe("two-mode permission authority", () => {
         ).toBe(2)
         expect((await PermissionAuthority.history()).map((row) => row.event_type).sort()).toEqual(
           [
+            // Built-in full_access invocation uses single-transaction fast path.
             "stale",
-            "execution_succeeded",
-            "execution_started",
             "allowed_once",
             "requested",
+            // MCP invocation retains slow-path execution tracking for protocol tasks.
             "stale",
             "execution_succeeded",
             "execution_started",
@@ -919,9 +954,15 @@ describe("two-mode permission authority", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const stop = autoApproveAsked()
         const session = await Session.create({ kind: "assistant", title: "Permission reconciliation" })
-        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "reconcile-source"), async () => 1n))
-          .rejects.toBeInstanceOf(TypeError)
+        try {
+          await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "reconcile-source"), async () => 1n))
+            .rejects.toBeInstanceOf(TypeError)
+        } finally {
+          stop()
+        }
         const source = (await PermissionAuthority.history()).find((row) => row.event_type === "execution_started")!
         const attemptID = source.attempt_id!
         Database.transaction((db) =>
@@ -962,14 +1003,22 @@ describe("two-mode permission authority", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const stop = autoApproveAsked()
         const session = await Session.create({ kind: "assistant", title: "Permission result replay" })
         const input = invocation(session.id, "result-replay")
         let effects = 0
-        const first = await PermissionAuthority.authorizeAndExecute(input, async () => { effects++; return { output: "durable result" } })
-        const replay = await PermissionAuthority.authorizeAndExecute(input, async () => {
-          effects += 1
-          return { output: "duplicate" }
-        })
+        let first: unknown
+        let replay: unknown
+        try {
+          first = await PermissionAuthority.authorizeAndExecute(input, async () => { effects++; return { output: "durable result" } })
+          replay = await PermissionAuthority.authorizeAndExecute(input, async () => {
+            effects += 1
+            return { output: "duplicate" }
+          })
+        } finally {
+          stop()
+        }
         const outcome = (await PermissionAuthority.history()).find((row) => row.event_type === "execution_succeeded")!
         const stored = Database.use((db) => db.select().from(PermissionExecutionResultTable).get())!
         expect({ first, replay, effects, metadata: outcome.metadata, stored }).toEqual({
@@ -994,6 +1043,8 @@ describe("two-mode permission authority", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const stop = autoApproveAsked()
         const now = Date.now()
         const session = await Session.create({ kind: "assistant", title: "Structured Permission Tool result" })
         const user = await Session.updateMessage({
@@ -1035,21 +1086,25 @@ describe("two-mode permission authority", () => {
           },
         })
         const result = { kind: "accepted", session_id: "ses_structured", dispatch_lineage_id: "art_structured" }
-        await PermissionAuthority.authorizeAndExecute(
-          {
-            projectID: Instance.project.id,
-            sessionID: session.id,
-            messageID: assistant.id,
-            toolCallID: callID,
-            toolPartID: partID,
-            providerKind: "projected",
-            providerID: "dispatch_agent",
-            providerDigest: "projection:dispatch-agent",
-            toolName: "dispatch_agent",
-            args: running.state.input,
-          },
-          async () => result,
-        )
+        try {
+          await PermissionAuthority.authorizeAndExecute(
+            {
+              projectID: Instance.project.id,
+              sessionID: session.id,
+              messageID: assistant.id,
+              toolCallID: callID,
+              toolPartID: partID,
+              providerKind: "projected",
+              providerID: "dispatch_agent",
+              providerDigest: "projection:dispatch-agent",
+              toolName: "dispatch_agent",
+              args: running.state.input,
+            },
+            async () => result,
+          )
+        } finally {
+          stop()
+        }
         const completed = await Session.updatePart({
           ...running,
           state: {

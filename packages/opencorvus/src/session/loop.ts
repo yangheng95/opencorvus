@@ -17,9 +17,7 @@ import {
   tool,
   jsonSchema,
   type ToolExecutionOptions,
-  asSchema,
   type ModelMessage,
-  InvalidToolInputError,
 } from "ai"
 import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -34,12 +32,9 @@ import { ContextBudget } from "./context-budget"
 import { RequestBudget } from "./request-budget"
 import { Instance } from "../project/instance"
 import { InstanceLifecycleContext } from "../project/instance-lifecycle-context"
-import { AttachmentStore } from "@/storage/attachment-store"
-import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
 import { Bus } from "../bus"
 import { ProviderTransform } from "../provider/transform"
 import { ProviderSchema } from "../provider/schema"
-import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-publication-authority"
 import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
@@ -52,65 +47,36 @@ import { defer } from "../util/defer"
 import { ToolRegistry } from "../tool/registry"
 import { Env } from "../env"
 import { MCP } from "../mcp"
-import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
-import { createComputerRuntimeConnectionOwner } from "@/mcp/computer/runtime-owner"
-import { browserMcpPermissionKeyOf } from "@/mcp/browser/permission-plan"
-import { computerMcpPermissionKeyOf } from "@/mcp/computer/permission-plan"
-import { mcpToolProviderKind } from "@/mcp/provider-kind"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { fn } from "@/util/fn"
 import { SessionProcessor } from "./processor"
 import { TaskRootIngressIntegrityError } from "@/engine/task-root-ingress-integrity"
-import { MissionSkillTool, SkillTool } from "@/tool/skill"
 import { Tool } from "@/tool/tool"
-import {
-  admitProviderToolName,
-  ProviderToolNameCollisionError,
-  type ProviderToolNameOwner,
-} from "@/tool/provider-name-authority"
-import { withTaskToolInvocation } from "@/tool/task-tool-invocation"
-import { assertNativeTaskToolBinding, nativeTaskToolBindingOf } from "@/tool/native-task-tool-binding"
-import { bindProjectedTaskToolRuntime, projectedTaskToolRuntimeBindingOf } from "@/tool/task-tool-execution-scope"
-import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
-import type { ResolvedSkillSurface } from "@/skill/surface"
-import { skillLoaderAvailable } from "@/skill/eligibility"
+import { type ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { AgentToolPool } from "@/agent/tool-pool-contract"
 import { CapabilityRules } from "@/capability/rules"
-import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
+import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
-import { Truncate } from "@/tool/truncation"
 import {
-  createToolExecutionSurface,
   applyToolExecutionPolicy,
   visibleExecutionToolIDs,
   toolSwitchAllows as executionToolSwitchAllows,
-  type ToolExecutionSurface,
 } from "@/tool/execution-surface"
 import { MemoryInjection } from "@/memory/injection"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import { RuntimeTemplateID } from "@/agent/runtime-template-id"
-import { RuntimeTemplateRegistry } from "@/agent/runtime-template-registry"
 import { TaskPlan } from "@/memory/task-plan"
 import { SessionSummary } from "./summary"
 import { SessionPromptLoopFinishedError, SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
 import { isExecutionCancellationError } from "./prompt/cancellation"
 import { toolFailureCauseFromUnknown } from "./tool-failure-cause"
-import {
-  cloneToolInputForPersistence,
-  materializeToolResultInlineAttachments,
-  redactToolDiagnosticValue,
-} from "@/tool/result-attachment-materialization"
-import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
-import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { runSessionPrompt } from "./prompt/run"
 import { muteAISdkWarnings } from "@/runtime/shims"
 import { Config } from "@/config/config"
 import { Token } from "@/util/token"
 import { decodeDataUrlBase64Bytes } from "./text-mime"
-import { normalizeToolInput } from "./tool-input-norm"
 import { configureSessionShellResume } from "./shell-exec"
 import { bindMissionClosingAssistantTerminalizer } from "@/mission/execution-close-effects"
 import { missionVisibleExpertSquadIDs, requireMissionSession } from "@/mission/session"
@@ -119,7 +85,6 @@ import {
   assertSessionLoopRuntimeContract,
   isProjectedSchedulerRuntimeContract,
   isSessionRuntimeSystemProjection,
-  sessionRuntimeToolOwner,
   SessionRuntimeContractStore,
   type SessionRuntimeContract as RuntimeContract,
   type SessionRuntimeContractIdentity as RuntimeContractIdentity,
@@ -130,23 +95,12 @@ import {
   validateSessionRuntimeContractForContinuation as validateSessionRuntimeContractForContinuationImpl,
 } from "./runtime-contract-validation"
 import {
-  McpAppToolLifecycleOwnerConflictError,
-  createMcpAppToolLifecycle,
-  mcpAppAuthorityForRuntimeTool,
-  type McpAppToolLifecycleController,
-} from "@/interactive-artifact/mcp-app-lifecycle"
-import { visibleMentionDirectiveRanges } from "@opencorvus-ai/transport-protocol"
-import {
   createHarnessGrantSet,
   harnessGrantedRefs,
   harnessLeafAccess,
   type HarnessGrantSet,
 } from "@/capability/harness-projection"
-import {
-  deriveDispatchStageOccurrenceBindingsFromPayload,
-  type LiveCapabilityCatalog,
-} from "@/capability/catalog-binding"
-import { capabilityRevealOccurrenceParts } from "@/capability/reveal-owner"
+import { type LiveCapabilityCatalog } from "@/capability/catalog-binding"
 import { routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import {
@@ -166,21 +120,13 @@ import {
   type ProviderToolSource as SurfaceProviderToolSource,
 } from "@/tool/surface-resolver"
 import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
-import { PermissionAuthority } from "@/permission/authority"
-import { composeProjectedWorkerSystemPrompt } from "@/agent/projected-worker-system-prompt"
-import { createRecoveredDispatchStageToolFactory } from "@/agent/dispatch-stage-tool-factory"
-import { sessionRuntimeWithResolvedModel } from "@/agent/session-agent-runtime"
-import { textSHA256 } from "@/expert-squad/projection-hash"
-import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
-import { createAgentContextToolFactory } from "@/agent/context-tools"
-import { computerRuntimeScopeIdentity } from "@/mcp/computer/runtime-scope"
-import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
-import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
-import { coordinationHandoffPrompt } from "@/prompt/fragments/coordination-handoff"
-import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
+import type { PermissionAuthority } from "@/permission/authority"
+import {
+  createPermissionContinuationRunner,
+  type PermissionContinuationOutcome as SessionPermissionContinuationOutcome,
+} from "./permission-continuation"
+import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { taskRootIngressSemanticTurnLimit } from "@/engine/task-root-ingress-policy-read"
-import { requireTask } from "@/engine/store"
-import { bindRuntimeToolFactories, createRuntimeToolOwner } from "./runtime-tool-owner"
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import {
   recoverInterruptedDispatchAgentsPart,
@@ -203,20 +149,6 @@ import {
   isCompletedReplyToUserMessage,
   isSettledReplyToUserMessage,
 } from "./completed-reply"
-import {
-  bindToolExecutionMode,
-  copyToolCoordinationBindings,
-  ToolTurnExecutionCoordinator,
-  toolDecisionDeclarationOf,
-  toolExecutionModeOf,
-  type ToolExecutionModeDeclaration,
-} from "@/tool/execution-mode"
-import {
-  bindInternalStageTool,
-  materializeBoundStageTool,
-  internalStageToolBindingOf,
-  stageToolMaterializerBindingOf,
-} from "@/agent/stage-tool-materializer"
 
 muteAISdkWarnings()
 
@@ -3446,641 +3378,26 @@ export namespace SessionLoop {
    * is the sole writer and the request must stay open, untouched, for a scan
    * that runs after the Turn has released ownership.
    */
-  export type PermissionContinuationOutcome = "resumed" | "unresumable" | "live"
+  export type PermissionContinuationOutcome = SessionPermissionContinuationOutcome
+
+  const runPermissionContinuation = createPermissionContinuationRunner({
+    resolveOccurrenceHarnessGrants,
+    resolveTools,
+    structuredOutputReservation,
+    reconstructProjectedRuntime: reconstructProjectedPermissionRuntime,
+    resumeLoop: (input) => loop(input),
+  })
 
   /**
    * Resume the exact persisted Tool invocation after an Ask-me decision was
-   * committed in a later process. This deliberately rebuilds the ordinary
-   * SessionLoop Tool surface; it does not call a registry or MCP executor
-   * directly.
+   * committed in a later process. Delegates to the domain-agnostic continuation
+   * runner in `session/permission-continuation.ts` and domain-owned runtime
+   * recovery in `agent/projected-permission-runtime.ts`.
    */
-  export async function resumePermissionContinuation(
+  export function resumePermissionContinuation(
     request: PermissionAuthority.Request,
   ): Promise<PermissionContinuationOutcome> {
-    const session = await Session.get(request.sessionID)
-    if (request.projectID !== Instance.project.id || session.projectID !== request.projectID) {
-      throw new Error(`Permission continuation ${request.id} belongs to a different Project`)
-    }
-    const initial = await permissionInvocation(request)
-    if (initial.assistant.time.completed !== undefined &&
-      (initial.toolPart.state.status === "completed" || initial.toolPart.state.status === "error")) {
-      return PermissionAuthority.resumeExactContinuation(request, async () =>
-        initial.toolPart.state.status === "completed" ? "resumed" : "unresumable")
-    }
-    if (session.kind === "mission") {
-      // Mission owns its interrupted frontier and recovery wake. Claiming a
-      // generic Prompt here would consume its sole dead-owner evidence.
-      const { recoverMissionProcessSession } = await import("@/mission/process-recovery")
-      const recovery = await recoverMissionProcessSession(session.id)
-      if (recovery.status === "live" || recovery.status === "owned") return "live"
-      const recovered = await permissionInvocation(request)
-      return PermissionAuthority.resumeExactContinuation(request, async () => {
-        if (recovered.toolPart.state.status === "completed") return "resumed"
-        if (recovered.toolPart.state.status === "error") return "unresumable"
-        throw new PermissionAuthority.StaleContinuationError(request.id,
-          "Mission no longer owns a recoverable permission invocation")
-      })
-    }
-    const visited = new Set<string>()
-    const nextReady = () => PermissionAuthority.approvedMessageContinuations(request)
-      .find((candidate) => !visited.has(candidate.id))
-    let next: PermissionAuthority.Request | undefined = request
-    let primary: PermissionContinuationOutcome | undefined
-    let primaryFailure: { error: unknown } | undefined
-    let recoveredAny = false
-    while (next) {
-      if (SessionPromptState.hasOwnedPromptInAnyDirectory(session.id)) {
-        if (primaryFailure) throw primaryFailure.error
-        return primary ?? "live"
-      }
-      const abort = SessionPromptState.start(session.id, session.directory)
-      if (!abort) {
-        if (primaryFailure) throw primaryFailure.error
-        return primary ?? "live"
-      }
-      try {
-        const owner = SessionPromptOwner.current(session.id)
-        if (!owner) throw new Error(`Session ${session.id} recovered Prompt has no durable owner`)
-        SessionPromptState.bindMessageOwner(session.id, request.messageID, abort)
-        while (next) {
-          abort.throwIfAborted()
-          const current = next
-          visited.add(current.id)
-          try {
-            const outcome = await PermissionAuthority.resumeExactContinuation(current,
-              () => resumeOwnedPermissionInvocation(current, session, abort))
-            if (current.id === request.id) primary = outcome
-            if (outcome === "resumed") recoveredAny = true
-          } catch (error) {
-            if (current.id === request.id) primaryFailure = { error }
-            else log.error("peer permission continuation recovery failed", {
-              requestID: current.id, sessionID: session.id, messageID: current.messageID,
-              error: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
-            })
-          }
-          next = nextReady()
-        }
-        abort.throwIfAborted()
-        const settled = Session.completeRecoveredToolMessage({ sessionID: session.id, messageID: request.messageID, owner })
-        if (settled.status !== "waiting") PermissionAuthority.retireMessageContinuations(request)
-        if (recoveredAny && !primaryFailure && settled.status === "completed" && settled.disposition === "continue") {
-          const config = await EffectiveConfig.effective({ sessionID: session.id })
-          const recoveredRuntime = SessionRuntimeContractStore.get(session.id) ? undefined
-            : await reconstructProjectedPermissionRuntime({ session, request, assistant: settled.info, config })
-          await using _recoveredRuntime = recoveredRuntime
-          if (!recoveredRuntime) await loop({ sessionID: session.id, resume_existing: true })
-        }
-      } catch (error) {
-        primaryFailure ??= { error }
-      } finally {
-        await SessionPromptState.finish(session.id, abort, session.directory)
-      }
-      // An approval may commit after the last owned scan but before physical
-      // owner release. Re-read durable facts here; later approvals can acquire
-      // the now-free Prompt themselves. The visited set only bounds faults in
-      // this attempt, never retires a request or serves as a recovery queue.
-      next = nextReady()
-    }
-    if (primaryFailure) throw primaryFailure.error
-    return primary ?? "live"
-  }
-
-  async function permissionInvocation(request: PermissionAuthority.Request) {
-    const persistedAssistant = await MessageStore.get({
-      sessionID: request.sessionID,
-      messageID: request.messageID,
-    })
-    if (persistedAssistant.info.role !== "assistant") {
-      throw new Error(`Permission continuation ${request.id} message ${request.messageID} is not an assistant message`)
-    }
-    const assistant = persistedAssistant.info
-    const toolPart = persistedAssistant.parts.find(
-      (part): part is Message.ToolPart => part.type === "tool" && part.callID === request.toolCallID,
-    )
-    if (!toolPart) {
-      throw new Error(`Permission continuation ${request.id} has no persisted ToolPart ${request.toolCallID}`)
-    }
-    if (toolPart.tool !== request.toolName) {
-      throw new Error(`Permission continuation ${request.id} Tool changed from ${request.toolName} to ${toolPart.tool}`)
-    }
-    return { assistant, toolPart }
-  }
-
-  async function resumeOwnedPermissionInvocation(
-    request: PermissionAuthority.Request,
-    session: Session.Info,
-    abort: AbortSignal,
-  ): Promise<PermissionContinuationOutcome> {
-    const { assistant, toolPart } = await permissionInvocation(request)
-    // A terminal Tool error is a legitimate persisted conclusion, not a broken
-    // invariant. The invocation can never continue from here, so recovery
-    // reports it as unresumable and the caller retires the ledger request.
-    if (toolPart.state.status === "error") return "unresumable"
-    if (!assistant.parentID) {
-      throw new Error(`Permission continuation ${request.id} assistant has no parent user message`)
-    }
-    if (toolPart.state.status === "completed") return "resumed"
-    if (await recoverCompletedToolResult(toolPart)) return "resumed"
-    const persistedUser = await MessageStore.get({ sessionID: request.sessionID, messageID: assistant.parentID })
-    if (persistedUser.info.role !== "user") {
-      throw new Error(`Permission continuation ${request.id} parent ${assistant.parentID} is not a user message`)
-    }
-    const config = await EffectiveConfig.effective({ sessionID: request.sessionID })
-    const installedRuntimeContract = SessionRuntimeContractStore.get(request.sessionID)
-    const recoveredRuntimeContract = installedRuntimeContract
-      ? undefined
-      : await reconstructProjectedPermissionRuntime({ session, request, assistant, config })
-    await using _recoveredRuntime = recoveredRuntimeContract
-    const model = await Provider.getModel(assistant.providerID, assistant.modelID, { config })
-    const messageIdentity = await resolveSessionMessageIdentity({
-      session,
-      requestedAgentID: assistant.agent,
-      config,
-    })
-    const processor = SessionProcessor.create({
-      assistantMessage: assistant,
-      sessionID: request.sessionID,
-      model,
-      abort,
-    })
-    const messages = await Session.messages({ sessionID: request.sessionID })
-    const recoveredStructuredOutput = structuredOutputReservation({
-      format: persistedUser.info.format,
-      model,
-      assistantMessageID: assistant.id,
-      onSuccess(output) {
-        assistant.structured = output
-      },
-    })
-    const staleRecoveredSurface = async (error: Error): Promise<never> => {
-      const stale =
-        error instanceof PermissionAuthority.StaleContinuationError
-          ? error
-          : new PermissionAuthority.StaleContinuationError(request.id, error.message)
-      await processor.failRecoveredToolPart(
-        request.toolCallID,
-        toolFailureCauseFromUnknown({
-          error: stale,
-          originSite: "SessionLoop.resumePermissionContinuation",
-          classification: "tool-execution",
-          kind: "stale-permission-tool-surface",
-          data: { requestID: request.id, toolCallID: request.toolCallID },
-        }),
-      )
-      throw stale
-    }
-    const continuationRuntimeContract = getSessionRuntimeContract(request.sessionID)
-    const continuationGrants = await resolveOccurrenceHarnessGrants({
-      runtimeContract: continuationRuntimeContract,
-      agentID: messageIdentity.agentID,
-      session,
-      agent: messageIdentity.runtime,
-      config,
-      includeMcpTools: persistedUser.info.includeMcpTools,
-    })
-    const tools = await resolveTools({
-      agent: messageIdentity.runtime,
-      agentID: messageIdentity.agentID,
-      model,
-      session,
-      tools: persistedUser.info.tools,
-      includeMcpTools: persistedUser.info.includeMcpTools,
-      processor,
-      extra: persistedUser.info.extra,
-      messages,
-      config,
-      harnessGrants: continuationGrants,
-      occurrenceID: persistedUser.info.id,
-      reservedProviderTools: recoveredStructuredOutput ? [recoveredStructuredOutput] : undefined,
-    })
-    const recoveredTool = tools[request.toolName]
-    if (!recoveredTool?.execute) {
-      return await staleRecoveredSurface(
-        new PermissionAuthority.StaleContinuationError(
-          request.id,
-          `Permission continuation Tool ${request.toolName} is no longer projected`,
-        ),
-      )
-    }
-    let raw: unknown
-    try {
-      raw = await recoveredTool.execute(toolPart.state.input, {
-        toolCallId: request.toolCallID,
-        messages: [],
-        context: {},
-        abortSignal: abort,
-      })
-    } catch (error) {
-      const recoveredFailure =
-        error instanceof PermissionAuthority.ExecutionAlreadySucceededError
-          ? toolFailureCauseFromUnknown({
-              error,
-              originSite: "SessionLoop.resumePermissionContinuation",
-              classification: "tool-execution",
-              kind: "recovered-permission-result-unavailable",
-              data: {
-                requestID: request.id,
-                toolCallID: request.toolCallID,
-                attemptID: error.attemptID,
-                effectOutcome: "execution_succeeded",
-              },
-            })
-          : toolFailureCauseFromUnknown({
-              error,
-              originSite: "SessionLoop.resumePermissionContinuation",
-              classification: "tool-execution",
-              kind: "recovered-permission-tool-execution",
-              data: { requestID: request.id, toolCallID: request.toolCallID },
-            })
-      await processor.failRecoveredToolPart(request.toolCallID, recoveredFailure)
-      throw error
-    }
-    // ToolPart persistence is deliberately outside the execution catch. Once
-    // the authority has recorded execution_succeeded, a local persistence
-    // failure must leave the ToolPart open so startup recovery can replay the
-    // durable result; it must not rewrite the completed effect as a Tool error.
-    const output = normalizeToolResult(raw)
-    await processor.completeRecoveredToolPart({
-      toolCallID: request.toolCallID,
-      toolInput: toolPart.state.input,
-      output: {
-        output: output.output,
-        title: output.title,
-        metadata: output.metadata as Record<string, unknown>,
-        ...(Array.isArray(output.attachments) ? { attachments: output.attachments as Message.FilePart[] } : {}),
-        ...(output.display !== undefined ? { display: output.display } : {}),
-        ...((raw as { sources?: unknown } | undefined)?.sources !== undefined
-          ? { sources: (raw as { sources: unknown }).sources }
-          : {}),
-      },
-    })
-    if (assistant.structured !== undefined && assistant.time.completed === undefined) await Session.updateMessage(assistant)
-    return "resumed"
-  }
-
-  async function reconstructProjectedPermissionRuntime(input: {
-    session: Session.Info
-    request: PermissionAuthority.Request
-    assistant: Message.Assistant
-    config: Config.Info
-  }): Promise<AsyncDisposable | undefined> {
-    if (input.session.kind === "orchestrator" && input.assistant.agent === "orchestrator") {
-      return reconstructProjectedSchedulerPermissionRuntime(input)
-    }
-    if (!RuntimeTemplateRegistry.isWorkerSessionKind(input.session.kind)) return undefined
-    const descriptor = WorkerTurnDescriptor.latestForSession(input.session.id)
-    if (!descriptor) {
-      throw new Error(`Permission continuation ${input.request.id} has no persisted Worker Turn descriptor`)
-    }
-    const payload = descriptor.payload
-    if (
-      payload.identity.agentID !== input.assistant.agent ||
-      payload.identity.sessionKind !== input.session.kind ||
-      payload.model.selection !== "explicit" ||
-      payload.model.providerID !== input.assistant.providerID ||
-      payload.model.modelID !== input.assistant.modelID
-    ) {
-      throw new PermissionAuthority.StaleContinuationError(
-        input.request.id,
-        "The persisted projected worker identity or model changed after restart",
-      )
-    }
-    const projectDirectory = await EffectiveConfig.directory({ sessionID: input.session.id })
-    const capabilityProjectDirectory = await EffectiveConfig.capabilityProjectDirectory({ sessionID: input.session.id })
-    const projection = await PromptProfileResolver.resolveWorkerTurnProjection({
-      config: input.config,
-      projectDirectory: capabilityProjectDirectory,
-      agentID: payload.identity.agentID,
-      packageRevision: payload.packageRevision,
-    })
-    const capability = projection.workerCapability
-    if (
-      !sameExpertSquadPackageRevision(capability.packageRevision, payload.packageRevision) ||
-      JSON.stringify(capability.identity) !== JSON.stringify(payload.identity)
-    ) {
-      throw new PermissionAuthority.StaleContinuationError(
-        input.request.id,
-        "The projected worker capability changed after restart",
-      )
-    }
-    const model = await Provider.getModel(payload.model.providerID, payload.model.modelID, { config: input.config })
-    const runtime = sessionRuntimeWithResolvedModel(capability.runtime, {
-      providerID: payload.model.providerID,
-      modelID: payload.model.modelID,
-    })
-    const coordinationToolID = DispatchAdapterContractRegistry.coordinationHandoffToolID(
-      payload.identity.dispatchAdapterID,
-    )
-    const system = await composeProjectedWorkerSystemPrompt({
-      taskID: payload.lifecycle.taskID,
-      baseRole: RuntimeTemplateID.get(payload.identity.baseRole),
-      core: coordinationToolID
-        ? `${RuntimeTemplateRegistry.get(payload.identity.baseRole).corePromptSeed}\n\n${coordinationHandoffPrompt(coordinationToolID)}`
-        : RuntimeTemplateRegistry.get(payload.identity.baseRole).corePromptSeed,
-      projectDirectory,
-      capability,
-    })
-    if (textSHA256(system.prompt) !== payload.prompt.systemSha256) {
-      throw new PermissionAuthority.StaleContinuationError(
-        input.request.id,
-        "The projected worker system contract changed after restart",
-      )
-    }
-    const contextToolFactory = createAgentContextToolFactory(input.session.directory)
-    const owner = createComputerRuntimeConnectionOwner(
-      computerRuntimeScopeIdentity({
-        ownerKind: "worker",
-        taskID: payload.lifecycle.taskID,
-        sessionID: input.session.id,
-      }),
-    )
-    try {
-      const stageBindings = deriveDispatchStageOccurrenceBindingsFromPayload(payload)
-      if (stageBindings.length !== 1) {
-        throw new PermissionAuthority.StaleContinuationError(
-          input.request.id,
-          `Permission continuation has ${stageBindings.length} exact dispatch-stage occurrence bindings`,
-        )
-      }
-      const recoveredStageFactory = createRecoveredDispatchStageToolFactory({
-        continuationRequestID: input.request.id,
-        payload,
-        occurrenceBinding: stageBindings[0]!,
-        projectDirectory,
-        toolDirectory: input.session.directory,
-        historyParts: await capabilityRevealOccurrenceParts({
-          sessionID: input.session.id,
-          occurrenceID: input.assistant.parentID,
-        }),
-      })
-      const persistedStageIDs = [...payload.tools.stageOwned].sort()
-      const materializedStageIDs = Object.keys(payload.tools.stageMaterializers).sort()
-      const enabled = new Set(payload.tools.enabled)
-      if (
-        persistedStageIDs.some((toolID) => !enabled.has(toolID)) ||
-        materializedStageIDs.some((toolID) => !persistedStageIDs.includes(toolID))
-      ) {
-        throw new PermissionAuthority.StaleContinuationError(
-          input.request.id,
-          "A persisted stage Tool factory is outside the enabled Tool surface",
-        )
-      }
-      if (
-        persistedStageIDs.includes(input.request.toolName) &&
-        !payload.tools.stageMaterializers[input.request.toolName]
-      ) {
-        throw new PermissionAuthority.StaleContinuationError(
-          input.request.id,
-          "The requested permission-bearing stage Tool has no exact persisted materializer",
-        )
-      }
-      const projectedToolIDs = capability.defaultTools.map((entry) => entry.providerName)
-      const materializeProjectedTool = async (toolID: string) => {
-        const exact = await PromptProfileResolver.exactProjectedExtensionTool({
-          capability,
-          providerName: toolID,
-          runtimeTool: async (runtimeToolID) =>
-            contextToolFactory.materializeExact(runtimeToolID) ??
-            (await recoveredStageFactory.materializeProjectedRuntimeExact(runtimeToolID)),
-          taskID: payload.lifecycle.taskID,
-          projectDirectory,
-          toolDirectory: input.session.directory,
-          connectionOwner: owner,
-        })
-        if (!exact) throw new Error(`Recovered projected Tool factory ${toolID} is unavailable.`)
-        return exact
-      }
-      const materializeRecoveredStageTool = async (toolID: string): Promise<AITool> => {
-        const binding = payload.tools.stageMaterializers[toolID]
-        if (binding) {
-          return materializeBoundStageTool({
-            adapterID: payload.identity.dispatchAdapterID,
-            toolName: toolID,
-            binding,
-            authority: {
-              taskID: payload.lifecycle.taskID,
-              projectDirectory,
-              toolDirectory: input.session.directory,
-            },
-          })
-        }
-        const exact = await recoveredStageFactory.materializeCollectorExact(toolID)
-        return bindInternalStageTool(exact as object as AITool, {
-          adapterID: payload.identity.dispatchAdapterID,
-          toolName: toolID,
-        })
-      }
-      const recoveredHarnessGrants = PromptProfileResolver.workerHarnessGrants({
-        taskID: payload.lifecycle.taskID,
-        capability,
-        projectedToolIDs,
-        // The Harness grant set is occurrence authority, not the subset of
-        // stage Tools needed to resume this one permission-bearing call.
-        // Rebuild it from the immutable Worker Turn descriptor so its hash
-        // is byte-for-byte identical to the original occurrence while the
-        // runtime still materializes only the requested exact leaf.
-        stageToolIDs: persistedStageIDs,
-      })
-      const recoveredProviderIDs = harnessGrantedRefs(recoveredHarnessGrants, "execute")
-        .filter((ref) => ref.kind === "tool" || ref.kind === "mcp_tool")
-        .map((ref) => ref.local_ref)
-        .sort()
-      const persistedProviderIDs = [...payload.tools.enabled].sort()
-      if (JSON.stringify(recoveredProviderIDs) !== JSON.stringify(persistedProviderIDs)) {
-        throw new PermissionAuthority.StaleContinuationError(
-          input.request.id,
-          "The projected worker Tool surface changed after restart",
-        )
-      }
-      SessionRuntimeContractStore.set(input.session.id, {
-        identity: {
-          identityKind: "projected-worker",
-          sessionID: input.session.id,
-          ...payload.identity,
-          expertSquadID: payload.expertSquadID,
-          packageRevision: payload.packageRevision,
-          workerTurnDescriptorID: descriptor.id,
-          workerTurnDescriptorHash: descriptor.hash,
-          taskID: payload.lifecycle.taskID,
-          workScope: payload.lifecycle.workScope,
-          attemptID: payload.lifecycle.attemptID,
-          contractKind: "stage-attempt",
-          installedAt: Date.now(),
-        },
-        runtime,
-        permissionContinuation: { requestID: input.request.id, toolName: input.request.toolName },
-        system: [system.prompt],
-        systemMode: "complete",
-        includeMcpTools: capability.includeMcpTools,
-        skillProjection: projection.skillProjection,
-        harnessGrants: recoveredHarnessGrants,
-        projectDirectory,
-        resources: {
-          mcp: owner,
-          tools: createRuntimeToolOwner({
-            leaves: [
-              ...bindRuntimeToolFactories({
-                toolIDs: projectedToolIDs,
-                kind: "projected",
-                factoryInput: (toolID) => ({
-                  source: "worker-projection",
-                  tool_id: toolID,
-                  worker_turn_descriptor_hash: descriptor.hash,
-                  projection_hash: capability.identity.projectionHash,
-                }),
-                materialize: materializeProjectedTool,
-              }),
-              ...bindRuntimeToolFactories({
-                toolIDs: persistedStageIDs,
-                kind: "stage",
-                factoryInput: (toolID) => ({
-                  source: "worker-stage",
-                  tool_id: toolID,
-                  worker_turn_descriptor_hash: descriptor.hash,
-                  materializer: payload.tools.stageMaterializers[toolID] ?? null,
-                }),
-                materialize: materializeRecoveredStageTool,
-              }),
-            ],
-          }),
-        },
-      })
-      return {
-        async [Symbol.asyncDispose]() {
-          await SessionRuntimeContractStore.dispose(input.session.id)
-        },
-      }
-    } catch (error) {
-      await owner.close()
-      throw error
-    }
-  }
-
-  async function reconstructProjectedSchedulerPermissionRuntime(input: {
-    session: Session.Info
-    request: PermissionAuthority.Request
-    assistant: Message.Assistant
-    config: Config.Info
-  }): Promise<AsyncDisposable> {
-    const taskID = taskIDForSession(input.session.id)
-    if (!taskID) {
-      throw new PermissionAuthority.StaleContinuationError(
-        input.request.id,
-        "The Orchestrator Session is no longer bound to a Task",
-      )
-    }
-    const task = requireTask(taskID)
-    if (task.project_id !== input.session.projectID) {
-      throw new PermissionAuthority.StaleContinuationError(
-        input.request.id,
-        "The Orchestrator Session project changed after restart",
-      )
-    }
-    const projectDirectory = await EffectiveConfig.directory({ sessionID: input.session.id })
-    const capabilityProjectDirectory = await EffectiveConfig.capabilityProjectDirectory({ sessionID: input.session.id })
-    const { schedulerCapability, skillProjection } = await resolvePinnedTaskSchedulerTurnProjection({
-      taskID,
-      projectDirectory: capabilityProjectDirectory,
-      config: input.config,
-    })
-    if (
-      schedulerCapability.identity.agentID !== input.assistant.agent ||
-      schedulerCapability.identity.sessionKind !== input.session.kind
-    ) {
-      throw new PermissionAuthority.StaleContinuationError(
-        input.request.id,
-        "The projected scheduler identity changed after restart",
-      )
-    }
-    const selectedModel = await resolveAgentModel("orchestrator", { sessionID: task.session_id ?? undefined })
-    if (selectedModel.providerID !== input.assistant.providerID || selectedModel.id !== input.assistant.modelID) {
-      throw new PermissionAuthority.StaleContinuationError(
-        input.request.id,
-        "The projected scheduler model changed after restart",
-      )
-    }
-    const owner = createComputerRuntimeConnectionOwner(
-      computerRuntimeScopeIdentity({ ownerKind: "orchestrator", taskID, sessionID: input.session.id }),
-    )
-    try {
-      const projectedToolIDs = PromptProfileResolver.schedulerRuntimeToolIDs(schedulerCapability)
-      if (!PromptProfileResolver.activeProjectedSchedulerToolIDs(schedulerCapability).includes(input.request.toolName)) {
-        throw new PermissionAuthority.StaleContinuationError(
-          input.request.id,
-          `The projected scheduler Tool ${input.request.toolName} changed after restart`,
-        )
-      }
-      const dispatchAgents = [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents]
-      const builtInToolIDs = new Set(schedulerCapability.builtInToolIDs)
-      const materializeBuiltInTool = (toolID: string) =>
-        createExactOrchestratorTool({
-          toolID,
-          taskID,
-          agentSessionID: input.session.id,
-          sendSchedulerMessage,
-          dispatchAgents,
-        })
-      const materializeProjectedTool = async (toolID: string) => {
-        if (builtInToolIDs.has(toolID)) return materializeBuiltInTool(toolID)
-        const exact = await PromptProfileResolver.exactProjectedExtensionTool({
-          capability: schedulerCapability,
-          providerName: toolID,
-          runtimeTool: materializeBuiltInTool,
-          taskID,
-          projectDirectory,
-          toolDirectory: projectDirectory,
-          connectionOwner: owner,
-        })
-        if (!exact) {
-          throw new PermissionAuthority.StaleContinuationError(
-            input.request.id,
-            `The projected scheduler Tool ${toolID} changed after restart`,
-          )
-        }
-        return exact
-      }
-      SessionRuntimeContractStore.set(input.session.id, {
-        identity: {
-          identityKind: "projected-scheduler",
-          sessionID: input.session.id,
-          ...schedulerCapability.identity,
-          expertSquadID: schedulerCapability.expertSquadID,
-          packageRevision: schedulerCapability.packageRevision,
-          taskID,
-          contractKind: "orchestrator-wake",
-          installedAt: Date.now(),
-        },
-        skillProjection,
-        harnessGrants: PromptProfileResolver.schedulerHarnessGrants({
-          taskID,
-          capability: schedulerCapability,
-          projectedToolIDs,
-        }),
-        projectDirectory,
-        includeMcpTools: false,
-        system: [],
-        systemMode: "complete",
-        resources: {
-          mcp: owner,
-          tools: createRuntimeToolOwner({
-            leaves: bindRuntimeToolFactories({
-              toolIDs: projectedToolIDs,
-              kind: "projected",
-              factoryInput: (toolID) => ({ source: "scheduler-projection", tool_id: toolID }),
-              materialize: materializeProjectedTool,
-            }),
-          }),
-        },
-      })
-      return {
-        async [Symbol.asyncDispose]() {
-          await SessionRuntimeContractStore.dispose(input.session.id)
-        },
-      }
-    } catch (error) {
-      await owner.close()
-      throw error
-    }
+    return runPermissionContinuation(request)
   }
 
   export function applyToolSwitches(

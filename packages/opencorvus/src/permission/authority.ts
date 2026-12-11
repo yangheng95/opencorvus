@@ -795,16 +795,22 @@ export namespace PermissionAuthority {
 
   async function authorize(
     request: Request,
-    ruleContext?: { args: unknown; rules?: PermissionRulesConfig },
+    ruleContext?: {
+      args: unknown
+      rules?: PermissionRulesConfig
+      precomputedOutcome?: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>
+    },
   ): Promise<LedgerRow> {
-    const ruleOutcome = ruleContext?.rules
-      ? await PermissionPolicyRules.evaluatePermissionRules(ruleContext.rules, {
-          toolName: request.toolName,
-          args: ruleContext.args,
-          scope: request.scope,
-          workspaceRoot: Instance.directory,
-        })
-      : { decision: "none" as const }
+    const ruleOutcome =
+      ruleContext?.precomputedOutcome ??
+      (ruleContext?.rules
+        ? await PermissionPolicyRules.evaluatePermissionRules(ruleContext.rules, {
+            toolName: request.toolName,
+            args: ruleContext.args,
+            scope: request.scope,
+            workspaceRoot: Instance.directory,
+          })
+        : { decision: "none" as const })
     let publication: Bus.Publication | undefined
     let rejectedReason: string | undefined
     const immediate = Database.immediateTransaction(db => {
@@ -1024,6 +1030,121 @@ export namespace PermissionAuthority {
       }
       throw new StaleContinuationError(expectedRequestID, "The Tool identity or input changed after restart")
     }
+    const ruleOutcome = currentConfig?.permission_rules
+      ? await PermissionPolicyRules.evaluatePermissionRules(currentConfig.permission_rules, {
+          toolName: request.toolName,
+          args: input.args,
+          scope: request.scope,
+          workspaceRoot: Instance.directory,
+        })
+      : { decision: "none" as const }
+
+    // Fast path: non-blocking inline policy decisions (`full_access`, or static
+    // `permission_rules` `allow`/`deny`) for non-MCP tools outside
+    // `exactContinuation` recovery commit their complete immutable audit trail
+    // in ONE single SQLite transaction — skipping `control_leases`, renewal
+    // timers, `execution_started`/`execution_succeeded`, and
+    // `permission_execution_result` result-blob serialization.
+    const canUseFastPath =
+      !expectedRequestID &&
+      request.providerKind !== "mcp" &&
+      request.providerKind !== "mcp_app" &&
+      (ruleOutcome.decision === "deny" || request.mode === "full_access" || ruleOutcome.decision === "allow")
+
+    if (canUseFastPath) {
+      let publication: Bus.Publication | undefined
+      const fastOutcome = Database.immediateTransaction((db) => {
+        const existing = db
+          .select({ id: PermissionLedgerTable.id })
+          .from(PermissionLedgerTable)
+          .where(and(eq(PermissionLedgerTable.request_id, request.id), eq(PermissionLedgerTable.event_type, "requested")))
+          .get()
+        if (existing) {
+          const facts = readPermissionRequestFacts(db, request.id)
+          if (facts && !facts.start && facts.authority && facts.decision !== "deny" && facts.retirement) {
+            return { kind: "allowed" as const }
+          }
+          return { kind: "existing" as const }
+        }
+        assertSessionDeletionAdmissionInTransaction(db, request.sessionID)
+        const now = Date.now()
+        db.insert(PermissionLedgerTable)
+          .values({
+            id: ledgerEventID(),
+            ...rowBase(request),
+            event_type: "requested",
+            metadata: { choices: request.choices, projectGrantEligible: request.projectGrantEligible },
+            time_created: now,
+          })
+          .run()
+        if (ruleOutcome.decision === "deny") {
+          db.insert(PermissionLedgerTable)
+            .values({
+              id: ledgerEventID(),
+              request_id: request.id,
+              event_type: "denied",
+              decision_scope: "invocation",
+              decision_slot: request.id,
+              actor_id: "permission-rule-policy",
+              reason: ruleOutcome.reason,
+              time_created: now,
+            })
+            .run()
+          publication = Bus.publishOwnedInTransaction(Event.Replied, {
+            sessionID: request.sessionID,
+            requestID: request.id,
+            decision: "deny",
+            actorID: "permission-rule-policy",
+            autoReply: true,
+          })
+          return { kind: "denied" as const, reason: ruleOutcome.reason }
+        }
+        const isRuleAllow = ruleOutcome.decision === "allow"
+        const decisionEventID = ledgerEventID()
+        db.insert(PermissionLedgerTable)
+          .values({
+            id: decisionEventID,
+            request_id: request.id,
+            event_type: "allowed_once",
+            decision_slot: request.id,
+            ...(isRuleAllow
+              ? {
+                  decision_scope: "invocation" as const,
+                  actor_id: "permission-rule-policy",
+                  reason: ruleOutcome.reason,
+                }
+              : { actor_id: "full-access-policy" }),
+            time_created: now,
+          })
+          .run()
+        if (isRuleAllow) {
+          publication = Bus.publishOwnedInTransaction(Event.Replied, {
+            sessionID: request.sessionID,
+            requestID: request.id,
+            decision: "allow_once",
+            actorID: "permission-rule-policy",
+            autoReply: true,
+          })
+        }
+        db.insert(PermissionLedgerTable)
+          .values({
+            id: ledgerEventID(),
+            request_id: request.id,
+            event_type: "stale",
+            source_event_id: decisionEventID,
+            reason: isRuleAllow
+              ? "Permission rule inline execution completed without blocking continuation"
+              : "Full-access inline execution completed without blocking continuation",
+            time_created: now,
+          })
+          .run()
+        return { kind: "allowed" as const }
+      })
+      if (publication) await publication.retry()
+      if (fastOutcome.kind === "denied") throw new RejectedError(request.id, fastOutcome.reason)
+      if (fastOutcome.kind === "allowed") return execute()
+    }
+
     const attempt = attemptID(request.id)
     assertAttemptIdentity(request, attempt)
     request = Database.immediateTransaction(() => {
@@ -1037,6 +1158,7 @@ export namespace PermissionAuthority {
     const authority = await authorize(request, {
       args: input.args,
       rules: currentConfig?.permission_rules,
+      precomputedOutcome: ruleOutcome,
     })
     await afterAuthorizationBeforeExecutionStartForTest?.(request)
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
