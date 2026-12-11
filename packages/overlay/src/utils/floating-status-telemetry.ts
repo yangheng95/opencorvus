@@ -87,8 +87,6 @@ export interface FloatingTelemetrySnapshot {
   totalTokens: number
   costUSD: number
   estimated: boolean
-  turnCount: number
-  stepCount: number
   requests: number | null
   modelFull: string
   modelCompact: string
@@ -117,8 +115,7 @@ function roundedPercentUnits(cacheReadTokens: number, denominator: number, decim
   while (lower < upper) {
     const candidate = Math.floor((lower + upper + 1) / 2)
     const factor = candidate * 2 - 1
-    const threshold =
-      factor * denominatorQuotient + Math.ceil((factor * denominatorRemainder) / doubledScale)
+    const threshold = factor * denominatorQuotient + Math.ceil((factor * denominatorRemainder) / doubledScale)
     if (cacheReadTokens >= threshold) lower = candidate
     else upper = candidate - 1
   }
@@ -273,9 +270,7 @@ export function computeContextWindowMetrics(input: {
 }): ContextWindowMetrics {
   const usedTokens = finiteNonNegative(input.usedTokens)
   const limitTokens =
-    input.limitTokens !== null && Number.isFinite(input.limitTokens) && input.limitTokens > 0
-      ? input.limitTokens
-      : null
+    input.limitTokens !== null && Number.isFinite(input.limitTokens) && input.limitTokens > 0 ? input.limitTokens : null
 
   const occupancyPct =
     usedTokens > 0 && limitTokens ? Math.min(100, Math.round((usedTokens / limitTokens) * 100)) : null
@@ -368,8 +363,6 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
       totalTokens: finiteNonNegative(t.total),
       costUSD: finiteNonNegative(input.globalToday.costUSD),
       estimated: false,
-      turnCount: input.sessionUsage.turnCount,
-      stepCount: input.sessionUsage.stepCount,
       requests: finiteNonNegative(input.globalToday.calls),
       modelFull,
       modelCompact,
@@ -403,8 +396,6 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     totalTokens: finiteNonNegative(input.sessionUsage.tokens),
     costUSD: finiteNonNegative(input.sessionUsage.costUSD),
     estimated: Boolean(input.sessionUsage.estimated),
-    turnCount: input.sessionUsage.turnCount,
-    stepCount: input.sessionUsage.stepCount,
     requests: null,
     modelFull,
     modelCompact,

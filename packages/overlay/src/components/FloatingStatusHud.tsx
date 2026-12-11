@@ -12,20 +12,18 @@
 // bottom only on non-composer workspace surfaces (e.g. Mission Board) and hides
 // whenever Settings is open so it never overlaps scrolling configuration lists.
 
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js"
 import { appStore } from "../store/app"
 import { boardStore } from "../store/board"
-import { cardTreeStore } from "../store/card-tree"
+import { cardTreeStore, publishedCardTreeVersion } from "../store/card-tree"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { currentPermissionMode } from "../services/permission-mode"
-import {
-  loadSessionContextDiagnostics,
-  type SessionContextDiagnosticsReport,
-} from "../services/session-context"
+import { loadSessionContextDiagnostics, type SessionContextDiagnosticsReport } from "../services/session-context"
 import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
 import { activeDirectory } from "../services/workspace"
+import { projectedConversationMessageFacts } from "../services/tree-writer"
 import { formatDetailedCostUSD } from "../utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
@@ -104,6 +102,26 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
 
   const selectedSource = createMemo(() => boardStore.selectedSource)
   const sessionTarget = createMemo(() => activeConversationSessionTarget())
+  // Loaded message identities invalidate the full-history report; their window
+  // cardinality is never used as a conversation count.
+  const contextRefreshTarget = createMemo(
+    () => {
+      publishedCardTreeVersion()
+      const target = sessionTarget()
+      const targetKey = appStore.connected && target ? JSON.stringify([target.sessionID, target.directory]) : ""
+      return {
+        targetKey,
+        messageIDs: targetKey
+          ? projectedConversationMessageFacts([target!.sessionID])
+              .map((message) => message.id)
+              .sort()
+              .join(",")
+          : "",
+      }
+    },
+    undefined,
+    { equals: (previous, next) => previous.targetKey === next.targetKey && previous.messageIDs === next.messageIDs },
+  )
 
   const agentCounts = createMemo(() => {
     const source = selectedSource()
@@ -169,12 +187,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   }
 
   async function refreshSessionContext(): Promise<void> {
+    cancelContextRefresh()
     const target = sessionTarget()
     if (!appStore.connected || !target) {
       setSessionContext(null)
       return
     }
-    cancelContextRefresh()
     const controller = new AbortController()
     contextController = controller
     const authority = captureApiAuthority()
@@ -214,28 +232,24 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     }, GLOBAL_USAGE_SOFT_DEBOUNCE_MS)
   })
 
-  createEffect(() => {
-    const target = sessionTarget()
-    void target
-    setSessionContext(null)
-    if (openPill() !== null && snapshot().effectiveScope === "session") {
+  createEffect(
+    on(contextRefreshTarget, (current, previous) => {
+      if (current.targetKey !== previous?.targetKey) setSessionContext(null)
       void refreshSessionContext()
-    }
-  })
+    }),
+  )
 
-  createEffect(() => {
-    const active = openPill()
-    if (active === null) {
-      cancelContextRefresh()
-      return
-    }
-    if (active === "activity" || active === "context" || snapshot().effectiveScope === "session") {
-      void refreshSessionContext()
-    }
-    if (active === "usage" && snapshot().effectiveScope === "global") {
-      void refreshGlobalToday(true)
-    }
-  })
+  createEffect(
+    on([openPill, () => snapshot().effectiveScope], ([active, scope]) => {
+      if (active === null) return
+      if (active === "activity" || active === "context" || scope === "session") {
+        void refreshSessionContext()
+      }
+      if (active === "usage" && scope === "global") {
+        void refreshGlobalToday(true)
+      }
+    }),
+  )
 
   onCleanup(() => {
     cancelGlobalRefresh()
@@ -245,27 +259,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const locale = createMemo(() => localeTag())
   const liveRunning = createMemo(() => snapshot().activeAgentCount > 0)
 
-  const displayTurns = createMemo(() => {
-    const diag = sessionContext()
-    if (diag && diag.userMessages > 0) return diag.userMessages
-    return snapshot().turnCount
-  })
-
-  const displaySteps = createMemo(() => {
-    const diag = sessionContext()
-    if (diag && diag.assistantMessages > 0) return diag.assistantMessages
-    return snapshot().stepCount
-  })
-
   const activityCountsText = createMemo(() => {
-    const turns = displayTurns()
-    const steps = displaySteps()
-    if (steps <= 0 && !liveRunning()) return ""
-    const safeTurns = Math.max(1, turns)
-    const safeSteps = Math.max(1, steps)
+    const diag = sessionContext()
+    if (!diag) return ""
     return t("floating_hud.stats_counts", {
-      turns: tc("floating_hud.turns_count", safeTurns, { count: safeTurns }),
-      steps: tc("floating_hud.steps_count", safeSteps, { count: safeSteps }),
+      turns: tc("floating_hud.turns_count", diag.userMessages, { count: diag.userMessages }),
+      steps: tc("floating_hud.steps_count", diag.assistantMessages, { count: diag.assistantMessages }),
     })
   })
 
@@ -277,9 +276,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     () => snapshot().kv.billedInputTokens > 0 || snapshot().kv.outputTokens > 0 || snapshot().totalTokens > 0,
   )
 
-  const showContextMeter = createMemo(
-    () => snapshot().canInspectSession && snapshot().context.usedTokens > 0,
-  )
+  const showContextMeter = createMemo(() => snapshot().canInspectSession && snapshot().context.usedTokens > 0)
 
   const hasAnyPill = createMemo(() => showActivityPill() || showUsagePill() || showContextMeter())
   const shouldRenderDock = createMemo(() => Boolean(props.goalHud) || hasAnyPill())
@@ -365,7 +362,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             <span class="oc-stat-pill__label">
               {activityCountsText()}
               <Show when={liveRunning()}>
-                <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                <span class="oc-stat-pill__sep" aria-hidden="true">
+                  ·
+                </span>
                 <span class="oc-stat-pill__live">
                   {tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
                     count: snapshot().activeAgentCount,
@@ -445,9 +444,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     {(tool) => (
                       <>
                         <dt class="oc-stat-dialog__mono">{tool.tool}</dt>
-                        <dd>
-                          {`${tool.calls}× · ${formatCompactChars(tool.outputChars)} · ${tool.sharePct}%`}
-                        </dd>
+                        <dd>{`${tool.calls}× · ${formatCompactChars(tool.outputChars)} · ${tool.sharePct}%`}</dd>
                       </>
                     )}
                   </For>
@@ -471,23 +468,23 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             type="button"
             class="oc-stat-pill"
             data-ui="floating-status-hud-trigger"
-            aria-label={
-              cacheHitPillText()
-                ? `${usageTotalCompact()} · ${cacheHitPillText()}`
-                : usageTotalCompact()
-            }
+            aria-label={cacheHitPillText() ? `${usageTotalCompact()} · ${cacheHitPillText()}` : usageTotalCompact()}
           >
             <Icon name="database" size="standard" />
             <span class="oc-stat-pill__label">
               <Show when={snapshot().effectiveScope === "global"}>
                 <span>{t("floating_hud.scope.global_prefix")}</span>
-                <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                <span class="oc-stat-pill__sep" aria-hidden="true">
+                  ·
+                </span>
               </Show>
               <span>{usageTotalCompact()}</span>
               <Show when={cacheHitPillText()}>
                 {(hitText) => (
                   <>
-                    <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                    <span class="oc-stat-pill__sep" aria-hidden="true">
+                      ·
+                    </span>
                     <span>{hitText()}</span>
                   </>
                 )}
@@ -566,11 +563,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     {t("floating_hud.scope.global")}
                   </button>
                 </div>
-                <button
-                  type="button"
-                  class="oc-stat-dialog__link"
-                  onClick={handleOpenFullUsage}
-                >
+                <button type="button" class="oc-stat-dialog__link" onClick={handleOpenFullUsage}>
                   <span>{t("floating_hud.open_usage")}</span>
                   <Icon name="arrow-up-right" size="compact" />
                 </button>
@@ -596,13 +589,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             data-tone={snapshot().context.tone}
             aria-label={t("floating_hud.context_aria", { value: contextReading() })}
           >
-            <svg
-              class="oc-ctx-ring"
-              viewBox="0 0 14 14"
-              width="14"
-              height="14"
-              aria-hidden="true"
-            >
+            <svg class="oc-ctx-ring" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
               <circle class="oc-ctx-ring__track" cx="7" cy="7" r={RING_RADIUS} />
               <circle
                 class="oc-ctx-ring__fill"
@@ -631,7 +618,9 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                     when={snapshot().context.limitTokens}
                     fallback={`~${formatCompactTokens(snapshot().context.usedTokens)}`}
                   >
-                    {(limit) => `~${formatCompactTokens(snapshot().context.usedTokens)} / ${formatCompactTokens(limit())}`}
+                    {(limit) =>
+                      `~${formatCompactTokens(snapshot().context.usedTokens)} / ${formatCompactTokens(limit())}`
+                    }
                   </Show>
                 </span>
               </div>

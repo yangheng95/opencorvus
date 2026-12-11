@@ -1,5 +1,9 @@
 # 2026-12 Records
 
+- [对话轮次统计一致性：真实页面与业务复核](../../artifacts/2026-12-12-conversation-count-consistency-review.zip)
+
+- [对话轮次统计的一致性](2026-12-12-conversation-count-consistency.md)
+
 - [交互进程跨轮与 Unicode 输出：真实任务复核](../../artifacts/2026-12-12-interactive-process-turns-review.zip)
 
 - [交互进程跨轮继续与 Unicode 输出完整性](2026-12-12-interactive-process-turns.md)
