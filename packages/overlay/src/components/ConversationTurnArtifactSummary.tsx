@@ -131,7 +131,7 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
   return (
     <Show
       when={
-        props.summary.task.status !== "completed" ||
+        props.summary.task.status === "stopped" ||
         outputRows().length > 0 ||
         props.summary.entries.length > 0 ||
         props.summary.providerErrors.length > 0
@@ -154,17 +154,13 @@ export function ConversationTurnArtifactSummary(props: { summary: Summary; onCon
           </div>
         </header>
 
-        <Show when={props.summary.task.status !== "completed"}>
+        <Show when={props.summary.task.status === "stopped"}>
           <div
             class="conversation-artifact-summary__outcome"
             data-status={props.summary.task.status}
-            role={props.summary.task.status === "failed" ? "alert" : "status"}
+            role="status"
           >
-            <strong>
-              {t(
-                props.summary.task.status === "failed" ? "chat.artifacts.task_failed" : "chat.artifacts.task_cancelled",
-              )}
-            </strong>
+            <strong>{t("chat.artifacts.task_stopped")}</strong>
             <Show when={props.summary.task.reason}>{(reason) => <span>{reason()}</span>}</Show>
           </div>
         </Show>

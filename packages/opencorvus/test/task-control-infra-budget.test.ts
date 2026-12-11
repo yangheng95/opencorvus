@@ -4,7 +4,6 @@ import { exactEngineArtifactLocator } from "@/artifact-catalog"
 import { resolveDispatchOccurrenceAuthority } from "@/engine/dispatch-lineage"
 import { EngineArtifactTable, EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
 import { recordTaskInfrastructureError } from "@/engine/persist"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import {
   dispatchTaskLoop,
   TASK_EPOCH_INFRASTRUCTURE_INGRESS_BUDGET,
@@ -37,7 +36,6 @@ function seedTask(rootSessionID: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID, sessionID: rootSessionID, now, source: "test.budget" })
   })
   return taskID
 }

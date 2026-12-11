@@ -1,7 +1,6 @@
 import { missionCompletionExecution } from "../script/mission-settlement"
 import { afterEach, describe, expect, test } from "bun:test"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProtocolDeliveryReceiptTable, ProtocolInboxTable } from "@/protocol/protocol.sql"
@@ -735,17 +734,16 @@ describe("Mission Task duplex snapshot", () => {
             request: "Project current control facts",
             time_created: now,
           }).run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.duplex" })
           ProtocolStore.appendEventInTransaction({
             kind: "event",
-            type: "task.completed",
+            type: "task.settled",
             aggregate: "task",
             aggregate_id: taskID,
-            task_id: null,
+            task_id: taskID,
             session_id: root.id,
             source: "test.duplex",
             emitted_at: now + 1,
-            payload: { execution_epoch: 1 },
+            payload: { taskID, summary: "Duplex snapshot settled" },
           })
           const deliveryEvent = ProtocolStore.appendEventInTransaction({
             kind: "event",
@@ -778,7 +776,7 @@ describe("Mission Task duplex snapshot", () => {
         })
 
         expect(snapshot.tasks).toMatchObject([
-          { id: taskID, lifecycle_status: "completed", time_completed: now + 1 },
+          { id: taskID, activity_status: "inactive" },
         ])
         expect(snapshot.inboxes).toMatchObject([
           {

@@ -1121,15 +1121,14 @@ export type Event =
   | EventSessionUpdated
   | EventSideChatDeleted
   | EventTaskPlanUpdated
-  | EventTaskCancellationRequested
-  | EventTaskCancelled
-  | EventTaskCompleted
   | EventTaskCreated
   | EventTaskDeleted
-  | EventTaskFailed
   | EventTaskInfrastructureFailed
   | EventTaskMessage
   | EventTaskRewound
+  | EventTaskSettled
+  | EventTaskStopRequested
+  | EventTaskStopSettled
   | EventTaskUpdated
   | EventTodoUpdated
   | EventVcsBranchUpdated
@@ -1141,7 +1140,7 @@ export type Event =
 
 export type EventAgentCoordinationAction = {
   properties: {
-    action: "cancel_worker" | "redispatch_worker" | "fail_task" | "ask_user" | "acknowledge_terminal"
+    action: "cancel_worker" | "redispatch_worker" | "ask_user"
     actionID: string
     requestID: string
     responseID: string
@@ -1169,7 +1168,7 @@ export type EventAgentCoordinationRequested = {
 export type EventAgentCoordinationResponded = {
   properties: {
     actionID: string
-    decision: "cancel_worker" | "redispatch" | "fail_task" | "ask_user" | "acknowledge_terminal"
+    decision: "cancel_worker" | "redispatch" | "ask_user"
     requestID: string
     responseID: string
     sessionID: string
@@ -1925,79 +1924,6 @@ export type EventSideChatDeleted = {
   type: "side-chat.deleted"
 }
 
-export type EventTaskCancellationRequested = {
-  properties: {
-    actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
-    execution_epoch: number
-    messageID?: string
-    missionID?: string
-    reason: string
-    summary: string
-    surface:
-      | "api"
-      | "overlay.work_ledger"
-      | "overlay.selected_task"
-      | "overlay.composer_stop"
-      | "overlay.chat_request_stop"
-      | "overlay.interrupt_task"
-      | "overlay.archive_panel"
-      | "panel"
-      | "gateway"
-      | "slack"
-      | "telegram"
-      | "discord"
-      | "feishu"
-      | "whatsapp"
-      | "googlechat"
-      | "msteams"
-      | "line"
-      | "matrix"
-      | "mattermost"
-      | "signal"
-      | "wecom"
-      | "dingtalk"
-      | "clickclack"
-      | "imessage"
-      | "irc"
-      | "nextcloud-talk"
-      | "nostr"
-      | "qqbot"
-      | "raft"
-      | "reef"
-      | "sms"
-      | "synology-chat"
-      | "tlon"
-      | "twitch"
-      | "zalo"
-      | "zalouser"
-      | "right-sidebar"
-      | "orchestrator"
-      | "runtime"
-    toolCallID?: string
-    toolPartID?: string
-  }
-  type: "task.cancellation.requested"
-}
-
-export type EventTaskCancelled = {
-  properties: {
-    error: string
-    execution_epoch: number
-    summary: string
-    taskID: string
-  }
-  type: "task.cancelled"
-}
-
-export type EventTaskCompleted = {
-  properties: {
-    execution_epoch: number
-    summary: string
-    taskID: string
-  }
-  type: "task.completed"
-}
-
 export type EventTaskCreated = {
   properties: {
     summary: string
@@ -2008,22 +1934,10 @@ export type EventTaskCreated = {
 
 export type EventTaskDeleted = {
   properties: {
-    executionEpoch: number
     summary: string
     taskID: string
   }
   type: "task.deleted"
-}
-
-export type EventTaskFailed = {
-  properties: {
-    error: string
-    execution_epoch: number
-    summary: string
-    taskID: string
-    terminalReason?: "interrupted"
-  }
-  type: "task.failed"
 }
 
 export type EventTaskInfrastructureFailed = {
@@ -2115,6 +2029,83 @@ export type EventTaskRewound = {
     taskID: string
   }
   type: "task.rewound"
+}
+
+export type EventTaskSettled = {
+  properties: {
+    assistantMessageID?: string
+    dispositionID: string
+    ingressID: string
+    summary: string
+    taskID: string
+  }
+  type: "task.settled"
+}
+
+export type EventTaskStopRequested = {
+  properties: {
+    actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
+    messageID?: string
+    missionID?: string
+    reason: string
+    stopped_through_epoch: number
+    stopped_through_sequence: number
+    summary: string
+    surface:
+      | "api"
+      | "overlay.work_ledger"
+      | "overlay.selected_task"
+      | "overlay.composer_stop"
+      | "overlay.chat_request_stop"
+      | "overlay.interrupt_task"
+      | "overlay.archive_panel"
+      | "panel"
+      | "gateway"
+      | "slack"
+      | "telegram"
+      | "discord"
+      | "feishu"
+      | "whatsapp"
+      | "googlechat"
+      | "msteams"
+      | "line"
+      | "matrix"
+      | "mattermost"
+      | "signal"
+      | "wecom"
+      | "dingtalk"
+      | "clickclack"
+      | "imessage"
+      | "irc"
+      | "nextcloud-talk"
+      | "nostr"
+      | "qqbot"
+      | "raft"
+      | "reef"
+      | "sms"
+      | "synology-chat"
+      | "tlon"
+      | "twitch"
+      | "zalo"
+      | "zalouser"
+      | "right-sidebar"
+      | "runtime"
+    taskID: string
+    toolCallID?: string
+    toolPartID?: string
+  }
+  type: "task.stop.requested"
+}
+
+export type EventTaskStopSettled = {
+  properties: {
+    reason: string
+    stopped_through_epoch: number
+    stopped_through_sequence: number
+    summary: string
+    taskID: string
+  }
+  type: "task.stop.settled"
 }
 
 export type EventTaskUpdated = {
@@ -4001,8 +3992,7 @@ export type MessageAbortedError = {
         | "task.delete"
         | "task.archive"
         | "panel.cancel_task"
-        | "orchestrator.cancel_task"
-        | "task.lifecycle"
+        | "task.stop"
         | "process.shutdown"
         | "agent.parent_signal"
         | "agent.coordination_signal"
@@ -20607,7 +20597,7 @@ export type GatewayControlActionData = {
          */
         max_bytes?: number
         /**
-         * One to eight exact Completion Decision Message identities or Host-returned continuations, each Message listed once.
+         * One to eight exact Task participant Message identities or Host-returned continuations, each Message listed once.
          */
         messages: Array<{
           /**
@@ -20615,11 +20605,11 @@ export type GatewayControlActionData = {
            */
           byte_offset?: number
           /**
-           * Exact Message ID named by the current Completion Decision.
+           * Exact Message ID belonging to this Task Session.
            */
           messageID: string
           /**
-           * Exact Session ID named by the current Completion Decision.
+           * Exact Session ID belonging to this Task.
            */
           sessionID: string
           /**
@@ -20628,7 +20618,7 @@ export type GatewayControlActionData = {
           text_part_id?: string
         }>
         /**
-         * Terminal source Task in the current Mission lineage.
+         * Source Task in the current Mission lineage.
          */
         taskID: string
       }
@@ -20681,7 +20671,7 @@ export type GatewayControlActionData = {
             }
         >
         /**
-         * Current failed child Task in this Mission lineage.
+         * Current child Task in this Mission lineage.
          */
         taskID: string
       }
@@ -20696,7 +20686,7 @@ export type GatewayControlActionData = {
          */
         task_acceptances: Array<{
           /**
-           * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current terminal occurrence.
+           * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.
            */
           evidence_read_refs: Array<string>
           /**
@@ -20712,15 +20702,15 @@ export type GatewayControlActionData = {
          */
         summary: string
         /**
-         * Complete current child-Task set and exact fully read evidence for each terminal occurrence.
+         * Complete current child-Task set and exact fully read evidence for each settled idle observation.
          */
         task_reviews: Array<{
           /**
-           * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current terminal occurrence.
+           * Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.
            */
           evidence_read_refs: Array<string>
           /**
-           * Current terminal child Task reviewed before blocking this Mission.
+           * Current idle child Task reviewed before blocking this Mission.
            */
           task_id: string
         }>
@@ -21001,7 +20991,7 @@ export type GatewayControlActionData = {
       }
     | {
         /**
-         * Full next ledger, retaining the original reviewed occurrence and all open grants; current_ledger_revision_artifact_id must name the active execution's exact current ledger. Use complete reads bound to the current active Task observation.
+         * Full next ledger, retaining the original reviewed observation anchor and all open grants; current_ledger_revision_artifact_id must name the active repair wave's exact current ledger. Use complete reads bound to the current Task observation.
          */
         acceptance_gap: {
           criteria: Array<
@@ -21025,18 +21015,9 @@ export type GatewayControlActionData = {
                 responsibility:
                   | {
                       /**
-                       * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                       * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                        */
                       kind: "task_owner"
-                    }
-                  | {
-                      /**
-                       * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                       */
-                      failure_reference: {
-                        terminalEventID: string
-                      }
-                      kind: "task_initialization"
                     }
                   | {
                       kind: "workflow_node"
@@ -21069,18 +21050,9 @@ export type GatewayControlActionData = {
                 responsibility:
                   | {
                       /**
-                       * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                       * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                        */
                       kind: "task_owner"
-                    }
-                  | {
-                      /**
-                       * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                       */
-                      failure_reference: {
-                        terminalEventID: string
-                      }
-                      kind: "task_initialization"
                     }
                   | {
                       kind: "workflow_node"
@@ -21113,18 +21085,9 @@ export type GatewayControlActionData = {
                 responsibility:
                   | {
                       /**
-                       * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                       * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                        */
                       kind: "task_owner"
-                    }
-                  | {
-                      /**
-                       * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                       */
-                      failure_reference: {
-                        terminalEventID: string
-                      }
-                      kind: "task_initialization"
                     }
                   | {
                       kind: "workflow_node"
@@ -21155,7 +21118,7 @@ export type GatewayControlActionData = {
       }
     | {
         /**
-         * Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the next execution epoch. The Host renders the visible Mission repair Message from this single structure.
+         * Exact failed or unresolved criteria, preserved acceptances, current ledger revision, workflow ownership, and completely read evidence for the repair wave. The Host renders the visible Mission repair Message from this single structure.
          */
         acceptance_gap: {
           criteria: Array<
@@ -21179,18 +21142,9 @@ export type GatewayControlActionData = {
                 responsibility:
                   | {
                       /**
-                       * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                       * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                        */
                       kind: "task_owner"
-                    }
-                  | {
-                      /**
-                       * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                       */
-                      failure_reference: {
-                        terminalEventID: string
-                      }
-                      kind: "task_initialization"
                     }
                   | {
                       kind: "workflow_node"
@@ -21223,18 +21177,9 @@ export type GatewayControlActionData = {
                 responsibility:
                   | {
                       /**
-                       * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                       * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                        */
                       kind: "task_owner"
-                    }
-                  | {
-                      /**
-                       * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                       */
-                      failure_reference: {
-                        terminalEventID: string
-                      }
-                      kind: "task_initialization"
                     }
                   | {
                       kind: "workflow_node"
@@ -21267,18 +21212,9 @@ export type GatewayControlActionData = {
                 responsibility:
                   | {
                       /**
-                       * The accountable owner of this exact reviewed Task. Use for root-produced work; no worker lineage is invented.
+                       * The accountable owner of this exact reviewed Task. Use for root-produced work or pre-dispatch obligations; no worker lineage is invented.
                        */
                       kind: "task_owner"
-                    }
-                  | {
-                      /**
-                       * Exact failed terminal reference from the reviewed Task before its first dispatch. Use this responsibility when execution failed before any workflow or worker lineage was established; never invent a dispatch lineage. Retain this original reference in later ledger revisions.
-                       */
-                      failure_reference: {
-                        terminalEventID: string
-                      }
-                      kind: "task_initialization"
                     }
                   | {
                       kind: "workflow_node"
@@ -21306,54 +21242,48 @@ export type GatewayControlActionData = {
         }
         action: "resume_task"
         /**
-         * Explicit additional cross-Task evidence to deliver atomically with this same-Task resume. Uses the current Mission's completion-decision or terminal-lifecycle authority. Only this flat source set is imported; provenance references never authorize recursive delivery. Exact existing imports are reused and the accepted receipt records actual mappings.
+         * Explicit additional cross-Task evidence to deliver atomically with this same-Task repair. Provide {authority:'task_artifact',source_task_id,locator}. Only this flat source set is imported; exact existing imports are reused and the accepted receipt records actual mappings.
          */
-        artifact_sources?: Array<
-          | {
-              authority: "completion_decision"
-              source_task_id: string
-            }
-          | {
-              authority: "terminal_lifecycle"
-              locator:
-                | {
-                    artifact_id: string
-                    catalog_revision: number
-                    expected_sha256: string
-                    source: "engine_artifact"
+        artifact_sources?: Array<{
+          authority: "task_artifact"
+          locator:
+            | {
+                artifact_id: string
+                catalog_revision: number
+                expected_sha256: string
+                source: "engine_artifact"
+              }
+            | {
+                snapshot: {
+                  manifest_sha256: string
+                  project_id: string
+                  schema_version: 2
+                  snapshot_id: string
+                  task_id: string
+                }
+                source: "task_artifact_snapshot"
+              }
+            | {
+                ref: {
+                  bytes: number
+                  media_type: string
+                  path: string
+                  sha256: string
+                  snapshot: {
+                    manifest_sha256: string
+                    project_id: string
+                    schema_version: 2
+                    snapshot_id: string
+                    task_id: string
                   }
-                | {
-                    snapshot: {
-                      manifest_sha256: string
-                      project_id: string
-                      schema_version: 2
-                      snapshot_id: string
-                      task_id: string
-                    }
-                    source: "task_artifact_snapshot"
-                  }
-                | {
-                    ref: {
-                      bytes: number
-                      media_type: string
-                      path: string
-                      sha256: string
-                      snapshot: {
-                        manifest_sha256: string
-                        project_id: string
-                        schema_version: 2
-                        snapshot_id: string
-                        task_id: string
-                      }
-                      tree: string
-                    }
-                    source: "task_artifact_resource"
-                  }
-              source_task_id: string
-            }
-        >
+                  tree: string
+                }
+                source: "task_artifact_resource"
+              }
+          source_task_id: string
+        }>
         /**
-         * Completed or failed source Task in the current Mission lineage.
+         * Settled idle source Task in the current Mission lineage.
          */
         taskID: string
       }
@@ -23750,12 +23680,7 @@ export type TaskGlobalListResponses = {
    */
   200: {
     summary: {
-      blocked_tasks: number
-      cancelled_tasks: number
-      completed_tasks: number
-      failed_tasks: number
-      median_completion_ms?: number
-      open_tasks: number
+      inactive_tasks: number
       running_tasks: number
       total_tasks: number
     }
@@ -23796,26 +23721,6 @@ export type TaskGlobalListResponses = {
       } | null
       task: {
         directory?: string
-        executionLifecycle: {
-          epoch: number
-          openedAt: number
-          openedEventID: string
-          previousTerminal?: {
-            epoch: number
-            status: "completed" | "failed" | "cancelled"
-            terminalAt: number
-            terminalError?: string
-            terminalEventID: string
-            terminalReason?: "interrupted"
-          }
-          requestEventID?: string
-          status: "active" | "cancelling" | "completed" | "failed" | "cancelled"
-          taskID: string
-          terminalAt?: number
-          terminalError?: string
-          terminalEventID?: string
-          terminalReason?: "interrupted"
-        }
         id: string
         orderKey: string
         packageRevisionBinding: {
@@ -23832,11 +23737,9 @@ export type TaskGlobalListResponses = {
         requestID?: string
         sessionID?: string | null
         source: string
-        status: "active" | "completed" | "failed" | "cancelled"
-        terminalReason?: "completed" | "failed" | "cancelled" | "interrupted"
+        status: "running" | "inactive"
         time: {
           archived?: number
-          completed?: number
           created: number
           started: number
           updated: number
@@ -25668,13 +25571,11 @@ export type MissionListResponses = {
     }
     tasks: Array<{
       activityStatus: "running" | "inactive"
-      cancellationStatus: "none" | "cancelling" | "cancelled"
-      completed?: number
+      cancellationStatus: "none" | "cancelling"
       created: number
       description: string
       directory: string
       id: string
-      lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -25976,13 +25877,11 @@ export type MissionCreateDraftResponses = {
     }
     tasks: Array<{
       activityStatus: "running" | "inactive"
-      cancellationStatus: "none" | "cancelling" | "cancelled"
-      completed?: number
+      cancellationStatus: "none" | "cancelling"
       created: number
       description: string
       directory: string
       id: string
-      lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -26406,13 +26305,11 @@ export type MissionSetArchivedResponses = {
     }
     tasks: Array<{
       activityStatus: "running" | "inactive"
-      cancellationStatus: "none" | "cancelling" | "cancelled"
-      completed?: number
+      cancellationStatus: "none" | "cancelling"
       created: number
       description: string
       directory: string
       id: string
-      lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -26612,13 +26509,11 @@ export type MissionEditDraftResponses = {
     }
     tasks: Array<{
       activityStatus: "running" | "inactive"
-      cancellationStatus: "none" | "cancelling" | "cancelled"
-      completed?: number
+      cancellationStatus: "none" | "cancelling"
       created: number
       description: string
       directory: string
       id: string
-      lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -26768,7 +26663,6 @@ export type MissionStatusResponses = {
         total: number
       }
       directory?: string
-      error?: string
       executionProjection: {
         occurrences: Array<{
           agent: string
@@ -26815,20 +26709,15 @@ export type MissionStatusResponses = {
           preparedAt?: number
           sessionID: string
         }>
-        taskID: string
-        terminalOccurrences: Array<{
-          epoch: number
-          status: "completed" | "failed" | "cancelled"
-          terminalAt: number
-          terminalError?: string
-          terminalEventID: string
-          terminalReason?: "interrupted"
+        stopBoundaries: Array<{
+          eventID: string
+          settledAt: number
         }>
+        taskID: string
       }
       goals: Array<{
         acceptance: {
           accepted: boolean
-          completionDecisionArtifactID?: string
         }
         activity: {
           activeSessionIDs: Array<string>
@@ -26849,7 +26738,6 @@ export type MissionStatusResponses = {
         revision: number
         title: string
       }>
-      lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
       requirements?: Array<{
@@ -26857,7 +26745,6 @@ export type MissionStatusResponses = {
           accepted: boolean
           acceptedDeliverySliceRevisionIDs: Array<string>
           claimingDeliverySliceRevisionIDs: Array<string>
-          completionDecisionArtifactID?: string
         }
         description: string
         id: string
@@ -26910,7 +26797,6 @@ export type MissionStatusResponses = {
       status: "running" | "inactive"
       taskID: string
       time: {
-        completed?: number
         created: number
         started: number
         updated: number
@@ -27005,13 +26891,11 @@ export type MissionRenameResponses = {
     }
     tasks: Array<{
       activityStatus: "running" | "inactive"
-      cancellationStatus: "none" | "cancelling" | "cancelled"
-      completed?: number
+      cancellationStatus: "none" | "cancelling"
       created: number
       description: string
       directory: string
       id: string
-      lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
       pinned: boolean
       priority: "critical" | "high" | "normal" | "low"
       productPillar: "code" | "work"
@@ -31097,7 +30981,7 @@ export type SessionConversationResponses = {
       task: {
         id: string
         reason?: string
-        status: "completed" | "failed" | "cancelled"
+        status: "settled" | "stopped"
         title: string
       }
       userMessageID: string
@@ -33473,7 +33357,7 @@ export type SessionTurnArtifactsResponses = {
     task: {
       id: string
       reason?: string
-      status: "completed" | "failed" | "cancelled"
+      status: "settled" | "stopped"
       title: string
     }
     userMessageID: string
@@ -34408,50 +34292,44 @@ export type SkillUpdateResponse = SkillUpdateResponses[keyof SkillUpdateResponse
 
 export type TaskCreateData = {
   body: {
-    artifactSources?: Array<
-      | {
-          authority: "completion_decision"
-          source_task_id: string
-        }
-      | {
-          authority: "terminal_lifecycle"
-          locator:
-            | {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
+    artifactSources?: Array<{
+      authority: "task_artifact"
+      locator:
+        | {
+            artifact_id: string
+            catalog_revision: number
+            expected_sha256: string
+            source: "engine_artifact"
+          }
+        | {
+            snapshot: {
+              manifest_sha256: string
+              project_id: string
+              schema_version: 2
+              snapshot_id: string
+              task_id: string
+            }
+            source: "task_artifact_snapshot"
+          }
+        | {
+            ref: {
+              bytes: number
+              media_type: string
+              path: string
+              sha256: string
+              snapshot: {
+                manifest_sha256: string
+                project_id: string
+                schema_version: 2
+                snapshot_id: string
+                task_id: string
               }
-            | {
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                source: "task_artifact_snapshot"
-              }
-            | {
-                ref: {
-                  bytes: number
-                  media_type: string
-                  path: string
-                  sha256: string
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  tree: string
-                }
-                source: "task_artifact_resource"
-              }
-          source_task_id: string
-        }
-    >
+              tree: string
+            }
+            source: "task_artifact_resource"
+          }
+      source_task_id: string
+    }>
     attachments?: Array<
       | {
           filename?: string
@@ -34879,7 +34757,7 @@ export type TaskGetResponses = {
     }
     cancellation?:
       | {
-          actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+          actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
           messageID?: string
           missionID?: string
           reason: string
@@ -34895,7 +34773,6 @@ export type TaskGetResponses = {
             | "mission.archive"
             | "mission.delete"
             | "panel.cancel_task"
-            | "orchestrator.cancel_task"
             | "session.delete"
             | "project.delete"
           status: "cancelling"
@@ -34937,13 +34814,12 @@ export type TaskGetResponses = {
             | "zalo"
             | "zalouser"
             | "right-sidebar"
-            | "orchestrator"
             | "runtime"
           toolCallID?: string
           toolPartID?: string
         }
       | {
-          actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+          actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
           messageID?: string
           missionID?: string
           reason: string
@@ -34951,6 +34827,8 @@ export type TaskGetResponses = {
           requestID: string
           requestedAt: number
           sessionID?: string
+          settledAt: number
+          settledEventID: string
           source:
             | "task.cancel"
             | "task.delete"
@@ -34959,10 +34837,9 @@ export type TaskGetResponses = {
             | "mission.archive"
             | "mission.delete"
             | "panel.cancel_task"
-            | "orchestrator.cancel_task"
             | "session.delete"
             | "project.delete"
-          status: "cancelled"
+          status: "stopped"
           surface:
             | "api"
             | "overlay.work_ledger"
@@ -35001,171 +34878,11 @@ export type TaskGetResponses = {
             | "zalo"
             | "zalouser"
             | "right-sidebar"
-            | "orchestrator"
             | "runtime"
-          terminalAt: number
-          terminalEventID: string
           toolCallID?: string
           toolPartID?: string
         }
-    completionDecision?: {
-      acceptedDeliverySliceRevisionIDs: Array<string>
-      artifactLocator: {
-        artifact_id: string
-        catalog_revision: number
-        expected_sha256: string
-        source: "engine_artifact"
-      }
-      deliverableArtifactLocators: Array<
-        | {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-        | {
-            snapshot: {
-              manifest_sha256: string
-              project_id: string
-              schema_version: 2
-              snapshot_id: string
-              task_id: string
-            }
-            source: "task_artifact_snapshot"
-          }
-        | {
-            ref: {
-              bytes: number
-              media_type: string
-              path: string
-              sha256: string
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              tree: string
-            }
-            source: "task_artifact_resource"
-          }
-      >
-      evidenceLocators: Array<
-        | {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-        | {
-            snapshot: {
-              manifest_sha256: string
-              project_id: string
-              schema_version: 2
-              snapshot_id: string
-              task_id: string
-            }
-            source: "task_artifact_snapshot"
-          }
-        | {
-            ref: {
-              bytes: number
-              media_type: string
-              path: string
-              sha256: string
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              tree: string
-            }
-            source: "task_artifact_resource"
-          }
-        | {
-            session_id: string
-            source: "session"
-          }
-        | {
-            /**
-             * Exact Message ID stored in the paired session_id.
-             */
-            message_id: string
-            /**
-             * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
-             */
-            session_id: string
-            source: "session_message"
-          }
-        | {
-            goal_id: string
-            source: "goal_revision"
-          }
-        | {
-            request_id: string
-            source: "coordination_request"
-          }
-      >
-      orchestratorMessageID: string
-      orchestratorSessionID: string
-      timeRecorded: number
-      toolCallID: string
-      toolPartID: string
-      workflowBinding:
-        | {
-            kind: "direct"
-            package_revision: {
-              id: string
-              namespace: string
-              package_digest: string
-              project_id: string | null
-              scope: "built_in" | "project" | "global"
-              version: string
-            }
-          }
-        | {
-            kind: "virtual_workflow"
-            nodes: Array<{
-              agent_id: string
-              depends_on: Array<string>
-              node_id: string
-            }>
-            package_revision: {
-              id: string
-              namespace: string
-              package_digest: string
-              project_id: string | null
-              scope: "built_in" | "project" | "global"
-              version: string
-            }
-            workflow_id: string
-          }
-    }
     directory?: string
-    error?: string
-    executionLifecycle: {
-      epoch: number
-      openedAt: number
-      openedEventID: string
-      previousTerminal?: {
-        epoch: number
-        status: "completed" | "failed" | "cancelled"
-        terminalAt: number
-        terminalError?: string
-        terminalEventID: string
-        terminalReason?: "interrupted"
-      }
-      requestEventID?: string
-      status: "active" | "cancelling" | "completed" | "failed" | "cancelled"
-      taskID: string
-      terminalAt?: number
-      terminalError?: string
-      terminalEventID?: string
-      terminalReason?: "interrupted"
-    }
     id: string
     metadata?: {
       [key: string]: unknown
@@ -35186,11 +34903,9 @@ export type TaskGetResponses = {
     requestID?: string
     sessionID?: string | null
     source: string
-    status: "active" | "completed" | "failed" | "cancelled"
-    terminalReason?: "completed" | "failed" | "cancelled" | "interrupted"
+    status: "running" | "inactive"
     time: {
       archived?: number
-      completed?: number
       created: number
       started: number
       updated: number
@@ -35574,20 +35289,15 @@ export type TaskBoardResponses = {
         preparedAt?: number
         sessionID: string
       }>
-      taskID: string
-      terminalOccurrences: Array<{
-        epoch: number
-        status: "completed" | "failed" | "cancelled"
-        terminalAt: number
-        terminalError?: string
-        terminalEventID: string
-        terminalReason?: "interrupted"
+      stopBoundaries: Array<{
+        eventID: string
+        settledAt: number
       }>
+      taskID: string
     }
     goals: Array<{
       acceptance: {
         accepted: boolean
-        completionDecisionArtifactID?: string
       }
       acceptanceSpecs?: Array<{
         /**
@@ -35829,7 +35539,6 @@ export type TaskBoardResponses = {
         accepted: boolean
         acceptedDeliverySliceRevisionIDs: Array<string>
         claimingDeliverySliceRevisionIDs: Array<string>
-        completionDecisionArtifactID?: string
       }
       description: string
       id: string
@@ -35895,7 +35604,7 @@ export type TaskBoardResponses = {
       }
       cancellation?:
         | {
-            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
             messageID?: string
             missionID?: string
             reason: string
@@ -35911,7 +35620,6 @@ export type TaskBoardResponses = {
               | "mission.archive"
               | "mission.delete"
               | "panel.cancel_task"
-              | "orchestrator.cancel_task"
               | "session.delete"
               | "project.delete"
             status: "cancelling"
@@ -35953,13 +35661,12 @@ export type TaskBoardResponses = {
               | "zalo"
               | "zalouser"
               | "right-sidebar"
-              | "orchestrator"
               | "runtime"
             toolCallID?: string
             toolPartID?: string
           }
         | {
-            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
             messageID?: string
             missionID?: string
             reason: string
@@ -35967,6 +35674,8 @@ export type TaskBoardResponses = {
             requestID: string
             requestedAt: number
             sessionID?: string
+            settledAt: number
+            settledEventID: string
             source:
               | "task.cancel"
               | "task.delete"
@@ -35975,10 +35684,9 @@ export type TaskBoardResponses = {
               | "mission.archive"
               | "mission.delete"
               | "panel.cancel_task"
-              | "orchestrator.cancel_task"
               | "session.delete"
               | "project.delete"
-            status: "cancelled"
+            status: "stopped"
             surface:
               | "api"
               | "overlay.work_ledger"
@@ -36017,171 +35725,11 @@ export type TaskBoardResponses = {
               | "zalo"
               | "zalouser"
               | "right-sidebar"
-              | "orchestrator"
               | "runtime"
-            terminalAt: number
-            terminalEventID: string
             toolCallID?: string
             toolPartID?: string
           }
-      completionDecision?: {
-        acceptedDeliverySliceRevisionIDs: Array<string>
-        artifactLocator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        deliverableArtifactLocators: Array<
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        >
-        evidenceLocators: Array<
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-          | {
-              session_id: string
-              source: "session"
-            }
-          | {
-              /**
-               * Exact Message ID stored in the paired session_id.
-               */
-              message_id: string
-              /**
-               * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
-               */
-              session_id: string
-              source: "session_message"
-            }
-          | {
-              goal_id: string
-              source: "goal_revision"
-            }
-          | {
-              request_id: string
-              source: "coordination_request"
-            }
-        >
-        orchestratorMessageID: string
-        orchestratorSessionID: string
-        timeRecorded: number
-        toolCallID: string
-        toolPartID: string
-        workflowBinding:
-          | {
-              kind: "direct"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-            }
-          | {
-              kind: "virtual_workflow"
-              nodes: Array<{
-                agent_id: string
-                depends_on: Array<string>
-                node_id: string
-              }>
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              workflow_id: string
-            }
-      }
       directory?: string
-      error?: string
-      executionLifecycle: {
-        epoch: number
-        openedAt: number
-        openedEventID: string
-        previousTerminal?: {
-          epoch: number
-          status: "completed" | "failed" | "cancelled"
-          terminalAt: number
-          terminalError?: string
-          terminalEventID: string
-          terminalReason?: "interrupted"
-        }
-        requestEventID?: string
-        status: "active" | "cancelling" | "completed" | "failed" | "cancelled"
-        taskID: string
-        terminalAt?: number
-        terminalError?: string
-        terminalEventID?: string
-        terminalReason?: "interrupted"
-      }
       id: string
       metadata?: {
         [key: string]: unknown
@@ -36202,11 +35750,9 @@ export type TaskBoardResponses = {
       requestID?: string
       sessionID?: string | null
       source: string
-      status: "active" | "completed" | "failed" | "cancelled"
-      terminalReason?: "completed" | "failed" | "cancelled" | "interrupted"
+      status: "running" | "inactive"
       time: {
         archived?: number
-        completed?: number
         created: number
         started: number
         updated: number
@@ -37187,7 +36733,7 @@ export type TaskCancelResponses = {
    */
   202:
     | {
-        actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+        actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
         messageID?: string
         missionID?: string
         reason: string
@@ -37203,7 +36749,6 @@ export type TaskCancelResponses = {
           | "mission.archive"
           | "mission.delete"
           | "panel.cancel_task"
-          | "orchestrator.cancel_task"
           | "session.delete"
           | "project.delete"
         status: "cancelling"
@@ -37245,13 +36790,12 @@ export type TaskCancelResponses = {
           | "zalo"
           | "zalouser"
           | "right-sidebar"
-          | "orchestrator"
           | "runtime"
         toolCallID?: string
         toolPartID?: string
       }
     | {
-        actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+        actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
         messageID?: string
         missionID?: string
         reason: string
@@ -37259,6 +36803,8 @@ export type TaskCancelResponses = {
         requestID: string
         requestedAt: number
         sessionID?: string
+        settledAt: number
+        settledEventID: string
         source:
           | "task.cancel"
           | "task.delete"
@@ -37267,10 +36813,9 @@ export type TaskCancelResponses = {
           | "mission.archive"
           | "mission.delete"
           | "panel.cancel_task"
-          | "orchestrator.cancel_task"
           | "session.delete"
           | "project.delete"
-        status: "cancelled"
+        status: "stopped"
         surface:
           | "api"
           | "overlay.work_ledger"
@@ -37309,10 +36854,7 @@ export type TaskCancelResponses = {
           | "zalo"
           | "zalouser"
           | "right-sidebar"
-          | "orchestrator"
           | "runtime"
-        terminalAt: number
-        terminalEventID: string
         toolCallID?: string
         toolPartID?: string
       }
@@ -37706,20 +37248,15 @@ export type TaskConversationResponses = {
           preparedAt?: number
           sessionID: string
         }>
-        taskID: string
-        terminalOccurrences: Array<{
-          epoch: number
-          status: "completed" | "failed" | "cancelled"
-          terminalAt: number
-          terminalError?: string
-          terminalEventID: string
-          terminalReason?: "interrupted"
+        stopBoundaries: Array<{
+          eventID: string
+          settledAt: number
         }>
+        taskID: string
       }
       goals: Array<{
         acceptance: {
           accepted: boolean
-          completionDecisionArtifactID?: string
         }
         acceptanceSpecs?: Array<{
           /**
@@ -37961,7 +37498,6 @@ export type TaskConversationResponses = {
           accepted: boolean
           acceptedDeliverySliceRevisionIDs: Array<string>
           claimingDeliverySliceRevisionIDs: Array<string>
-          completionDecisionArtifactID?: string
         }
         description: string
         id: string
@@ -38027,7 +37563,7 @@ export type TaskConversationResponses = {
         }
         cancellation?:
           | {
-              actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+              actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
               messageID?: string
               missionID?: string
               reason: string
@@ -38043,7 +37579,6 @@ export type TaskConversationResponses = {
                 | "mission.archive"
                 | "mission.delete"
                 | "panel.cancel_task"
-                | "orchestrator.cancel_task"
                 | "session.delete"
                 | "project.delete"
               status: "cancelling"
@@ -38085,13 +37620,12 @@ export type TaskConversationResponses = {
                 | "zalo"
                 | "zalouser"
                 | "right-sidebar"
-                | "orchestrator"
                 | "runtime"
               toolCallID?: string
               toolPartID?: string
             }
           | {
-              actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+              actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
               messageID?: string
               missionID?: string
               reason: string
@@ -38099,6 +37633,8 @@ export type TaskConversationResponses = {
               requestID: string
               requestedAt: number
               sessionID?: string
+              settledAt: number
+              settledEventID: string
               source:
                 | "task.cancel"
                 | "task.delete"
@@ -38107,10 +37643,9 @@ export type TaskConversationResponses = {
                 | "mission.archive"
                 | "mission.delete"
                 | "panel.cancel_task"
-                | "orchestrator.cancel_task"
                 | "session.delete"
                 | "project.delete"
-              status: "cancelled"
+              status: "stopped"
               surface:
                 | "api"
                 | "overlay.work_ledger"
@@ -38149,171 +37684,11 @@ export type TaskConversationResponses = {
                 | "zalo"
                 | "zalouser"
                 | "right-sidebar"
-                | "orchestrator"
                 | "runtime"
-              terminalAt: number
-              terminalEventID: string
               toolCallID?: string
               toolPartID?: string
             }
-        completionDecision?: {
-          acceptedDeliverySliceRevisionIDs: Array<string>
-          artifactLocator: {
-            artifact_id: string
-            catalog_revision: number
-            expected_sha256: string
-            source: "engine_artifact"
-          }
-          deliverableArtifactLocators: Array<
-            | {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-            | {
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                source: "task_artifact_snapshot"
-              }
-            | {
-                ref: {
-                  bytes: number
-                  media_type: string
-                  path: string
-                  sha256: string
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  tree: string
-                }
-                source: "task_artifact_resource"
-              }
-          >
-          evidenceLocators: Array<
-            | {
-                artifact_id: string
-                catalog_revision: number
-                expected_sha256: string
-                source: "engine_artifact"
-              }
-            | {
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                source: "task_artifact_snapshot"
-              }
-            | {
-                ref: {
-                  bytes: number
-                  media_type: string
-                  path: string
-                  sha256: string
-                  snapshot: {
-                    manifest_sha256: string
-                    project_id: string
-                    schema_version: 2
-                    snapshot_id: string
-                    task_id: string
-                  }
-                  tree: string
-                }
-                source: "task_artifact_resource"
-              }
-            | {
-                session_id: string
-                source: "session"
-              }
-            | {
-                /**
-                 * Exact Message ID stored in the paired session_id.
-                 */
-                message_id: string
-                /**
-                 * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
-                 */
-                session_id: string
-                source: "session_message"
-              }
-            | {
-                goal_id: string
-                source: "goal_revision"
-              }
-            | {
-                request_id: string
-                source: "coordination_request"
-              }
-          >
-          orchestratorMessageID: string
-          orchestratorSessionID: string
-          timeRecorded: number
-          toolCallID: string
-          toolPartID: string
-          workflowBinding:
-            | {
-                kind: "direct"
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-              }
-            | {
-                kind: "virtual_workflow"
-                nodes: Array<{
-                  agent_id: string
-                  depends_on: Array<string>
-                  node_id: string
-                }>
-                package_revision: {
-                  id: string
-                  namespace: string
-                  package_digest: string
-                  project_id: string | null
-                  scope: "built_in" | "project" | "global"
-                  version: string
-                }
-                workflow_id: string
-              }
-        }
         directory?: string
-        error?: string
-        executionLifecycle: {
-          epoch: number
-          openedAt: number
-          openedEventID: string
-          previousTerminal?: {
-            epoch: number
-            status: "completed" | "failed" | "cancelled"
-            terminalAt: number
-            terminalError?: string
-            terminalEventID: string
-            terminalReason?: "interrupted"
-          }
-          requestEventID?: string
-          status: "active" | "cancelling" | "completed" | "failed" | "cancelled"
-          taskID: string
-          terminalAt?: number
-          terminalError?: string
-          terminalEventID?: string
-          terminalReason?: "interrupted"
-        }
         id: string
         metadata?: {
           [key: string]: unknown
@@ -38334,11 +37709,9 @@ export type TaskConversationResponses = {
         requestID?: string
         sessionID?: string | null
         source: string
-        status: "active" | "completed" | "failed" | "cancelled"
-        terminalReason?: "completed" | "failed" | "cancelled" | "interrupted"
+        status: "running" | "inactive"
         time: {
           archived?: number
-          completed?: number
           created: number
           started: number
           updated: number
@@ -38587,7 +37960,7 @@ export type TaskConversationResponses = {
       task: {
         id: string
         reason?: string
-        status: "completed" | "failed" | "cancelled"
+        status: "settled" | "stopped"
         title: string
       }
       userMessageID: string
@@ -39510,7 +38883,6 @@ export type TaskDebugTaskRootIngressesResponses = {
             expiresAt: number
             ownerOccurrenceID: string
           }>
-          decisionGapStepIDs: Array<string>
           decisions: Array<{
             assistantMessageID: string
             command: string
@@ -39534,7 +38906,7 @@ export type TaskDebugTaskRootIngressesResponses = {
                 state: "exhausted"
               }
             | {
-                boundary: "cancelled" | "closed" | "reopened" | "deleted"
+                boundary: "stopped" | "deleted"
                 state: "terminal_inapplicable"
               }
             | {
@@ -39963,7 +39335,6 @@ export type TaskProgressResponses = {
     goals: Array<{
       acceptance: {
         accepted: boolean
-        completionDecisionArtifactID?: string
       }
       acceptanceSpecs?: Array<{
         /**
@@ -40165,7 +39536,6 @@ export type TaskProgressResponses = {
       payload?: {
         [key: string]: unknown
       }
-      status: "created" | "active" | "completed" | "failed" | "cancelled"
       summary: string
       taskID: string
       time: {
@@ -40189,7 +39559,7 @@ export type TaskProgressResponses = {
       }
       cancellation?:
         | {
-            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
             messageID?: string
             missionID?: string
             reason: string
@@ -40205,7 +39575,6 @@ export type TaskProgressResponses = {
               | "mission.archive"
               | "mission.delete"
               | "panel.cancel_task"
-              | "orchestrator.cancel_task"
               | "session.delete"
               | "project.delete"
             status: "cancelling"
@@ -40247,13 +39616,12 @@ export type TaskProgressResponses = {
               | "zalo"
               | "zalouser"
               | "right-sidebar"
-              | "orchestrator"
               | "runtime"
             toolCallID?: string
             toolPartID?: string
           }
         | {
-            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation" | "orchestrator"
+            actor: "user" | "control_agent" | "mission" | "right_sidebar_conversation"
             messageID?: string
             missionID?: string
             reason: string
@@ -40261,6 +39629,8 @@ export type TaskProgressResponses = {
             requestID: string
             requestedAt: number
             sessionID?: string
+            settledAt: number
+            settledEventID: string
             source:
               | "task.cancel"
               | "task.delete"
@@ -40269,10 +39639,9 @@ export type TaskProgressResponses = {
               | "mission.archive"
               | "mission.delete"
               | "panel.cancel_task"
-              | "orchestrator.cancel_task"
               | "session.delete"
               | "project.delete"
-            status: "cancelled"
+            status: "stopped"
             surface:
               | "api"
               | "overlay.work_ledger"
@@ -40311,171 +39680,11 @@ export type TaskProgressResponses = {
               | "zalo"
               | "zalouser"
               | "right-sidebar"
-              | "orchestrator"
               | "runtime"
-            terminalAt: number
-            terminalEventID: string
             toolCallID?: string
             toolPartID?: string
           }
-      completionDecision?: {
-        acceptedDeliverySliceRevisionIDs: Array<string>
-        artifactLocator: {
-          artifact_id: string
-          catalog_revision: number
-          expected_sha256: string
-          source: "engine_artifact"
-        }
-        deliverableArtifactLocators: Array<
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-        >
-        evidenceLocators: Array<
-          | {
-              artifact_id: string
-              catalog_revision: number
-              expected_sha256: string
-              source: "engine_artifact"
-            }
-          | {
-              snapshot: {
-                manifest_sha256: string
-                project_id: string
-                schema_version: 2
-                snapshot_id: string
-                task_id: string
-              }
-              source: "task_artifact_snapshot"
-            }
-          | {
-              ref: {
-                bytes: number
-                media_type: string
-                path: string
-                sha256: string
-                snapshot: {
-                  manifest_sha256: string
-                  project_id: string
-                  schema_version: 2
-                  snapshot_id: string
-                  task_id: string
-                }
-                tree: string
-              }
-              source: "task_artifact_resource"
-            }
-          | {
-              session_id: string
-              source: "session"
-            }
-          | {
-              /**
-               * Exact Message ID stored in the paired session_id.
-               */
-              message_id: string
-              /**
-               * Exact producing Session ID for message_id; do not substitute the current caller Session unless it produced that Message.
-               */
-              session_id: string
-              source: "session_message"
-            }
-          | {
-              goal_id: string
-              source: "goal_revision"
-            }
-          | {
-              request_id: string
-              source: "coordination_request"
-            }
-        >
-        orchestratorMessageID: string
-        orchestratorSessionID: string
-        timeRecorded: number
-        toolCallID: string
-        toolPartID: string
-        workflowBinding:
-          | {
-              kind: "direct"
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-            }
-          | {
-              kind: "virtual_workflow"
-              nodes: Array<{
-                agent_id: string
-                depends_on: Array<string>
-                node_id: string
-              }>
-              package_revision: {
-                id: string
-                namespace: string
-                package_digest: string
-                project_id: string | null
-                scope: "built_in" | "project" | "global"
-                version: string
-              }
-              workflow_id: string
-            }
-      }
       directory?: string
-      error?: string
-      executionLifecycle: {
-        epoch: number
-        openedAt: number
-        openedEventID: string
-        previousTerminal?: {
-          epoch: number
-          status: "completed" | "failed" | "cancelled"
-          terminalAt: number
-          terminalError?: string
-          terminalEventID: string
-          terminalReason?: "interrupted"
-        }
-        requestEventID?: string
-        status: "active" | "cancelling" | "completed" | "failed" | "cancelled"
-        taskID: string
-        terminalAt?: number
-        terminalError?: string
-        terminalEventID?: string
-        terminalReason?: "interrupted"
-      }
       id: string
       metadata?: {
         [key: string]: unknown
@@ -40496,11 +39705,9 @@ export type TaskProgressResponses = {
       requestID?: string
       sessionID?: string | null
       source: string
-      status: "active" | "completed" | "failed" | "cancelled"
-      terminalReason?: "completed" | "failed" | "cancelled" | "interrupted"
+      status: "running" | "inactive"
       time: {
         archived?: number
-        completed?: number
         created: number
         started: number
         updated: number
@@ -40855,7 +40062,6 @@ export type TaskStatusResponses = {
       total: number
     }
     directory?: string
-    error?: string
     executionProjection: {
       occurrences: Array<{
         agent: string
@@ -40902,20 +40108,15 @@ export type TaskStatusResponses = {
         preparedAt?: number
         sessionID: string
       }>
-      taskID: string
-      terminalOccurrences: Array<{
-        epoch: number
-        status: "completed" | "failed" | "cancelled"
-        terminalAt: number
-        terminalError?: string
-        terminalEventID: string
-        terminalReason?: "interrupted"
+      stopBoundaries: Array<{
+        eventID: string
+        settledAt: number
       }>
+      taskID: string
     }
     goals: Array<{
       acceptance: {
         accepted: boolean
-        completionDecisionArtifactID?: string
       }
       activity: {
         activeSessionIDs: Array<string>
@@ -40936,7 +40137,6 @@ export type TaskStatusResponses = {
       revision: number
       title: string
     }>
-    lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
     priority: "critical" | "high" | "normal" | "low"
     productPillar: "code" | "work"
     requirements?: Array<{
@@ -40944,7 +40144,6 @@ export type TaskStatusResponses = {
         accepted: boolean
         acceptedDeliverySliceRevisionIDs: Array<string>
         claimingDeliverySliceRevisionIDs: Array<string>
-        completionDecisionArtifactID?: string
       }
       description: string
       id: string
@@ -40997,7 +40196,6 @@ export type TaskStatusResponses = {
     status: "running" | "inactive"
     taskID: string
     time: {
-      completed?: number
       created: number
       started: number
       updated: number
@@ -41396,7 +40594,7 @@ export type TaskTurnArtifactsResponses = {
     task: {
       id: string
       reason?: string
-      status: "completed" | "failed" | "cancelled"
+      status: "settled" | "stopped"
       title: string
     }
     userMessageID: string
@@ -41431,12 +40629,7 @@ export type TaskListResponses = {
       worktree: string
     }
     summary: {
-      blocked_tasks: number
-      cancelled_tasks: number
-      completed_tasks: number
-      failed_tasks: number
-      median_completion_ms?: number
-      open_tasks: number
+      inactive_tasks: number
       running_tasks: number
       total_tasks: number
     }
@@ -41477,26 +40670,6 @@ export type TaskListResponses = {
       } | null
       task: {
         directory?: string
-        executionLifecycle: {
-          epoch: number
-          openedAt: number
-          openedEventID: string
-          previousTerminal?: {
-            epoch: number
-            status: "completed" | "failed" | "cancelled"
-            terminalAt: number
-            terminalError?: string
-            terminalEventID: string
-            terminalReason?: "interrupted"
-          }
-          requestEventID?: string
-          status: "active" | "cancelling" | "completed" | "failed" | "cancelled"
-          taskID: string
-          terminalAt?: number
-          terminalError?: string
-          terminalEventID?: string
-          terminalReason?: "interrupted"
-        }
         id: string
         orderKey: string
         packageRevisionBinding: {
@@ -41513,11 +40686,9 @@ export type TaskListResponses = {
         requestID?: string
         sessionID?: string | null
         source: string
-        status: "active" | "completed" | "failed" | "cancelled"
-        terminalReason?: "completed" | "failed" | "cancelled" | "interrupted"
+        status: "running" | "inactive"
         time: {
           archived?: number
-          completed?: number
           created: number
           started: number
           updated: number
@@ -41966,14 +41137,12 @@ export type WorkLedgerListResponses = {
           tasks: Array<{
             activityStatus: "running" | "inactive"
             archived?: number
-            cancellationStatus: "none" | "cancelling" | "cancelled"
-            completed?: number
+            cancellationStatus: "none" | "cancelling"
             created: number
             description: string
             directory: string
             id: string
             kind: "task"
-            lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
             missionID: string
             missionSessionID: string
             pendingInteractions: number
@@ -41991,14 +41160,12 @@ export type WorkLedgerListResponses = {
       | {
           activityStatus: "running" | "inactive"
           archived?: number
-          cancellationStatus: "none" | "cancelling" | "cancelled"
-          completed?: number
+          cancellationStatus: "none" | "cancelling"
           created: number
           description: string
           directory: string
           id: string
           kind: "task"
-          lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
           missionID?: string
           missionSessionID?: string
           pendingInteractions: number
@@ -42087,14 +41254,12 @@ export type WorkLedgerListArchivedResponses = {
           tasks: Array<{
             activityStatus: "running" | "inactive"
             archived?: number
-            cancellationStatus: "none" | "cancelling" | "cancelled"
-            completed?: number
+            cancellationStatus: "none" | "cancelling"
             created: number
             description: string
             directory: string
             id: string
             kind: "task"
-            lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
             missionID: string
             missionSessionID: string
             pendingInteractions: number
@@ -42112,14 +41277,12 @@ export type WorkLedgerListArchivedResponses = {
       | {
           activityStatus: "running" | "inactive"
           archived?: number
-          cancellationStatus: "none" | "cancelling" | "cancelled"
-          completed?: number
+          cancellationStatus: "none" | "cancelling"
           created: number
           description: string
           directory: string
           id: string
           kind: "task"
-          lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
           missionID?: string
           missionSessionID?: string
           pendingInteractions: number
@@ -42404,14 +41567,12 @@ export type WorkLedgerSelectionResponses = {
         tasks: Array<{
           activityStatus: "running" | "inactive"
           archived?: number
-          cancellationStatus: "none" | "cancelling" | "cancelled"
-          completed?: number
+          cancellationStatus: "none" | "cancelling"
           created: number
           description: string
           directory: string
           id: string
           kind: "task"
-          lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
           missionID: string
           missionSessionID: string
           pendingInteractions: number
@@ -42429,14 +41590,12 @@ export type WorkLedgerSelectionResponses = {
     | {
         activityStatus: "running" | "inactive"
         archived?: number
-        cancellationStatus: "none" | "cancelling" | "cancelled"
-        completed?: number
+        cancellationStatus: "none" | "cancelling"
         created: number
         description: string
         directory: string
         id: string
         kind: "task"
-        lifecycleStatus: "active" | "completed" | "failed" | "cancelled"
         missionID?: string
         missionSessionID?: string
         pendingInteractions: number

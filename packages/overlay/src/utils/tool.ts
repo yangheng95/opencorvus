@@ -417,7 +417,6 @@ const TOOL_PRESENTATIONS: { names: string[]; icon: IconName; label: string }[] =
   { names: ["send_mailbox_message"], icon: "avatar-assistant", label: "tool.action.send_notification" },
   { names: ["scheduler_message"], icon: "avatar-assistant", label: "tool.action.scheduler_message" },
   { names: ["manage_task"], icon: "tasks", label: "tool.action.manage_task" },
-  { names: ["no_action"], icon: "tasks", label: "tool.action.no_action" },
   { names: ["mission_state"], icon: "tasks", label: "tool.action.mission_state" },
   { names: ["artifact_search"], icon: "search", label: "tool.action.artifact_search" },
   { names: ["artifact_read"], icon: "file-document", label: "tool.action.artifact_read" },
@@ -452,9 +451,6 @@ const toolPresentations = new Map(
 )
 
 const MANAGE_TASK_ACTION_LABELS = new Map([
-  ["complete_task", "tool.manage_task.complete_task"],
-  ["fail_task", "tool.manage_task.fail_task"],
-  ["cancel_task", "tool.manage_task.cancel_task"],
   ["add_goal", "tool.manage_task.add_goal"],
   ["modify_goal", "tool.manage_task.modify_goal"],
   ["delete_goal", "tool.manage_task.delete_goal"],

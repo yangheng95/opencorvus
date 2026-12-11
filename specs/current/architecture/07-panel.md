@@ -4728,18 +4728,16 @@ shortcut to that same panel. Task acceptance remains the separate TaskBoard Goal
 panel; ordinary Chat/Work and Mission deliveries never require a synthetic Task.
 Both inventory entries open the same exact resources without another registry or
 publication protocol. Resource-free summaries retain their actual
-records, provider errors and failed/cancelled outcome. A completed summary with
+records, provider errors and stopped outcome. A settled summary with
 no resources, records or provider errors adds no file card to the original
-assistant reply; the actual narrative and completion remain their message and
-lifecycle projections. Meaningful summaries report actual download availability
-without inferring a required document. Task completion
-and review retain the exact request and occurrence contracts.
+assistant reply; the actual narrative remains its message projection.
+Meaningful summaries report actual download availability without inferring
+a required document.
 
 When a Task requests a conversational answer, the Orchestrator emits that
-requested content in its natural assistant Message before the terminal
-`manage_task action=complete_task` call. Successful completion parks the current
-Turn. The completion summary remains the acceptance decision, and selected
-worker Messages remain evidence; the panel renders each real participant's
+requested content directly in its natural assistant Message and finishes
+normally without calling any terminal lifecycle Tool. Selected worker
+Messages remain evidence; the panel renders each real participant's
 content through its existing projection. File resources and external-action
 deliveries retain their existing contracts.
 
@@ -8096,24 +8094,21 @@ Requirements, architecture, review, verification, and Host observations remain
 separate artifact rows with stable identities. Board lists the relevant facts
 and their explicit references; it does not select a Task-current Spec, Plan,
 Acceptance Candidate, mutable Goal acceptance, verification row, worktree, or Git
-state. Each Task completion appends a typed `task_completion_decision` artifact
-with the real Orchestrator message/tool identity and Task-owned evidence refs.
-The Board projects only the decision whose artifact timestamp exactly matches
-the current Task terminal timestamp; reopen preserves earlier decisions. The
-artifact does not copy the narrative assistant summary or create a delivery
-closure.
+state. Task execution has no terminal `task_completion_decision` lifecycle
+artifact; formal Mission acceptance and blocking are owned by the Mission
+control tools (`panel_complete_mission` / `panel_block_mission`) grounded in
+the current immutable `TaskObservationAnchor` and completely read evidence.
 
 `TaskBoardGoal` has stable `goalID`, `deliverySliceID`, current immutable
 `deliverySliceRevisionID`, revision number, optional `priorRevisionID`,
 `orderKey`, title/objective, kind, owned paths, order index, priority,
-acceptance specifications, and three independent read-only fact facets.
+acceptance specifications, and read-only fact facets.
 `activity` reports only Sessions and evidence Artifacts whose immutable lineage
 explicitly names the exact revision; an empty subject list is zero-Slice.
 `reviewAssociations` preserves the review Artifact and its review-wide judgment
-without turning it into a per-Slice verdict. `acceptance` is true only when the
-current terminal Task Completion Decision explicitly names the current revision.
-Workflow counts remain Task-level facts. Older-revision evidence remains visible
-history but cannot satisfy the current row.
+without turning it into a per-Slice verdict. Workflow counts remain Task-level
+facts. Older-revision evidence remains visible history but cannot satisfy the
+current row.
 
 Environment Information and the Goals workbench project that same ordered Goal
 list without copying it. Activating an Environment Goal opens the existing Goals

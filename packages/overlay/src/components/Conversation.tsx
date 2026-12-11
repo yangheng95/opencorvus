@@ -10,7 +10,7 @@ import { t } from "../utils/i18n"
 import { topLevelCardIDForCard } from "../utils/card-tree"
 import { setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
 import { captureConversationReadingAnchor, conversationReadingAnchorOwner, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
-import { taskLifecycleStatusOrIdleLabel } from "../utils/status-labels"
+import { taskActivityStatusOrIdleLabel } from "../utils/status-labels"
 import { StoreCardNode } from "./StoreCardNode"
 import {
   canLoadOlderConversationHistory,
@@ -740,7 +740,7 @@ export function Conversation(props: {
   const selectedTaskStatus = () => {
     if (isSessionSource()) return String(sessionBoard()?.status || "")
     const item = selectedTaskItem() || taskContextItem()
-    if (item?._pending) return "active"
+    if (item?._pending) return "running"
     return String(item?.task?.status || selectedBoardTask()?.status || "")
   }
   const selectedTaskPresentationStatus = () => selectedTaskStatus().trim() || "idle"
@@ -1138,10 +1138,10 @@ export function Conversation(props: {
               <span class="chat-empty-status">
                 <StatusIndicator
                   status={selectedTaskPresentationStatus()}
-                  label={taskLifecycleStatusOrIdleLabel(selectedTaskStatus())}
+                  label={taskActivityStatusOrIdleLabel(selectedTaskStatus())}
                   aria-hidden="true"
                 />
-                <span>{taskLifecycleStatusOrIdleLabel(selectedTaskStatus())}</span>
+                <span>{taskActivityStatusOrIdleLabel(selectedTaskStatus())}</span>
               </span>
               <Show when={selectedTaskDirectoryText()}>
                 <span class="chat-empty-path">{selectedTaskDirectoryText()}</span>

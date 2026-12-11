@@ -126,9 +126,10 @@ const TASK_LIST_PROJECTION_EVENT_TYPES = new Set([
   "task.created",
   "task.updated",
   "task.started",
-  "task.completed",
-  "task.failed",
-  "task.cancelled",
+  "task.settled",
+  "task.infrastructure.failed",
+  "task.stop.requested",
+  "task.stop.settled",
   "task.rewound",
   "task.deleted",
   "task.archived",
@@ -402,7 +403,7 @@ export const EngineRoutes = lazy(() =>
         summary: "Get task status",
         description:
           "Collect current Task activity from the Task Board projection, including diagnostic lifecycle, Requirement acceptance, and per-Slice fact facets. " +
-          'The Task `status` field is normalized to "running" or "inactive"; each Goal detail independently exposes exact activity associations, review associations, and Completion Decision acceptance. Raw active, completed, failed, and cancelled lifecycle facts remain available only as lifecycleStatus.',
+          'The Task `status` field is normalized to "running" or "inactive"; each Goal detail independently exposes exact activity and review associations.',
         operationId: "task.status",
         responses: {
           200: {

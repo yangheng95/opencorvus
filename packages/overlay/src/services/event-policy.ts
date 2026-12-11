@@ -23,7 +23,7 @@ const TREE_WRITER_NOOP_TYPES = new Set([
   "session.bridge.persist_failed",
   "task.replay_expired",
   "task.live_replay_expired",
-  "task.cancellation.requested",
+  "task.stop.requested",
   "agent.updated",
   "message.created",
   "message.injected",
@@ -72,9 +72,7 @@ const TREE_WRITER_NOOP_TYPES = new Set([
 const TREE_WRITER_PASS_THROUGH_PREFIXES = [] as const
 
 const TREE_WRITER_PASS_THROUGH_EXACT_TYPES = new Set([
-  "task.failed",
   "task.infrastructure.failed",
-  "task.cancelled",
   "task.rewound",
   "task.message",
   "agent.coordination.requested",
@@ -87,7 +85,8 @@ const TREE_WRITER_PROJECTED_EXACT_TYPES = new Set([
   "message.part.delta",
   "task.created",
   "task.updated",
-  "task.completed",
+  "task.settled",
+  "task.stop.settled",
   "goal.created",
   "interaction.requested",
   "interaction.resolved",
@@ -114,14 +113,12 @@ const TREE_WRITER_PROJECTED_EXACT_TYPES = new Set([
 ])
 
 const BOARD_INVALIDATING_EXACT_TYPES = new Set([
-  "task.execution.opened",
-  "task.execution.reopened",
   "task.created",
   "task.updated",
-  "task.completed",
-  "task.failed",
+  "task.settled",
+  "task.stop.requested",
+  "task.stop.settled",
   "task.infrastructure.failed",
-  "task.cancelled",
   "mission.execution.closure",
   "artifact.persisted",
   "agent.execution.lifecycle",

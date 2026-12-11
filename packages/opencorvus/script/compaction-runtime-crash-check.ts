@@ -391,14 +391,7 @@ const provider = Bun.serve({
       }
       if (generation === "before" && item.stage !== "exercise") {
         assert.equal(compaction, false, "Setup input completes before the pressure exercise")
-        if (ownerKind === "mission")
-          return text(`Recorded ${item.name} ${item.stage} setup input. Await next user input.`)
-        const opened = snapshot.events.findLast((event) => event.type === "task.execution.opened")!
-        assert(opened, "Real Task execution owns setup input")
-        return call("no_action", `setup_${item.stage}_${item.name}`, {
-          observed_task: { epoch: 1, status: "active", openedEventID: opened.id, terminalEventID: null },
-          reason: `Recorded ${item.stage} input; the caller will supply the next bounded user request.`,
-        })
+        return text(`Recorded ${item.name} ${item.stage} setup input. Await next user input.`)
       }
       if (compaction) {
         item.summaries++
@@ -565,21 +558,18 @@ const provider = Bun.serve({
           snapshot.promptOwners.find((owner) => owner.session_id === sessionID)?.owner_pid,
           backend.child.pid,
         )
-        const opened = snapshot.events.find((e) => e.type === `${ownerKind}.execution.opened`)!
+        if (ownerKind === "task") {
+          return text(`Recovered ${item.trace}, next_offset=17031, bounded Task settled.`)
+        }
+        const opened = snapshot.events.find((e) => e.type === "mission.execution.opened")!
         assert(opened, "Original execution lifecycle required")
-        if (ownerKind === "mission" && snapshot.tools.some((tool) => tool.data.callID === `recovered_${item.name}`))
+        if (snapshot.tools.some((tool) => tool.data.callID === `recovered_${item.name}`))
           return text(`Recovered ${item.trace}, next_offset=17031, bounded Mission complete.`)
-        toolName = ownerKind === "task" ? "no_action" : "panel_complete_mission"
-        input =
-          ownerKind === "task"
-            ? {
-                observed_task: { epoch: 1, status: "active", openedEventID: opened.id, terminalEventID: null },
-                reason: "Recovered exact evidence after the isolated checkpoint interruption.",
-              }
-            : {
-                summary: `Recovered ${item.trace}, next_offset=17031; bounded coordination complete.`,
-                task_acceptances: [],
-              }
+        toolName = "panel_complete_mission"
+        input = {
+          summary: `Recovered ${item.trace}, next_offset=17031; bounded coordination complete.`,
+          task_acceptances: [],
+        }
         callID = `recovered_${item.name}`
       }
       return call(
@@ -670,19 +660,8 @@ try {
       const snapshots = cases.map(facts)
       const done = cases.every((item, index) => {
         const snapshot = snapshots[index]!
-        if (ownerKind === "task") {
-          const tool = snapshot.tools.find((value) => value.data.callID === `setup_${stage}_${item.name}`)
-          return (
-            tool &&
-            snapshot.outcomes.some(
-              (value) => value.request_part_id === tool.id && value.data.outcome === "completed",
-            ) &&
-            snapshot.messages.some(
-              (value) => value.id === tool.message_id && typeof value.data.time.completed === "number",
-            )
-          )
-        }
         const text = `Recorded ${item.name} ${stage} setup input. Await next user input.`
+        const expectedAuthor = ownerKind === "task" ? "orchestrator" : "mission"
         return snapshot.parts.some(
           (part) =>
             part.data.type === "text" &&
@@ -690,7 +669,7 @@ try {
             snapshot.messages.some(
               (message) =>
                 message.id === part.message_id &&
-                message.data.author === "mission" &&
+                message.data.author === expectedAuthor &&
                 typeof message.data.time.completed === "number",
             ),
         )
@@ -792,9 +771,30 @@ try {
     const snapshots = cases.map(facts)
     const complete = cases.every((item, index) => {
       const snap = snapshots[index]!
+      if (item.recoveredRequests === 0) return false
+      if (ownerKind === "task") {
+        const settledReply = snap.messages.find(
+          (message) =>
+            message.data.role === "assistant" &&
+            message.data.time?.completed !== undefined &&
+            message.data.time.created >= backend.startedAt &&
+            snap.parts.some(
+              (part) =>
+                part.message_id === message.id &&
+                part.data.type === "text" &&
+                typeof part.data.text === "string" &&
+                part.data.text.includes(`Recovered ${item.trace}`),
+            ),
+        )
+        return Boolean(
+          settledReply &&
+            snap.taskEvents.some(
+              (event) => event.type === "task.settled" && event.payload?.assistantMessageID === settledReply.id,
+            ),
+        )
+      }
       const tool = snap.tools.find((tool) => tool.data.callID === `recovered_${item.name}`)
       return (
-        item.recoveredRequests > 0 &&
         tool &&
         snap.outcomes.some((outcome) => outcome.request_part_id === tool.id && outcome.data.outcome === "completed") &&
         snap.messages.find((message) => message.id === tool.message_id)?.data.time.completed !== undefined

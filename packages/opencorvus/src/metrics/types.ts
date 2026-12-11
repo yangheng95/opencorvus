@@ -111,8 +111,6 @@ export const MetricUnavailableReasonCode = z.enum([
 ])
 export type MetricUnavailableReasonCode = z.infer<typeof MetricUnavailableReasonCode>
 
-const GitObjectID = z.string().regex(/^[a-f0-9]{40}([a-f0-9]{24})?$/)
-
 /**
  * The measured Trial, fixed by its canonical run-evidence resource. The
  * evaluating Task owns the attempt; this names what the attempt observed.
@@ -123,7 +121,13 @@ export const MetricSubjectIdentity = z
     trial_task_id: z.string().min(1),
     canonical_sha256: z.string().regex(/^[a-f0-9]{64}$/),
     result: z.discriminatedUnion("kind", [
-      z.object({ kind: z.literal("terminal_git"), commit: GitObjectID, tree: GitObjectID }).strict(),
+      z
+        .object({
+          kind: z.literal("terminal_git"),
+          commit: z.string().regex(/^[a-f0-9]{40}([a-f0-9]{24})?$/),
+          tree: z.string().regex(/^[a-f0-9]{40}([a-f0-9]{24})?$/),
+        })
+        .strict(),
       z
         .object({
           kind: z.literal("live_observation"),

@@ -4,9 +4,7 @@ import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { TestHooks as Ingress, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
 import * as Projection from "@/engine/task-package-projection"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
 import { Orchestrator, currentOrchestratorControlMessage } from "@/orchestrator/agent"
-import { noActionTaskObservation } from "@/orchestrator/no-action-tool"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
@@ -57,24 +55,8 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
             heldScope.resolve()
             await releaseScope.promise
           }
-          const action = !firstBudget && !firstScope && body.tools?.some((tool: any) => tool.function?.name === "no_action")
-          const task = action ? Database.use((db) => db.select().from(EngineTaskTable).get())! : undefined
           const text = isMemory ? controlledMemoryReply(messages) : "Local input delivered."
-          const toolCall = action
-            ? {
-                index: 0,
-                id: `local_input_${++calls}`,
-                type: "function",
-                function: {
-                  name: "no_action",
-                  arguments: JSON.stringify({
-                    reason: "Local status input answered.",
-                    observed_task: noActionTaskObservation(taskLifecycleProjection(task!.id)),
-                  }),
-                },
-              }
-            : undefined
-          const chunks = [{ role: "assistant" }, toolCall ? { tool_calls: [toolCall] } : { content: text }].map(
+          const chunks = [{ role: "assistant" }, { content: text }].map(
             (delta) => ({
               id: "local-input-runtime",
               object: "chat.completion.chunk",
@@ -88,7 +70,7 @@ test("operator inputs move to their exact runtime reply, and a newer model selec
             object: "chat.completion.chunk",
             created: 1,
             model: body.model,
-            choices: [{ index: 0, delta: {}, finish_reason: toolCall ? "tool_calls" : "stop" }],
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
           }
           return new Response(
             [...chunks, finish].map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n",

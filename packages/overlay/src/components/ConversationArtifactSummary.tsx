@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js"
 
-import { activeTaskID, boardStore, isTaskTerminal } from "../store/board"
+import { activeTaskID, boardStore, isTaskActive } from "../store/board"
 import {
   currentChangeGroups,
   savedSessionChangeGroups,
@@ -44,7 +44,7 @@ function persistedSourceGroups(): ChangeGroup[] {
 function conversationSettled(): boolean {
   const board = boardStore.board as any
   if (board?.kind === "session") return board.status !== "active"
-  return isTaskTerminal()
+  return !isTaskActive()
 }
 
 /** Conversation-level summary now owns file changes only. Artifact ownership is

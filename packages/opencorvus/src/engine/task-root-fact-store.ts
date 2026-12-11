@@ -27,13 +27,17 @@ import {
   type ActivityRequestFact,
   type AssistantTurnFact,
   type DecisionFact,
-  type DecisionGapFact,
   type InteractionFact,
   type TaskLifecycleFact,
   type TaskRootIngressFacts,
   type TaskRootIngressProjection,
 } from "./task-root-ingress-reducer"
-import { taskLifecycleProjectionInTransaction } from "./task-lifecycle"
+import {
+  currentTaskIngressEpochInTransaction,
+  findPendingTaskStopWaveInTransaction,
+  listTaskStopWavesInTransaction,
+  taskStopCoversIngress,
+} from "./task-stop-fence"
 import { taskCancellationAuthorityExecutionErrorInTransaction } from "./cancellation-projection"
 import {
   isTaskRootIngressIntegrityError,
@@ -64,7 +68,6 @@ import {
 export type TaskRootIngressEvidence = {
   turns: readonly AssistantTurnFact[]
   decisions: readonly DecisionFact[]
-  decisionGaps: readonly DecisionGapFact[]
   interactions: readonly InteractionFact[]
   activityRequests: readonly ActivityRequestFact[]
   activityOutcomes: readonly ActivityOutcomeFact[]
@@ -78,7 +81,6 @@ export type TaskRootIngressEvidenceReader = (
 const EMPTY_EVIDENCE: TaskRootIngressEvidence = {
   turns: [],
   decisions: [],
-  decisionGaps: [],
   interactions: [],
   activityRequests: [],
   activityOutcomes: [],
@@ -200,10 +202,10 @@ export function acceptTaskRootIngressInTransaction(
     .where(eq(EngineTaskTable.id, input.taskID))
     .get()
   if (!task) throw new Error(`Task-root ingress Task does not exist: ${input.taskID}`)
-  const lifecycle = taskLifecycleProjectionInTransaction(db, input.taskID)
-  if (lifecycle.epoch !== input.executionEpoch) {
+  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
+  if (currentEpoch !== input.executionEpoch) {
     throw new Error(
-      `Task-root source ${input.source}:${input.sourceID} targets epoch ${input.executionEpoch}, current epoch is ${lifecycle.epoch}`,
+      `Task-root source ${input.source}:${input.sourceID} targets epoch ${input.executionEpoch}, current epoch is ${currentEpoch}`,
     )
   }
   if (input.source === "message") {
@@ -284,37 +286,55 @@ export function acceptTaskRootIngressInTransaction(
   return accepted
 }
 
-function lifecycleKind(type: string): TaskLifecycleFact["kind"] | undefined {
-  if (type === "task.execution.opened") return "opened"
-  if (type === "task.execution.reopened") return "reopened"
-  if (type === "task.cancellation.requested") return "cancellation_requested"
-  if (type === "task.cancelled") return "cancelled"
-  if (type === "task.completed" || type === "task.failed") return "closed"
-  if (type === "task.deleted") return "deleted"
-}
-
 function lifecycleFacts(db: Database.TxOrDb, taskID: string): TaskLifecycleFact[] {
-  return db
+  const facts: TaskLifecycleFact[] = []
+  for (const wave of listTaskStopWavesInTransaction(db, taskID)) {
+    if (wave.requestEventID !== wave.settledEventID) {
+      facts.push({
+        id: wave.requestEventID,
+        kind: "stop_requested",
+        stoppedThroughEpoch: wave.stoppedThroughEpoch,
+        stoppedThroughSequence: wave.stoppedThroughSequence,
+        sequence: wave.requestedSeq,
+        time: wave.requestedAt,
+      })
+    }
+    if (wave.settledEventID) {
+      facts.push({
+        id: wave.settledEventID,
+        kind: "stop_settled",
+        stoppedThroughEpoch: wave.stoppedThroughEpoch,
+        stoppedThroughSequence: wave.stoppedThroughSequence,
+        ...(wave.requestEventID !== wave.settledEventID ? { causationID: wave.requestEventID } : {}),
+        sequence: wave.settledSeq ?? wave.requestedSeq,
+        time: wave.settledAt ?? wave.requestedAt,
+      })
+    }
+  }
+  const deleted = db
     .select({
       id: ProtocolEventTable.id,
-      type: ProtocolEventTable.type,
-      payload: ProtocolEventTable.payload,
       sequence: ProtocolEventTable.seq,
       time: ProtocolEventTable.emitted_at,
     })
     .from(ProtocolEventTable)
-    .where(and(eq(ProtocolEventTable.aggregate_type, "task"), eq(ProtocolEventTable.aggregate_id, taskID)))
-    .orderBy(asc(ProtocolEventTable.seq), asc(ProtocolEventTable.id))
-    .all()
-    .flatMap((row) => {
-      const kind = lifecycleKind(row.type)
-      if (!kind) return []
-      const epoch = row.payload?.execution_epoch
-      if (!Number.isSafeInteger(epoch) || Number(epoch) <= 0) {
-        throw new Error(`Task lifecycle event ${row.id} is missing a positive execution_epoch`)
-      }
-      return [{ id: row.id, kind, epoch: Number(epoch), sequence: row.sequence, time: row.time }]
+    .where(
+      and(
+        eq(ProtocolEventTable.aggregate_type, "task"),
+        eq(ProtocolEventTable.aggregate_id, taskID),
+        eq(ProtocolEventTable.type, "task.deleted"),
+      ),
+    )
+    .get()
+  if (deleted) {
+    facts.push({
+      id: deleted.id,
+      kind: "deleted",
+      sequence: deleted.sequence,
+      time: deleted.time,
     })
+  }
+  return facts.toSorted((left, right) => left.sequence - right.sequence || left.id.localeCompare(right.id))
 }
 
 export function taskRootIngressFactsInTransaction(
@@ -540,7 +560,13 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
     .get()
   if (!ingress) throw new Error(`Task-root activation ${input.activationID} has no accepted ingress`)
   if (taskDeletedInTransaction(db, ingress.task_id)) throw new TaskDeletedError(ingress.task_id)
-  const lifecycle = taskLifecycleProjectionInTransaction(db, ingress.task_id)
+  const stops = listTaskStopWavesInTransaction(db, ingress.task_id)
+  const stoppedIngress = stops.some(
+    (wave) =>
+      wave.settledEventID !== undefined &&
+      taskStopCoversIngress(wave, { executionEpoch: ingress.execution_epoch, sequence: ingress.sequence }),
+  )
+  const pendingStop = findPendingTaskStopWaveInTransaction(db, ingress.task_id)
   const policy = db
     .select({ absoluteDeadline: EngineTaskRootIngressPolicyTable.absolute_deadline })
     .from(EngineTaskRootIngressPolicyTable)
@@ -588,7 +614,6 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
     )
     return !outstandingTool && !outstandingProvider && (Boolean(message.error) || !message.finish?.includes("tool"))
   })
-  const terminalConversation = lifecycle.terminalAt !== undefined && lifecycle.terminalAt < ingress.time_accepted
   if (
     latest?.id !== lease.id ||
     (!input.allowAcceptedActivitySettlement && lease.expires_at <= input.now) ||
@@ -596,17 +621,13 @@ export function assertTaskRootActivationLeaseFenceInTransaction(
       policy.absoluteDeadline !== null &&
       input.now >= policy.absoluteDeadline) ||
     activationConsumed ||
-    lifecycle.epoch !== ingress.execution_epoch ||
-    (lifecycle.status !== "active" && !terminalConversation && !input.allowAcceptedActivitySettlement)
+    stoppedIngress ||
+    (pendingStop !== undefined && !input.allowAcceptedActivitySettlement)
   ) {
-    // A superseded epoch, a consumed activation and a terminal Task are all
-    // permanent: no later attempt can make this activation current again.
-    // Typing the rejection lets recovery retire the continuations that hold
-    // it, instead of replaying a dead backlog on every project open.
-    const permanent = activationConsumed || lifecycle.epoch !== ingress.execution_epoch || latest?.id !== lease.id
+    const permanent = activationConsumed || stoppedIngress || latest?.id !== lease.id
     const detail =
       `Task-root activation fence rejected ${input.activationID}; ` +
-      `latest=${latest?.id ?? "none"} expiry=${lease.expires_at} deadline=${policy.absoluteDeadline ?? "none"} consumed=${activationConsumed} epoch=${lifecycle.epoch}/${ingress.execution_epoch} status=${lifecycle.status}`
+      `latest=${latest?.id ?? "none"} expiry=${lease.expires_at} deadline=${policy.absoluteDeadline ?? "none"} consumed=${activationConsumed} stopped=${stoppedIngress} pendingStop=${pendingStop?.requestEventID ?? "none"}`
     if (!permanent) {
       const cancellation = taskCancellationAuthorityExecutionErrorInTransaction(
         db,

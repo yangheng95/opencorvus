@@ -7,7 +7,6 @@ import { EffectiveConfig } from "../../src/config/effective"
 import { EngineControlActivationLeaseTable, EngineTaskTable } from "../../src/engine/engine.sql"
 import { acquireControlLease } from "../../src/engine/control-lease"
 import { acceptTaskRootIngressInTransaction } from "../../src/engine/task-root-fact-store"
-import { appendTaskOpenedInTransaction } from "../../src/engine/task-lifecycle"
 import { Identifier } from "../../src/id/id"
 import { SessionMemory } from "../../src/memory/session-memory"
 import { TaskPlan } from "../../src/memory/task-plan"
@@ -379,13 +378,6 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
               time_created: taskCreated,
             })
             .run()
-          appendTaskOpenedInTransaction({
-            db,
-            taskID,
-            sessionID: session.id,
-            now: taskCreated,
-            source: "test.compaction",
-          })
         })
         const source = Message.User.parse(
           await Session.updateMessage({

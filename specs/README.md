@@ -1,5 +1,6 @@
 # Specs Storage Index
 
+- [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](records/2026-12/2026-12-11-stateless-squad-task-architecture.md)
 - [对标 DeepSeek Harness（`dsh`）对话界面重构方案](records/2026-12/2026-12-11-dsh-conversation-ui-parity.md)
 - [MCP错误事实在历史工具结果压缩中的投影](records/2026-12/2026-12-11-mcp-error-context-projection.md)
 

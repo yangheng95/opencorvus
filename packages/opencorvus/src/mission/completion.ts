@@ -1,6 +1,6 @@
 import z from "zod"
 import { ArtifactReadLocatorSchema, ArtifactReadReferenceSchema } from "@opencorvus-ai/plugin/artifact-catalog"
-import { TerminalLifecycleReferenceSchema } from "@/engine/terminal-lifecycle-reference-schema"
+import { TaskObservationAnchorSchema } from "@/engine/task-observation-schema"
 
 const MissionCompletionTaskAcceptanceInput = z
   .object({
@@ -8,13 +8,13 @@ const MissionCompletionTaskAcceptanceInput = z
     evidence_read_refs: z
       .array(
         ArtifactReadReferenceSchema.describe(
-          "Host-minted reference to one persisted read chunk in this Mission Session for the Task's exact current terminal occurrence.",
+          "Host-minted reference to one persisted read chunk in this Mission Session for the Task's exact current idle observation.",
         ),
       )
       .min(1)
       .max(64)
       .describe(
-        "Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current terminal occurrence.",
+        "Complete supplied reference set whose persisted chunks cover every byte of each accepted Artifact in this Task's exact current idle observation.",
       ),
   })
   .strict()
@@ -23,8 +23,8 @@ export const MissionCompletionTaskAcceptance = z
   .object({
     task_id: z.string().min(1),
     evidence_locators: z.array(ArtifactReadLocatorSchema).min(1).max(64),
-    terminal_lifecycle_reference: TerminalLifecycleReferenceSchema.describe(
-      "Exact current completed occurrence bound to every accepted complete Artifact read.",
+    task_observation: TaskObservationAnchorSchema.describe(
+      "Exact current settled Task observation anchor bound to every accepted complete Artifact read.",
     ),
   })
   .strict()
@@ -66,14 +66,14 @@ const MissionCompletionFact = z.object({
 })
 
 const MissionBlockTaskReviewInput = z.object({
-  task_id: z.string().min(1).describe("Current terminal child Task reviewed before blocking this Mission."),
+  task_id: z.string().min(1).describe("Current idle child Task reviewed before blocking this Mission."),
   evidence_read_refs: MissionCompletionTaskAcceptanceInput.shape.evidence_read_refs,
 }).strict()
 
 export const MissionBlockTaskReview = z.object({
   task_id: z.string().min(1),
   evidence_locators: MissionCompletionTaskAcceptance.shape.evidence_locators,
-  terminal_lifecycle_reference: TerminalLifecycleReferenceSchema,
+  task_observation: TaskObservationAnchorSchema,
 }).strict()
 
 export const MissionBlockInput = z.object({
@@ -82,7 +82,7 @@ export const MissionBlockInput = z.object({
     "Original outcome obligations that remain unmet because of the evidenced external authority or capability boundary.",
   ),
   task_reviews: z.array(MissionBlockTaskReviewInput).min(1).max(128).describe(
-    "Complete current child-Task set and exact fully read evidence for each terminal occurrence.",
+    "Complete current child-Task set and exact fully read evidence for each settled idle observation.",
   ),
 }).strict()
 

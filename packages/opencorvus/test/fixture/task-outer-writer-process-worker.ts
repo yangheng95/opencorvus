@@ -25,17 +25,12 @@ import { insertEngineInteractionRequest, resolveEngineInteractionRequest } from 
 import { findInteractionByExternal } from "@/engine/store"
 import { dispatchTaskLoop, persistProcessShutdownRecoveryHandoffs } from "@/engine/task-root-ingress-delivery"
 import { persistBrowserPreviewTarget, promoteBrowserPreviewTarget } from "@/browser-preview/persist"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { recordEngineArtifact, updateEngineArtifact } from "@/engine/artifact"
 import { rewindTask, clearRewindCursor, taskRewindCursor } from "@/engine/rewind"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { updateTask } from "@/engine/state"
 import { requireTask } from "@/engine/store"
 import { AttachmentStore } from "@/storage/attachment-store"
-import {
-  acquireTaskCompletionClosureInTransaction,
-  releaseTaskCompletionClosureInTransaction,
-} from "@/engine/task-completion-closure"
 import {
   appendTaskAttachment,
   appendTaskSystemArtifact,
@@ -69,7 +64,6 @@ try {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: session.id, now, source: "test.outer-writer" })
         })
         const artifacts = Array.from({ length: 4 }, (_, index) =>
           recordEngineArtifact({
@@ -129,7 +123,6 @@ try {
                 time_created: now,
               })
               .run()
-            appendTaskOpenedInTransaction({ db, taskID: id, sessionID: root.id, now, source: "test.completion-writer" })
           })
           completionTasks.push({ taskID: id, sessionID: root.id })
         }
@@ -153,13 +146,6 @@ try {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({
-            db,
-            taskID: sourceTaskID,
-            sessionID: sourceSession.id,
-            now,
-            source: "test.file-source",
-          })
         })
         const files: TaskFileRef[] = []
         for (let index = 0; index < 100; index++) {
@@ -251,7 +237,6 @@ try {
           "preview",
           "promote",
           "state",
-          "completion",
           "shutdown",
           "ingress",
           "interaction-answer",
@@ -431,31 +416,6 @@ try {
           }),
         )
         console.log(JSON.stringify({ handoffs, persisted, previews: [] }))
-        return
-      }
-      if (mode === "completion") {
-        const task = completionTasks?.[Number(label)]
-        if (!task) throw new Error("Completion writer requires its seeded Task")
-        const ownerID = `completion-${label}`
-        const closures = []
-        for (let index = 0; index < 25; index++) {
-          const acquired = Database.immediateTransaction((db) =>
-            acquireTaskCompletionClosureInTransaction(db, {
-              taskID: task.taskID,
-              ownerID,
-              orchestratorSessionID: task.sessionID,
-              orchestratorMessageID: Identifier.ascending("message"),
-              toolCallID: `call-${index}`,
-              toolPartID: Identifier.ascending("part"),
-              timeAcquired: Date.now(),
-            }),
-          )
-          const released = Database.immediateTransaction((db) =>
-            releaseTaskCompletionClosureInTransaction(db, { taskID: task.taskID, ownerID }),
-          )
-          closures.push({ ownerID: acquired.owner_id, released })
-        }
-        console.log(JSON.stringify({ closures, previews: [] }))
         return
       }
       if (fileModes.includes(mode)) {

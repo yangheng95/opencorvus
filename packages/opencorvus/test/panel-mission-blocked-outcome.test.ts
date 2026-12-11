@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
-import { terminalTask, writeTaskUpdateInTransaction } from "@/engine/state"
 import { requireTask } from "@/engine/store"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
+import { currentTaskObservationAnchor } from "@/engine/task-observation"
+import { acceptTaskRootIngressInTransaction } from "@/engine/task-root-fact-store"
+import { recordTaskRootIngressDispositionInTransaction } from "@/engine/task-root-ingress-disposition"
+import { EngineService } from "@/task-api"
 import { Identifier } from "@/id/id"
 import { MissionBlockReceipt } from "@/mission/completion"
 import { missionBoardProjection } from "@/mission/board"
@@ -71,12 +73,16 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
           timeCreated: now,
         }),
       })
-      await terminalTask(
-        requireTask(taskID),
-        { status: "failed", time_started: now, time_completed: now + 1, error: "Portal authority is external" },
-        "Emails sent; authorized portal submission remains blocked",
-      )
-      const terminalReference = requireCurrentTerminalLifecycleReference(taskID)
+      await EngineService.cancelTask(taskID, {
+        origin: {
+          actor: "user",
+          source: "task.cancel",
+          requestID: `${taskID}:settle`,
+          surface: "api",
+          reason: "Emails sent; authorized portal submission remains blocked",
+        },
+      })
+      const observationAnchor = currentTaskObservationAnchor(taskID)
       const input = await Session.updateMessage({
         id: Identifier.ascending("message"),
         sessionID: mission.id,
@@ -129,7 +135,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
       })
       const queried = await query.tool.execute({ taskIDs: [taskID] }, context(query.id, queryCallID))
       expect(JSON.parse(queried.output).tasks[0]).toMatchObject({
-        taskID, status: "failed", terminal_lifecycle_reference: terminalReference,
+        taskID, status: "inactive", task_observation: observationAnchor,
       })
       await Session.updatePart({
         ...queryPart,
@@ -160,7 +166,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
             byte_offset: 0, max_bytes: 65_536, delivery: "inline",
           },
           output: JSON.stringify({
-            taskID, terminal_lifecycle_reference: terminalReference,
+            taskID, task_observation: observationAnchor,
             artifact_transport_version: 2, artifact_locator_ref: "al_1234567890abcdef",
             artifact_read_ref: readRef, locator: artifactLocator, media_type: "application/json",
             byte_start: 0, byte_end: 2, next_offset: null, total_bytes: 2,
@@ -194,7 +200,7 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
       expect(MissionBlockReceipt.parse(JSON.parse(result.output))).toMatchObject({
         kind: "mission_blocked",
         mission_id: mission.missionID,
-        task_reviews: [{ task_id: taskID, evidence_locators: [artifactLocator], terminal_lifecycle_reference: terminalReference }],
+        task_reviews: [{ task_id: taskID, evidence_locators: [artifactLocator], task_observation: observationAnchor }],
         unresolved_criteria: args.unresolved_criteria,
       })
       await Session.updatePart({
@@ -206,15 +212,15 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
       })
       await Session.updateMessage({ ...assistant, time: { ...assistant.time, completed: now + 7 }, finish: "tool-calls" })
       expect(missionBoardProjection(mission, {
-        interruptible: false, pendingInteractions: 0, taskLifecycleStatuses: ["failed"],
+        interruptible: false, pendingInteractions: 0, taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
       })).toMatchObject({
         lane: "attention", outcome: { kind: "blocked", messageID: assistant.id, unresolvedCriteria: args.unresolved_criteria },
       })
       expect(missionRecord(mission)).toMatchObject({
-        outcome: { kind: "blocked", summary: args.summary }, tasks: [{ id: taskID, lifecycleStatus: "failed" }],
+        outcome: { kind: "blocked", summary: args.summary }, tasks: [{ id: taskID, activityStatus: "inactive" }],
       })
       expect(missionStatusRecord(mission)).toMatchObject({
-        outcome: { kind: "blocked", summary: args.summary }, tasks: [{ taskID, lifecycleStatus: "failed" }],
+        outcome: { kind: "blocked", summary: args.summary }, tasks: [{ taskID, status: "inactive" }],
       })
       expect((await listWorkLedger({ directory: project.path })).rows.find(row => row.kind === "mission" && row.missionID === mission.missionID))
         .toMatchObject({ kind: "mission", outcome: "blocked" })
@@ -245,22 +251,35 @@ test("a failed child Task can settle its Mission as an evidenced blocked outcome
     fn: async () => {
       const mission = await requireMissionSession(identity.missionSessionID)
       expect(missionRecord(mission)).toMatchObject({
-        boardLane: "attention", outcome: { kind: "blocked" }, tasks: [{ id: identity.taskID, lifecycleStatus: "failed" }],
+        boardLane: "attention", outcome: { kind: "blocked" }, tasks: [{ id: identity.taskID, activityStatus: "inactive" }],
       })
       expect((await observeMissionSettlement({ directory: project.path, missionID: mission.missionID, sessionID: mission.id })).status).toBe("blocked")
-      Database.transaction((db) => writeTaskUpdateInTransaction({
-        db, taskID: identity.taskID, values: { status: "active", error: null },
-        summary: "Operator supplied new portal authority", now: identity.now + 8,
-      }))
-      Database.transaction((db) => writeTaskUpdateInTransaction({
-        db, taskID: identity.taskID, values: { status: "completed", error: null },
-        summary: "New occurrence settled", now: identity.now + 9,
-      }))
+      Database.immediateTransaction((db) => {
+        acceptTaskRootIngressInTransaction(db, {
+          taskID: identity.taskID,
+          executionEpoch: 1,
+          source: "inline",
+          sourceID: "operator-portal-authority",
+          inlinePayload: { note: "Operator supplied new portal authority" },
+          semanticTurnLimit: 3,
+          activationLimit: 4,
+          now: identity.now + 8,
+        })
+      })
+      await EngineService.cancelTask(identity.taskID, {
+        origin: {
+          actor: "user",
+          source: "task.cancel",
+          requestID: `${identity.taskID}:settle-2`,
+          surface: "api",
+          reason: "New occurrence settled",
+        },
+      })
       expect(missionBoardProjection(mission, {
-        interruptible: false, pendingInteractions: 0, taskLifecycleStatuses: ["completed"],
+        interruptible: false, pendingInteractions: 0, taskActivityStates: [{ activityStatus: "inactive", cancellationStatus: "none" }],
       })).toMatchObject({ lane: "review" })
       expect((await listWorkLedger({ directory: project.path })).rows.find(row => row.kind === "mission" && row.missionID === mission.missionID))
-        .toMatchObject({ kind: "mission", outcome: null, tasks: [{ id: identity.taskID, lifecycleStatus: "completed" }] })
+        .toMatchObject({ kind: "mission", outcome: null, tasks: [{ id: identity.taskID, activityStatus: "inactive" }] })
       expect((await observeMissionSettlement({ directory: project.path, missionID: mission.missionID, sessionID: mission.id })).status).toBe("pending")
     },
   })

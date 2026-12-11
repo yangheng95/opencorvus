@@ -7,7 +7,7 @@ import {
   EngineTaskRootIngressTable,
   EngineTaskTable,
 } from "../src/engine/engine.sql"
-import { taskLifecycleProjection } from "../src/engine/task-lifecycle"
+import { requireTask } from "../src/engine/store"
 import { TestHooks as TaskControlTestHooks } from "../src/engine/task-root-ingress-delivery"
 import { Identifier } from "../src/id/id"
 import { MemoryChunkTable, MemoryFileTable } from "../src/memory/memory.sql"
@@ -165,7 +165,7 @@ describe("Task creation commits its root Session with the Task aggregate", () =>
         const task = await EngineService.getTask(taskID)
         expect(task.sessionID).toBeTruthy()
         const rootSession = await Session.get(task.sessionID!)
-        const lifecycle = taskLifecycleProjection(taskID)
+        const projectedTask = requireTask(taskID)
         const ingress = Database.use((db) =>
           db
             .select()
@@ -185,7 +185,7 @@ describe("Task creation commits its root Session with the Task aggregate", () =>
         expect({
           kind: rootSession.kind,
           projectID: rootSession.projectID,
-          lifecycle: { epoch: lifecycle.epoch, status: lifecycle.status },
+          activityStatus: projectedTask.activity_status,
           ingress: ingress && { source: ingress.source, sourceID: ingress.source_id, epoch: ingress.execution_epoch },
           bindingKinds,
           hasTaskCreatedEvent: Database.use((db) => db.select().from(ProtocolEventTable).all()).some(
@@ -194,7 +194,7 @@ describe("Task creation commits its root Session with the Task aggregate", () =>
         }).toEqual({
           kind: "root",
           projectID: Instance.project.id,
-          lifecycle: { epoch: 1, status: "active" },
+          activityStatus: "running",
           ingress: { source: "task", sourceID: taskID, epoch: 1 },
           bindingKinds: ["task_execution_capsule_binding", "task_package_revision_binding"],
           hasTaskCreatedEvent: true,

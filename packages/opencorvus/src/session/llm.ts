@@ -151,22 +151,17 @@ export namespace LLM {
     "session-state",
     "continued-user-input",
     "max-steps",
-    "task-root-decision-repair",
     "runtime:orchestrator-live-task-render",
     "runtime:orchestrator-live-task-delta",
     "runtime:orchestrator-current-ingress",
     "runtime:orchestrator-attachment-inventory",
     "runtime:orchestrator-current-task-execution",
-    "runtime:orchestrator-terminal-conversation",
   ])
 
   function isVolatileSystemBlock(text: string, label?: string): boolean {
     if (label && VOLATILE_SYSTEM_LABELS.has(label)) return true
     const trimmed = text.trimStart()
-    return (
-      trimmed.startsWith("<session-state>") ||
-      trimmed.startsWith("<task-root-decision-repair>")
-    )
+    return trimmed.startsWith("<session-state>")
   }
 
   export async function composeSystem(input: {

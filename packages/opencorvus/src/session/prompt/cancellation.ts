@@ -28,8 +28,7 @@ const ExecutionCancellationSourceIdentity = z.enum([
   "task.delete",
   "task.archive",
   "panel.cancel_task",
-  "orchestrator.cancel_task",
-  "task.lifecycle",
+  "task.stop",
   "process.shutdown",
   "agent.parent_signal",
   "agent.coordination_signal",
@@ -120,7 +119,7 @@ const TASK_WIDE_CANCELLATION_SOURCES = new Set<ExecutionCancellationOrigin["sour
   "task.delete",
   "task.archive",
   "panel.cancel_task",
-  "orchestrator.cancel_task",
+  "task.stop",
   "process.shutdown",
 ])
 

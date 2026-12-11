@@ -492,6 +492,10 @@ interface MessageModelProjection {
 const sessions = new Map<string, SessionInfo>()
 const messages = new Map<string, MessageInfo>()
 const pendingPartFirstMessages = new Map<string, PendingPartFirstMessageInfo>()
+/** Server-authoritative message.moved provenance so a pre-move HTTP response
+ *  arriving after SSE `message.moved` is recognized as superseded instead of
+ *  throwing an owner mismatch or regressing the moved owner. */
+const movedMessageSources = new Map<string, { sourceSessionID: string; targetSessionID: string }>()
 let latestTimelineMessage: MessageInfo | undefined
 /** Integrity events that arrived before their owning session's first
  *  message.updated. Keyed by sessionID so ensureSessionCard can drain a
@@ -622,6 +626,7 @@ export function resetWriter(
   sessions.clear()
   messages.clear()
   pendingPartFirstMessages.clear()
+  movedMessageSources.clear()
   latestTimelineMessage = undefined
   runningReviews.clear()
   terminalReviewOrderKeys.clear()
@@ -897,7 +902,7 @@ export function applyEvent(event: any): void {
   // checks. Prefixes such as `task.`, `goal.`, and `interaction.` cover many
   // router-level events, but these concrete event types mutate the visible
   // tree and would otherwise be swallowed.
-  if (type === "task.created" || type === "task.updated" || type === "task.completed") {
+  if (type === "task.created" || type === "task.updated" || type === "task.settled" || type === "task.stop.settled") {
     flushBufferedPartDeltas()
     return handleTaskChanged(event)
   }
@@ -990,6 +995,22 @@ export function ingestPersistedConversationMessage(input: { info: any; parts: an
   }
   if (!Array.isArray(input.parts)) {
     throw new Error(`ingestPersistedConversationMessage: message ${input.info.id} missing parts array`)
+  }
+  const messageID = String(input.info.id)
+  const incomingSessionID = String(input.info.sessionID || "")
+  const existing = messages.get(messageID) ?? pendingPartFirstMessages.get(messageID)
+  const moved = movedMessageSources.get(messageID)
+  if (
+    existing &&
+    incomingSessionID &&
+    existing.sessionID !== incomingSessionID &&
+    moved &&
+    moved.sourceSessionID === incomingSessionID &&
+    moved.targetSessionID === existing.sessionID
+  ) {
+    // The SSE stream already projected the authoritative server move from
+    // sourceSessionID -> targetSessionID before the HTTP POST response landed.
+    return
   }
   validateIncomingFullMessage(input.info, input.parts)
   batch(() => {
@@ -1749,6 +1770,9 @@ function handleMessageRemoved(event: any): void {
   session.messageCardIDs.delete(messageID)
   messages.delete(messageID)
   pendingPartFirstMessages.delete(messageID)
+  if (movedMessageSources.get(messageID)?.targetSessionID === sessionID) {
+    movedMessageSources.delete(messageID)
+  }
 
   if (latestTimelineMessage?.id === messageID) {
     latestTimelineMessage = [...messages.values()].filter((message) => !message.metadataOnly).sort(messageTimeOrder).at(-1)
@@ -1801,6 +1825,7 @@ function handleMessageMoved(event: any): void {
   )
   const movedOwner = messages.get(messageID)
   if (!movedOwner) throw new Error(`message.moved ${messageID} missing canonical metadata owner`)
+  movedMessageSources.set(messageID, { sourceSessionID, targetSessionID })
   replaceActualPartFacts(movedOwner, parts)
   for (const part of parts) {
     handlePartUpdated({

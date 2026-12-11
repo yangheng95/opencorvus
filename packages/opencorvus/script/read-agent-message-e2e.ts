@@ -108,9 +108,8 @@ try {
     { SessionStatus },
     { EngineTaskTable },
     { readTaskDurableActivityScope },
-    { projectTaskRowInTransaction },
+    { projectTaskRowInTransaction, requireTask },
     { projectToolPartInTransaction },
-    { taskLifecycleProjection },
     { MessageStore },
     { CompactionEvidenceReader },
     { listenWithRecoveredServerRuntime, requireRecoveredServerRuntime },
@@ -126,7 +125,6 @@ try {
     import("@/engine/durable-activity"),
     import("@/engine/store"),
     import("@/session/tool-part-facts"),
-    import("@/engine/task-lifecycle"),
     import("@/session/message-store"),
     import("@/session/compaction-evidence-reader"),
     import("@/cli/server-runtime"),
@@ -225,7 +223,7 @@ try {
   while (Date.now() - lastActivity <= inactivityMs) {
     if (observed.exhausted) throw new Error("E2E_REQUEST_BUDGET_EXHAUSTED")
     const current = snapshot()
-    const lifecycle = taskLifecycleProjection(taskID)
+    const taskRow = requireTask(taskID)
     const activityKey = JSON.stringify({
       durable: current.latest,
       sessions: current.sessions.map((session) => ({
@@ -238,7 +236,8 @@ try {
       lastActivity = Date.now()
     }
     const summary = {
-      lifecycle: lifecycle.status,
+      activityStatus: taskRow.activity_status,
+      stopping: taskRow.stopping,
       tools: current.tools.map((part) => ({
         id: part.id,
         tool: part.tool,
@@ -253,12 +252,9 @@ try {
         JSON.stringify({ ...summary, observedRequests: observed.requests.length, observedAt: Date.now() }),
       ),
     )
-    if (["completed", "failed", "cancelled"].includes(lifecycle.status)) {
-      assert.equal(lifecycle.status, "completed", "The real Task must complete its requested evidence transfer")
-      if (listOwnedPromptSessionsForTask(taskID).length === 0) {
-        settled = current
-        break
-      }
+    if (taskRow.activity_status === "inactive" && !taskRow.stopping && listOwnedPromptSessionsForTask(taskID).length === 0) {
+      settled = current
+      break
     }
     await Bun.sleep(500)
   }
@@ -340,8 +336,6 @@ try {
   )
   assert.deepEqual([...new Set(byteComparisons.map((item) => item.marker))].sort(), [...markers].sort())
   evidence = { ...evidence, readerPartID: candidate.id, actualInput: input, actualOutput: output, byteComparisons }
-  const decision = settled.artifacts.find((artifact) => artifact.kind === "task_completion_decision")
-  assert(decision?.payload, "Completion must have its canonical decision")
   const readerMessages = settled.messages.filter((message) => {
     const parsed = Message.Assistant.safeParse({ ...message.data, id: message.id, sessionID: message.session_id })
     return message.session_id === candidate.sessionID && parsed.success && Boolean(parsed.data.time.completed)
@@ -353,8 +347,21 @@ try {
       .join("\n")
     return markers.every((marker) => text.includes(marker))
   })
+  const orchestratorFinal = settled.messages.findLast((message) => {
+    const parsed = Message.Assistant.safeParse({ ...message.data, id: message.id, sessionID: message.session_id })
+    return parsed.success && parsed.data.author === "orchestrator" && Boolean(parsed.data.time.completed)
+  })
+  assert(orchestratorFinal, "Settled Task must have a completed Orchestrator assistant Message")
   const completionReferences = readerCompletionReferences({
-    decision: decision.payload,
+    decision: {
+      orchestrator_session_id: orchestratorFinal.session_id,
+      orchestrator_message_id: orchestratorFinal.id,
+      evidence_locators: [
+        { source: "session_message", session_id: sourceMessage.session_id, message_id: source.message_id },
+        { source: "session_message", session_id: candidate.sessionID, message_id: verifierFinal?.id ?? candidate.messageID },
+        { source: "session_message", session_id: candidate.sessionID, message_id: candidate.messageID },
+      ],
+    },
     producerSessionID: sourceMessage.session_id,
     producerMessageID: source.message_id,
     readerSessionID: candidate.sessionID,

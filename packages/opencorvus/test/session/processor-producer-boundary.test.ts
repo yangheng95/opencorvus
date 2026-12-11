@@ -27,7 +27,6 @@ import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message
 import { ProtocolStore } from "@/protocol/store"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { AgentTrace } from "@/trace"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
 import { completedReadResult } from "../fixture/completed-read-result"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { createToolExecutionDeadline } from "@/tool/execution-deadline"
@@ -474,7 +473,6 @@ async function processorFixture(
         const now = Date.now()
         db.insert(EngineTaskTable).values({ id: taskID, project_id: Instance.project.id, session_id: session.id,
           source: "test", product_pillar: "code", title: "Processor observation", request: "Qualify processor observation", time_created: now }).run()
-        appendTaskOpenedInTransaction({ db, taskID, sessionID: session.id, now, source: "test.processor-observation" })
       })
       const user = await Session.updateMessage({
         id: Identifier.ascending("message"),

@@ -429,18 +429,18 @@ SSE 消费者订阅 Bus → overlay 实时刷新。事件定义集中在 `engine
 
 ## Task Orchestrator 调度控制面
 
-Task 对外只有 `running` 与 `inactive` 两种活动状态；`queued`、`completed`、`failed`、
-`cancelled` 只作为底层物理生命周期和恢复诊断事实保留，不构成成功/失败业务状态。
-Task 是否被接受由 Orchestrator 根据当前 Artifact、worker result、tool evidence 与
-completion decision 判断，而不是从 inactivity reason 推断。任何可恢复的 product finding、
-provider/tool interruption 或本地环境问题都必须留在同一 Task、同一固定 Squad 与绑定 lineage
-内继续完成。`fail_task` 只表示有精确证据的不可抗力物理停止：Task 权限无法取得的外部授权、
-被拒绝的破坏性批准、不同固定 Squad、不可约的 operator 产品决策，或 Task 无法修复也无法等待
-的外部平台条件。
+Task 对内对外仅拥有 `running` 与 `inactive` 两种实时运行活动状态，以及瞬态波次停止围栏
+（`cancelling`，结清后立即恢复为 `inactive`）。Task 不存在 `completed` / `failed` / `cancelled` /
+`execution_epoch` 终态生命周期状态机，也不提供 `complete_task` / `fail_task` / `cancel_task` /
+`no_action` 生命周期工具。
+Orchestrator 的自然回复或有效调度决策直接结算当前 `task_root_ingress`；当 Task 没有未结清的
+ingress、dispatch、wait、interaction 或 stop 围栏时即自然进入 `inactive` 空闲态并直接受理后续消息，
+与单 Agent 会话的多轮交互模型保持一致。任何可恢复的 product finding、provider/tool interruption
+或本地环境问题都应在同一 Task、同一固定 Squad 与绑定 lineage 内继续处理或直接向用户如实说明阻塞。
 
-Task lifecycle（生命周期）以 [Task control plane](task-control-plane.md) 定义的当前 epoch
-和 canonical protocol events（规范协议事件）为权威。终态结算、终态对话和重新打开必须读取
-该同一投影；Task row 的展示字段、普通 `task.updated` 通知和 Tool 名称不产生第二份生命周期。
+Task 运行控制与波次停止以 [Task control plane](task-control-plane.md) 定义的不可变事实与
+canonical protocol events（`task.settled`、`task.stop.requested`、`task.stop.settled`、`task.deleted`）
+为唯一权威；Task row 的展示字段与普通 `task.updated` 通知不产生第二份控制状态。
 
 Task 内的 worker 调度使用当前投影的委派工具，条目的 `dispatch.target` 必须是精确的 active projected Agent ID。
 每个真实单独调用或 collection member 都通过同一执行器创建一个
@@ -452,9 +452,10 @@ Task 内的 worker 调度使用当前投影的委派工具，条目的 `dispatch
 
 Agent coordination 只追加四类不可变事实：request、scheduler response、action plan 和 terminal
 action outcome。request 没有可变 status，action 没有 progress row；当前 frontier 由单一 reducer
-按 `(task_id, execution_epoch, target_session_id)` 从这些事实推导。response 精确 claim request 本身，
-或上一条 failed outcome；同一 frontier 只能有一个 response，Task reopen 只通过既有
-`execution_epoch` 使旧 epoch 的 pending request 失效，不再写第二套 cancellation authority。
+按 `(task_id, target_session_id)` 及波次停止边界（`task.stop.settled`）从这些事实推导。response 精确
+claim request 本身，或上一条 failed outcome；同一 frontier 只能有一个 response，停止波次结清后自动
+使该波次内的旧 pending request 退出当前 frontier，不再写第二套 cancellation authority。协调决策仅保留
+`cancel_worker`、`redispatch` 与 `ask_user`。
 
 worker 的 `redispatch` 请求也不直接执行 adapter。`respond_agent_coordination` 只追加可见的
 response 与 action；Orchestrator 随后必须在当前投影的委派工具中提交带 `coordination_action_id` 且不带 `workflow_subject` 的

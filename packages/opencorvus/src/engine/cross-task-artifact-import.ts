@@ -30,17 +30,12 @@ import {
 import { insertEngineArtifact } from "./artifact"
 import { deriveEngineArtifactCatalogMetadata, serializeEngineArtifactPayload } from "./artifact-catalog-metadata"
 import { EngineArtifactTable, EngineTaskTable, type EngineArtifactKind, type EngineMetadata } from "./engine.sql"
-import { isTaskTerminal } from "./task-status"
 import { projectTaskRowInTransaction, requireTask } from "./store"
-import { deriveTaskStatus } from "./task-status"
-import { findTaskCompletionDecisionForTerminalTime } from "./completion-decision-read"
-import { findTaskCompletionDecisionForTerminalTimeInTransaction } from "./completion-decision-facts"
 import {
-  requireCurrentTerminalLifecycleReference,
-  terminalLifecycleReferenceMatchesTaskRow,
-  type TerminalLifecycleReference,
-} from "./terminal-lifecycle-reference"
-import { sameTerminalLifecycleReference } from "./terminal-lifecycle-reference-schema"
+  currentTaskObservationAnchor,
+  currentTaskObservationAnchorInTransaction,
+} from "./task-observation"
+import { sameTaskObservationAnchor, type TaskObservationAnchor } from "./task-observation-schema"
 
 const CROSS_TASK_PLAIN_ENGINE_ARTIFACT_TYPE = "opencorvus/imported-engine-artifact"
 const CROSS_TASK_TASK_ARTIFACT_SNAPSHOT_TYPE = "opencorvus/imported-task-artifact-snapshot"
@@ -86,16 +81,10 @@ export type PreparedCrossTaskArtifactImport = Readonly<{
   sourceAuthority: CrossTaskArtifactSourceAuthority
 }>
 
-type CrossTaskArtifactSourceAuthority =
-  | Readonly<{
-      kind: "completion_decision"
-      timeCompleted: number
-      completionDecisionArtifactID: string
-    }>
-  | Readonly<{
-      kind: "terminal_lifecycle"
-      reference: TerminalLifecycleReference
-    }>
+type CrossTaskArtifactSourceAuthority = Readonly<{
+  kind: "task_artifact"
+  observation: TaskObservationAnchor
+}>
 
 type ResolvedCrossTaskArtifactImport = CrossTaskArtifactImport &
   Readonly<{ sourceAuthority: CrossTaskArtifactSourceAuthority }>
@@ -240,8 +229,8 @@ export function requireMissionArtifactSourceAuthority(input: {
   importer: Pick<CrossTaskArtifactImporter, "missionID" | "sessionID">
 }): void {
   const sourceTask = requireMissionTaskLineageAuthority(input)
-  if (!isTaskTerminal(sourceTask)) {
-    throw new Error(`Cross-Task Artifact source ${input.sourceTaskID} is not terminal`)
+  if (sourceTask.activity_status !== "inactive") {
+    throw new Error(`Cross-Task Artifact source ${input.sourceTaskID} is still running`)
   }
 }
 
@@ -259,39 +248,16 @@ export function resolveCrossTaskArtifactSources(input: {
       projectID: input.projectID,
       importer: input.importer,
     })
-    const status = deriveTaskStatus(task)
-    if (source.authority === "completion_decision") {
-      if (status !== "completed" || task.time_completed === null) {
-        throw new CrossTaskArtifactSourceAuthorityError(source.source_task_id, source.authority, status)
-      }
-      const decision = findTaskCompletionDecisionForTerminalTime({
-        taskID: source.source_task_id,
-        timeCompleted: task.time_completed,
-      })
-      if (!decision) {
-        throw new CrossTaskArtifactSourceAuthorityError(source.source_task_id, source.authority, status)
-      }
-      const sourceAuthority: CrossTaskArtifactSourceAuthority = {
-        kind: "completion_decision",
-        timeCompleted: task.time_completed,
-        completionDecisionArtifactID: decision.id,
-      }
-      authorities.push({ sourceTaskID: source.source_task_id, sourceAuthority })
-      imports.push(
-        ...decision.payload.deliverable_artifact_locators.map((locator) => ({
-          source_task_id: source.source_task_id,
-          locator,
-          sourceAuthority,
-        })),
-      )
-      continue
+    if (task.activity_status !== "inactive") {
+      throw new CrossTaskArtifactSourceAuthorityError(source.source_task_id, source.authority, task.activity_status)
     }
-    if (status !== "failed" && status !== "cancelled") {
-      throw new CrossTaskArtifactSourceAuthorityError(source.source_task_id, source.authority, status)
+    const observation = currentTaskObservationAnchor(source.source_task_id)
+    if (!observation.settled) {
+      throw new CrossTaskArtifactSourceAuthorityError(source.source_task_id, source.authority, "running")
     }
     const sourceAuthority: CrossTaskArtifactSourceAuthority = {
-      kind: "terminal_lifecycle",
-      reference: requireCurrentTerminalLifecycleReference(source.source_task_id),
+      kind: "task_artifact",
+      observation,
     }
     authorities.push({ sourceTaskID: source.source_task_id, sourceAuthority })
     imports.push({
@@ -317,36 +283,14 @@ function assertCrossTaskArtifactDeliveryAuthority(input: {
   sourceTaskID: string
   locator: ArtifactReadLocator
 }): CrossTaskArtifactSourceAuthority {
-  const sourceTask = requireTask(input.sourceTaskID)
-  const status = deriveTaskStatus(sourceTask)
-  if (status !== "completed") {
-    // Failed and cancelled Tasks intentionally have no CompletionDecision.
-    // Their current terminal lifecycle event plus the caller's exact immutable
-    // locator remain the recovery authority; the exact source read below still
-    // rejects missing, mutable, or mismatched revisions.
-    return {
-      kind: "terminal_lifecycle",
-      reference: requireCurrentTerminalLifecycleReference(input.sourceTaskID),
-    }
-  }
-  if (sourceTask.time_completed === null) {
+  requireTask(input.sourceTaskID)
+  const observation = currentTaskObservationAnchor(input.sourceTaskID)
+  if (!observation.settled) {
     throw new CrossTaskArtifactDeliveryAuthorityError(input.sourceTaskID, input.locator, [])
-  }
-  const decision = findTaskCompletionDecisionForTerminalTime({
-    taskID: input.sourceTaskID,
-    timeCompleted: sourceTask.time_completed,
-  })
-  if (!decision) {
-    throw new CrossTaskArtifactDeliveryAuthorityError(input.sourceTaskID, input.locator, [])
-  }
-  const allowedLocators: ArtifactReadLocator[] = [decision.locator, ...decision.payload.deliverable_artifact_locators]
-  if (!allowedLocators.some((locator) => stableJSON(locator) === stableJSON(input.locator))) {
-    throw new CrossTaskArtifactDeliveryAuthorityError(input.sourceTaskID, input.locator, allowedLocators)
   }
   return {
-    kind: "completion_decision",
-    timeCompleted: sourceTask.time_completed,
-    completionDecisionArtifactID: decision.id,
+    kind: "task_artifact",
+    observation,
   }
 }
 
@@ -362,24 +306,9 @@ function assertCrossTaskArtifactSourceAuthorityCurrent(
   if (!persistedTask) {
     throw new CrossTaskArtifactDeliveryAuthorityError(item.sourceTaskID, item.sourceLocator, [])
   }
-  const task = projectTaskRowInTransaction(db, persistedTask)
-  if (item.sourceAuthority.kind === "completion_decision") {
-    const decision =
-      deriveTaskStatus(task) === "completed" && task.time_completed === item.sourceAuthority.timeCompleted
-        ? findTaskCompletionDecisionForTerminalTimeInTransaction(db, {
-            taskID: item.sourceTaskID,
-            timeCompleted: item.sourceAuthority.timeCompleted,
-          })
-        : undefined
-    if (decision?.id !== item.sourceAuthority.completionDecisionArtifactID) {
-      throw new CrossTaskArtifactDeliveryAuthorityError(item.sourceTaskID, item.sourceLocator, [])
-    }
-    return
-  }
-  const currentReference = terminalLifecycleReferenceMatchesTaskRow(item.sourceAuthority.reference, task)
-    ? requireCurrentTerminalLifecycleReference(item.sourceTaskID)
-    : undefined
-  if (!currentReference || !sameTerminalLifecycleReference(currentReference, item.sourceAuthority.reference)) {
+  projectTaskRowInTransaction(db, persistedTask)
+  const current = currentTaskObservationAnchorInTransaction(db, item.sourceTaskID)
+  if (!current.settled || !sameTaskObservationAnchor(current, item.sourceAuthority.observation)) {
     throw new CrossTaskArtifactDeliveryAuthorityError(item.sourceTaskID, item.sourceLocator, [])
   }
 }

@@ -1,7 +1,7 @@
 import type { CardNode, CardStatus } from "../store/card-tree"
 import { messageIDsForCardRuns, partitionCardMessageRuns, type CardMessageRun } from "./card-message-run"
 import { conversationSourceIdentity, isConversationSourcePart } from "./conversation-source"
-import { isCollapsedExecutionMessagePart, isNoActionDecisionToolPart } from "./message-part"
+import { isCollapsedExecutionMessagePart } from "./message-part"
 
 export interface CardDisplayGroup {
   runs: CardMessageRun[]
@@ -39,7 +39,7 @@ export interface TurnProcessFoldResult {
 /** Partition a card's visible parts into chronological display groups while preserving
  * narrative, delegated-context, interaction, artifact, and failure boundaries. */
 export function buildCardDisplayGroups(input: CardDisplayProjectionInput): CardDisplayGroup[] {
-  const displayParts = (input.parts || []).filter((part) => !isNoActionDecisionToolPart(part))
+  const displayParts = input.parts || []
   const projectedMessageIDs = [
     ...(input.turnArtifacts || []),
     ...(input.messageFailures || []),

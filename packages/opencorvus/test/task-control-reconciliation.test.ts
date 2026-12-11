@@ -26,12 +26,7 @@ import {
   listTaskRootIngresses,
   projectTaskRootIngress,
 } from "@/engine/task-root-fact-store"
-import { appendTaskOpenedInTransaction } from "@/engine/task-lifecycle"
-import { writeTaskUpdateInTransaction } from "@/engine/state"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
-import { createOrchestratorTools } from "@/orchestrator/tools"
-import { sendSchedulerMessage } from "@/protocol/scheduler-message"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { Identifier } from "@/id/id"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
@@ -52,6 +47,7 @@ afterEach(async () => {
 async function createExpiredDecisionGapFixture(input: {
   projectPath: string
   semanticTurnLimit: number
+  activationLimit?: number
   label: string
 }) {
   const taskID = Identifier.ascending("task")
@@ -75,13 +71,6 @@ async function createExpiredDecisionGapFixture(input: {
         time_created: startedAt,
       })
       .run()
-    appendTaskOpenedInTransaction({
-      db,
-      taskID,
-      sessionID: root.id,
-      now: startedAt,
-      source: "test.expired-decision-gap",
-    })
     return acceptTaskRootIngressInTransaction(db, {
       taskID,
       executionEpoch: 1,
@@ -89,7 +78,7 @@ async function createExpiredDecisionGapFixture(input: {
       sourceID: `${input.label}-source`,
       inlinePayload: { note: "provider completed before assistant settlement" },
       semanticTurnLimit: input.semanticTurnLimit,
-      activationLimit: 3,
+      activationLimit: input.activationLimit ?? 3,
       now: startedAt + 1,
     })
   })
@@ -263,14 +252,6 @@ describe("Task-control reconciliation", () => {
                 time_created: startedAt + index,
               })
               .run()
-            appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now: startedAt + index, source: "test" })
-            writeTaskUpdateInTransaction({
-              db,
-              taskID,
-              values: { status: "completed" },
-              summary: "retained terminal history",
-              now: startedAt + index + 1,
-            })
           }
           return Array.from({ length: 33 }, (_, index) => {
             const taskID = Identifier.ascending("task")
@@ -287,13 +268,6 @@ describe("Task-control reconciliation", () => {
                 time_created: startedAt + 100 + index,
               })
               .run()
-            appendTaskOpenedInTransaction({
-              db,
-              taskID,
-              sessionID: root.id,
-              now: startedAt + 100 + index,
-              source: "test",
-            })
             acceptTaskRootIngressInTransaction(db, {
               taskID,
               executionEpoch: 1,
@@ -363,7 +337,6 @@ describe("Task-control reconciliation", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.bounded-frontier" })
           return Array.from({ length: 257 }, (_, index) =>
             acceptTaskRootIngressInTransaction(db, {
               taskID,
@@ -489,7 +462,7 @@ describe("Task-control reconciliation", () => {
         const ordinary = await completedTool("read_task_message", {})
         const question = await completedTool("question", { questions: [{ question: "Continue?" }] })
         const mutation = await completedTool("manage_task", { action: "add_goal", goal: { title: "More" } })
-        const decision = await completedTool("no_action", { reason: "The explicit status request is reconciled." })
+        const decision = await completedTool("wait", { seconds: 1, reason: "Wait for worker progress." })
         const malformedSingle = await completedTool("dispatch_agent", {}, JSON.stringify({ kind: "accepted" }))
         const malformedCollection = await completedTool("dispatch_agents", {}, JSON.stringify({ members: [{ status: "completed", outcome: { kind: "accepted" } }] }))
         const assistant = (await Session.messages({ sessionID: fixture.orchestrator.id })).find(
@@ -1009,7 +982,6 @@ describe("Task-control reconciliation", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.no-action" })
           return ["status", "next"].map((sourceID, index) =>
             acceptTaskRootIngressInTransaction(db, {
               taskID,
@@ -1080,30 +1052,28 @@ describe("Task-control reconciliation", () => {
                 text: "The current workers are healthy; no new frontier is ready.",
                 time: { start: Date.now(), end: Date.now() },
               })
+            } else {
+              const request = await Session.updatePart({
+                id: Identifier.ascending("part"),
+                sessionID: orchestrator.id,
+                messageID: assistant.id,
+                type: "tool",
+                callID: "call_wait",
+                tool: "wait",
+                state: { status: "running", input: { seconds: 1, reason: "Wait for worker." }, time: { start: Date.now() } },
+              })
+              await Session.updatePart({
+                ...request,
+                state: {
+                  status: "completed",
+                  input: { seconds: 1, reason: "Wait for worker." },
+                  output: "decision committed",
+                  title: "Wait",
+                  metadata: {},
+                  time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
+                },
+              })
             }
-            const toolName = wakeID === first.id ? "no_action" : "manage_task"
-            const stateInput =
-              wakeID === first.id ? { reason: "Current evidence requires no scheduler action." } : { action: "inspect" }
-            const request = await Session.updatePart({
-              id: Identifier.ascending("part"),
-              sessionID: orchestrator.id,
-              messageID: assistant.id,
-              type: "tool",
-              callID: `call_${toolName}`,
-              tool: toolName,
-              state: { status: "running", input: stateInput, time: { start: Date.now() } },
-            })
-            await Session.updatePart({
-              ...request,
-              state: {
-                status: "completed",
-                input: stateInput,
-                output: "decision committed",
-                title: toolName === "no_action" ? "Current Ingress Reconciled" : "Manage Task",
-                metadata: {},
-                time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
-              },
-            })
             assistant = await Session.updateMessage({
               ...assistant,
               finish: "stop",
@@ -1135,14 +1105,13 @@ describe("Task-control reconciliation", () => {
             ingressID: entry.ingressID,
             source: entry.source,
             activationCount: entry.activations.length,
-            semanticTurnCount: entry.semanticTurnIDs.length,
             commands: entry.decisions.map((decision) => decision.command),
             state: entry.projection.state,
           })),
         }).toEqual({
           activatedIngresses: [first.id, second.id],
           firstProjection: { state: "resolved", decisionIDs: [expect.any(String)] },
-          firstDecisions: ["no_action"],
+          firstDecisions: [],
           firstTurns: [expect.any(String)],
           secondProjection: { state: "resolved", decisionIDs: [expect.any(String)] },
           dispositions: expect.arrayContaining([
@@ -1154,16 +1123,14 @@ describe("Task-control reconciliation", () => {
               ingressID: first.id,
               source: "inline",
               activationCount: 1,
-              semanticTurnCount: 0,
-              commands: ["no_action"],
+              commands: [],
               state: "resolved",
             },
             {
               ingressID: second.id,
               source: "inline",
               activationCount: 1,
-              semanticTurnCount: 0,
-              commands: ["manage_task"],
+              commands: ["wait"],
               state: "resolved",
             },
           ],
@@ -1172,7 +1139,7 @@ describe("Task-control reconciliation", () => {
     })
   })
 
-  test("continues one prose-only ingress and resolves it from a later exact decision receipt", async () => {
+  test("continues an error-interrupted ingress and resolves it from a later exact decision receipt", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1198,7 +1165,6 @@ describe("Task-control reconciliation", () => {
               time_created: now,
             })
             .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.task-control" })
           return acceptTaskRootIngressInTransaction(db, {
             taskID,
             executionEpoch: 1,
@@ -1254,7 +1220,7 @@ describe("Task-control reconciliation", () => {
               path: { cwd: project.path, root: project.path },
               cost: 0,
               tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-              finish: calls.length === 0 ? "stop" : "tool-calls",
+              finish: calls.length === 0 ? "error" : "tool-calls",
               activationID,
             }
             let assistant = await Session.updateMessage(assistantInput)
@@ -1265,17 +1231,17 @@ describe("Task-control reconciliation", () => {
               sessionID: orchestrator.id,
               messageID: assistant.id,
               type: "tool",
-              callID: "call_manage_task_decision",
-              tool: "manage_task",
-              state: { status: "running", input: { action: "inspect" }, time: { start: Date.now() } },
+              callID: "call_wait_decision",
+              tool: "wait",
+              state: { status: "running", input: { seconds: 1, reason: "Wait for worker." }, time: { start: Date.now() } },
             })
             await Session.updatePart({
               ...request,
               state: {
                 status: "completed",
-                input: { action: "inspect" },
+                input: { seconds: 1, reason: "Wait for worker." },
                 output: "decision committed",
-                title: "Manage Task",
+                title: "Wait",
                 metadata: {},
                 time: { start: request.state.time.start, end: Math.max(Date.now(), request.state.time.start + 1) },
               },
@@ -1489,7 +1455,7 @@ describe("Task-control reconciliation", () => {
     })
   })
 
-  test("terminalizes a crashed decision-gap assistant at the semantic limit and converges exhausted", async () => {
+  test("terminalizes a crashed assistant at the activation limit and converges exhausted", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1497,6 +1463,7 @@ describe("Task-control reconciliation", () => {
         const fixture = await createExpiredDecisionGapFixture({
           projectPath: project.path,
           semanticTurnLimit: 1,
+          activationLimit: 1,
           label: "recover-at-limit",
         })
         using _runner = TaskControlTestHooks.replaceTaskIngressRunner({
@@ -1598,216 +1565,11 @@ describe("Task-control reconciliation", () => {
           oldCompleted: expect.any(Number),
           leaseIDs: [fixture.lease.activationID],
           providerActivity: { requests: [fixture.providerRequestID], outcomes: ["completed"] },
-          semanticAttemptIDs: [fixture.decisionGapStepID],
-          projection: { state: "exhausted", reason: "semantic_limit" },
+          semanticAttemptIDs: [],
+          projection: { state: "exhausted", reason: "activation_limit" },
           surfacedGates: 1,
           dispositions: [expect.objectContaining({ ingress_id: fixture.ingress.id, disposition: "exhausted" })],
         })
-      },
-    })
-  })
-
-  test("settles the accepted assistant activity after its Task terminal fact commits", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const taskID = Identifier.ascending("task")
-        const root = await Session.create({ kind: "root", title: "Terminal settlement root" })
-        const orchestrator = await Session.create({
-          kind: "orchestrator",
-          parentID: root.id,
-          title: "Terminal settlement scheduler",
-        })
-        const now = Date.now()
-        const ingress = Database.immediateTransaction((db) => {
-          db.insert(EngineTaskTable)
-            .values({
-              id: taskID,
-              project_id: Instance.project.id,
-              session_id: root.id,
-              source: "test",
-              product_pillar: "code",
-              title: "Terminal settlement",
-              request: "Commit one terminal decision and its exact assistant boundary",
-              metadata: { actor: "user" },
-              time_created: now,
-            })
-            .run()
-          appendTaskOpenedInTransaction({ db, taskID, sessionID: root.id, now, source: "test.terminal-settlement" })
-          return acceptTaskRootIngressInTransaction(db, {
-            taskID,
-            executionEpoch: 1,
-            source: "inline",
-            sourceID: "terminal-settlement-source",
-            inlinePayload: { note: "complete exactly once" },
-            semanticTurnLimit: 2,
-            activationLimit: 2,
-            now: now + 1,
-          })
-        })
-        const lease = acquireTaskRootIngressLease({
-          ingressID: ingress.id,
-          ownerOccurrenceID: "terminal-settlement-owner",
-          now: now + 2,
-          leaseMilliseconds: 60_000,
-          assertControlOwnerInTransaction: () => undefined,
-        })
-        if (!lease.acquired) throw new Error("Expected terminal-settlement activation lease")
-        const control = currentOrchestratorControlMessage({ taskCreation: { taskID } }, taskID, ingress.id, ingress.id)
-        if (!control) throw new Error("Expected terminal-settlement control occurrence")
-        await Session.persistMessage({
-          info: {
-            id: control.messageID,
-            sessionID: orchestrator.id,
-            role: "user",
-            author: "orchestrator",
-            time: { created: now + 3 },
-            agent: "orchestrator",
-            model: { providerID: "openai", modelID: "gpt-5.6-terra" },
-            extra: control.extra,
-          },
-          parts: [
-            {
-              id: control.partID,
-              sessionID: orchestrator.id,
-              messageID: control.messageID,
-              type: "text",
-              text: control.text,
-              kind: "control",
-              source: "system",
-            } satisfies Message.TextPart,
-          ],
-        })
-        let assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: orchestrator.id,
-          parentID: control.messageID,
-          role: "assistant",
-          author: "orchestrator",
-          time: { created: now + 4 },
-          agent: "orchestrator",
-          providerID: "openai",
-          modelID: "gpt-5.6-terra",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
-          finish: "tool-calls",
-          activationID: lease.activationID,
-        })
-        const request = await Session.updatePart({
-          id: Identifier.ascending("part"),
-          sessionID: orchestrator.id,
-          messageID: assistant.id,
-          type: "tool",
-          callID: "call_complete_terminal_settlement",
-          tool: "manage_task",
-          state: { status: "running", input: { action: "complete_task" }, time: { start: now + 5 } },
-        })
-        await Session.updatePart({
-          ...request,
-          state: {
-            status: "completed",
-            input: { action: "complete_task" },
-            output: "Task completed from accepted activity",
-            title: "Task Completed",
-            metadata: {},
-            time: { start: request.state.time.start, end: now + 6 },
-          },
-        })
-        const rejectedRequest = await Session.updatePart({
-          id: Identifier.ascending("part"),
-          sessionID: orchestrator.id,
-          messageID: assistant.id,
-          type: "tool",
-          callID: "call_rejected_no_action",
-          tool: "no_action",
-          state: {
-            status: "running",
-            input: { reason: "This coordination ingress does not authorize no_action." },
-            time: { start: now + 6 },
-          },
-        })
-        Database.transaction((db) =>
-          writeTaskUpdateInTransaction({
-            db,
-            taskID,
-            values: { status: "completed" },
-            summary: "Terminal settlement committed",
-            now: now + 7,
-          }),
-        )
-        const { tools } = createOrchestratorTools({
-          taskID,
-          agentSessionID: orchestrator.id,
-          sendSchedulerMessage,
-          dispatchAgents: [
-            {
-              identity: {
-                agentID: "base-developer",
-                baseRole: "build",
-                sessionKind: "build",
-                dispatchAdapterID: "build",
-                runtimeTemplateABIVersion: 1,
-                dispatchAdapterABIVersion: 1,
-                projectionHash: "b".repeat(64),
-              },
-              packageRevision: {
-                scope: "built_in",
-                projectID: null,
-                namespace: "opencorvus",
-                id: "base",
-                version: "1.0.0",
-                packageDigest: "a".repeat(64),
-              },
-              virtualWorkflows: {},
-              capabilityOwner: "platform",
-              label: "terminal-refusal-evidence",
-              builtInToolIDs: [],
-              projectedToolIDs: [],
-            } as never,
-          ],
-          terminalConversationAuthority: {
-            taskID,
-            ingressID: ingress.id,
-            ingressKind: "coordination_request",
-            coordinationRequestID: Identifier.ascending("artifact"),
-            terminalLifecycleReference: requireCurrentTerminalLifecycleReference(taskID),
-          },
-        })
-        // Tool availability follows the real environment, not the Task's
-        // terminal color; the recorded refusal below is an assistant-authored
-        // Tool failure, which is what this reconciliation actually settles.
-        expect(tools.no_action).toBeDefined()
-        expect(tools.dispatch_agent).toBeDefined()
-        if (!tools.respond_agent_coordination) throw new Error("Expected terminal respond_agent_coordination Tool")
-        await Session.updatePart({
-          ...rejectedRequest,
-          state: {
-            status: "error",
-            input: { reason: "This coordination ingress does not authorize no_action." },
-            failure: {
-              kind: "tool-execution",
-              name: "Error",
-              message: "no_action is absent from a coordination-only terminal conversation table",
-              originSite: "test.terminal-settlement",
-              classification: "tool-execution",
-              data: {},
-            },
-            time: { start: rejectedRequest.state.time.start, end: now + 9 },
-          },
-        })
-        assistant = await Session.updateMessage({
-          ...assistant,
-          finish: "stop",
-          time: { ...assistant.time, completed: now + 10 },
-        })
-        const evidence = Database.use((db) => readTaskRootIngressEvidence(db, ingress))
-        expect({
-          completed: assistant.time.completed,
-          outcome: evidence.activityOutcomes[0]?.outcome,
-          decisions: evidence.decisions.map((decision) => decision.command),
-        }).toEqual({ completed: now + 10, outcome: "completed", decisions: ["manage_task"] })
       },
     })
   })

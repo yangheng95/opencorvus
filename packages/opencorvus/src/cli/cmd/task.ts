@@ -36,7 +36,7 @@ const TaskListCommand = cmd({
   builder: (yargs: Argv) =>
     withAttachOptions(yargs)
       .option("search", { type: "string", describe: "filter Tasks by title or request" })
-      .option("status", { type: "string", describe: "filter by lifecycle status" })
+      .option("status", { type: "string", describe: "filter by activity status (running or inactive)" })
       .option("limit", { type: "number", describe: "maximum Tasks to return" }),
   handler: async (args) => {
     const server = attach(args)
@@ -67,9 +67,7 @@ const TaskListCommand = cmd({
     })
     const { summary } = board
     lines.push(
-      `${EOL}${summary.total_tasks} total: ${summary.running_tasks} running, ${summary.open_tasks} open, ` +
-        `${summary.completed_tasks} completed, ${summary.failed_tasks} failed, ` +
-        `${summary.blocked_tasks} blocked, ${summary.cancelled_tasks} cancelled`,
+      `${EOL}${summary.total_tasks} total: ${summary.running_tasks} running, ${summary.inactive_tasks} inactive`,
     )
     console.log(lines.join(EOL))
   },
@@ -123,7 +121,7 @@ const TaskCreateCommand = cmd({
       args.format,
       accepted,
       `Accepted Task ${accepted.task_id} in ${accepted.directory}`,
-      "Acceptance is not completion — poll `opencorvus task status` for lifecycle state.",
+      "Acceptance is not completion — poll `opencorvus task status` for current activity status.",
     )
     // HTTP 202 means the Task was admitted, not that any work happened.
   },
@@ -131,7 +129,7 @@ const TaskCreateCommand = cmd({
 
 const TaskStatusCommand = cmd({
   command: "status <taskID>",
-  describe: "read one Task's lifecycle and diagnostic status",
+  describe: "read one Task's activity and diagnostic status",
   builder: (yargs: Argv) =>
     withAttachOptions(yargs).positional("taskID", { describe: "Task ID", type: "string", demandOption: true }),
   handler: async (args) => {

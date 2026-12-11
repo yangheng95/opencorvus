@@ -66,7 +66,6 @@ export namespace EngineProtocol {
     delete data.interactionID
     delete data.orderKey
     if (def.type === "task.updated") delete data.status
-    if (["task.completed", "task.failed", "task.cancelled"].includes(def.type)) delete data.timeCompleted
     return {
       kind: meta.kind ?? "event",
       type: def.type,

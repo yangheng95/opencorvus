@@ -244,21 +244,13 @@ export const CrossTaskArtifactImportListSchema = z
     }
   })
 
-export const CrossTaskArtifactSourceSchema = z.discriminatedUnion("authority", [
-  z
-    .object({
-      authority: z.literal("completion_decision"),
-      source_task_id: ArtifactIdentifierSchema,
-    })
-    .strict(),
-  z
-    .object({
-      authority: z.literal("terminal_lifecycle"),
-      source_task_id: ArtifactIdentifierSchema,
-      locator: ArtifactReadLocatorSchema,
-    })
-    .strict(),
-])
+export const CrossTaskArtifactSourceSchema = z
+  .object({
+    authority: z.literal("task_artifact"),
+    source_task_id: ArtifactIdentifierSchema,
+    locator: ArtifactReadLocatorSchema,
+  })
+  .strict()
 
 export const CrossTaskArtifactSourceListSchema = z
   .array(CrossTaskArtifactSourceSchema)
@@ -266,9 +258,7 @@ export const CrossTaskArtifactSourceListSchema = z
   .superRefine((sources, context) => {
     const identities = new Set<string>()
     for (const [index, source] of sources.entries()) {
-      const identity = `${source.authority}\u0000${source.source_task_id}\u0000${
-        source.authority === "terminal_lifecycle" ? JSON.stringify(source.locator) : ""
-      }`
+      const identity = `${source.authority}\u0000${source.source_task_id}\u0000${JSON.stringify(source.locator)}`
       if (identities.has(identity)) {
         context.addIssue({
           code: "custom",

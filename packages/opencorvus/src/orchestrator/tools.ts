@@ -32,7 +32,7 @@ import {
 } from "@/tool/artifact-catalog"
 import type { DecisionEntry } from "@/decision-log"
 import { assertTaskEvidenceLocators } from "@/engine/evidence-locator"
-import { AGENT_COORDINATION_ACTIVE_DECISIONS, AGENT_COORDINATION_DECISIONS } from "@/engine/agent-coordination-decision"
+import { AGENT_COORDINATION_DECISIONS } from "@/engine/agent-coordination-decision"
 import { DecisionLogTable } from "@/decision-log/schema"
 import {
   bindAgentCoordinationRedispatchSuccessorInTransaction,
@@ -81,8 +81,6 @@ import { Event as EngineEvent } from "@/engine/model"
 import { EngineProtocol } from "@/engine/protocol"
 import { findGoal, findInteractionByExternal, listGoals, requireTask, type TaskRow } from "@/engine/store"
 import { sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
-import { requireCurrentTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference"
-import { sameTerminalLifecycleReference } from "@/engine/terminal-lifecycle-reference-schema"
 import type { DesignResourceManifest } from "@/frontend-design/design-resource-manifest"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
@@ -151,7 +149,6 @@ import { createFactCheckTool } from "./fact-check-tool"
 import { createFrontendDesignTool } from "./frontend-design-tool"
 import { createFrontendResearchStageDispatcher } from "./frontend-research-stage"
 import { createMulticaImportTools } from "./multica-import-tools"
-import { createNoActionTool } from "./no-action-tool"
 import { createExpertSquadAuthorAiTool } from "@/tool/expert-squad-author"
 import { createExpertSquadFeedbackRevisionAiTool } from "@/tool/expert-squad-feedback-revision-tool"
 import {
@@ -163,14 +160,11 @@ import {
 import { createIntegrityReviewStage } from "./integrity-review-stage"
 import { createIntegrityReviewRunner, createIntegrityTool } from "./integrity-tool"
 import { authorizedTaskRootMessagesForWake, createOrchestratorInteractionTools } from "./interaction-tools"
-import { type TerminalConversationAuthority } from "./terminal-conversation-authority"
 import { createReadContextTool } from "./read-context-tool"
 import { createReadAgentMessageTool } from "@/tool/read-agent-message"
 import { createRequirementsStageDispatcher } from "./requirements-stage"
 import { cancelDispatchedSession } from "./subagent-cancellation-runtime"
 import { createSubagentCancellationTool } from "./subagent-cancellation-tool"
-import { CancelTaskInputSchema, CompleteTaskInputSchema, FailTaskInputSchema } from "./task-lifecycle-input"
-import { createTaskLifecycleTools, failTaskLifecycle } from "./task-lifecycle-tools"
 import {
   assertTaskRootSessionLineageForConfig,
   optionsWithVisibleOrchestratorToolName,
@@ -208,7 +202,6 @@ type AgentCoordinationEffectAdmissionHook = (input: {
   decision: AgentCoordinationDecision
 }) => void | Promise<void>
 let agentCoordinationEffectAdmissionHookForTest: AgentCoordinationEffectAdmissionHook | undefined
-let afterAgentCoordinationFailSettlementForTest: AgentCoordinationEffectAdmissionHook | undefined
 
 export namespace AgentCoordinationToolTestHooks {
   export function replaceEffectAdmission(hook: AgentCoordinationEffectAdmissionHook): Disposable {
@@ -220,20 +213,6 @@ export namespace AgentCoordinationToolTestHooks {
       [Symbol.dispose]() {
         if (agentCoordinationEffectAdmissionHookForTest === hook) {
           agentCoordinationEffectAdmissionHookForTest = undefined
-        }
-      },
-    }
-  }
-
-  export function replaceAfterFailSettlement(hook: AgentCoordinationEffectAdmissionHook): Disposable {
-    if (afterAgentCoordinationFailSettlementForTest) {
-      throw new Error("Agent coordination fail-settlement test hook is already installed")
-    }
-    afterAgentCoordinationFailSettlementForTest = hook
-    return {
-      [Symbol.dispose]() {
-        if (afterAgentCoordinationFailSettlementForTest === hook) {
-          afterAgentCoordinationFailSettlementForTest = undefined
         }
       },
     }
@@ -566,9 +545,6 @@ async function resolveFactCheckTargetScope(input: {
 type IntegrityToolInput = z.infer<typeof IntegrityInputSchema>
 
 const ManageTaskActionInputSchemas = {
-  complete_task: CompleteTaskInputSchema,
-  fail_task: FailTaskInputSchema,
-  cancel_task: CancelTaskInputSchema,
   add_goal: AddGoalInputSchema,
   modify_goal: ModifyGoalInputSchema,
   delete_goal: DeleteGoalInputSchema,
@@ -1041,27 +1017,21 @@ export function createOrchestratorTools(input: {
     mode?: "resume" | "extension"
     messageID: string
   }
-  terminalConversationAuthority?: TerminalConversationAuthority
   /** Materialize one exact public scheduler leaf without constructing the rest of the surface. */
   exactToolID?: string
 }) {
   const agentCoordinationResponseInputSchema = z
     .object({
       request_id: z.string().min(1).describe("Pending agent_coordination_request artifact id."),
-      decision: (input.terminalConversationAuthority
-        ? z.enum(AGENT_COORDINATION_DECISIONS)
-        : z.enum(AGENT_COORDINATION_ACTIVE_DECISIONS)
-      ).describe(
-        input.terminalConversationAuthority
-          ? "redispatch records the only continuation authority and is applied by an explicit call to the currently projected dispatch Tool, using its exact schema with turn.kind=continuation and the returned coordination action authority; cancel_worker aborts a real requesting worker Runtime; ask_user opens a real task interaction; fail_task is an exceptional force-majeure stop that makes the Task inactive and is never a normal business outcome. acknowledge_terminal is valid only for the exact host-authorized terminal conversation."
-          : "redispatch records the only continuation authority and is applied by an explicit call to the currently projected dispatch Tool, using its exact schema with turn.kind=continuation and the returned coordination action authority; cancel_worker aborts a real requesting worker Runtime; ask_user opens a real task interaction; fail_task is an exceptional force-majeure stop that makes the Task inactive and is never a normal business outcome.",
-      ) as z.ZodType<AgentCoordinationDecision>,
+      decision: z
+        .enum(AGENT_COORDINATION_DECISIONS)
+        .describe(
+          "redispatch records the only continuation authority and is applied by an explicit call to the currently projected dispatch Tool, using its exact schema with turn.kind=continuation and the returned coordination action authority; cancel_worker aborts a real requesting worker Runtime; ask_user opens a real task interaction.",
+        ) as z.ZodType<AgentCoordinationDecision>,
       message: z
         .string()
         .optional()
-        .describe(
-          "Visible incremental guidance for redispatch, question text for ask_user when questions is omitted, or failure detail for fail_task.",
-        ),
+        .describe("Visible incremental guidance for redispatch, or question text for ask_user when questions is omitted."),
       questions: z
         .array(
           z.object({
@@ -1479,37 +1449,6 @@ export function createOrchestratorTools(input: {
     // Delivery Slice contract tools — Orchestrator decides when to call each
     // -----------------------------------------------------------------------
 
-    complete_task: () =>
-      createTaskLifecycleTools({
-      taskID,
-      workflowProjection: workflowProjectionFromProjectedAgents(input.dispatchAgents),
-      requireExecutionContext: (options, toolName) =>
-        requireTaskOrchestratorToolExecutionContext(options, toolName, {
-          taskID,
-          agentSessionID: input.agentSessionID,
-        }),
-    }).complete_task,
-    fail_task: () =>
-      createTaskLifecycleTools({
-      taskID,
-      workflowProjection: workflowProjectionFromProjectedAgents(input.dispatchAgents),
-      requireExecutionContext: (options, toolName) =>
-        requireTaskOrchestratorToolExecutionContext(options, toolName, {
-          taskID,
-          agentSessionID: input.agentSessionID,
-        }),
-    }).fail_task,
-    cancel_task: () =>
-      createTaskLifecycleTools({
-      taskID,
-      workflowProjection: workflowProjectionFromProjectedAgents(input.dispatchAgents),
-      requireExecutionContext: (options, toolName) =>
-        requireTaskOrchestratorToolExecutionContext(options, toolName, {
-          taskID,
-          agentSessionID: input.agentSessionID,
-        }),
-    }).cancel_task,
-
     read_task_message: () =>
       createOrchestratorInteractionTools({
       taskID,
@@ -1547,13 +1486,12 @@ export function createOrchestratorTools(input: {
 
     read_context: () => createReadContextTool({ taskID }).read_context,
     read_agent_message: () => createReadAgentMessageTool({ taskID }).read_agent_message,
-    no_action: () => createNoActionTool({ taskID }).no_action,
 
     respond_agent_coordination: () =>
       bindToolExecutionMode(
       tool({
         description:
-          "Answer one pending worker/operator-to-orchestrator coordination request. This is the only orchestrator path for scheduler guidance that continues/cancels a worker, asks the user through a real interaction, fails the task through a terminal lifecycle event, or acknowledges an exact terminal occurrence during a host-authorized terminal conversation; it requires request_id and writes visible request/response/action artifacts before executing the bound side effect.",
+          "Answer one pending worker/operator-to-orchestrator coordination request. This is the only orchestrator path for scheduler guidance that continues/cancels a worker or asks the user through a real interaction; it requires request_id and writes visible request/response/action artifacts before executing the bound side effect.",
         inputSchema: agentCoordinationResponseInputSchema,
         execute: async ({ request_id, decision, message, questions, reason }: z.infer<typeof agentCoordinationResponseInputSchema>, options) => {
           const toolExecution = await requireTaskOrchestratorToolExecutionContext(
@@ -1576,48 +1514,6 @@ export function createOrchestratorTools(input: {
             sessionID: request.payload.session_id,
           })
           const guidance = message?.trim()
-          if (decision === "acknowledge_terminal") {
-            const authority = input.terminalConversationAuthority
-            if (
-              !authority ||
-              authority.ingressKind !== "coordination_request" ||
-              authority.coordinationRequestID !== request.payload.request_id
-            ) {
-              throw new Error(
-                `Agent coordination request ${request.payload.request_id} has no matching terminal conversation authority`,
-              )
-            }
-            const currentReference = requireCurrentTerminalLifecycleReference(taskID)
-            if (!sameTerminalLifecycleReference(currentReference, authority.terminalLifecycleReference)) {
-              throw new Error(
-                `Agent coordination request ${request.payload.request_id} terminal occurrence changed before acknowledgement`,
-              )
-            }
-            const response = await createAgentCoordinationResponse({
-              taskID,
-              requestID: request.payload.request_id,
-              ...responseAudit,
-              decision,
-              reason,
-              ...(guidance ? { message: guidance } : {}),
-            })
-            const replayResult = replayedAgentCoordinationActionResult({ taskID, response })
-            if (replayResult) return replayResult
-            await completeAgentCoordinationAction({
-              taskID,
-              actionID: response.payload.action_id,
-              result: {
-                terminal_lifecycle_reference: currentReference,
-                terminal_ingress_id: authority.ingressID,
-              },
-              summary: `acknowledged terminal event ${currentReference.terminalEventID}`,
-            })
-            return (
-              `Acknowledged coordination request ${request.payload.request_id} against terminal event ` +
-              `${currentReference.terminalEventID}; response=${response.payload.response_id}; ` +
-              `action=${response.payload.action_id}.`
-            )
-          }
           if (request.payload.status === "responded") {
             const response = await createAgentCoordinationResponse({
               taskID,
@@ -1628,9 +1524,7 @@ export function createOrchestratorTools(input: {
               ...(guidance ? { message: guidance } : {}),
             })
             const replayResult = replayedAgentCoordinationActionResult({ taskID, response })
-            if (replayResult) {
-              if (decision !== "fail_task") return replayResult
-            }
+            if (replayResult) return replayResult
           }
 
           if (decision === "redispatch") {
@@ -2102,88 +1996,6 @@ export function createOrchestratorTools(input: {
               throw error
             }
           }
-
-          if (decision === "fail_task") {
-            const response = await createAgentCoordinationResponse({
-              taskID,
-              requestID: request.payload.request_id,
-              ...responseAudit,
-              decision,
-              reason,
-              ...(guidance ? { message: guidance } : {}),
-            })
-            const replayResult = replayedAgentCoordinationActionResult({ taskID, response })
-            if (!replayResult) {
-              await runAgentCoordinationEffectAdmissionHook({
-                taskID,
-                requestID: request.payload.request_id,
-                responseID: response.payload.response_id,
-                actionID: response.payload.action_id,
-                decision,
-              })
-            }
-            const errorText = guidance && guidance.length > 0 ? guidance : reason
-            const errorMessage = `A2A request ${request.payload.request_id}: ${errorText}`
-            try {
-              const requestDescriptor = WorkerTurnDescriptor.get({
-                id: request.payload.worker_binding.workerTurnDescriptorID,
-                sessionID: request.payload.session_id,
-              })
-              if (
-                !requestDescriptor ||
-                requestDescriptor.hash !== request.payload.worker_binding.workerTurnDescriptorHash
-              ) {
-                throw new Error(
-                  `A2A request ${request.payload.request_id} has no exact Worker Turn descriptor authority`,
-                )
-              }
-              if (!replayResult) {
-                await failTaskLifecycle({
-                  taskID,
-                  error: errorMessage,
-                  coordinationAction: {
-                    actionID: response.payload.action_id,
-                    executionEpoch: request.payload.execution_epoch,
-                  },
-                })
-                await afterAgentCoordinationFailSettlementForTest?.({
-                  taskID,
-                  requestID: request.payload.request_id,
-                  responseID: response.payload.response_id,
-                  actionID: response.payload.action_id,
-                  decision,
-                })
-              }
-              await publishFailedAgentCoordinationTurnStatus({
-                taskID,
-                sessionID: request.payload.session_id,
-                inputMessageID: requestDescriptor.payload.messageAuthority.user_message_id,
-                status: { type: "terminal", reason: "error", error: errorMessage },
-              })
-              const terminalReference = requireCurrentTerminalLifecycleReference(taskID)
-              return {
-                title: replayResult ? "Task Failure Replayed" : "Task Failed",
-                output:
-                  `Responded to coordination request ${request.payload.request_id} with fail_task. ` +
-                  `response=${response.payload.response_id}; action=${response.payload.action_id}; ` +
-                  `task=${taskID} failed at ${terminalReference.terminalEventID}.` +
-                  `${replayResult ? " Repaired the exact worker Turn projection from the committed outcome." : ""}`,
-                metadata: withImmediateParkToolResultControl({}),
-              }
-            } catch (error) {
-              if (AgentCoordinationActionSupersededError.isInstance(error as Error)) throw error
-              const committed = findAgentCoordinationAction({ taskID, actionID: response.payload.action_id })
-              if (committed?.payload.status === "completed") throw error
-              await failAgentCoordinationAction({
-                taskID,
-                actionID: response.payload.action_id,
-                error,
-                result: { task_id: taskID },
-                summary: "fail_task failed",
-              })
-              throw error
-            }
-          }
         },
       }),
       "turn_control_exclusive",
@@ -2203,7 +2015,7 @@ export function createOrchestratorTools(input: {
       tool({
         description:
           WaitToolDescription +
-          " In orchestrator context, wait is NOT a substitute for `question` (operator input required), `manage_task` action=fail_task (exact evidence proves force majeure beyond same-Task repair), or a real scheduler decision from the current task snapshot. Never use wait to poll child-agent completion, peer Delivery Slice reviews, or terminal evidence. After wait returns, decide from the refreshed task snapshot before the next dispatch.",
+          " In orchestrator context, wait is NOT a substitute for `question` (operator input required) or answering the user directly. Never use wait to poll child-agent completion or peer Delivery Slice reviews. After wait returns, decide from the refreshed task snapshot before the next dispatch.",
         inputSchema: WaitToolParameters,
         execute: async ({ duration_ms, reason }, executionInput) => {
           const execution = requireOrchestratorToolExecutionContext(executionInput, "wait")
@@ -2620,7 +2432,7 @@ export function createOrchestratorTools(input: {
         if (
           acceptanceRepair.gap_id !== activeAcceptanceRepair.revision.gap.gap_id ||
           acceptanceRepair.ledger_revision_artifact_id !== activeAcceptanceRepair.artifactID ||
-          acceptanceRepair.execution_epoch !== activeAcceptanceRepair.executionEpoch
+          acceptanceRepair.ledger_revision !== activeAcceptanceRepair.ledgerRevision
         ) {
             throw new Error(
               `dispatch_agent acceptance-repair authority does not match the current Task ledger revision.`,
@@ -2643,7 +2455,7 @@ export function createOrchestratorTools(input: {
         canonicalAcceptanceRepair = {
           gap_id: acceptanceRepair.gap_id,
           ledger_revision_artifact_id: acceptanceRepair.ledger_revision_artifact_id,
-          execution_epoch: acceptanceRepair.execution_epoch,
+          ledger_revision: acceptanceRepair.ledger_revision,
           criteria: selectedCriteria,
           checkpoint_required: true,
         }
@@ -3028,13 +2840,11 @@ export function createOrchestratorTools(input: {
     manageTaskToolCache = bindToolExecutionMode(
       tool({
       description:
-        "Single scheduler task-management tool. Use action to select Task lifecycle or Delivery Slice contract behavior, then provide action-specific fields. Slice mutations never create, retry, cancel, or complete workers, worktrees, workflow nodes, or lifecycle. " +
+        "Delivery Slice goal-contract management tool. Use action to add, modify, or delete a Delivery Slice goal (`add_goal`, `modify_goal`, `delete_goal`), then provide action-specific fields. Goal mutations never create, retry, cancel, or complete workers, worktrees, or workflow nodes. " +
         `Exact action fields: ${MANAGE_TASK_ACTION_NAMES.map(
           (action) => `${action}(${MANAGE_TASK_ACTION_FIELDS[action].join(", ")})`,
         ).join("; ")}. Do not copy non-null fields from another action. ` +
-        "Task completion is decided only through complete_task from current Task-level acceptance evidence. Apply the shared verification discipline to the promised scope before accepting, including measured outcome quality and the strategy actually delivered when comparison is requested; this tool records your decision rather than certifying business correctness or full input-contract support. " +
-        "complete_task parks the current Turn. If successor input was accepted before its completion transaction, the Task stays active and the original queue handles that input before a later completion. Deliver any requested conversational answer naturally before this call; its summary and worker evidence do not generate or replace that reply. " +
-        "This replaces separate visible Task-lifecycle and Delivery Slice contract tools such as complete_task, fail_task, cancel_task, add_goal, modify_goal, and delete_goal.",
+        "When you have finished answering or reporting to the user with no further worker work needed, simply send your normal reply — there is no separate task completion tool.",
       inputSchema: ManageTaskInputSchema,
       execute: async (toolInput, options) => {
         const { action, ...actionInput } = ManageTaskInputSchema.parse(toolInput)

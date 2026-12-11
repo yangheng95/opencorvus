@@ -166,7 +166,7 @@ export interface CardNode {
     task: {
       id: string
       title: string
-      status: "completed" | "failed" | "cancelled"
+      status: "settled" | "stopped"
       reason?: string
     }
     declaredOutputs: Array<{

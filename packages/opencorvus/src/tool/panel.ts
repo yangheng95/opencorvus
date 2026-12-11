@@ -85,18 +85,19 @@ import {
   requirePanelArtifactContinuationBeforeQuery,
 } from "@/agent/artifact-read-facts"
 import {
-  reviewedTerminalLifecycleReferenceBeforePanelAction,
+  reviewedSettledTaskObservationBeforePanelAction,
   reviewedTaskArtifactObservationBeforePanelAction,
 } from "@/agent/task-review-facts"
 import {
   TaskArtifactObservationFields,
-  refineTaskArtifactObservation,
   type TaskArtifactObservation,
-} from "@/engine/task-artifact-observation-schema"
+  type TaskObservationAnchor,
+} from "@/engine/task-observation-schema"
 import {
-  currentTaskArtifactObservation,
   assertCurrentTaskArtifactObservation,
-} from "@/engine/task-artifact-observation"
+  currentTaskArtifactObservation,
+  currentTaskObservationAnchor,
+} from "@/engine/task-observation"
 import { listMissionTasks } from "@/engine/store"
 import {
   MissionBlockReceipt,
@@ -110,15 +111,6 @@ import {
   materializeMissionAcceptanceGap,
 } from "@/mission/acceptance-gap"
 import { readLatestTaskAcceptanceLedger } from "@/mission/acceptance-ledger"
-import {
-  requireCurrentTerminalLifecycleReference,
-  resolveTerminalLifecycleReference,
-} from "@/engine/terminal-lifecycle-reference"
-import {
-  sameTerminalLifecycleReference,
-  TerminalLifecycleReferenceSchema,
-} from "@/engine/terminal-lifecycle-reference-schema"
-import { requireTaskCompletionDecisionMessage } from "@/engine/completion-decision-read"
 import { readAgentMessages } from "@/tool/read-agent-message"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import {
@@ -158,7 +150,7 @@ const PanelTaskArtifactPage = ArtifactSearchReferenceTransportPageSchema.extend(
   ...TaskArtifactObservationFields,
   page_number: z.number().int().min(1),
   next_page_number: z.number().int().min(2).nullable(),
-}).superRefine(refineTaskArtifactObservation)
+})
 
 const PANEL_ARTIFACT_PAGE_INITIAL_LIMIT = ArtifactSchemaLimits.maxSearchLimit
 const MISSION_RECOMMENDATION_TIMEOUT_MS = 10_000
@@ -274,14 +266,6 @@ function resolveCreateTaskChannelBinding(
 
 function panelTaskFailure(board: PanelTaskBoard): z.infer<typeof PanelTaskFailureResult> | undefined {
   const failure = board.overview?.currentFailure
-  const taskError = nonEmptyString(board.task.error)
-  if (taskError) {
-    return {
-      source: "task",
-      title: "Task failed",
-      summary: taskError,
-    }
-  }
   if (failure) {
     return {
       source: failure.source,
@@ -357,30 +341,22 @@ async function panelTaskArtifactPage(
 }
 
 async function panelTaskSummaryRow(board: PanelTaskBoard): Promise<z.infer<typeof PanelQueryTaskSummaryRow>> {
-  const terminalLifecycleReference = ["completed", "failed", "cancelled"].includes(board.task.status)
-    ? requireCurrentTerminalLifecycleReference(board.task.id)
-    : undefined
-  const activeExecutionReference = terminalLifecycleReference
-    ? undefined
-    : currentTaskArtifactObservation(board.task.id).active_execution_reference
+  const taskObservation = currentTaskObservationAnchor(board.task.id)
   const acceptanceLedger = readLatestTaskAcceptanceLedger(board.task.id)
   return PanelQueryTaskSummaryRow.parse({
     taskID: board.task.id,
     title: board.task.title,
     status: board.task.status,
+    cancellationStatus: board.task.cancellation?.status === "cancelling" ? "cancelling" : "none",
     created: board.task.time?.created,
     started: board.task.time.started,
-    completed: board.task.time?.completed,
-    error: board.task.error,
     result: panelTaskResult(board),
-    terminal_lifecycle_reference: terminalLifecycleReference,
-    active_execution_reference: activeExecutionReference,
+    task_observation: taskObservation,
     ...(acceptanceLedger
       ? {
           acceptance_ledger: {
             artifact_id: acceptanceLedger.artifactID,
             revision: acceptanceLedger.revision.revision,
-            execution_epoch: acceptanceLedger.revision.execution_epoch,
             previous_revision_artifact_id: acceptanceLedger.revision.previous_revision_artifact_id,
             gap: acceptanceLedger.revision.gap,
           },
@@ -520,11 +496,11 @@ function panelCancellationActor(actor: Exclude<PanelActor, "panel_ui">) {
   throw new Error(`panel.cancel_task is not permitted for actor ${actor}.`)
 }
 
-function requireMissionCurrentChildTerminals(input: {
+function requireMissionCurrentSettledChildObservations(input: {
   mission: Awaited<ReturnType<typeof requireMissionSession>>
   taskIDs: readonly string[]
   operation: "complete_mission" | "block_mission"
-}): Map<string, z.infer<typeof TerminalLifecycleReferenceSchema>> {
+}): Map<string, TaskObservationAnchor> {
   const missionTasks = listMissionTasks({
     projectID: input.mission.projectID,
     missionID: input.mission.missionID,
@@ -542,29 +518,19 @@ function requireMissionCurrentChildTerminals(input: {
         `Expected [${expectedTaskIDs.join(", ")}], received [${receivedTaskIDs.join(", ")}].`,
     )
   }
-  const references = new Map<string, z.infer<typeof TerminalLifecycleReferenceSchema>>()
-  let failed = 0
+  const observations = new Map<string, TaskObservationAnchor>()
   for (const taskID of input.taskIDs) {
     EngineService.requireMissionArtifactSource(taskID, {
       missionID: input.mission.missionID,
       sessionID: input.mission.id,
     })
-    const reference = requireCurrentTerminalLifecycleReference(taskID)
-    const status = resolveTerminalLifecycleReference(taskID, reference).terminalStatus
-    if (status === "failed") failed += 1
-    if (
-      input.operation === "complete_mission" ? status !== "completed" : status !== "completed" && status !== "failed"
-    ) {
-      throw new Error(
-        `panel.${input.operation} Task ${taskID} must cite its exact current ${input.operation === "complete_mission" ? "completed" : "completed or failed"} occurrence.`,
-      )
+    const anchor = currentTaskObservationAnchor(taskID)
+    if (!anchor.settled) {
+      throw new Error(`panel.${input.operation} Task ${taskID} is still running; wait until it settles idle.`)
     }
-    references.set(taskID, reference)
+    observations.set(taskID, anchor)
   }
-  if (input.operation === "block_mission" && failed === 0) {
-    throw new Error("panel.block_mission requires at least one current failed child Task")
-  }
-  return references
+  return observations
 }
 
 async function panelMutationIdentity(
@@ -1218,7 +1184,6 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
             taskID: z.string().min(1),
             ...TaskArtifactObservationFields,
           })
-            .superRefine(refineTaskArtifactObservation)
             .parse({
               ...result.chunk,
               taskID,
@@ -1264,29 +1229,24 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           missionID: mission.missionID,
           sessionID: mission.id,
         })
-        const reviewedReference = reviewedTerminalLifecycleReferenceBeforePanelAction({
+        const reviewedObservation = reviewedTaskArtifactObservationBeforePanelAction({
           sessionID: ctx.sessionID,
           assistantMessageID: ctx.messageID,
           toolPartID: (await requirePanelToolIdentity(ctx, "read_task_dispatch_evidence")).toolPartID,
           taskID,
         })
-        const currentReference = requireCurrentTerminalLifecycleReference(taskID)
-        if (!sameTerminalLifecycleReference(currentReference, reviewedReference)) {
-          throw new Error(`panel.read_task_dispatch_evidence terminal occurrence changed for Task ${taskID}`)
-        }
-        if (resolveTerminalLifecycleReference(taskID, currentReference).terminalStatus !== "failed") {
-          throw new Error(`panel.read_task_dispatch_evidence requires a failed Task occurrence: ${taskID}`)
-        }
+        assertCurrentTaskArtifactObservation(taskID, reviewedObservation, "panel.read_task_dispatch_evidence")
         const evidence = JSON.parse(await readAgentMessages(taskID, { sources, inventory_before, evidence_reads }))
-        const settledReference = requireCurrentTerminalLifecycleReference(taskID)
-        if (!sameTerminalLifecycleReference(settledReference, reviewedReference)) {
-          throw new Error(`panel.read_task_dispatch_evidence terminal occurrence changed while reading Task ${taskID}`)
-        }
+        const settledObservation = assertCurrentTaskArtifactObservation(
+          taskID,
+          reviewedObservation,
+          "panel.read_task_dispatch_evidence",
+        )
         return {
-          title: "Failed Task dispatch evidence",
+          title: "Task dispatch evidence",
           output: JSON.stringify({
             taskID,
-            terminal_lifecycle_reference: settledReference,
+            task_observation: settledObservation.task_observation,
             ...evidence,
           }),
           metadata: { truncated: false },
@@ -1306,45 +1266,27 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           missionID: mission.missionID,
           sessionID: mission.id,
         })
-        const reviewedReference = reviewedTerminalLifecycleReferenceBeforePanelAction({
+        const reviewedObservation = reviewedTaskArtifactObservationBeforePanelAction({
           sessionID: ctx.sessionID,
           assistantMessageID: ctx.messageID,
           toolPartID: (await requirePanelToolIdentity(ctx, "read_task_message")).toolPartID,
           taskID,
         })
-        const currentReference = requireCurrentTerminalLifecycleReference(taskID)
-        if (!sameTerminalLifecycleReference(currentReference, reviewedReference)) {
-          throw new Error(
-            `panel.read_task_message terminal occurrence changed for Task ${taskID}; query the current Task before reading`,
-          )
-        }
-        const terminal = resolveTerminalLifecycleReference(taskID, currentReference)
-        if (terminal.terminalStatus !== "completed") {
-          throw new Error(`panel.read_task_message requires a completed Task occurrence: ${taskID}`)
-        }
+        assertCurrentTaskArtifactObservation(taskID, reviewedObservation, "panel.read_task_message")
         const resolved = await Promise.all(
           messages.map(async ({ sessionID, messageID }) => {
             if (taskIDForSession(sessionID) !== taskID) {
               throw new Error(`Session Message ${sessionID}/${messageID} does not belong to Task ${taskID}`)
             }
-            return requireTaskCompletionDecisionMessage({
-              taskID,
-              timeCompleted: terminal.timeCompleted,
-              sessionID,
-              messageID,
-            })
+            const message = await MessageStore.get({ sessionID, messageID })
+            return { message }
           }),
         )
-        const settledReference = requireCurrentTerminalLifecycleReference(taskID)
-        if (!sameTerminalLifecycleReference(settledReference, reviewedReference)) {
-          throw new Error(
-            `panel.read_task_message terminal occurrence changed while reading Task ${taskID}; query the current Task again`,
-          )
-        }
-        const decisionID = resolved[0]!.decision.id
-        if (resolved.some((item) => item.decision.id !== decisionID)) {
-          throw new Error(`panel.read_task_message resolved inconsistent Completion Decisions for Task ${taskID}`)
-        }
+        const settledObservation = assertCurrentTaskArtifactObservation(
+          taskID,
+          reviewedObservation,
+          "panel.read_task_message",
+        )
         const preparedMessages = resolved.map(({ message }, messageIndex) => {
           const requested = messages[messageIndex]!
           const textParts = message.parts.filter((part) => part.type === "text")
@@ -1467,11 +1409,10 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           if (nextMessages.length > 0) break
         }
         return {
-          title: "Task completion evidence Messages",
+          title: "Task evidence Messages",
           output: JSON.stringify({
             taskID,
-            terminal_lifecycle_reference: settledReference,
-            completion_decision_artifact_id: decisionID,
+            task_observation: settledObservation.task_observation,
             mode: "message_batch",
             messages: messageBatch,
             aggregate_bytes: aggregateBytes,
@@ -1490,7 +1431,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         }
         const mission = await requireMissionSession(ctx.sessionID)
         const identity = await requirePanelToolIdentity(ctx, "complete_mission")
-        const currentReferenceByTaskID = requireMissionCurrentChildTerminals({
+        const currentObservationByTaskID = requireMissionCurrentSettledChildObservations({
           mission,
           taskIDs: params.task_acceptances.map((acceptance) => acceptance.task_id),
           operation: "complete_mission",
@@ -1501,7 +1442,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           toolPartID: identity.toolPartID,
           acceptances: params.task_acceptances.map((acceptance) => ({
             taskID: acceptance.task_id,
-            terminalLifecycleReference: currentReferenceByTaskID.get(acceptance.task_id)!,
+            taskObservation: currentObservationByTaskID.get(acceptance.task_id)!,
             references: acceptance.evidence_read_refs,
           })),
         })
@@ -1512,7 +1453,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           params.task_acceptances.map((acceptance) => ({
             task_id: acceptance.task_id,
             evidence_locators: resolvedByTaskID.get(acceptance.task_id)!,
-            terminal_lifecycle_reference: currentReferenceByTaskID.get(acceptance.task_id)!,
+            task_observation: currentObservationByTaskID.get(acceptance.task_id)!,
           }))
         return {
           title: "Mission completed",
@@ -1538,7 +1479,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         }
         const mission = await requireMissionSession(ctx.sessionID)
         const identity = await requirePanelToolIdentity(ctx, "block_mission")
-        const currentReferenceByTaskID = requireMissionCurrentChildTerminals({
+        const currentObservationByTaskID = requireMissionCurrentSettledChildObservations({
           mission,
           taskIDs: params.task_reviews.map((review) => review.task_id),
           operation: "block_mission",
@@ -1549,7 +1490,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           toolPartID: identity.toolPartID,
           acceptances: params.task_reviews.map((review) => ({
             taskID: review.task_id,
-            terminalLifecycleReference: currentReferenceByTaskID.get(review.task_id)!,
+            taskObservation: currentObservationByTaskID.get(review.task_id)!,
             references: review.evidence_read_refs,
           })),
         })
@@ -1557,7 +1498,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         const taskReviews: Array<z.infer<typeof MissionBlockTaskReview>> = params.task_reviews.map((review) => ({
           task_id: review.task_id,
           evidence_locators: resolvedByTaskID.get(review.task_id)!,
-          terminal_lifecycle_reference: currentReferenceByTaskID.get(review.task_id)!,
+          task_observation: currentObservationByTaskID.get(review.task_id)!,
         }))
         return {
           title: "Mission blocked",
@@ -1991,12 +1932,11 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         })
         const extension = params.action === "extend_task_acceptance"
         const baseLedgerID = params.acceptance_gap.current_ledger_revision_artifact_id
-        if (extension && (!observation.active_execution_reference || !baseLedgerID))
-          throw new Error("An acceptance extension requires the current active execution and exact ledger.")
-        const reviewedTerminalLifecycleReference = extension
-          ? readTaskAcceptanceLedgerArtifact(params.taskID, baseLedgerID!).revision.gap
-              .reviewed_terminal_lifecycle_reference
-          : reviewedTerminalLifecycleReferenceBeforePanelAction({
+        if (extension && (observation.task_observation.settled || !baseLedgerID))
+          throw new Error("An acceptance extension requires a running Task repair wave and its exact current ledger.")
+        const reviewedTaskObservation = extension
+          ? readTaskAcceptanceLedgerArtifact(params.taskID, baseLedgerID!).revision.gap.reviewed_task_observation
+          : reviewedSettledTaskObservationBeforePanelAction({
               sessionID: ctx.sessionID,
               assistantMessageID: ctx.messageID,
               toolPartID: identity.toolPartID,
@@ -2019,7 +1959,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         )
         const acceptanceGap = materializeMissionAcceptanceGap({
           gap: params.acceptance_gap,
-          reviewedTerminalLifecycleReference,
+          reviewedTaskObservation,
           evidenceByReadReference,
         })
         const evidenceLocators = acceptanceGapEvidenceLocators(acceptanceGap)
@@ -2031,7 +1971,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
             messageID: identity.messageID,
             toolCallID: identity.toolCallID,
           },
-          reviewedTerminalLifecycleReference,
+          reviewedTaskObservation,
           expectedAcceptanceLedgerArtifactID: params.acceptance_gap.current_ledger_revision_artifact_id,
           acceptanceGap,
           completeEvidenceLocators: evidenceLocators,
@@ -2041,16 +1981,11 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           ? await EngineService.extendMissionTaskAcceptance({
               ...shared,
               expectedAcceptanceLedgerArtifactID: baseLedgerID!,
-              activeExecutionReference: observation.active_execution_reference!,
+              observedTaskAnchor: observation.task_observation,
             })
           : await EngineService.resumeMissionTask({ ...shared, artifactSources: params.artifact_sources })
         return {
-          title:
-            result.kind === "accepted"
-              ? "Task acceptance extension request"
-              : result.kind === "resumed"
-                ? "Task resumed"
-                : "Task cancellation authority required",
+          title: result.kind === "accepted" ? "Task acceptance extension request" : "Task resumed",
           output: JSON.stringify(result),
           metadata: { truncated: false },
         }

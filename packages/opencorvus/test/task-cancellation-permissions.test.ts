@@ -3,12 +3,8 @@ import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { EngineInteraction } from "@/engine/interaction"
-import { recoverStartedTaskExecutions } from "@/engine/host-recovery"
-import { Event } from "@/engine/model"
-import { EngineProtocol } from "@/engine/protocol"
-import { terminalTask, updateTask } from "@/engine/state"
 import { requireTask } from "@/engine/store"
-import { appendTaskOpenedInTransaction, taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { isTaskStopping, latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
 import { readPermissionRequestFacts } from "@/permission/ledger-facts"
@@ -43,7 +39,6 @@ async function task(title: string) {
         time_created: now,
       })
       .run()
-    appendTaskOpenedInTransaction({ db, taskID: id, sessionID: root.id, now, source: "test" })
   })
   return { id, root }
 }
@@ -106,7 +101,8 @@ test("Task cancellation settles all permission pages and descendants through the
           EngineService.cancelTask(target.id, { origin: origin(target.id) }),
         ]),
       ).toEqual([true, true])
-      expect(taskLifecycleProjection(target.id).status).toBe("cancelled")
+      expect(isTaskStopping(target.id)).toBe(false)
+      expect(requireTask(target.id).activity_status).toBe("inactive")
       for (const row of rows) {
         const outcome = await row.execution
         expect(outcome.kind).toBe("rejected")
@@ -135,12 +131,8 @@ test("Task cancellation settles all permission pages and descendants through the
           },
         })).sort((a, b) => a.externalID.localeCompare(b.externalID)),
       )
-      const originalTerminal = ProtocolStore.latestTaskEvent(target.id, "task.cancelled")
-      expect(await EngineService.cancelTask(target.id, { origin: origin(target.id) })).toBe(true)
-      expect(await EngineService.requestTaskCancellation(target.id, { origin: origin(target.id) })).toMatchObject({
-        status: "cancelled",
-        terminalEventID: originalTerminal!.id,
-      })
+      const settledWave = Database.use((db) => latestSettledTaskStopWaveInTransaction(db, target.id))
+      expect(settledWave?.settledEventID).toBeTruthy()
       const late = await PermissionAuthority.reply({
         requestID: rows[0]!.request.id,
         decision: "allow_once",
@@ -160,123 +152,7 @@ test("Task cancellation settles all permission pages and descendants through the
   })
 }, 60000)
 
-test("recovered historical cancellation retires its old permission while another Project remains actionable", async () => {
-  await using project = await memoryProject("historical-cancellation")
-  await using foreign = await memoryProject("independent-permission")
-  const foreignPending = await Instance.provide({
-    directory: foreign.path,
-    fn: async () => {
-      await Config.updateProjectPatch({ permission_mode: "ask" })
-      return pending((await Session.create({ kind: "assistant", title: "Other Project" })).id, 200)
-    },
-  })
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      await Config.updateProjectPatch({ permission_mode: "ask" })
-      EngineInteraction.subscribe()
-      const target = await task("Old runtime cancelled while awaiting approval")
-      const row = await pending(target.root.id, 201),
-        cancellationOrigin = origin(target.id)
-      const requested = Database.immediateTransaction(() =>
-        EngineProtocol.emitInTransaction(
-          Event.TaskCancellationRequested,
-          {
-            actor: cancellationOrigin.actor,
-            surface: cancellationOrigin.surface,
-            reason: cancellationOrigin.reason,
-            summary: cancellationOrigin.reason,
-            execution_epoch: 1,
-          },
-          { taskID: target.id, source: cancellationOrigin.source, correlationID: cancellationOrigin.requestID },
-        ),
-      )
-      await terminalTask(requireTask(target.id), { status: "cancelled", error: "task cancelled" }, "Old cancellation", {
-        cancellationRequest: { eventID: requested.id },
-      })
-      const originalTerminal = ProtocolStore.latestTaskEvent(target.id, "task.cancelled")
-      expect(await recoverStartedTaskExecutions({ scopeProjectWorktree: project.path })).toMatchObject({
-        attempted: 0,
-        initialized: 0,
-        cancelledPermissionTasksRecovered: 1,
-        failures: [],
-      })
-      const outcome = await row.execution
-      expect(outcome.kind).toBe("rejected")
-      if (outcome.kind === "rejected") expect(outcome.error).toBeInstanceOf(PermissionAuthority.RejectedError)
-      expect(
-        Database.use((db) => readPermissionRequestFacts(db, row.request.id))!.rows.map((item) => item.event_type),
-      ).toEqual(["requested", "cancelled"])
-      expect(ProtocolStore.latestTaskEvent(target.id, "task.cancelled")).toEqual(originalTerminal)
-      expect(await EngineService.reconcilePendingTaskCancellations()).toBe(0)
-    },
-  })
-  await Instance.provide({
-    directory: foreign.path,
-    fn: async () => {
-      await PermissionAuthority.reply({
-        requestID: foreignPending.request.id,
-        decision: "allow_once",
-        actorID: "other-project-operator",
-      })
-      expect(await foreignPending.execution).toEqual({ kind: "delivered", result: { delivered: 200 } })
-    },
-  })
-}, 30000)
-
-test("historical permission settlement keeps a reopened Task's new occurrence actionable", async () => {
-  await using project = await memoryProject()
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      await Config.updateProjectPatch({ permission_mode: "ask" })
-      EngineInteraction.subscribe()
-      const target = await task("Reopen after the original cancelled occurrence")
-      const old = await pending(target.root.id, 400),
-        cancellationOrigin = origin(target.id)
-      const requested = Database.immediateTransaction(() =>
-        EngineProtocol.emitInTransaction(
-          Event.TaskCancellationRequested,
-          {
-            actor: cancellationOrigin.actor,
-            surface: cancellationOrigin.surface,
-            reason: cancellationOrigin.reason,
-            summary: cancellationOrigin.reason,
-            execution_epoch: 1,
-          },
-          { taskID: target.id, source: cancellationOrigin.source, correlationID: cancellationOrigin.requestID },
-        ),
-      )
-      await terminalTask(
-        requireTask(target.id),
-        { status: "cancelled", error: "task cancelled" },
-        "Original cancellation",
-        { cancellationRequest: { eventID: requested.id } },
-      )
-      let next: Awaited<ReturnType<typeof pending>> | undefined
-      using interleave = PermissionAuthority.TestHooks.installAfterSessionDeletionBatchSelected(
-        async ({ requestIDs }) => {
-          if (next || !requestIDs.includes(old.request.id)) return
-          await updateTask(requireTask(target.id), { status: "active" }, "Explicit new occurrence")
-          next = await pending(target.root.id, 401)
-        },
-      )
-      expect(await EngineService.reconcileCancelledTaskPermissions(target.id)).toBe(1)
-      expect((await old.execution).kind).toBe("rejected")
-      expect(taskLifecycleProjection(target.id)).toMatchObject({ status: "active", epoch: 2 })
-      if (!next) throw new Error("Actual reopened permission required")
-      await PermissionAuthority.reply({
-        requestID: next.request.id,
-        decision: "allow_once",
-        actorID: "new-occurrence-operator",
-      })
-      expect(await next.execution).toEqual({ kind: "delivered", result: { delivered: 401 } })
-      expect(await EngineService.reconcileCancelledTaskPermissions(target.id)).toBe(0)
-    },
-  })
-}, 30000)
-
-test("a failed permission cancellation remains cancelling and converges through the production retry", async () => {
+test("a failed permission cancellation remains stopping and converges through the production retry", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -295,12 +171,13 @@ test("a failed permission cancellation remains cancelling and converges through 
           code: "SQLITE_CONSTRAINT_TRIGGER",
           message: "TASK_PERMISSION_CANCEL_COMMIT_CUT",
         })
-        expect(taskLifecycleProjection(target.id).status).toBe("cancelling")
+        expect(isTaskStopping(target.id)).toBe(true)
       } finally {
         Database.use((db) => db.$client.exec("DROP TRIGGER task_permission_cancel_cut"))
       }
       expect(await EngineService.reconcilePendingTaskCancellation(target.id)).toBe(true)
-      expect(taskLifecycleProjection(target.id).status).toBe("cancelled")
+      expect(isTaskStopping(target.id)).toBe(false)
+      expect(requireTask(target.id).activity_status).toBe("inactive")
       expect((await row.execution).kind).toBe("rejected")
       expect(
         Database.use((db) => readPermissionRequestFacts(db, row.request.id))!.rows.map((item) => item.event_type),

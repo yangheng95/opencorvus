@@ -1468,8 +1468,8 @@ mapping digest；导入的 Agent instruction、完整 Skill directory 和 MCP �
 
 Expert Squad catalog refresh token 是 Overlay 唯一的目录失效信号。Overlay 自己执行的 install / import /
 update / uninstall 在写成功后直接推进它；Task 内执行的 Multica 等 package 写入不经过这些 UI service，因此由
-全局 task-list SSE（Server-Sent Events，服务器推送事件）的 `task.completed` / `task.failed` /
-`task.cancelled` 终态通知推进同一个 token。这样 Task 快速完成、未被选中或当前页面没有经历 busy→idle
+全局 task-list SSE（Server-Sent Events，服务器推送事件）的 `task.settled` /
+`task.stop.settled` 结算通知推进同一个 token。这样 Task 快速完成、未被选中或当前页面没有经历 busy→idle
 采样时，安装结果仍会立即进入所有 catalog consumer，不存在第二份 installed shadow state。
 
 ## ACP —— Agent Client Protocol

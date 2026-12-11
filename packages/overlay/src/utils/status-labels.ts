@@ -1,13 +1,13 @@
 import { t } from "./i18n"
 
-export const TASK_LIFECYCLE_STATUSES = ["active", "completed", "failed", "cancelled"] as const
-export type TaskLifecycleStatus = (typeof TASK_LIFECYCLE_STATUSES)[number]
+export const TASK_ACTIVITY_STATUSES = ["running", "inactive"] as const
+export type TaskActivityStatus = (typeof TASK_ACTIVITY_STATUSES)[number]
 
-const taskLifecycleStatusSet = new Set<string>(TASK_LIFECYCLE_STATUSES)
+const taskActivityStatusSet = new Set<string>(TASK_ACTIVITY_STATUSES)
 
 export class UnsupportedStatusLabelError extends Error {
   constructor(
-    readonly domain: "task lifecycle",
+    readonly domain: "task activity",
     readonly status: string,
   ) {
     super(`Unsupported ${domain} status label: ${status || "(empty)"}`)
@@ -15,28 +15,30 @@ export class UnsupportedStatusLabelError extends Error {
   }
 }
 
-export function isTaskLifecycleStatus(status: string): status is TaskLifecycleStatus {
-  return taskLifecycleStatusSet.has(status)
+export function isTaskActivityStatus(status: string): status is TaskActivityStatus {
+  return taskActivityStatusSet.has(status)
 }
 
 function normalizedStatus(status: string): string {
   return String(status).trim()
 }
 
-export function taskLifecycleStatusLabel(status: TaskLifecycleStatus): string {
+export function taskActivityStatusLabel(status: TaskActivityStatus): string {
   return t(`task.status.${status}`)
 }
 
-export function taskLifecycleStatusLabelFromString(status: string): string {
+export function taskActivityStatusLabelFromString(status: string): string {
   const normalized = normalizedStatus(status)
-  if (!isTaskLifecycleStatus(normalized)) {
-    throw new UnsupportedStatusLabelError("task lifecycle", normalized)
+  if (normalized === "active") return t("task.status.running")
+  if (normalized === "idle") return t("task.status.inactive")
+  if (!isTaskActivityStatus(normalized)) {
+    throw new UnsupportedStatusLabelError("task activity", normalized)
   }
-  return taskLifecycleStatusLabel(normalized)
+  return taskActivityStatusLabel(normalized)
 }
 
-export function taskLifecycleStatusOrIdleLabel(status: string | null | undefined): string {
+export function taskActivityStatusOrIdleLabel(status: string | null | undefined): string {
   const normalized = normalizedStatus(status ?? "")
   if (!normalized) return t("task.status.idle")
-  return taskLifecycleStatusLabelFromString(normalized)
+  return taskActivityStatusLabelFromString(normalized)
 }

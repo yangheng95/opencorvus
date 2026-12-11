@@ -6,7 +6,7 @@ import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-ti
 import { SessionTable } from "@/session/session.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { taskIDForSession } from "@/engine/task-session-lineage"
-import { taskLifecycleProjectionInTransaction } from "@/engine/task-lifecycle"
+import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
 import { listAllMissionTasks, taskDeletedInTransaction } from "@/engine/store"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
@@ -167,7 +167,7 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
                   json_extract(${ProtocolEventTable.payload}, '$.status.type')='terminal' AND
                   json_extract(${ProtocolEventTable.payload}, '$.status.reason')='aborted'`
               : owner.kind === "task"
-                ? eq(ProtocolEventTable.type, "task.cancelled")
+                ? inArray(ProtocolEventTable.type, ["task.stop.requested", "task.stop.settled"])
                 : inArray(ProtocolEventTable.type, ["mission.execution.closing", "mission.execution.closed"]),
           ),
         )
@@ -179,8 +179,7 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
       const task = db.select().from(EngineTaskTable).where(eq(EngineTaskTable.id, owner.id)).get()
       if (!task || taskDeletedInTransaction(db, owner.id)) return "owner_unavailable"
       if (task.time_archived !== null) return "owner_archived"
-      const lifecycle = taskLifecycleProjectionInTransaction(db, owner.id)
-      if (lifecycle.status === "cancelled" || lifecycle.status === "cancelling") return "owner_cancelled"
+      if (isTaskStoppingInTransaction(db, owner.id)) return "owner_cancelled"
     }
     if (owner.kind === "mission") {
       const closure = currentMissionExecutionClosureInTransaction(db, owner.sessionID)

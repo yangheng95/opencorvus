@@ -355,7 +355,6 @@ export type MailboxChangeStreamEvent = z.infer<typeof MailboxChangeStreamEvent>
 // ── Work Ledger projection and change stream ──
 
 export const WorkLedgerChatStatus = z.enum(["active", "idle", "terminal"])
-export const WorkLedgerTaskLifecycleStatus = z.enum(["active", "completed", "failed", "cancelled"])
 export const WorkLedgerActivityStatus = z.enum(["running", "inactive"])
 export const WorkLedgerTaskPriority = z.enum(["critical", "high", "normal", "low"])
 export const WorkLedgerMissionID = z
@@ -393,11 +392,9 @@ const WorkLedgerTaskRowObject = z
     directory: z.string(),
     created: z.number(),
     started: z.number(),
-    completed: z.number().optional(),
     updated: z.number(),
     pinned: z.boolean(),
-    lifecycleStatus: WorkLedgerTaskLifecycleStatus,
-    cancellationStatus: z.enum(["none", "cancelling", "cancelled"]),
+    cancellationStatus: z.enum(["none", "cancelling"]),
     activityStatus: WorkLedgerActivityStatus,
     priority: WorkLedgerTaskPriority,
     source: z.string(),
@@ -409,28 +406,12 @@ const WorkLedgerTaskRowObject = z
   })
   .strict()
 
-function validateWorkLedgerTaskTiming(
-  task: { started: number; completed?: number; lifecycleStatus: z.infer<typeof WorkLedgerTaskLifecycleStatus> },
-  context: z.RefinementCtx,
-) {
-  if (task.lifecycleStatus === "active") return
-  if (!(task.completed !== undefined && task.completed >= task.started)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["completed"],
-      message: `Terminal Work Ledger Task lifecycle ${task.lifecycleStatus} requires completed >= started`,
-    })
-  }
-}
-
-export const WorkLedgerTaskRow = WorkLedgerTaskRowObject.superRefine(validateWorkLedgerTaskTiming)
+export const WorkLedgerTaskRow = WorkLedgerTaskRowObject
 
 export const WorkLedgerMissionTaskRow = WorkLedgerTaskRowObject.extend({
   missionID: WorkLedgerMissionID,
   missionSessionID: z.string(),
-})
-  .strict()
-  .superRefine(validateWorkLedgerTaskTiming)
+}).strict()
 
 export const WorkLedgerMissionRow = z
   .object({
@@ -472,26 +453,18 @@ export const WorkLedgerChatRow = z
   })
   .strict()
 
-const WorkLedgerRowObject = z.discriminatedUnion("kind", [
+export const WorkLedgerRow = z.discriminatedUnion("kind", [
   WorkLedgerProjectRow,
   WorkLedgerMissionRow,
   WorkLedgerTaskRowObject,
   WorkLedgerChatRow,
 ])
 
-export const WorkLedgerRow = WorkLedgerRowObject.superRefine((row, context) => {
-  if (row.kind === "task") validateWorkLedgerTaskTiming(row, context)
-})
-
-const WorkLedgerArchiveRowObject = z.discriminatedUnion("kind", [
+export const WorkLedgerArchiveRow = z.discriminatedUnion("kind", [
   WorkLedgerMissionRow,
   WorkLedgerTaskRowObject,
   WorkLedgerChatRow,
 ])
-
-export const WorkLedgerArchiveRow = WorkLedgerArchiveRowObject.superRefine((row, context) => {
-  if (row.kind === "task") validateWorkLedgerTaskTiming(row, context)
-})
 
 export const WorkLedgerCursor = z
   .object({

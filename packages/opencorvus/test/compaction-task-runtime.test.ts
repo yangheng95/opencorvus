@@ -20,8 +20,7 @@ import { reconcileTaskControlPlane } from "@/engine/task-root-ingress-delivery"
 import { Identifier } from "@/id/id"
 import { EngineService } from "@/task-api"
 import { Orchestrator } from "@/orchestrator/agent"
-import { noActionTaskObservation } from "@/orchestrator/no-action-tool"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
+import { requireTask } from "@/engine/store"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { TestHooks, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -142,8 +141,8 @@ for (const trigger of [
           if (taskSteps > 4) throw new Error(`Unexpected Task Provider step ${taskSteps}`)
           let toolName = "read"
           let args: unknown = { filePath: evidencePath }
-          if (taskSteps === 4 || (successor && taskSteps === 1)) {
-            if (taskSteps === 4)
+          const settleNaturally = taskSteps === 4 || (successor && taskSteps === 1)
+          if (settleNaturally && taskSteps === 4) {
             expect(body.messages).toEqual(
               expect.arrayContaining([
                 expect.objectContaining({
@@ -153,18 +152,19 @@ for (const trigger of [
                 }),
               ]),
             )
-            toolName = "no_action"
-            args = await Instance.provide({
-              directory: project.path,
-              fn: async () => ({
-                observed_task: noActionTaskObservation(taskLifecycleProjection(taskIDForSession(sessionID)!)),
-                reason: "The isolated compaction probe has recorded its exact trace and stops this ingress.",
-              }),
-            })
           }
-          expect(tools).toContain(toolName)
+          if (!settleNaturally) expect(tools).toContain(toolName)
           const callID = taskSteps === 3 ? "read_after_compaction" : `task_call_${taskSteps}`
-          if (taskSteps === 2 && trigger === "usage-text") {
+          if (settleNaturally) {
+            chunks =
+              event(
+                {
+                  role: "assistant",
+                  content: "The isolated compaction probe has recorded its exact trace and settled this ingress.",
+                },
+                null,
+              ) + event({}, "stop")
+          } else if (taskSteps === 2 && trigger === "usage-text") {
             chunks =
               event({ role: "assistant", content: "Evidence inspected; the scheduling decision is pending." }, null) +
               event({}, "stop")
@@ -304,7 +304,7 @@ for (const trigger of [
               kind: "task-infrastructure-error",
               payload: { context: { ingressID: ingress.id, state: "host_fault", gateReason: "evidence_violation" } },
             })
-            expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "active", epoch: 1 })
+            expect(requireTask(taskID).activity_status).toBe("inactive")
             const root = await MessageStore.get({ sessionID: rootSessionID, messageID: rootMessageID })
             expect(root.info).toMatchObject({ finish: "tool-calls", time: { completed: expect.any(Number) } })
             expect(root.parts.find((part) => part.type === "tool" && part.callID === "task_call_1")).toMatchObject({
@@ -320,7 +320,7 @@ for (const trigger of [
             expect(projectTaskRootIngress(followUp.ingress_id!, Date.now(), readTaskRootIngressEvidence)).toMatchObject(
               { state: "resolved", decisionIDs: [expect.any(String)] },
             )
-            expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "active", epoch: 1 })
+            expect(requireTask(taskID).activity_status).toBe("inactive")
             expect((await MessageStore.get({ sessionID: rootSessionID, messageID: root.info.id })).info).toEqual(
               root.info,
             )
@@ -367,17 +367,9 @@ for (const trigger of [
           expect(root.info).toMatchObject({
             id: rootMessageID,
             role: "assistant",
-            finish: "tool-calls",
+            finish: "stop",
             time: { completed: expect.any(Number) },
-            tokens: {
-              input: trigger.startsWith("usage-") ? 240_022 : successfulSteps * 11,
-              output: successfulSteps * 7,
-              total: trigger.startsWith("usage-") ? 240_043 : successfulSteps * 18,
-            },
           })
-          expect(root.parts.filter((part) => part.type === "step-finish")).toHaveLength(
-            successfulSteps,
-          )
           if (trigger === "provider-overflow") {
             const failed = await MessageStore.get({ sessionID: rootSessionID, messageID: occurrences[0]!.id })
             expect(failed.info).toMatchObject({
@@ -390,11 +382,8 @@ for (const trigger of [
             expect(source.info).toMatchObject({
               extra: { orchestrator_control_ingress: { predecessor_id: failed.info.id } },
             })
-            expect(taskLifecycleProjection(taskID)).toMatchObject({ status: "active" })
+            expect(requireTask(taskID).activity_status).toBe("inactive")
           }
-          expect(root.parts.find((part) => part.type === "tool" && part.tool === "no_action")).toMatchObject({
-            state: { status: "completed" },
-          })
           expect(
             root.parts.find((part) => part.type === "tool" && part.callID === "read_after_compaction"),
           ).toMatchObject({

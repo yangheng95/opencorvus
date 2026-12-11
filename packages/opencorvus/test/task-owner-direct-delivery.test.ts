@@ -12,11 +12,10 @@ import { EngineArtifactTable, EngineTaskTable } from "@/engine/engine.sql"
 import { TestHooks as Ingress, waitForIngressDeliveryHooksForTest } from "@/engine/task-root-ingress-delivery"
 import { EngineGit } from "@/engine/git"
 import { requireTask } from "@/engine/store"
-import { taskLifecycleProjection } from "@/engine/task-lifecycle"
 import { Orchestrator } from "@/orchestrator/agent"
 import { waitForDetachedDispatchPipelinesForTest } from "@/orchestrator/dispatch-agent-tool"
-import { noActionTaskObservation } from "@/orchestrator/no-action-tool"
 import { Instance } from "@/project/instance"
+import { ProtocolStore } from "@/protocol/store"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { Database, eq } from "@/storage/db"
@@ -92,11 +91,6 @@ for (const usePatch of [false, true])
             const lineages = listDispatchLineage(taskID)
             const latest = lineages.at(-1)
             if (names.includes("dispatch_agents")) {
-              if (taskLifecycleProjection(taskID).status !== "active")
-                return call("no_action", {
-                  observed_task: noActionTaskObservation(taskLifecycleProjection(taskID)),
-                  reason: "Current terminal result reconciled.",
-                })
               const step = rootStep++
               if (step === 0) {
                 expect(names.filter((name) => ["read", "write", "edit", "apply_patch"].includes(name)).sort()).toEqual([
@@ -171,21 +165,7 @@ for (const usePatch of [false, true])
                     })
                   : call("edit", { filePath, oldString: "value=1", newString: "value=2" })
               if (step === 8) {
-                const outcome = findDispatchSettlementByDispatchID({ taskID, dispatchID: latest!.dispatchID })!.payload
-                  .outcome
-                if (!("final_message_id" in outcome)) throw new Error(`Expected reviewer message: ${outcome.kind}`)
-                const finalID = outcome.final_message_id
-                return call("manage_task", {
-                  action: "complete_task",
-                  summary: "Owner repair independently verified.",
-                  workflow_id: "execution-verification",
-                  evidence_locators: [
-                    { source: "session", session_id: latest!.payload.orchestrator_session_id },
-                    { source: "session_message", session_id: latest!.payload.child_session_id, message_id: finalID },
-                  ],
-                  deliverable_artifact_locators: [],
-                  accepted_delivery_slice_revision_ids: [],
-                })
+                return finish("Owner repair independently verified.")
               }
               throw new Error(`Unexpected root step ${step}`)
             }
@@ -273,13 +253,13 @@ for (const usePatch of [false, true])
           await waitForDetachedDispatchPipelinesForTest()
         }
         await Database.awaitEffectIdle(30_000)
-        if (taskLifecycleProjection(taskID).status !== "completed") {
+        if (requireTask(taskID).activity_status !== "inactive") {
           const task = requireTask(taskID)
           console.error("OWNER_TRACE", {
             rootStep,
             reviewerStep,
             taskError: task.error,
-            taskStatus: taskLifecycleProjection(taskID).status,
+            taskStatus: task.activity_status,
           })
         }
         expect(await fs.readFile(filePath, "utf8")).toBe("value=2\n")
@@ -288,11 +268,8 @@ for (const usePatch of [false, true])
         expect(lineages.map((entry) => entry.payload.target_agent_id)).toEqual(["base-tester", "base-tester"])
         expect(new Set(lineages.map((entry) => entry.payload.child_session_id)).size).toBe(1)
         expect(originSources).toEqual(lineages.map((entry) => entry.dispatchID))
-        expect(taskLifecycleProjection(taskID).status).toBe("completed")
-        const decisions = Database.use((db) =>
-          db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.task_id, taskID)).all(),
-        ).filter((row) => row.kind === "task_completion_decision")
-        expect(decisions).toHaveLength(1)
+        expect(requireTask(taskID).activity_status).toBe("inactive")
+        expect(ProtocolStore.latestTaskEvent(taskID, "task.settled")).toMatchObject({ taskID, type: "task.settled" })
       },
     })
   }, 120_000)

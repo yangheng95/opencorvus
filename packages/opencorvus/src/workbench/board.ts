@@ -1,4 +1,3 @@
-import { deriveTaskStatus, isTaskActive, taskTerminalReason } from "@/engine/task-status"
 import { Log } from "@/util/log"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 
@@ -35,7 +34,6 @@ import { ArchitectContractGraphSchema } from "@/architect/contract-graph"
 import type { RequirementSet } from "@/requirements/types"
 import { deriveDeliverySliceFacts } from "./delivery-slice-facts"
 import { parseDispatchLineagePayload } from "@/engine/dispatch-lineage-facts"
-import { findTaskCompletionDecisionForTerminalTime } from "@/engine/completion-decision-read"
 import { IntegrityReviewArtifactPayloadSchema } from "@/integrity/review-artifact"
 import { VisualReviewArtifactPayloadSchema } from "@/visual-qa/persist"
 import { FactCheckReviewArtifactSchema } from "@/fact-check/schema"
@@ -421,23 +419,6 @@ function boardFailure(input: {
       checks: undefined,
     }
   }
-  const terminalReason = taskTerminalReason(input.task)
-  if (terminalReason === "interrupted") {
-    return {
-      source: "task" as const,
-      title: "Task interrupted",
-      summary: clipBoard(input.task.error ?? "Task execution was interrupted."),
-      checks: undefined,
-    }
-  }
-  if (input.task.error) {
-    return {
-      source: "task" as const,
-      title: "Task failed",
-      summary: clipBoard(input.task.error),
-      checks: undefined,
-    }
-  }
   return undefined
 }
 
@@ -453,34 +434,29 @@ function boardOverview(input: {
     | undefined
   executionProjection: ReturnType<typeof taskExecutionProjectionForTask>
 }) {
-  const derivedStatus = deriveTaskStatus(input.task)
-  const terminalReason = taskTerminalReason(input.task)
-  const active = derivedStatus === "active"
-  const terminal = derivedStatus === "completed" || derivedStatus === "failed" || derivedStatus === "cancelled"
+  const running = input.task.activity_status === "running"
+  const stopping = input.task.stopping
   const headline =
     input.pendingInteractions.length > 0
       ? "Waiting on human input"
-      : terminalReason === "interrupted"
-        ? "Task was interrupted"
-        : derivedStatus === "active"
+      : stopping
+        ? "Stopping active work"
+        : running
           ? "Task is actively progressing"
-          : derivedStatus === "completed"
-            ? "Task completed"
-            : derivedStatus === "failed"
-              ? "Task ended with a recorded failure"
-              : "Task was cancelled"
+          : "Ready for follow-up"
   const activeExecutionCount = input.executionProjection.occurrences.filter(
     (occurrence) => occurrence.latest?.status.type === "streaming" || occurrence.latest?.status.type === "retry",
   ).length
   const summary =
     input.pendingInteractions.length > 0
       ? `${input.pendingInteractions.length} interaction${input.pendingInteractions.length > 1 ? "s" : ""} need attention before the task can continue.`
-      : derivedStatus === "completed"
-        ? "The Orchestrator completed this Task. Review its visible decision message, tool call, domain artifacts, Delivery Slice revisions, and Host observations."
-        : (input.currentFailure?.summary ??
-          (activeExecutionCount > 0
-            ? `${activeExecutionCount} execution occurrence${activeExecutionCount > 1 ? "s are" : " is"} currently active.`
-            : "Task is ready for its next scheduler decision."))
+      : stopping
+        ? "Stopping the current execution wave."
+        : activeExecutionCount > 0
+          ? `${activeExecutionCount} execution occurrence${activeExecutionCount > 1 ? "s are" : " is"} currently active.`
+          : running
+            ? "Task is processing the current instruction."
+            : "Task is idle and ready for your next message."
   const nextStep =
     input.pendingInteractions.length > 0
       ? {
@@ -488,43 +464,17 @@ function boardOverview(input: {
           title: "Resolve the pending interaction",
           detail: "Reply to the permission or question request to unblock the task.",
         }
-      : derivedStatus === "failed"
-        ? terminalReason === "interrupted"
-          ? {
-              kind: "message" as const,
-              title: "Say what to do after the interruption",
-              detail: "The server interrupted this attempt. A message continues from the latest durable task context.",
-            }
-          : {
-              kind: "message" as const,
-              title: "Say what to change after the failure",
-              detail:
-                "Review the visible failure and evidence facts, then send a message with the corrected scope; it opens the next occurrence.",
-            }
-        : derivedStatus === "cancelled"
-          ? {
-              kind: "message" as const,
-              title: "Say what to do if the task should continue",
-              detail: "The task is cancelled. A message resumes it from the latest durable context.",
-            }
-          : derivedStatus === "completed"
-            ? {
-                kind: "review_acceptance" as const,
-                title: "Review the completion facts",
-                detail:
-                  "Inspect the Orchestrator decision message, Delivery Slice reviews, Host observations, and every domain artifact.",
-              }
-            : active
-              ? {
-                  kind: "observe" as const,
-                  title: "Monitor active execution",
-                  detail: "Watch progress, handle blockers quickly, and keep follow-up instructions concise.",
-                }
-              : {
-                  kind: "message" as const,
-                  title: "Add the next instruction",
-                  detail: "Use natural language to refine goals, preferences, or plan hints before resuming the task.",
-                }
+      : running || stopping
+        ? {
+            kind: "observe" as const,
+            title: "Monitor active execution",
+            detail: "Watch progress, handle blockers quickly, and keep follow-up instructions concise.",
+          }
+        : {
+            kind: "message" as const,
+            title: "Add the next instruction",
+            detail: "Send a follow-up message to continue working in this task.",
+          }
 
   return {
     headline,
@@ -532,7 +482,7 @@ function boardOverview(input: {
     currentFailure: input.currentFailure,
     nextStep,
     controls: {
-      canCancel: isTaskActive(input.task),
+      canCancel: running || stopping,
     },
   }
 }
@@ -613,11 +563,6 @@ function buildGoalFields(
       artifact,
       payload: parseDispatchLineagePayload(artifact.payload, artifact.id),
     }))
-  const completedAt = deriveTaskStatus(task) === "completed" ? task.time_completed : null
-  const currentCompletionDecision =
-    completedAt === null
-      ? undefined
-      : findTaskCompletionDecisionForTerminalTime({ taskID: task.id, timeCompleted: completedAt })
   const taskWorkflowDispatches = dispatchLineages.map((lineage) => ({
     artifactID: lineage.artifact.id,
     sessionID: lineage.payload.child_session_id,
@@ -707,14 +652,6 @@ function buildGoalFields(
       activeSessionIDs,
       evidenceArtifactIDs: scopedArtifacts.map((artifact) => artifact.id),
       reviewAssociations,
-      ...(currentCompletionDecision
-        ? {
-            completionDecision: {
-              artifactID: currentCompletionDecision.id,
-              acceptedDeliverySliceRevisionIDs: currentCompletionDecision.payload.accepted_delivery_slice_revision_ids,
-            },
-          }
-        : {}),
     })
   }
   const boardGoals = goals.map((goal) => {
@@ -744,7 +681,7 @@ function buildGoalFields(
   })
   return {
     goals: boardGoals,
-    requirements: buildRequirementSetRequirements(artifacts, goals, currentCompletionDecision),
+    requirements: buildRequirementSetRequirements(artifacts, goals),
     architect: buildArchitectSummary(artifacts),
   }
 }
@@ -752,7 +689,6 @@ function buildGoalFields(
 function buildRequirementSetRequirements(
   artifacts: ArtifactRow[],
   goals: Array<Pick<typeof EngineGoalTable.$inferSelect, "id" | "requirement_set_artifact_id" | "acceptance_specs">>,
-  completionDecision: ReturnType<typeof findTaskCompletionDecisionForTerminalTime>,
 ) {
   return artifacts
     .filter((artifact) => artifact.kind === "requirement_set")
@@ -767,22 +703,15 @@ function buildRequirementSetRequirements(
             ).includes(requirement.id),
         )
         const claimingDeliverySliceRevisionIDs = claimingGoals.map((goal) => goal.id)
-        const acceptedRevisionIDs = new Set(completionDecision?.payload.accepted_delivery_slice_revision_ids ?? [])
-        const acceptedDeliverySliceRevisionIDs = claimingDeliverySliceRevisionIDs.filter((goalID) =>
-          acceptedRevisionIDs.has(goalID),
-        )
         return {
           id: `${artifact.id}:${requirement.id}`,
           description: requirement.description,
           type: requirement.type === "explicit" ? ("explicit" as const) : ("inferred" as const),
           priority: "blocking" as const,
           acceptance: {
-            accepted:
-              claimingDeliverySliceRevisionIDs.length > 0 &&
-              acceptedDeliverySliceRevisionIDs.length === claimingDeliverySliceRevisionIDs.length,
+            accepted: false,
             claimingDeliverySliceRevisionIDs,
-            acceptedDeliverySliceRevisionIDs,
-            ...(completionDecision ? { completionDecisionArtifactID: completionDecision.id } : {}),
+            acceptedDeliverySliceRevisionIDs: [] as string[],
           },
         }
       })
