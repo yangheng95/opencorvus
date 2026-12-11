@@ -82,11 +82,26 @@ async function resolveRelative(instruction: string): Promise<string[]> {
 }
 
 export namespace InstructionPrompt {
-  const state = createInstanceState(() => {
-    return {
-      claims: new Map<string, Set<string>>(),
+  const MAX_SESSION_INSTRUCTION_SNAPSHOTS = 256
+  const state = createInstanceState(
+    () => {
+      return {
+        claims: new Map<string, Set<string>>(),
+        sessionSnapshots: new Map<string, readonly string[]>(),
+      }
+    },
+    async (current) => {
+      current.claims.clear()
+      current.sessionSnapshots.clear()
+    },
+    "session-instruction",
+  )
+
+  export function clearSession(sessionID: string) {
+    for (const { state: current } of state.inspectAll()) {
+      current.sessionSnapshots.delete(sessionID)
     }
-  }, undefined, "session-instruction")
+  }
 
   function isClaimed(messageID: string, filepath: string) {
     const claimed = state().claims.get(messageID)
@@ -231,6 +246,26 @@ export namespace InstructionPrompt {
     )
 
     return Promise.all([...files, ...fetches]).then((result) => result.filter(Boolean))
+  }
+
+  /**
+   * Freeze instruction files and remote instruction URLs once per sessionID so
+   * mid-session edits to AGENTS.md/CLAUDE.md or remote URL hiccups never drift
+   * the leading static system[0] KV Cache prefix. Cleared on session removal
+   * and after compaction checkpoints.
+   */
+  export async function sessionSystem(sessionID: string): Promise<string[]> {
+    const snapshots = state().sessionSnapshots
+    const existing = snapshots.get(sessionID)
+    if (existing) return [...existing]
+
+    const loaded = await system()
+    if (snapshots.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
+      const oldest = snapshots.keys().next().value
+      if (oldest !== undefined) snapshots.delete(oldest)
+    }
+    snapshots.set(sessionID, loaded)
+    return [...loaded]
   }
 
   export function loaded(messages: Message.WithParts[]) {

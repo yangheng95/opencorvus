@@ -477,11 +477,13 @@ export namespace LLM {
     return result
   }
 
-  async function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {
+  export async function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {
     const disabled = CapabilityRules.disabled(Object.keys(input.tools), input.agent.permission)
-    const sortedEntries = Object.entries(input.tools)
-      .filter(([tool]) => input.user?.tools?.[tool] !== false && !disabled.has(tool))
-      .sort(([left], [right]) => left.localeCompare(right))
-    return Object.fromEntries(sortedEntries)
+    // Preserve exact caller insertion order ([...deterministicBaseTools, ...monotonicRevealedTools])
+    // so dynamic capability_search reveals remain strictly append-only for KV Cache prefix stability.
+    const entries = Object.entries(input.tools).filter(
+      ([tool]) => input.user?.tools?.[tool] !== false && !disabled.has(tool),
+    )
+    return Object.fromEntries(entries)
   }
 }

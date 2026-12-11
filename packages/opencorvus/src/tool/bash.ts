@@ -19,7 +19,7 @@ import {
   DEFAULT_BASH_TIMEOUT_MS,
 } from "@/shell/timeout"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
-import { Sandbox, type SandboxNetworkProxy } from "@/sandbox"
+import { Sandbox, type BwrapProxyBridge, type SandboxNetworkProxy } from "@/sandbox"
 import { EffectiveConfig } from "@/config/effective"
 import { isFrontendDevServerCommandTokens } from "@/browser-preview/dev-server-command"
 
@@ -399,6 +399,30 @@ export const BashTool = Tool.define("bash", async () => {
         cwd,
       })
       let sandboxProxy: SandboxNetworkProxy | undefined
+      let bwrapProxyBridge: BwrapProxyBridge | undefined
+      const closeSandboxNetwork = async () => {
+        const errors: unknown[] = []
+        if (bwrapProxyBridge) {
+          try {
+            await bwrapProxyBridge.close()
+          } catch (error) {
+            errors.push(error)
+          }
+          bwrapProxyBridge = undefined
+        }
+        if (sandboxProxy) {
+          try {
+            await sandboxProxy.close()
+          } catch (error) {
+            errors.push(error)
+          }
+          sandboxProxy = undefined
+        }
+        if (errors.length === 1) throw errors[0]
+        if (errors.length > 1) throw new AggregateError(errors, "Failed to close sandbox network proxy resources")
+      }
+      const detectedSandboxBackend =
+        sandboxPolicy.mode === "full-access" || executionCapsuleActive ? undefined : Sandbox.detectBackend()
       if (
         sandboxPolicy.mode !== "full-access" &&
         !sandboxPolicy.allowNetwork &&
@@ -408,7 +432,18 @@ export const BashTool = Tool.define("bash", async () => {
         sandboxProxy = await Sandbox.startSandboxNetworkProxy({
           allowedDomains: sandboxPolicy.allowedDomains,
         })
-        Object.assign(childEnv, sandboxProxy.proxyEnv())
+        if (detectedSandboxBackend?.backend === "bubblewrap") {
+          try {
+            bwrapProxyBridge = await Sandbox.startBwrapProxyBridge({
+              targetPort: sandboxProxy.port,
+            })
+          } catch (error) {
+            await closeSandboxNetwork().catch(() => undefined)
+            throw error
+          }
+        } else {
+          Object.assign(childEnv, sandboxProxy.proxyEnv())
+        }
       }
       const captureMarker = params.persist_env === true && !params.background ? ShellSessionState.createCaptureMarker() : undefined
       const runnableCommand = captureMarker
@@ -423,10 +458,18 @@ export const BashTool = Tool.define("bash", async () => {
                 shell,
                 command: runnableCommand,
                 policy: sandboxPolicy,
+                backend: detectedSandboxBackend,
                 executionCapsuleActive,
+                proxyPort: sandboxProxy?.port,
+                proxyBridge: bwrapProxyBridge
+                  ? {
+                      hostSocketPath: bwrapProxyBridge.socketPath,
+                      containerSocketPath: bwrapProxyBridge.containerSocketPath,
+                    }
+                  : undefined,
               })
       } catch (error) {
-        await sandboxProxy?.close().catch(() => undefined)
+        await closeSandboxNetwork().catch(() => undefined)
         throw error
       }
       const effectiveCommand =
@@ -438,6 +481,7 @@ export const BashTool = Tool.define("bash", async () => {
         sandboxMode: sandboxPolicy.mode,
         sandboxBackend: sandboxWrapped?.backend ?? "none",
         ...(sandboxProxy ? { sandboxProxyPort: sandboxProxy.port } : {}),
+        ...(bwrapProxyBridge ? { sandboxProxyBridge: true } : {}),
       })
       const processOptions = {
         command: effectiveCommand,
@@ -448,7 +492,7 @@ export const BashTool = Tool.define("bash", async () => {
       const supervisor = await (executionAuthority.kind === "task"
         ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)
         : ProcessSupervisor.spawnHostShell({ ...processOptions, cwd })).catch(async (error) => {
-        await sandboxProxy?.close().catch(() => undefined)
+        await closeSandboxNetwork().catch(() => undefined)
         log.error("spawn shell failed", { ...spawnDiagnostics, error })
         throw error
       })
@@ -522,7 +566,7 @@ export const BashTool = Tool.define("bash", async () => {
       const requestBackgroundDispose = (reason: string) => {
         if (!backgroundDisposePromise) {
           backgroundDisposePromise = ProcessSupervisor.disposeAndWaitForExit(supervisor, `bash background ${reason}`).finally(
-            () => sandboxProxy?.close().catch(() => undefined),
+            () => closeSandboxNetwork().catch(() => undefined),
           )
           backgroundDisposePromise.catch(() => undefined)
         }
@@ -724,12 +768,10 @@ export const BashTool = Tool.define("bash", async () => {
         } catch (error) {
           cleanupErrors.push(error)
         }
-        if (sandboxProxy) {
-          try {
-            await sandboxProxy.close()
-          } catch (error) {
-            cleanupErrors.push(error)
-          }
+        try {
+          await closeSandboxNetwork()
+        } catch (error) {
+          cleanupErrors.push(error)
         }
         if (cleanupErrors.length) {
           throw ProcessSupervisor.combineFailures("Bash execution and disposal failed", [

@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 深度缺陷收敛与对标修复方案（KV Cache 前缀守卫、PreToolUse 权限排序、读写并发锁、Linux 沙箱代理桥接与编辑/待机加固）](2026-12-12-harness-parity-defects-remediation.md)
+
 - [环境修改来源与文档相对文件交接](2026-12-11-project-change-context.md)
 
 - [文件修改汇总与单条比较的统计语义](2026-12-11-change-evidence-review.md)

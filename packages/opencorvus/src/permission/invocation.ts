@@ -125,6 +125,17 @@ if (missingBuiltinIDs.length > 0 || extraBuiltinIDs.length > 0) {
   )
 }
 
+/**
+ * Single source of truth for whether a built-in Tool invocation mutates the
+ * workspace or drives a host process and should therefore serialize through
+ * ToolTurnExecutionCoordinator instead of racing sibling calls in one turn.
+ */
+export function isWorkspaceSerializedBuiltin(toolName: string, args: unknown): boolean {
+  if (isWorkspaceReadOnlyBuiltin(toolName, args)) return false
+  const effect = BUILTIN_EFFECTS.get(toolName)
+  return effect === "write_local" || effect === "process"
+}
+
 export type InvocationPermissionDescriptor = Readonly<{
   providerKind: PermissionProviderKind
   providerID: string

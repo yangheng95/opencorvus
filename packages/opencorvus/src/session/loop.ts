@@ -1674,7 +1674,7 @@ export namespace SessionLoop {
       sessionID: input.sessionID,
       sessionCreatedAt: input.session.time.created,
     })
-    const instructionSystem = await InstructionPrompt.system()
+    const instructionSystem = await InstructionPrompt.sessionSystem(input.sessionID)
     const runtimeSystemResolution =
       typeof runtimeContract?.system === "function" ? await runtimeContract.system() : runtimeContract?.system
     const labeledRuntimeSystem = isSessionRuntimeSystemProjection(runtimeSystemResolution)
@@ -3281,6 +3281,10 @@ export namespace SessionLoop {
         wakeTimer = setTimeout(settle, Math.max(0, options.wakeAt - Date.now()))
       }
 
+      const DURABLE_POLL_INITIAL_MS = 100
+      const DURABLE_POLL_MAX_MS = 500
+      let durablePollDelayMs = DURABLE_POLL_INITIAL_MS
+
       const pollDurableWake = async () => {
         if (settled) return
         try {
@@ -3293,20 +3297,16 @@ export namespace SessionLoop {
               (MessageStore.hasPendingInput(sessionID) || SessionInbox.hasPending(sessionID))) ||
             SessionControl.pending(sessionID).some(
               (control) => isActionableSessionControl(control) && control.id !== options?.ignoredActionableControlID,
-            )
+            ) ||
+            MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)
           ) {
             settle()
             return
           }
-          for await (const item of MessageStore.stream(sessionID)) {
-            if (compareTimelineOrderKeys(timelineMessageOrderKey(item), afterOrderKey) <= 0) break
-            if (item.info.role === "user") {
-              settle()
-              return
-            }
-          }
           if (!settled) {
-            durablePollTimer = setTimeout(() => void pollDurableWake(), 100)
+            const delayMs = durablePollDelayMs
+            durablePollDelayMs = Math.min(DURABLE_POLL_MAX_MS, durablePollDelayMs * 2)
+            durablePollTimer = setTimeout(() => void pollDurableWake(), delayMs)
             durablePollTimer.unref()
           }
         } catch (error) {

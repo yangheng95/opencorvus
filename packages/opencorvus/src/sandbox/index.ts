@@ -11,8 +11,16 @@ import {
   startSandboxNetworkProxy,
   type SandboxNetworkProxy,
 } from "./network-proxy"
+import {
+  BWRAP_IN_SANDBOX_PROXY_BRIDGE_SCRIPT,
+  BWRAP_PROXY_BRIDGE_SENTINEL,
+  DEFAULT_BWRAP_CONTAINER_SOCKET_PATH,
+  startBwrapProxyBridge,
+  type BwrapProxyBridge,
+  type BwrapProxyBridgeMount,
+} from "./bwrap-proxy-bridge"
 
-export { type SandboxNetworkProxy }
+export { type SandboxNetworkProxy, type BwrapProxyBridge, type BwrapProxyBridgeMount }
 
 const SandboxModeSchema = z.enum(["read-only", "workspace-write", "full-access"])
 export type SandboxMode = z.infer<typeof SandboxModeSchema>
@@ -320,7 +328,7 @@ function detectBackend(options?: {
 
 function buildSeatbeltProfile(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
-  options?: { homeDir?: string; tmpDir?: string },
+  options?: { homeDir?: string; tmpDir?: string; proxyPort?: number },
 ): string {
   const policy = SandboxPolicySchema.parse(rawPolicy)
   const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
@@ -359,7 +367,11 @@ function buildSeatbeltProfile(
 
   if (!policy.allowNetwork) {
     lines.push("(deny network*)")
-    lines.push('(allow network* (local ip "localhost:*"))')
+    if (typeof options?.proxyPort === "number" && Number.isInteger(options.proxyPort) && options.proxyPort > 0) {
+      lines.push(`(allow network-outbound (remote ip "localhost:${options.proxyPort}"))`)
+    } else if (policy.allowedDomains.length > 0) {
+      lines.push('(allow network-outbound (remote ip "localhost:*"))')
+    }
   }
 
   return lines.join("\n")
@@ -368,7 +380,12 @@ function buildSeatbeltProfile(
 function buildBubblewrapArgs(
   rawPolicy: z.input<typeof SandboxPolicySchema>,
   command: readonly string[],
-  options?: { homeDir?: string; existsSync?: (p: string) => boolean; isDirectory?: (p: string) => boolean },
+  options?: {
+    homeDir?: string
+    existsSync?: (p: string) => boolean
+    isDirectory?: (p: string) => boolean
+    proxyBridge?: BwrapProxyBridgeMount
+  },
 ): string[] {
   const policy = SandboxPolicySchema.parse(rawPolicy)
   const workspace = resolveCanonicalPathSync(policy.workspaceRoot)
@@ -424,7 +441,23 @@ function buildBubblewrapArgs(
     }
   }
 
-  args.push("--chdir", cwd, "--", ...command)
+  let effectiveCommand: readonly string[] = command
+  if (!policy.allowNetwork && options?.proxyBridge) {
+    const containerSocketPath = options.proxyBridge.containerSocketPath ?? DEFAULT_BWRAP_CONTAINER_SOCKET_PATH
+    const runtimeExecutable = options.proxyBridge.runtimeExecutable ?? process.execPath
+    args.push("--bind", options.proxyBridge.hostSocketPath, containerSocketPath)
+    effectiveCommand = [
+      runtimeExecutable,
+      "-e",
+      BWRAP_IN_SANDBOX_PROXY_BRIDGE_SCRIPT,
+      "--",
+      BWRAP_PROXY_BRIDGE_SENTINEL,
+      containerSocketPath,
+      ...command,
+    ]
+  }
+
+  args.push("--chdir", cwd, "--", ...effectiveCommand)
   return args
 }
 
@@ -498,6 +531,8 @@ function wrapShellCommand(input: {
   executionCapsuleActive?: boolean
   homeDir?: string
   tmpDir?: string
+  proxyPort?: number
+  proxyBridge?: BwrapProxyBridgeMount
   existsSync?: (p: string) => boolean
   isDirectory?: (p: string) => boolean
 }): WrappedShellCommand {
@@ -522,7 +557,11 @@ function wrapShellCommand(input: {
 
   const backend = input.backend ?? detectBackend({ existsSync: input.existsSync })
   if (backend.backend === "seatbelt" && backend.executable) {
-    const profile = buildSeatbeltProfile(policy, { homeDir: input.homeDir, tmpDir: input.tmpDir })
+    const profile = buildSeatbeltProfile(policy, {
+      homeDir: input.homeDir,
+      tmpDir: input.tmpDir,
+      proxyPort: input.proxyPort,
+    })
     return {
       executable: backend.executable,
       args: ["-p", profile, input.shell, "-c", input.command],
@@ -535,6 +574,7 @@ function wrapShellCommand(input: {
       homeDir: input.homeDir,
       existsSync: input.existsSync,
       isDirectory: input.isDirectory,
+      proxyBridge: input.proxyBridge,
     })
     return {
       executable: backend.executable,
@@ -578,4 +618,8 @@ export const Sandbox = {
   isPrivateOrLoopbackHost,
   normalizeHostname,
   startSandboxNetworkProxy,
+  startBwrapProxyBridge,
+  BWRAP_IN_SANDBOX_PROXY_BRIDGE_SCRIPT,
+  BWRAP_PROXY_BRIDGE_SENTINEL,
+  DEFAULT_BWRAP_CONTAINER_SOCKET_PATH,
 }

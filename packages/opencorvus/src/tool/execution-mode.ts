@@ -1,6 +1,6 @@
 import { InvalidToolResultControlError, toolResultControl } from "@/session/tool-result-control"
 
-export type ToolExecutionMode = "ordinary" | "turn_control_exclusive"
+export type ToolExecutionMode = "ordinary" | "serialized" | "turn_control_exclusive"
 type ToolExecutionModeResolver = (args: unknown) => ToolExecutionMode
 export type ToolExecutionModeDeclaration = ToolExecutionMode | ToolExecutionModeResolver
 
@@ -59,12 +59,42 @@ export class ToolTurnExecutionConflictError extends Error {
 
 export class ToolTurnExecutionCoordinator {
   #ordinary = 0
+  #serialized = false
+  readonly #queue: Array<{ kind: "ordinary" | "serialized"; grant: () => void }> = []
   #exclusivePending = false
   #sealed = false
-  #ordinarySettled: Promise<void> = Promise.resolve()
-  #resolveOrdinarySettled: (() => void) | undefined
+  #workSettled: Promise<void> = Promise.resolve()
+  #resolveWorkSettled: (() => void) | undefined
   #decisionCommand: string | undefined
   readonly #pendingDecisions = new Map<symbol, string>()
+
+  #markWorkActive() {
+    if (this.#resolveWorkSettled === undefined) {
+      this.#workSettled = new Promise<void>((resolve) => (this.#resolveWorkSettled = resolve))
+    }
+  }
+
+  #drainQueue() {
+    while (this.#queue.length > 0) {
+      const head = this.#queue[0]!
+      if (head.kind === "ordinary") {
+        if (this.#serialized) break
+        this.#queue.shift()
+        this.#ordinary++
+        head.grant()
+        continue
+      }
+      if (this.#serialized || this.#ordinary > 0) break
+      this.#queue.shift()
+      this.#serialized = true
+      head.grant()
+      break
+    }
+    if (this.#ordinary === 0 && !this.#serialized && this.#queue.length === 0) {
+      this.#resolveWorkSettled?.()
+      this.#resolveWorkSettled = undefined
+    }
+  }
 
   /**
    * An assistant turn is a persisted Message, not a Provider step.
@@ -138,12 +168,25 @@ export class ToolTurnExecutionCoordinator {
       if (decision?.commits && (!decision.completionCommits || decision.completionCommits(result))) this.#decisionCommand = decision.command
       releaseDecisionOnFailure()
     }
-    if (mode === "ordinary") {
-      if (this.#ordinary === 0) {
-        this.#ordinarySettled = new Promise<void>((resolve) => (this.#resolveOrdinarySettled = resolve))
+    if (mode === "ordinary" || mode === "serialized") {
+      this.#markWorkActive()
+      const canStartImmediately =
+        mode === "ordinary"
+          ? !this.#serialized && this.#queue.length === 0
+          : !this.#serialized && this.#ordinary === 0 && this.#queue.length === 0
+      if (canStartImmediately) {
+        if (mode === "ordinary") this.#ordinary++
+        else this.#serialized = true
+      } else {
+        await new Promise<void>((resolve) => {
+          this.#queue.push({ kind: mode, grant: resolve })
+        })
       }
-      this.#ordinary++
       try {
+        if (this.#sealed) {
+          releaseDecisionOnFailure()
+          throw new ToolTurnExecutionConflictError("The assistant turn already committed an exclusive Tool result")
+        }
         try {
           const result = await execute()
           const metadata =
@@ -162,17 +205,15 @@ export class ToolTurnExecutionCoordinator {
           throw error
         }
       } finally {
-        this.#ordinary--
-        if (this.#ordinary === 0) {
-          this.#resolveOrdinarySettled?.()
-          this.#resolveOrdinarySettled = undefined
-        }
+        if (mode === "ordinary") this.#ordinary--
+        else this.#serialized = false
+        this.#drainQueue()
       }
     }
 
     this.#exclusivePending = true
     try {
-      await this.#ordinarySettled
+      await this.#workSettled
       if (this.#sealed) {
         releaseDecisionOnFailure()
         throw new ToolTurnExecutionConflictError(

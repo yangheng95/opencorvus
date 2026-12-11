@@ -112,6 +112,7 @@ import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contra
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { assertToolResultControlPreserved, toolResultControl } from "@/session/tool-result-control"
+import { isWorkspaceSerializedBuiltin } from "@/permission/invocation"
 import {
   bindToolExecutionMode,
   copyToolCoordinationBindings,
@@ -940,7 +941,22 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       async execute(args, opts) {
         const toolCallID = opts.toolCallId
         if (!toolCallID) throw new Error(`${item.id}: registry execution requires a tool call ID.`)
-        const normalizedInput = normalizeToolInput(args)
+        const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
+        let effectiveArgs = args
+        if (!integrityOwnedReveal) {
+          const beforeHookOutput = await Plugin.trigger(
+            "tool.execute.before",
+            { tool: item.id, sessionID: input.session.id, callID: toolCallID },
+            {
+              args:
+                effectiveArgs && typeof effectiveArgs === "object" && !Array.isArray(effectiveArgs)
+                  ? { ...(effectiveArgs as Record<string, unknown>) }
+                  : effectiveArgs,
+            },
+          )
+          effectiveArgs = beforeHookOutput.args
+        }
+        const normalizedInput = normalizeToolInput(effectiveArgs)
         const projectID = Instance.project.id
         const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
         const toolPart = await input.processor.ensureToolPart(toolCallID, item.id, persistedInput)
@@ -961,23 +977,19 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           args: normalizedInput.ok ? normalizedInput.value : {},
         }
         return withTaskToolInvocation(invocationIdentity, executionSurface, async (invocationAuthority) => {
-          const ctx = buildToolContext(args, opts, {
+          const ctx = buildToolContext(effectiveArgs, opts, {
             projectID,
             toolPartID: toolPart.id,
             invocationAuthority,
             executionSurface,
             persistedInput,
           })
-          const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
-          if (!integrityOwnedReveal) {
-            await Plugin.trigger("tool.execute.before", { tool: item.id, sessionID: ctx.sessionID, callID: ctx.callID }, { args })
-          }
           const liveMetadataSink = ctx.extra?.liveMetadataSink as
             | ToolLiveMetadataSink<{ title?: string; metadata?: Record<string, any> }>
             | undefined
           let rawResult: Awaited<ReturnType<typeof item.execute>>
           try {
-            rawResult = await item.execute(args, ctx)
+            rawResult = await item.execute(effectiveArgs, ctx)
             await liveMetadataSink?.close()
           } catch (primaryError) {
             if (!integrityOwnedReveal) {
@@ -988,7 +1000,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
                   tool: item.id,
                   sessionID: ctx.sessionID,
                   callID: ctx.callID,
-                  args,
+                  args: effectiveArgs,
                   error: primaryError instanceof Error ? primaryError.message : String(primaryError),
                 },
                 output: {},
@@ -1027,7 +1039,11 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               : undefined,
           }
           if (!integrityOwnedReveal) {
-            await Plugin.trigger("tool.execute.after", { tool: item.id, sessionID: ctx.sessionID, callID: ctx.callID, args }, output)
+            await Plugin.trigger(
+              "tool.execute.after",
+              { tool: item.id, sessionID: ctx.sessionID, callID: ctx.callID, args: effectiveArgs },
+              output,
+            )
           }
           assertToolResultControlPreserved(hostControl, output.metadata)
           return materializeToolResultInlineAttachments({ projectID, value: output })
@@ -1045,7 +1061,10 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       owner_revision: executionHarnessProjection.owner_revision,
       local_ref: item.id,
     }).sha256
-    bindToolExecutionMode(preparedRegistryTool as object, item.executionMode ?? "ordinary")
+    bindToolExecutionMode(
+      preparedRegistryTool as object,
+      item.executionMode ?? ((args) => (isWorkspaceSerializedBuiltin(item.id, args) ? "serialized" : "ordinary")),
+    )
     if (options.bind !== false) {
       admitProviderToolName(
         providerToolNameOwners,
@@ -1194,8 +1213,19 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const mcpTool = {
       ...(item as any),
       async execute(args: any, opts: ToolExecutionOptions<Record<string, unknown>>) {
-        const ctx = buildToolContext(args, opts)
-        const normalizedInput = normalizeToolInput(args)
+        const beforeHookOutput = await Plugin.trigger(
+          "tool.execute.before",
+          { tool: key, sessionID: input.session.id, callID: opts.toolCallId },
+          {
+            args:
+              args && typeof args === "object" && !Array.isArray(args)
+                ? { ...(args as Record<string, unknown>) }
+                : args,
+          },
+        )
+        const effectiveArgs = beforeHookOutput.args
+        const ctx = buildToolContext(effectiveArgs, opts)
+        const normalizedInput = normalizeToolInput(effectiveArgs)
         const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
         const toolPart = await input.processor.ensureToolPart(opts.toolCallId, key, persistedInput)
         const invocationIdentity = {
@@ -1216,17 +1246,20 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               await assertExactMcpCurrent()
             } catch (error) {
               if (mcpAppLifecycle?.started(opts.toolCallId)) {
-                await mcpAppLifecycle.fail(opts.toolCallId, args, error)
+                await mcpAppLifecycle.fail(opts.toolCallId, effectiveArgs, error)
               }
               throw error
             }
           }
           try {
-            await mcpAppLifecycle?.input(opts.toolCallId, args)
-            await Plugin.trigger("tool.execute.before", { tool: key, sessionID: ctx.sessionID, callID: opts.toolCallId }, { args })
-            const result = await execute(args, opts)
-            await Plugin.trigger("tool.execute.after", { tool: key, sessionID: ctx.sessionID, callID: opts.toolCallId, args }, result)
-            await mcpAppLifecycle?.complete(opts.toolCallId, args, result)
+            await mcpAppLifecycle?.input(opts.toolCallId, effectiveArgs)
+            const result = await execute(effectiveArgs, opts)
+            await Plugin.trigger(
+              "tool.execute.after",
+              { tool: key, sessionID: ctx.sessionID, callID: opts.toolCallId, args: effectiveArgs },
+              result,
+            )
+            await mcpAppLifecycle?.complete(opts.toolCallId, effectiveArgs, result)
             const materialized = await materializeMcpToolResult({
               projectID: Instance.project.id,
               result,
@@ -1255,9 +1288,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           } catch (error) {
             if (mcpAppLifecycle) {
               if (opts.abortSignal?.aborted) {
-                await mcpAppLifecycle.cancel(opts.toolCallId, args, "Tool execution cancelled")
+                await mcpAppLifecycle.cancel(opts.toolCallId, effectiveArgs, "Tool execution cancelled")
               } else {
-                await mcpAppLifecycle.fail(opts.toolCallId, args, error)
+                await mcpAppLifecycle.fail(opts.toolCallId, effectiveArgs, error)
               }
             }
             throw error

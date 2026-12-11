@@ -290,6 +290,32 @@ export namespace MessageStore {
     )).limit(1).get() !== undefined)
   }
 
+  /**
+   * Lightweight indexed check for whether any persisted user Message in the
+   * session has a timeline orderKey strictly greater than `afterOrderKey`.
+   * Avoids hydrating PartTable/ToolPartRequestTable rows during standby polls.
+   */
+  export function hasUserMessageAfter(sessionID: string, afterOrderKey: string): boolean {
+    const trimmedAfter = String(afterOrderKey || "").trim()
+    return Database.use((db) => {
+      const latestUser = db
+        .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+        .from(MessageTable)
+        .where(and(eq(MessageTable.session_id, sessionID), sql`json_extract(${MessageTable.data}, '$.role') = 'user'`))
+        .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+        .limit(1)
+        .get()
+      if (!latestUser) return false
+      if (!trimmedAfter) return true
+      const orderKey = timelineOrderKey({
+        domain: "message",
+        time: latestUser.timeCreated,
+        id: latestUser.id,
+      })
+      return compareTimelineOrderKeys(orderKey, trimmedAfter) > 0
+    })
+  }
+
   export async function earliestInSession(input: { sessionID: string; limit: number }): Promise<Message.WithParts[]> {
     const rows = Database.use((db) =>
       db

@@ -42,6 +42,7 @@ import { assertPublicSessionOperationAuthority } from "@/mission/public-session-
 import { SessionEvents } from "./events"
 import { ShellSessionState } from "@/shell/session-env"
 import { SystemPrompt } from "./system"
+import { InstructionPrompt } from "./instruction"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
@@ -1797,9 +1798,10 @@ export namespace Session {
         .outputPart as Message.CompactionPart
     })
     if (!info || !part) throw new Error(`Compaction checkpoint ${input.info.id} was not persisted`)
-    // Refresh the session-frozen project memory snapshot after a compaction
-    // boundary so post-compaction history picks up the latest Project MEMORY.MD.
+    // Refresh the session-frozen project memory and instruction snapshots after a
+    // compaction boundary so post-compaction history picks up recent edits cleanly.
     MemoryInjection.clearSession(input.info.sessionID)
+    InstructionPrompt.clearSession(input.info.sessionID)
     return { info, part }
   })
 

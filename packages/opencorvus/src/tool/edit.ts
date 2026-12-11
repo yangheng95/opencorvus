@@ -70,7 +70,11 @@ export const EditTool = Tool.define("edit", {
           if (error.code === "ENOENT") return undefined
           throw error
         })
-        if (existing) throw new Error(`apply_patch verification failed: Add File target already exists: ${filePath}`)
+        if (existing) {
+          throw new Error(
+            `Edit failed: cannot create file with empty oldString because ${filePath} already exists. Read the file and provide a non-empty oldString to edit it.`,
+          )
+        }
         await files.mkdir(path.dirname(filePath), { recursive: true })
         await files.writeFile(filePath, params.newString, { encoding: "utf-8", flag: "wx" })
         await Format.file(filePath, processAuthority)
@@ -380,64 +384,6 @@ const TrimmedBoundaryReplacer: Replacer = function* (content, find) {
   }
 }
 
-const ContextAwareReplacer: Replacer = function* (content, find) {
-  const findLines = find.split("\n")
-  if (findLines.length < 3) {
-    // Need at least 3 lines to have meaningful context
-    return
-  }
-
-  // Remove trailing empty line if present
-  if (findLines[findLines.length - 1] === "") {
-    findLines.pop()
-  }
-
-  const contentLines = content.split("\n")
-
-  // Extract first and last lines as context anchors
-  const firstLine = findLines[0].trim()
-  const lastLine = findLines[findLines.length - 1].trim()
-
-  // Find blocks that start and end with the context anchors
-  for (let i = 0; i < contentLines.length; i++) {
-    if (contentLines[i].trim() !== firstLine) continue
-
-    // Look for the matching last line
-    for (let j = i + 2; j < contentLines.length; j++) {
-      if (contentLines[j].trim() === lastLine) {
-        // Found a potential context block
-        const blockLines = contentLines.slice(i, j + 1)
-        const block = blockLines.join("\n")
-
-        // Check if the middle content has reasonable similarity
-        // (simple heuristic: at least 50% of non-empty lines should match when trimmed)
-        if (blockLines.length === findLines.length) {
-          let matchingLines = 0
-          let totalNonEmptyLines = 0
-
-          for (let k = 1; k < blockLines.length - 1; k++) {
-            const blockLine = blockLines[k].trim()
-            const findLine = findLines[k].trim()
-
-            if (blockLine.length > 0 || findLine.length > 0) {
-              totalNonEmptyLines++
-              if (blockLine === findLine) {
-                matchingLines++
-              }
-            }
-          }
-
-          if (totalNonEmptyLines === 0 || matchingLines / totalNonEmptyLines >= 0.5) {
-            yield block
-            break // Only match the first occurrence
-          }
-        }
-        break
-      }
-    }
-  }
-}
-
 export function trimDiff(diff: string): string {
   const lines = diff.split("\n")
   const contentLines = lines.filter(
@@ -488,7 +434,6 @@ export function replace(content: string, oldString: string, newString: string, r
     IndentationFlexibleReplacer,
     EscapeNormalizedReplacer,
     TrimmedBoundaryReplacer,
-    ContextAwareReplacer,
     MultiOccurrenceReplacer,
   ]) {
     for (const search of replacer(content, oldString)) {
@@ -506,7 +451,7 @@ export function replace(content: string, oldString: string, newString: string, r
 
   if (notFound) {
     throw new Error(
-      "Could not find oldString in the file. It must match exactly, including whitespace, indentation, and line endings.",
+      "Could not find oldString in the file. Read the file to verify the exact lines and surrounding context.",
     )
   }
   throw new Error("Found multiple matches for oldString. Provide more surrounding context to make the match unique.")
