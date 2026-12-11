@@ -36,6 +36,7 @@ import { Feedback } from "./ui/Feedback"
 import { localeTag, t, tc } from "../utils/i18n"
 import { ComputerControlSurface } from "./ComputerControlSurface"
 import { ToolPayload } from "./ToolPayload"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 import { shouldCollapseCompletedToolOutput, unwrapSkillToolOutput } from "../utils/tool-payload-format"
 import { conversationDeferredToolState, conversationToolIdentity } from "@opencorvus-ai/transport-protocol"
 
@@ -320,6 +321,11 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   const originalOutput = () => state().output || ""
   const output = () => stripAnsi(originalOutput())
   const failure = createMemo(() => toolFailurePresentation(state().failure))
+  const failureClipboard = createClipboardCopy({
+    text: () => stripAnsi(failure().diagnostic ?? ""),
+    label: () => t("tool.copy_failure_diagnostic"),
+    diagnosticID: "tool-failure",
+  })
   const error = () => stripAnsi(failure().message || state().error || "") || output()
   const key = () => toolNameKey(toolName())
   const shellProgressOutput = createMemo(() => {
@@ -754,6 +760,22 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
             <Feedback
               tone={display().cancelled ? "neutral" : "error"}
               title={display().cancelled ? display().statusLabel : failure().headline}
+              actions={(
+                <Show when={failure().diagnostic}>
+                  <Button
+                    variant="outline"
+                    tone="neutral"
+                    size="icon"
+                    title={failureClipboard.label()}
+                    aria-label={failureClipboard.label()}
+                    aria-disabled={failureClipboard.pending() || undefined}
+                    aria-busy={failureClipboard.pending() || undefined}
+                    onClick={() => void failureClipboard.copy()}
+                  >
+                    <Icon name={failureClipboard.copied() ? "check" : "copy"} size="compact" />
+                  </Button>
+                </Show>
+              )}
               details={failure().diagnostic ? (
                 <div
                   class="msg-tool-failure-diagnostic"
@@ -767,6 +789,13 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
             >
               <div class="msg-tool-failure-message">{error()}</div>
             </Feedback>
+            <Show when={failureClipboard.failure()}>
+              {(copyFailure) => (
+                <Feedback tone="error" title={t("clipboard.copy_failed")} details={copyFailure().details}>
+                  {copyFailure().message}
+                </Feedback>
+              )}
+            </Show>
           </Show>
         </Show>
       </Show>

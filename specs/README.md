@@ -5876,3 +5876,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [run_script 同步计算响应性与取消修复](records/2026-12/2026-12-11-review-script-bridge.md)
 
 - [审阅入口与摘要展开计数](records/2026-12/2026-12-11-review-disclosure-counts.md)
+
+- [工具诊断复制与同会话恢复](records/2026-12/2026-12-11-tool-failure-review.md)

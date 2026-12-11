@@ -2821,3 +2821,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [run_script 线程隔离真实验收](2026-12-11-run-script-thread-review.zip)
 
 - [审阅入口、摘要计数与点击区域真实复核](2026-12-11-review-disclosure-counts.zip)
+
+- [工具诊断复制与真实错误恢复验收](2026-12-11-tool-failure-review.zip)

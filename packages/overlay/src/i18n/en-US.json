@@ -1422,6 +1422,7 @@
   "tool.script_worker_result": "Script did not return a valid result",
   "tool.failure_details_hint": "Expand Details to read the complete diagnostic and call record.",
   "tool.failure_diagnostic": "Tool operation diagnostic",
+  "tool.copy_failure_diagnostic": "Copy diagnostic",
   "tool.changes_before_failure": "Changes completed before the tool failed",
   "tool.metadata": "Details",
   "markdown.rendering": "Rendering…",

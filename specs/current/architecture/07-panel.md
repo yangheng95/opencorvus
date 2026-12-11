@@ -495,6 +495,11 @@ Work Artifact receipt provenance failures use the canonical
 `WorkArtifactReceiptSourceError` name and structured receipt identity. The shared
 Tool failure presentation localizes its compact headline and actionable message;
 the original diagnostic and canonical metadata remain in the existing details.
+The same complete canonical diagnostic can be copied from the tool's Feedback
+action through the existing clipboard controller and sole host writer. Copy
+confirmation and failures stay local to that mounted action and current value.
+The fixed icon size keeps localized copy confirmation from reflowing the
+diagnostic column.
 Historical generic errors retain their recorded facts without text-based reclassification.
 Canonical tool-execution failures named `TextDecodingError` use one localized
 headline and explanation for unsupported original encoding or invalid bytes.

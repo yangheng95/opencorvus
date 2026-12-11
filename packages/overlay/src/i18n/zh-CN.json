@@ -1422,6 +1422,7 @@
   "tool.script_worker_result": "脚本未返回有效结果",
   "tool.failure_details_hint": "展开详细信息查看完整诊断与调用记录。",
   "tool.failure_diagnostic": "工具操作诊断",
+  "tool.copy_failure_diagnostic": "复制诊断",
   "tool.changes_before_failure": "工具失败前已完成的更改",
   "tool.metadata": "详情",
   "markdown.rendering": "正在渲染…",
