@@ -17,3 +17,12 @@ export function sanitizeMemoryText(input: string): string {
   )
   return value
 }
+
+/**
+ * Credential-redacted, NUL-safe projection shared by historical conversation
+ * FTS5 indexing, query normalization, and highlight excerpt mapping so SQLite's
+ * C highlight() never truncates at embedded NUL bytes.
+ */
+export function sanitizeConversationSearchText(input: string): string {
+  return sanitizeMemoryText(input).replaceAll("\0", " ")
+}

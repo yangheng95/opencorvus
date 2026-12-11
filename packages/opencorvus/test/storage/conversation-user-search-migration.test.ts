@@ -3,7 +3,6 @@ import { Database as SQLite } from "bun:sqlite"
 import fs from "node:fs"
 import path from "node:path"
 import { DATABASE_MIGRATIONS } from "@/storage/migrations"
-import { SCHEMA_DDL } from "@/storage/ddl"
 import { migrateSchema, schemaVersion } from "@/storage/schema-migration"
 import { queryAllFinalized } from "@/storage/sqlite-statement"
 import { memoryIndexTextV1 } from "@/memory/search-text"
@@ -110,7 +109,7 @@ test("version 16 upgrades cleanly to version 17 with backup, eligible user backf
       canonicalTables.map((table) => ({ table, rows: queryAllFinalized(db, `SELECT * FROM ${table}`) }))
     const originals = snapshot(sqlite)
 
-    const input = { sqlite, databasePath, migrations, currentDDL: SCHEMA_DDL, validate() {} }
+    const input = { sqlite, databasePath, migrations, currentDDL: migrations.at(-1)!.ddl, validate() {} }
     const receipt = migrateSchema(input)
     expect({ from: receipt.from, to: receipt.to, version: schemaVersion(sqlite) }).toEqual({
       from: 16,

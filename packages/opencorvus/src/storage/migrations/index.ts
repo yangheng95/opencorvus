@@ -19,8 +19,11 @@ import toolContextPruning from "./0016-tool-context-pruning.sql" with { type: "t
 import toolContextPruningGuards from "./0016-tool-context-pruning-guards.sql" with { type: "text" }
 import conversationUserSearch from "./0017-conversation-user-search.sql" with { type: "text" }
 import conversationUserSearchGuards from "./0017-conversation-user-search-guards.sql" with { type: "text" }
+import conversationUserSearchKeyed from "./0018-conversation-user-search-keyed.sql" with { type: "text" }
+import conversationUserSearchKeyedGuards from "./0018-conversation-user-search-keyed-guards.sql" with { type: "text" }
 import { indexHistoricalMemoryTitles } from "./0015-memory-search-titles"
 import { indexHistoricalConversationUserInputs } from "./0017-conversation-user-search"
+import { rebuildKeyedConversationUserSearchIndex } from "./0018-conversation-user-search-keyed"
 import type { SchemaMigration } from "../schema-migration"
 
 /** Published entries are immutable. Append a revision for every schema or stored-data change. */
@@ -48,4 +51,5 @@ export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
   { version: 15, name: "Canonical file titles in the single memory search index", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}`, migrate: indexHistoricalMemoryTitles },
   { version: 16, name: "Immutable pressure-triggered tool context pruning decisions", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}` },
   { version: 17, name: "Derived full-text search index for historical user conversation inputs", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}`, migrate: indexHistoricalConversationUserInputs },
+  { version: 18, name: "Rowid-keyed historical user search index with live Session Project scoping", ddl: `${installationMutationReceipts}\n${globalConversationCreation}\n${missionDraftCreation}\n${taskOperatorMessageRequest}\n${memorySearchTitles}\n${toolContextPruning}\n${toolContextPruningGuards}\n${conversationUserSearch}\n${conversationUserSearchGuards}\n${conversationUserSearchKeyed}\n${conversationUserSearchKeyedGuards}`, migrate: rebuildKeyedConversationUserSearchIndex },
 ]

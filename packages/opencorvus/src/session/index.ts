@@ -2228,6 +2228,7 @@ export namespace Session {
           sessionID: message.sessionID,
           messageData: message.data,
           partData: input.data,
+          isNewPart: false,
         })
       }
       return updated
@@ -2543,6 +2544,7 @@ export namespace Session {
           now: time,
         })
       }
+      const isNewPart = existingPart === undefined
       db.insert(PartTable)
         .values({
           id,
@@ -2558,6 +2560,7 @@ export namespace Session {
         sessionID,
         messageData: message.data,
         partData: data as PartData,
+        isNewPart,
       })
       wrotePart = true
       if (publishAfterCommit) publishPartUpdated()

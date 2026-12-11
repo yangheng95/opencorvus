@@ -10,12 +10,16 @@ import {
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Log } from "@/util/log"
 import { memoryExcerptMarkers, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
-import { sanitizeMemoryText } from "./sanitize-text"
+import { sanitizeConversationSearchText, sanitizeMemoryText } from "./sanitize-text"
 
 export namespace ConversationHistory {
   const log = Log.create({ service: "memory.conversation-history" })
 
   export const HISTORICAL_EVIDENCE_AUTHORITY = "historical_evidence_only" as const
+  /** Keep every serialized history JSON response well below Truncate.MAX_BYTES (50 KiB). */
+  export const MAX_RESPONSE_BYTES = 32 * 1024
+  const MAX_ECHOED_QUERY_CHARS = 500
+  const MAX_FTS_QUERY_TOKENS = 64
   const DEFAULT_SEARCH_LIMIT = 8
   const MAX_SEARCH_LIMIT = 20
   const DEFAULT_CONTEXT_WINDOW = 1
@@ -61,6 +65,7 @@ export namespace ConversationHistory {
   export type SearchResponse = {
     authority: typeof HISTORICAL_EVIDENCE_AUTHORITY
     query: string
+    truncated?: boolean
     results: SearchResultItem[]
   }
 
@@ -77,6 +82,7 @@ export namespace ConversationHistory {
     targetMessageID: string
     hasOlder: boolean
     hasNewer: boolean
+    truncated?: boolean
     oldestMessageID: string | null
     newestMessageID: string | null
     messages: ContextMessage[]
@@ -114,10 +120,15 @@ export namespace ConversationHistory {
     return true
   }
 
-  function buildFtsQuery(raw: string): string {
-    const tokens = raw.match(/[\p{L}\p{N}_]+/gu)
-    if (!tokens || tokens.length === 0) return ""
-    return tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" ")
+  function buildFtsQuery(raw: string): { ftsQuery: string; tokenCount: number } {
+    const normalized = raw.normalize("NFC")
+    const matched = normalized.match(/[\p{L}\p{M}\p{N}_]+/gu)
+    if (!matched || matched.length === 0) return { ftsQuery: "", tokenCount: 0 }
+    const tokens = matched.slice(0, MAX_FTS_QUERY_TOKENS)
+    return {
+      ftsQuery: tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" "),
+      tokenCount: tokens.length,
+    }
   }
 
   function bm25RankToScore(rank: number): number {
@@ -130,10 +141,15 @@ export namespace ConversationHistory {
     return Math.max(min, Math.min(max, Math.trunc(value)))
   }
 
+  function serializedByteLength(value: unknown): number {
+    return Buffer.byteLength(JSON.stringify(value), "utf8")
+  }
+
   function truncateUtf16Safe(text: string, maxChars: number): { text: string; truncated: boolean; totalChars: number } {
     const totalChars = text.length
     if (totalChars <= maxChars) return { text, truncated: false, totalChars }
-    let end = maxChars
+    if (maxChars <= 0) return { text: "", truncated: true, totalChars }
+    let end = maxChars - 1
     if (end > 0) {
       const last = text.charCodeAt(end - 1)
       if (last >= 0xd800 && last <= 0xdbff) end -= 1
@@ -142,7 +158,7 @@ export namespace ConversationHistory {
   }
 
   function safeSessionTitle(title: string): string {
-    const cleaned = sanitizeMemoryText(title)
+    const cleaned = sanitizeConversationSearchText(title)
       .replace(/[\r\n\t]+/g, " ")
       .replace(/\s{2,}/g, " ")
       .trim()
@@ -151,7 +167,7 @@ export namespace ConversationHistory {
 
   /**
    * Synchronize one persisted Part row into the derived `conversation_user_fts`
-   * index inside the canonical Session write transaction.
+   * index keyed by `part.rowid` inside the canonical Session write transaction.
    */
   export function syncPartInTransaction(
     db: Database.TxOrDb,
@@ -161,23 +177,28 @@ export namespace ConversationHistory {
       sessionID: string
       messageData: MessageDataLike
       partData: PartData | PartDataLike
+      isNewPart?: boolean
     },
   ): void {
     if (input.messageData.role !== "user") return
-    db.run(sql`DELETE FROM conversation_user_fts WHERE part_id = ${input.partID}`)
+    const partRow = db.all<{ rowid: number }>(sql`SELECT rowid FROM part WHERE id = ${input.partID} LIMIT 1`)[0]
+    if (!partRow) return
+    if (!input.isNewPart) {
+      db.run(sql`DELETE FROM conversation_user_fts WHERE rowid = ${partRow.rowid}`)
+    }
     if (!isEligibleUserMessageData(input.messageData)) return
     const partData = input.partData as PartDataLike
     if (!isEligibleUserTextPartData(partData)) return
     const session = db
-      .select({ projectID: SessionTable.project_id, kind: SessionTable.kind })
+      .select({ kind: SessionTable.kind })
       .from(SessionTable)
       .where(eq(SessionTable.id, input.sessionID))
       .get()
     if (!session || session.kind === "system") return
-    const sanitized = sanitizeMemoryText(partData.text)
+    const sanitized = sanitizeConversationSearchText(partData.text)
     if (!sanitized.trim()) return
     db.run(
-      sql`INSERT INTO conversation_user_fts (content, part_id, message_id, project_id) VALUES (${memoryIndexTextV1(sanitized)}, ${input.partID}, ${input.messageID}, ${session.projectID})`,
+      sql`INSERT INTO conversation_user_fts (rowid, content, part_id, message_id) VALUES (${partRow.rowid}, ${memoryIndexTextV1(sanitized)}, ${input.partID}, ${input.messageID})`,
     )
   }
 
@@ -227,7 +248,7 @@ export namespace ConversationHistory {
       if (uniqueTools.length > 0) toolNames = uniqueTools
     }
 
-    const sanitized = sanitizeMemoryText(textSegments.join("\n\n"))
+    const sanitized = sanitizeConversationSearchText(textSegments.join("\n\n"))
     const bounded = truncateUtf16Safe(sanitized, maxChars)
     return {
       messageID: row.id,
@@ -330,10 +351,11 @@ export namespace ConversationHistory {
     limit?: number
     contextWindow?: number
   }): SearchResponse {
-    const query = sanitizeMemoryText(input.query)
-    const ftsQuery = buildFtsQuery(query)
+    const query = sanitizeConversationSearchText(input.query)
+    const echoedQuery = truncateUtf16Safe(query, MAX_ECHOED_QUERY_CHARS).text
+    const { ftsQuery, tokenCount } = buildFtsQuery(query)
     if (!ftsQuery) {
-      return { authority: HISTORICAL_EVIDENCE_AUTHORITY, query, results: [] }
+      return { authority: HISTORICAL_EVIDENCE_AUTHORITY, query: echoedQuery, results: [] }
     }
 
     const limit = clampInt(input.limit, DEFAULT_SEARCH_LIMIT, 1, MAX_SEARCH_LIMIT)
@@ -345,7 +367,7 @@ export namespace ConversationHistory {
     const excludeSessionFilter = input.excludeSessionID ? sql`AND s.id != ${input.excludeSessionID}` : sql``
     const archivedFilter = includeArchived ? sql`` : sql`AND s.time_archived IS NULL`
 
-    const results = Database.use((db) => {
+    const candidates = Database.use((db) => {
       const rows = db.all<CandidateRow>(sql`
         WITH matches AS MATERIALIZED (
           SELECT
@@ -356,11 +378,10 @@ export namespace ConversationHistory {
             conversation_user_fts.rank,
             conversation_user_fts.rowid AS fts_rowid
           FROM conversation_user_fts
-          JOIN part p ON p.id = conversation_user_fts.part_id
+          JOIN part p ON p.rowid = conversation_user_fts.rowid AND p.id = conversation_user_fts.part_id
           JOIN message m ON m.id = conversation_user_fts.message_id
           JOIN session s ON s.id = m.session_id
           WHERE conversation_user_fts MATCH ${ftsQuery}
-            AND conversation_user_fts.project_id = ${input.projectId}
             AND s.project_id = ${input.projectId}
             AND s.kind != 'system'
             AND ${sessionNotDeletedSql(sql.raw("s.id"))}
@@ -408,13 +429,13 @@ export namespace ConversationHistory {
               AND conversation_user_fts.rowid = hit.fts_rowid
           ) AS highlighted
         FROM top_hits hit
-        JOIN part p ON p.id = hit.part_id
+        JOIN part p ON p.rowid = hit.fts_rowid AND p.id = hit.part_id
         JOIN session s ON s.id = hit.session_id
         ORDER BY hit.rank, hit.time_created DESC, hit.message_id DESC
       `)
 
       return rows.map((row): SearchResultItem => {
-        const sanitized = sanitizeMemoryText(row.text)
+        const sanitized = sanitizeConversationSearchText(row.text)
         const excerpt = memorySourceExcerpt(sanitized, row.highlighted, markers)
         const surrounding =
           contextWindow > 0
@@ -445,17 +466,52 @@ export namespace ConversationHistory {
       })
     })
 
+    const results: SearchResultItem[] = []
+    let truncated = false
+    for (const candidate of candidates) {
+      // Reserve space for the optional `"truncated":true` field so setting it never crosses MAX_RESPONSE_BYTES.
+      const trial: SearchResponse = {
+        authority: HISTORICAL_EVIDENCE_AUTHORITY,
+        query: echoedQuery,
+        truncated: true,
+        results: [...results, candidate],
+      }
+      if (serializedByteLength(trial) <= MAX_RESPONSE_BYTES) {
+        results.push(candidate)
+        continue
+      }
+      if (results.length === 0) {
+        const compact: SearchResultItem = { ...candidate, context: { before: [], after: [] } }
+        const compactTrial: SearchResponse = {
+          authority: HISTORICAL_EVIDENCE_AUTHORITY,
+          query: echoedQuery,
+          truncated: true,
+          results: [compact],
+        }
+        if (serializedByteLength(compactTrial) <= MAX_RESPONSE_BYTES) {
+          results.push(compact)
+        } else {
+          results.push({ ...compact, excerpt: truncateUtf16Safe(compact.excerpt, 400).text })
+        }
+      }
+      truncated = true
+      break
+    }
+
     log.info("historical conversation search", {
       projectId: input.projectId,
-      query,
+      queryLength: query.length,
+      tokenCount,
       found: results.length,
       contextWindow,
       includeArchived,
+      ...(truncated ? { truncated: true } : {}),
     })
 
     return {
       authority: HISTORICAL_EVIDENCE_AUTHORITY,
-      query,
+      query: echoedQuery,
+      ...(truncated ? { truncated: true } : {}),
       results,
     }
   }
@@ -520,26 +576,78 @@ export namespace ConversationHistory {
         maxChars: maxCharsPerMessage,
       })
 
-      const targetMessage = projectVisibleMessage(db, target, maxCharsPerMessage, true)
-      const messages = [...surrounding.before, targetMessage, ...surrounding.after]
+      const sessionSummary = {
+        id: session.id,
+        title: safeSessionTitle(session.title),
+        kind: session.kind,
+        archived: session.time_archived !== null,
+        timeCreated: session.time_created,
+        timeUpdated: session.time_updated,
+      }
 
-      return {
+      const buildPayload = (
+        messages: ContextMessage[],
+        hasOlder: boolean,
+        hasNewer: boolean,
+        truncated: boolean,
+      ): ContextResponse => ({
         authority: HISTORICAL_EVIDENCE_AUTHORITY,
-        session: {
-          id: session.id,
-          title: safeSessionTitle(session.title),
-          kind: session.kind,
-          archived: session.time_archived !== null,
-          timeCreated: session.time_created,
-          timeUpdated: session.time_updated,
-        },
+        session: sessionSummary,
         targetMessageID: target.id,
-        hasOlder: surrounding.hasOlder,
-        hasNewer: surrounding.hasNewer,
+        hasOlder,
+        hasNewer,
+        ...(truncated ? { truncated: true } : {}),
         oldestMessageID: messages[0]?.messageID ?? null,
         newestMessageID: messages.at(-1)?.messageID ?? null,
         messages,
+      })
+
+      let targetMessage = projectVisibleMessage(db, target, maxCharsPerMessage, true)
+      let byteBudgetTruncated = false
+      // Guarantee even a single target message with unusually large metadata fits MAX_RESPONSE_BYTES.
+      if (serializedByteLength(buildPayload([targetMessage], true, true, true)) > MAX_RESPONSE_BYTES) {
+        const reduced = truncateUtf16Safe(targetMessage.text, MIN_READ_MAX_CHARS)
+        targetMessage = { ...targetMessage, text: reduced.text, truncated: true }
+        byteBudgetTruncated = true
       }
+
+      const keptBeforeReversed: ContextMessage[] = []
+      const keptAfter: ContextMessage[] = []
+      let olderIdx = surrounding.before.length - 1
+      let newerIdx = 0
+      let olderBlocked = false
+      let newerBlocked = false
+
+      // Expand outward from the target message while preserving a strictly contiguous timeline under MAX_RESPONSE_BYTES.
+      while ((!olderBlocked && olderIdx >= 0) || (!newerBlocked && newerIdx < surrounding.after.length)) {
+        if (!newerBlocked && newerIdx < surrounding.after.length) {
+          const nextAfter = surrounding.after[newerIdx]!
+          const trialMessages = [...keptBeforeReversed.slice().reverse(), targetMessage, ...keptAfter, nextAfter]
+          if (serializedByteLength(buildPayload(trialMessages, true, true, true)) <= MAX_RESPONSE_BYTES) {
+            keptAfter.push(nextAfter)
+            newerIdx += 1
+          } else {
+            newerBlocked = true
+            byteBudgetTruncated = true
+          }
+        }
+        if (!olderBlocked && olderIdx >= 0) {
+          const nextBefore = surrounding.before[olderIdx]!
+          const trialMessages = [nextBefore, ...keptBeforeReversed.slice().reverse(), targetMessage, ...keptAfter]
+          if (serializedByteLength(buildPayload(trialMessages, true, true, true)) <= MAX_RESPONSE_BYTES) {
+            keptBeforeReversed.push(nextBefore)
+            olderIdx -= 1
+          } else {
+            olderBlocked = true
+            byteBudgetTruncated = true
+          }
+        }
+      }
+
+      const messages = [...keptBeforeReversed.reverse(), targetMessage, ...keptAfter]
+      const hasOlder = surrounding.hasOlder || olderIdx >= 0
+      const hasNewer = surrounding.hasNewer || newerIdx < surrounding.after.length
+      return buildPayload(messages, hasOlder, hasNewer, byteBudgetTruncated)
     })
   }
 }
