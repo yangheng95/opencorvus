@@ -5863,3 +5863,5 @@ The current connection-workspace authority record also includes metadata selecti
 - [停止收尾期间新输入的队列交接](records/2026-12/2026-12-11-stop-queue-handoff.md)
 
 - [排队正文多行编辑的原文保留](records/2026-12/2026-12-11-queue-multiline-edit.md)
+
+- [消息展开层级偏移与共享几何来源](records/2026-12/2026-12-11-disclosure-spacing.md)

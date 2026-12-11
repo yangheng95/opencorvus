@@ -2815,3 +2815,5 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [队列多行编辑、首尾空白与高度返工验收](2026-12-11-queue-multiline-edit-review.zip)
 
 - [完整待推集合的提示词合同与真实请求核验](2026-12-11-queue-pending-commit-review.zip)
+
+- [2026-12-11 展开区域共享几何与真实页面复核](2026-12-11-disclosure-spacing-review.zip)
