@@ -16,6 +16,7 @@
 - [专家团任务无状态化重构方案（去除 Task 终态生命周期状态机）](2026-12-11-stateless-squad-task-architecture.md)
 - [文件修改汇总与单条比较的统计语义](2026-12-11-change-evidence-review.md)
 
+- [Harness 收敛重构 Step 14：统一可逆扩展容器（`ExtensionHost`）与显式 Runtime Profiles](2026-12-12-harness-step14-extension-host-and-runtime-profiles.md)
 - [Harness 收敛重构 Step 13：引入 Append-Only `session_event` 事件日志（版本化无损迁移 `0021`）并消除 `pollDurableWake` 轮询](2026-12-12-harness-step13-session-event-log-and-event-driven-wake.md)
 - [Harness 收敛重构 Step 12：收敛多 Agent 执行底座为统一 `SubagentRuntime` 原语与声明式 `AgentProfile`](2026-12-12-harness-step12-subagent-runtime-and-agent-profile.md)
 - [Harness 收敛重构 Step 07b-2：收敛文件编辑工具面为 `edit` + `write` 单一事实源](2026-12-12-harness-step07b2-converge-file-edit-surface.md)

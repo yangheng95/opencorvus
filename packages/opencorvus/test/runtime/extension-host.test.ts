@@ -1,0 +1,212 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { Bus } from "@/bus"
+import { Plugin } from "@/plugin"
+import { InstanceBootstrap } from "@/project/bootstrap"
+import { Instance } from "@/project/instance"
+import {
+  ExtensionHost,
+  ExtensionHostError,
+  RUNTIME_PROFILES,
+  resolveRuntimeProfile,
+  UnknownRuntimeProfileError,
+} from "@/runtime/extension-host"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+const originalProfile = process.env.OPENCORVUS_RUNTIME_PROFILE
+
+afterEach(async () => {
+  if (originalProfile === undefined) delete process.env.OPENCORVUS_RUNTIME_PROFILE
+  else process.env.OPENCORVUS_RUNTIME_PROFILE = originalProfile
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+describe("ExtensionHost reversible container and Runtime Profiles", () => {
+  test("executes disposers in strict LIFO order across extensions and within an extension", async () => {
+    const events: string[] = []
+    const host = ExtensionHost.create({ profile: "studio-full" })
+
+    await host.register({
+      id: "ext-alpha",
+      kind: "tool-group",
+      register(ctx) {
+        ctx.registerService("svc-alpha", { ok: true })
+        ctx.registerToolProvider("tp-alpha", { tools: ["a"] })
+        ctx.registerHook("tool.before", (_event, _input, out) => {
+          ;(out as string[]).push("alpha")
+        })
+        ctx.onDispose(() => {
+          events.push("alpha:dispose-1")
+        })
+        ctx.onDispose(() => {
+          events.push("alpha:dispose-2")
+        })
+        return () => {
+          events.push("alpha:returned-disposer")
+        }
+      },
+    })
+
+    await host.register({
+      id: "ext-beta",
+      kind: "mcp-connector",
+      register(ctx) {
+        ctx.registerHook("tool.before", (_event, _input, out) => {
+          ;(out as string[]).push("beta")
+        })
+        ctx.onDispose(() => {
+          events.push("beta:dispose")
+        })
+      },
+    })
+
+    const hookOutput: string[] = []
+    await host.triggerHook("tool.before", {}, hookOutput)
+    expect(hookOutput).toEqual(["alpha", "beta"])
+    expect(host.getService<{ ok: boolean }>("svc-alpha")).toEqual({ ok: true })
+    expect(host.listToolProviders().has("tp-alpha")).toBe(true)
+
+    await host.dispose()
+    expect(host.disposed).toBe(true)
+    expect(events).toEqual([
+      "beta:dispose",
+      "alpha:returned-disposer",
+      "alpha:dispose-2",
+      "alpha:dispose-1",
+    ])
+    expect(host.getService("svc-alpha")).toBeUndefined()
+    expect(host.listServices().size).toBe(0)
+    expect(host.listToolProviders().size).toBe(0)
+  })
+
+  test("rolls back partial registrations automatically on failure and supports reload", async () => {
+    const host = ExtensionHost.create({ profile: "studio-full" })
+    const rolledBack: string[] = []
+
+    await expect(
+      host.register({
+        id: "ext-broken",
+        kind: "js-plugin",
+        register(ctx) {
+          ctx.registerService("ephemeral", { v: 1 })
+          ctx.onDispose(() => {
+            rolledBack.push("cleaned")
+          })
+          throw new Error("boom during setup")
+        },
+      }),
+    ).rejects.toThrow("boom during setup")
+
+    expect(rolledBack).toEqual(["cleaned"])
+    expect(host.hasExtension("ext-broken")).toBe(false)
+    expect(host.getService("ephemeral")).toBeUndefined()
+
+    // Reload cleanly replaces previous hooks/services without duplicate-ID collision
+    let version = 1
+    const makeDescriptor = () => ({
+      id: "ext-reloadable",
+      kind: "js-plugin" as const,
+      register(ctx: Parameters<Parameters<typeof host.register>[0]["register"]>[0]) {
+        const current = version
+        ctx.registerService("reloadable-svc", { version: current })
+        ctx.registerHook("ping", (_event, _input, out) => {
+          ;(out as number[]).push(current)
+        })
+      },
+    })
+
+    await host.register(makeDescriptor())
+    const first: number[] = []
+    await host.triggerHook("ping", {}, first)
+    expect(first).toEqual([1])
+
+    version = 2
+    await host.reload(makeDescriptor())
+    const second: number[] = []
+    await host.triggerHook("ping", {}, second)
+    expect(second).toEqual([2])
+    expect(host.getService<{ version: number }>("reloadable-svc")).toEqual({ version: 2 })
+
+    // Duplicate service ID across different extensions fails explicitly
+    await expect(
+      host.register({
+        id: "ext-conflict",
+        kind: "subsystem",
+        register(ctx) {
+          ctx.registerService("reloadable-svc", { version: 99 })
+        },
+      }),
+    ).rejects.toBeInstanceOf(ExtensionHostError)
+
+    await host.dispose()
+  })
+
+  test("filters extensions by RuntimeProfile and rejects unknown profiles explicitly", async () => {
+    expect(resolveRuntimeProfile("cli-minimal")).toBe(RUNTIME_PROFILES["cli-minimal"])
+    expect(resolveRuntimeProfile("studio-full")).toBe(RUNTIME_PROFILES["studio-full"])
+    expect(() => resolveRuntimeProfile("nonexistent-profile")).toThrow(UnknownRuntimeProfileError)
+
+    const minimalHost = ExtensionHost.create({ profile: "cli-minimal" })
+    const summaryStudioOnly = await minimalHost.register({
+      id: "studio-daemon",
+      kind: "subsystem",
+      profiles: ["studio-full"],
+      register() {
+        throw new Error("must not execute under cli-minimal")
+      },
+    })
+    const summaryShared = await minimalHost.register({
+      id: "core-hooks",
+      kind: "declarative-hooks",
+      register() {},
+    })
+
+    expect(summaryStudioOnly).toEqual({ id: "studio-daemon", kind: "subsystem", status: "skipped" })
+    expect(summaryShared).toEqual({ id: "core-hooks", kind: "declarative-hooks", status: "registered" })
+    expect(minimalHost.hasExtension("studio-daemon")).toBe(false)
+    expect(minimalHost.hasExtension("core-hooks")).toBe(true)
+    await minimalHost.dispose()
+  })
+
+  test("Plugin converges onto a per-Instance ExtensionHost that disposes cleanly on Instance.dispose", async () => {
+    await using project = await memoryProject()
+    let capturedHost: Awaited<ReturnType<typeof Plugin.extensionHost>> | undefined
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Plugin.init()
+        capturedHost = await Plugin.extensionHost()
+        expect(capturedHost.disposed).toBe(false)
+        expect(capturedHost.hasExtension("builtin:declarative-hooks")).toBe(true)
+        expect(capturedHost.hasExtension("builtin:plugin-bus-bridge")).toBe(true)
+      },
+    })
+    await Instance.disposeAll()
+    expect(capturedHost?.disposed).toBe(true)
+  })
+
+  test("InstanceBootstrap under cli-minimal mounts core Plugin/Hooks with minimal feature matrix", async () => {
+    await using project = await memoryProject()
+    process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
+    await Instance.provide({
+      directory: project.path,
+      init: InstanceBootstrap,
+      fn: async () => {
+        const host = await Plugin.extensionHost()
+        expect(host.profile).toEqual(RUNTIME_PROFILES["cli-minimal"])
+        expect(host.profile.features).toMatchObject({
+          agentLoop: true,
+          coreTools: true,
+          eventLog: true,
+          declarativeHooks: true,
+          taskControlPlane: false,
+          fileWatcher: false,
+          schedulers: false,
+        })
+        expect(host.hasExtension("builtin:declarative-hooks")).toBe(true)
+        expect(host.hasExtension("builtin:plugin-bus-bridge")).toBe(true)
+        expect(typeof Bus.subscribe).toBe("function")
+      },
+    })
+  })
+})

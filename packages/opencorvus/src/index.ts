@@ -37,6 +37,7 @@ import { LedgerCommand } from "./cli/cmd/ledger"
 import { installProcessErrorLogging } from "./util/process-error-logging"
 import { errorDiagnostic } from "./util/error-diagnostics"
 import { isJsonRun, writeRunError } from "./cli/run-error"
+import { resolveRuntimeProfile } from "./runtime/extension-host"
 
 installProcessErrorLogging()
 
@@ -57,7 +58,16 @@ let cli = yargs(hideBin(process.argv))
     type: "string",
     choices: ["DEBUG", "INFO", "WARN", "ERROR"],
   })
+  .option("profile", {
+    describe: "runtime profile (cli-minimal or studio-full)",
+    type: "string",
+    choices: ["cli-minimal", "studio-full"],
+  })
   .middleware(async (opts) => {
+    if (opts.profile) {
+      const resolved = resolveRuntimeProfile(opts.profile)
+      process.env.OPENCORVUS_RUNTIME_PROFILE = resolved.id
+    }
     await Log.init({
       print: process.argv.includes("--print-logs"),
       dev: Installation.isLocal(),

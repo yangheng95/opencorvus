@@ -38,6 +38,7 @@ import { SessionWake } from "@/session/wake"
 import { SchedulerMessageDeliveryService } from "@/protocol/scheduler-message"
 import { initializeContinuousGoals } from "@/continuous-goal/controller"
 import { initializeMissionProjectReconciliation } from "@/engine/host-recovery"
+import { resolveRuntimeProfile } from "@/runtime/extension-host"
 
 async function validateInstanceConversationCapabilities() {
   const lifecycleContext = {
@@ -68,24 +69,40 @@ export async function initializeProjectCleanupControl(): Promise<void> {
 }
 
 export const InstanceBootstrap = markConversationCapabilityTransactionalInit(async function InstanceBootstrap() {
-  Log.Default.info("bootstrapping", { directory: Instance.directory })
+  const profile = resolveRuntimeProfile()
+  Log.Default.info("bootstrapping", { directory: Instance.directory, runtimeProfile: profile.id })
   installDefaultControlPlaneToolLoaders()
-  EngineService.bindTaskExecutionDirectoryInitializer(InstanceBootstrap)
-  SchedulerMessageDeliveryService.bindSessionWake(SessionWake)
-  SchedulerMessageDeliveryService.bindTaskDeliveryMaterializer(EngineService.materializeClaimedSchedulerMessageToTask)
-  configureTaskIngressRunner(runTaskLoop)
   const lifecycleContext = {
     directory: Instance.directory,
     worktree: Instance.worktree,
     projectID: Instance.project.id,
   }
   await ProjectOpenLifecycle.stage("plugin.init", lifecycleContext, () => Plugin.init())
-  await ProjectOpenLifecycle.stage("file-watcher.init", lifecycleContext, () => FileWatcher.init())
   await ProjectOpenLifecycle.stage("file.init", lifecycleContext, () => File.init())
-  await ProjectOpenLifecycle.stage("vcs.init", lifecycleContext, () => Vcs.init())
-  // ProjectGC removes only orphan snapshot/session-diff caches. User-owned
-  // Project rows and their Task runtime trees require explicit destruction.
-  ProjectGC.init()
+  Truncate.init()
+
+  if (!profile.features.taskControlPlane) {
+    // cli-minimal mounts only core AgentLoop, tools, SessionEventLog, Plugin/Hooks,
+    // File, and Truncate — zero FileWatcher, VCS, GC, Scheduler, Channel, or
+    // Task/Mission control-plane background daemons.
+    return
+  }
+
+  EngineService.bindTaskExecutionDirectoryInitializer(InstanceBootstrap)
+  SchedulerMessageDeliveryService.bindSessionWake(SessionWake)
+  SchedulerMessageDeliveryService.bindTaskDeliveryMaterializer(EngineService.materializeClaimedSchedulerMessageToTask)
+  configureTaskIngressRunner(runTaskLoop)
+  if (profile.features.fileWatcher) {
+    await ProjectOpenLifecycle.stage("file-watcher.init", lifecycleContext, () => FileWatcher.init())
+  }
+  if (profile.features.vcs) {
+    await ProjectOpenLifecycle.stage("vcs.init", lifecycleContext, () => Vcs.init())
+  }
+  if (profile.features.backgroundGC) {
+    // ProjectGC removes only orphan snapshot/session-diff caches. User-owned
+    // Project rows and their Task runtime trees require explicit destruction.
+    ProjectGC.init()
+  }
   const taskArtifactRecovery = await ProjectOpenLifecycle.stage(
     "task-artifact.recover-unreferenced",
     lifecycleContext,
@@ -101,14 +118,21 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
       ...taskArtifactRecovery.error,
     })
   }
-  // Periodic sweep of unbound Task dispatch worktrees proven clean, old, and free of
-  // in-transit commits.
-  WorktreeGC.init()
-  Truncate.init()
-  AutomationService.init()
-  EventService.init({ sessionWake: SessionWake })
-  initializeContinuousGoals()
-  ProjectMemoryOrganizer.init()
+  if (profile.features.backgroundGC) {
+    // Periodic sweep of unbound Task dispatch worktrees proven clean, old, and free of
+    // in-transit commits.
+    WorktreeGC.init()
+  }
+  if (profile.features.schedulers) {
+    AutomationService.init()
+    EventService.init({ sessionWake: SessionWake })
+  }
+  if (profile.features.continuousGoals) {
+    initializeContinuousGoals()
+  }
+  if (profile.features.memoryOrganizer) {
+    ProjectMemoryOrganizer.init()
+  }
   // Durable subscribers must exist before any persisted outbox occurrence is
   // resumed. In particular, message.moved is the single source/target
   // projection fact; draining it before its durable bridge registers would

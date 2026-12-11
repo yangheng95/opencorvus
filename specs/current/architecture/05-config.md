@@ -535,6 +535,13 @@ staging intent 在创建目录或运行 Bun 前持久化，并记录精确 stagi
 bytes 派生 revision 并只发布稳定 generation。两者共同覆盖同机多 backend 的真实并发，不以“单用户”
 假设降低一致性要求。
 
+## 显式 Runtime Profiles（`cli-minimal` / `studio-full`）
+
+`src/runtime/extension-host.ts` 的 `RUNTIME_PROFILES` 与 `resolveRuntimeProfile` 定义两档显式运行时装配档案（可通过 CLI `--profile <id>` 或环境变量 `OPENCORVUS_RUNTIME_PROFILE` 指定，未知档案名直接抛出 `UnknownRuntimeProfileError`）：
+
+- **`studio-full`（默认）**：挂载完整的 Studio、FileWatcher、VCS、Task/Mission 控制面、Automation/Event 调度器、ChannelSupervisor、TerminalProfile 与后台 GC 子系统。
+- **`cli-minimal`**：仅挂载 `AgentLoop`、核心文件/Shell 工具、`SessionEventLog`、`Plugin` / `DeclarativeHooks`（经 `ExtensionHost`）、`File` 与 `Truncate`，跳过 Studio 级后台守护与控制面初始化，显著降低极简单代理 CLI 冷启动与常驻资源开销。
+
 ## 相关文档
 
 - [07-panel.md](07-panel.md) — Panel 配置 UI 如何映射到 Config.Info

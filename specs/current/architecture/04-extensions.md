@@ -1561,3 +1561,10 @@ ACP 文件输入从文件 URI 的最后一个路径段解码显示名，Zed 的�
 根角色已授予的普通文件、命令和浏览器 Tools 使用与其他参与者相同的 Registry 实现、权限执行、Tool Part 持久化及取消路径。`schedulerRuntimeToolIDs` 只返回根专属 built-in 与 default-host 包装器；package/MCP leaves 保持其原有精确 Catalog owner 与调用路径。Task 初次启动和权限恢复共同使用这套分类，旧修复专用 shell/读取包装器已删除。可投影上界不会自动授权，包仍以唯一 capability_refs 声明权限。
 
 Task 根负责者生产的验收缺口在现有 Mission acceptance ledger 中使用 `responsibility.kind=task_owner`，其身份由 ledger 的 Task 与精确 reviewed terminal occurrence 绑定，不虚构 worker lineage。根负责者修复后，由真实声明的审查者消费该义务并写入现有 checkpoint；已选 workflow/package binding、epoch、证据角色和责任不可变校验继续适用。根级缺口保守使当前 workflow 的保证失效；更细的专业成员问题继续引用其真实 node 或 direct dispatch。
+
+## 可逆扩展容器（`ExtensionHost`）与统一钩子生命周期
+
+`src/runtime/extension-host.ts` 提供业务无关的单一可逆扩展容器 `ExtensionHost`（经 `check:module-topology` 机械禁止导入任何编排/引擎/任务/专家团模块并列入 `cleanImportEntrypoints`）：
+
+- **可逆注册与 LIFO（Last-In, First-Out，后进先出）回收**：所有内置 Auth Plugin、项目 JS Plugin、`builtin:declarative-hooks` 与 `builtin:plugin-bus-bridge` 统一通过 `ExtensionDescriptor.register(ctx)` 挂入当前 `Instance` 的 `ExtensionHost`。任一扩展注册中途抛错时自动按 LIFO 逆序回滚其已登记的全部副作用；调用 `unregister`、`reload` 或 `Instance.dispose()` 时，按注册逆序自动释放所有 hook、service、tool provider、Bus 监听与 `DeclarativeHooks` 文件缓存，杜绝跨实例泄漏。
+- **统一生命周期总线**：`Plugin.trigger` 直接委托给当前实例 `ExtensionHost.triggerHook`，不再维护独立的插件循环与声明式钩子胶水桥。

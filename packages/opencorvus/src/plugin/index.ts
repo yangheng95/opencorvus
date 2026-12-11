@@ -39,6 +39,8 @@ import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical
 import { Installation } from "@/installation"
 import { Global } from "@/global"
 import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
+import { DeclarativeHooks } from "@/hooks"
+import { ExtensionHost, resolveRuntimeProfile, type ExtensionHostInstance } from "@/runtime/extension-host"
 
 export type ChatParamsOutput = Parameters<Required<Hooks>["chat.params"]>[1]
 type ChatHeadersOutput = Parameters<Required<Hooks>["chat.headers"]>[1]
@@ -658,15 +660,70 @@ export namespace Plugin {
       await loadPluginSpecifier(plugin)
     }
 
+    const host = ExtensionHost.create({ profile: resolveRuntimeProfile() })
+    for (let index = 0; index < hooks.length; index++) {
+      const entry = hooks[index]!
+      await host.register({
+        id: `${entry.owner}:${index}:${entry.specifier}`,
+        kind: entry.owner === "internal" ? "auth-plugin" : "js-plugin",
+        register(ctx) {
+          for (const key of Object.keys(entry.hook) as Array<keyof RuntimeHooks>) {
+            if (key === "auth" || key === "event" || key === "service" || key === "provider" || key === "config") {
+              continue
+            }
+            const fn = entry.hook[key]
+            if (typeof fn !== "function") continue
+            ctx.registerHook(String(key), async (eventName, hookInput, hookOutput) => {
+              try {
+                await (fn as (input: unknown, output: unknown) => unknown)(hookInput, hookOutput)
+              } catch (cause) {
+                throw pluginFailure(`hook ${eventName}`, entry.specifier, cause)
+              }
+            })
+          }
+        },
+      })
+    }
+    await host.register({
+      id: "builtin:declarative-hooks",
+      kind: "declarative-hooks",
+      register(ctx) {
+        ctx.registerHook("*", async (eventName, hookInput, hookOutput) => {
+          let projectDir: string | undefined
+          try {
+            projectDir = Instance.directory
+          } catch {
+            projectDir = undefined
+          }
+          await dispatchRuntimeDeclarativeHook({
+            name: eventName,
+            projectDir,
+            input: hookInput,
+            output: hookOutput,
+          })
+        })
+        ctx.onDispose(() => {
+          DeclarativeHooks.clearCache()
+        })
+      },
+    })
+
     return {
       specifiers: selectedSpecifiers,
       hooks,
+      host,
       input: pluginInput(),
       services: undefined as Promise<Map<string, PluginServiceInfo>> | undefined,
     }
   }
 
-  const state = createInstanceState(async () => loadState((await Config.get()).plugin ?? []), undefined, "plugin")
+  const state = createInstanceState(
+    async () => loadState((await Config.get()).plugin ?? []),
+    async (loaded) => {
+      await loaded.host.dispose()
+    },
+    "plugin",
+  )
 
   function registrationList(result: PluginServiceRegistration | PluginServiceRegistration[] | void) {
     if (!result) return []
@@ -748,28 +805,12 @@ export namespace Plugin {
     Output = Parameters<Required<Hooks>[Name]>[1],
   >(name: Name, input: Input, output: Output): Promise<Output> {
     if (!name) return output
-    for (const entry of await state().then((x) => x.hooks)) {
-      const fn = entry.hook[name]
-      if (!fn) continue
-      try {
-        await (fn as (input: Input, output: Output) => unknown)(input, output)
-      } catch (cause) {
-        throw pluginFailure(`hook ${String(name)}`, entry.specifier, cause)
-      }
-    }
-    let projectDir: string | undefined
-    try {
-      projectDir = Instance.directory
-    } catch {
-      projectDir = undefined
-    }
-    await dispatchRuntimeDeclarativeHook({
-      name: String(name),
-      projectDir,
-      input,
-      output,
-    })
-    return output
+    const current = await state()
+    return current.host.triggerHook(String(name), input, output)
+  }
+
+  export async function extensionHost(): Promise<ExtensionHostInstance> {
+    return (await state()).host
   }
 
   export async function triggerPhysicalProvider<
@@ -860,7 +901,8 @@ export namespace Plugin {
 
   const initialization = createInstanceState(
     async () => {
-      const hooks = await state().then((x) => x.hooks)
+      const current = await state()
+      const hooks = current.hooks
       const config = await Config.get()
       for (const entry of hooks) {
         if (!entry.hook.config) continue
@@ -871,16 +913,25 @@ export namespace Plugin {
         }
       }
       await services()
-      Bus.subscribeAll(async (input) => {
-        for (const entry of hooks) {
-          if (!entry.hook.event) continue
-          try {
-            await entry.hook.event({ event: input })
-          } catch (cause) {
-            throw pluginFailure("event hook", entry.specifier, cause)
-          }
-        }
-      })
+      if (!current.host.hasExtension("builtin:plugin-bus-bridge")) {
+        await current.host.register({
+          id: "builtin:plugin-bus-bridge",
+          kind: "subsystem",
+          register(ctx) {
+            const unsub = Bus.subscribeAll(async (input) => {
+              for (const entry of hooks) {
+                if (!entry.hook.event) continue
+                try {
+                  await entry.hook.event({ event: input })
+                } catch (cause) {
+                  throw pluginFailure("event hook", entry.specifier, cause)
+                }
+              }
+            })
+            ctx.onDispose(unsub)
+          },
+        })
+      }
     },
     undefined,
     "plugin-initialization",
