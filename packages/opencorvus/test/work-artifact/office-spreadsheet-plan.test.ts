@@ -1031,3 +1031,41 @@ test("author office spreadsheet plan accepts iconset conditional formats and spa
   }
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
+
+test("author office spreadsheet plan accepts section_rows, cell_styles, dropdown validations, and stackedColumn charts", () => {
+  const plan = {
+    profile: "office.spreadsheet@1" as const,
+    filename: "multi-section-model.xlsx",
+    locale: "zh-CN",
+    theme: "financial" as const,
+    sheets: [
+      {
+        name: "利润拆解",
+        columns: ["科目", "情景", "Q3", "Q4"],
+        section_rows: [1],
+        summary_rows: [4],
+        cell_styles: [{ row: 2, col: 4, color: "#15803D", bold: true }],
+        validations: [{ range: "B3:B4", options: ["Base", "Bull", "Bear"], allow_blank: false }],
+        rows: [
+          ["一、核心收入明细", null, null, null],
+          ["云订阅收入", "Base", 2340, 2750],
+          ["专业服务收入", "Base", 920, 960],
+          ["营业总收入", null, { expr: "SUM(C3:C4)" }, { expr: "SUM(D3:D4)" }],
+        ],
+        charts: [
+          {
+            chart_type: "stackedColumn" as const,
+            title: "季度收入结构",
+            category_column: 1,
+            value_columns: [3, 4],
+            start_row: 3,
+            end_row: 4,
+            anchor: "F2:L14",
+            legend: "bottom" as const,
+          },
+        ],
+      },
+    ],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})

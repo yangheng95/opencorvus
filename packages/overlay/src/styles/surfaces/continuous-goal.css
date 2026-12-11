@@ -4,7 +4,7 @@
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   color: var(--text);
   background: color-mix(in srgb, var(--surface-inset) 56%, transparent);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   font-size: var(--ui-font-caption);
 }
 .continuous-goal--idle {
@@ -205,7 +205,7 @@
 .continuous-goal__evidence {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
 }
 .continuous-goal__totals {
@@ -230,7 +230,7 @@
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   font-size: var(--ui-font-caption);
 }
 .continuous-goal__launch-context dt {

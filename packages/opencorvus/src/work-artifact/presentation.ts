@@ -166,6 +166,7 @@ const TextElement = BaseElement.extend({
   gradient: GradientSpec.optional(),
   line: z.union([Color, z.literal("none")]).default("none"),
   line_width_pt: z.number().finite().min(0.25).max(12).optional(),
+  line_dash: z.enum(["solid", "dash", "dot", "dashDot"]).optional(),
   geometry: z.enum(["rect", "roundRect", "ellipse", "triangle", "diamond", "rightArrow"]).default("rect"),
   corner_radius: z.number().int().min(0).max(50_000).optional(),
   list_style: z.enum(["bullet", "numbered"]).optional(),
@@ -188,6 +189,7 @@ const ShapeElement = BaseElement.extend({
   gradient: GradientSpec.optional(),
   line: z.union([Color, z.literal("none")]).default("none"),
   line_width_pt: z.number().finite().min(0.25).max(12).optional(),
+  line_dash: z.enum(["solid", "dash", "dot", "dashDot"]).optional(),
   opacity: z.number().finite().min(0).max(1).default(1),
   text: SafeText.optional(),
   paragraphs: z.array(PresentationParagraph).min(1).max(40).optional(),
@@ -214,6 +216,20 @@ const TableCellStyle = z
   })
   .strict()
 
+const TableCellMerge = z
+  .object({
+    row: z.number().int().min(1),
+    col: z.number().int().min(1),
+    col_span: z.number().int().min(2).max(12).optional(),
+    row_span: z.number().int().min(2).max(21).optional(),
+  })
+  .strict()
+  .superRefine((merge, ctx) => {
+    if (merge.col_span === undefined && merge.row_span === undefined) {
+      ctx.addIssue({ code: "custom", path: ["col_span"], message: "merge requires col_span or row_span" })
+    }
+  })
+
 const TableElement = BaseElement.extend({
   kind: z.literal("table"),
   columns: z.array(NonEmptySafeText.max(200)).min(1).max(12),
@@ -232,6 +248,7 @@ const TableElement = BaseElement.extend({
   summary_row: z.boolean().optional(),
   padding_cm: z.number().finite().min(0.05).max(1).optional(),
   cell_styles: z.array(TableCellStyle).max(120).optional(),
+  merges: z.array(TableCellMerge).max(40).optional(),
 }).strict()
 
 const PictureElement = BaseElement.extend({
@@ -242,6 +259,7 @@ const PictureElement = BaseElement.extend({
     .string()
     .regex(/^\d+(?:\.\d+)?(?:,\d+(?:\.\d+)?){0,3}$/)
     .optional(),
+  rotation: z.number().finite().min(-360).max(360).optional(),
 }).strict()
 
 const ChartLabel = officeXmlText()
@@ -254,7 +272,22 @@ const DEFAULT_PRESENTATION_CHART_COLORS = ["#1B365D", "#2563EB", "#0F766E", "#D9
 
 const ChartElement = BaseElement.extend({
   kind: z.literal("chart"),
-  chart_type: z.enum(["bar", "column", "line", "pie", "doughnut", "area", "scatter", "waterfall", "combo", "radar"]),
+  chart_type: z.enum([
+    "bar",
+    "column",
+    "line",
+    "pie",
+    "doughnut",
+    "area",
+    "scatter",
+    "waterfall",
+    "combo",
+    "radar",
+    "stackedColumn",
+    "percentStackedColumn",
+    "stackedBar",
+    "stackedArea",
+  ]),
   title: officeXmlText().trim().min(1).max(200),
   categories: z.array(ChartLabel).min(1).max(40),
   series: z
@@ -342,6 +375,21 @@ export const PresentationElement = z
             code: "custom",
             path: ["cell_styles", index],
             message: "table cell_styles row and col must be within the table data dimensions",
+          })
+        }
+      })
+      element.merges?.forEach((merge, index) => {
+        const totalRows = element.rows.length + 1
+        if (
+          merge.row > totalRows ||
+          merge.col > element.columns.length ||
+          merge.col + (merge.col_span ?? 1) - 1 > element.columns.length ||
+          merge.row + (merge.row_span ?? 1) - 1 > totalRows
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["merges", index],
+            message: "table merge span exceeds table grid bounds",
           })
         }
       })
@@ -931,6 +979,16 @@ async function authorCommands(
             })
           })
         })
+        for (const merge of element.merges ?? []) {
+          commands.push({
+            command: "set",
+            path: `${tablePath}/tr[${merge.row}]/tc[${merge.col}]`,
+            props: {
+              ...(merge.col_span ? { colspan: String(merge.col_span) } : {}),
+              ...(merge.row_span ? { rowspan: String(merge.row_span) } : {}),
+            },
+          })
+        }
         continue
       }
       if (element.kind === "picture") {
@@ -954,6 +1012,7 @@ async function authorCommands(
             src: staged.destination,
             alt: element.alt,
             ...(element.crop ? { crop: element.crop } : {}),
+            ...(element.rotation !== undefined ? { rotation: String(element.rotation) } : {}),
           },
         })
         continue
@@ -1041,6 +1100,7 @@ async function authorCommands(
               ? { gradient: element.gradient }
               : { fill: element.fill === "none" ? "none" : stripColor(element.fill) }),
             line: lineValue,
+            ...(element.line_dash && element.line_dash !== "solid" ? { lineDash: element.line_dash } : {}),
             ...(element.kind === "shape" ? { opacity: String(element.opacity) } : {}),
             text: seedText,
             size: String(seedSize),
@@ -1148,6 +1208,7 @@ async function authorCommands(
             ? { gradient: element.gradient }
             : { fill: element.fill === "none" ? "none" : stripColor(element.fill) }),
           line: lineValue,
+          ...(element.line_dash && element.line_dash !== "solid" ? { lineDash: element.line_dash } : {}),
           ...(element.kind === "shape" ? { opacity: String(element.opacity) } : {}),
           ...(element.text ? { text: element.text } : {}),
           size: String(element.font_size),
@@ -1623,9 +1684,9 @@ export async function inspectOfficePackageUnsafe(
             : name === "[Content_Types].xml" ||
               name === "_rels/.rels" ||
               /^docProps\/(?:app|core|custom)\.xml$/.test(name) ||
-              /^word\/(?:document|styles|settings|fontTable|webSettings|numbering)\.xml$/.test(name) ||
+              /^word\/(?:document|styles|settings|fontTable|webSettings|numbering|footnotes)\.xml$/.test(name) ||
               /^word\/(?:header|footer)[1-9][0-9]*\.xml$/.test(name) ||
-              /^word\/_rels\/(?:header|footer)[1-9][0-9]*\.xml\.rels$/.test(name) ||
+              /^word\/_rels\/(?:(?:header|footer)[1-9][0-9]*|footnotes)\.xml\.rels$/.test(name) ||
               /^word\/theme\/theme[1-9][0-9]*\.xml$/.test(name) ||
               /^word\/charts\/(?:chart|style|colors)[1-9][0-9]*\.xml$/.test(name) ||
               /^word\/charts\/_rels\/chart[1-9][0-9]*\.xml\.rels$/.test(name) ||

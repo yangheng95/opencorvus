@@ -14,6 +14,9 @@ Create a new editable XLSX from `filename`, `locale`, optional workbook `theme`,
   - `freeze_header`: `true` freezes directly below `headerRow` so headers stay visible while scrolling.
   - `auto_filter`: `true` enables native Excel auto-filter across the data grid (right-aligned numeric headers automatically align left so the dropdown arrow never collides with header text).
   - `summary_rows`: 1-based data row indices (e.g. `[4]` for the 4th entry in `rows`) styled bold with themed summary shading and accounting top-thin / bottom-double borders.
+  - `section_rows`: 1-based data row indices styled as bold tinted sub-section divider rows (top/bottom thin rules) to structure multi-section financial models cleanly inside one sheet.
+  - `cell_styles`: `[{ row, col, color?, fill?, bold? }]` (1-based data row & col) for targeted semantic highlights on individual metrics or variances.
+  - `validations`: `[{ range: "B4:B10", options: ["Base", "Bull", "Bear"], allow_blank?: true }]` — native Excel dropdown lists.
   - `zebra`: boolean toggling subtle alternating row shading (enabled by default when themed).
   - `column_alignments`: array of `"left" | "center" | "right"` matching `columns.length` (when omitted, numbers and formulas right-align and text left-aligns automatically).
   - `wrap_text`: `true` enables cell text wrapping for multi-line notes.
@@ -62,9 +65,9 @@ Up to 20 native Excel sparklines per sheet (`x14` extension list):
 ## Native Multi-Series Charts (`charts`)
 
 Up to 8 native editable charts per sheet:
-- `chart_type`: `"column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter" | "waterfall" | "combo" | "radar"`
+- `chart_type`: `"column" | "bar" | "line" | "area" | "pie" | "doughnut" | "scatter" | "waterfall" | "combo" | "radar" | "stackedColumn" | "percentStackedColumn" | "stackedBar" | "stackedArea"`
 - Single series (`value_column`) OR multi-series (`value_columns: [2, 3, 4]` for contiguous columns comparing Budget vs Actual, YoY periods, etc.!).
-- `category_column`, `end_row` (inclusive Excel row), `anchor` (forward cell rectangle placed clear of data cells!), optional `legend` (`"none" | "top" | "bottom" | "left" | "right"`), `data_labels` (`boolean`), `colors` (`#RRGGBB[]`, automatically inherits workbook `theme.chartColors` when omitted!), `disp_units` (`"thousands" | "tenThousands" | "millions" | "billions"`), and `axis_num_fmt` (e.g. `"#,##0"`).
+- `category_column`, optional `start_row` (1-based Excel row for multi-section sheets where chart data begins below a `section_rows` divider; defaults to `headerRow + 1`), `end_row` (inclusive Excel row), `anchor` (forward cell rectangle placed clear of data cells!), optional `legend` (`"none" | "top" | "bottom" | "left" | "right"`), `data_labels` (`boolean`), `colors` (`#RRGGBB[]`, automatically inherits workbook `theme.chartColors` when omitted!), `disp_units` (`"thousands" | "tenThousands" | "millions" | "billions"`), and `axis_num_fmt` (e.g. `"#,##0"`).
 - For `scatter`, `category_column` must be finite numeric X cells and uses two value axes with markers only.
 
 ## Layout Widths, Date Systems & Verification

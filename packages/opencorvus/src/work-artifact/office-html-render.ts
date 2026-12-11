@@ -168,6 +168,37 @@ completed('modules-loaded');
         for (const page of pages) {
           for (const marker of page.querySelectorAll('.page-body > a:empty, .page-body > .wb, .page-body > .we'))
             if (!marker.textContent) marker.remove();
+          // Replace OfficeCLI's static English TOC placeholder in review HTML/PDF
+          // with a live outline of actual document headings while preserving the
+          // genuine native Word auto-updating TOC field inside the .docx bytes.
+          for (const p of Array.from(page.querySelectorAll('.page-body p'))) {
+            if (p.textContent && p.textContent.trim() === 'Update field to see table of contents') {
+              const allHeadings = Array.from(document.querySelectorAll('.page-body h1, .page-body h2, .page-body h3'));
+              const tocPos = p;
+              const entries = allHeadings.filter((h) => {
+                const txt = (h.textContent || '').trim();
+                if (!txt) return false;
+                return Boolean(tocPos.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING);
+              });
+              if (entries.length > 0) {
+                const list = document.createElement('div');
+                list.className = 'office-toc-preview';
+                for (const h of entries) {
+                  const row = document.createElement('div');
+                  const tag = h.tagName.toLowerCase();
+                  row.className = 'office-toc-preview__row office-toc-preview__' + tag;
+                  const label = document.createElement('span');
+                  label.className = 'office-toc-preview__label';
+                  label.textContent = (h.textContent || '').trim();
+                  const leader = document.createElement('span');
+                  leader.className = 'office-toc-preview__leader';
+                  row.append(label, leader);
+                  list.append(row);
+                }
+                p.replaceWith(list);
+              }
+            }
+          }
           // Place running footer elements before .page-body so CSS Paged Media
           // running(officeFooter) activates on page 1 as well as subsequent pages.
           const bodyEl = page.querySelector('.page-body');
@@ -178,6 +209,11 @@ completed('modules-loaded');
           }
           for (const field of Array.from(page.querySelectorAll('.doc-footer .page-num-field, .doc-header .page-num-field'))) {
             field.textContent = '';
+          }
+          for (const backlink of Array.from(page.querySelectorAll('a'))) {
+            if (backlink.textContent?.trim() === '\u21a9' || backlink.matches('.footnote-backref, a[href^="#fnref"]')) {
+              backlink.remove();
+            }
           }
         }
         // Keep a chain of consecutive headings as one semantic block. The
@@ -222,6 +258,13 @@ completed('modules-loaded');
         '.pagedjs_margin-top-center,.pagedjs_margin-bottom-center {width:100%!important;max-width:100%!important;flex:1 1 100%!important;}' +
         '.pagedjs_margin-top-center > .pagedjs_margin-content,.pagedjs_margin-bottom-center > .pagedjs_margin-content {width:100%!important;}' +
         '.doc-header .page-num-field::after, .doc-footer .page-num-field::after {content:counter(page);}' +
+        '.office-toc-preview {margin:6pt 0 12pt;display:flex;flex-direction:column;gap:5pt;}' +
+        '.office-toc-preview__row {display:flex;align-items:baseline;gap:8pt;font-size:10.5pt;line-height:1.4;color:#1F2937;}' +
+        '.office-toc-preview__h1 {font-weight:600;color:#0F172A;margin-top:3pt;}' +
+        '.office-toc-preview__h2 {padding-left:14pt;color:#334155;}' +
+        '.office-toc-preview__h3 {padding-left:28pt;font-size:9.8pt;color:#475569;}' +
+        '.office-toc-preview__label {flex:0 1 auto;}' +
+        '.office-toc-preview__leader {flex:1 1 auto;border-bottom:1px dotted #CBD5E1;min-width:20pt;transform:translateY(-2pt);}' +
         'h1,h2,h3,h4,h5,h6 {break-after:avoid;break-inside:avoid;}p {orphans:2;widows:2;}' +
         '.office-heading-group {break-after:avoid;break-inside:avoid;}' +
         '.pagedjs_page {background:white!important;margin:0!important;box-shadow:none!important;}'
@@ -290,7 +333,7 @@ completed('modules-loaded');
       completed('pdf-written', { bytes: pdf.length });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@5' : input.format === 'xlsx' ? '; xlsx-layout@8' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@6' : input.format === 'xlsx' ? '; xlsx-layout@8' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

@@ -140,7 +140,7 @@
   align-items: center;
   gap: 0;
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
 }

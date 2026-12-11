@@ -395,7 +395,7 @@ dt.oc-stat-dialog__mono {
   margin: var(--ui-gap-md) 0 var(--ui-gap-md);
   height: calc(7px * var(--ui-scale));
   padding: var(--oc-border-width);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   overflow: hidden;

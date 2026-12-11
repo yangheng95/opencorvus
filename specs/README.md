@@ -17,6 +17,7 @@
 - [工具完整原件的只读入口](records/2026-12/2026-12-11-tool-original-navigation.md)
 
 - [Corvus Studio 精密单色工程工作台重构方案（去大面积染色与子 Agent 卡片专业化）](records/2026-12/2026-12-11-achromatic-studio-workbench-redesign.md)
+- [Office 目录实景预览、堆叠图表/财务建模/脚注升级、HTML 文件预览闭环与 Corvus Satin 第十八轮全站收口方案（Round 18）](records/2026-12/2026-12-11-office-toc-stacked-and-corvus-satin-round18.md)
 - [Office 渲染 P0 越界修复、P1 专业能力补齐、HTML 产物实时预览与 Corvus Satin 全主题第十七轮改进方案（Round 17）](records/2026-12/2026-12-11-office-p0-render-and-corvus-satin-round17.md)
 - [Office 产物引擎 P0+P1 深度视觉修复与多 Agent 面板第十六轮角落改进方案（Corvus Satin Round 16）](records/2026-12/2026-12-11-office-craft-p0-p1-and-multiagent-round16.md)
 - [工具结果结构化阅读体验重构与 Skill 加载自动完全收起方案](records/2026-12/2026-12-11-tool-payload-readability-and-skill-collapse.md)

@@ -308,3 +308,31 @@ test("author office document plan accepts explicit page breaks and native TOC bl
   }
   expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
 })
+
+test("author office document plan accepts paragraph footnotes and stacked charts", () => {
+  const plan = {
+    profile: "office.document@1" as const,
+    filename: "research-brief.docx",
+    locale: "zh-CN",
+    paragraphs: [
+      { kind: "heading" as const, level: 1 as const, text: "一、收入构成分析" },
+      {
+        kind: "paragraph" as const,
+        text: "云订阅收入占比达到 74.2%，成为核心增长引擎。",
+        footnote: "数据来源：2026 年度经审计财务报表附注 4。",
+      },
+      {
+        kind: "chart" as const,
+        chart_type: "stackedColumn" as const,
+        title: "季度收入结构拆分（万元）",
+        categories: ["Q1", "Q2", "Q3", "Q4"],
+        series: [
+          { name: "云订阅", values: [1620, 1980, 2340, 2750] },
+          { name: "专业服务", values: [860, 910, 920, 960] },
+        ],
+        legend: "bottom" as const,
+      },
+    ],
+  }
+  expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
+})

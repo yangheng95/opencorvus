@@ -19,7 +19,7 @@
 
 .permission-records,
 .permission-operation {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .permission-records > .permission-records-trigger,
@@ -120,7 +120,7 @@
 
 .permission-grants {
   padding: var(--ui-gap-md) 0;
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .permission-history-heading {
@@ -140,7 +140,7 @@
   list-style: none;
   margin: var(--ui-gap-lg) 0;
   padding: 0 0 0 var(--ui-gap-lg);
-  border-left: var(--oc-border-width) solid var(--divider-soft);
+  border-left: var(--oc-border-width) solid var(--border);
 }
 
 .permission-timeline li + li {
@@ -220,7 +220,7 @@
   gap: var(--ui-gap-lg);
   flex-wrap: wrap;
   padding-bottom: var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .s-section-copy {
@@ -328,7 +328,7 @@ button.s-row:focus-visible {
    * height and so it cleanly disappears under :hover wash. The
    * vertical offset routes through --ui-scale (per surface guard
    * convention) so the divider still reads as 1px on every density. */
-  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--divider-soft);
+  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--border);
 }
 
 .s-row-leading {
@@ -506,7 +506,7 @@ button.s-row:focus-visible {
 
 :is(.mission-skill-filter, .expert-squad-market-filter, .expert-squad-filter-chip).oc-button[data-selected="true"] {
   --oc-button-bg: var(--surface-pill-active);
-  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
   --oc-button-color: var(--text-strong);
   --oc-button-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
 
@@ -552,7 +552,7 @@ button.s-row:focus-visible {
 }
 
 .mission-skill-item .oc-badge {
-  border-color: var(--divider-soft);
+  border-color: var(--border);
 }
 
 button.mission-skill-item:focus-visible {
@@ -705,7 +705,7 @@ button.mission-skill-item:focus-visible {
   display: grid;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .mission-skill-directories-disclosure .s-row-desc {
@@ -804,7 +804,7 @@ button.mission-skill-item:focus-visible {
   display: inline-flex;
   align-items: center;
   padding: var(--ui-gap-3xs) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface);
 }
@@ -814,7 +814,7 @@ button.mission-skill-item:focus-visible {
   max-height: calc(280px * var(--ui-scale));
   overflow: auto;
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   color: var(--text);
   background: var(--surface-inset);
@@ -916,7 +916,7 @@ button.mission-skill-item:focus-visible {
 }
 
 /* Memory item row in the list. The original solo declared a
-   `border-bottom: 1px solid var(--divider-soft)` that a late
+   `border-bottom: 1px solid var(--border)` that a late
    cross-surface rule zeroed out; declaring the rendered value
    directly here keeps the surface canonical accurate. */
 .knowledge-item {
@@ -944,7 +944,7 @@ button.mission-skill-item:focus-visible {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) 0;
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 72%, transparent);
+  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 72%, transparent);
 }
 
 .memory-panel[data-compact="true"] .knowledge-item:last-child {
@@ -1058,7 +1058,7 @@ button.mission-skill-item:focus-visible {
   gap: var(--ui-gap-sm);
   margin-top: var(--ui-gap-sm);
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 72%, transparent);
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--border) 72%, transparent);
   cursor: text;
 }
 
@@ -1289,7 +1289,7 @@ button.mission-skill-item:focus-visible {
   align-items: center;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface);
   font-size: var(--ui-font-caption);
@@ -1373,7 +1373,7 @@ button.mission-skill-item:focus-visible {
   box-shadow: var(--shadow-canvas);
 }
 .skill-installed-item + .skill-installed-item {
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 .skill-installed-item[data-size="sm"] > .oc-disclosure__trigger {
   align-items: start;
@@ -1386,19 +1386,19 @@ button.mission-skill-item:focus-visible {
   background: var(--surface-hover);
 }
 .skill-installed-item .oc-badge[data-tone="muted"] {
-  border-color: var(--divider-soft);
+  border-color: var(--border);
   background: var(--surface-inset);
   color: var(--text-soft);
 }
 .skill-installed-item > .oc-disclosure__content {
   padding: var(--ui-gap-md) var(--ui-gap-xl) var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
 }
 .skill-installed-item .s-row-meta small {
   display: inline-block;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--surface);
   color: var(--text-soft);
@@ -1585,7 +1585,7 @@ button.mission-skill-item:focus-visible {
   border-radius: var(--oc-radius-soft);
   /* --divider-soft: the previous --ui-highlight-tone is a white tint, which
    * disappears entirely on the light theme's pale surfaces. */
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   content-visibility: auto;
   contain-intrinsic-size: 0 calc(48px * var(--ui-scale));
   transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
@@ -1613,7 +1613,7 @@ button.mission-skill-item:focus-visible {
   display: inline-flex;
   align-items: center;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--log-level-tone) 24%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--log-level-tone) 24%, var(--border));
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--log-level-tone) 10%, var(--surface));
   color: var(--log-level-tone);
@@ -1669,7 +1669,7 @@ button.mission-skill-item:focus-visible {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-soft);
   background: var(--surface);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
   white-space: nowrap;
@@ -1931,7 +1931,7 @@ button.mission-skill-item:focus-visible {
   inset-block-start: calc(-1 * var(--settings-content-inset));
   z-index: var(--ui-z-sticky);
   padding-block: var(--settings-detail-toolbar-padding-block);
-  border-block-end: var(--oc-border-width) solid var(--divider-soft);
+  border-block-end: var(--oc-border-width) solid var(--border);
   background: var(--chat-canvas);
 }
 
@@ -2007,7 +2007,7 @@ button.mission-skill-item:focus-visible {
   width: var(--oc-border-width);
   transform: translateX(-50%);
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--divider-soft) 76%, transparent);
+  background: color-mix(in srgb, var(--border) 76%, transparent);
   transition:
     background var(--ui-duration-fast),
     opacity var(--ui-duration-fast);
@@ -2017,7 +2017,7 @@ button.mission-skill-item:focus-visible {
 .config-resizer:hover::before,
 .config-resizer:focus-visible::before,
 .config-resizer[data-active="true"]::before {
-  background: color-mix(in srgb, var(--accent) 42%, var(--divider-soft));
+  background: color-mix(in srgb, var(--accent) 42%, var(--border));
   opacity: var(--ui-opacity-full);
 }
 
@@ -2247,7 +2247,7 @@ button.mission-skill-item:focus-visible {
   display: inline-flex;
   align-items: center;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -2326,7 +2326,7 @@ button.release-notes-row:focus-visible {
   flex-wrap: wrap;
   gap: var(--ui-gap-md);
   padding: 0 0 var(--ui-gap-xl);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .release-notes-heading h2 {
@@ -2542,7 +2542,7 @@ button.release-notes-row:focus-visible {
 
 .about-disclosure > .oc-disclosure__content {
   padding: var(--ui-gap-md) var(--ui-gap-xl) var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .about-disclosure .s-row {
@@ -2608,7 +2608,7 @@ button.release-notes-row:focus-visible {
 
 .about-shortcuts > .oc-disclosure__content {
   padding: var(--ui-gap-md) var(--ui-gap-xl) var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .about-shortcuts .s-surface {
@@ -2619,7 +2619,7 @@ button.release-notes-row:focus-visible {
 
 .about-shortcuts .s-row {
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   box-shadow: none;
@@ -2991,7 +2991,7 @@ button.release-notes-row:focus-visible {
 }
 
 #configDialog .expert-squad-installed-row.s-row + .expert-squad-installed-row.s-row {
-  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--divider-soft);
+  box-shadow: inset 0 calc(1px * var(--ui-scale)) 0 0 var(--border);
 }
 
 #configDialog .expert-squad-installed-row.s-row:focus-visible {
@@ -3553,7 +3553,7 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-evolution-receipt {
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
   background: color-mix(in srgb, var(--accent) 5%, var(--surface-inset));
 }
 
@@ -3673,7 +3673,7 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-agent-access {
   min-width: 0;
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .expert-squad-agent-access:last-child {
@@ -3715,7 +3715,7 @@ button.release-notes-row:focus-visible {
   width: calc(32px * var(--ui-scale));
   height: calc(32px * var(--ui-scale));
   border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   background: var(--settings-surface-muted);
   color: var(--text-soft);
 }
@@ -3778,7 +3778,7 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-capability-group[data-empty="true"] {
   border-style: dashed;
-  border-color: var(--divider-soft);
+  border-color: var(--border);
   background: color-mix(in srgb, var(--surface-inset) 62%, transparent);
 }
 
@@ -3817,7 +3817,7 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-capability-group[data-empty="true"] .expert-squad-capability-count {
-  border-color: var(--divider-soft);
+  border-color: var(--border);
   background: transparent;
   color: var(--text-muted);
 }
@@ -3835,7 +3835,7 @@ button.release-notes-row:focus-visible {
   min-width: 0;
   display: grid;
   gap: var(--ui-gap-xs);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   padding-top: var(--ui-gap-sm);
 }
 
@@ -3845,7 +3845,7 @@ button.release-notes-row:focus-visible {
   justify-items: start;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
 }
@@ -3883,7 +3883,7 @@ button.release-notes-row:focus-visible {
 
 .expert-squad-agent-access-error {
   padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 28%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 28%, var(--border));
   border-radius: var(--oc-radius-medium);
   background: color-mix(in srgb, var(--bad) 6%, var(--surface-inset));
   color: var(--bad);
@@ -3914,7 +3914,7 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-lg);
   align-items: center;
   padding: var(--ui-gap-lg) 0;
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .expert-squad-source-grid > div:last-child {
@@ -3945,7 +3945,7 @@ button.release-notes-row:focus-visible {
   display: inline-flex;
   align-items: center;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   color: var(--text-strong);
@@ -3968,7 +3968,7 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-md);
   min-width: 0;
   padding-top: var(--ui-gap-xl);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .expert-squad-section-head {
@@ -4039,7 +4039,7 @@ button.release-notes-row:focus-visible {
   gap: var(--ui-gap-lg);
   align-items: baseline;
   padding: var(--ui-gap-sm) 0;
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--divider-soft) 70%, transparent);
+  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
 .expert-squad-projection-row code {
@@ -4135,7 +4135,7 @@ button.release-notes-row:focus-visible {
 
 .conversation-capability-tools-disclosure > .oc-disclosure__content {
   padding: var(--ui-gap-md) var(--ui-gap-xl) var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .conversation-capability-skill-results .s-row {
@@ -4503,7 +4503,7 @@ button.release-notes-row:focus-visible {
   margin-left: auto;
   min-width: 0;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface);
   color: var(--text-muted);
@@ -4518,7 +4518,7 @@ button.release-notes-row:focus-visible {
   display: grid;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-lg);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 .provider-form-actions {
   margin-top: var(--ui-gap-xs);
@@ -4531,7 +4531,7 @@ button.release-notes-row:focus-visible {
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
@@ -4915,7 +4915,7 @@ button.release-notes-row:focus-visible {
   flex-direction: column;
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-md) 0 var(--ui-gap-xl);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .provider-skeleton-grid {
@@ -5081,16 +5081,16 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card[data-theme-preview="graphite"] {
-  --preview-chrome: #1c1822;
+  --preview-chrome: #1a1621;
   --preview-canvas: #211d27;
-  --preview-surface: #332d3d;
+  --preview-surface: #2b2732;
   --preview-border: rgba(232, 222, 250, 0.16);
   --preview-ink: rgba(241, 237, 247, 0.22);
   --preview-accent: #b7a1e6;
 }
 
 .appearance-theme-card[data-theme-preview="ivory"] {
-  --preview-chrome: #efe8dc;
+  --preview-chrome: #f3ece0;
   --preview-canvas: #fcfaf5;
   --preview-surface: #fffdf8;
   --preview-border: rgba(80, 60, 40, 0.15);
@@ -5099,8 +5099,8 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card[data-theme-preview="sage"] {
-  --preview-chrome: #e7efe5;
-  --preview-canvas: #f7faf4;
+  --preview-chrome: #e9f1ea;
+  --preview-canvas: #f8fbf6;
   --preview-surface: #fbfdf9;
   --preview-border: rgba(38, 68, 48, 0.15);
   --preview-ink: rgba(36, 48, 39, 0.22);
@@ -5108,8 +5108,8 @@ button.release-notes-row:focus-visible {
 }
 
 .appearance-theme-card[data-theme-preview="mist"] {
-  --preview-chrome: #e5edf6;
-  --preview-canvas: #f6f9fd;
+  --preview-chrome: #eaf1f8;
+  --preview-canvas: #f8fbfe;
   --preview-surface: #fbfdff;
   --preview-border: rgba(39, 64, 89, 0.15);
   --preview-ink: rgba(34, 49, 66, 0.22);
@@ -5252,7 +5252,7 @@ button.release-notes-row:focus-visible {
 #expertSquadMarketPreviewDialog .dialog-actions {
   flex: 0 0 auto;
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .expert-squad-market-preview__head {
@@ -5412,7 +5412,7 @@ button.release-notes-row:focus-visible {
   align-items: start;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .expert-squad-market-preview__agent-row:last-child {
@@ -5439,7 +5439,7 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-market-preview__agent-title .oc-badge {
-  border-color: var(--divider-soft);
+  border-color: var(--border);
   font-family: var(--mono);
 }
 

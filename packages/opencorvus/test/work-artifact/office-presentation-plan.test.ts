@@ -237,3 +237,60 @@ test("presentation plan accepts gradient slide backgrounds, native connectors, a
   expect(plan.slides[0]!.elements[0]).toMatchObject({ kind: "connector", shape: "straight", tail_end: "triangle" })
   expect(plan.slides[0]!.elements[1]).toMatchObject({ kind: "chart", chart_type: "waterfall", disp_units: "thousands" })
 })
+
+test("presentation plan accepts dashed shapes, merged table cells, and stacked charts", () => {
+  const plan = AuthorWorkArtifactInput.parse({
+    profile: "office.presentation@1",
+    filename: "stacked-merge.pptx",
+    locale: "zh-CN",
+    slides: [
+      {
+        title: "收入结构与区域矩阵",
+        elements: [
+          {
+            kind: "shape",
+            geometry: "roundRect",
+            x: 1.5,
+            y: 2.5,
+            width: 14.0,
+            height: 12.0,
+            fill: "#F8FAFC",
+            line: "#94A3B8",
+            line_width_pt: 1,
+            line_dash: "dash",
+          },
+          {
+            kind: "table",
+            x: 2.0,
+            y: 3.0,
+            width: 13.0,
+            height: 6.0,
+            columns: ["大区", "Q3", "Q4"],
+            rows: [
+              ["核心增长区", "2,220", "2,700"],
+              ["华东", "1,240", "1,580"],
+            ],
+            merges: [{ row: 2, col: 1, col_span: 2 }],
+          },
+          {
+            kind: "chart",
+            chart_type: "stackedColumn",
+            title: "季度产品收入结构",
+            categories: ["Q1", "Q2", "Q3", "Q4"],
+            series: [
+              { name: "云订阅", values: [1620, 1980, 2340, 2750] },
+              { name: "专业服务", values: [860, 910, 920, 960] },
+            ],
+            x: 16.5,
+            y: 2.5,
+            width: 15.8,
+            height: 12.0,
+          },
+        ],
+      },
+    ],
+  })
+  expect(plan.slides[0]!.elements[0]).toMatchObject({ kind: "shape", line_dash: "dash" })
+  expect(plan.slides[0]!.elements[1]).toMatchObject({ kind: "table", merges: [{ row: 2, col: 1, col_span: 2 }] })
+  expect(plan.slides[0]!.elements[2]).toMatchObject({ kind: "chart", chart_type: "stackedColumn" })
+})

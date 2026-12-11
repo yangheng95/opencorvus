@@ -856,7 +856,7 @@
   inset-inline-start: 0;
   width: min(100%, var(--conversation-card-inline-size));
   height: calc(1px * var(--ui-scale));
-  background: color-mix(in srgb, var(--divider-soft) 42%, transparent);
+  background: color-mix(in srgb, var(--border) 42%, transparent);
   transform: scaleY(0.5);
   transform-origin: top;
   pointer-events: none;
@@ -909,7 +909,7 @@
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   box-sizing: border-box;
-  border-block-end: var(--oc-border-width) solid var(--divider-soft);
+  border-block-end: var(--oc-border-width) solid var(--border);
 }
 
 .conversation-artifact-summary__icon {
@@ -986,7 +986,7 @@
 }
 
 .conversation-artifact-summary__section {
-  border-block-start: var(--oc-border-width) solid var(--divider-soft);
+  border-block-start: var(--oc-border-width) solid var(--border);
 }
 
 .conversation-artifact-summary__header + .conversation-artifact-summary__section {
@@ -1034,7 +1034,7 @@
 .conversation-artifact-summary__outcome + .conversation-artifact-summary__empty,
 .conversation-artifact-summary__outcome + .conversation-artifact-summary__section,
 .conversation-artifact-summary__empty + .conversation-artifact-summary__section {
-  border-block-start: var(--oc-border-width) solid var(--divider-soft);
+  border-block-start: var(--oc-border-width) solid var(--border);
 }
 
 .conversation-artifact-summary__artifacts,
@@ -1124,7 +1124,7 @@
   justify-content: center;
   width: calc(44px * var(--ui-scale));
   height: calc(44px * var(--ui-scale));
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   color: var(--text-muted);
   background: var(--surface-inset);
@@ -1139,7 +1139,7 @@
 }
 
 .conversation-artifact-summary__records {
-  border-block-start: var(--oc-border-width) solid var(--divider-soft);
+  border-block-start: var(--oc-border-width) solid var(--border);
   background: color-mix(in srgb, var(--surface-inset) 48%, transparent);
 }
 
@@ -1152,7 +1152,7 @@
 }
 
 .conversation-artifact-summary__record-list {
-  border-block-start: var(--oc-border-width) solid var(--divider-soft);
+  border-block-start: var(--oc-border-width) solid var(--border);
   background: var(--surface);
 }
 
@@ -1197,7 +1197,7 @@
 
 .conversation-artifact-inspector__status {
   padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   color: var(--text-muted);
   background: var(--surface-inset);
@@ -1206,7 +1206,7 @@
 
 .conversation-artifact-inspector__status[role="alert"] {
   color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 36%, var(--divider-soft));
+  border-color: color-mix(in srgb, var(--bad) 36%, var(--border));
   background: color-mix(in srgb, var(--bad) 8%, var(--surface));
 }
 
@@ -1266,7 +1266,7 @@
 .conversation-artifact-inspector__resources {
   max-height: calc(220px * var(--ui-scale));
   overflow: auto;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
@@ -1282,7 +1282,7 @@
 }
 
 .conversation-artifact-inspector__resource + .conversation-artifact-inspector__resource {
-  border-block-start: var(--oc-border-width) solid var(--divider-soft);
+  border-block-start: var(--oc-border-width) solid var(--border);
 }
 
 .conversation-artifact-inspector__resource[data-selected="true"] {
@@ -1387,7 +1387,7 @@
   display: grid;
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-block-start: var(--oc-border-width) solid var(--divider-soft);
+  border-block-start: var(--oc-border-width) solid var(--border);
   color: var(--bad);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-tight);
@@ -1998,7 +1998,7 @@
   );
   --project-runtime-icon-size: calc(16px * var(--ui-scale));
   --project-runtime-trailing-control-size: calc(22px * var(--ui-scale));
-  --project-runtime-divider-color: var(--divider-soft);
+  --project-runtime-divider-color: var(--border);
   min-width: 0;
   box-sizing: border-box;
   display: grid;
@@ -2127,7 +2127,7 @@
   align-items: center;
   gap: var(--ui-gap-xs);
   min-width: 0;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-satin);
   box-shadow: var(--surface-highlight-bevel);
@@ -2159,7 +2159,7 @@
   box-sizing: content-box;
   flex: none;
   padding: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--accent) 8%, var(--surface-inset));
   color: var(--accent-fg);
@@ -2203,7 +2203,7 @@
   --oc-button-height: calc(40px * var(--ui-scale));
   --oc-button-padding-x: var(--ui-gap-md);
   --oc-button-bg: var(--surface-inset);
-  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
   --oc-button-shadow: none;
 
   display: flex;
@@ -2689,7 +2689,7 @@
   justify-content: center;
   min-width: calc(20px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -2911,7 +2911,7 @@
   flex-direction: column;
   min-height: 0;
   min-width: min(100%, var(--ui-chat-min-width));
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xl) var(--oc-radius-xl) 0 0;
   background: var(--chat-canvas);
   box-shadow: var(--shadow-md);
@@ -3371,7 +3371,7 @@
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   color: var(--text-muted);
   font-size: var(--ui-font-secondary);
   line-height: var(--ui-line-height-normal);
@@ -3503,7 +3503,7 @@
   display: grid;
   gap: var(--ui-gap-sm);
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .dialog-form.project-runtime-git-dialog-form
@@ -3543,7 +3543,7 @@
 .project-runtime-git-dialog-action kbd {
   margin-left: auto;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-muted);
@@ -3604,7 +3604,7 @@
   width: calc(22px * var(--ui-scale));
   height: calc(22px * var(--ui-scale));
   overflow: hidden;
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
 }
@@ -3647,7 +3647,7 @@
   gap: var(--ui-gap-md);
   min-height: calc(30px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   font-size: var(--ui-font-caption);
   color: var(--text-muted);
 }
@@ -3681,7 +3681,7 @@
   box-sizing: border-box;
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   border: 0;
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -3760,7 +3760,7 @@
   align-items: center;
   max-width: calc(140px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -3937,7 +3937,7 @@
 
 .todo-progress--subagent .todo-progress__track {
   height: calc(3px * var(--ui-scale));
-  background: var(--divider-soft);
+  background: var(--border);
 }
 
 .todo-progress--subagent .todo-progress__fill {

@@ -20,7 +20,7 @@ Create a new editable DOCX from `filename`, `locale`, optional document-level st
    - `{ kind: "heading", text, level?: 1 | 2 | 3, page_break_before? }` — defaults to `level: 1`.
    - `level: 1` (`Heading1`, 15.5pt bold + subtle bottom accent hairline); `level: 2` (`Heading2`, 13pt bold accent); `level: 3` (`Heading3`, 11.5pt bold dark ink). Headings always keep lines together and stay with following content.
 3. **Body Paragraphs & Inline Rich Runs**:
-   - `{ kind: "paragraph", text, align?, first_line_indent_pt?, page_break_before?, runs? }`.
+   - `{ kind: "paragraph", text, align?, first_line_indent_pt?, footnote?, page_break_before?, runs? }` (attach native Word footnotes via `footnote` on paragraphs or headings).
    - Use `runs: [{ text, bold?, italic?, color?, code? }, ...]` to emphasize key metrics, lead-in labels, or inline identifiers within a paragraph while keeping plain `text` equal to the concatenated run text (or omit `text` when `runs` is supplied? Supply `text` or `runs` — when `runs` is provided, `text` is optional and concatenated automatically!).
    - Modern executive layout uses clean `0pt` indent (`BodyModern` style); set `first_line_indent_pt: 22` only when traditional Chinese 2-character paragraph indentation is specifically requested.
 4. **Executive Callout Box**:
@@ -41,7 +41,7 @@ Create a new editable DOCX from `filename`, `locale`, optional document-level st
    - First row repeats as header across pages and rows never split awkwardly (`cantSplit: true`).
    - Set `column_alignments` (`left` text, `right` numbers, `center` short codes), `summary_row: true` for bold highlighted totals row, `cell_styles` (1-based data row/col) for semantic positive/negative/risk highlights, and `column_widths_twips` (1–31680 native twips, 1440/inch) so headers never split mid-word.
 10. **Native Editable Word Charts**:
-    - `{ kind: "chart", chart_type: "column" | "bar" | "line" | "area" | "pie" | "doughnut", title, categories, series: [{ name, values }], colors?, legend?, data_labels?, width_cm?, height_cm?, caption?, page_break_before? }` — embeds a real editable OOXML chart inheriting the document theme palette (use matching locale language for titles/labels!).
+    - `{ kind: "chart", chart_type: "column" | "bar" | "line" | "area" | "pie" | "doughnut" | "stackedColumn" | "percentStackedColumn" | "stackedBar" | "stackedArea", title, categories, series: [{ name, values }], colors?, legend?, data_labels?, width_cm?, height_cm?, caption?, page_break_before? }` — embeds a real editable OOXML chart inheriting the document theme palette (use matching locale language for titles/labels!).
 11. **Embedded Pictures**:
     - `{ kind: "picture", source_url: "/attachment/...", alt, caption?, width_cm?, height_cm? }` — embeds verified canonical project image attachments (`PNG`/`JPEG`/`WEBP`/`GIF`) centered with optional muted caption.
 

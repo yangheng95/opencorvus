@@ -94,6 +94,7 @@ const DocumentParagraph = z
     level: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
     align: ParagraphAlign.optional(),
     first_line_indent_pt: z.number().finite().min(0).max(72).optional(),
+    footnote: Text.min(1).max(600).optional(),
     page_break_before: z
       .boolean()
       .optional()
@@ -173,7 +174,18 @@ const DocumentChartLabel = officeXmlText()
 const DocumentChart = z
   .object({
     kind: z.literal("chart"),
-    chart_type: z.enum(["column", "bar", "line", "area", "pie", "doughnut"]),
+    chart_type: z.enum([
+      "column",
+      "bar",
+      "line",
+      "area",
+      "pie",
+      "doughnut",
+      "stackedColumn",
+      "percentStackedColumn",
+      "stackedBar",
+      "stackedArea",
+    ]),
     title: officeXmlText().trim().min(1).max(160),
     categories: z.array(DocumentChartLabel).min(1).max(30),
     series: z
@@ -390,6 +402,7 @@ type DocumentNativeBlock =
       runs?: readonly z.output<typeof DocumentRun>[]
       align?: z.output<typeof ParagraphAlign>
       first_line_indent_pt?: number
+      footnote?: string
       page_break_before?: boolean
       callout_tone?: "accent" | "info" | "warn" | "success"
       callout_title?: string
@@ -465,6 +478,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         semantic: level === 2 ? "heading2" : level === 3 ? "heading3" : "heading1",
         text: block.text!,
         align: block.align,
+        footnote: block.footnote,
         page_break_before: block.page_break_before,
       }]
     }
@@ -477,6 +491,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         runs: block.runs,
         align: block.align,
         first_line_indent_pt: block.first_line_indent_pt,
+        footnote: block.footnote,
         page_break_before: block.page_break_before,
       }]
     }
@@ -850,13 +865,62 @@ const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([
   if (fromColumn >= toColumn || fromRow >= toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3)
     ctx.addIssue({ code: "custom", message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
 })
+const SpreadsheetCellStyle = z
+  .object({
+    row: z.number().int().min(1),
+    col: z.number().int().min(1),
+    color: HexColor.optional(),
+    fill: HexColor.optional(),
+    bold: z.boolean().optional(),
+  })
+  .strict()
+
+const SpreadsheetValidationOption = officeXmlText()
+  .trim()
+  .min(1)
+  .max(60)
+  .refine((value) => !/[",\r\n]/.test(value), "validation dropdown option must not contain quotes, commas, or newlines")
+
+const SpreadsheetValidation = z
+  .object({
+    range: SpreadsheetRangeRef,
+    options: z.array(SpreadsheetValidationOption).min(1).max(30),
+    allow_blank: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((validation, ctx) => {
+    if (validation.options.join(",").length > 250) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["options"],
+        message: "validation dropdown list exceeds Excel's 250-character inline list limit",
+      })
+    }
+  })
+
 const SpreadsheetChart = z
   .object({
-    chart_type: z.enum(["column", "bar", "line", "area", "pie", "doughnut", "scatter", "waterfall", "combo", "radar"]),
+    chart_type: z.enum([
+      "column",
+      "bar",
+      "line",
+      "area",
+      "pie",
+      "doughnut",
+      "scatter",
+      "waterfall",
+      "combo",
+      "radar",
+      "stackedColumn",
+      "percentStackedColumn",
+      "stackedBar",
+      "stackedArea",
+    ]),
     title: officeXmlText().trim().min(1).max(160),
     category_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
     value_column: z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns).optional(),
     value_columns: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns)).min(1).max(12).optional(),
+    start_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3).optional(),
     end_row: z.number().int().min(2).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3),
     anchor: SpreadsheetChartAnchor,
     legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
@@ -889,6 +953,21 @@ const SpreadsheetChart = z
 
 function chartSeriesColumns(chart: z.output<typeof SpreadsheetChart>): readonly number[] {
   return chart.value_columns ?? (chart.value_column !== undefined ? [chart.value_column] : [])
+}
+
+function canonicalSpreadsheetChartType(chartType: z.output<typeof SpreadsheetChart>["chart_type"]): string {
+  switch (chartType) {
+    case "stackedColumn":
+      return "column_stacked"
+    case "percentStackedColumn":
+      return "column_percentStacked"
+    case "stackedBar":
+      return "bar_stacked"
+    case "stackedArea":
+      return "area_stacked"
+    default:
+      return chartType
+  }
 }
 
 export const AuthorOfficeSpreadsheetInput = z
@@ -943,6 +1022,9 @@ export const AuthorOfficeSpreadsheetInput = z
             freeze_header: z.boolean().optional(),
             auto_filter: z.boolean().optional(),
             summary_rows: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)).max(20).optional(),
+            section_rows: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)).max(30).optional(),
+            cell_styles: z.array(SpreadsheetCellStyle).max(200).optional(),
+            validations: z.array(SpreadsheetValidation).max(16).optional(),
             zebra: z.boolean().optional(),
             wrap_text: z.boolean().optional(),
             tab_color: HexColor.optional(),
@@ -982,6 +1064,21 @@ export const AuthorOfficeSpreadsheetInput = z
                 path: ["summary_rows"],
                 message: "summary_rows indices must be within the sheet data rows",
               })
+            if (sheet.section_rows?.some((rowNum) => rowNum > sheet.rows.length))
+              ctx.addIssue({
+                code: "custom",
+                path: ["section_rows"],
+                message: "section_rows indices must be within the sheet data rows",
+              })
+            sheet.cell_styles?.forEach((style, index) => {
+              if (style.row > sheet.rows.length || style.col > sheet.columns.length) {
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["cell_styles", index],
+                  message: "cell_styles row and col must be within the sheet data dimensions",
+                })
+              }
+            })
             sheet.rows.forEach((row, index) => {
               if (row.length !== sheet.columns.length) {
                 ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
@@ -1006,9 +1103,12 @@ export const AuthorOfficeSpreadsheetInput = z
               const anchorMatch = /^([A-Z])([1-9][0-9]*):([A-Z])([1-9][0-9]*)$/.exec(chart.anchor)
               if (anchorMatch && Number(anchorMatch[4]) > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + headerRow)
                 ctx.addIssue({ code: "custom", path: [...field, "anchor"], message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
+              const chartStartRow = chart.start_row ?? headerRow + 1
+              if (chartStartRow <= headerRow || chartStartRow > sheet.rows.length + headerRow || chartStartRow > chart.end_row)
+                ctx.addIssue({ code: "custom", path: [...field, "start_row"], message: "chart start row must be within data rows and not exceed end row" })
               if (chart.end_row <= headerRow || chart.end_row > sheet.rows.length + headerRow)
                 ctx.addIssue({ code: "custom", path: [...field, "end_row"], message: "chart end row must belong to this worksheet" })
-              for (const row of sheet.rows.slice(0, Math.max(0, chart.end_row - headerRow))) {
+              for (const row of sheet.rows.slice(Math.max(0, chartStartRow - headerRow - 1), Math.max(0, chart.end_row - headerRow))) {
                 const category = row[chart.category_column - 1]
                 if (chart.chart_type === "scatter" ? typeof category !== "number" || !Number.isFinite(category) : typeof category !== "string" || category.length === 0)
                   ctx.addIssue({ code: "custom", path: [...field, "category_column"], message: chart.chart_type === "scatter" ? "scatter X coordinates must be finite literal numeric cells" : "chart categories must be nonempty literal text cells" })
@@ -1833,6 +1933,14 @@ export async function authorOfficeArtifact(input: Operation) {
                 },
               })
             }
+            if (block.footnote) {
+              commands.push({
+                command: "add",
+                parent: `/body/p[${bodyParagraphIndex}]`,
+                type: "footnote",
+                props: { text: documentText(block.footnote) },
+              })
+            }
             continue
           }
           if (block.semantic === "quote") {
@@ -1939,6 +2047,14 @@ export async function authorOfficeArtifact(input: Operation) {
                 },
               })
             }
+            if (block.footnote) {
+              commands.push({
+                command: "add",
+                parent: `/body/p[${bodyParagraphIndex}]`,
+                type: "footnote",
+                props: { text: documentText(block.footnote) },
+              })
+            }
             continue
           }
           const isHeadingLike =
@@ -2017,6 +2133,14 @@ export async function authorOfficeArtifact(input: Operation) {
             ...(isHeadingLike ? { keepNext: "true", keepLines: "true" } : {}),
           }
           commands.push({ command: "add", parent: "/body", type: "p", props })
+          if (block.footnote) {
+            commands.push({
+              command: "add",
+              parent: `/body/p[${bodyParagraphIndex}]`,
+              type: "footnote",
+              props: { text: documentText(block.footnote) },
+            })
+          }
         }
       } else {
         const theme = SPREADSHEET_THEME_PALETTES[plan.theme ?? "executive"]
@@ -2092,6 +2216,10 @@ export async function authorOfficeArtifact(input: Operation) {
           plan.sheets.forEach((sheet) => {
             const headerRow = sheetHeaderRow(sheet)
             const summaryRowSet = new Set(sheet.summary_rows ?? [])
+            const sectionRowSet = new Set(sheet.section_rows ?? [])
+            const cellStyleMap = new Map(
+              (sheet.cell_styles ?? []).map((style) => [`${style.row}:${style.col}`, style]),
+            )
             const useZebra = sheet.zebra ?? true
             const useFinColor = sheet.financial_color_coding === true
             const rows: Array<Array<z.output<typeof Cell>>> = [sheet.columns, ...sheet.rows]
@@ -2100,7 +2228,9 @@ export async function authorOfficeArtifact(input: Operation) {
                 if (value === null || isFormulaCell(value) !== formulas) return
                 const isHeader = rowIndex === 0
                 const isSummary = !isHeader && summaryRowSet.has(rowIndex)
-                const isZebra = !isHeader && !isSummary && useZebra && rowIndex % 2 === 0
+                const isSection = !isHeader && !isSummary && sectionRowSet.has(rowIndex)
+                const customStyle = !isHeader ? cellStyleMap.get(`${rowIndex}:${columnIndex + 1}`) : undefined
+                const isZebra = !isHeader && !isSummary && !isSection && useZebra && rowIndex % 2 === 0
                 const numberFormat = spreadsheetCellNumberFormat(value, sheet.column_number_formats?.[columnIndex])
                 const isNumericOrFormula = typeof value === "number" || isFormulaCell(value)
                 const baseAlign =
@@ -2108,9 +2238,11 @@ export async function authorOfficeArtifact(input: Operation) {
                 // Keep header text left of Excel's right-edge AutoFilter dropdown button.
                 const hAlign = isHeader && sheet.auto_filter && baseAlign === "right" ? "left" : baseAlign
                 let fontColor: string | undefined
-                if (isHeader) {
+                if (customStyle?.color) {
+                  fontColor = stripHex(customStyle.color)
+                } else if (isHeader) {
                   fontColor = theme.headerColor
-                } else if (isSummary) {
+                } else if (isSummary || isSection) {
                   fontColor = theme.summaryColor
                 } else if (useFinColor) {
                   if (isFormulaCell(value)) {
@@ -2138,10 +2270,27 @@ export async function authorOfficeArtifact(input: Operation) {
                     ...(isHeader
                       ? { bold: "true", fill: theme.headerBg, "border.bottom": "thin" }
                       : isSummary
-                        ? { bold: "true", fill: theme.summaryBg, "border.top": "thin", "border.bottom": "double" }
-                        : isZebra
-                          ? { fill: theme.zebraBg }
-                          : {}),
+                        ? {
+                            bold: String(customStyle?.bold ?? true),
+                            fill: customStyle?.fill ? stripHex(customStyle.fill) : theme.summaryBg,
+                            "border.top": "thin",
+                            "border.bottom": "double",
+                          }
+                        : isSection
+                          ? {
+                              bold: String(customStyle?.bold ?? true),
+                              fill: customStyle?.fill ? stripHex(customStyle.fill) : theme.zebraBg,
+                              "border.top": "thin",
+                              "border.bottom": "thin",
+                            }
+                          : {
+                              ...(customStyle?.bold !== undefined ? { bold: String(customStyle.bold) } : {}),
+                              ...(customStyle?.fill
+                                ? { fill: stripHex(customStyle.fill) }
+                                : isZebra
+                                  ? { fill: theme.zebraBg }
+                                  : {}),
+                            }),
                     ...(hAlign ? { "alignment.horizontal": hAlign } : {}),
                     ...(sheet.wrap_text ? { "alignment.wrapText": "true" } : {}),
                     ...(numberFormat === "General" ? {} : { numberFormat }),
@@ -2154,13 +2303,29 @@ export async function authorOfficeArtifact(input: Operation) {
         plan.sheets.forEach((sheet) => {
           const headerRow = sheetHeaderRow(sheet)
           const summaryRowSet = new Set(sheet.summary_rows ?? [])
+          const sectionRowSet = new Set(sheet.section_rows ?? [])
           commands.push({ command: "set", path: `/${sheet.name}/row[${headerRow}]`, props: { height: "26" } })
           for (let dataIdx = 1; dataIdx <= sheet.rows.length; dataIdx++) {
+            const isSection = sectionRowSet.has(dataIdx)
+            const isSummary = summaryRowSet.has(dataIdx)
             commands.push({
               command: "set",
               path: `/${sheet.name}/row[${headerRow + dataIdx}]`,
-              props: { height: summaryRowSet.has(dataIdx) ? "24" : "22" },
+              props: { height: isSummary || isSection ? "24" : "22" },
             })
+            if (isSection || isSummary) {
+              const rowCells = sheet.rows[dataIdx - 1]!
+              rowCells.forEach((cellVal, colIdx) => {
+                if (cellVal !== null) return
+                commands.push({
+                  command: "set",
+                  path: `/${sheet.name}/${String.fromCharCode(65 + colIdx)}${headerRow + dataIdx}`,
+                  props: isSummary
+                    ? { fill: theme.summaryBg, "border.top": "thin", "border.bottom": "double" }
+                    : { fill: theme.zebraBg, "border.top": "thin", "border.bottom": "thin" },
+                })
+              })
+            }
           }
           commands.push({ command: "set", path: `/${sheet.name}`, props: { autofit: "true" } })
           if (!sheet.column_widths) {
@@ -2278,14 +2443,40 @@ export async function authorOfficeArtifact(input: Operation) {
               },
             })
           }
+          for (const validation of sheet.validations ?? []) {
+            commands.push({
+              command: "add",
+              parent: `/${sheet.name}`,
+              type: "validation",
+              props: {
+                ref: validation.range,
+                type: "list",
+                formula1: `"${validation.options.join(",")}"`,
+                ...(validation.allow_blank === false ? { allowBlank: "false" } : {}),
+              },
+            })
+          }
           for (const chart of sheet.charts ?? []) {
             const category = String.fromCharCode(64 + chart.category_column)
             const seriesCols = chartSeriesColumns(chart)
             const firstValCol = String.fromCharCode(64 + seriesCols[0]!)
             const lastValCol = String.fromCharCode(64 + seriesCols[seriesCols.length - 1]!)
+            const chartStartRow = chart.start_row ?? headerRow + 1
             const resolvedColors = (
               chart.colors ? chart.colors.map(stripHex) : theme.chartColors.slice(0, Math.max(1, seriesCols.length))
             ).join(",")
+            const explicitSeriesProps =
+              chartStartRow === headerRow + 1
+                ? { dataRange: `${firstValCol}${headerRow}:${lastValCol}${chart.end_row}` }
+                : Object.fromEntries(
+                    seriesCols.flatMap((col, seriesIndex) => {
+                      const colLetter = String.fromCharCode(64 + col)
+                      return [
+                        [`series${seriesIndex + 1}.name`, sheet.columns[col - 1]!],
+                        [`series${seriesIndex + 1}.values`, `${colLetter}${chartStartRow}:${colLetter}${chart.end_row}`],
+                      ]
+                    }),
+                  )
             commands.push({
               command: "add",
               parent: `/${sheet.name}`,
@@ -2295,8 +2486,8 @@ export async function authorOfficeArtifact(input: Operation) {
                 ...(chart.chart_type === "scatter" ? { scatterStyle: "marker" } : {}),
                 title: chart.title,
                 "title.lang": plan.locale,
-                dataRange: `${firstValCol}${headerRow}:${lastValCol}${chart.end_row}`,
-                categories: `${category}${headerRow + 1}:${category}${chart.end_row}`,
+                ...explicitSeriesProps,
+                categories: `${category}${chartStartRow}:${category}${chart.end_row}`,
                 anchor: chart.anchor,
                 colors: resolvedColors,
                 gridlines: "E2E8F0:0.5",
@@ -2453,14 +2644,14 @@ export async function authorOfficeArtifact(input: Operation) {
           for (const [chartIndex, planned] of (sheet.charts ?? []).entries()) {
             const chart = nativeSheet.charts[chartIndex]!
             const seriesCols = chartSeriesColumns(planned)
-            const dataStartRow = headerRow + 1
-            const dataPointCount = planned.end_row - headerRow
+            const dataStartRow = planned.start_row ?? headerRow + 1
+            const dataPointCount = planned.end_row - dataStartRow + 1
             const expectedX = Array.from({ length: dataPointCount }, (_, row) => {
               const cell = cells.get(`${String.fromCharCode(64 + planned.category_column)}${row + dataStartRow}`)
               return Number(cell?.computedValue ?? cell?.value)
             })
             if (
-              chart.format.chartType !== planned.chart_type ||
+              chart.format.chartType !== canonicalSpreadsheetChartType(planned.chart_type) ||
               chart.format.title !== planned.title ||
               chart.format["title.lang"] !== plan.locale ||
               chart.format.anchor !== planned.anchor ||
@@ -2470,7 +2661,7 @@ export async function authorOfficeArtifact(input: Operation) {
                   !spreadsheetChartNumericValuesMatch(chart.format.categories, expectedX)
                 : chart.format.categories !==
                   sheet.rows
-                    .slice(0, dataPointCount)
+                    .slice(dataStartRow - headerRow - 1, dataStartRow - headerRow - 1 + dataPointCount)
                     .map((row) => row[planned.category_column - 1])
                     .join(","))
             )

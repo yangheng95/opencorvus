@@ -364,7 +364,7 @@
   align-items: center;
   min-height: var(--composer-mention-sticky-heading-height);
   padding: var(--ui-gap-sm) var(--ui-gap-md) var(--ui-gap-xs);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   background: var(--menu-panel-bg);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
@@ -833,7 +833,7 @@
 .composer-parallelism-slider p {
   margin: 0;
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
   color: var(--text-muted);
   font-size: var(--ui-font-caption);
   line-height: var(--ui-line-height-normal);
@@ -924,7 +924,7 @@
 .composer-reference-controls {
   padding-bottom: var(--ui-gap-lg);
   margin-bottom: var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 
 .composer-reference-controls .composer-intent-selects {
@@ -1204,7 +1204,7 @@
   flex: 0 0 auto;
   max-width: 44%;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
 }
@@ -1225,7 +1225,7 @@
   display: grid;
   gap: var(--ui-gap-xs);
   padding-top: var(--ui-gap-sm);
-  border-top: 1px solid var(--divider-soft);
+  border-top: 1px solid var(--border);
   min-width: 0;
 }
 
@@ -1552,7 +1552,7 @@ div:has(> .composer-model-selector-popover) {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

@@ -105,7 +105,7 @@ body {
   min-width: max(var(--card-min-inline-size), min(100%, var(--card-sticky-inline-size, calc(0px * var(--ui-scale)))));
   max-width: 100%;
   border-radius: var(--oc-radius-medium);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   background: var(--conversation-card-background);
   margin: var(--card-gap) 0;
   box-shadow: var(--surface-highlight-bevel);
@@ -541,7 +541,7 @@ body {
   min-height: calc(18px * var(--ui-scale));
   padding: 0 var(--ui-gap-xs);
   border-radius: var(--oc-radius-xs);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   background: var(--surface);
   color: var(--text-soft);
   font-family: var(--mono);
@@ -685,7 +685,7 @@ body {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   color: var(--text-muted);
   box-shadow: none;
   letter-spacing: var(--ui-letter-spacing-normal);
@@ -816,7 +816,7 @@ body {
 .card[data-depth="0"][data-kind="tool"].card--collapsed > .card__head {
   min-height: calc(30px * var(--ui-scale));
   padding: var(--ui-gap-xs) var(--ui-gap-md);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
 }
@@ -1168,7 +1168,7 @@ body {
 .permission-request pre {
   margin: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   color: var(--text);
@@ -1424,7 +1424,7 @@ body {
   flex: 0 0 auto;
   margin: 0;
   padding: var(--ui-gap-2xl) var(--ui-gap-3xl) var(--ui-gap-xl);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: transparent;
   box-shadow: none;
 }
@@ -1732,7 +1732,7 @@ body {
   justify-content: space-between;
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
 }
 .trace-panel-title {
@@ -1798,7 +1798,7 @@ body {
 }
 
 .trace-event {
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 .trace-event:last-child {
   border-bottom: 0;

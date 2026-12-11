@@ -628,7 +628,7 @@
 
 .project-group-summary-tooltip__path {
   padding-top: var(--ui-gap-md);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .project-group-summary-tooltip__path .work-ledger-tooltip__fact-value {

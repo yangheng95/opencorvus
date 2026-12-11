@@ -24,7 +24,7 @@
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   box-shadow: var(--surface-highlight-bevel);
   font-size: var(--ui-font-body);
 }
@@ -123,7 +123,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   color: var(--text);
@@ -235,7 +235,7 @@
   align-items: baseline;
   gap: var(--ui-gap-md);
   padding-block: var(--ui-gap-xs);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
 }
 .msg-tool-field:last-child {
   border-bottom: none;
@@ -276,7 +276,7 @@
   justify-content: center;
   min-width: calc(20px * var(--ui-scale));
   padding: 0 var(--ui-gap-3xs);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--surface-inset);
   color: var(--text-muted);
@@ -441,7 +441,7 @@
   min-width: 0;
   margin: 0 0 var(--ui-gap-md);
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -522,7 +522,7 @@
 .msg-assistant-error__reason {
   margin: var(--ui-gap-sm) 0 0;
   padding-top: var(--ui-gap-sm);
-  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 16%, var(--divider-soft));
+  border-top: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 16%, var(--border));
   max-height: calc(var(--ui-font-body) * var(--ui-line-height-normal) * 4);
   overflow: auto;
   font-family: inherit;
@@ -1207,7 +1207,7 @@
 
 .zip-preview__members :is(th, td) {
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   text-align: start;
   vertical-align: top;
 }
@@ -1490,7 +1490,7 @@
   height: calc(24px * var(--ui-scale));
   min-height: calc(24px * var(--ui-scale));
   padding-inline: var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--subtle-1);
   max-width: 100%;
@@ -1666,7 +1666,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-source-chip__whitespace {
   flex: none;
   padding: 0 var(--ui-gap-xs);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xs);
   background: var(--surface);
   color: var(--text-muted);
@@ -1687,7 +1687,7 @@ button.msg-source-chip .msg-source-chip__filename {
   max-width: 100%;
   min-height: calc(26px * var(--ui-scale));
   padding: 0 var(--ui-gap-xs);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
 }
@@ -1718,7 +1718,7 @@ button.msg-source-chip .msg-source-chip__filename {
   top: 22%;
   bottom: 22%;
   width: var(--oc-border-width);
-  background: var(--divider-soft);
+  background: var(--border);
   pointer-events: none;
 }
 
@@ -1811,7 +1811,7 @@ button.msg-source-chip .msg-source-chip__filename {
   display: grid;
   gap: var(--ui-gap-xs);
   padding-top: var(--ui-gap-xs);
-  border-top: var(--oc-border-width) solid var(--divider-soft);
+  border-top: var(--oc-border-width) solid var(--border);
 }
 
 .msg-source-tooltip__preview > span {
@@ -1996,7 +1996,7 @@ button.msg-source-chip .msg-source-chip__filename {
   gap: var(--ui-gap-md);
   min-height: calc(48px * var(--ui-scale));
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: transparent;
 }
 
@@ -2021,7 +2021,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact__kind {
   flex-shrink: 0;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-inset);
   color: var(--text-soft);
@@ -2255,7 +2255,7 @@ button.msg-source-chip .msg-source-chip__filename {
   flex-wrap: wrap;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
 }
 
@@ -2300,7 +2300,7 @@ button.msg-source-chip .msg-source-chip__filename {
   justify-content: center;
   min-width: calc(46px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface);
   color: var(--text-strong);
@@ -2348,7 +2348,7 @@ button.msg-source-chip .msg-source-chip__filename {
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
   font-size: var(--ui-font-caption);
 }
@@ -2546,7 +2546,7 @@ button.msg-source-chip .msg-source-chip__filename {
   flex-shrink: 0;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
+  border-bottom: var(--oc-border-width) solid var(--border);
   background: var(--surface-inset);
 }
 
@@ -3230,7 +3230,7 @@ button.msg-source-chip .msg-source-chip__filename {
   flex-wrap: wrap;
   margin: 0 0 var(--ui-gap-2xl);
   padding: var(--ui-gap-lg) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-satin);
   box-shadow: var(--shadow), var(--surface-highlight-bevel);
@@ -3355,7 +3355,7 @@ button.msg-source-chip .msg-source-chip__filename {
   width: 100%;
   height: calc(420px * var(--ui-scale));
   min-height: calc(280px * var(--ui-scale));
-  background: radial-gradient(circle, var(--divider-soft) 1px, transparent 1px), var(--surface);
+  background: radial-gradient(circle, var(--border) 1px, transparent 1px), var(--surface);
   background-size: calc(22px * var(--ui-scale)) calc(22px * var(--ui-scale));
 }
 
@@ -3493,7 +3493,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-artifact-tree__properties dl {
   margin: var(--ui-gap-sm) 0;
   padding: var(--ui-gap-sm) var(--ui-gap-md);
-  border-left: 1px solid var(--divider-soft);
+  border-left: 1px solid var(--border);
 }
 
 .msg-artifact-tree__properties dl > div {
@@ -3698,7 +3698,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-work-details__count {
   flex: none;
   padding-inline-end: var(--ui-gap-sm);
-  border-inline-end: var(--oc-border-width) solid var(--divider-soft);
+  border-inline-end: var(--oc-border-width) solid var(--border);
   color: var(--text-soft);
   font-family: var(--font);
 }
@@ -3709,7 +3709,7 @@ button.msg-source-chip .msg-source-chip__filename {
   --oc-button-padding-y: 0;
   --oc-button-gap: var(--ui-gap-sm);
   --oc-button-bg: var(--surface-inset);
-  --oc-button-border: var(--oc-border-width) solid var(--divider-soft);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
   --oc-button-color: var(--text-soft);
 
   align-self: flex-start;
@@ -3884,7 +3884,7 @@ button.msg-source-chip .msg-source-chip__filename {
 .msg-work-details__event {
   min-width: 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border: var(--oc-border-width) solid var(--divider-soft);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
   background: var(--surface-satin);
   box-shadow: var(--surface-highlight-bevel);
@@ -3924,7 +3924,7 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-work-details__event-header > .msg-work-details__status[data-status="running"] {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-inset));
   color: var(--accent-fg);
@@ -3934,7 +3934,7 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-work-details__event-header > .msg-work-details__status[data-status="pending"] {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--warn) 28%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--warn) 28%, var(--border));
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--warn) 10%, var(--surface-inset));
   color: var(--warn);
@@ -3944,7 +3944,7 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-work-details__event-header > .msg-work-details__status[data-status="error"] {
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 28%, var(--divider-soft));
+  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 28%, var(--border));
   border-radius: var(--oc-radius-pill);
   background: color-mix(in srgb, var(--bad) 10%, var(--surface-inset));
   color: var(--bad);
