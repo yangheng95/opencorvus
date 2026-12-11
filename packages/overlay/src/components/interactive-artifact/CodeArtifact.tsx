@@ -113,7 +113,7 @@ export function CodeArtifact(props: {
         <iframe
           class="conversation-artifact-inspector__html-frame"
           title={props.payload.title}
-          sandbox="allow-scripts"
+          sandbox="allow-scripts allow-forms"
           referrerPolicy="no-referrer"
           srcdoc={source()}
         />

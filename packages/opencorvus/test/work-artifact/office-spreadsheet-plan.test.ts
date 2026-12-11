@@ -1126,3 +1126,34 @@ test("author office spreadsheet plan accepts chart analytics (axis titles, bound
   }
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
+
+test("author office spreadsheet plan accepts freeze_columns and chart major_unit", () => {
+  const plan = {
+    profile: "office.spreadsheet@1" as const,
+    filename: "wide-frozen-model.xlsx",
+    locale: "zh-CN",
+    sheets: [
+      {
+        name: "宽表模型",
+        freeze_header: true,
+        freeze_columns: 1,
+        columns: ["科目", "Q1", "Q2", "Q3", "Q4"],
+        rows: [["综合毛利率", 72.1, 74.8, 76.5, 78.2]],
+        charts: [
+          {
+            chart_type: "line" as const,
+            title: "毛利率趋势",
+            category_column: 1,
+            value_columns: [2, 3, 4, 5],
+            end_row: 2,
+            anchor: "A5:F16",
+            axis_min: 68,
+            axis_max: 82,
+            major_unit: 2,
+          },
+        ],
+      },
+    ],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})

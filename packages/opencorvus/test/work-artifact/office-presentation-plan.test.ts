@@ -350,3 +350,50 @@ test("presentation plan accepts chart analytics (axis titles, bounds, reference 
   })
   expect(plan.slides[0]!.elements[1]).toMatchObject({ kind: "chart", data_labels: "value_percent" })
 })
+
+test("presentation plan accepts shape/text rotation and chart major_unit", () => {
+  const plan = AuthorWorkArtifactInput.parse({
+    profile: "office.presentation@1",
+    filename: "rotated-badge-ticks.pptx",
+    locale: "zh-CN",
+    slides: [
+      {
+        title: "毛利率精细刻度与旋转角标",
+        elements: [
+          {
+            kind: "shape",
+            geometry: "roundRect",
+            x: 24.0,
+            y: 1.2,
+            width: 6.5,
+            height: 1.4,
+            fill: "#DCFCE7",
+            color: "#15803D",
+            bold: true,
+            font_size: 13,
+            text: "FY26 历史新高",
+            rotation: -6,
+          },
+          {
+            kind: "chart",
+            chart_type: "line",
+            title: "毛利率季度趋势 (%)",
+            categories: ["Q1", "Q2", "Q3", "Q4"],
+            series: [{ name: "毛利率", values: [72.1, 74.8, 76.5, 78.2] }],
+            axis_min: 68,
+            axis_max: 82,
+            major_unit: 2,
+            smooth: true,
+            markers: true,
+            x: 2.0,
+            y: 3.0,
+            width: 28.0,
+            height: 13.0,
+          },
+        ],
+      },
+    ],
+  })
+  expect(plan.slides[0]!.elements[0]).toMatchObject({ kind: "shape", rotation: -6 })
+  expect(plan.slides[0]!.elements[1]).toMatchObject({ kind: "chart", major_unit: 2 })
+})

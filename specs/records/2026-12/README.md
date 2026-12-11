@@ -18,6 +18,7 @@
 - [工具完整原件的只读入口](2026-12-11-tool-original-navigation.md)
 
 - [Corvus Studio 精密单色工程工作台重构方案（去大面积染色与子 Agent 卡片专业化）](2026-12-11-achromatic-studio-workbench-redesign.md)
+- [工作区文件编辑器 HTML 实时预览、DOCX 目录真实页码与 Office 图表刻度/合并单元格/冻结列升级方案（Round 20）](2026-12-11-workspace-html-preview-toc-pagenums-and-office-craft-round20.md)
 - [HTML 代码产物实时预览与暗色画布/全屏修复、Office 图表高对比度标签/机构分析线/横向页面升级方案（Round 19）](2026-12-11-html-artifact-preview-and-office-chart-craft-round19.md)
 - [Office 目录实景预览、堆叠图表/财务建模/脚注升级、HTML 文件预览闭环与 Corvus Satin 第十八轮全站收口方案（Round 18）](2026-12-11-office-toc-stacked-and-corvus-satin-round18.md)
 - [Office 渲染 P0 越界修复、P1 专业能力补齐、HTML 产物实时预览与 Corvus Satin 全主题第十七轮改进方案（Round 17）](2026-12-11-office-p0-render-and-corvus-satin-round17.md)

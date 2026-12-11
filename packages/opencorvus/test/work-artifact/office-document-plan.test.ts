@@ -398,3 +398,33 @@ test("author office document plan accepts landscape orientation and institutiona
     { code: "custom", path: ["paragraphs", 0, "axis_max"], message: "chart axis_max must be greater than axis_min" },
   ])
 })
+
+test("author office document plan accepts table merges and chart major_unit", () => {
+  const plan = {
+    profile: "office.document@1" as const,
+    filename: "merged-table-ticks.docx",
+    locale: "zh-CN",
+    paragraphs: [
+      {
+        kind: "table" as const,
+        columns: ["业务模块", "Q3 收入", "Q4 收入"],
+        rows: [
+          ["核心订阅业务分组", "", ""],
+          ["企业云订阅", "¥2,340 万", "¥2,750 万"],
+        ],
+        merges: [{ row: 2, col: 1, col_span: 3 }],
+      },
+      {
+        kind: "chart" as const,
+        chart_type: "line" as const,
+        title: "毛利率精细刻度",
+        categories: ["Q1", "Q2", "Q3", "Q4"],
+        series: [{ name: "毛利率", values: [72.1, 74.8, 76.5, 78.2] }],
+        axis_min: 68,
+        axis_max: 82,
+        major_unit: 2,
+      },
+    ],
+  }
+  expect(AuthorOfficeDocumentInput.parse(plan)).toEqual(plan)
+})

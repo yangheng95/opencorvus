@@ -183,10 +183,13 @@ completed('modules-loaded');
               if (entries.length > 0) {
                 const list = document.createElement('div');
                 list.className = 'office-toc-preview';
+                let anchorIndex = 0;
                 for (const h of entries) {
-                  const row = document.createElement('div');
+                  if (!h.id) h.id = 'office-toc-h-' + (++anchorIndex);
+                  const row = document.createElement('a');
                   const tag = h.tagName.toLowerCase();
                   row.className = 'office-toc-preview__row office-toc-preview__' + tag;
+                  row.setAttribute('href', '#' + h.id);
                   const label = document.createElement('span');
                   label.className = 'office-toc-preview__label';
                   label.textContent = (h.textContent || '').trim();
@@ -259,7 +262,8 @@ completed('modules-loaded');
         '.pagedjs_margin-top-center > .pagedjs_margin-content,.pagedjs_margin-bottom-center > .pagedjs_margin-content {width:100%!important;}' +
         '.doc-header .page-num-field::after, .doc-footer .page-num-field::after {content:counter(page);}' +
         '.office-toc-preview {margin:6pt 0 12pt;display:flex;flex-direction:column;gap:5pt;}' +
-        '.office-toc-preview__row {display:flex;align-items:baseline;gap:8pt;font-size:10.5pt;line-height:1.4;color:#1F2937;}' +
+        '.office-toc-preview__row {display:flex;align-items:baseline;gap:8pt;font-size:10.5pt;line-height:1.4;color:#1F2937;text-decoration:none;}' +
+        '.office-toc-preview__row::after {content:target-counter(attr(href), page);flex:0 0 auto;font-variant-numeric:tabular-nums;font-weight:500;color:#475569;}' +
         '.office-toc-preview__h1 {font-weight:600;color:#0F172A;margin-top:3pt;}' +
         '.office-toc-preview__h2 {padding-left:14pt;color:#334155;}' +
         '.office-toc-preview__h3 {padding-left:28pt;font-size:9.8pt;color:#475569;}' +
@@ -333,7 +337,7 @@ completed('modules-loaded');
       completed('pdf-written', { bytes: pdf.length });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@6' : input.format === 'xlsx' ? '; xlsx-layout@8' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@7' : input.format === 'xlsx' ? '; xlsx-layout@8' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

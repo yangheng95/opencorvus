@@ -216,6 +216,19 @@ function officeChartDataLabelProps(
   return { dataLabels: resolved }
 }
 
+function niceMajorUnit(min: number | undefined, max: number | undefined, explicit?: number): string | undefined {
+  if (explicit !== undefined) return String(explicit)
+  if (min === undefined || max === undefined) return undefined
+  const span = max - min
+  if (!Number.isFinite(span) || span <= 0) return undefined
+  const rough = span / 5
+  const mag = Math.pow(10, Math.floor(Math.log10(rough)))
+  const norm = rough / mag
+  const step = norm <= 1.2 ? 1 : norm <= 2.8 ? 2 : norm <= 6.5 ? 5 : 10
+  const unit = Number((step * mag).toPrecision(12))
+  return unit > 0 ? String(unit) : undefined
+}
+
 const DocumentChartLabel = officeXmlText()
   .trim()
   .min(1)
@@ -256,6 +269,7 @@ const DocumentChart = z
     category_title: officeXmlText().trim().min(1).max(100).optional(),
     axis_min: z.number().finite().optional(),
     axis_max: z.number().finite().optional(),
+    major_unit: z.number().finite().positive().optional(),
     disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
     axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
     reference_line: ChartReferenceLine.optional(),
@@ -327,6 +341,13 @@ const DocumentTableCellStyle = z
     bold: z.boolean().optional(),
   })
   .strict()
+const DocumentTableMerge = z
+  .object({
+    row: z.number().int().min(1),
+    col: z.number().int().min(1),
+    col_span: z.number().int().min(2).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns),
+  })
+  .strict()
 const DocumentTable = z
   .object({
     kind: z.literal("table"),
@@ -344,6 +365,7 @@ const DocumentTable = z
     zebra: z.boolean().optional(),
     caption: Text.min(1).max(300).optional(),
     cell_styles: z.array(DocumentTableCellStyle).max(120).optional(),
+    merges: z.array(DocumentTableMerge).max(60).optional(),
     rows: z
       .array(z.array(DocumentCellText).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns))
       .min(1)
@@ -374,6 +396,30 @@ const DocumentTable = z
           path: ["cell_styles", index],
           message: "cell_styles row and col must be within the table data dimensions",
         })
+      }
+    })
+    const totalRows = table.rows.length + 1
+    const occupied = new Set<string>()
+    table.merges?.forEach((merge, index) => {
+      if (merge.row > totalRows || merge.col + merge.col_span - 1 > table.columns.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["merges", index],
+          message: "table merge span exceeds table grid bounds",
+        })
+        return
+      }
+      for (let c = merge.col; c < merge.col + merge.col_span; c++) {
+        const key = `${merge.row}:${c}`
+        if (occupied.has(key)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["merges", index],
+            message: "table merges must not overlap in the same row",
+          })
+          return
+        }
+        occupied.add(key)
       }
     })
   })
@@ -517,6 +563,7 @@ type DocumentNativeBlock =
       category_title?: string
       axis_min?: number
       axis_max?: number
+      major_unit?: number
       disp_units?: "thousands" | "tenThousands" | "millions" | "billions"
       axis_num_fmt?: string
       reference_line?: z.output<typeof ChartReferenceLine>
@@ -547,6 +594,7 @@ type DocumentNativeBlock =
       summary_row?: boolean
       zebra?: boolean
       cell_styles?: readonly z.output<typeof DocumentTableCellStyle>[]
+      merges?: readonly z.output<typeof DocumentTableMerge>[]
       kpi_notes?: readonly (string | undefined)[]
       kpi_tones?: readonly ("positive" | "negative" | "neutral" | "accent" | undefined)[]
     }
@@ -669,6 +717,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         category_title: block.category_title,
         axis_min: block.axis_min,
         axis_max: block.axis_max,
+        major_unit: block.major_unit,
         disp_units: block.disp_units,
         axis_num_fmt: block.axis_num_fmt,
         reference_line: block.reference_line,
@@ -699,6 +748,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         summary_row: block.summary_row,
         zebra: block.zebra,
         cell_styles: block.cell_styles,
+        merges: block.merges,
       })
       return result
     }
@@ -1038,6 +1088,7 @@ const SpreadsheetChart = z
     category_title: officeXmlText().trim().min(1).max(100).optional(),
     axis_min: z.number().finite().optional(),
     axis_max: z.number().finite().optional(),
+    major_unit: z.number().finite().positive().optional(),
     reference_line: ChartReferenceLine.optional(),
     trendline: ChartTrendline.optional(),
     smooth: z.boolean().optional(),
@@ -1137,6 +1188,7 @@ export const AuthorOfficeSpreadsheetInput = z
               ),
             column_alignments: z.array(Align).min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns).optional(),
             freeze_header: z.boolean().optional(),
+            freeze_columns: z.number().int().min(1).max(6).optional(),
             auto_filter: z.boolean().optional(),
             summary_rows: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)).max(20).optional(),
             section_rows: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)).max(30).optional(),
@@ -1174,6 +1226,12 @@ export const AuthorOfficeSpreadsheetInput = z
                 code: "custom",
                 path: ["column_alignments"],
                 message: "column alignments must match the column count",
+              })
+            if (sheet.freeze_columns !== undefined && sheet.freeze_columns >= sheet.columns.length)
+              ctx.addIssue({
+                code: "custom",
+                path: ["freeze_columns"],
+                message: "freeze_columns must be less than the worksheet column count",
               })
             if (sheet.summary_rows?.some((rowNum) => rowNum > sheet.rows.length))
               ctx.addIssue({
@@ -1611,6 +1669,7 @@ async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filena
                 children: z.array(
                   z.object({
                     type: z.literal("cell"),
+                    format: z.object({ colspan: z.number().int().min(1).optional() }).optional(),
                     children: z.array(z.object({ type: z.literal("paragraph"), text: z.string() })),
                   }),
                 ),
@@ -1626,7 +1685,10 @@ async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filena
     keepTogether: row.format?.cantSplit ?? false,
     cells: row.children.map((cell) => cell.children.map((paragraph) => documentText(paragraph.text)).join("\n")),
   }))
-  if (String(rows.length) !== table.format.rows || rows.some((row) => String(row.cells.length) !== table.format.cols))
+  const rowLogicalCols = table.children.map((row) =>
+    row.children.reduce((sum, cell) => sum + (cell.format?.colspan ?? 1), 0),
+  )
+  if (String(rows.length) !== table.format.rows || rowLogicalCols.some((cols) => String(cols) !== table.format.cols))
     throw new WorkArtifactRuntimeError(
       `Office document table readback has inconsistent native dimensions at ${tablePath}`,
       { table: result.data },
@@ -1839,23 +1901,29 @@ export async function authorOfficeArtifact(input: Operation) {
                     spaceAfter: "0pt",
                   },
                 })
+                const cellProps: Record<string, string> = { valign: "center" }
                 if (isHeader) {
-                  commands.push({ command: "set", path: cellPath, props: { shd: theme.tableHeaderBg } })
+                  cellProps.shd = theme.tableHeaderBg
                 } else if (isSummary) {
-                  commands.push({
-                    command: "set",
-                    path: cellPath,
-                    props: {
-                      shd: customStyle?.fill ? stripHex(customStyle.fill) : theme.tableSummaryBg,
-                      "border.top": `single;6;${theme.tableHeaderBorderColor}`,
-                    },
-                  })
+                  cellProps.shd = customStyle?.fill ? stripHex(customStyle.fill) : theme.tableSummaryBg
+                  cellProps["border.top"] = `single;6;${theme.tableHeaderBorderColor}`
                 } else if (customStyle?.fill) {
-                  commands.push({ command: "set", path: cellPath, props: { shd: stripHex(customStyle.fill) } })
+                  cellProps.shd = stripHex(customStyle.fill)
                 } else if (isZebra) {
-                  commands.push({ command: "set", path: cellPath, props: { shd: theme.tableZebraBg } })
+                  cellProps.shd = theme.tableZebraBg
                 }
+                commands.push({ command: "set", path: cellPath, props: cellProps })
               })
+              const rowMerges = (block.merges ?? [])
+                .filter((merge) => merge.row === rowIndex + 1)
+                .toSorted((a, b) => b.col - a.col)
+              for (const merge of rowMerges) {
+                commands.push({
+                  command: "set",
+                  path: `${rowPath}/tc[${merge.col}]`,
+                  props: { colspan: String(merge.col_span) },
+                })
+              }
             })
             continue
           }
@@ -1918,6 +1986,10 @@ export async function authorOfficeArtifact(input: Operation) {
                 ...(block.category_title ? { catTitle: block.category_title } : {}),
                 ...(block.axis_min !== undefined ? { axismin: String(block.axis_min) } : {}),
                 ...(block.axis_max !== undefined ? { axismax: String(block.axis_max) } : {}),
+                ...(() => {
+                  const unit = niceMajorUnit(block.axis_min, block.axis_max, block.major_unit)
+                  return unit ? { majorunit: unit } : {}
+                })(),
                 ...(block.disp_units ? { dispunits: block.disp_units } : {}),
                 ...(block.axis_num_fmt ? { axisnumfmt: block.axis_num_fmt } : {}),
                 ...(block.reference_line ? { referenceline: formatChartReferenceLine(block.reference_line) } : {}),
@@ -2281,8 +2353,13 @@ export async function authorOfficeArtifact(input: Operation) {
           const headerRow = sheetHeaderRow(sheet)
           const lastColLetter = String.fromCharCode(64 + sheet.columns.length)
           const lastRowNumber = sheet.rows.length + headerRow
+          const freezeColLetter = sheet.freeze_columns ? String.fromCharCode(65 + sheet.freeze_columns) : "A"
+          const freezeCell =
+            sheet.freeze_header || sheet.freeze_columns
+              ? `${freezeColLetter}${sheet.freeze_header ? headerRow + 1 : 1}`
+              : undefined
           const extraSheetProps: Record<string, string> = {
-            ...(sheet.freeze_header ? { freeze: `A${headerRow + 1}` } : {}),
+            ...(freezeCell ? { freeze: freezeCell } : {}),
             ...(sheet.auto_filter ? { autoFilter: `A${headerRow}:${lastColLetter}${lastRowNumber}` } : {}),
             ...(sheet.tab_color ? { tabColor: stripHex(sheet.tab_color) } : {}),
             ...(sheet.show_gridlines === false ? { gridlines: "false" } : {}),
@@ -2302,9 +2379,17 @@ export async function authorOfficeArtifact(input: Operation) {
               props: extraSheetProps,
             })
           }
+          const cjkBannerPattern = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/
+          const approxBannerWidth = (sheet.column_widths ?? []).reduce<number>(
+            (sum, w) => sum + (w ?? 14),
+            sheet.column_widths ? 0 : sheet.columns.length * 14,
+          )
+          const bannerWeight = (text: string) =>
+            [...text].reduce((sum, ch) => sum + (cjkBannerPattern.test(ch) ? 2.0 : 1.0), 0)
           let bannerRow = 0
           if (sheet.title) {
             bannerRow++
+            const titleLines = Math.max(1, Math.min(2, Math.ceil(bannerWeight(sheet.title) / Math.max(22, approxBannerWidth * 0.78))))
             commands.push({
               command: "set",
               path: `/${sheet.name}/A${bannerRow}`,
@@ -2316,14 +2401,16 @@ export async function authorOfficeArtifact(input: Operation) {
                 "font.color": theme.summaryColor,
                 "alignment.horizontal": "left",
                 "alignment.vertical": "center",
+                "alignment.wrapText": "true",
                 ...(sheet.columns.length > 1 ? { merge: `A${bannerRow}:${lastColLetter}${bannerRow}` } : {}),
                 ...(!sheet.subtitle ? { "border.bottom": "thin" } : {}),
               },
             })
-            commands.push({ command: "set", path: `/${sheet.name}/row[${bannerRow}]`, props: { height: "28" } })
+            commands.push({ command: "set", path: `/${sheet.name}/row[${bannerRow}]`, props: { height: String(titleLines > 1 ? 42 : 28) } })
           }
           if (sheet.subtitle) {
             bannerRow++
+            const subtitleLines = Math.max(1, Math.min(3, Math.ceil(bannerWeight(sheet.subtitle) / Math.max(28, approxBannerWidth * 1.05))))
             commands.push({
               command: "set",
               path: `/${sheet.name}/A${bannerRow}`,
@@ -2334,11 +2421,16 @@ export async function authorOfficeArtifact(input: Operation) {
                 "font.color": "64748B",
                 "alignment.horizontal": "left",
                 "alignment.vertical": "center",
+                "alignment.wrapText": "true",
                 ...(sheet.columns.length > 1 ? { merge: `A${bannerRow}:${lastColLetter}${bannerRow}` } : {}),
                 "border.bottom": "thin",
               },
             })
-            commands.push({ command: "set", path: `/${sheet.name}/row[${bannerRow}]`, props: { height: "20" } })
+            commands.push({
+              command: "set",
+              path: `/${sheet.name}/row[${bannerRow}]`,
+              props: { height: String(subtitleLines === 1 ? 22 : subtitleLines * 17 + 4) },
+            })
           }
         })
         // Populate all literal sources before evaluating any formula, so native
@@ -2631,6 +2723,10 @@ export async function authorOfficeArtifact(input: Operation) {
                 ...(chart.category_title ? { catTitle: chart.category_title } : {}),
                 ...(chart.axis_min !== undefined ? { axismin: String(chart.axis_min) } : {}),
                 ...(chart.axis_max !== undefined ? { axismax: String(chart.axis_max) } : {}),
+                ...(() => {
+                  const unit = niceMajorUnit(chart.axis_min, chart.axis_max, chart.major_unit)
+                  return unit ? { majorunit: unit } : {}
+                })(),
                 ...(chart.reference_line ? { referenceline: formatChartReferenceLine(chart.reference_line) } : {}),
                 ...(chart.trendline ? { trendline: chart.trendline } : {}),
                 ...(chart.smooth ? { smooth: "true" } : {}),
@@ -2747,11 +2843,17 @@ export async function authorOfficeArtifact(input: Operation) {
               { expected: block.column_widths_twips, actual: table },
             )
           const rows = [block.columns, ...block.rows]
-          const expected = rows.map((row, rowIndex) => ({
-            header: block.variant === "data" && rowIndex === 0,
-            keepTogether: true,
-            cells: row.map(documentText),
-          }))
+          const expected = rows.map((row, rowIndex) => {
+            const rowMerges = (block.merges ?? []).filter((merge) => merge.row === rowIndex + 1)
+            const cells = row
+              .filter((_, colIdx) => !rowMerges.some((merge) => colIdx + 1 > merge.col && colIdx + 1 < merge.col + merge.col_span))
+              .map(documentText)
+            return {
+              header: block.variant === "data" && rowIndex === 0,
+              keepTogether: true,
+              cells,
+            }
+          })
           if (JSON.stringify(table.rows) !== JSON.stringify(expected))
             throw new WorkArtifactRuntimeError(
               `Office document readback differs from the complete table at block ${index + 1}`,

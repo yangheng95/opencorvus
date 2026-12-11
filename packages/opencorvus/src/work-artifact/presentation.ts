@@ -172,6 +172,7 @@ const TextElement = BaseElement.extend({
   list_style: z.enum(["bullet", "numbered"]).optional(),
   line_spacing: z.number().finite().min(0.8).max(3).optional(),
   margin_cm: z.number().finite().min(0).max(2).optional(),
+  rotation: z.number().finite().min(-360).max(360).optional(),
   shadow: z.boolean().optional(),
 })
   .strict()
@@ -203,6 +204,7 @@ const ShapeElement = BaseElement.extend({
   list_style: z.enum(["bullet", "numbered"]).optional(),
   line_spacing: z.number().finite().min(0.8).max(3).optional(),
   margin_cm: z.number().finite().min(0).max(2).optional(),
+  rotation: z.number().finite().min(-360).max(360).optional(),
   shadow: z.boolean().optional(),
 }).strict()
 
@@ -327,6 +329,7 @@ const ChartElement = BaseElement.extend({
   category_title: officeXmlText().trim().min(1).max(100).optional(),
   axis_min: z.number().finite().optional(),
   axis_max: z.number().finite().optional(),
+  major_unit: z.number().finite().positive().optional(),
   reference_line: z
     .object({
       value: z.number().finite(),
@@ -1099,6 +1102,18 @@ async function authorCommands(
                 : `${element.reference_line.value}:${color}::${dash}`
             })()
           : undefined
+        const majorUnitProp = (() => {
+          if (element.major_unit !== undefined) return String(element.major_unit)
+          if (element.axis_min === undefined || element.axis_max === undefined) return undefined
+          const span = element.axis_max - element.axis_min
+          if (!Number.isFinite(span) || span <= 0) return undefined
+          const rough = span / 5
+          const mag = Math.pow(10, Math.floor(Math.log10(rough)))
+          const norm = rough / mag
+          const step = norm <= 1.2 ? 1 : norm <= 2.8 ? 2 : norm <= 6.5 ? 5 : 10
+          const unit = Number((step * mag).toPrecision(12))
+          return unit > 0 ? String(unit) : undefined
+        })()
         commands.push({
           command: "add",
           parent,
@@ -1127,6 +1142,7 @@ async function authorCommands(
             ...(element.category_title ? { catTitle: element.category_title } : {}),
             ...(element.axis_min !== undefined ? { axismin: String(element.axis_min) } : {}),
             ...(element.axis_max !== undefined ? { axismax: String(element.axis_max) } : {}),
+            ...(majorUnitProp ? { majorunit: majorUnitProp } : {}),
             ...(refLineProp ? { referenceline: refLineProp } : {}),
             ...(element.trendline ? { trendline: element.trendline } : {}),
             ...(element.smooth ? { smooth: "true" } : {}),
@@ -1184,6 +1200,7 @@ async function authorCommands(
                 ? { lineSpacing: `${element.line_spacing}x` }
                 : {}),
             ...(element.margin_cm !== undefined ? { margin: cm(element.margin_cm) } : {}),
+            ...(element.rotation !== undefined ? { rotation: String(element.rotation) } : {}),
             ...(element.shadow ? { shadow: "CBD5E1" } : {}),
           },
         })
@@ -1288,6 +1305,7 @@ async function authorCommands(
           ...(element.list_style ? { list: element.list_style === "numbered" ? "numbered" : "bullet" } : {}),
           ...(element.line_spacing !== undefined ? { lineSpacing: `${element.line_spacing}x` } : {}),
           ...(element.margin_cm !== undefined ? { margin: cm(element.margin_cm) } : {}),
+          ...(element.rotation !== undefined ? { rotation: String(element.rotation) } : {}),
           ...(element.shadow ? { shadow: "CBD5E1" } : {}),
         },
       })

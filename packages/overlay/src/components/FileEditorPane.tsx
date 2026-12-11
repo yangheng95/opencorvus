@@ -111,6 +111,11 @@ function canEdit(content: FileContent | null | undefined): boolean {
   return !!content && content.type === "text" && !content.encoding
 }
 
+function isHtmlFile(filePath: string, mimeType?: string): boolean {
+  const mime = mimeType?.split(";")[0]?.trim().toLowerCase()
+  return mime === "text/html" || /\.html?$/i.test(filePath.trim())
+}
+
 type EditableFileSnapshot = FileContent & { revision: string; resourceID: string }
 
 function isEditableFileSnapshot(content: FileContent | null | undefined): content is EditableFileSnapshot {
@@ -319,7 +324,10 @@ export function FileEditorPane(props: {
   })
   const textContent = createMemo(() => canEdit(content()))
   const markdownFile = () => textContent() && extToLang(path()) === "markdown"
-  const previewVisible = () => markdownFile() && textView() === "preview"
+  const htmlFile = () => textContent() && isHtmlFile(path(), content()?.mimeType)
+  const previewableFile = () => markdownFile() || htmlFile()
+  const previewVisible = () => previewableFile() && textView() === "preview"
+  const markdownPreviewVisible = () => markdownFile() && textView() === "preview"
   const previewImages = createMemo<MarkdownImageReader | undefined>(() => {
     const loaded = acceptedContent()
     if (!loaded) return
@@ -399,7 +407,7 @@ export function FileEditorPane(props: {
   const identityOf = (file: FileEditorTarget | null) => file
     ? `${file.directory}\u0000${file.path}\u0000${file.sourceAbsolutePath ?? ""}` : ""
   const resourceReady = () => !loading() && identityOf(target()) === activeTargetIdentity
-  const previewFocusTarget = () => previewVisible() ? markdownPreview()
+  const previewFocusTarget = () => markdownPreviewVisible() ? markdownPreview()
     : imageSource() ? imagePreviewTrigger()
     : pdfSource() ? pdfNavigation() : undefined
   const ownsRenderedPreview = (preview: HTMLElement): boolean => {
@@ -453,7 +461,7 @@ export function FileEditorPane(props: {
     return miss?.revision === fileEditorRevealRevision() && miss.text === draft()
   }
   createEffect(() => {
-    if (!previewVisible() || !markdownNavigation()) setMarkdownOutlineOpen(false)
+    if (!markdownPreviewVisible() || !markdownNavigation()) setMarkdownOutlineOpen(false)
   })
   createEffect(() => {
     fileEditorRevealRevision()
@@ -465,7 +473,7 @@ export function FileEditorPane(props: {
   const comparisonUnavailable = () => comparisonReading() || isBusy() || fileEditorReserved()
   const pendingDiskUpdate = () => observationKey() !== null && observationKey() !== loadedObservationKey()
   const switchTextView = (view: "source" | "preview") => {
-    if (view === "source" && previewVisible()) {
+    if (view === "source" && markdownPreviewVisible()) {
       const preview = markdownPreview()
       if (preview && ownsRenderedPreview(preview)) {
         previewReadingPosition = { scrollTop: preview.scrollTop, revealRevision: fileEditorRevealRevision(), draftRevision }
@@ -746,8 +754,9 @@ export function FileEditorPane(props: {
   const applyContent = (loaded: AcceptedFileContent | null, observed: string | null) => batch(() => {
     const next = loaded?.value ?? null
     if (next && textView() === null) {
+      const isPreviewable = extToLang(path()) === "markdown" || isHtmlFile(path(), next.mimeType)
       setTextView(
-        canEdit(next) && extToLang(path()) === "markdown" && !target()?.range &&
+        canEdit(next) && isPreviewable && !target()?.range &&
           (next.content.length > 0 || target()?.markdownSection || target()?.documentPosition)
           ? "preview"
           : "source",
@@ -1250,7 +1259,7 @@ export function FileEditorPane(props: {
         <Show when={pathClipboard.failure()}>
           {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
         </Show>
-        <Show when={markdownFile()}>
+        <Show when={previewableFile()}>
           <div class="file-editor-text-toolbar">
             <SegmentedControl<"source" | "preview">
               size="sm"
@@ -1262,7 +1271,7 @@ export function FileEditorPane(props: {
               ]}
               onChange={switchTextView}
             />
-            <Show when={previewVisible()}>
+            <Show when={markdownPreviewVisible()}>
               <Button ref={markdownOutlineTrigger} type="button" variant="outline" size="sm" tone={markdownOutlineOpen() ? "accent" : "neutral"}
                 disabled={!resourceReady() || fileEditorReserved() || !markdownNavigation()?.sections.length}
                 aria-expanded={markdownOutlineOpen()} aria-controls={markdownOutlineID}
@@ -1272,7 +1281,7 @@ export function FileEditorPane(props: {
             </Show>
           </div>
         </Show>
-        <Show when={previewVisible() && markdownOutlineOpen() && markdownNavigation()}>
+        <Show when={markdownPreviewVisible() && markdownOutlineOpen() && markdownNavigation()}>
           {(navigation) => <MarkdownOutline id={markdownOutlineID} name={fileIdentityLabel()} navigation={navigation()}
             onClose={() => {
               setMarkdownOutlineOpen(false)
@@ -1404,20 +1413,35 @@ export function FileEditorPane(props: {
                     readOnly={!writable() || fileEditorReserved()}
                   />
                   <Show when={previewVisible()}>
-                    <Show when={missingLinkedSection()}>
-                      <Feedback class="file-editor-section-feedback" tone="info">
-                        {t("file_editor.linked_section_missing")}
-                      </Feedback>
-                    </Show>
-                    <section
-                      ref={setMarkdownPreview}
-                      class="file-editor-markdown-preview md-content"
-                      tabIndex={0}
-                      aria-label={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
+                    <Show
+                      when={htmlFile()}
+                      fallback={
+                        <>
+                          <Show when={missingLinkedSection()}>
+                            <Feedback class="file-editor-section-feedback" tone="info">
+                              {t("file_editor.linked_section_missing")}
+                            </Feedback>
+                          </Show>
+                          <section
+                            ref={setMarkdownPreview}
+                            class="file-editor-markdown-preview md-content"
+                            tabIndex={0}
+                            aria-label={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
+                          >
+                            <StaticTextPart text={draft()} images={previewImages()} onRendered={revealRenderedDocument()}
+                              onNavigationReady={setMarkdownNavigation} />
+                          </section>
+                        </>
+                      }
                     >
-                      <StaticTextPart text={draft()} images={previewImages()} onRendered={revealRenderedDocument()}
-                        onNavigationReady={setMarkdownNavigation} />
-                    </section>
+                      <iframe
+                        class="file-editor-html-preview"
+                        title={`${fileIdentityLabel()} · ${t("file_editor.view_preview")}`}
+                        sandbox="allow-scripts allow-forms"
+                        referrerPolicy="no-referrer"
+                        srcdoc={draft()}
+                      />
+                    </Show>
                   </Show>
                 </Match>
               </Switch>
