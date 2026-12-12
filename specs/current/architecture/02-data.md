@@ -954,6 +954,8 @@ Work Ledger 的置顶状态由各耐久领域拥有：Project 使用
 `time_pinned` 并发布既有更新事件，不改写 `time_updated`；统一 Work Ledger
 投影按 `pinned DESC, updated DESC, rowKey DESC` 排序和游标分页，Overlay 不保存
 第二份置顶状态。
+Task 详情和 Work Ledger 排序共用 Task 领域的持久更新时间，取创建、根会话更新、
+已接纳输入及产物更新中的最大值。续页游标直接使用上一页最后一个排序候选的三项键。
 
 活动 Work Ledger 在服务端按精确 Mission 根划分 Task 层级：只有能解析到同一
 Project 中精确 Mission Session 的 Task 才进入该 Mission 的子列表；未归档且没有

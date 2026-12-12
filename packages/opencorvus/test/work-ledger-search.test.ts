@@ -9,6 +9,7 @@ import { Database, eq } from "../src/storage/db"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { createContinuousGoal, resolveGoalOwner } from "../src/continuous-goal/store"
 import { Session } from "../src/session"
+import { SessionTable } from "../src/session/session.sql"
 import { listArchivedWorkLedger, listWorkLedger } from "../src/work-ledger/projection"
 import { persistEstablishedTask } from "./fixture/engine-task"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -64,6 +65,11 @@ test("current Project names select exact Chat, Work, Mission and Task rows befor
     }
   } })
   const left = await create(first.path, 0), right = await create(second.path, 1)
+  const taskRootID = Database.use(db => db.select({ id: EngineTaskTable.session_id }).from(EngineTaskTable)
+    .where(eq(EngineTaskTable.id, left.taskID)).get()?.id)
+  if (!taskRootID) throw new Error("The named Task requires its persisted root Session")
+  const taskUpdated = Date.now() + 10_000
+  Database.use(db => db.update(SessionTable).set({ time_updated: taskUpdated }).where(eq(SessionTable.id, taskRootID)).run())
   const keys = (rows: Awaited<ReturnType<typeof listWorkLedger>>["rows"]) => rows.map(row => `${row.kind}:${row.id}`).sort()
   const expected = (owner: typeof left, project: boolean) => [
     ...(project ? [`project:${owner.projectID}`] : []), `chat:${owner.chat.id}`, `chat:${owner.work.id}`,
@@ -71,19 +77,26 @@ test("current Project names select exact Chat, Work, Mission and Task rows befor
   ].sort()
   expect(keys((await listWorkLedger({ search: names[0]!.toLowerCase() })).rows)).toEqual(expected(left, true))
   expect(keys((await listWorkLedger({ search: names[1], directory: second.path })).rows)).toEqual(expected(right, true))
-  const paged = async (reader: typeof listWorkLedger, search: string) => {
+  const paged = async (reader: typeof listWorkLedger, search: string, expectedCount: number) => {
     const rows: Awaited<ReturnType<typeof listWorkLedger>>["rows"] = []
     let cursor: Awaited<ReturnType<typeof listWorkLedger>>["nextCursor"] = null
-    do {
+    for (let index = 0; index < expectedCount; index++) {
       const page = await reader({ search, limit: 1, ...(cursor ? {
         cursorPinned: cursor.pinned, cursorUpdated: cursor.updated, cursorRowKey: cursor.rowKey,
       } : {}) })
       rows.push(...page.rows)
       cursor = page.nextCursor
-    } while (cursor)
+      if (!cursor) break
+    }
+    expect(cursor).toBeNull()
     return keys(rows)
   }
-  expect(await paged(listWorkLedger, names[0]!)).toEqual(expected(left, true))
+  const firstPage = await listWorkLedger({ search: names[0]!, limit: 1 })
+  expect(firstPage).toMatchObject({
+    rows: [{ kind: "task", id: left.taskID, updated: taskUpdated }],
+    nextCursor: { updated: taskUpdated, pinned: false, rowKey: `task:${left.taskID}` },
+  })
+  expect(await paged(listWorkLedger, names[0]!, expected(left, true).length)).toEqual(expected(left, true))
   for (const [directory, owner] of [[first.path, left], [second.path, right]] as const) {
     await Instance.provideProjectIdentity({ directory, fn: async () => {
       for (const session of [owner.chat, owner.work, owner.mission]) await Session.setArchived({ sessionID: session.id, time: Date.now() })
@@ -92,7 +105,7 @@ test("current Project names select exact Chat, Work, Mission and Task rows befor
   }
   expect(keys((await listArchivedWorkLedger({ search: names[0]!.toLowerCase() })).rows)).toEqual(expected(left, false))
   expect(keys((await listArchivedWorkLedger({ search: names[1], directory: second.path })).rows)).toEqual(expected(right, false))
-  expect(await paged(listArchivedWorkLedger, names[0]!)).toEqual(expected(left, false))
+  expect(await paged(listArchivedWorkLedger, names[0]!, expected(left, false).length)).toEqual(expected(left, false))
   const renamed = "École新名_50%\\行程Omega"
   await Project.update({ projectID: left.projectID, name: renamed })
   expect(keys((await listArchivedWorkLedger({ search: renamed.toLowerCase() })).rows)).toEqual(expected(left, false))

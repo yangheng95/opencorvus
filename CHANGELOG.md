@@ -50,6 +50,7 @@
 - 会话压缩按即将发送的完整流式请求估算上下文用量。已覆盖的用户输入保留在摘要前，未覆盖和新输入继续按原顺序交接。
 - 待机会话在持久消息、控制请求或租约状态发生变化时收到唤醒，减少空闲时的数据库轮询。
 - 全局聊天的并发重试返回同一会话和首条消息，避免重复接纳输入导致请求失败。
+- 工作台和归档搜索使用统一的任务更新时间排序，分页可以继续读取其余项目。
 - 全权模式下，浏览器、电脑及专家团提供的 MCP（Model Context Protocol，模型上下文协议）工具通过统一的执行权限路径保留回执，支持既有的中断恢复。
 - Linux RPM 安装包使用原生预发布版本顺序，支持从 Beta 升级到同版本正式包。桌面运行时的 Cookie 库升级到 0.18.3。
 - 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
@@ -129,6 +130,7 @@
 - Estimate compaction using the complete prepared streaming request. Covered user inputs precede the checkpoint, and uncovered and new inputs retain their original order.
 - Wake standby sessions when durable messages, control requests or leases change, reducing idle database polling.
 - Converge concurrent Global Chat retries on the same session and first message, preventing failures caused by admitting the input twice.
+- Use the same task update time for sorting and pagination across Work Ledger and Archive search.
 - Preserve execution receipts and interruption recovery for browser, computer and Expert Squad Model Context Protocol (MCP) tools in Full access mode.
 - Encode prerelease versions in Linux RPM metadata so the matching stable package sorts after the Beta. Update the desktop runtime's cookie library to 0.18.3.
 - Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.

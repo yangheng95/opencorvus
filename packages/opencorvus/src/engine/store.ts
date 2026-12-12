@@ -232,34 +232,37 @@ export function assertTaskNotDeletedInTransaction(db: Database.TxOrDb, taskID: s
   if (taskDeletedInTransaction(db, taskID)) throw new TaskDeletedError(taskID)
 }
 
+export const taskUpdatedTimeSql = sql<number>`max(
+  ${EngineTaskTable.time_created},
+  coalesce((
+    SELECT root.time_updated
+    FROM ${SessionTable} AS root
+    WHERE root.id = ${EngineTaskTable.session_id}
+  ), 0),
+  coalesce((
+    SELECT max(ingress.time_accepted)
+    FROM ${EngineTaskRootIngressTable} AS ingress
+    WHERE ingress.task_id = ${EngineTaskTable.id}
+  ), 0),
+  coalesce((
+    SELECT max(artifact.time_updated)
+    FROM ${EngineArtifactTable} AS artifact
+    WHERE artifact.task_id = ${EngineTaskTable.id}
+  ), 0)
+)`
+
 export function projectTaskRowInTransaction(db: Database.TxOrDb, row: PersistedTaskRow): TaskRow {
   assertTaskNotDeletedInTransaction(db, row.id)
-  const sessionUpdated = row.session_id
-    ? db
-        .select({ timeUpdated: SessionTable.time_updated })
-        .from(SessionTable)
-        .where(eq(SessionTable.id, row.session_id))
-        .get()?.timeUpdated
-    : undefined
-  const latestIngress = db
-    .select({ timeAccepted: EngineTaskRootIngressTable.time_accepted })
-    .from(EngineTaskRootIngressTable)
-    .where(eq(EngineTaskRootIngressTable.task_id, row.id))
-    .orderBy(desc(EngineTaskRootIngressTable.time_accepted), desc(EngineTaskRootIngressTable.id))
-    .limit(1)
-    .get()?.timeAccepted
-  const latestArtifact = db
-    .select({ timeUpdated: EngineArtifactTable.time_updated })
-    .from(EngineArtifactTable)
-    .where(eq(EngineArtifactTable.task_id, row.id))
-    .orderBy(desc(EngineArtifactTable.time_updated), desc(EngineArtifactTable.id))
-    .limit(1)
-    .get()?.timeUpdated
-  const timeUpdated = Math.max(row.time_created, sessionUpdated ?? 0, latestIngress ?? 0, latestArtifact ?? 0)
+  const activity = db.get<{ updated: number }>(sql`
+    SELECT ${taskUpdatedTimeSql} AS updated
+    FROM ${EngineTaskTable}
+    WHERE ${EngineTaskTable.id} = ${row.id}
+  `)
+  if (!activity) throw new Error(`Task activity requires a persisted row for ${row.id}`)
   return {
     ...row,
     time_started: row.time_created,
-    time_updated: timeUpdated,
+    time_updated: activity.updated,
     activity_status: taskActivityStatusInTransaction(db, row.id),
     stopping: isTaskStoppingInTransaction(db, row.id),
   }

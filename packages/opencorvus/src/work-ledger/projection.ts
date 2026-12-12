@@ -11,8 +11,8 @@ import {
   WorkLedgerRow,
   WorkLedgerTaskRow,
 } from "@opencorvus-ai/transport-protocol"
-import { EngineTaskRootIngressTable, EngineTaskTable } from "@/engine/engine.sql"
-import { findTask, listTaskRows, pendingInteractionCounts } from "@/engine/store"
+import { EngineTaskTable } from "@/engine/engine.sql"
+import { findTask, listTaskRows, pendingInteractionCounts, taskUpdatedTimeSql } from "@/engine/store"
 import { missionRecord, missionTaskBinding, type MissionTaskProjectionValue } from "@/mission/projection"
 import { missionSessionFromInfo } from "@/mission/session"
 import { ProjectTable } from "@/project/project.sql"
@@ -84,10 +84,6 @@ type WorkLedgerListInput = {
   cursorPinned?: boolean
   cursorRowKey?: string
   archivedOnly?: boolean
-}
-
-function rowKey(row: { kind: string; id: string }): string {
-  return `${row.kind}:${row.id}`
 }
 
 function searchPattern(search: string | undefined): string | undefined {
@@ -257,27 +253,6 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
             AND mission_root.kind = 'mission'
             AND json_extract(mission_root.metadata, '$.mission.id') = json_extract(${EngineTaskTable.metadata}, '$.mission.id')
         )`
-  const taskActivityUpdated = sql<number>`max(
-    ${EngineTaskTable.time_created},
-    coalesce(
-      (
-        SELECT max(ingress.time_accepted)
-        FROM ${EngineTaskRootIngressTable} AS ingress
-        WHERE ingress.task_id = ${EngineTaskTable.id}
-      ),
-      0
-    ),
-    coalesce(
-      (
-        SELECT max(ev.emitted_at)
-        FROM ${ProtocolEventTable} AS ev
-        WHERE ev.aggregate_type = 'task'
-          AND ev.aggregate_id = ${EngineTaskTable.id}
-          AND ev.type IN ('task.settled', 'task.stop.requested', 'task.stop.settled')
-      ),
-      0
-    )
-  )`
   return Database.use((db) =>
     db.all<WorkLedgerTopRowCandidate>(sql`
       WITH top_rows AS (
@@ -381,7 +356,7 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           COALESCE(task_session.directory, ${ProjectTable.worktree}, '') AS directory,
           ${EngineTaskTable.title} AS title,
           ${EngineTaskTable.time_created} AS created,
-          ${taskActivityUpdated} AS updated
+          ${taskUpdatedTimeSql} AS updated
           ,CASE WHEN ${EngineTaskTable.time_pinned} IS NULL THEN 0 ELSE 1 END AS pinned
         FROM ${EngineTaskTable}
         LEFT JOIN ${SessionTable} AS task_session ON ${EngineTaskTable.session_id} = task_session.id
@@ -453,12 +428,13 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
     const limit = input.limit ?? 50
     const candidates = topRowCandidates({ ...input, limit })
     const interactionCounts = pendingInteractionCounts()
-    const rows = candidates.slice(0, limit).map((candidate) => workLedgerRowFromCandidate(db, candidate, interactionCounts))
-    const last = rows.at(-1)
+    const page = candidates.slice(0, limit)
+    const rows = page.map((candidate) => workLedgerRowFromCandidate(db, candidate, interactionCounts))
+    const last = page.at(-1)
     return {
       rows,
       nextCursor: candidates.length > limit && last
-        ? { updated: last.updated, pinned: last.pinned, rowKey: rowKey(last) }
+        ? { updated: last.updated, pinned: last.pinned === 1, rowKey: last.rowKey }
         : null,
     }
   })
