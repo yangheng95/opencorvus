@@ -3426,10 +3426,10 @@ Multiple selections and custom text within one position count once. The summary,
 answer-list punctuation and numeric formatting follow the current UI locale;
 original question labels and answer values remain unchanged. This presentation
 does not alter the recorded reply or reinterpret blank positions as rejection.
-The retained Question response keeps typed line breaks within its Markdown
-paragraphs and compact answer-list items. This local presentation preserves the
-shared Markdown parser and the original response text; other message surfaces
-keep their existing whitespace contract.
+Human-authored chat messages and retained Question responses keep typed line
+breaks within Markdown paragraphs and compact list items. This also applies
+after queue edits, steering and replay. The shared Markdown parser, stored
+text, code blocks and other participants' formatting stay unchanged.
 Permission approvals and retained requests share the structured scope renderer.
 The canonical ledger Request supplies Tool identity, effect, exact scope and
 available decisions; Task live/history projections use one helper, and standalone

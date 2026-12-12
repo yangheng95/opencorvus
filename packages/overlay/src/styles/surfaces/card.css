@@ -1211,8 +1211,11 @@ body {
 .question-request-history {
   margin-block: var(--ui-gap-xs);
 }
-.question-response .msg-text p,
-.question-response .msg-text li:not(:has(> p)) {
+.question-response .msg-text :is(p, li:not(:has(> p))),
+.chat-bubble-row[data-role="user"]:not([data-participant-author])
+  > .chat-bubble-shell > .chat-bubble > .chat-bubble__body > .chat-bubble__body-inner
+  > .card-message-run > [data-quotation-message] > .msg-text
+  :is(p, li:not(:has(> :is(p, ol, ul, pre, blockquote)))) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
