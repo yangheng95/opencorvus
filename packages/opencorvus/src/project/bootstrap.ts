@@ -58,7 +58,16 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
 
   if (!profile.features.taskControlPlane) {
     // cli-minimal mounts only core AgentLoop, tools, SessionEventLog, Plugin/Hooks,
-    // File, and Truncate — zero Studio control-plane static imports or background daemons.
+    // File, Truncate, durable Bus publication flush, and interrupted permission
+    // attempt reconciliation — zero Studio control-plane static imports or daemons.
+    const [{ Bus }, { PermissionAuthority }] = await Promise.all([
+      import("../bus"),
+      import("@/permission/authority"),
+    ])
+    Bus.resumeDurablePublications()
+    await ProjectOpenLifecycle.stage("permission.reconcile-interrupted-attempts", lifecycleContext, async () => {
+      PermissionAuthority.reconcileInterruptedAttempts()
+    })
     return
   }
 

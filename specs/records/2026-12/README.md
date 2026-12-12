@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [对标 SOTA Harness 深度补齐重构方案（批量多文件 `read`/`glob`、动态能力 64 槽位预算治理、沙箱网络与权限模式对齐、Shell `unset`/`trap` 状态保真及 `cli-minimal`/`ExtensionHost` 恢复闭环）](2026-12-13-sota-harness-alignment-refactor.md)
+
 - [项目记忆维护模型归属调查与提示横幅会话区定位修复方案](2026-12-13-project-memory-banner-conversation-placement.md)
 
 - [侧边栏每轮对话完成未读圆点提醒方案](2026-12-13-work-ledger-turn-unread-dot.md)

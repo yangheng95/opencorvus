@@ -238,6 +238,16 @@ function extractPaths(input: PermissionRuleEvaluationInput): string[] {
       const value = args[key]
       if (typeof value === "string" && value.trim()) paths.push(value)
     }
+    if (Array.isArray(args.files)) {
+      for (const entry of args.files) {
+        if (typeof entry === "string" && entry.trim()) {
+          paths.push(entry)
+        } else if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+          const candidate = (entry as Record<string, unknown>).filePath
+          if (typeof candidate === "string" && candidate.trim()) paths.push(candidate)
+        }
+      }
+    }
     if (typeof args.patchText === "string") {
       for (const match of args.patchText.matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$/gm)) {
         const matched = match[1]?.trim()

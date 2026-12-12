@@ -51,6 +51,7 @@ import {
 } from "@/hooks/runtime"
 import { DeclarativeHooks } from "@/hooks"
 import { ExtensionHost, resolveRuntimeProfile, type ExtensionHostInstance } from "@/runtime/extension-host"
+import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
 
 export type ChatParamsOutput = Parameters<Required<Hooks>["chat.params"]>[1]
 type ChatHeadersOutput = Parameters<Required<Hooks>["chat.headers"]>[1]
@@ -698,6 +699,21 @@ export namespace Plugin {
               }
             })
           }
+        },
+      })
+    }
+    if (host.profile.features.coreTools) {
+      await host.register({
+        id: "builtin:tool-registry",
+        kind: "tool-group",
+        register(ctx) {
+          ctx.registerToolProvider(
+            "builtin:tool-registry",
+            Object.freeze({
+              id: "builtin:tool-registry",
+              listToolIDs: () => GLOBAL_TOOL_IDS,
+            }),
+          )
         },
       })
     }

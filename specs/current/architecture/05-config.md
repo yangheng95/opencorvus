@@ -540,11 +540,11 @@ bytes 派生 revision 并只发布稳定 generation。两者共同覆盖同机�
 `src/runtime/extension-host.ts` 的 `RUNTIME_PROFILES` 与 `resolveRuntimeProfile` 定义两档显式运行时装配档案（可通过 CLI `--profile <id>` 或环境变量 `OPENCORVUS_RUNTIME_PROFILE` 指定，未知档案名直接抛出 `UnknownRuntimeProfileError`）：
 
 - **`studio-full`（默认）**：挂载完整的 Studio、FileWatcher、VCS、Task/Mission 控制面、Automation/Event 调度器、ChannelSupervisor、TerminalProfile 与后台 GC 子系统。
-- **`cli-minimal`**：`src/project/bootstrap.ts` 仅在 `!profile.features.taskControlPlane` 门禁之后通过动态 `import()` 按需加载 Studio 控制面子系统，并严格遵守 `profile.features.terminalProfile` 与 `profile.features.channelSupervisor` 开关；`cli-minimal` 只挂载 `AgentLoop`、核心文件/Shell 工具、`SessionEventLog`、`Plugin` / `DeclarativeHooks`（经 `ExtensionHost`）、`File` 与 `Truncate`，真正避免 Studio 级模块冷启动加载与后台守护。
+- **`cli-minimal`**：`src/project/bootstrap.ts` 仅在 `!profile.features.taskControlPlane` 门禁之后通过动态 `import()` 按需加载 Studio 控制面子系统，并严格遵守 `profile.features.terminalProfile` 与 `profile.features.channelSupervisor` 开关；`cli-minimal` 只挂载 `AgentLoop`、核心文件/Shell 工具（经 `ExtensionHost` 登记 `builtin:tool-registry` Tool Provider）、`SessionEventLog`、`Plugin` / `DeclarativeHooks`（经 `ExtensionHost`）、`File`、`Truncate` 以及核心 `Bus.resumeDurablePublications()` 与 `PermissionAuthority.reconcileInterruptedAttempts()` 恢复闭环，真正避免 Studio 级模块冷启动加载与后台守护。
 
-### 默认 OS 沙箱配置（`sandbox.mode`）
+### 默认 OS 沙箱配置（`sandbox.mode` 与 `sandbox.allow_network`）
 
-未显式设置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时，运行期默认启用 `workspace-write`（`modeSource: "default"`）：macOS（`seatbelt`）与 Linux（`bubblewrap`）提供 OS 内核工作区写隔离，Windows 启用应用层工作区写保护并在 `bash` 上优雅降级为 `windows-process-tree-only`；显式配置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时严格按 fail-closed 契约执行（详见 [security-permission.md](security-permission.md)）。
+未显式设置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时，运行期默认启用 `workspace-write`（`modeSource: "default"`）：macOS（`seatbelt`）与 Linux（`bubblewrap`）提供 OS 内核工作区写隔离，Windows 启用应用层工作区写保护并在 `bash` 上优雅降级为 `windows-process-tree-only`；显式配置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时严格按 fail-closed 契约执行（详见 [security-permission.md](security-permission.md)）。未显式设置 `OPENCORVUS_SANDBOX_NETWORK` 或 `sandbox.allow_network` 且未配置 `allowed_domains` 时，`Sandbox.resolvePolicy` 将默认网络策略与 `permissionMode` 对齐：`permissionMode: "full_access"` 默认 `allowNetwork: true`（同时保留内核级工作区写隔离与敏感路径遮蔽），`permissionMode: "ask"`（或未传 `permissionMode`）保持 fail-closed `allowNetwork: false`；一旦配置非空 `allowed_domains` 则默认 `allowNetwork: false` 以强制经由白名单代理出网。
 
 ## 相关文档
 

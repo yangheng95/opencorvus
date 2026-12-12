@@ -1,4 +1,4 @@
 - Fast file pattern matching tool that works with any codebase size
-- Supports glob patterns like "**/*.js" or "src/**/*.ts"
-- Returns matching file paths sorted by modification time
-- Use this tool when you need to find files by name patterns
+- Supports single `pattern` (e.g. `"src/**/*.ts"`) or batch `patterns` (up to 16 patterns in one traversal, e.g. `["src/**/*.ts", "test/**/*.test.ts"]`)
+- Returns deduplicated matching file paths sorted by modification time
+- Use `patterns` to batch multiple filename lookups into a single tool call

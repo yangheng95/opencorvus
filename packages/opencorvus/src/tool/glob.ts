@@ -10,7 +10,16 @@ import { assertExternalDirectory } from "./external-directory"
 export const GlobTool = Tool.define("glob", {
   description: DESCRIPTION,
   parameters: z.object({
-    pattern: z.string().describe("The glob pattern to match files against"),
+    pattern: z
+      .string()
+      .optional()
+      .describe("Single glob pattern to match files against (provide either `pattern` or `patterns`)"),
+    patterns: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(16)
+      .optional()
+      .describe("Batch list of 1..16 glob patterns to match in one Ripgrep traversal (provide either `pattern` or `patterns`)"),
     path: z
       .string()
       .optional()
@@ -19,6 +28,20 @@ export const GlobTool = Tool.define("glob", {
       ),
   }),
   async execute(params, ctx) {
+    const hasSingle = typeof params.pattern === "string" && params.pattern.trim().length > 0
+    const hasBatch = Array.isArray(params.patterns) && params.patterns.length > 0
+    if (hasSingle && hasBatch) {
+      throw new Error("Provide either `pattern` or `patterns`, not both.")
+    }
+    if (!hasSingle && !hasBatch) {
+      throw new Error("Either `pattern` (non-empty string) or `patterns` (non-empty array of glob strings) is required.")
+    }
+    const activePatterns = hasBatch
+      ? [...new Set(params.patterns!.map((item) => item.trim()).filter(Boolean))]
+      : [params.pattern!]
+    if (activePatterns.length === 0) {
+      throw new Error("At least one non-empty glob pattern is required.")
+    }
 
     let search = params.path ?? Instance.directory
     // On win32, translate Git Bash / Cygwin / WSL mount paths
@@ -34,22 +57,25 @@ export const GlobTool = Tool.define("glob", {
 
     const limit = 100
     const files: Array<{ path: string; mtime: number }> = []
+    const seenPaths = new Set<string>()
     let truncated = false
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
     const matches = executionAuthority.kind === "task"
       ? Ripgrep.filesForTask({
           cwd: search,
-          glob: [params.pattern],
+          glob: activePatterns,
           signal: ctx.abort,
           taskID: executionAuthority.taskID,
         })
-      : Ripgrep.filesForHost({ cwd: search, glob: [params.pattern], signal: ctx.abort })
+      : Ripgrep.filesForHost({ cwd: search, glob: activePatterns, signal: ctx.abort })
     for await (const file of matches) {
+      const full = path.resolve(search, file)
+      if (seenPaths.has(full)) continue
       if (files.length >= limit) {
         truncated = true
         break
       }
-      const full = path.resolve(search, file)
+      seenPaths.add(full)
       const stats = Filesystem.stat(full)?.mtime.getTime() ?? 0
       files.push({
         path: full,

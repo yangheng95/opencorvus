@@ -2,6 +2,7 @@ import z from "zod"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { ReadToolResultFacts, attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 import * as path from "path"
+import { realpath } from "node:fs/promises"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
 import { File } from "../file"
@@ -12,7 +13,12 @@ import { InstructionPrompt } from "../session/instruction"
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
 import { redactInlinePayloads } from "../util/inline-base64"
-import { DEFAULT_TEXT_FILE_LIMIT, readTextFilePageContent, renderTextFilePage } from "./text-file"
+import {
+  DEFAULT_TEXT_FILE_LIMIT,
+  MAX_TEXT_FILE_PAGE_BYTES,
+  readTextFilePageContent,
+  renderTextFilePage,
+} from "./text-file"
 import { executionFiles } from "./execution-files"
 import { fileSource } from "./source"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-artifact/profile-registry"
@@ -55,20 +61,84 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
 }
 
 const READ_TOOL_DESCRIPTION = DESCRIPTION
+const BatchReadFileEntry = z.object({
+  filePath: z
+    .string()
+    .describe("A path relative to the current workspace directory (or an in-workspace absolute path)"),
+  offset: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .describe("1-indexed line or directory entry number to start from")
+    .optional(),
+  column: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(Number.MAX_SAFE_INTEGER)
+    .describe("1-based UTF-16 column within the offset text line (default 1, text files only)")
+    .optional(),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .describe("Maximum number of lines or directory entries to read for this entry")
+    .optional(),
+})
+
 const ReadToolParameters = z.object({
   filePath: z
     .string()
     .describe(
-      "A path relative to the current Task directory, or an absolute path when the caller already has that exact native path",
-    ),
+      "A path relative to the current Task directory, or an absolute path when the caller already has that exact native path (provide either `filePath` or `files`)",
+    )
+    .optional(),
+  files: z
+    .array(BatchReadFileEntry)
+    .min(1)
+    .max(16)
+    .describe(
+      "Batch read 1..16 in-workspace text files or directories in a single tool call, sharing the 50 KB / 2000-line output budget fairly and registering FileTime read state for every read file (provide either `filePath` or `files`)",
+    )
+    .optional(),
   asAttachment: z.boolean().describe(
-    "Save the complete original file bytes as an immutable project attachment, returning its canonical source and a downloadUrl that preserves this file's original filename. Use downloadUrl to deliver an existing local file, including an archive or other binary file, without decoding its contents. This is a whole-file snapshot; offset and limit do not apply.",
+    "Save the complete original file bytes as an immutable project attachment, returning its canonical source and a downloadUrl that preserves this file's original filename. Use downloadUrl to deliver an existing local file, including an archive or other binary file, without decoding its contents. This is a whole-file snapshot; offset and limit do not apply. Single `filePath` mode only.",
   ).optional(),
-  offset: z.coerce.number().int().min(1).describe("The line or directory entry number to start from (1-indexed)").optional(),
+  offset: z.coerce.number().int().min(1).describe("The line or directory entry number to start from (1-indexed, single `filePath` mode)").optional(),
   column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
     .describe("1-based UTF-16 column within the offset text line (default 1). Follow the returned offset and column to continue a long line; columns beyond 1 return only that line. Text files only.").optional(),
-  limit: z.coerce.number().int().min(1).describe("The maximum number of lines or directory entries to read (defaults to 2000)").optional(),
+  limit: z.coerce.number().int().min(1).describe("The maximum number of lines or directory entries to read (defaults to 2000, single `filePath` mode)").optional(),
 })
+
+async function resolveThroughAncestorRealpath(target: string): Promise<string> {
+  let current = path.resolve(target)
+  const missingSegments: string[] = []
+  while (true) {
+    try {
+      return path.resolve(await realpath(current), ...missingSegments)
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+      const parent = path.dirname(current)
+      if (parent === current) throw error
+      missingSegments.unshift(path.basename(current))
+      current = parent
+    }
+  }
+}
+
+async function assertBatchWorkspaceContained(filepath: string): Promise<void> {
+  const [canonicalDir, canonicalWorktree, canonicalTarget] = await Promise.all([
+    resolveThroughAncestorRealpath(Instance.directory),
+    resolveThroughAncestorRealpath(Instance.worktree),
+    resolveThroughAncestorRealpath(filepath),
+  ])
+  if (!Filesystem.contains(canonicalDir, canonicalTarget) && !Filesystem.contains(canonicalWorktree, canonicalTarget)) {
+    throw new Error(
+      `Batch 'files' read is restricted to paths within the current project workspace (${filepath}). Use single 'filePath' to request an external read through permission authorization.`,
+    )
+  }
+}
 
 export const ReadTool = Tool.define("read", {
   description: READ_TOOL_DESCRIPTION,
@@ -82,7 +152,197 @@ export const ReadTool = Tool.define("read", {
         : undefined,
   }),
   async execute(params, ctx) {
-    let filepath = params.filePath
+    const hasSingle = typeof params.filePath === "string"
+    const hasBatch = Array.isArray(params.files) && params.files.length > 0
+    if (hasSingle && hasBatch) {
+      throw new Error("Provide either `filePath` or `files`, not both.")
+    }
+    if (!hasSingle && !hasBatch) {
+      throw new Error("Either `filePath` or `files` (non-empty array) is required.")
+    }
+    if (hasBatch) {
+      if (params.asAttachment) {
+        throw new Error("`asAttachment` is only supported with single `filePath`, not batch `files`.")
+      }
+      if (params.offset !== undefined || params.column !== undefined || params.limit !== undefined) {
+        throw new Error("Top-level `offset`, `column`, and `limit` apply only to single `filePath`; specify them per entry in `files`.")
+      }
+      const entries = params.files!
+      const fsAdapter = executionFiles(ctx)
+      const sections: string[] = []
+      const previewParts: string[] = []
+      const loadedPaths = new Set<string>()
+      const loadedContents: string[] = []
+      const sources: ReturnType<typeof fileSource>[] = []
+      let remainingBytes = MAX_TEXT_FILE_PAGE_BYTES
+      let remainingLines = DEFAULT_READ_LIMIT
+      let totalReadLines = 0
+      let totalSourceLines = 0
+      let anyTruncated = false
+
+      for (let idx = 0; idx < entries.length; idx++) {
+        ctx.abort.throwIfAborted()
+        const entry = entries[idx]!
+        let filepath = entry.filePath
+        const viaAttachment = resolveAttachmentPath(filepath)
+        if (viaAttachment !== undefined) {
+          if (viaAttachment.projectID !== Instance.project.id) {
+            throw new Error(
+              `Batch 'files' read cannot access cross-project attachment ${entry.filePath}. Use single 'filePath'.`,
+            )
+          }
+          filepath = viaAttachment.path
+        } else if (!path.isAbsolute(filepath)) {
+          filepath = path.resolve(Instance.directory, filepath)
+        }
+        await assertBatchWorkspaceContained(filepath)
+        const stat = await taskFileStatOrMissing(() => fsAdapter.stat(filepath))
+        await assertExternalDirectory(ctx, filepath, {
+          bypass: Boolean(ctx.extra?.["bypassCwdCheck"]),
+          kind: stat?.isDirectory() ? "directory" : "file",
+        })
+        if (!stat) {
+          throw new File.EntryNotFoundError({
+            path: filepath,
+            message: `File not found: ${filepath}`,
+          })
+        }
+
+        const remainingCount = entries.length - idx
+        const entryMaxBytes = Math.max(1024, Math.floor(remainingBytes / remainingCount))
+        const entryLineBudget = Math.max(20, Math.floor(remainingLines / remainingCount))
+        const effectiveLimit = entry.limit !== undefined ? Math.min(entry.limit, entryLineBudget) : entryLineBudget
+
+        if (stat.isDirectory()) {
+          if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
+          const dirents = await fsAdapter.readdir(filepath, { withFileTypes: true })
+          const dirEntries = await Promise.all(
+            dirents.map(async (dirent) => {
+              if (dirent.isDirectory()) return dirent.name + "/"
+              if (dirent.isSymbolicLink()) {
+                const target = await fsAdapter.stat(path.join(filepath, dirent.name)).catch(() => undefined)
+                if (target?.isDirectory()) return dirent.name + "/"
+              }
+              return dirent.name
+            }),
+          )
+          dirEntries.sort((a, b) => a.localeCompare(b))
+          const offset = entry.offset ?? 1
+          const start = offset - 1
+          const sliced = dirEntries.slice(start, start + effectiveLimit)
+          const truncated = start + sliced.length < dirEntries.length
+          if (truncated) anyTruncated = true
+          totalReadLines += sliced.length
+          totalSourceLines += dirEntries.length
+          remainingLines = Math.max(20, remainingLines - sliced.length)
+          const block = [
+            `<path>${filepath}</path>`,
+            `<type>directory</type>`,
+            `<entries>`,
+            sliced.join("\n"),
+            truncated
+              ? `\n(Showing ${sliced.length} of ${dirEntries.length} entries. Use 'offset' parameter to read beyond entry ${offset + sliced.length})`
+              : `\n(${dirEntries.length} entries)`,
+            `</entries>`,
+          ].join("\n")
+          remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
+          sections.push(block)
+          previewParts.push(`${path.relative(Instance.worktree, filepath)}/ (${sliced.length}/${dirEntries.length})`)
+          continue
+        }
+
+        const original = viaAttachment
+          ? await AttachmentStore.readReference(viaAttachment.projectID, viaAttachment.name)
+          : undefined
+        const mime = original?.mime ?? Filesystem.mimeType(filepath)
+        const mediaType = baseMediaType(mime)
+        const isOffice = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).some((profile) =>
+          profile.mimeTypes.includes(mediaType),
+        )
+        const isImage =
+          mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet"
+        const isPdf = mediaType === "application/pdf"
+        if (isOffice || isImage || isPdf) {
+          throw new Error(
+            `Batch 'files' read supports text files and directories only; read binary/media file ${filepath} individually via single 'filePath'.`,
+          )
+        }
+
+        const entryTitle = original
+          ? (original.filename ?? AttachmentStore.displayFilename(original))
+          : path.relative(Instance.worktree, filepath)
+        const instructions = await InstructionPrompt.resolve(ctx.messages, filepath, ctx.messageID)
+        for (const inst of instructions) {
+          if (!loadedPaths.has(inst.filepath)) {
+            loadedPaths.add(inst.filepath)
+            loadedContents.push(inst.content)
+          }
+        }
+        const bytes = await fsAdapter.readFile(filepath)
+        const page = readTextFilePageContent(
+          bytes,
+          {
+            offset: entry.offset,
+            column: entry.column,
+            limit: effectiveLimit,
+            maxBytes: entryMaxBytes,
+          },
+          filepath,
+          original?.mime,
+        )
+        if (page.truncated || (entry.limit !== undefined && effectiveLimit < entry.limit && page.lastReadLine < page.totalLines)) {
+          anyTruncated = true
+        }
+        totalReadLines += page.lines
+        totalSourceLines += page.totalLines
+        remainingLines = Math.max(20, remainingLines - page.lines)
+        const renderedPage = renderTextFilePage(page)
+        const block = [`<path>${filepath}</path>`, `<type>file</type>`, "<content>", renderedPage, "</content>"].join("\n")
+        remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
+        sections.push(block)
+        const snippet = redactInlinePayloads(page.raw.slice(0, 5).join("\n"))
+        previewParts.push(`${entryTitle} (${page.lines}/${page.totalLines} lines)`)
+        FileTime.read(ctx.sessionID, filepath, bytes)
+        sources.push(
+          fileSource({
+            path: filepath,
+            title: entryTitle,
+            provider: "opencorvus-read",
+            ...(viaAttachment ? { origin: "attachment" as const } : {}),
+            ...(citedReadRange(page) ?? {}),
+            snippet,
+          }),
+        )
+      }
+
+      let output = sections.join("\n\n")
+      if (loadedContents.length > 0) {
+        output += `\n\n<system-reminder>\n${loadedContents.join("\n\n")}\n</system-reminder>`
+      }
+      output = redactInlinePayloads(output)
+      const firstRel = path.relative(Instance.worktree, path.isAbsolute(entries[0]!.filePath) ? entries[0]!.filePath : path.resolve(Instance.directory, entries[0]!.filePath))
+      const title = entries.length === 1 ? firstRel : `${entries.length} files (${firstRel}, ...)`
+      const preview = previewParts.slice(0, 10).join("\n")
+      return {
+        title,
+        output,
+        metadata: {
+          preview,
+          truncated: anyTruncated,
+          batchCount: entries.length,
+          loaded: [...loadedPaths],
+          ...ReadToolResultFacts.parse({
+            readType: "text",
+            offset: 1,
+            lines: totalReadLines,
+            totalLines: totalSourceLines,
+          }),
+        },
+        ...(sources.length > 0 ? { sources } : {}),
+      }
+    }
+
+    let filepath = params.filePath!
     const viaAttachment = resolveAttachmentPath(filepath)
     if (viaAttachment !== undefined) {
       filepath = viaAttachment.path

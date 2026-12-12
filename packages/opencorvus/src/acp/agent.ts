@@ -149,6 +149,70 @@ function decodeAcpSessionListCursor(cursor: string): AcpSessionListCursor {
   return { updated, sessionID }
 }
 
+export function extractAcpEditDiffContent(state: {
+  readonly input?: unknown
+  readonly metadata?: unknown
+}): Extract<ToolCallContent, { type: "diff" }> {
+  const rawInput = state.input
+  const input: Record<string, unknown> =
+    rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? (rawInput as Record<string, unknown>) : {}
+  const rawMeta = state.metadata
+  const meta: Record<string, unknown> =
+    rawMeta && typeof rawMeta === "object" && !Array.isArray(rawMeta) ? (rawMeta as Record<string, unknown>) : {}
+  const rawFilediff = meta["filediff"]
+  const filediff: Record<string, unknown> | undefined =
+    rawFilediff && typeof rawFilediff === "object" && !Array.isArray(rawFilediff)
+      ? (rawFilediff as Record<string, unknown>)
+      : undefined
+
+  const filePath =
+    typeof input["filePath"] === "string"
+      ? input["filePath"]
+      : typeof filediff?.["file"] === "string"
+        ? (filediff["file"] as string)
+        : ""
+
+  if (filediff && typeof filediff["before"] === "string" && typeof filediff["after"] === "string") {
+    return {
+      type: "diff",
+      path: filePath,
+      oldText: filediff["before"],
+      newText: filediff["after"],
+    }
+  }
+
+  if (Array.isArray(input["edits"]) && input["edits"].length > 0) {
+    const oldBlocks: string[] = []
+    const newBlocks: string[] = []
+    for (const entry of input["edits"]) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
+      const hunk = entry as Record<string, unknown>
+      if (typeof hunk["oldString"] === "string") oldBlocks.push(hunk["oldString"])
+      if (typeof hunk["newString"] === "string") newBlocks.push(hunk["newString"])
+    }
+    return {
+      type: "diff",
+      path: filePath,
+      oldText: oldBlocks.join("\n...\n"),
+      newText: newBlocks.join("\n...\n"),
+    }
+  }
+
+  const oldText = typeof input["oldString"] === "string" ? input["oldString"] : ""
+  const newText =
+    typeof input["newString"] === "string"
+      ? input["newString"]
+      : typeof input["content"] === "string"
+        ? input["content"]
+        : ""
+  return {
+    type: "diff",
+    path: filePath,
+    oldText,
+    newText,
+  }
+}
+
 function attachmentSourceUri(sdk: OpenCorvusClient, url: string): string {
   return AttachmentStore.nameFromUrl(url) ? sdk.resourceUrl(url) : url
 }
@@ -458,25 +522,7 @@ export namespace ACP {
                 if (kind === "edit") {
                   // P0 (commit f4b08c75b) relaxed ToolStatePending/Running/
                   // Error.input to `z.unknown()`. Narrow before keyed access.
-                  const rawInput = part.state.input
-                  const input: Record<string, unknown> =
-                    rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)
-                      ? (rawInput as Record<string, unknown>)
-                      : {}
-                  const filePath = typeof input["filePath"] === "string" ? input["filePath"] : ""
-                  const oldText = typeof input["oldString"] === "string" ? input["oldString"] : ""
-                  const newText =
-                    typeof input["newString"] === "string"
-                      ? input["newString"]
-                      : typeof input["content"] === "string"
-                        ? input["content"]
-                        : ""
-                  content.push({
-                    type: "diff",
-                    path: filePath,
-                    oldText,
-                    newText,
-                  })
+                  content.push(extractAcpEditDiffContent(part.state))
                 }
 
                 if (
@@ -1059,25 +1105,7 @@ export namespace ACP {
               if (kind === "edit") {
                 // P0 (commit f4b08c75b) relaxed ToolStatePending/Running/
                 // Error.input to `z.unknown()`. Narrow before field access.
-                const rawInput = toolPart.state.input
-                const input: Record<string, unknown> =
-                  rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)
-                    ? (rawInput as Record<string, unknown>)
-                    : {}
-                const filePath = typeof input["filePath"] === "string" ? input["filePath"] : ""
-                const oldText = typeof input["oldString"] === "string" ? input["oldString"] : ""
-                const newText =
-                  typeof input["newString"] === "string"
-                    ? input["newString"]
-                    : typeof input["content"] === "string"
-                      ? input["content"]
-                      : ""
-                content.push({
-                  type: "diff",
-                  path: filePath,
-                  oldText,
-                  newText,
-                })
+                content.push(extractAcpEditDiffContent(toolPart.state))
               }
 
               if (
@@ -1820,7 +1848,20 @@ export namespace ACP {
     const filePath = typeof input["filePath"] === "string" ? input["filePath"] : ""
     const dirPath = typeof input["path"] === "string" ? input["path"] : ""
     switch (tool) {
-      case "read":
+      case "read": {
+        if (filePath) return [{ path: filePath }]
+        if (Array.isArray(input["files"])) {
+          return input["files"].flatMap((item) => {
+            if (typeof item === "string" && item.trim()) return [{ path: item }]
+            if (item && typeof item === "object" && !Array.isArray(item)) {
+              const entryPath = (item as Record<string, unknown>)["filePath"]
+              if (typeof entryPath === "string" && entryPath.trim()) return [{ path: entryPath }]
+            }
+            return []
+          })
+        }
+        return []
+      }
       case "edit":
       case "write":
         return filePath ? [{ path: filePath }] : []

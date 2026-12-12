@@ -95,6 +95,7 @@ function update(
   input: {
     cwd?: string
     envDelta?: Record<string, string>
+    unsetKeys?: readonly string[]
     projectRoot: string
   },
 ): SessionShellSnapshot {
@@ -113,6 +114,14 @@ function update(
   const normToKey = new Map<string, string>()
   for (const existingKey of Object.keys(nextEnv)) {
     normToKey.set(normalizeKey(existingKey), existingKey)
+  }
+  for (const unsetKey of input.unsetKeys ?? []) {
+    const norm = normalizeKey(unsetKey)
+    const priorKey = normToKey.get(norm)
+    if (priorKey !== undefined) {
+      delete nextEnv[priorKey]
+      normToKey.delete(norm)
+    }
   }
   for (const [key, value] of Object.entries(input.envDelta ?? {})) {
     if (!isPersistableEnvKey(key)) continue
@@ -148,12 +157,20 @@ function wrapCommandForCapture(command: string, marker: string): string {
   const startTag = `___OC_SHELL_STATE_${marker}_START___`
   const endTag = `___OC_SHELL_STATE_${marker}_END___`
   // Use a POSIX EXIT trap so state capture still runs when the user command calls `exit N`
-  // or aborts early under `set -e`, and emit NUL-delimited `env -0` records when supported
-  // so multiline environment variable values never corrupt line splitting.
+  // or aborts early under `set -e`, chain user-installed EXIT traps on Bash/Zsh via a
+  // `builtin trap` shim so user cleanup scripts cannot overwrite state capture, and emit
+  // NUL-delimited `env -0` records when supported so multiline values never corrupt parsing.
   return [
+    `__oc_user_exit_trap=""`,
     `__oc_state_capture() {`,
     `  __oc_rc=$?`,
+    `  if [ -n "\${BASH_VERSION:-}\${ZSH_VERSION:-}" ]; then`,
+    `    unset -f trap 2>/dev/null || true`,
+    `  fi`,
     `  trap - EXIT`,
+    `  if [ -n "$__oc_user_exit_trap" ]; then`,
+    `    eval "$__oc_user_exit_trap"`,
+    `  fi`,
     `  printf '\\n%s\\n' '${startTag}'`,
     `  printf 'CWD=%s\\0' "$(pwd)"`,
     `  if env -0 >/dev/null 2>&1; then env -0; else env; fi`,
@@ -161,6 +178,29 @@ function wrapCommandForCapture(command: string, marker: string): string {
     `  exit $__oc_rc`,
     `}`,
     `trap '__oc_state_capture' EXIT`,
+    `if [ -n "\${BASH_VERSION:-}\${ZSH_VERSION:-}" ]; then`,
+    `  trap() {`,
+    `    if [ "$#" -ge 2 ]; then`,
+    `      __oc_last=""`,
+    `      for __oc_arg in "$@"; do __oc_last="$__oc_arg"; done`,
+    `      case "$__oc_last" in`,
+    `        EXIT|0|SIGEXIT)`,
+    `          if [ "$1" = "-" ]; then`,
+    `            __oc_user_exit_trap=""`,
+    `          elif [ "$1" != "-p" ] && [ "$1" != "-l" ]; then`,
+    `            __oc_user_exit_trap="$1"`,
+    `          else`,
+    `            builtin trap "$@"`,
+    `            return $?`,
+    `          fi`,
+    `          builtin trap '__oc_state_capture' EXIT`,
+    `          return 0`,
+    `          ;;`,
+    `      esac`,
+    `    fi`,
+    `    builtin trap "$@"`,
+    `  }`,
+    `fi`,
     command,
   ].join("\n")
 }
@@ -171,16 +211,16 @@ function extractAndApply(input: {
   marker: string
   baselineEnv: NodeJS.ProcessEnv
   projectRoot: string
-}): { cleanStdout: string; capturedCwd?: string; envDeltaCount: number } {
+}): { cleanStdout: string; capturedCwd?: string; envDeltaCount: number; unsetCount: number } {
   const startTag = `___OC_SHELL_STATE_${input.marker}_START___`
   const endTag = `___OC_SHELL_STATE_${input.marker}_END___`
   const startIdx = input.stdout.lastIndexOf(startTag)
   if (startIdx === -1) {
-    return { cleanStdout: input.stdout, envDeltaCount: 0 }
+    return { cleanStdout: input.stdout, envDeltaCount: 0, unsetCount: 0 }
   }
   const endIdx = input.stdout.indexOf(endTag, startIdx + startTag.length)
   if (endIdx === -1) {
-    return { cleanStdout: input.stdout, envDeltaCount: 0 }
+    return { cleanStdout: input.stdout, envDeltaCount: 0, unsetCount: 0 }
   }
 
   const block = input.stdout.slice(startIdx + startTag.length, endIdx)
@@ -195,6 +235,7 @@ function extractAndApply(input: {
 
   let capturedCwd: string | undefined
   const envDelta: Record<string, string> = {}
+  const observedNormKeys = new Set<string>()
   const usesNul = block.includes("\0")
   const records = usesNul
     ? block.replace(/^\r?\n/, "").split("\0")
@@ -211,19 +252,32 @@ function extractAndApply(input: {
     const key = record.slice(0, eqIdx)
     const value = record.slice(eqIdx + 1)
     if (!isPersistableEnvKey(key)) continue
+    observedNormKeys.add(normalizeKey(key))
     if (baselineByNorm.get(normalizeKey(key)) === value) continue
     envDelta[key] = value
+  }
+
+  const unsetKeys: string[] = []
+  if (capturedCwd !== undefined) {
+    const priorEnv = snapshots.get(input.sessionID)?.env ?? {}
+    for (const savedKey of Object.keys(priorEnv)) {
+      if (!observedNormKeys.has(normalizeKey(savedKey))) {
+        unsetKeys.push(savedKey)
+      }
+    }
   }
 
   const saved = update(input.sessionID, {
     cwd: capturedCwd,
     envDelta,
+    unsetKeys,
     projectRoot: input.projectRoot,
   })
   return {
     cleanStdout,
     capturedCwd: saved.cwd,
     envDeltaCount: Object.keys(envDelta).length,
+    unsetCount: unsetKeys.length,
   }
 }
 

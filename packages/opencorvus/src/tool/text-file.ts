@@ -7,8 +7,12 @@ import { createTextDecoder, textEncoding } from "@opencorvus-ai/util/text-decodi
 
 export const DEFAULT_TEXT_FILE_LIMIT = 2000
 const MAX_LINE_LENGTH = 2000
-const MAX_BYTES = 50 * 1024
-const MAX_BYTES_LABEL = `${MAX_BYTES / 1024} KB`
+export const MAX_TEXT_FILE_PAGE_BYTES = 50 * 1024
+const MAX_BYTES = MAX_TEXT_FILE_PAGE_BYTES
+
+function formatByteCapLabel(byteCap: number): string {
+  return byteCap % 1024 === 0 ? `${byteCap / 1024} KB` : `${byteCap} bytes`
+}
 
 export type TextFilePage = {
   raw: string[]
@@ -24,9 +28,10 @@ export type TextFilePage = {
   lineContinues: boolean
   truncated: boolean
   truncatedByBytes: boolean
+  maxBytes?: number
 }
 
-type TextFilePageInput = { offset?: number; limit?: number; column?: number }
+type TextFilePageInput = { offset?: number; limit?: number; column?: number; maxBytes?: number }
 
 export class BinaryTextFileError extends Error {
   readonly code = "BINARY_TEXT_FILE"
@@ -140,6 +145,7 @@ function textFilePageCollector(input: TextFilePageInput) {
   const limit = input.limit ?? DEFAULT_TEXT_FILE_LIMIT
   const offset = input.offset ?? 1
   const column = input.column ?? 1
+  const maxBytes = input.maxBytes !== undefined && input.maxBytes > 0 ? input.maxBytes : MAX_BYTES
   if (!Number.isSafeInteger(column) || column < 1) throw new Error("Column must be a positive safe integer")
   const start = offset - 1
   const raw: string[] = []
@@ -169,7 +175,7 @@ function textFilePageCollector(input: TextFilePageInput) {
       if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--
       const line = text.slice(begin, end)
       const size = Buffer.byteLength(line, "utf8") + (raw.length > 0 ? 1 : 0)
-      if (bytes + size > MAX_BYTES) {
+      if (bytes + size > maxBytes) {
         truncatedByBytes = true
         return
       }
@@ -199,6 +205,7 @@ function textFilePageCollector(input: TextFilePageInput) {
         lineContinues,
         truncated: lineContinues || lastReadLine < lines,
         truncatedByBytes,
+        maxBytes,
       }
     },
   }
@@ -269,7 +276,8 @@ export function renderTextFilePage(page: TextFilePage) {
       : `End of file - total ${page.totalLines} lines`
     output += `\n\n(Showing line ${page.offset}, columns ${page.column}-${page.lastReadColumn}. ${end})`
   } else if (page.truncatedByBytes) {
-    output += `\n\n(Output capped at ${MAX_BYTES_LABEL}. Showing lines ${page.offset}-${page.lastReadLine}. Use offset=${page.nextOffset} to continue.)`
+    const capLabel = formatByteCapLabel(page.maxBytes ?? MAX_BYTES)
+    output += `\n\n(Output capped at ${capLabel}. Showing lines ${page.offset}-${page.lastReadLine}. Use offset=${page.nextOffset} to continue.)`
   } else if (page.truncated) {
     output += `\n\n(Showing lines ${page.offset}-${page.lastReadLine} of ${page.totalLines}. Use offset=${page.nextOffset} to continue.)`
   } else {

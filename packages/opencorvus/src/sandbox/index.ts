@@ -469,6 +469,7 @@ function resolvePolicy(
     env?: NodeJS.ProcessEnv
     cwd?: string
     backend?: SandboxBackendInfo
+    permissionMode?: "full_access" | "ask"
   },
 ): SandboxPolicy {
   const env = options?.env ?? process.env
@@ -495,6 +496,11 @@ function resolvePolicy(
         : "full-access"
   }
 
+  const envDomains = env.OPENCORVUS_SANDBOX_ALLOWED_DOMAINS?.split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const allowedDomains = envDomains && envDomains.length > 0 ? envDomains : (cfg?.allowed_domains ?? [])
+
   const rawEnvNet = env.OPENCORVUS_SANDBOX_NETWORK?.trim().toLowerCase()
   const envNet =
     rawEnvNet === "1" || rawEnvNet === "true" || rawEnvNet === "yes"
@@ -502,12 +508,9 @@ function resolvePolicy(
       : rawEnvNet === "0" || rawEnvNet === "false" || rawEnvNet === "no"
         ? false
         : undefined
-  const allowNetwork = envNet ?? cfg?.allow_network ?? false
-
-  const envDomains = env.OPENCORVUS_SANDBOX_ALLOWED_DOMAINS?.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)
-  const allowedDomains = envDomains && envDomains.length > 0 ? envDomains : (cfg?.allowed_domains ?? [])
+  const defaultAllowNetwork =
+    allowedDomains.length > 0 ? false : options?.permissionMode === "full_access"
+  const allowNetwork = envNet ?? cfg?.allow_network ?? defaultAllowNetwork
 
   return SandboxPolicySchema.parse({
     mode,

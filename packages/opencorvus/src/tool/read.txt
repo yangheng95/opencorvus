@@ -2,6 +2,7 @@ Read a file or directory from the local filesystem. If the path does not exist, 
 
 Usage:
 - Prefer a path relative to the current Task directory. Use an absolute path only when the exact operating-system-native path is already present in visible context; never invent a conventional workspace root.
+- Batch reading: to inspect multiple in-workspace text files or directories in a single step, pass `files: [{ filePath: "src/a.ts" }, { filePath: "src/b.ts", offset: 1, limit: 200 }]` (up to 16 entries) instead of issuing sequential single-file calls. Every read text file in `files` registers its revision for subsequent `edit` calls and shares the 50 KB / 2000-line output budget fairly with per-file continuation cursors. Reserve single `filePath` for external paths outside the workspace, binary/image/PDF/Office files, or `asAttachment: true`.
 - By default, this tool returns up to 2000 lines from the start of the file.
 - The offset parameter is a positive integer line or directory entry number to start from (1-indexed); limit is a positive integer upper bound.
 - Follow the returned offset and column to continue reading. A long text line is paged in windows of up to 2000 UTF-16 code units without splitting a complete Unicode character. Column is a positive 1-based UTF-16 position within the offset line, defaults to 1, and is only available for text files. A column beyond 1 returns only that physical line; after finishing it, continue at the next line as indicated.

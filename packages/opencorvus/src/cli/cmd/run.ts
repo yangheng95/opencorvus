@@ -81,7 +81,11 @@ function renderToolPartDefault(part: ToolPart) {
 
 function glob(info: ToolProps<typeof GlobTool>) {
   const root = info.input.path ?? ""
-  const title = `Glob "${info.input.pattern}"`
+  const label =
+    Array.isArray(info.input.patterns) && info.input.patterns.length > 0
+      ? info.input.patterns.join(", ")
+      : (info.input.pattern ?? "")
+  const title = `Glob "${label}"`
   const suffix = root ? `in ${normalizePath(root)}` : ""
   const num = info.metadata.count
   const description =
@@ -116,9 +120,18 @@ function list(info: ToolProps<typeof ListTool>) {
 }
 
 function read(info: ToolProps<typeof ReadTool>) {
-  const file = normalizePath(info.input.filePath)
+  if (Array.isArray(info.input.files) && info.input.files.length > 0) {
+    const names = info.input.files.map((item) => normalizePath(item.filePath))
+    const label = names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2} more`
+    inline({
+      icon: "→",
+      title: `Read ${label}`,
+    })
+    return
+  }
+  const file = normalizePath(info.input.filePath ?? "")
   const pairs = Object.entries(info.input).filter(([key, value]) => {
-    if (key === "filePath") return false
+    if (key === "filePath" || key === "files") return false
     return typeof value === "string" || typeof value === "number" || typeof value === "boolean"
   })
   const description = pairs.length ? `[${pairs.map(([key, value]) => `${key}=${value}`).join(", ")}]` : undefined
