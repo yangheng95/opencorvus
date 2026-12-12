@@ -285,8 +285,10 @@ SDK 命名空间映射，辅助调用不得使用空选项遗漏 `store` 等服�
 流式输出，替换整个 `streamText` 返回值只能验证局部消费行为。
 
 原生 OpenAI / Azure OpenAI 在复杂 Tool surface 上采用单步串行 function-call 策略。凡
-`requiresSerializedOpenAIToolCalls(model)` 为真且当前请求携带 Tool，参数转换层必须在进入
-`providerOptions()` 命名空间封装前设置 `parallelToolCalls: false`。这是 `tool-call-policy.ts` 拥有的
+`requiresSerializedOpenAIToolCalls(model, activeToolCount)` 对最终可用工具集为真，参数转换层必须在进入
+`providerOptions()` 命名空间封装前设置 `parallelToolCalls: false`。提示装配器使用同一判定，
+在稳定指令段说明每次响应至多一次直接调用。工具内部按其契约执行的批量操作保持独立。
+这是 `tool-call-policy.ts` 拥有的
 Provider 执行策略，不是 Structured Outputs 或 `tools[].strict` 声明；Provider-bound schema 继续作为
 best-effort function definition，并由 canonical Zod schema 在执行前完成最终校验与默认值 materialization。
 对象联合的提供方物化沿同一个数据入口处理：递归读取anyOf/oneOf的对象叶候选，本地引用始终对原声明根解析，路径内递归联合不会无限展开。原约束已接受的值保持原样；其余候选只消除可选非空属性的null占位，以及封闭对象中已知兄弟分支属性的null占位，保留开放对象额外数据与所有实际非空字段。候选必须通过原根完整联合约束；仅接受能保留所有其他有效候选字段和值的结果，相同结果等价。无有效候选或删除结果互不包含时交回原输入，由原规范校验器返回错误，不按常量或分支顺序猜选。真实可空字面值保持为null。发布电子表格的字面值/公式单元格使用此明确联合声明，不依靠提供方不可见的跨字段自定义校验。

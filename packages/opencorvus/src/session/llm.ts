@@ -22,7 +22,7 @@ import { Message } from "./message"
 import { SessionEvents } from "./events"
 import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
-import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
+import { applyToolCallInstructions, assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
 import { Flag } from "@/flag/flag"
 import { CapabilityRules } from "@/capability/rules"
 import { Auth } from "@/auth"
@@ -216,6 +216,9 @@ export namespace LLM {
       system.push(header, rest.join("\n"))
     }
 
+    const tools = await resolveTools({ ...input, agent })
+    const activeToolCount = Object.keys(tools).length
+    applyToolCallInstructions(system, input.model, activeToolCount)
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
     const base = input.small
@@ -254,13 +257,12 @@ export namespace LLM {
       baseParams,
     )
 
-    const tools = await resolveTools({ ...input, agent })
     const toolChoice = input.toolChoice
     const providerOptions = ProviderTransform.providerOptions(
       input.model,
       ProviderTransform.optionsForToolRequest(input.model, params.options, {
         toolChoice,
-        activeToolCount: Object.keys(tools).length,
+        activeToolCount,
       }),
     )
     const requestHeaders = {

@@ -5,7 +5,17 @@ import { createAzure } from "@ai-sdk/azure"
 import { createOpenAI } from "@ai-sdk/openai"
 import { panelLeafActionSchemaForAgent } from "@/panel/capability"
 import { panelLeafToolID, type PanelActionID } from "@/panel/action-ids"
-import type { Provider } from "@/provider/provider"
+import { Provider } from "@/provider/provider"
+import { Config } from "@/config/config"
+import { Instance } from "@/project/instance"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
+import { Session } from "@/session"
+import { LLM } from "@/session/llm"
+import { ReadTool } from "@/tool/read"
+import { BashTool } from "@/tool/bash"
+import { GlobTool } from "@/tool/glob"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { ProviderTransform } from "@/provider/transform"
 import { SessionLoop } from "@/session/loop"
 import { ScheduleTool } from "@/tool/schedule"
@@ -137,6 +147,64 @@ function acceptanceGap(
 }
 
 describe("SessionLoop provider Tool execution input", () => {
+  test("sends the direct call limit together with the serialized Responses tool surface", async () => {
+    const capture: { body?: Record<string, any> } = {}
+    const respond = successfulResponsesFetch(capture)
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => respond(request.url, { body: await request.text() }),
+    })
+    try {
+      await using project = await memoryProject("tool-policy-wire")
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const target = { providerID: "openai", modelID: "gpt-5.6-terra" }
+          await Config.updateProjectPatch({
+            enabled_providers: [target.providerID],
+            provider: {
+              openai: {
+                npm: "@ai-sdk/openai",
+                api: `http://127.0.0.1:${server.port}/v1`,
+                options: { apiKey: "local-test-transport" },
+                models: { [target.modelID]: { name: "Local", tool_call: true, limit: { context: 128000, output: 4096 } } },
+              },
+            },
+          })
+          const model = await Provider.getModel(target.providerID, target.modelID)
+          const session = await Session.create({ kind: "assistant", title: "Read three files" })
+          const tools = Object.fromEntries(await Promise.all([ReadTool, GlobTool, BashTool].map(async (definition) => {
+            const { description, parameters } = await definition.init()
+            return [definition.id, SessionLoop.prepareProviderTool({
+              name: definition.id, source: "registry", model,
+              tool: tool({ description, inputSchema: parameters }),
+            })]
+          })))
+          const response = await LLM.stream({
+            requestID: "read-three-files", sessionID: session.id, model,
+            agentID: "chat", agent: sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat")),
+            messages: [{ role: "user", content: "Read three files." }], tools,
+            system: [], retries: 0, abort: AbortSignal.timeout(15000),
+          })
+          for await (const part of response.stream) if (part.type === "error") throw part.error
+          expect(await response.text).toBe("done")
+          const body = capture.body!
+          expect(body).toMatchObject({ stream: true, parallel_tool_calls: false })
+          expect(body.tools.map((entry: { name: string }) => entry.name)).toEqual(["read", "glob", "bash"])
+          const instructions = body.input.filter((entry: { role: string }) =>
+            entry.role === "developer" || entry.role === "system").map((entry: { content: string }) => entry.content)
+          expect(instructions.join("\n").match(/at most one direct tool call per response/g)).toEqual([
+            "at most one direct tool call per response",
+          ])
+        },
+      })
+    } finally {
+      server.stop(true)
+      await resetMemoryDatabase()
+    }
+  }, 30000)
+
   test("executes minimal Mission creation through its exact Provider input contract", async () => {
     const prepared = preparedMissionPanelTool("create_task")
     const input = { title: "Duplex responder B", request: "Answer the exact scheduler request.", promptProfile: "base" }

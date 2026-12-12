@@ -1281,7 +1281,7 @@ export namespace ProviderTransform {
     },
   ) {
     let resolved = options
-    if (input.activeToolCount > 0 && requiresSerializedOpenAIToolCalls(model)) {
+    if (requiresSerializedOpenAIToolCalls(model, input.activeToolCount)) {
       resolved = { ...resolved, parallelToolCalls: false }
     }
     if (!toolChoiceForcesToolCall(input.toolChoice)) return resolved

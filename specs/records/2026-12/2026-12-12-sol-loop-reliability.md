@@ -262,3 +262,10 @@
 - 追加方案：检索所有 AutoGrowTextarea、ChatComposer、QueueDock、sizeChat、usageAggregate 与 hasOlderConversationHistory 入口，核对 07-panel。共享自增高组件量取 scrollHeight，空值时含提示，但只跟踪 value 和宽度，提示切换后无重新测量；队列编辑器的独立尺寸逻辑不参与此问题。仅在空值时追踪提示变化，保持阅读位置和手动高度。缩短运行中键位提示，完整说明仍在模式按钮。标题与底栏同取已加载的卡片累计，标题沿用现有部分历史信号和翻译。构建后再以侧栏、长短草稿和标题复查。
 - 窄列第二次截图确认运行提示、短稿均为一行，三行草稿能增高，清空立即收回，标题与底栏均标已加载 6.3M。新发现模型目录尚未打开时使用完整标识 openai/gpt-6.2-sol，同时有草稿、停止与排队按钮会让标识与 Queue 重叠。检索 ComposerModelSelector、ChatComposer 宽度判定和所有相关样式，确认图标模式对模型选择器使用 flex: 0 0 auto，覆盖组件已有的可缩短与省略规则。移除这一项冲突，仅保留旁边两个图标按钮固定，保留模型选择器完整标题、无障碍名称和点击范围。再次在窄列实测。
 - 最终构建及渲染器检查、类型、两种语言资源、样式令牌、文档与索引通过。打开右侧工具面板后，F41 窄列未加载模型目录时，运行加草稿使模型名在按钮内正常省略，Queue、停止和发送各有空间。实际打开模型选择器并搜索，6.2 Sol 仍选中，原稿保留；F41 正常退出，F41-A 读到 2925，空闲回到单行。标题和底栏均可见已加载的用量。模型选择器自身还出现账户悬浮提示遮住配置行的情形，另列跟进。
+
+## 第二十五轮 Recall 与实施方案
+
+- 用户要求共享算法可靠、使用直观。F36 在可见原生 OpenAI 6.2 Sol 请求同一响应的五次直接读取，库中实际只收到第一个 read。F40 放开方式，实际仅一条顶层 run_script，代码对三个文件发起 Promise.all，元数据 rpcCalls 为 3，读数 SOUTH-3617、1500 和 2925，差值 1425。两种并发层次必须区分。不能由模型自述推断提供方支持，也不能把 F36 未发出的调用当成执行器丢失。
+- 阅读 03-control、06-provider、8 月 28 日架构记录、12 月 prompt-assembler 决策及 [OpenAI 函数调用指南](https://developers.openai.com/api/docs/guides/function-calling#parallel-function-calling)。检索所有 requiresSerializedOpenAIToolCalls、optionsForToolRequest、LLM.prepare、systemPrecomposed、assembleRequestSystemPrompt、提供方输入测试、直接与工具内部并发、系统及工具提示。OpenAI 与 Azure 原生适配器在非空工具请求中强制 parallel_tool_calls 为 false，一次响应最多发出一个直接调用。系统及 read、glob、bash 声明却要求并行，甚至把建立分支、推送、创建拉取请求要求并行。这些步骤依赖前项结果，会造成对工具能力的错误预期。现有检查只验证提供方参数，没有同时核对模型所见说明。
+- 维持原生串行策略。将非空工具判断归到既有请求策略，最终可用工具集解析后由提示装配器写入简短的顶层约束，与实际请求、预算和缓存稳定段使用同一份指令。移除各静态说明无条件并行承诺，保留独立操作在允许时并发及依赖操作的顺序。不引入工具选择规则、合成消息或隐藏工具，不动 run_script 批处理、跨会话并发、Task、Mission、重试与恢复路径，保持无工具调用合同。验收用本地流式原生适配器捕获工具说明和请求参数，再在隔离 6.2 Sol 直接读取时复核结果。
+- 修前本地生产路径发出的流式请求包含 read、glob、bash 且 parallel_tool_calls 为 false，新增检查未找到对应直接调用上限说明。修后同一请求稳定段出现一次准确说明，原生请求与工具输入 10、策略 4、缓存前缀 7、提示组成 10、原生压缩与重放 7 项通过。文档、索引、类型和模块拓扑通过。可见页面 F42 要求只用 read，三次直接调用分别落到独立的模型步，实读 SOUTH-3617、1500、2925，差值 1425。F43 原样重跑 F36，一次 run_script，库中为 Promise.allSettled 与五次 tools.read，rpcCalls 为 5，截图可见五项有序结果。后者仅证明单一工具的批处理，不能据此声称原生接口同时发了五个直接调用。

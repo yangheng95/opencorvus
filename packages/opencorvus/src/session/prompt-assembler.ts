@@ -6,6 +6,7 @@ import { captureContinuousGoalUsage, continuousGoalSystem } from "@/continuous-g
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
 import { VERIFICATION_DISCIPLINE } from "@/prompt/fragments/verification-discipline"
 import type { Provider } from "@/provider/provider"
+import { requiresSerializedOpenAIToolCalls } from "@/provider/tool-call-policy"
 import type { Message } from "./message"
 import { SystemPrompt } from "./system"
 
@@ -109,6 +110,15 @@ export async function assembleRequestSystemPrompt(input: ComposeSystemPromptInpu
   const system = await composeSystemPrompt(input)
   system[0] = [system[0], SystemPrompt.requestLanguage()].filter(Boolean).join("\n\n")
   return system
+}
+
+/** Bind the stable header to the final tool surface after permission filtering. */
+export function applyToolCallInstructions(system: string[], model: Provider.Model, activeToolCount: number): void {
+  if (!requiresSerializedOpenAIToolCalls(model, activeToolCount)) return
+  system[0] = [
+    system[0],
+    "This request allows at most one direct tool call per response. Further direct calls require separate steps. A tool may still perform multiple operations internally when its contract supports that.",
+  ].filter(Boolean).join("\n\n")
 }
 
 export function captureSessionUsageHook(sessionID: string): ((usageID: string) => void) | undefined {

@@ -94,7 +94,7 @@ When making changes to files, first understand the file's code conventions. Mimi
 # Tool usage policy
 
 - Use `glob` for filename discovery, `search_code` for content search, and `read` for exact file contents.
-- Call multiple tools in a single response when there are no dependencies between them. Maximize parallel tool calls for performance.
+- Group independent calls only when the current request supports multiple direct tool calls. Wait for prerequisite results before starting dependent work.
 - Use the available file tools instead of shell commands for file operations (`read` instead of `cat`/`head`/`tail`, and the available file-editing/patching or write tools instead of `sed`/`awk`/heredocs). Reserve `bash` for actual system commands, builds, tests, and terminal operations.
 - When using `webfetch` and it returns a redirect to a different host, immediately make a new `webfetch` request with the redirect URL.
 - For exact, verbatim contents, call `read` directly and paginate large files with `offset`/`limit`.
