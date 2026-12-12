@@ -1725,6 +1725,14 @@ function cardCanReceiveSessionLifecycle(session: SessionInfo, cardID: string): b
   return card.kind === "agent" && (!card.sessionID || card.sessionID === session.sessionID)
 }
 
+function bindMessageOccurrence(session: SessionInfo, inputID: string, cardID: string, isInput: boolean): void {
+  // A repeated input snapshot still owns its bubble, but cannot reclaim
+  // the execution from a pre-output failure or an actual assistant reply.
+  const existing = session.occurrenceCardIDs.get(inputID)
+  if (isInput && existing && cardCanReceiveSessionLifecycle(session, existing)) return
+  session.occurrenceCardIDs.set(inputID, cardID)
+}
+
 function sessionHasExecutableLifecycle(session: SessionInfo): boolean {
   return !isUserStage(session.stage)
 }
@@ -2073,7 +2081,8 @@ function materializeLifecycleCard(event: any, session: SessionInfo, projected: P
   const identity = session.occurrenceIdentities.get(inputMessageID)
   if (!identity) throw new Error(`lifecycle ${session.sessionID}/${inputMessageID} missing occurrence identity`)
   const cardID = occurrenceCardID(identity.stage, session.sessionID, inputMessageID)
-  if (!cardTreeStore.cards[cardID]) {
+  const created = !cardTreeStore.cards[cardID]
+  if (created) {
     setCardTreeStore(
       "cards",
       cardID,
@@ -2093,6 +2102,9 @@ function materializeLifecycleCard(event: any, session: SessionInfo, projected: P
   }
   advanceActiveOccurrence(session, inputMessageID, orderKey, cardID)
   session.occurrenceCardIDs.set(inputMessageID, cardID)
+  // A restored failure may arrive after its input and the next input were
+  // already grouped. Give the standalone card its actual place between them.
+  if (created) regroupTimelineSegments({ deferHierarchy: true })
   if (projected.sessionID && projected.inputMessageID) {
     pendingSessionStatus.delete(`${projected.sessionID}:${projected.inputMessageID}`)
   }
@@ -2853,7 +2865,7 @@ function ensureMessageTurnProjection(session: SessionInfo, messageID: string, op
 
   session.messageCardIDs.set(messageID, cardID)
   if (opts.occurrenceInputMessageID) {
-    session.occurrenceCardIDs.set(opts.occurrenceInputMessageID, cardID)
+    bindMessageOccurrence(session, opts.occurrenceInputMessageID, cardID, isUserStage(stage))
     advanceActiveOccurrence(session, opts.occurrenceInputMessageID, opts.orderKey, cardID)
   }
   session.activeMessageID = messageID
@@ -3151,10 +3163,18 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
     projectionItems.push({ orderKey: message.orderKey, message })
   }
   projectionItems.sort(timelineProjectionItemOrder)
-  const interactionBoundaryKeys = conversationInteractions(boardStore.board)
+  const boundaryKeys = conversationInteractions(boardStore.board)
     .flatMap((interaction) => interactionToCardSeeds(interaction))
     .map((seed) => seed.info.orderKey)
-    .sort((left, right) => compareTimelineOrderKeys(left, right, "interaction segment boundary"))
+  for (const session of sessions.values()) {
+    for (const cardID of session.occurrenceCardIDs.values()) {
+      const card = cardTreeStore.cards[cardID]
+      if (card?.kind !== "agent" || card.messageID || !card.orderKey) continue
+      boundaryKeys.push(card.orderKey)
+    }
+  }
+  boundaryKeys.sort((left, right) => compareTimelineOrderKeys(left, right, "timeline segment boundary"))
+  let boundaryIndex = 0
 
   const segments: TimelineSegment[] = []
   const desiredCardByMessage = new Map<string, string>()
@@ -3187,15 +3207,15 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
       }
       continue
     }
-    const interactionBreaksAdjacency =
-      previousMessageOrderKey.length > 0 &&
-      interactionBoundaryKeys.some(
-        (boundaryKey) =>
-          compareTimelineOrderKeys(previousMessageOrderKey, boundaryKey, "interaction boundary start") < 0 &&
-          compareTimelineOrderKeys(boundaryKey, message.orderKey, "interaction boundary end") < 0,
-      )
+    while (previousMessageOrderKey && boundaryIndex < boundaryKeys.length &&
+      compareTimelineOrderKeys(boundaryKeys[boundaryIndex]!, previousMessageOrderKey, "segment start") <= 0) {
+      boundaryIndex++
+    }
+    const boundary = boundaryKeys[boundaryIndex]
+    const breaksAdjacency = boundary !== undefined &&
+      compareTimelineOrderKeys(boundary, message.orderKey, "segment end") < 0
     let segment =
-      !interactionBreaksAdjacency && previousAdjacentSegment?.key === key ? previousAdjacentSegment : undefined
+      !breaksAdjacency && previousAdjacentSegment?.key === key ? previousAdjacentSegment : undefined
     if (!segment) {
       const cardID = timelineCardID(stage, message.sessionID, message.id)
       segment = { key, cardID, session, stage, messages: [] }
@@ -3244,7 +3264,7 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
     if (session && message) {
       session.messageCardIDs.set(messageID, cardID)
       const occurrenceInputMessageID = message.role === "user" ? message.id : message.parentMessageID
-      if (occurrenceInputMessageID) session.occurrenceCardIDs.set(occurrenceInputMessageID, cardID)
+      if (occurrenceInputMessageID) bindMessageOccurrence(session, occurrenceInputMessageID, cardID, message.role === "user")
     }
   }
 

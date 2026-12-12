@@ -9,12 +9,14 @@ export function assistantFailureDisplay(reason: string, details?: string): { tit
   } catch {
     return { reason }
   }
-  if (!error || typeof error !== "object" || !("name" in error) || error.name !== "CompactionSummaryInvalidError") {
-    return { reason }
-  }
+  if (!error || typeof error !== "object" || !("name" in error)) return { reason }
   if (!("data" in error) || !error.data || typeof error.data !== "object") return { reason }
   const data = error.data
-  if (!("message" in data) || typeof data.message !== "string" || !("reason" in data)) return { reason }
+  if (!("message" in data) || typeof data.message !== "string") return { reason }
+  if (error.name === "ProcessExecutionInterruptedError") {
+    return { titleKey: "card.response_interrupted_title", reason: t("card.response_interrupted_reason") }
+  }
+  if (error.name !== "CompactionSummaryInvalidError" || !("reason" in data)) return { reason }
   const key = data.reason === "not_smaller" ? "card.compaction_not_smaller_reason"
     : data.reason === "incomplete" ? "card.compaction_incomplete_reason" : undefined
   if (!key) return { reason }

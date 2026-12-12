@@ -429,6 +429,8 @@
   "card.error_reason_copy_hint": "Copy error details",
   "card.error_reason_title": "Error details",
   "card.response_failed_title": "Response failed",
+  "card.response_interrupted_title": "Response interrupted",
+  "card.response_interrupted_reason": "The previous run ended before this response was complete.",
   "card.compaction_not_applied_title": "Context summary not applied",
   "card.compaction_not_smaller_reason": "The summary would not shorten the context, so it was not applied. The original conversation is retained; you can continue.",
   "card.compaction_incomplete_reason": "The summary did not finish, so it was not applied. The original conversation is retained; you can continue.",

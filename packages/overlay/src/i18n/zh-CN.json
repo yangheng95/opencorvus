@@ -429,6 +429,8 @@
   "card.error_reason_copy_hint": "复制错误详情",
   "card.error_reason_title": "错误详情",
   "card.response_failed_title": "响应失败",
+  "card.response_interrupted_title": "回复中断",
+  "card.response_interrupted_reason": "上次运行意外结束，这条回复未能完成。",
   "card.compaction_not_applied_title": "上下文摘要未采用",
   "card.compaction_not_smaller_reason": "新摘要无法缩短上下文，因此未采用。原对话已保留，可以继续。",
   "card.compaction_incomplete_reason": "摘要生成未完成，因此未采用。原对话已保留，可以继续。",

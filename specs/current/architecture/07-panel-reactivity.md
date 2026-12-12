@@ -943,6 +943,13 @@ request and response to the exact preceding turn and render the next same-agent
 message as a new segment; frontend arrival order, local clocks, and renderer
 array position never decide this placement.
 
+A visible execution card that precedes the first assistant message also
+separates adjacent messages at its own recorded order key. It keeps ownership
+of its input through regrouping until the assistant message takes over. This
+keeps a failure before the next input even if a later reply accepts both.
+An interrupted response retains its partial content and original diagnostic
+with a localized interruption summary.
+
 `rebuildTopLevelOrder` includes the request card, ordinary top-level
 message/agent cards, integrity review cards, and orphan interactions, then
 sorts by their canonical keys. Parent session metadata does not create visual
