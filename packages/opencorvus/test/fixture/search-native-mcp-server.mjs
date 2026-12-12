@@ -47,7 +47,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
             name: "echo",
             description: `Search-native echo v${state.version}`,
             inputSchema: schema(state.version),
-            _meta: { ui: { resourceUri: "ui://echo" } },
+            ...(state.records
+              ? { annotations: { readOnlyHint: true } }
+              : { _meta: { ui: { resourceUri: "ui://echo" } } }),
           },
         ],
       },
@@ -96,7 +98,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         send({
           jsonrpc: "2.0",
           id: request.id,
-          result: { content: [{ type: "text", text: `executed-v${state.version}` }] },
+          result: {
+            content: [{ type: "text", text: state.records ? JSON.stringify(state.records) : `executed-v${state.version}` }],
+          },
         }),
       Math.max(0, delay),
     )

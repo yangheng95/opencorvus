@@ -123,14 +123,17 @@ afterEach(async () => {
 })
 
 describe("native Session MCP search lifecycle", () => {
-  test("runs capability_search, exact reveal, and the Host-owned leaf through the real SessionLoop", async () => {
+  test.each(["direct", "script"] as const)("executes an exact Host-owned MCP leaf via %s in SessionLoop", async (via) => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const statePath = path.join(project.path, "mcp-state.json")
         const callLogPath = path.join(project.path, "mcp-calls.jsonl")
-        await fs.writeFile(statePath, JSON.stringify({ version: 1 }))
+        const records = via === "script"
+          ? Array.from({ length: 4096 }, (_, i) => ({ row: i + 1, label: `记录-${i + 1}` }))
+          : undefined
+        await fs.writeFile(statePath, JSON.stringify({ version: 1, records }))
         await fs.writeFile(callLogPath, "")
         await fixtureConfig(project.path, statePath, callLogPath)
         const providerModel = model()
@@ -161,11 +164,20 @@ describe("native Session MCP search lifecycle", () => {
           }
           if (providerStep === 2) {
             expect(Object.keys(input.tools).sort()).toEqual([...workRoutineNames, TOOL_ID].sort())
-            const args = { value: "ping" }
+            const call = via === "script"
+              ? {
+                  toolName: "run_script",
+                  input: {
+                    code: `const result = await tools.call("${TOOL_ID}", { value: "ping" })
+                      const rows = JSON.parse(result.output)
+                      return [rows.length, rows[0].label, rows[rows.length - 1].label].join("|")`,
+                  },
+                }
+              : { toolName: TOOL_ID, input: { value: "ping" } }
             return {
               stream: (async function* () {
                 yield { type: "start" }
-                yield { type: "tool-call", toolCallId: "call_exact_echo", toolName: TOOL_ID, input: args }
+                yield { type: "tool-call", toolCallId: "call_exact_echo", ...call }
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as Awaited<ReturnType<typeof LLM.stream>>
@@ -188,6 +200,15 @@ describe("native Session MCP search lifecycle", () => {
             model: { providerID: providerModel.providerID, modelID: providerModel.id },
             parts: [{ type: "text", text: "Find and execute the exact echo capability." }],
           })
+          if (via === "script") {
+            const messages = await Session.messages({ sessionID: session.id })
+            const result = messages.flatMap((message) => message.parts)
+              .find((part) => part.type === "tool" && part.callID === "call_exact_echo")
+            expect(result).toMatchObject({
+              tool: "run_script",
+              state: { status: "completed", output: "Result:\n4096|记录-1|记录-4096" },
+            })
+          }
           const config = await Config.get()
           const workAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("work", { config }))
           const serverGrant = await SessionLoop.resolveOccurrenceHarnessGrants({

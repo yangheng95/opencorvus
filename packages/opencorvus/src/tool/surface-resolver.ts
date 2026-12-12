@@ -1472,7 +1472,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             },
           )
           const effectiveArgs = beforeHookOutput.args
-          const surfaceSnapshot = buildExecutionSurface()
           const normalizedInput = normalizeToolInput(effectiveArgs)
           const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
           if (assertExactMcpCurrent) {
@@ -1509,19 +1508,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             result,
             serverName: mcpAuthorityBinding.serverID,
           })
-          const truncated = await Truncate.output(
-            materialized.text,
-            { sessionID: input.session.id, executionAuthority },
-            surfaceSnapshot,
-          )
+          // This binding feeds run_script. Only its final result is a model
+          // preview, so preserve the intermediate text for parsing.
           return {
             title: key,
-            output: truncated.content,
-            metadata: {
-              ...materialized.metadata,
-              truncated: truncated.truncated,
-              ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
-            },
+            output: materialized.text,
+            metadata: { ...materialized.metadata, truncated: false },
             attachments: materializedMcpAttachmentsToFileParts({
               attachments: materialized.attachments,
               sessionID: input.session.id,
