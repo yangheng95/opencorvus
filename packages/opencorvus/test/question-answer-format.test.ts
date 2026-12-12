@@ -23,7 +23,7 @@ test.each(["Mission", "Work"] as const)(
         process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = "1000"
         try {
           const result = await PanelToolTestHooks.requestConversationHandoff(
-            { sessionID: session.id, messageID: "msg_handoff" },
+            { sessionID: session.id, messageID: "msg_handoff", abort: new AbortController().signal },
             target,
             "Continue in a new conversation?",
           )
@@ -43,6 +43,22 @@ test.each(["Mission", "Work"] as const)(
   },
   30_000,
 )
+
+test("a handoff stopped before admission returns the original cancellation", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Stop before handoff" })
+      const reason = new Error("stopped before handoff")
+      await expect(PanelToolTestHooks.requestConversationHandoff(
+        { sessionID: session.id, messageID: "msg_handoff", abort: AbortSignal.abort(reason) },
+        "Mission",
+        "Continue in a new conversation?",
+      )).rejects.toBe(reason)
+    },
+  })
+}, 10_000)
 
 test("answered questions preserve stable values, selection order and custom text in the formatted result", async () => {
   await using project = await memoryProject()

@@ -3,7 +3,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
-import { Instance } from "@/project/instance"
+import { Instance, reenterActiveInstance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { inArray } from "drizzle-orm"
@@ -250,18 +250,20 @@ export namespace Question {
       reject: (e: any) => void
     }>
     timer: ReturnType<typeof setTimeout> | undefined
+    detachAbort?: () => void
   }
 
   /**
    * Own the complete pending-question terminal boundary. Removing the entry
    * before invoking the terminal callback makes every competing path
-   * (reply/reject/timeout/dispose) exactly-once, while clearing the timer first
-   * prevents a resolved question from retaining the process or firing late.
+   * (reply/reject/timeout/abort/dispose) exactly-once. Release both the timer
+   * and the execution listener even when the terminal comes from another client.
    */
   function takePending(pending: Record<string, PendingQuestion>, requestID: string): PendingQuestion | undefined {
     const entry = pending[requestID]
     if (!entry) return
     clearTimeout(entry.timer)
+    entry.detachAbort?.()
     delete pending[requestID]
     return entry
   }
@@ -286,6 +288,19 @@ export namespace Question {
     }
   }
 
+  // A reply can commit before its publisher is interrupted. An in-memory
+  // waiter is not evidence that a new terminal occurrence is still allowed.
+  function settleIfCommitted(entry: PendingQuestion): boolean {
+    const { terminal } = publicationFacts({
+      projectID: Instance.project.id,
+      sessionID: entry.info.sessionID,
+      requestID: entry.info.id,
+    })
+    if (!terminal) return false
+    settlePublishedTerminal(entry, terminal)
+    return true
+  }
+
   const state = createInstanceState(
     async () => {
       const pending: Record<string, PendingQuestion> = {}
@@ -303,27 +318,9 @@ export namespace Question {
       for (const id of Object.keys(s.pending)) {
         const entry = takePending(s.pending, id)
         if (!entry) continue
-        const facts = publicationFacts({
-          projectID: Instance.project.id,
-          sessionID: entry.info.sessionID,
-          requestID: entry.info.id,
-        })
-        if (facts.terminal) {
-          settlePublishedTerminal(entry, facts.terminal)
-          continue
-        }
+        if (settleIfCommitted(entry)) continue
         if (entry.durableContinuation) continue
-        const publication = Bus.publishOwnedExact(
-          Event.Abandoned,
-          {
-            sessionID: entry.info.sessionID,
-            requestID: entry.info.id,
-            origin: "infrastructure",
-            timeResolved: Date.now(),
-          },
-          terminalOccurrenceID(entry.info.id),
-        )
-        await publication.retry()
+        await publishAbandoned(entry.info)
       }
     },
     "question",
@@ -378,65 +375,65 @@ export namespace Question {
     })
   }
 
-  function armPendingTimer(pending: Record<string, PendingQuestion>, requestID: string) {
-    const entry = pending[requestID]
-    if (!entry) throw new Error(`Question request ${requestID} disappeared before its deadline was armed`)
-    const automatic = entry.info.automatic
-    if (automatic) {
-      entry.timer = setTimeout(() => {
-        const current = takePending(pending, requestID)
-        if (!current) return
-        void (async () => {
-          const timeResolved = Date.now()
-          log.info("automatic answer deadline", { id: requestID, questions: current.info.questions.length })
-          try {
-            const publication = Bus.publishOwnedExact(Event.Replied, {
-              sessionID: current.info.sessionID,
-              requestID: current.info.id,
-              answers: automatic.answers,
-              timeResolved: automatic.timeExpires,
-              automatic: true,
-            }, terminalOccurrenceID(current.info.id))
-            await publication.retry()
-            for (const waiter of current.waiters) waiter.resolve(automatic.answers)
-          } catch (error) {
-            rejectWaiters(current, error)
-          }
-        })()
-      }, Math.max(automatic.timeExpires - Date.now(), 1))
-      return
+  function armPending(pending: Record<string, PendingQuestion>, entry: PendingQuestion, signal?: AbortSignal) {
+    const directory = Instance.directory
+    const { id, sessionID, automatic, expiry } = entry.info
+
+    // Both timers and cancellation can outlive the request that created or
+    // restored this question. Re-enter its active owner, never the abort caller.
+    function finish(run: () => Promise<void>) {
+      void Database.runOutsideContext(() =>
+        reenterActiveInstance({
+          directory,
+          admission: "identity",
+          fn: async () => {
+            if (pending[id] !== entry) return
+            takePending(pending, id)
+            try {
+              if (!settleIfCommitted(entry)) await run()
+            } catch (error) {
+              rejectWaiters(entry, error)
+              throw error
+            }
+          },
+        }),
+      ).catch((error) => {
+        if (pending[id] === entry) rejectWaiters(entry, error)
+        log.error("question terminal publication failed", { requestID: id, error })
+      })
     }
-    const expiry = entry.info.expiry
-    if (!expiry) return
-    log.info("question expiry configured", { id: requestID, timeExpires: expiry.timeExpires })
-    entry.timer = setTimeout(() => {
-      const current = takePending(pending, requestID)
-      if (!current) return
-      void (async () => {
-        const deadline = current.info.expiry!
-        log.info("automatic question deadline elapsed", { id: requestID, questions: current.info.questions.length })
-        try {
-          const publication = Bus.publishOwnedExact(Event.Expired, {
-            sessionID: current.info.sessionID,
-            requestID: current.info.id,
-            origin: deadline.origin,
-            timeExpires: deadline.timeExpires,
-            timeResolved: deadline.timeExpires,
-          }, terminalOccurrenceID(current.info.id))
+
+    const deadline = automatic ?? expiry
+    if (deadline) {
+      entry.timer = setTimeout(() => finish(async () => {
+        if (automatic) {
+          const publication = Bus.publishOwnedExact(Event.Replied, {
+            sessionID,
+            requestID: id,
+            answers: automatic.answers,
+            timeResolved: automatic.timeExpires,
+            automatic: true,
+          }, terminalOccurrenceID(id))
           await publication.retry()
-          rejectWaiters(
-            current,
-            new ExpiredError({
-              requestID: current.info.id,
-              timeExpires: deadline.timeExpires,
-              timeResolved: deadline.timeExpires,
-            }),
-          )
-        } catch (error) {
-          rejectWaiters(current, error)
+          for (const waiter of entry.waiters) waiter.resolve(automatic.answers)
+        } else if (expiry) {
+          const terminal = { requestID: id, timeExpires: expiry.timeExpires, timeResolved: expiry.timeExpires }
+          const publication = Bus.publishOwnedExact(Event.Expired, {
+            sessionID,
+            origin: expiry.origin,
+            ...terminal,
+          }, terminalOccurrenceID(id))
+          await publication.retry()
+          rejectWaiters(entry, new ExpiredError(terminal))
         }
-      })()
-    }, Math.max(expiry.timeExpires - Date.now(), 1))
+      }), Math.max(deadline.timeExpires - Date.now(), 1))
+    }
+    if (signal) {
+      const onAbort = () => finish(() => abandonPending(entry, signal.reason))
+      entry.detachAbort = () => signal.removeEventListener("abort", onAbort)
+      if (signal.aborted) onAbort()
+      else signal.addEventListener("abort", onAbort, { once: true })
+    }
   }
 
   /** Restore the physical waiter/timer from the immutable Question input. No
@@ -464,12 +461,14 @@ export namespace Question {
       waiters: [],
       timer: undefined,
     }
-    armPendingTimer(s.pending, exact.id)
+    armPending(s.pending, s.pending[exact.id])
   }
 
   export async function ask(input: {
     sessionID: string
     questions: Info[]
+    /** Physical execution owning a newly admitted question. */
+    signal?: AbortSignal
     requestID?: string
     tool?: { messageID: string; callID: string }
     /** Override automatic expiry in ms. Defaults to OPENCORVUS_QUESTION_TIMEOUT_MS (5min). */
@@ -492,6 +491,7 @@ export namespace Question {
     acceptanceOccurrenceID?: string
   }): Promise<Answer[]> {
     const s = await state()
+    input.signal?.throwIfAborted()
     const id = input.requestID ? Identifier.ascending("question", input.requestID) : Identifier.ascending("question")
     const automaticTimeout = input.automatic ? Math.max(input.automatic.timeoutMs, QUESTION_MIN_TIMEOUT_MS) : undefined
     if (input.automatic) validateAutomaticAnswers(input.questions, input.automatic.answers)
@@ -551,15 +551,14 @@ export namespace Question {
         Database.immediateTransaction((db) => {
           input.acceptanceEffects?.(db)
           Database.effect(() => {
-            s.pending[id] = {
+            const entry: PendingQuestion = {
               info,
               durableContinuation: input.requestID !== undefined,
               waiters: [{ resolve, reject }],
               timer: undefined,
             }
-            // The timer outlives this synchronous post-commit effect. Keep its
-            // Instance owner, but do not inherit the completed DB effect lease.
-            Database.runOutsideContext(() => armPendingTimer(s.pending, id))
+            s.pending[id] = entry
+            Database.runOutsideContext(() => armPending(s.pending, entry, input.signal))
           })
           if (input.acceptanceOccurrenceID)
             Bus.publishOwnedExactInTransaction(Event.Asked, info, input.acceptanceOccurrenceID)
@@ -690,39 +689,27 @@ export namespace Question {
     if (!existing) {
       throw new NotFoundError({ message: `Question request not found: ${input.requestID}` })
     }
-    log.warn("question abandoned by infrastructure", { requestID: input.requestID })
     try {
-      const publication = Bus.publishOwnedExact(Event.Abandoned, {
-        sessionID: existing.info.sessionID,
-        requestID: existing.info.id,
-        origin: "infrastructure",
-        timeResolved: Date.now(),
-      }, terminalOccurrenceID(existing.info.id))
-      await publication.retry()
-      rejectWaiters(existing, input.error)
+      if (!settleIfCommitted(existing)) await abandonPending(existing, input.error)
     } catch (error) {
       rejectWaiters(existing, error)
       throw error
     }
   }
 
-  /**
-   * Publish the terminal occurrence for a durable Question whose owning
-   * project Instance was replaced. The former in-memory waiter is already
-   * gone, so bootstrap supplies the exact persisted Session/request identity.
-   */
-  export async function abandonRecovered(input: {
-    sessionID: string
-    requestID: string
-    timeResolved: number
-  }): Promise<void> {
-    log.warn("recovered question abandoned by infrastructure", { requestID: input.requestID })
+  async function abandonPending(existing: PendingQuestion, reason: unknown) {
+    await publishAbandoned(existing.info)
+    rejectWaiters(existing, reason)
+  }
+
+  async function publishAbandoned({ id, sessionID }: Request) {
+    log.warn("question abandoned by infrastructure", { requestID: id })
     const publication = Bus.publishOwnedExact(Event.Abandoned, {
-      sessionID: input.sessionID,
-      requestID: input.requestID,
+      sessionID,
+      requestID: id,
       origin: "infrastructure",
-      timeResolved: input.timeResolved,
-    }, terminalOccurrenceID(input.requestID))
+      timeResolved: Date.now(),
+    }, terminalOccurrenceID(id))
     await publication.retry()
   }
 
@@ -758,6 +745,7 @@ export namespace Question {
   export async function askAndFormat(input: {
     sessionID: string
     questions: Info[]
+    signal?: AbortSignal
     tool?: { messageID: string; callID: string }
     requestID?: string
     timeoutMs?: number

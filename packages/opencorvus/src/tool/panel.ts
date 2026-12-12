@@ -129,12 +129,13 @@ const PANEL_TASK_MESSAGE_BATCH_MAX_BYTES = 30_000
 const PANEL_TASK_MESSAGE_BATCH_MAX_PARTS = 64
 
 async function requestConversationHandoff(
-  ctx: Pick<Tool.Context, "sessionID" | "messageID" | "callID">,
+  ctx: Pick<Tool.Context, "sessionID" | "messageID" | "callID" | "abort">,
   target: "Mission" | "Work",
   reason: string,
 ) {
   const decision = await Question.askAndFormat({
     sessionID: ctx.sessionID,
+    signal: ctx.abort,
     tool: ctx.callID ? { messageID: ctx.messageID, callID: ctx.callID } : undefined,
     questions: [
       {

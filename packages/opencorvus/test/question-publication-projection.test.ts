@@ -495,6 +495,95 @@ test("acceptance failure retains the other canonical waiter and reports its orig
   })
 }, 30_000)
 
+test("an abort from another Project closes only the original tool question and preserves its reason", async () => {
+  await using source = await memoryProject("question-source")
+  await using other = await memoryProject("question-other")
+  const owner = new AbortController()
+  const reason = new Error("stopped this execution")
+  const questions = [{ header: "Audit", question: "Which region?", options: [] }]
+  const pending = await Instance.provide({
+    directory: source.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Source" })
+      return accepted({ sessionID: session.id, questions, signal: owner.signal, expireOnDeadline: false })
+    },
+  })
+  await Instance.provide({
+    directory: other.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Other" })
+      const sibling = await accepted({ sessionID: session.id, questions, expireOnDeadline: false })
+      owner.abort(reason)
+      await Question.reply({ requestID: sibling.request.id, answers: [["Lake"]] })
+      expect(await sibling.result).toEqual({ kind: "answer", answers: [["Lake"]] })
+      const result = await pending.result
+      expect(result.kind === "error" && result.error).toBe(reason)
+    },
+  })
+  await Instance.provide({
+    directory: source.path,
+    fn: async () => {
+      expect(Question.publicationFacts({
+        projectID: Instance.project.id, sessionID: pending.request.sessionID, requestID: pending.request.id,
+      }).terminal).toMatchObject({
+        type: "question.abandoned",
+        properties: { origin: "infrastructure", requestID: pending.request.id },
+      })
+    },
+  })
+}, 30_000)
+
+test("a pending question expires under its Project after the request lease closes", async () => {
+  await using project = await memoryProject()
+  const pending = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Detached deadline" })
+      return accepted({
+        sessionID: session.id,
+        timeoutMs: 1000,
+        questions: [{ header: "Audit", question: "Which region?", options: [] }],
+      })
+    },
+  })
+  expect(await pending.result).toMatchObject({
+    kind: "error",
+    error: { name: "QuestionExpiredError", requestID: pending.request.id, timeResolved: pending.request.expiry!.timeExpires },
+  })
+}, 30_000)
+
+test.each(["stop", "deadline", "automatic"])("a committed answer survives interruption before %s", async (trigger) => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Answer before Stop" })
+      const owner = new AbortController()
+      const pending = await accepted({
+        sessionID: session.id,
+        signal: owner.signal,
+        ...(trigger === "automatic"
+          ? { automatic: { answers: [["Lake"]], timeoutMs: 1000 } }
+          : { timeoutMs: 1000 }),
+        questions: [{
+          header: "Audit", question: "Which region?",
+          options: [{ value: "Lake", label: "Lake", description: "Sample Lake" }],
+          custom: true,
+        }],
+      })
+      const error = new Error("Interruption after answer")
+      using hook = Question.TestHooks.failAfterNextUserOutboxCommit(error)
+      await expect(Question.reply({
+        requestID: pending.request.id,
+        answers: [["Bay"]],
+        userInput: { surface: "test.public-question", text: "Bay" },
+      })).rejects.toBe(error)
+      if (trigger === "stop") owner.abort()
+      expect(await pending.result).toEqual({ kind: "answer", answers: [["Bay"]] })
+    },
+  })
+}, 30_000)
+
 test("dispose settles the original committed user reply after its postcommit interruption", async () => {
   await using project = await memoryProject()
   const original = await Instance.provide({

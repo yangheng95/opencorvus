@@ -11,6 +11,7 @@ export const QuestionTool = Tool.define("question", {
   async execute(params, ctx) {
     const result = await Question.askAndFormat({
       sessionID: ctx.sessionID,
+      signal: ctx.abort,
       questions: params.questions,
       tool: ctx.callID ? { messageID: ctx.messageID, callID: ctx.callID } : undefined,
     })

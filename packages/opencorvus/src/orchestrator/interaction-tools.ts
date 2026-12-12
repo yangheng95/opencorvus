@@ -166,6 +166,7 @@ export function createOrchestratorInteractionTools(input: {
         })
         const { output } = await Question.askAndFormat({
           sessionID: input.agentSessionID,
+          signal: options.abortSignal,
           tool: { messageID: execution.orchestratorMessageID, callID: execution.toolCallID },
           questions: questions.map((question) => ({
             question: question.question,

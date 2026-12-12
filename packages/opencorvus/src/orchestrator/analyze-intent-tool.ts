@@ -105,6 +105,7 @@ export function createAnalyzeIntentTool<TSchema extends z.ZodType<AnalyzeIntentI
           if (blockers.length > 0) {
             const clarification = await Question.askAndFormat({
               sessionID: input.agentSessionID,
+              signal: execution.signal,
               tool: {
                 messageID: toolExecution.orchestratorMessageID,
                 callID: toolExecution.toolCallID,
