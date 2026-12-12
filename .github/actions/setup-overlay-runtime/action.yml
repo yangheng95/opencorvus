@@ -16,7 +16,9 @@ runs:
     - name: Install macOS overlay runtime dependencies
       if: runner.os == 'macOS'
       shell: bash
-      run: brew install ripgrep create-dmg
+      run: |
+        bash script/install-macos-ripgrep.sh
+        brew install create-dmg
     - name: Install Windows overlay runtime dependencies
       if: runner.os == 'Windows'
       shell: pwsh

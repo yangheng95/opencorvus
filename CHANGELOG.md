@@ -49,6 +49,7 @@
 - 避免同一来源反复触发压缩，收敛编排上下文引用；修正文件检查点的并发与同毫秒顺序，以及文件回退重复应用。
 - 待机会话在持久消息、控制请求或租约状态发生变化时收到唤醒，减少空闲时的数据库轮询。
 - 全权模式下，浏览器、电脑及专家团提供的 MCP（Model Context Protocol，模型上下文协议）工具通过统一的执行权限路径保留回执，支持既有的中断恢复。
+- Linux RPM 安装包使用原生预发布版本顺序，支持从 Beta 升级到同版本正式包。桌面运行时的 Cookie 库升级到 0.18.3。
 - 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
 - 表格生成合并同表列宽回查，减少原生进程反复冷启动；Office 渲染记录真实完成阶段。原生验收保留失败输入并覆盖完整四阶段生命周期，生产资源限制保持。
 - 项目记忆中的待送达请求或其他会话目标只作为背景；本轮执行以实际送达对话和执行合同为准。
@@ -125,6 +126,7 @@
 - Stop repeated compaction of the same source and bound orchestrator context references. Correct concurrent checkpoint capture, same-millisecond ordering and overlapping file rewinds.
 - Wake standby sessions when durable messages, control requests or leases change, reducing idle database polling.
 - Preserve execution receipts and interruption recovery for browser, computer and Expert Squad Model Context Protocol (MCP) tools in Full access mode.
+- Encode prerelease versions in Linux RPM metadata so the matching stable package sorts after the Beta. Update the desktop runtime's cookie library to 0.18.3.
 - Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.
 - Batch column-width readback per worksheet to reduce repeated native cold starts, and report actual completed Office-rendering stages. Native qualification retains failure inputs and budgets the complete four-stage lifecycle while keeping production resource limits.
 - Treat remembered pending inputs and other sessions' goals as background. The delivered conversation and execution contract establish the current turn's work.

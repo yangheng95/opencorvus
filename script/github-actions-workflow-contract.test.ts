@@ -1294,7 +1294,7 @@ describe("GitHub Actions workflow contract", () => {
       {
         name: "Install macOS test runtime dependencies",
         if: "runner.os == 'macOS'",
-        run: "brew install ripgrep",
+        run: "bash script/install-macos-ripgrep.sh",
       },
       {
         name: "Install Windows test runtime dependencies",

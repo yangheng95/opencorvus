@@ -1,0 +1,12 @@
+diff --git a/crates/tauri-bundler/src/bundle/linux/rpm.rs b/crates/tauri-bundler/src/bundle/linux/rpm.rs
+--- a/crates/tauri-bundler/src/bundle/linux/rpm.rs
++++ b/crates/tauri-bundler/src/bundle/linux/rpm.rs
+@@ -78,4 +78,7 @@ pub fn bundle_project(settings: &Settings) -> crate::Result<Vec<PathBuf>> {
+-  let mut builder = rpm::PackageBuilder::new(&name, version, &license, arch, summary)
++  let rpm_version = env::var("OPENCORVUS_RPM_PACKAGE_VERSION").map_err(|error| {
++    crate::Error::GenericError(format!("Missing OpenCorvus RPM package version: {error}"))
++  })?;
++  let mut builder = rpm::PackageBuilder::new(&name, &rpm_version, &license, arch, summary)
+     .epoch(epoch)
+     .release(release)
+     .compression(compression);

@@ -246,9 +246,7 @@ jobs:
 
       - name: Install macOS CLI runtime dependencies
         if: runner.os == 'macOS'
-        run: |
-          brew install ripgrep
-          rg --version
+        run: bash script/install-macos-ripgrep.sh
 
       - name: Install Windows CLI runtime dependencies
         if: runner.os == 'Windows'

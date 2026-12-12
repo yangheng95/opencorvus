@@ -2,12 +2,12 @@
 
 import importlib.util
 import hashlib
-import json
 from pathlib import Path
 import platform
 import subprocess
 import tempfile
 import unittest
+from rpm_version import current_rpm_version, project_rpm_version
 
 spec = importlib.util.spec_from_file_location("checker", Path(__file__).with_name("check-rpm-package.py"))
 checker = importlib.util.module_from_spec(spec)
@@ -31,13 +31,18 @@ class RpmBinaryIdentity(unittest.TestCase):
 
 
 class NativeRpmChecker(unittest.TestCase):
+    def test_projects_release_versions_into_native_rpm_order(self):
+        self.assertEqual(project_rpm_version("0.2.0"), "0.2.0")
+        self.assertEqual(project_rpm_version("0.2.0-beta"), "0.2.0~beta")
+        self.assertEqual(project_rpm_version("0.2.0-rc.2-build+metadata"), "0.2.0~rc.2_build")
+
     def test_accepts_verified_payload_and_installed_file_transaction(self):
         root = Path(tempfile.mkdtemp(prefix="opencorvus-rpm-contract-"))
         binary = root / "opencorvus-rpm-check"
         binary.write_bytes(b"#!/bin/sh\n# __TAURI_BUNDLE_TYPE_VAR_UNK\nprintf 'rpm checker contract\\n'\n")
         packaged_binary = root / "packaged-input"
         packaged_binary.write_bytes(b"#!/bin/sh\n# __TAURI_BUNDLE_TYPE_VAR_RPM\nprintf 'rpm checker contract\\n'\n")
-        version = json.loads((Path(__file__).resolve().parent.parent / "packages/opencorvus/package.json").read_text())["version"]
+        version = current_rpm_version()
         recipe = root / "contract.spec"
         recipe.write_text(f"""Name: opencorvus-rpm-check
 Version: {version}

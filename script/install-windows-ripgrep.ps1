@@ -1,8 +1,13 @@
 $ErrorActionPreference = 'Stop'
 
-$version = '15.2.0'
-$archiveName = "ripgrep-$version-x86_64-pc-windows-msvc.zip"
-$expectedSha256 = '71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5'
+$release = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ripgrep-release.json') -Raw | ConvertFrom-Json
+$target = 'x86_64-pc-windows-msvc'
+$version = $release.version
+$expectedSha256 = $release.sha256.$target
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or $expectedSha256 -notmatch '^[a-f0-9]{64}$') {
+  throw "Invalid ripgrep release metadata for $target."
+}
+$archiveName = "ripgrep-$version-$target.zip"
 $archive = Join-Path $env:RUNNER_TEMP $archiveName
 $expanded = Join-Path $env:RUNNER_TEMP "opencorvus-ripgrep-$version"
 $uri = "https://github.com/BurntSushi/ripgrep/releases/download/$version/$archiveName"

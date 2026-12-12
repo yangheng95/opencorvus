@@ -80,6 +80,6 @@ test("installs the native disk-image producer with the macOS build prerequisites
     name: "Install macOS overlay runtime dependencies",
     if: "runner.os == 'macOS'",
     shell: "bash",
-    run: "brew install ripgrep create-dmg",
+    run: "bash script/install-macos-ripgrep.sh\nbrew install create-dmg\n",
   })
 })

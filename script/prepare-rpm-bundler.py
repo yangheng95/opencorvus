@@ -15,9 +15,11 @@ import tarfile
 import tempfile
 import tomllib
 import urllib.request
+from rpm_version import current_rpm_version
 
 ROOT = Path(__file__).resolve().parent.parent
 PATCH = ROOT / "patches/rpm-0.16.0-short-write.patch"
+VERSION_PATCH = ROOT / "patches/tauri-rpm-native-version.patch"
 CACHE = ROOT / ".scratch/rpm-bundler"
 
 
@@ -30,7 +32,7 @@ def cli_version():
 
 
 def tool_key(version, architecture):
-    digest = hashlib.sha256(Path(__file__).read_bytes() + PATCH.read_bytes()).hexdigest()
+    digest = hashlib.sha256(Path(__file__).read_bytes() + PATCH.read_bytes() + VERSION_PATCH.read_bytes()).hexdigest()
     return f"rpm-bundler-{version}-{architecture}-{digest}"
 
 
@@ -132,6 +134,8 @@ def prepare():
         crate = stage / "rpm-0.16.0"
         subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", str(PATCH)], cwd=crate,
                        env=environment, stdout=sys.stderr, check=True)
+        subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i", str(VERSION_PATCH)], cwd=source,
+                       env=environment, stdout=sys.stderr, check=True)
         with (source / "Cargo.toml").open("a") as manifest:
             manifest.write("\n[patch.crates-io.rpm]\npath = " + json.dumps(str(crate)) + "\n")
         lock_path.write_text(patch_lock_source(lock_path.read_text()))
@@ -145,7 +149,8 @@ def prepare():
             raise ValueError(f"Built RPM tool has unexpected identity: {observed!r}")
         identity = {"key": key, "tauri_cli_version": version, "upstream_revision": revision,
                     "rpm_version": rpm["version"], "rpm_archive_sha256": rpm["checksum"],
-                    "patch_sha256": digest_file(PATCH), "tool_sha256": digest_file(built)}
+                    "patch_sha256": digest_file(PATCH), "version_patch_sha256": digest_file(VERSION_PATCH),
+                    "tool_sha256": digest_file(built)}
         tool_dir.mkdir(parents=True, exist_ok=True)
         staged_tool = tool_dir / "cargo-tauri.next"
         shutil.copy2(built, staged_tool)
@@ -167,4 +172,4 @@ if __name__ == "__main__":
     if arguments.cache_key:
         print(tool_key(cli_version(), platform.machine()))
     else:
-        print(prepare())
+        print(json.dumps({"executable": str(prepare()), "rpmVersion": current_rpm_version()}))

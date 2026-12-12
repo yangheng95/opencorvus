@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import subprocess
 import tempfile
+from rpm_version import current_rpm_version
 
 
 def digest_file(path):
@@ -62,7 +63,7 @@ def check(package, compiled_input):
     package = package.resolve(strict=True)
     compiled_input = compiled_input.resolve(strict=True)
     expected_binary, marker_offset = expected_rpm_binary(compiled_input)
-    expected_version = json.loads((Path(__file__).resolve().parent.parent / "packages/opencorvus/package.json").read_text())["version"]
+    expected_version = current_rpm_version()
     identity, actual_payload, payload_bytes = payload_identity(package)
     name, version, architecture = (identity[key] for key in ("name", "version", "arch"))
     if version != expected_version or architecture != platform.machine():

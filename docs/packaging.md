@@ -158,11 +158,12 @@ release deadline. RPM therefore does not hold up production of the other formats
 
 RPM uses `script/prepare-rpm-bundler.py` through the shared installer-command owner
 for both local and hosted packaging. It builds the installed Tauri CLI version's exact
-upstream source with one checksum-verified Cargo source patch to rpm 0.16.0: hash only
-the bytes the inner writer actually accepted. Gzip level 6 and installer metadata remain
-unchanged. The stock npm RPM producer is replaced; it is not a retry path. Other formats
-use the installed CLI as before. Linux local RPM packaging additionally needs Python 3.12+
-and `patch`, alongside the existing native Rust build environment.
+upstream source with a checksum-verified Cargo patch that hashes only the bytes rpm 0.16.0
+actually writes. The Tauri RPM patch accepts the package header version from
+`script/rpm_version.py`. A Beta such as `0.2.0-beta` uses `0.2.0~beta` in the RPM header
+and retains the release version in the installer filename. RPM uses gzip level 6.
+Other formats use the installed Tauri CLI. Linux local RPM packaging needs Python
+3.12+ and `patch` alongside the native Rust build environment.
 
 The workflow caches only the prepared bundler and its identity receipt, using CLI version,
 native architecture and preparation/patch identity. Product version bumps do not invalidate
@@ -172,7 +173,7 @@ bytes must match their recorded tool identity. These identity checks do not repl
 acceptance.
 
 Before retaining an RPM, `script/check-rpm-package.py` runs system RPM verification,
-uses the official Python RPM bindings to check the uncompressed CPIO digest explicitly,
+uses the official Python RPM bindings to verify the header version and uncompressed CPIO digest,
 and installs/verifies all files in an empty isolated root. The installed executable must
 match the immutable compile snapshot after Tauri's exact first `__TAURI_BUNDLE_TYPE_VAR_UNK` to `__TAURI_BUNDLE_TYPE_VAR_RPM` transformation. Tauri restores its working binary after bundling, so that mutable path is not an installed-file comparison input. The compile digest, expected and actual installed digests, and marker offset are recorded. This accepts
 the package file transaction, not a desktop launch or OS dependency integration; packages

@@ -305,7 +305,7 @@ async function checkPackagedTypedLifecycle(packageRoot: string, profile: WorkArt
       OPENCORVUS_TEST_MANAGED_CONFIG_DIR: managedConfig,
       OPENCORVUS_INTERNAL_WORK_ARTIFACT_ACCEPTANCE: "1",
     })
-    const result = await execFileAsync(executable, ["debug", "work-artifact-lifecycle", "--profile", profile], {
+    const result = await execFileAsync(executable, ["debug", "work-artifact-lifecycle", "--artifact-profile", profile], {
       cwd: workspace,
       env: acceptanceEnv,
       timeout: 300_000,
