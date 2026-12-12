@@ -3,7 +3,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { BusPublicationOutboxTable } from "@/bus/bus.sql"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
-import { Instance, reenterActiveInstance } from "@/project/instance"
+import { Instance, reenterActiveInstance, type ProjectDeletionAdmission } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database, NotFoundError, and, eq, sql } from "@/storage/db"
 import { inArray } from "drizzle-orm"
@@ -119,6 +119,10 @@ export namespace Question {
 
   /** Original publication identities for this exact admitted Session set. */
   export function publicationHistory(input: { projectID: string; sessionIDs: readonly string[] }): PublicationFacts[] {
+    return publishedQuestions(input).map(({ facts }) => facts)
+  }
+
+  function publishedQuestions(input: { projectID: string; sessionIDs: readonly string[] }) {
     if (input.sessionIDs.length === 0) return []
     return Database.use((db) =>
       db
@@ -128,18 +132,19 @@ export namespace Question {
           and(
             eq(BusPublicationOutboxTable.project_id, input.projectID),
             eq(BusPublicationOutboxTable.event_type, Event.Asked.type),
-            inArray(sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID')`, [...input.sessionIDs]),
+            sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') IN (SELECT value FROM json_each(${JSON.stringify(input.sessionIDs)}))`,
           ),
         )
         .all()
         .map((row) => {
           const request = Request.parse(row.properties)
-          return publicationFacts({
+          const facts = publicationFacts({
             projectID: input.projectID,
             sessionID: request.sessionID,
             requestID: request.id,
             askedOccurrenceID: row.occurrence_id,
           })
+          return { facts, directory: row.directory }
         }),
     )
   }
@@ -550,7 +555,9 @@ export namespace Question {
             timeExpires: existing?.info.automatic?.timeExpires ?? Date.now() + automaticTimeout!,
           }
         : undefined
-      const info: Request = {
+      // The live waiter and persisted Asked must share the schema's field
+      // order and own a snapshot independent of later caller mutations.
+      const info = Request.parse({
         id,
         sessionID: input.sessionID,
         timeCreated,
@@ -558,7 +565,7 @@ export namespace Question {
         tool: input.tool,
         automatic,
         expiry,
-      }
+      })
       if (existing) {
         assertSameQuestionRequest(existing.info, info)
         addWaiter(existing, { resolve, reject }, input.signal)
@@ -706,10 +713,33 @@ export namespace Question {
 
   /** End a stopped execution tree, including requests still awaiting recovery.
    * Only the original publication can identify a question without a live waiter. */
-  export async function cancelPendingForSessions(sessionIDs: readonly string[], reason: string): Promise<void> {
-    const projectID = Instance.project.id
-    for (const facts of publicationHistory({ projectID, sessionIDs })) {
-      if (!facts.terminal) await abandon({ request: facts.request, error: new Error(reason) })
+  export async function cancelPendingForSessions(input: {
+    projectID: string
+    sessionIDs: readonly string[]
+    reason: string
+    projectDeletionAdmission?: ProjectDeletionAdmission
+  }): Promise<void> {
+    for (const { facts, directory } of publishedQuestions(input)) {
+      const { request } = facts
+      const active = await Instance.tryProvideActive({
+        directory,
+        admission: "identity",
+        projectDeletionAdmission: input.projectDeletionAdmission,
+        fn: async () => {
+          if (Instance.project.id !== input.projectID) throw new Error(`Question ${request.id} Project changed`)
+          // A committed answer may still own a live waiter after an interrupted reply.
+          await abandon({ request, error: new Error(input.reason) })
+          return true
+        },
+      })
+      if (active || facts.terminal) continue
+      // No local lease survived restart. Recheck the original slot after admission
+      // yielded, then commit under the Asked owner without manufacturing a waiter.
+      const latest = publicationFacts({
+        projectID: input.projectID, sessionID: request.sessionID,
+        requestID: request.id, askedOccurrenceID: facts.askedOccurrenceID,
+      })
+      if (!latest.terminal) await publishAbandoned(request, { projectID: input.projectID, directory })
     }
   }
 
@@ -741,14 +771,14 @@ export namespace Question {
     rejectWaiters(existing, reason)
   }
 
-  async function publishAbandoned({ id, sessionID }: Request) {
+  async function publishAbandoned({ id, sessionID }: Request, owner?: { projectID: string; directory: string }) {
     log.warn("question abandoned by infrastructure", { requestID: id })
     const publication = Bus.publishOwnedExact(Event.Abandoned, {
       sessionID,
       requestID: id,
       origin: "infrastructure",
       timeResolved: Date.now(),
-    }, terminalOccurrenceID(id))
+    }, terminalOccurrenceID(id), owner)
     await publication.retry()
   }
 

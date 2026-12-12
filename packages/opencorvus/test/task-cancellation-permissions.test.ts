@@ -11,6 +11,7 @@ import { readPermissionRequestFacts } from "@/permission/ledger-facts"
 import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
+import { Server } from "@/server/server"
 import { Database } from "@/storage/db"
 import { EngineService } from "@/task-api"
 import { withTimeout } from "@/util/await-with-timeout"
@@ -81,6 +82,25 @@ async function pending(sessionID: string, index: number) {
     stop()
   }
 }
+
+test("public Session deletion terminates a waiting permission under its registered owner", async () => {
+  await using project = await memoryProject()
+  const { root, permission } = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const root = await Session.create({ kind: "root", title: "Delete pending permission" })
+      return { root, permission: await pending(root.id, 10) }
+    },
+  })
+  const response = await Server.App().request(`/session/${root.id}`, {
+    method: "DELETE", headers: { "x-opencorvus-directory": project.path },
+  })
+  expect(response.status).toBe(200)
+  expect(await permission.execution).toMatchObject({ kind: "rejected", error: expect.any(PermissionAuthority.RejectedError) })
+  const facts = Database.use((db) => readPermissionRequestFacts(db, permission.request.id))!
+  expect(facts.rows.map((item) => item.event_type)).toEqual(["requested", "cancelled"])
+}, 30_000)
 
 test("Task cancellation settles all permission pages and descendants through their canonical decisions", async () => {
   await using project = await memoryProject()

@@ -3081,9 +3081,16 @@ export namespace EngineService {
       ).catch((err) => onAbortFailure("Task root ingress idle before stop settlement", err, {}))
       logConvergenceStage("task_root_ingress_idle")
       convergenceOwner.assertActive()
-      await Question.cancelPendingForSessions(lifecycle.sessionIDs, cancellationOrigin.reason)
+      await Question.cancelPendingForSessions({
+        projectID: task.project_id,
+        sessionIDs: lifecycle.sessionIDs,
+        reason: cancellationOrigin.reason,
+        projectDeletionAdmission: options.projectDeletionAdmission,
+      })
       convergenceOwner.assertActive()
-      await PermissionAuthority.cancelPendingForSessions(lifecycle.sessionIDs, cancellationOrigin.reason)
+      await PermissionAuthority.cancelPendingForSessions(lifecycle.sessionIDs, cancellationOrigin.reason, "system", {
+        projectDeletionAdmission: options.projectDeletionAdmission,
+      })
       convergenceOwner.assertActive()
       logConvergenceStage("permission_decisions_settled")
       let stopSettledPub: Bus.Publication | undefined
@@ -3445,7 +3452,7 @@ export namespace EngineService {
       // Prompt settlement is the closed producer boundary. A second fixed-page
       // reduction catches requests admitted before cancellation was observed;
       // the physical deletion fence rejects every later requested row.
-      await Question.cancelPendingForSessions(ids, reason)
+      await Question.cancelPendingForSessions({ projectID: root.projectID, sessionIDs: ids, reason })
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
         ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),

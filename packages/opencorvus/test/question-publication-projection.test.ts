@@ -533,6 +533,79 @@ test("an abort from another Project closes only the original tool question and p
   })
 }, 30_000)
 
+test("public deletion settles the original child waiter and preserves a committed reply across Projects", async () => {
+  await using project = await memoryProject("question-delete")
+  await using other = await memoryProject("question-peer")
+  const questions = [{ header: "Route", question: "Which station?", options: [] }]
+  const target = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const root = await Session.create({ kind: "root", title: "Delete this tree" })
+      const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Waiting child" })
+      const open = await accepted({ sessionID: child.id, questions, expireOnDeadline: false })
+      const answered = await accepted({ sessionID: root.id, questions, expireOnDeadline: false })
+      const failure = new Error("reply committed before transport interruption")
+      using hook = Question.TestHooks.failAfterNextUserOutboxCommit(failure)
+      expect(await Question.reply({
+        requestID: answered.request.id,
+        answers: [["East"]],
+        userInput: { surface: "test.delete", text: "East" },
+      }).catch((error) => error)).toBe(failure)
+      return { root, open, answered }
+    },
+  })
+  const peer = await Instance.provide({
+    directory: other.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Independent peer" })
+      return accepted({ sessionID: session.id, questions, expireOnDeadline: false })
+    },
+  })
+  questions[0]!.header = "Edited draft"
+  await using cleanup = { [Symbol.asyncDispose]: () => Instance.disposeAll() }
+  const response = await Server.App().request(`/session/${target.root.id}`, {
+    method: "DELETE", headers: { "x-opencorvus-directory": project.path },
+  })
+  expect(response.status).toBe(200)
+  expect(await target.open.result).toMatchObject({ kind: "error", error: expect.any(Error) })
+  expect(await target.answered.result).toEqual({ kind: "answer", answers: [["East"]] })
+  expect(Question.publicationFacts({
+    projectID: target.root.projectID, sessionID: target.open.request.sessionID, requestID: target.open.request.id,
+  }).terminal).toMatchObject({ type: "question.abandoned", properties: { origin: "infrastructure" } })
+  await Instance.provide({
+    directory: other.path,
+    fn: () => Question.reply({ requestID: peer.request.id, answers: [["South"]] }),
+  })
+  expect(await peer.result).toEqual({ kind: "answer", answers: [["South"]] })
+}, 30_000)
+
+test("a cold deletion retires a durable unanswered question exactly once across HTTP replay", async () => {
+  await using project = await memoryProject("question-restart")
+  const { session, request } = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({
+        kind: "assistant", title: "Recoverable question", metadata: { globalChatStart: { request_id: "cold" } },
+      })
+      const { request } = await accepted({
+        sessionID: session.id, requestID: Identifier.ascending("question"), expireOnDeadline: false,
+        questions: [{ header: "Stop", question: "Keep waiting?", options: [] }],
+      })
+      return { session, request }
+    },
+  })
+  await Instance.disposeAll()
+  const remove = () => Server.App().request(`/session/${session.id}`, {
+    method: "DELETE", headers: { "x-opencorvus-directory": project.path },
+  })
+  const facts = () => Question.publicationFacts({ projectID: session.projectID, sessionID: session.id, requestID: request.id })
+  expect((await remove()).status).toBe(200)
+  const terminal = facts().terminal
+  expect(terminal).toMatchObject({ type: "question.abandoned", properties: { requestID: request.id } })
+  expect((await remove()).status).toBe(200)
+  expect(facts().terminal).toEqual(terminal)
+}, 30_000)
+
 test("a pending question expires under its Project after the request lease closes", async () => {
   await using project = await memoryProject()
   const pending = await Instance.provide({

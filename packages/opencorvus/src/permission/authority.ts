@@ -5,7 +5,7 @@ import { BusEvent } from "@/bus/bus-event"
 import { Config } from "@/config/config"
 import { TaskRootActivationSupersededError } from "@/engine/task-root-ingress-integrity"
 import { taskIDForSession } from "@/engine/task-session-lineage"
-import { Instance } from "@/project/instance"
+import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database, and, asc, desc, eq, inArray, isNotNull, sql } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
@@ -621,9 +621,10 @@ export namespace PermissionAuthority {
     request: Request,
     status: "cancelled" | "stale",
     extra: Partial<typeof PermissionLedgerTable.$inferInsert>,
+    owner = { projectID: Instance.project.id, directory: Instance.directory },
   ): Promise<{ settled: LedgerRow; won: boolean }> {
     const result = Database.immediateTransaction((db) => settlePendingTerminationInTransaction(
-      db, request, status, extra, { projectID: Instance.project.id, directory: Instance.directory },
+      db, request, status, extra, owner,
     ))
     if (result.publication) await result.publication.retry()
     return { settled: result.settled, won: result.won }
@@ -1848,7 +1849,12 @@ export namespace PermissionAuthority {
     sessionIDs: readonly string[],
     reason: string,
     actorID = "system",
-    options: { maxBatchesPerPage?: number; deadline?: number; requestIDs?: readonly string[] } = {},
+    options: {
+      maxBatchesPerPage?: number
+      deadline?: number
+      requestIDs?: readonly string[]
+      projectDeletionAdmission?: ProjectDeletionAdmission
+    } = {},
   ): Promise<number> {
     const uniqueSessionIDs = [...new Set(sessionIDs)]
     let cancelled = 0
@@ -1898,13 +1904,27 @@ export namespace PermissionAuthority {
         for (const row of pending) {
           assertSessionDeletionDeadline(options.deadline, `settling Permission request ${row.request_id}`)
           const request = requestFromRow(row)
+          const owner = Database.use((db) => db
+            .select({ projectID: SessionTable.project_id, directory: SessionTable.directory })
+            .from(SessionTable)
+            .where(and(eq(SessionTable.id, request.sessionID), eq(SessionTable.project_id, request.projectID)))
+            .get())
+          if (!owner) throw new Error(`Permission ${request.id} has no owning Session in Project ${request.projectID}`)
           const { settled, won } = await settlePendingTermination(request, "cancelled", {
             decision_scope: "invocation",
             actor_id: actorID,
             reason,
-          })
+          }, owner)
           const waiterCount = await awaitWithinSessionDeletionDeadline(
-            releaseDecisionWaiters(request, settled),
+            Instance.tryProvideActive({
+              directory: owner.directory,
+              admission: "identity",
+              projectDeletionAdmission: options.projectDeletionAdmission,
+              fn: () => {
+                if (Instance.project.id !== owner.projectID) throw new Error(`Permission ${request.id} Project changed`)
+                return releaseDecisionWaiters(request, settled)
+              },
+            }),
             options.deadline,
             `releasing Permission waiters for ${request.id}`,
           )
@@ -1913,9 +1933,12 @@ export namespace PermissionAuthority {
             continue
           }
           if (["denied", "cancelled", "stale"].includes(settled.event_type)) continue
-          if (waiterCount === 0) {
+          if (!waiterCount) {
+            // An approval that committed during cancellation still owns its
+            // execution. Resume that exact invocation under its own Project.
+            const { runWithInitializedIndependentProject } = await import("@/project/independent-project-owner")
             await awaitWithinSessionDeletionDeadline(
-              resumeRequest(request),
+              runWithInitializedIndependentProject({ directory: owner.directory, fn: () => resumeRequest(request) }),
               options.deadline,
               `resuming Permission request ${request.id}`,
             )

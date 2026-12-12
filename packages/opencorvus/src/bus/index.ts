@@ -1447,13 +1447,14 @@ export namespace Bus {
     def: Definition,
     properties: z.output<Definition["properties"]>,
     exactOccurrenceID?: string,
+    owner?: { projectID: string; directory: string },
   ): Publication {
     let publication: Publication | undefined
     Database.immediateTransaction(() => {
       publication = publishForProjectInTransaction(
         def,
         properties,
-        { projectID: Instance.project.id, directory: currentProjectDirectory() },
+        owner ?? { projectID: Instance.project.id, directory: currentProjectDirectory() },
         "Bus.publishOwned",
         exactOccurrenceID,
         exactOccurrenceID === undefined,
@@ -1506,8 +1507,9 @@ export namespace Bus {
     def: Definition,
     properties: z.output<Definition["properties"]>,
     exactOccurrenceID: string,
+    owner?: { projectID: string; directory: string },
   ): Publication {
-    return stageDurablePublication(def, properties, exactOccurrenceID)
+    return stageDurablePublication(def, properties, exactOccurrenceID, owner)
   }
 
   export function subscribe<Definition extends BusEvent.Definition>(
