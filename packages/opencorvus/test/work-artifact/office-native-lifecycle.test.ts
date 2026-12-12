@@ -137,6 +137,10 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               ? { profile, filename: "readable.docx", paragraphs: [{
                   ...labels, kind: "chart", categories: ["A", "B", "C"],
                   series: [{ name: "Amount", values: [1234.56, 890, 46] }], caption: "Quarterly amount",
+                }, {
+                  kind: "chart", chart_type: "stackedColumn", title: "Regional split", categories: ["East", "West"],
+                  series: [{ name: "Local", values: [18, 2] }, { name: "Remote", values: [1, 7] }],
+                  reference_line: { label: "Target", value: 12 },
                 }] }
               : { profile, filename: "readable.xlsx", sheets: [{
                   name: "Report", columns: ["Region", "Amount"], rows: [["A", 1234.56], ["B", 890], ["C", 46]],
@@ -152,6 +156,33 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
           expect(JSON.parse(nativeChart.stdout.toString()).data.results[0].format).toMatchObject({
             dataLabels: "value", "labelFont.size": "12pt", axisFont: "11", "dataLabels.numFmt": "#,##0.00",
           })
+          if (profile === "office.document@1") {
+            const doc = await inspectOfficeArtifact({
+              executionAuthority: chartAuthority,
+              abort: new AbortController().signal,
+              extra: { projectID: Instance.project.id },
+              dependencies,
+              raw: { profile, source_url: chartSource.reference.url },
+            })
+            expect(doc.content.data).toMatchObject({
+              charts: [
+                {
+                  path: "/chart[1]",
+                  format: { chartType: "column", categories: "A,B,C", title: "Amount", "labelFont.size": "12pt" },
+                  children: [{ format: { name: "Amount", values: "1234.56,890,46" } }],
+                },
+                {
+                  path: "/chart[2]",
+                  format: { chartType: "column_stacked", categories: "East,West", title: "Regional split" },
+                  children: [
+                    { format: { name: "Local", values: "18,2" } },
+                    { format: { name: "Remote", values: "1,7" } },
+                    { format: { name: "Target", values: "12,12", refLine: "true" } },
+                  ],
+                },
+              ],
+            })
+          }
           if (profile === "office.spreadsheet@1") {
             const sourcePath = AttachmentStore.resolveAbsolute(Instance.project.id, `${result.source_sha}.xlsx`)!
             const originalBytes = await fs.readFile(sourcePath)

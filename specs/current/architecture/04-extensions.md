@@ -814,8 +814,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   keepLines，使标题与下段同页并保留标题自身行，普通正文允许自然跨页。
   文字条目可选page_break_before布尔值沿唯一作者直接写原生pageBreakBefore；
   明确起页使用现OfficeCLI HTML与Paged.js，不靠换行填充或另一分页实现。
-  author按真实段落路径核对已声明布尔值；inspect从同一原生get /body深度1 helper
-  返回paragraphs的原路径/原文/pageBreakBefore，与原elements/tables共同提供源事实。
+  author按真实段落路径核对已声明布尔值。inspect从同一原生get /body读取正文，
+  返回paragraphs的原路径/原文/pageBreakBefore，与原elements/tables及charts共同提供源事实。
+  原生query chart按路径顺序提供各图类型、标题、类别、样式与各子系列名称、数值和参考线。
+  作者从成品核对计划中的图表数、类型、标题、类别和全部系列及参考线数值，图表占位段落只用于块顺序。
   首条目声明true在当前预览产生前导空页，不能据此伪称三页或客户端保真；
   普通封面后章节在已有内容后设置明确起页，最终页数和正文必须实际重新验证/查看。
   同一条目text里的LF/CRLF/CR规范为同段软换行，在唯一OfficeCLI适配边界编码为其VT协议，
@@ -827,8 +829,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   原生get /body同一helper保留numbering的numId/level/format/style/start；作者核对同组同ID、各组独立、
   level0、decimal/ordered或bullet/bullet、start1。view elements为带显示序号的真实文本，
   paragraphs为按真实path关联的作者原文；不剥除数字前缀或回退显示文本。表格/页属性按同一展开顺序验证。
-  profile registry 统一限定60实际块（列表每项占一块）、每表8列/40数据行、全篇480格（含表头）、每格2000字符。
-  作者核对实际顶层块顺序，再用原生 get 深度3逐格读回段落文本、维度及表头/行标记；
+  profile registry 统一限定160实际块（列表每项占一块）、每表12列/100数据行、全篇1500格（含表头）、每格2000字符。
+  作者核对实际顶层块顺序。原生 get /body 无表时深度1，有表时深度4一次读回正文、各表维度、表头与行标记及单元格段落。
+  读取的表格路径和顺序必须与原生文本视图一致。
   inspect 返回同一真实表格内容。复用现有包检查、校验、分页渲染、收据和交付重校验。
   DOCX 校验从同一源的原生表格读回取得 header/cantSplit，渲染前核对表/行数量并投影为
   标准 thead/tbody 和行 break-inside 约束，复用唯一 Paged.js；其受管补丁在原续页祖先重建时保留

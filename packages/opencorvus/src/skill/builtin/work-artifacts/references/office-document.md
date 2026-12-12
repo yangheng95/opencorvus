@@ -2,6 +2,8 @@
 
 Read `references/design-craft.md` first for executive document design standards.
 
+For a source DOCX, use `work_artifact_inspect` and check `content.data.charts` alongside `elements`, `paragraphs` and `tables`. A chart may occupy a paragraph with empty text. Check each chart's `path`, `format.title`, `format.chartType`, `format.categories` and the `format.name` and `format.values` of its `children`. A child with `format.refLine` equal to `"true"` represents a reference line. Keep it separate from the measured series.
+
 Create a new editable DOCX from `filename`, `locale`, optional document-level styling (`theme`, `header`, `footer`), and 1–160 ordered native blocks in `paragraphs` (counting each list item as one block).
 
 ## Document-Level Styling & Running Chrome

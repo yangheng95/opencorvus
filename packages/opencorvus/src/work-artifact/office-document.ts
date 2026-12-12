@@ -1048,7 +1048,7 @@ function chartSeriesColumns(chart: z.output<typeof SpreadsheetChart>): readonly 
   return chart.value_columns ?? (chart.value_column !== undefined ? [chart.value_column] : [])
 }
 
-function canonicalSpreadsheetChartType(chartType: z.output<typeof SpreadsheetChart>["chart_type"]): string {
+function canonicalOfficeChartType(chartType: z.output<typeof SpreadsheetChart | typeof DocumentChart>["chart_type"]): string {
   switch (chartType) {
     case "stackedColumn":
       return "column_stacked"
@@ -1406,7 +1406,7 @@ function runner(input: Operation, directory: string, deadline: number, outputLim
   }
 }
 
-const NativeSpreadsheetChart = z.object({
+const NativeOfficeChart = z.object({
   path: z.string(),
   type: z.literal("chart"),
   format: z.record(z.string(), z.unknown()),
@@ -1491,19 +1491,19 @@ async function readOfficeSpreadsheetSheet(native: ReturnType<typeof runner>, fil
     .map((node) => node.path)
   if (paths.length > OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet)
     throw new Error("Office spreadsheet chart inventory exceeds the profile limit")
-  const charts: z.output<typeof NativeSpreadsheetChart>[] = []
+  const charts: z.output<typeof NativeOfficeChart>[] = []
   for (const [index, chartPath] of paths.entries()) {
     if (chartPath !== `/${sheetName}/chart[${index + 1}]`)
       throw new Error("Office spreadsheet returned an invalid chart inventory")
     const read = await native.json(["get", filename, chartPath, "--json"])
-    const chart = z.object({ results: z.array(NativeSpreadsheetChart).length(1) }).parse(read.data).results[0]!
+    const chart = z.object({ results: z.array(NativeOfficeChart).length(1) }).parse(read.data).results[0]!
     if (chart.path !== chartPath) throw new Error("Office spreadsheet returned an invalid chart path")
     charts.push(chart)
   }
   return { cells, charts }
 }
 
-function spreadsheetChartNumericValuesMatch(value: unknown, expected: readonly number[]) {
+function officeChartNumericValuesMatch(value: unknown, expected: readonly number[]) {
   if (typeof value !== "string") return false
   const values = value.split(",")
   return values.length === expected.length && expected.every((item, row) =>
@@ -1520,38 +1520,88 @@ function spreadsheetChartReferenceMatches(value: unknown, sheetName: string, col
   return sheet === sheetName && match[3] === letter && match[5] === letter && Number(match[4]) === startRow && Number(match[6]) === endRow
 }
 
-async function readOfficeDocumentParagraphs(native: ReturnType<typeof runner>, filename: string) {
-  const result = await native.json(["get", filename, "/body", "--depth", "1", "--json"])
-  const body = z
-    .object({
-      results: z
-        .array(
-          z.object({
-            type: z.literal("body"),
-            children: z.array(
-              z.object({
-                type: z.string(),
-                path: z.string(),
-                text: z.string().optional(),
-                format: z
-                  .object({
-                    pageBreakBefore: z.boolean().optional(),
-                    numId: z.string().optional(),
-                    numLevel: z.string().optional(),
-                    numFmt: z.string().optional(),
-                    listStyle: z.string().optional(),
-                    start: z.number().int().optional(),
-                  })
-                  .optional(),
-              }),
-            ),
-          }),
-        )
-        .length(1),
+async function readOfficeDocumentCharts(native: ReturnType<typeof runner>, filename: string) {
+  const query = await native.json(["query", filename, "chart", "--json"])
+  const { matches, results } = z.object({
+    matches: z.number().int().nonnegative(),
+    results: z.array(NativeOfficeChart),
+  }).parse(query.data)
+  if (matches !== results.length || results.some((chart, index) => chart.path !== `/chart[${index + 1}]`))
+    throw new WorkArtifactRuntimeError("Office document returned an invalid chart inventory", {
+      matches, paths: results.map((chart) => chart.path),
     })
-    .parse(result.data).results[0]!
-  return body.children
+  return results
+}
+
+function verifyDocumentCharts(
+  charts: z.output<typeof NativeOfficeChart>[],
+  planned: Extract<DocumentNativeBlock, { kind: "chart" }>[],
+) {
+  if (charts.length !== planned.length)
+    throw new WorkArtifactRuntimeError("Office document chart count differs from the typed plan", {
+      expected: planned.length, actual: charts.length,
+    })
+  for (const [index, expected] of planned.entries()) {
+    const chart = charts[index]!
+    const series = chart.children.filter((item) => item.format.refLine !== "true")
+    const refs = chart.children.filter((item) => item.format.refLine === "true")
+    const line = expected.reference_line
+    if (
+      chart.format.chartType !== canonicalOfficeChartType(expected.chart_type) ||
+      chart.format.title !== expected.title ||
+      chart.format.categories !== expected.categories.join(",") ||
+      series.length !== expected.series.length ||
+      expected.series.some(({ name, values }, i) =>
+        series[i]!.format.name !== name || !officeChartNumericValuesMatch(series[i]!.format.values, values)
+      ) ||
+      refs.length !== (line ? 1 : 0) ||
+      (line && (
+        (line.label !== undefined && refs[0]!.format.name !== line.label) ||
+        !officeChartNumericValuesMatch(refs[0]!.format.values, expected.categories.map(() => line.value))
+      ))
+    )
+      throw new WorkArtifactRuntimeError(`Office document chart differs from the typed plan at ${chart.path}`, {
+        expected, actual: chart,
+      })
+  }
+}
+
+async function readOfficeDocumentBody(
+  native: ReturnType<typeof runner>,
+  filename: string,
+  elements: readonly { type: string; path: string }[],
+) {
+  const paths = elements.filter((element) => element.type === "table").map((element) => element.path)
+  // Depth four includes the cell paragraphs of every table in a single read.
+  const result = await native.json(["get", filename, "/body", "--depth", paths.length ? "4" : "1", "--json"])
+  const body = z.object({
+    results: z.array(z.object({
+      type: z.literal("body"),
+      children: z.array(z.object({ type: z.string(), path: z.string() }).passthrough()),
+    })).length(1),
+  }).parse(result.data).results[0]!
+  const tables = body.children.filter((node) => node.type === "table").map(parseOfficeDocumentTable)
+  if (tables.length !== paths.length || tables.some((table, index) => table.path !== paths[index]))
+    throw new WorkArtifactRuntimeError("Office document table order differs from the text view", {
+      paths, actual: tables.map((table) => table.path),
+    })
+  const Paragraph = z.object({
+    path: z.string(),
+    text: z.string().optional(),
+    format: z
+      .object({
+        pageBreakBefore: z.boolean().optional(),
+        numId: z.string().optional(),
+        numLevel: z.string().optional(),
+        numFmt: z.string().optional(),
+        listStyle: z.string().optional(),
+        start: z.number().int().optional(),
+      })
+      .optional(),
+  })
+  const paragraphs = body.children
     .filter((child) => child.type === "paragraph")
+    .map((child) => Paragraph.parse(child))
     .map((paragraph) => ({
       path: paragraph.path,
       text: documentText(paragraph.text ?? ""),
@@ -1568,35 +1618,31 @@ async function readOfficeDocumentParagraphs(native: ReturnType<typeof runner>, f
             },
           }),
     }))
+  return { paragraphs, tables }
 }
 
-async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filename: string, tablePath: string) {
-  const result = await native.json(["get", filename, tablePath, "--depth", "3", "--json"])
+function parseOfficeDocumentTable(node: unknown) {
   const table = z
     .object({
-      results: z
-        .array(
-          z.object({
-            type: z.literal("table"),
-            format: z.object({ rows: z.string(), cols: z.string(), colWidths: z.string() }),
-            children: z.array(
-              z.object({
-                type: z.literal("row"),
-                format: z.object({ header: z.boolean().optional(), cantSplit: z.boolean().optional() }).optional(),
-                children: z.array(
-                  z.object({
-                    type: z.literal("cell"),
-                    format: z.object({ colspan: z.number().int().min(1).optional() }).optional(),
-                    children: z.array(z.object({ type: z.literal("paragraph"), text: z.string() })),
-                  }),
-                ),
-              }),
-            ),
-          }),
-        )
-        .length(1),
+      path: z.string(),
+      type: z.literal("table"),
+      format: z.object({ rows: z.string(), cols: z.string(), colWidths: z.string() }),
+      children: z.array(
+        z.object({
+          type: z.literal("row"),
+          format: z.object({ header: z.boolean().optional(), cantSplit: z.boolean().optional() }).optional(),
+          children: z.array(
+            z.object({
+              type: z.literal("cell"),
+              format: z.object({ colspan: z.number().int().min(1).optional() }).optional(),
+              children: z.array(z.object({ type: z.literal("paragraph"), text: z.string() })),
+            }),
+          ),
+        }),
+      ),
     })
-    .parse(result.data).results[0]!
+    .parse(node)
+  const tablePath = table.path
   const rows = table.children.map((row) => ({
     header: row.format?.header ?? false,
     keepTogether: row.format?.cantSplit ?? false,
@@ -1608,7 +1654,7 @@ async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filena
   if (String(rows.length) !== table.format.rows || rowLogicalCols.some((cols) => String(cols) !== table.format.cols))
     throw new WorkArtifactRuntimeError(
       `Office document table readback has inconsistent native dimensions at ${tablePath}`,
-      { table: result.data },
+      { table },
     )
   const columnWidthsTwips = table.format.colWidths.split(",").map((width) => {
     const match = /^(\d+)dxa$/.exec(width)
@@ -1620,7 +1666,7 @@ async function readOfficeDocumentTable(native: ReturnType<typeof runner>, filena
   )
     throw new WorkArtifactRuntimeError(
       `Office document table readback has an invalid native column grid at ${tablePath}`,
-      { table: result.data },
+      { table },
     )
   return { path: tablePath, columns: Number(table.format.cols), columnWidthsTwips, rows }
 }
@@ -2674,9 +2720,11 @@ export async function authorOfficeArtifact(input: Operation) {
           })
           .parse(readback.data)
         const blocks = documentNativeBlocks(plan)
-        const paragraphReadback = new Map(
-          (await readOfficeDocumentParagraphs(native, output)).map((paragraph) => [paragraph.path, paragraph]),
-        )
+        const body = await readOfficeDocumentBody(native, output, content.elements)
+        const paragraphReadback = new Map(body.paragraphs.map((paragraph) => [paragraph.path, paragraph]))
+        const tables = new Map(body.tables.map((table) => [table.path, table]))
+        const plannedCharts = blocks.filter((block) => block.kind === "chart")
+        if (plannedCharts.length) verifyDocumentCharts(await readOfficeDocumentCharts(native, output), plannedCharts)
         if (
           JSON.stringify(
             content.elements.map((element) =>
@@ -2750,7 +2798,7 @@ export async function authorOfficeArtifact(input: Operation) {
             }
             continue
           }
-          const table = await readOfficeDocumentTable(native, output, element.path)
+          const table = tables.get(element.path)!
           if (
             block.column_widths_twips &&
             JSON.stringify(table.columnWidthsTwips) !== JSON.stringify(block.column_widths_twips)
@@ -2811,7 +2859,7 @@ export async function authorOfficeArtifact(input: Operation) {
             const dataSeries = chart.children.filter((child) => child.format.refLine !== "true")
             const refLineSeries = chart.children.filter((child) => child.format.refLine === "true")
             if (
-              chart.format.chartType !== canonicalSpreadsheetChartType(planned.chart_type) ||
+              chart.format.chartType !== canonicalOfficeChartType(planned.chart_type) ||
               chart.format.title !== planned.title ||
               chart.format["title.lang"] !== plan.locale ||
               chart.format.anchor !== planned.anchor ||
@@ -2819,7 +2867,7 @@ export async function authorOfficeArtifact(input: Operation) {
               (planned.reference_line !== undefined && refLineSeries.length < 1) ||
               (planned.chart_type === "scatter"
                 ? chart.format.scatterStyle !== "marker" ||
-                  !spreadsheetChartNumericValuesMatch(chart.format.categories, expectedX)
+                  !officeChartNumericValuesMatch(chart.format.categories, expectedX)
                 : chart.format.categories !==
                   sheet.rows
                     .slice(dataStartRow - headerRow - 1, dataStartRow - headerRow - 1 + dataPointCount)
@@ -2837,7 +2885,7 @@ export async function authorOfficeArtifact(input: Operation) {
               })
               if (
                 series?.name !== sheet.columns[valueCol - 1] ||
-                (planned.chart_type === "scatter" && !spreadsheetChartNumericValuesMatch(series?.x, expectedX)) ||
+                (planned.chart_type === "scatter" && !officeChartNumericValuesMatch(series?.x, expectedX)) ||
                 !spreadsheetChartReferenceMatches(
                   series?.categoriesRef,
                   sheet.name,
@@ -2846,7 +2894,7 @@ export async function authorOfficeArtifact(input: Operation) {
                   planned.end_row,
                 ) ||
                 !spreadsheetChartReferenceMatches(series?.valuesRef, sheet.name, valueCol, dataStartRow, planned.end_row) ||
-                !spreadsheetChartNumericValuesMatch(series?.values, expected)
+                !officeChartNumericValuesMatch(series?.values, expected)
               )
                 throw new Error(
                   `Office spreadsheet chart readback differs from its source cells at sheet ${index + 1} chart ${chartIndex + 1}`,
@@ -3011,11 +3059,9 @@ export async function inspectOfficeArtifact(input: Operation) {
         const elements = z
           .object({ elements: z.array(z.object({ type: z.string(), path: z.string() })) })
           .parse(content.data).elements
-        const tables: Awaited<ReturnType<typeof readOfficeDocumentTable>>[] = []
-        for (const element of elements)
-          if (element.type === "table") tables.push(await readOfficeDocumentTable(native, sourcePath, element.path))
-        const paragraphs = await readOfficeDocumentParagraphs(native, sourcePath)
-        return { ...content, data: { ...(content.data as Record<string, unknown>), tables, paragraphs } }
+        const body = await readOfficeDocumentBody(native, sourcePath, elements)
+        const charts = await readOfficeDocumentCharts(native, sourcePath)
+        return { ...content, data: { ...(content.data as Record<string, unknown>), ...body, charts } }
       }
       const dateSystem = await readOfficeSpreadsheetDateSystem(native, sourcePath)
       const data = z.object({ sheets: z.array(z.object({ name: z.string() }).passthrough()) }).parse(content.data)
@@ -3073,7 +3119,7 @@ export async function validateOfficeArtifact(input: Operation) {
       assertZeroWorkArtifactRuntimeIssueCount(validation, "OfficeCLI validation")
       const issues = await native.json(["view", sourcePath, "issues", "--json"])
       assertWorkArtifactRuntimeIssues(issues, "OfficeCLI issue inspection")
-      const documentTables: Awaited<ReturnType<typeof readOfficeDocumentTable>>[] = []
+      let documentTables: ReturnType<typeof parseOfficeDocumentTable>[] = []
       let firstPageDifferent = false
       if (parsed.profile === "office.document@1") {
         const rootInfo = await native.json(["get", sourcePath, "/", "--json"])
@@ -3084,9 +3130,8 @@ export async function validateOfficeArtifact(input: Operation) {
         const elements = z
           .object({ elements: z.array(z.object({ type: z.string(), path: z.string() })) })
           .parse(content.data).elements
-        for (const element of elements)
-          if (element.type === "table")
-            documentTables.push(await readOfficeDocumentTable(native, sourcePath, element.path))
+        if (elements.some((element) => element.type === "table"))
+          documentTables = (await readOfficeDocumentBody(native, sourcePath, elements)).tables
       }
       const html = await native.run(["view", sourcePath, "html"])
       const rendered = await renderOfficeHtml({
