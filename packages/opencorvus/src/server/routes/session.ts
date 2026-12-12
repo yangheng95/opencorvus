@@ -28,7 +28,7 @@ import { SessionPrompt } from "../../session/prompt"
 import { SessionLoop } from "../../session/loop"
 import { SessionInbox } from "../../session/inbox"
 import { SessionInboxRunner } from "../../session/inbox-runner"
-import { currentMissionExecutionClosure } from "@/mission/execution-closure"
+import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { SessionShell } from "../../session/shell-exec"
 import { SessionPromptState } from "../../session/prompt/state"
 import { SessionPromptOwner } from "../../session/prompt/owner"
@@ -2458,13 +2458,16 @@ export const SessionRoutes = lazy(() =>
         }
         const literalText = SessionInbox.literalText(body.parts)
         if (session.kind === "mission") {
-          const closure = currentMissionExecutionClosure(sessionID)
-          if (closure?.state !== "opened") {
-            assertPublicSessionOperationAuthority(session, "session.prompt_async")
-          }
           const result = SessionInboxRunner.enqueueAndWake({
             sessionID,
             directory: session.directory,
+            admitNew: (db, inbox) => {
+              const closure = currentMissionExecutionClosureInTransaction(db, sessionID)
+              if (closure?.state === "opened") return
+              if (closure?.state === "closed" && closure.source === "mission.abort" &&
+                (inbox.activeClaim || inbox.nextTurn.length || inbox.nextStep.length)) return
+              assertPublicSessionOperationAuthority(session, "session.prompt_async")
+            },
             requestID: body.requestID,
             lane: body.lane,
             wakeup: body.wakeup,

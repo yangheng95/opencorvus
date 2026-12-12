@@ -31,6 +31,7 @@ export function hasPendingConversationInbox(session: Pick<Session.Info, "id" | "
 
 export async function tryAdmitNextTurnInbox(input: {
   session: Session.Info
+  resumeMissionFrom?: string
   ownerGeneration: string | undefined
   abort: AbortSignal
   hasPendingControls: boolean
@@ -49,6 +50,7 @@ export async function tryAdmitNextTurnInbox(input: {
   const admittedBatch = await claimAndAdmitSessionInbox({
     session: input.session,
     target: "next_turn",
+    resumeMissionFrom: input.resumeMissionFrom,
     ownerGeneration: input.ownerGeneration,
     abort: input.abort,
   })

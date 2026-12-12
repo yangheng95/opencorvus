@@ -565,6 +565,7 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - **双车道模型**：`next_turn`（按一次发送一轮 `one-send-one-turn` 顺序排队）与 `next_step`（安全步边界中途引导，不强杀在途 LLM 流或运行中工具，在最近 `SessionLoop` 步边界原子认领并物化为带 `deliveryLane: "next_step"` 标记的规范用户消息）。
 - **原子准入与崩溃自愈**：`claimAndAdmitSessionInbox` 先按当前 `SessionPromptOwner` 代次认领，再在同一 SQLite immediate transaction 内写入规范用户 `Message`/`Part` 并追加 `admitted` 事件；准入前若取消或失败则追加 `returned` 将原条目归还 `next_turn` 队头；若持有认领的进程异常退出，后续读/唤醒通过 `SessionPromptOwner.observation === "dead_or_reused"` 确定性回收认领。
 - **停止即驻留（Park on Stop）**：`POST /session/:sessionID/abort` 默认保留队列（`clearInbox !== true`），取消当前执行后未准入条目进入 `parked: true` 驻留态，不自动续跑，等待用户在队列面板或 API 显式执行单条立即发送（`send_now`）、恢复全部（`POST /session/:sessionID/inbox/resume`）或清空（`DELETE /session/:sessionID/inbox`）。
+- **Mission 停止后恢复**。操作员停止后，如原队列仍有待处理或已领取但尚未准入的条目，后续用户输入可按原顺序追加。恢复全部、单条立即发送及新的主动输入只允许重新开启它们所针对的停止轮次。实际准入的第一条用户消息使用队列条目标识作为 Mission 操作员请求标识，与开启事件、唤醒原因、出队记录在同一事务提交。关闭中的操作、归档和删除均不提供此授权。重复提交仅返回原回执。普通会话和 Mission 在原请求结束后仍需在原项目内发布暂停状态，客户端可据此直接恢复。
 - **释放期间的唤醒**：当前执行已取消或已关闭接收时，恢复全部、立即发送和新的主动输入共用一次释放后唤醒。立即发送先把选定的待处理下一轮移至队首。若独立项目的旧驱动仍在收尾，保留唤醒直到该驱动可再次接管。驱动启动前的多次提交在接管时合并，后续单独停止仍会驻留。进程重启按持久队列显式恢复。
 - **接收回执幂等**：同一会话已接受的相同 `requestID` 与内容重试时，返回原条目身份及当前队列投影。重试已准入、仍排队或已移除的条目都保留停止后的驻留状态，取消收尾也只有新提交可以登记后续唤醒。同一标识的不同内容仍返回 `SessionInboxRequestConflictError`。
 - **更正请求身份**：收尾期间提交的 `next_step` 仍以调用方的原始车道参与去重。接收和移到 `next_turn` 队尾以 `enqueued`、`moved` 在同一事务中记录，读者只看到最终队列。后续重放不受归属释放、编辑、提升或移动的时点影响。

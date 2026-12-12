@@ -1109,6 +1109,7 @@ export namespace SessionLoop {
   export const LoopInput = z.object({
     sessionID: Identifier.schema("session"),
     resume_existing: z.boolean().optional(),
+    resume_mission_from: Identifier.schema("protocol_event").optional(),
     result_mode: z.enum(["reply", "summary"]).optional(),
     reply_to_message_id: Identifier.schema("message").optional(),
     summary_source_message_id: Identifier.schema("message").optional(),
@@ -1469,6 +1470,7 @@ export namespace SessionLoop {
                 if (
                   await tryAdmitNextTurnInbox({
                     session,
+                    resumeMissionFrom: input.resume_mission_from,
                     ownerGeneration,
                     abort,
                     hasPendingControls: controls.length > 0,
@@ -1509,6 +1511,7 @@ export namespace SessionLoop {
                 if (
                   await tryAdmitNextTurnInbox({
                     session,
+                    resumeMissionFrom: input.resume_mission_from,
                     ownerGeneration,
                     abort,
                     hasPendingControls: false,
@@ -1547,6 +1550,7 @@ export namespace SessionLoop {
                     input.retry_failed_reply !== true &&
                     (await tryAdmitNextTurnInbox({
                       session,
+                      resumeMissionFrom: input.resume_mission_from,
                       ownerGeneration,
                       abort,
                       hasPendingControls: false,

@@ -2,6 +2,13 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
+import {
+  closeMissionExecutionOperation,
+  currentMissionExecutionClosure,
+  MissionExecutionWakeNotOpenedError,
+  prepareMissionInboxReopen,
+} from "@/mission/execution-closure"
+import { ensureMissionSession } from "@/mission/session"
 import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
@@ -41,6 +48,28 @@ function mockProviderModel(): ProviderType.Model {
   } as ProviderType.Model
 }
 
+function installInboxTurn(session: Session.Info) {
+  const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
+  const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
+  const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
+    message: createInput.assistantMessage,
+    process: withPreparedProcessorStep(async () => {
+      await Session.updatePart({
+        id: Identifier.ascending("part"),
+        sessionID: session.id,
+        messageID: createInput.assistantMessage.id,
+        type: "text",
+        text: "done-from-send-now",
+      })
+      createInput.assistantMessage.finish = "stop"
+      createInput.assistantMessage.time.completed = Date.now()
+      await Session.updateMessage(createInput.assistantMessage)
+      return "stop" as const
+    }),
+  })) as any)
+  return { modelSpy, defaultSpy, processorSpy }
+}
+
 function createApp() {
   const app = new Hono()
   app.onError((error, c) => serverErrorResponse(error, c))
@@ -54,6 +83,99 @@ afterEach(async () => {
 })
 
 describe("Session inbox HTTP and SSE routes", () => {
+  test.each(["resume", "send_now", "append"])("Mission %s opens the stopped queue on its first actual user input", async (operation) => {
+    await using project = await memoryProject("mission-inbox")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        ensureSessionProtocolBridge()
+        const session = await ensureMissionSession({
+          missionID: "mission-inbox",
+          defaultCwd: project.path,
+          productPillar: "work",
+          heldExpertSquadIDs: ["base"],
+        })
+        const sessionID = session.id
+        const first = SessionInbox.enqueue({
+          sessionID,
+          sourceKind: "mission",
+          agent: "mission",
+          lane: "next_turn",
+          model: testModel,
+          requestID: "first-mission-input",
+          parts: [{ type: "text", text: "Read the report" }],
+        })
+        const closed = await closeMissionExecutionOperation({
+          missionID: session.missionID,
+          sessionID,
+          source: "mission.abort",
+          requestID: "stop-before-resume",
+          provenance: { kind: "request", surface: "api", reason: "Pause the pending work" },
+        })
+        expect(closed.state).toBe("closed")
+        const app = createApp()
+        const url = `/session/${sessionID}/inbox`
+        const followUp = {
+          lane: "next_turn",
+          requestID: "second-mission-input",
+          model: testModel,
+          parts: [{ type: "text", text: "Report its ID" }],
+        }
+        const { modelSpy, defaultSpy, processorSpy } = installInboxTurn(session)
+        try {
+          const response = await app.request(operation === "append" ? url : `${url}/${operation === "resume" ? "resume" : first.item.id}`, {
+            method: operation === "send_now" ? "PATCH" : "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(operation === "append" ? followUp : operation === "send_now" ? { kind: "send_now" } : {}),
+          })
+          expect(response.status).toBe(200)
+          await SessionInboxRunner.waitForDrainForTest(sessionID)
+          const current = currentMissionExecutionClosure(sessionID)
+          expect(current).toMatchObject({ state: "opened", missionID: session.missionID, requestID: first.item.id })
+          const users = (await Session.messages({ sessionID })).filter((message) => message.info.role === "user")
+          expect(users.map(({ parts }) => parts.find((part) => part.type === "text")?.text))
+            .toEqual(operation === "append" ? ["Read the report", "Report its ID"] : ["Read the report"])
+          expect(users[0]?.info).toMatchObject({
+            agent: "mission",
+            extra: {
+              sessionInboxItemID: first.item.id,
+              sessionInboxRequestID: "first-mission-input",
+              wake_reason: { source: "mission.operator", openedEventID: current!.eventID, requestID: first.item.id },
+            },
+          })
+          if (operation === "append") {
+            const nextStop = await closeMissionExecutionOperation({
+              missionID: session.missionID,
+              sessionID,
+              source: "mission.abort",
+              requestID: "stop-after-resume",
+              provenance: { kind: "request", surface: "api", reason: "Stop after both messages" },
+            })
+            const replay = await app.request(url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(followUp),
+            })
+            expect(await replay.json()).toMatchObject({
+              accepted: true, deduplicated: true, position: -1, item: { requestID: followUp.requestID },
+            })
+            expect(currentMissionExecutionClosure(sessionID)).toEqual(nextStop)
+            if (closed.state !== "closed") throw new Error("Expected the first Mission stop")
+            expect(() => prepareMissionInboxReopen({
+              closure: closed,
+              itemID: first.item.id,
+              acceptedInput: { text: "Read the report", attachments: [], configPatch: {}, context: {}, model: null },
+            })).toThrow(MissionExecutionWakeNotOpenedError)
+          }
+        } finally {
+          modelSpy.mockRestore()
+          defaultSpy.mockRestore()
+          processorSpy.mockRestore()
+        }
+      },
+    })
+  }, 60_000)
+
   test("supports enqueue, idempotency, edit, move, remove, clear, parked send_now, and live session.inbox.updated protocol events", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -184,24 +306,7 @@ describe("Session inbox HTTP and SSE routes", () => {
           expect(rmAgain.status).toBe(409)
 
           // 6. Verify send_now dispatches parked item B through a real mocked turn.
-          const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
-          const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
-          const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
-            message: createInput.assistantMessage,
-            process: withPreparedProcessorStep(async () => {
-              await Session.updatePart({
-                id: Identifier.ascending("part"),
-                sessionID: session.id,
-                messageID: createInput.assistantMessage.id,
-                type: "text",
-                text: "done-from-send-now",
-              })
-              createInput.assistantMessage.finish = "stop"
-              createInput.assistantMessage.time.completed = Date.now()
-              await Session.updateMessage(createInput.assistantMessage)
-              return "stop" as const
-            }),
-          })) as any)
+          const { modelSpy, defaultSpy, processorSpy } = installInboxTurn(session)
 
           try {
             const sendNowRes = await app.request(`/session/${session.id}/inbox/${itemB}`, {

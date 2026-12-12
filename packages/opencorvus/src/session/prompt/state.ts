@@ -776,6 +776,16 @@ export namespace SessionPromptState {
     return existingStateEntryBySessionID(sessionID)?.promptState[sessionID]?.abort.signal
   }
 
+  /** A Mission resumed from its inbox acquires its execution occurrence
+   * when the first queued Message commits, after the prompt owner exists. */
+  export function bindPromptOwnerLifecycle(sessionID: string, owner: AbortSignal, lifecycle: (owner: AbortSignal) => Disposable) {
+    const entry = existingStateEntryForSession(sessionID).promptState?.[sessionID]
+    if (!entry || entry.abort.signal !== owner || entry.ownerLifecycle) {
+      throw new Error(`Session ${sessionID} cannot attach a lifecycle to a different or already bound prompt owner`)
+    }
+    entry.ownerLifecycle = lifecycle(owner)
+  }
+
   export function capturePromptOwner(sessionID: string, directory?: string): AbortSignal | undefined {
     const owner = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]?.abort.signal
     if (owner) publishPromptOwnerCapture(sessionID, owner)

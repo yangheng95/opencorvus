@@ -547,7 +547,9 @@ export namespace SessionInbox {
     return state(sessionID).nextStep.length > 0
   }
 
-  export function enqueue(rawInput: EnqueueInput, options?: { deferSteer?: boolean }): {
+  export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState) => void
+
+  export function enqueue(rawInput: EnqueueInput, options?: { deferSteer?: boolean; admitNew?: NewItemAdmission }): {
     item: Entry
     view: View
     deduplicated: boolean
@@ -610,6 +612,9 @@ export namespace SessionInbox {
       const now = Date.now()
       const itemID = Identifier.ascending("session_inbox_item")
       const current = loadStateInTransaction(db, input.sessionID)
+      // Exact replays above acknowledge the original receipt. Only a new
+      // append needs approval from the current execution occurrence.
+      options?.admitNew?.(db, current)
       db.insert(SessionInboxItemTable)
         .values({
           id: itemID,

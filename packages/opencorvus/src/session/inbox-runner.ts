@@ -1,4 +1,5 @@
 import { cancelSessionPromptInScope, awaitSessionPromptFinishedInScope } from "@/engine/cancellation-scope"
+import { currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { Log } from "@/util/log"
@@ -51,6 +52,10 @@ export namespace SessionInboxRunner {
 
     const drain = async () => {
       try {
+        // Capture the stop before asynchronously acquiring a project. This
+        // driver must never reopen a newer stop that wins during preparation.
+        const closure = currentMissionExecutionClosure(sessionID)
+        const resumeFrom = closure?.state === "closed" && closure.source === "mission.abort" ? closure.eventID : undefined
         await runWithInitializedIndependentProject({
           directory,
           signal: reservation.signal,
@@ -67,6 +72,7 @@ export namespace SessionInboxRunner {
                   SessionPrompt.loop({
                     sessionID,
                     resume_existing: false,
+                    resume_mission_from: resumeFrom,
                   }),
               )
               if (!SessionInbox.hasPending(sessionID) && !MessageStore.hasPendingInput(sessionID)) break
@@ -113,6 +119,7 @@ export namespace SessionInboxRunner {
     input: SessionInbox.EnqueueInput & {
       directory: string
       wakeup?: boolean
+      admitNew?: SessionInbox.NewItemAdmission
     },
   ): {
     item: SessionInbox.Entry
@@ -120,9 +127,9 @@ export namespace SessionInboxRunner {
     deduplicated: boolean
     position: number
   } {
-    const { directory, wakeup = true, ...submission } = input
+    const { directory, wakeup = true, admitNew, ...submission } = input
     const deferWake = wakeup && SessionPromptState.promptPhase(input.sessionID, directory) === "closing"
-    const result = SessionInbox.enqueue(submission, { deferSteer: deferWake })
+    const result = SessionInbox.enqueue(submission, { deferSteer: deferWake, admitNew })
 
     // A transport replay acknowledges the original submission. A later Stop
     // still owns the queue, including while its prompt is being released.

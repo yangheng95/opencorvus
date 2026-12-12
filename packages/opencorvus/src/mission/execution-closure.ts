@@ -605,7 +605,7 @@ function missionExecutionWakeAdmission(
     requestID: string
     requestFingerprint: string
     acceptedInput: z.output<typeof MissionOperatorAcceptedInput>
-    commitInputInTransaction: (db: Database.TxOrDb) => void
+    commitInputInTransaction?: (db: Database.TxOrDb) => void
   },
 ): MissionOperatorWakeAdmission
 function missionExecutionWakeAdmission(
@@ -620,7 +620,7 @@ function missionExecutionWakeAdmission(
     requestID: string
     requestFingerprint: string
     acceptedInput: z.output<typeof MissionOperatorAcceptedInput>
-    commitInputInTransaction: (db: Database.TxOrDb) => void
+    commitInputInTransaction?: (db: Database.TxOrDb) => void
   },
 ): MissionExecutionWakeAdmission {
   const input = {
@@ -684,7 +684,7 @@ function missionExecutionWakeAdmission(
       })
     },
     commitBundle: () => {
-      if (operator) Database.use((db) => operator.commitInputInTransaction(db))
+      if (operator?.commitInputInTransaction) Database.use(operator.commitInputInTransaction)
     },
     ownerPreflight: (db) => assertMissionExecutionWakeAdmissionInTransaction(db, input),
     ownerLifecycle,
@@ -843,10 +843,32 @@ function assertExactOperatorRequestOpen(
   throw new Error(`Mission operator request ${input.requestID} was superseded without its terminal closure fact`)
 }
 
+/** A queued operator input already has its own immutable identity and config.
+ * Its first Message after a Stop must reopen the exact closed occurrence in
+ * the same transaction that records inbox admission. */
+export function prepareMissionInboxReopen(input: {
+  closure: Extract<MissionExecutionClosure, { state: "closed" }>
+  itemID: string
+  acceptedInput: MissionOperatorAcceptedInput
+}): MissionOperatorWakeAdmission {
+  const { closure, itemID } = input
+  const acceptedInput = MissionOperatorAcceptedInput.parse(input.acceptedInput)
+  return prepareOperatorWakeAdmission({
+    sessionID: closure.sessionID,
+    missionID: closure.missionID,
+    requestID: itemID,
+    source: "mission.wake",
+    acceptedInput,
+    requestFingerprint: operatorAcceptedInputFingerprint(acceptedInput),
+    resumeClosedEventID: closure.eventID,
+  })
+}
+
 function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
   requestFingerprint: string
   acceptedInput: z.output<typeof MissionOperatorAcceptedInput>
-  commitInputInTransaction: (db: Database.TxOrDb) => void
+  commitInputInTransaction?: (db: Database.TxOrDb) => void
+  resumeClosedEventID?: string
 }): MissionOperatorWakeAdmission {
   const occurrenceIdentityKey = `mission-operator-wake\0${input.sessionID}\0${input.source}\0${input.requestID}\0${input.requestFingerprint}`
   const requestIdentityKey = operatorRequestIdentityKey(input)
@@ -854,6 +876,14 @@ function prepareOperatorWakeAdmission(input: MissionOperatorWakeIdentity & {
   const plannedMessageID = Identifier.deterministic("message", `${requestIdentityKey}\0message`)
   const exactRequest = exactOperatorRequestClosure({ ...input, messageID: plannedMessageID })
   const current = currentMissionExecutionClosure(input.sessionID)
+  if (input.resumeClosedEventID && (current?.state !== "closed" ||
+    current.source !== "mission.abort" || current.eventID !== input.resumeClosedEventID)) {
+    throw new MissionExecutionWakeNotOpenedError({
+      sessionID: input.sessionID,
+      missionID: input.missionID,
+      message: `Mission ${input.missionID} inbox resume no longer owns the selected stop`,
+    })
+  }
   if (current && current.missionID !== input.missionID) {
     throw new Error(`Mission execution closure for Session ${input.sessionID} belongs to Mission ${current.missionID}`)
   }

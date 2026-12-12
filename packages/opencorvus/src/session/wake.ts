@@ -123,6 +123,17 @@ export namespace SessionWake {
     completion: Promise<WakeCompletion>
   }
 
+  export function consumedWakeControls(reason: WakeReason, controlID?: string): NonNullable<UserMessagePersistenceHooks["controls"]> {
+    return (info) => [{
+      id: controlID,
+      sessionID: info.sessionID,
+      kind: "wake_reason",
+      status: "consumed",
+      owner: reason.source,
+      payload: { messageID: info.id, wake_reason: reason },
+    }]
+  }
+
   export function reasonExtra(reason: WakeReason): { wake_reason: WakeReason } {
     return { wake_reason: WakeReason.parse(reason) }
   }
@@ -258,19 +269,7 @@ export namespace SessionWake {
           signal: input.signal,
           commitBundle: input.commitBundle,
           preflightBundle: input.preflightBundle,
-          controls: (info) => [
-            {
-              id: input.controlID,
-              sessionID,
-              kind: "wake_reason",
-              status: "consumed",
-              owner: reason.source,
-              payload: {
-                messageID: info.id,
-                wake_reason: reason,
-              },
-            },
-          ],
+          controls: consumedWakeControls(reason, input.controlID),
         })
         .catch(async (error) => {
           if (!(error instanceof PersistedWakeReplay)) throw error
