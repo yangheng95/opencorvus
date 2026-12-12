@@ -75,9 +75,11 @@ export const ReadTool = Tool.define("read", {
   parameters: ReadToolParameters,
   repeatCallPolicy: () => ({
     // A newly loaded instruction can change the rendered result of an unchanged file.
-    compareCompletedOutput: (metadata) =>
+    comparisonOutput: ({ metadata, output }) =>
       (metadata.readType === "text" || metadata.readType === "directory") &&
-      metadata.truncated === false && Array.isArray(metadata.loaded) && metadata.loaded.length === 0,
+      metadata.truncated === false && Array.isArray(metadata.loaded) && metadata.loaded.length === 0
+        ? output
+        : undefined,
   }),
   async execute(params, ctx) {
     let filepath = params.filePath

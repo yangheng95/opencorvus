@@ -585,6 +585,7 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
   - 每个活动执行循环独立持有 `ToolLoopState`。同一轮多个处理器步骤共享有界重复调用历史和中途断流恢复次数。结束或进入待机后，新执行重新计数，旧执行的清理仅作用于自身。重复判定保留数组顺序，按对象键规范化执行参数，同批按签名累计。前台命令的展示说明不参与比较，完整、成功且非空的输出变化可以中断重复周期。文本文件与目录读取仅比较未截断且没有附带加载指令的实际结果。
   - 同一会话的后台进程由 `BackgroundProcessRegistry` 登记。完整标识精确定位，系统进程号复用时指向最近登记。显式停止、就绪前取消、租期到期和会话移除共享同一次停止请求。收到退出通知时已有停止请求记作 `stopped`，否则为 `exited`，重复请求保留原始退出码与结束时间。清理失败不能单独证明进程已经退出。
   - `process` 的输出与输入回显共用分页回执。`next_cursor` 计 UTF-16 代码单元，字节计数为 UTF-8 字节数。`has_more` 仅说明当前快照在游标之后仍有缓存，`truncated` 标识所请求的前缀已滚出，运行状态独立报告。游标等于当前末尾才进入等待，超出末尾立即返回带可用范围的错误。
+  - 交互输入仍按普通工具的重复阈值处理。只比较这次实际返回的完整非空正文，按回执正文长度排除耗时、游标和空结果提示。仍有缓存待读或请求内容已滚出时，本次片段不用于认定进展。
   - **Phase 1（纯流式传输）**：通过 `projectWireToolsForStream` 向 AI SDK `streamText` 仅投影剥离 `.execute` 回调的 wire tools，受 `withLLMActivity` 与 `session_llm_idle_ms` 守卫，流式阶段零本地工具副作用，断流可安全回滚重试；同时保留对 Provider 原生工具或直出 `tool-result`/`tool-error` 流事件的兼容结算。
   - **Phase 2（Harness 批量执行）**：流正常结束后由 `executeCollectedToolCalls` 在独立的 `createToolExecutionBatchMonitor`（`session_tool_idle_ms` + `holdToolExecutionDeadline`）下顺序评估 Doom-Loop、按需触发 `Snapshot.track()`、通过 `ToolTurnExecutionCoordinator` 执行读并行/写串行调度、持久化 `ToolPart`（`McpCatalogBindingStaleError` 标记为致命停步终止当前轮次）并延后一次不可变写入 `step-finish`（附带写后快照）与 `Snapshot.patch()` / `SessionSummary`。
 - **Prompt 装配归口（`src/session/prompt-assembler.ts`）**：`composeSystemPrompt`、`assembleRequestSystemPrompt` 与 `captureSessionUsageHook` 统一收口所有业务系统提示拼装与持续目标用量捕获；`src/session/llm.ts` 退化为纯流式传输准备层，不再隐藏动态耦合业务 Prompt 或注册表。

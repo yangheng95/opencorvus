@@ -6,9 +6,11 @@ import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionProcessor } from "@/session/processor"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
+import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
 import { ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
@@ -258,6 +260,52 @@ test("two Projects own parallel background snapshots and each exact physical cle
       expect(await ProcessSupervisor.disposeLiveProcessesUnder(project.path)).toEqual({ disposed: 1, pids: [results[index]!.pid] })
     }
   } finally { await Promise.all([first, second].map(project => ProcessSupervisor.disposeLiveProcessesUnder(project.path))) }
+}, 30_000)
+
+test("repeated input compares full replies while cursors grow for changing, stable and alternating output", async () => {
+  await using project = await memoryProject()
+  await fs.writeFile(path.join(project.path, "ledger.cjs"), [
+    "const lines = require('node:readline').createInterface({ input: process.stdin })",
+    "const counts = new Map()",
+    "lines.on('line', mode => {",
+    "  const n = (counts.get(mode) || 0) + 1",
+    "  counts.set(mode, n)",
+    "  const value = mode === 'stable' ? 1 : mode === 'alternating' ? n % 2 : n",
+    "  const extra = mode === 'paged' ? 'x'.repeat(300) : ''",
+    "  process.stdout.write('凭证🙂' + value + extra + '\\n')",
+    "})",
+  ].join("\n"))
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    try {
+      const started = await (await BashTool.init()).execute({
+        command: command("ledger.cjs"), description: "Collect interactive receipts", background: true, timeout: 10_000,
+      }, ctx)
+      const tool = await ProcessTool.init()
+      const definition = bindToolRepeatCallPolicy({}, tool.repeatCallPolicy!)
+      for (const [mode, allowed] of [["advancing", 8], ["stable", 3], ["alternating", 7], ["paged", 3]] as const) {
+        const run = SessionProcessor.createToolLoopState(ctx.sessionID)
+        const args = { action: "input" as const, process_id: started.metadata.process_id!,
+          input: mode + "\n", wait_ms: 5000, max_chars: 256 }
+        const actions: string[] = []
+        for (let step = 1; step <= 8; step++) {
+          const decision = SessionProcessor.RepeatedCallTestHooks.evaluateRepeatedToolCall(
+            run, "process", args, Date.now(), String(step), definition,
+          )
+          actions.push(decision.action)
+          if (decision.action !== "allow") break
+          const result = await tool.execute(args, ctx)
+          const value = mode === "stable" ? 1 : mode === "alternating" ? step % 2 : step
+          expect(result.output).toContain("凭证🙂" + value)
+          decision.recordCompletion?.(result)
+        }
+        expect(actions).toEqual([...Array(allowed).fill("allow"), ...(allowed < 8 ? ["soft_warn"] : [])])
+      }
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(ctx.sessionID)
+      await ProcessSupervisor.disposeLiveProcessesUnder(project.path)
+    }
+  } })
 }, 30_000)
 
 test("process action='input' streams interactive stdin lines, supports EOF exit, and rejects writes to exited or foreign processes", async () => {

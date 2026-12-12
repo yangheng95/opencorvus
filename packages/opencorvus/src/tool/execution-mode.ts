@@ -47,8 +47,11 @@ export type ToolRepeatCallPolicy = Readonly<{
   comparisonInput?: Readonly<Record<string, unknown>>
   /** Observable progress of the resource, independent of elapsed time. */
   progressKey?: string
-  /** Only compare complete results that this tool considers meaningful. */
-  compareCompletedOutput?: (metadata: Readonly<Record<string, unknown>>) => boolean
+  /** Select complete, meaningful output for comparison without presentation metadata. */
+  comparisonOutput?: (result: {
+    readonly output: string
+    readonly metadata: Readonly<Record<string, unknown>>
+  }) => string | undefined
   liveProcessPoll?: boolean
   softWarningMessage?: (count: number) => string
   hardBreakerMessage?: (count: number) => string

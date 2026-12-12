@@ -34,6 +34,7 @@ interface ProcessToolMetadata {
   processes?: BackgroundProcessSnapshot[]
   snapshot?: BackgroundProcessSnapshot
   nextCursor?: number
+  pageChars?: number
   hasMore?: boolean
   truncated?: boolean
 }
@@ -126,6 +127,16 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     "Inspect, stream incremental logs from, write interactive stdin input to, or cleanly stop background shell processes launched with bash(background: true) in the current session.",
   parameters: ProcessParams,
   repeatCallPolicy({ sessionID, toolName, args }) {
+    if (args && typeof args === "object" && "action" in args && args.action === "input") {
+      return {
+        comparisonOutput: ({ output, metadata }) => {
+          // Cursor and elapsed time advance even when the program just echoes the same reply.
+          const length = metadata.pageChars
+          if (metadata.truncated !== false || metadata.hasMore !== false) return
+          if (typeof length === "number" && length > 0) return output.slice(-length)
+        },
+      }
+    }
     const progressKey = livePollProgress(sessionID, args)
     if (progressKey === undefined) return
     return {
@@ -203,7 +214,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       return {
         title: `${input ? "Input" : "Output"} ${snapshot.id}`,
         output: `${header}\n\n${output || emptyNote}`,
-        metadata,
+        metadata: { ...metadata, pageChars: output.length },
       }
     }
 

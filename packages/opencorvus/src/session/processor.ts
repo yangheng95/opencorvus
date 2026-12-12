@@ -319,13 +319,12 @@ export namespace SessionProcessor {
       }
     }
 
-    const compareOutput = policy?.compareCompletedOutput
+    const comparisonOutput = policy?.comparisonOutput
     return {
       action: "allow",
-      recordCompletion: compareOutput ? (result) => {
-        if (result.output.length && compareOutput(result.metadata)) {
-          record.resultKey = sha256Text("repeat-call-output", result.output)
-        }
+      recordCompletion: comparisonOutput ? (result) => {
+        const text = comparisonOutput(result)
+        if (text) record.resultKey = sha256Text("repeat-call-output", text)
       } : undefined,
       count,
       cycleLength,

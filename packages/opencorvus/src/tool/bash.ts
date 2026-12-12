@@ -247,9 +247,11 @@ export const BashTool = Tool.define("bash", async () => {
       if (execution.background) return
       return {
         comparisonInput: typeof description === "string" && typeof execution.command === "string" ? execution : undefined,
-        compareCompletedOutput: (metadata) =>
+        comparisonOutput: ({ metadata, output }) =>
           metadata.background === false && metadata.refused === false && metadata.exit === 0 &&
-          metadata.truncated !== true && typeof metadata.output_bytes === "number" && metadata.output_bytes > 0,
+          metadata.truncated !== true && typeof metadata.output_bytes === "number" && metadata.output_bytes > 0
+            ? output
+            : undefined,
       }
     },
     description: DESCRIPTION.replaceAll("${directory}", Instance.directory)
