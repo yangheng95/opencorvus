@@ -74,28 +74,16 @@ test("a real structured turn admits StructuredOutput into the immutable revision
         expect(input.system.join("\n")).toContain(
           "The tools declared in your active tool definitions are already callable for this role.",
         )
-        const structured = input.tools.StructuredOutput!
+        const structured = input.tools.StructuredOutput
+        if (!structured) throw new Error("StructuredOutput is not projected.")
         observedBaseChars = capabilityRevealBaseDefinitions(
           Object.entries(input.tools).map(([name, tool]) => normalizedProviderToolDefinition(name, tool)),
         ).payloadChars
-        if (!structured.execute) throw new Error("StructuredOutput is not executable.")
         const args = { answer: "ok" }
         return {
           stream: (async function* () {
             yield { type: "start" }
             yield { type: "tool-call", toolCallId: "call_structured_output", toolName: "StructuredOutput", input: args }
-            const output = await structured.execute!(args, {
-              toolCallId: "call_structured_output",
-              messages: input.messages,
-              abortSignal: input.abort,
-            })
-            yield {
-              type: "tool-result",
-              toolCallId: "call_structured_output",
-              toolName: "StructuredOutput",
-              input: args,
-              output,
-            }
             yield {
               type: "finish-step",
               finishReason: "tool-calls",
@@ -168,25 +156,20 @@ test("a streamed Conversation reads its project file directly on the first model
       await fs.writeFile(filePath, "routine-first-step-evidence\n")
       const session = await Session.create({ kind: "assistant", title: "Routine first step" })
       const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
-      const observed: string[] = []
+      let readIssued = false
       const stream = mockPreparedStream(async (input) => {
         const read = input.tools.read
-        const executeRead = observed.length === 0 && read?.execute
-        if (executeRead)
+        const executeRead = !readIssued && Boolean(read)
+        if (executeRead) {
+          readIssued = true
           expect(input.system.join("\n")).toContain("Use them directly; do not search for or reveal them first.")
+        }
         return {
           stream: (async function* () {
             yield { type: "start" }
             if (executeRead) {
               const args = { filePath }
               yield { type: "tool-call", toolCallId: "call_routine_read", toolName: "read", input: args }
-              const output = await read.execute!(args, {
-                toolCallId: "call_routine_read",
-                messages: [],
-                abortSignal: new AbortController().signal,
-              })
-              observed.push(JSON.stringify(output))
-              yield { type: "tool-result", toolCallId: "call_routine_read", toolName: "read", input: args, output }
             } else {
               yield { type: "text-start", id: "routine-final" }
               yield { type: "text-delta", id: "routine-final", text: "Project file inspected." }
@@ -208,12 +191,14 @@ test("a streamed Conversation reads its project file directly on the first model
           parts: [{ type: "text", text: "Read routine.txt and report what it contains." }],
         })
         expect(reply.info.role === "assistant" ? reply.info.finish : undefined).toBe("stop")
-        expect(observed).toHaveLength(1)
-        expect(observed[0]).toContain("routine-first-step-evidence")
         const parts = (await Session.messages({ sessionID: session.id })).flatMap((message) => message.parts)
-        expect(
-          parts.filter((part) => part.type === "tool").map((part) => ({ tool: part.tool, status: part.state.status })),
-        ).toEqual([{ tool: "read", status: "completed" }])
+        const toolParts = parts.filter((part) => part.type === "tool")
+        expect(toolParts.map((part) => ({ tool: part.tool, status: part.state.status }))).toEqual([
+          { tool: "read", status: "completed" },
+        ])
+        expect(toolParts[0]?.state.status === "completed" ? toolParts[0].state.output : "").toContain(
+          "routine-first-step-evidence",
+        )
       } finally {
         stream.mockRestore()
         provider.mockRestore()

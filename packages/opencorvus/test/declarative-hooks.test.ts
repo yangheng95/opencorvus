@@ -652,18 +652,12 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
           return {
             stream: (async function* () {
               yield { type: "start" }
-              if (stepNumber === 1 && readTool?.execute) {
+              if (stepNumber === 1 && readTool) {
                 yield { type: "text-start", id: "preface-1" }
                 yield { type: "text-delta", id: "preface-1", text: "Let me inspect note.txt first." }
                 yield { type: "text-end", id: "preface-1" }
                 const args = { filePath: targetFile }
                 yield { type: "tool-call", toolCallId: "call_read_note", toolName: "read", input: args }
-                const output = await readTool.execute(args, {
-                  toolCallId: "call_read_note",
-                  messages: [],
-                  abortSignal: new AbortController().signal,
-                })
-                yield { type: "tool-result", toolCallId: "call_read_note", toolName: "read", input: args, output }
                 const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
                 yield { type: "finish-step", finishReason: "tool-calls", usage }
                 yield { type: "finish", finishReason: "tool-calls", totalUsage: usage }

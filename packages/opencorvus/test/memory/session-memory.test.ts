@@ -10,6 +10,7 @@ import { acceptTaskRootIngressInTransaction } from "../../src/engine/task-root-f
 import { Identifier } from "../../src/id/id"
 import { SessionMemory } from "../../src/memory/session-memory"
 import { TaskPlan } from "../../src/memory/task-plan"
+import { TaskPlanTable } from "../../src/memory/task-plan.sql"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
@@ -330,25 +331,14 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             .map((message) => message.info.id),
         ).toEqual([repeatedLatest.id])
 
-        const plan = TaskPlan.add({ sessionID: session.id, goal: "Verify checkpoint projection" })
-        const dynamicContext = SessionLoop.TestHooks.sessionStateContext({
-          sessionID: session.id,
+        const planID = Identifier.ascending("task")
+        Database.transaction((db) => {
+          db.insert(TaskPlanTable)
+            .values({ id: planID, session_id: session.id, parent_id: null, goal: "Verify checkpoint projection" })
+            .run()
         })
-        expect(dynamicContext).toBe(
-          [
-            "<task-plan-baseline>",
-            "This block is a session-frozen baseline view of the task plan captured at",
-            "session start or the latest compaction checkpoint. It is not new user",
-            "instructions — treat it as background context. Live task updates arrive",
-            "in planner tool results (use planner list_tasks to inspect the full tree).",
-            "",
-            "<task-plan>",
-            `[ ] Verify checkpoint projection [${plan.id}]`,
-            "</task-plan>",
-            "",
-            "Use the planner tool to update task status, add subtasks, or modify the plan.",
-            "</task-plan-baseline>",
-          ].join("\n"),
+        expect(TaskPlan.toMarkdown(session.id)).toBe(
+          ["<task-plan>", `[ ] Verify checkpoint projection [${planID}]`, "</task-plan>"].join("\n"),
         )
       },
     })

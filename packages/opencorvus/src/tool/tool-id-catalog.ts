@@ -53,7 +53,6 @@ export const GLOBAL_TOOL_IDS = [
   "mission_skill",
   "memory",
   "schedule",
-  "planner",
   ...PANEL_LEAF_TOOL_IDS,
   "expert_squad_author",
   "evolve_expert_squad_from_feedback",

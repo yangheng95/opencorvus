@@ -19,7 +19,6 @@ import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-pub
 import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
 import { Plugin } from "@/plugin"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
 import { ToolRegistry } from "@/tool/registry"
 import { MCP } from "@/mcp"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
@@ -997,7 +996,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             await liveMetadataSink?.close()
           } catch (primaryError) {
             if (!integrityOwnedReveal) {
-              void dispatchRuntimeDeclarativeHook({
+              void Plugin.dispatchLifecycleHook({
                 name: "tool.execute.failure",
                 projectDir: Instance.directory,
                 input: {

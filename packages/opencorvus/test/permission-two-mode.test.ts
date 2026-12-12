@@ -370,7 +370,7 @@ describe("two-mode permission authority", () => {
     })
   })
 
-  test("Ask me records an exact project grant, reuses it, and asks again for changed arguments", async () => {
+  test("Ask me records a pattern project grant, reuses it across the same origin, and asks again for a different origin", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -396,7 +396,10 @@ describe("two-mode permission authority", () => {
         expect(await first.execution).toBe("first-result")
 
         expect(
-          await PermissionAuthority.authorizeAndExecute(invocation(session.id, "second"), async () => "grant-result"),
+          await PermissionAuthority.authorizeAndExecute(
+            invocation(session.id, "second", { url: "https://example.test/another-path" }),
+            async () => "grant-result",
+          ),
         ).toBe("grant-result")
 
         const reused = (await PermissionAuthority.history()).find((row) => row.event_type === "grant_used")!
@@ -407,7 +410,7 @@ describe("two-mode permission authority", () => {
 
         const changed = await nextRequest(() =>
           PermissionAuthority.authorizeAndExecute(
-            invocation(session.id, "changed", { url: "https://example.test/changed" }),
+            invocation(session.id, "changed", { url: "https://other.example.test/changed" }),
             async () => "changed-result",
           ),
         )
@@ -782,6 +785,14 @@ describe("two-mode permission authority", () => {
             providerID: "builtin",
             toolName: "bash",
             args: { command: "echo safe" },
+          }))!.projectGrantEligible,
+        ).toBe(true)
+        expect(
+          (await permissionDescriptor({
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "bash",
+            args: { command: 'echo "unterminated' },
           }))!.projectGrantEligible,
         ).toBe(false)
         expect(

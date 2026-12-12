@@ -1,7 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { Worker } from "node:worker_threads"
 import z from "zod"
+import { harnessGrantedRefs } from "@/capability/harness-projection"
+import { CapabilityRules } from "@/capability/rules"
 import { PermissionAuthority } from "@/permission/authority"
+import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { CodeIntelTool } from "./code-intel"
@@ -64,28 +67,62 @@ async function invokeBridgedTool(
   ctx: Tool.Context,
   rpcIndex: number,
 ): Promise<{ title: string; output: string; metadata: unknown }> {
+  if (CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
+    throw new Error(`Tool '${toolName}' is denied by the current execution surface`)
+  }
+  const activeOnSurface = ctx.executionSurface.toolIDs.includes(toolName)
+  const grantedOnHarness = ctx.executionSurface.harness_projection
+    ? harnessGrantedRefs(ctx.executionSurface.harness_projection, "execute").some(
+        (ref) => ref.kind === "tool" && ref.local_ref === toolName,
+      )
+    : false
+  if (!activeOnSurface && !grantedOnHarness) {
+    throw new Error(`Tool '${toolName}' is not available on the current execution surface`)
+  }
   const toolInfo = PTC_ALLOWED_TOOLS[toolName]
   const initialized = await toolInfo.init({ agentID: ctx.agent })
+  const bridgedCallID = `${ctx.callID ?? "ptc"}:ptc:${rpcIndex}`
   const parsedArgs = initialized.parameters.parse(rawArgs)
-  const run = async () => initialized.execute(parsedArgs as never, ctx)
+  const beforeHookOutput = await Plugin.trigger(
+    "tool.execute.before",
+    { tool: toolName, sessionID: ctx.sessionID, callID: bridgedCallID },
+    {
+      args:
+        parsedArgs && typeof parsedArgs === "object" && !Array.isArray(parsedArgs)
+          ? { ...(parsedArgs as Record<string, unknown>) }
+          : parsedArgs,
+    },
+  )
+  const effectiveArgs = initialized.parameters.parse(beforeHookOutput.args)
+  const bridgedCtx: Tool.Context = {
+    ...ctx,
+    callID: bridgedCallID,
+  }
+  const run = async () => initialized.execute(effectiveArgs as never, bridgedCtx)
   const executed = await PermissionAuthority.authorizeAndExecute(
     {
       projectID: Instance.project.id,
       sessionID: ctx.sessionID,
       messageID: ctx.messageID,
-      toolCallID: `${ctx.callID}:ptc:${rpcIndex}`,
+      toolCallID: bridgedCallID,
       providerKind: "builtin",
       providerID: "builtin",
       toolName,
-      args: parsedArgs,
+      args: effectiveArgs,
     },
     run,
   )
-  return {
+  const output = {
     title: executed.title,
     output: executed.output,
     metadata: executed.metadata,
   }
+  await Plugin.trigger(
+    "tool.execute.after",
+    { tool: toolName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs },
+    output,
+  )
+  return output
 }
 
 export const RunScriptTool = Tool.define("run_script", {

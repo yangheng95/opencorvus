@@ -38,7 +38,11 @@ import { MessageStore } from "@/session/message-store"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { Installation } from "@/installation"
 import { Global } from "@/global"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
+import {
+  dispatchLifecycleHook as dispatchRegisteredLifecycleHook,
+  dispatchRuntimeDeclarativeHook,
+  registerExtensionHostHookDispatcher,
+} from "@/hooks/runtime"
 import { DeclarativeHooks } from "@/hooks"
 import { ExtensionHost, resolveRuntimeProfile, type ExtensionHostInstance } from "@/runtime/extension-host"
 
@@ -702,7 +706,11 @@ export namespace Plugin {
             output: hookOutput,
           })
         })
+        const unregisterDispatcher = registerExtensionHostHookDispatcher(Instance.directory, async (hookInput) => {
+          await host.triggerHook(hookInput.name, hookInput.input, hookInput.output)
+        })
         ctx.onDispose(() => {
+          unregisterDispatcher()
           DeclarativeHooks.clearCache()
         })
       },
@@ -794,6 +802,17 @@ export namespace Plugin {
           specifier: manifest.specifier,
         })
       }
+      if (services.size > 0 && !current.host.hasExtension("builtin:plugin-services")) {
+        await current.host.register({
+          id: "builtin:plugin-services",
+          kind: "subsystem",
+          register(ctx) {
+            for (const [serviceID, serviceInfo] of services) {
+              ctx.registerService(serviceID, serviceInfo)
+            }
+          },
+        })
+      }
       return services
     })()
     return current.services
@@ -811,6 +830,33 @@ export namespace Plugin {
 
   export async function extensionHost(): Promise<ExtensionHostInstance> {
     return (await state()).host
+  }
+
+  /**
+   * Dispatch a lifecycle hook through the active Instance's ExtensionHost bus
+   * (JS Plugins + DeclarativeHooks), falling back to standalone declarative
+   * dispatch when invoked outside a matching active Instance.
+   */
+  export async function dispatchLifecycleHook<
+    Output extends Record<string, unknown> = Record<string, unknown>,
+  >(input: {
+    name: string
+    projectDir?: string
+    input: Record<string, unknown>
+    output: Output
+  }): Promise<Output> {
+    let activeDir: string | undefined
+    try {
+      activeDir = Instance.directory
+    } catch {
+      activeDir = undefined
+    }
+    if (activeDir && (!input.projectDir || path.resolve(activeDir) === path.resolve(input.projectDir))) {
+      const current = await state()
+      return current.host.triggerHook(input.name, input.input, input.output)
+    }
+    await dispatchRegisteredLifecycleHook(input)
+    return input.output
   }
 
   export async function triggerPhysicalProvider<

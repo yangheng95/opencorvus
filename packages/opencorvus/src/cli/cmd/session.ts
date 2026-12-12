@@ -2,7 +2,9 @@ import type { Argv } from "yargs"
 import { cmd } from "./cmd"
 import { Session } from "../../session"
 import { SessionContextDiagnostics } from "../../session/context-diagnostics"
+import { SessionEventLog } from "../../session/event-log"
 import { SessionRewind } from "../../session/rewind"
+import fs from "node:fs/promises"
 import { bootstrap } from "../bootstrap"
 import { UI } from "../ui"
 import { Locale } from "../../util/locale"
@@ -53,8 +55,72 @@ export const SessionCommand = cmd({
       .command(SessionDeleteCommand)
       .command(SessionContextCommand)
       .command(SessionRewindCommand)
+      .command(SessionRolloutCommand)
       .demandCommand(),
   async handler() {},
+})
+
+const SessionRolloutCommand = cmd({
+  command: "rollout <sessionID>",
+  describe: "export or summarize a session's append-only event log (JSONL rollout)",
+  builder: (yargs: Argv) =>
+    yargs
+      .positional("sessionID", {
+        describe: "session ID to export or summarize",
+        type: "string",
+        demandOption: true,
+      })
+      .option("summary", {
+        type: "boolean",
+        describe: "display projected event summary instead of raw JSONL lines",
+        default: false,
+      })
+      .option("json", {
+        type: "boolean",
+        describe: "output summary as JSON (when paired with --summary)",
+        default: false,
+      })
+      .option("output", {
+        alias: "o",
+        type: "string",
+        describe: "write rollout output to a file path instead of stdout",
+      }),
+  handler: async (args) => {
+    await bootstrap(process.cwd(), async () => {
+      let rendered: string
+      if (args.summary) {
+        const events = SessionEventLog.list(args.sessionID)
+        const summary = SessionEventLog.projectSummary(events)
+        if (args.json) {
+          rendered = JSON.stringify({ sessionID: args.sessionID, ...summary }, null, 2) + EOL
+        } else {
+          const toolCounts = Object.entries(summary.toolCallCounts)
+            .sort(([left], [right]) => left.localeCompare(right))
+            .map(([name, count]) => `  - ${name}: ${count}`)
+          rendered = [
+            `Session Rollout Summary: ${args.sessionID}`,
+            `Total events: ${summary.totalEvents} | Latest seq: ${summary.latestSeq}`,
+            `By kind: ${Object.entries(summary.counts)
+              .filter(([, count]) => count > 0)
+              .map(([kind, count]) => `${kind}=${count}`)
+              .join(", ") || "none"}`,
+            ...(summary.lastCompactionSeq !== undefined ? [`Last compaction seq: ${summary.lastCompactionSeq}`] : []),
+            ...(toolCounts.length > 0 ? ["Tool calls:", ...toolCounts] : []),
+          ].join(EOL) + EOL
+        }
+      } else {
+        const jsonl = SessionEventLog.exportJsonl(args.sessionID)
+        rendered = jsonl ? jsonl + EOL : ""
+      }
+      if (args.output) {
+        await fs.mkdir(path.dirname(path.resolve(args.output)), { recursive: true })
+        await fs.writeFile(args.output, rendered, "utf8")
+        process.stdout.write(`Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`)
+      } else {
+        process.stdout.write(rendered)
+      }
+    })
+  },
 })
 
 const SessionContextCommand = cmd({

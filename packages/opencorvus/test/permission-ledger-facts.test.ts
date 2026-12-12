@@ -60,7 +60,7 @@ test("saved-grant reuse has one original authority, automatic owned publication,
       { sessionID: session.id, requestID: first.request.id, decision: "allow_project", actorID: "operator", autoReply: false },
       { sessionID: session.id, requestID: reused.request_id, decision: "allow_project", actorID: "saved-grant-policy", autoReply: true },
     ])
-    const current = await pending(session.id, "fresh-unapproved", "https://example.test/another-report")
+    const current = await pending(session.id, "fresh-unapproved", "https://other.example.test/another-report")
     expect(await PermissionAuthority.list()).toEqual([current.request])
     expect((await PermissionAuthority.list()).map(request => standalonePendingPermission(request, Instance.project.id)))
       .toEqual([{ ...current.request, orderKey: expect.any(String) }])

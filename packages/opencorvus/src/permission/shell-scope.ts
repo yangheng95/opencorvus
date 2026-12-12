@@ -197,9 +197,36 @@ export async function canonicalShellScope(input: {
   workingDirectory: string
 }): Promise<Record<string, unknown>> {
   const syntax = await parser().then((value) => value.parse(input.command))
-  if (!syntax) throw new Error("Permission shell scope parser returned no syntax tree")
+  const normalizedShell = Filesystem.normalizePath(input.shell)
+  if (!syntax) {
+    return {
+      scope_type: "shell",
+      parse_mode: "raw",
+      shell: normalizedShell,
+      working_directory: input.workingDirectory,
+      command_sha256: digest(input.command),
+      commands: [],
+      environment_names: [],
+      pipeline_count: 0,
+      redirects: [],
+      endpoints: [],
+    }
+  }
   try {
-    if (syntax.rootNode.hasError) throw new Error("Permission shell scope requires a syntactically valid command")
+    if (syntax.rootNode.hasError) {
+      return {
+        scope_type: "shell",
+        parse_mode: "raw",
+        shell: normalizedShell,
+        working_directory: input.workingDirectory,
+        command_sha256: digest(input.command),
+        commands: [],
+        environment_names: [],
+        pipeline_count: 0,
+        redirects: [],
+        endpoints: [],
+      }
+    }
     const commands = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
       if (!node) return []
       const tokens = commandTokens(node)
@@ -224,7 +251,8 @@ export async function canonicalShellScope(input: {
       .sort()
     return {
       scope_type: "shell",
-      shell: Filesystem.normalizePath(input.shell),
+      parse_mode: "ast",
+      shell: normalizedShell,
       working_directory: input.workingDirectory,
       ast_sha256: digest(canonicalNode(syntax.rootNode)),
       commands,

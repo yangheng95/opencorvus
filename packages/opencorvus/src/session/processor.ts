@@ -39,7 +39,15 @@ import {
 } from "./tool-failure-cause"
 import { toolResultControl, toolResultDisposition, type ToolResultControl } from "./tool-result-control"
 import { parsePartialJson } from "ai"
-import { copyToolCoordinationBindings } from "@/tool/execution-mode"
+import {
+  buildFollowUpToolStepMessages,
+  createToolExecutionBatchMonitor,
+  executeCollectedToolCalls,
+  isStopConditionMet,
+  projectWireToolsForStream,
+  type CollectedToolCall,
+  type ToolExecutionBatchMonitor,
+} from "@/runtime/tool-pipeline"
 import {
   registerMcpAppToolLifecycleController,
   type McpAppToolLifecycleController,
@@ -495,7 +503,7 @@ export namespace SessionProcessor {
     const mcpAppCalls = new Map<string, McpAppToolLifecycleController>()
     const toolPartLocks = new Map<string, Promise<void>>()
     const toolPauseOwner = (toolCallID: string) => `tool-call:${toolCallID}`
-    const sdkExecutions = new Map<string, { run: LLMActivityRun; settled: boolean }>()
+    let activeBatchMonitor: ToolExecutionBatchMonitor | undefined
 
     const withToolPartLock = async <T>(toolCallID: string, fn: () => Promise<T>): Promise<T> => {
       const previous = toolPartLocks.get(toolCallID)
@@ -830,10 +838,10 @@ export namespace SessionProcessor {
       },
       holdToolExecutionDeadline(toolCallID: string, deadline: ToolExecutionDeadline): Disposable {
         assertToolExecutionDeadline(deadline)
-        const execution = sdkExecutions.get(toolCallID)
-        if (!execution || execution.settled)
+        if (!activeBatchMonitor) {
           throw new Error("Execution deadline requires the exact active SDK Tool call")
-        return execution.run.holdPauseUntil(deadline.settlementDeadlineAt)
+        }
+        return activeBatchMonitor.holdDeadline(toolCallID, deadline)
       },
       registerMcpAppToolLifecycle(toolName: string, lifecycle: McpAppToolLifecycleController) {
         return registerMcpAppToolLifecycleController(mcpAppToolLifecycles, toolName, lifecycle)
@@ -1187,883 +1195,936 @@ export namespace SessionProcessor {
               await restoreAssistantMessage(scope.messageSnapshot)
               attemptScopes.delete(failedAttempt)
             }
-            await withLLMActivity(
-              {
-                sessionID: input.sessionID,
-                provider: input.model.providerID,
-                model: input.model.id,
-              },
-              activityPolicy,
-              input.abort,
-              async (run) => {
-                const observation = createLLMStreamObservation()
-                const streamRequest = LLM.streamRequestIdentity(streamInput)
-                const activity = { id: run.id, attempt: run.attempt, assistantMessageID: input.assistantMessage.id }
-                const recordObservation = (phase: "aborted" | "settled") => {
-                  try {
-                    if (!AgentTrace.isEnabled()) return
-                    const taskID = taskIDForSession(input.sessionID)
-                    if (!taskID) return
-                    const rawInputs: string[] = []
-                    for (const callID of attemptScopes.get(run.attempt)?.toolCallIDs ?? []) {
-                      const part = toolcalls[callID]
-                      if (part?.state.status === "pending") rawInputs.push(part.state.raw)
-                    }
-                    const sourceUTF16Budget = Math.floor(AgentTrace.eventByteBudget() / 2)
-                    AgentTrace.recordLLMStreamObservation({
-                      taskID,
-                      sessionID: input.sessionID,
-                      streamRequest,
-                      activity,
-                      phase,
-                      observation: observation.snapshot(),
-                      pendingToolInputs: {
-                        ...observePendingToolInputStructure(rawInputs, sourceUTF16Budget),
-                        sourceUTF16Budget,
+            const applyToolResultControl = (control: ToolResultControl | undefined) => {
+              const disposition = toolResultDisposition(control)
+              if (disposition === "handoff") {
+                if (!control || control.kind !== "handoff_drain") {
+                  throw new Error("Coordination handoff disposition has no handoff control")
+                }
+                if (
+                  coordinationHandoff &&
+                  (coordinationHandoff.request_id !== control.request_id ||
+                    coordinationHandoff.dispatch_lineage_id !== control.dispatch_lineage_id)
+                ) {
+                  throw new Error("Conflicting coordination handoff tool results in one assistant turn")
+                }
+                coordinationHandoff = control
+                input.assistantMessage.finish = "tool-calls"
+              } else if (disposition === "park") {
+                input.assistantMessage.finish = "tool-calls"
+                parkAfterToolResult = true
+              }
+            }
+
+            const persistToolCallError = async (errorInput: {
+              toolCallId: string
+              toolName: string
+              input?: unknown
+              error: unknown
+              classification: "tool-input-invalid" | "tool-execution"
+              signal?: AbortSignal
+            }): Promise<boolean> => {
+              let accepted = false
+              await withToolPartLock(errorInput.toolCallId, async () => {
+                const match = toolcalls[errorInput.toolCallId] ?? (await priorToolPart(errorInput.toolCallId))
+                if (match && (match.state.status === "running" || match.state.status === "pending")) {
+                  const resolvedInput =
+                    errorInput.input === undefined ? match.state.input : cloneToolInputForPersistence(errorInput.input)
+                  const kind =
+                    errorInput.error instanceof RepeatedToolCallSoftWarningError
+                      ? "repeated-tool-call-warning"
+                      : errorInput.error instanceof RepeatedToolCallHardBreakerError
+                        ? "repeated-tool-call-hard-break"
+                        : errorInput.classification
+                  const failure = toolFailureCauseFromUnknown({
+                    error: errorInput.error,
+                    originSite: "session.processor.tool-error",
+                    classification: errorInput.classification,
+                    kind,
+                    data: {
+                      toolCallId: errorInput.toolCallId,
+                      toolName: errorInput.toolName,
+                    },
+                  })
+                  if (!(await recoverCompletedToolResult(match))) {
+                    const updatedPart = {
+                      ...match,
+                      state: {
+                        status: "error" as const,
+                        input: resolvedInput,
+                        failure,
+                        time: completedToolTime(toolStartTime(match)),
                       },
-                    })
-                  } catch {
-                    log.warn("stream observation failed", { sessionID: input.sessionID, activityID: run.id, phase })
-                  }
-                }
-                const observeAbort = () => recordObservation("aborted")
-                run.signal.addEventListener("abort", observeAbort, { once: true })
-                await using _observationSettlement = {
-                  async [Symbol.asyncDispose]() {
-                    run.signal.removeEventListener("abort", observeAbort)
-                    recordObservation("settled")
-                  },
-                }
-                // The SDK stringifies input errors before tool-error. Preserve the
-                // preceding validation fact; dynamic alone also describes MCP execution.
-                const invalidToolCalls = new Set<string>()
-                const observedRepeatedCallIDs = new Set<string>()
-                const hardRepeatedToolErrors = new Map<string, RepeatedToolCallHardBreakerError>()
-                type PreparedStepState = {
-                  stepKey: string
-                  snapshot: string | undefined
-                  snapshotTracked: boolean
-                  snapshotPromise?: Promise<string | undefined>
-                }
-                const preparedSteps: PreparedStepState[] = []
-                let nextStepSequence = 0
-                let activeStepState: PreparedStepState | undefined
-                let currentStepState: PreparedStepState | undefined
-                let preparation: Promise<unknown> | undefined
-                const ensureStepSnapshotBeforeMutation = (
-                  stepState: PreparedStepState | undefined,
-                ): Promise<string | undefined> => {
-                  if (!stepState) return Promise.resolve(undefined)
-                  if (stepState.snapshotTracked) return Promise.resolve(stepState.snapshot)
-                  if (!stepState.snapshotPromise) {
-                    stepState.snapshotPromise = (async () => {
-                      run.signal.throwIfAborted()
-                      const tracked = await Snapshot.track()
-                      run.signal.throwIfAborted()
-                      stepState.snapshot = tracked
-                      stepState.snapshotTracked = true
-                      if (
-                        tracked &&
-                        (currentStepState === stepState || (!currentStepState && activeStepState === stepState))
-                      ) {
-                        snapshot = tracked
-                      }
-                      return tracked
-                    })()
-                  }
-                  return stepState.snapshotPromise
-                }
-                await using _preparationSettlement = {
-                  async [Symbol.asyncDispose]() {
-                    // The SDK producer can still be preparing after the abortable
-                    // consumer exits. Join it before attempt cleanup owns its Parts;
-                    // the stream/abort path already carries its failure outcome.
-                    const pending: Promise<unknown>[] = []
-                    if (preparation) pending.push(preparation)
-                    if (activeStepState?.snapshotPromise) pending.push(activeStepState.snapshotPromise)
-                    if (currentStepState?.snapshotPromise && currentStepState !== activeStepState) {
-                      pending.push(currentStepState.snapshotPromise)
                     }
-                    if (pending.length) await Promise.allSettled(pending)
-                  },
+                    if (errorInput.signal) await Session.updatePartWithSignal(errorInput.signal, updatedPart)
+                    else await Session.updatePart(updatedPart)
+                  }
+                  delete toolcalls[errorInput.toolCallId]
+                  accepted = true
                 }
-                const request = await LLM.prepare({
-                  ...streamInput,
-                  abort: run.signal,
-                  activity,
-                  tools: Object.fromEntries(
-                    Object.entries(streamInput.tools).map(([name, definition]) => {
-                      const execute = definition.execute
-                      if (!execute) return [name, definition]
-                      return [
-                        name,
-                        copyToolCoordinationBindings(definition, {
-                          ...definition,
-                          execute: (...args: Parameters<typeof execute>) => {
-                            run.signal.throwIfAborted()
-                            run.markReplayUnsafe()
-                            // The SDK can execute a Tool before the consumer admits its Tool-call event.
-                            markToolExecutionStarted(run.attempt)
-                            const toolCallID = args[1].toolCallId
-                            const execution = { run, settled: false }
-                            sdkExecutions.set(toolCallID, execution)
-                            // Execution proves that upstream arrived before its queued
-                            // event reaches the consumer. This is transport proof, not
-                            // an invented second semantic Tool-call chunk.
-                            run.bump("first-byte")
-                            run.pause(toolPauseOwner(toolCallID))
-                            const settle = () => {
-                              if (sdkExecutions.get(toolCallID) === execution) execution.settled = true
-                              run.resume(toolPauseOwner(toolCallID))
+              })
+              mcpAppCalls.delete(errorInput.toolCallId)
+              return accepted
+            }
+
+            const wireTools = projectWireToolsForStream(streamInput.tools)
+            let currentMessages = [...streamInput.messages]
+            let inlineStepIndex = 0
+            let nextStepSequence = 0
+
+            while (true) {
+              attemptScopes.clear()
+              let pendingBatchToolCalls: CollectedToolCall[] = []
+              let streamSettledToolCallIDs = new Set<string>()
+              let stepTextBuffer = ""
+              let deferredStepFinish:
+                | {
+                    reason: string
+                    tokens: Message.StepFinishPart["tokens"]
+                    cost: number
+                    billing?: Message.StepFinishPart["billing"]
+                  }
+                | undefined
+              let lastStepKey: string | undefined
+              let lastAttemptNumber = 0
+
+              // Phase 1: Pure LLM streaming (wire tools omit `.execute`, so zero local side effects start mid-stream).
+              await withLLMActivity(
+                {
+                  sessionID: input.sessionID,
+                  provider: input.model.providerID,
+                  model: input.model.id,
+                },
+                activityPolicy,
+                input.abort,
+                async (run) => {
+                  pendingBatchToolCalls = []
+                  streamSettledToolCallIDs = new Set()
+                  stepTextBuffer = ""
+                  deferredStepFinish = undefined
+                  lastStepKey = undefined
+                  lastAttemptNumber = run.attempt
+
+                  const observation = createLLMStreamObservation()
+                  const streamRequest = LLM.streamRequestIdentity(streamInput)
+                  const activity = { id: run.id, attempt: run.attempt, assistantMessageID: input.assistantMessage.id }
+                  const recordObservation = (phase: "aborted" | "settled") => {
+                    try {
+                      if (!AgentTrace.isEnabled()) return
+                      const taskID = taskIDForSession(input.sessionID)
+                      if (!taskID) return
+                      const rawInputs: string[] = []
+                      for (const callID of attemptScopes.get(run.attempt)?.toolCallIDs ?? []) {
+                        const part = toolcalls[callID]
+                        if (part?.state.status === "pending") rawInputs.push(part.state.raw)
+                      }
+                      const sourceUTF16Budget = Math.floor(AgentTrace.eventByteBudget() / 2)
+                      AgentTrace.recordLLMStreamObservation({
+                        taskID,
+                        sessionID: input.sessionID,
+                        streamRequest,
+                        activity,
+                        phase,
+                        observation: observation.snapshot(),
+                        pendingToolInputs: {
+                          ...observePendingToolInputStructure(rawInputs, sourceUTF16Budget),
+                          sourceUTF16Budget,
+                        },
+                      })
+                    } catch {
+                      log.warn("stream observation failed", { sessionID: input.sessionID, activityID: run.id, phase })
+                    }
+                  }
+                  const observeAbort = () => recordObservation("aborted")
+                  run.signal.addEventListener("abort", observeAbort, { once: true })
+                  await using _observationSettlement = {
+                    async [Symbol.asyncDispose]() {
+                      run.signal.removeEventListener("abort", observeAbort)
+                      recordObservation("settled")
+                    },
+                  }
+                  // The SDK stringifies input errors before tool-error. Preserve the
+                  // preceding validation fact; dynamic alone also describes MCP execution.
+                  const invalidToolCalls = new Set<string>()
+                  const observedRepeatedCallIDs = new Set<string>()
+                  type PreparedStepState = {
+                    stepKey: string
+                  }
+                  const preparedSteps: PreparedStepState[] = []
+                  let activeStepState: PreparedStepState | undefined
+                  let currentStepState: PreparedStepState | undefined
+                  let preparation: Promise<unknown> | undefined
+                  await using _preparationSettlement = {
+                    async [Symbol.asyncDispose]() {
+                      // The SDK producer can still be preparing after the abortable
+                      // consumer exits. Join it before attempt cleanup owns its Parts;
+                      // the stream/abort path already carries its failure outcome.
+                      if (preparation) await Promise.allSettled([preparation])
+                    },
+                  }
+                  const request = await LLM.prepare({
+                    ...streamInput,
+                    messages: currentMessages,
+                    abort: run.signal,
+                    activity,
+                    tools: wireTools,
+                    prepareStep: (step) => {
+                      const preparing = (async () => {
+                        run.signal.throwIfAborted()
+                        const stepStartPartID = allocateAttemptPartID(run.attempt)
+                        await Session.updatePart({
+                          id: stepStartPartID,
+                          messageID: input.assistantMessage.id,
+                          sessionID: input.sessionID,
+                          type: "step-start",
+                        })
+                        const stepState: PreparedStepState = {
+                          stepKey: `${input.assistantMessage.id}:${run.attempt}:${nextStepSequence++}`,
+                        }
+                        preparedSteps.push(stepState)
+                        activeStepState = stepState
+                        lastStepKey = stepState.stepKey
+                        run.signal.throwIfAborted()
+                        return await streamInput.prepareStep?.(step)
+                      })()
+                      preparation = preparing
+                      return preparing
+                    },
+                  })
+
+                  const send = options ? await options.beforeRequest(request) : true
+                  run.signal.throwIfAborted()
+                  if (!send) {
+                    requestDeferred = true
+                    return
+                  }
+                  const stream = await request.start()
+
+                  // The prepared request starts the canonical @/llm/api wrapped stream.
+                  observation.start()
+                  for await (const value of stream.stream) {
+                    observation.received(value)
+                    let semanticChunkAccepted = false
+                    let heartbeatEligible = false
+                    try {
+                      run.bump("first-byte")
+                      if (chunkRequiresReplayProtection(value as unknown as Record<string, unknown>)) run.markReplayUnsafe()
+                      await streamInput.stream?.onChunk?.({ chunk: value } as never)
+                      observation.hookFinished()
+                      run.signal.throwIfAborted()
+                      switch (value.type) {
+                        case "start":
+                          observation.reject("control")
+                          SessionStatus.set(
+                            input.sessionID,
+                            { type: "streaming" },
+                            { promptGenerationOwner: input.abort },
+                          )
+                          break
+
+                        case "reasoning-start":
+                          if (value.id in reasoningMap) {
+                            observation.reject("duplicate_start")
+                            continue
+                          }
+                          const reasoningPart = {
+                            id: allocateAttemptPartID(run.attempt),
+                            messageID: input.assistantMessage.id,
+                            sessionID: input.assistantMessage.sessionID,
+                            type: "reasoning" as const,
+                            text: "",
+                            time: {
+                              start: Date.now(),
+                            },
+                            metadata: value.providerMetadata,
+                          }
+                          reasoningMap[value.id] = reasoningPart
+                          await Session.updatePartWithSignal(run.signal, reasoningPart)
+                          semanticChunkAccepted = true
+                          break
+
+                        case "reasoning-delta":
+                          if (value.id in reasoningMap) {
+                            const part = reasoningMap[value.id]
+                            part.text += value.text
+                            if (value.providerMetadata) part.metadata = value.providerMetadata
+                            // Buffer reasoning deltas and flush periodically to avoid
+                            // flooding the SSE stream with per-token events.
+                            const bufKey = part.id
+                            const prev = reasoningDeltaBuf.get(bufKey) || ""
+                            reasoningDeltaBuf.set(bufKey, prev + value.text)
+                            scheduleReasoningFlush(run.signal)
+                            semanticChunkAccepted = true
+                          } else {
+                            observation.reject("stream_mismatch")
+                          }
+                          break
+
+                        case "reasoning-end":
+                          if (value.id in reasoningMap) {
+                            // Flush any buffered reasoning delta before closing the part
+                            await settleReasoningFlush(true, run.signal)
+
+                            const part = reasoningMap[value.id]
+                            part.text = part.text.trimEnd()
+
+                            part.time = {
+                              ...part.time,
+                              end: Date.now(),
                             }
-                            const invokeExecute = () => {
-                              try {
-                                const output = execute(...args)
-                                if (
-                                  output &&
-                                  typeof (output as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function"
-                                ) {
-                                  // SDK streaming Tool outputs must remain AsyncIterable,
-                                  // rather than becoming a Promise of an iterator object.
-                                  const iterable = output as AsyncIterable<unknown>
-                                  return (async function* () {
-                                    try {
-                                      yield* iterable
-                                    } finally {
-                                      settle()
-                                    }
-                                  })()
-                                }
-                                if (output && typeof (output as PromiseLike<unknown>).then === "function") {
-                                  return Promise.resolve(output).finally(settle)
-                                }
-                                settle()
-                                return output
-                              } catch (error) {
-                                settle()
-                                throw error
+                            if (value.providerMetadata) part.metadata = value.providerMetadata
+                            await Session.updatePartWithSignal(run.signal, part)
+                            delete reasoningMap[value.id]
+                            semanticChunkAccepted = true
+                          } else {
+                            observation.reject("stream_mismatch")
+                          }
+                          break
+
+                        case "tool-input-start": {
+                          const toolCallID =
+                            typeof (value as any).toolCallId === "string"
+                              ? (value as any).toolCallId
+                              : typeof (value as any).id === "string"
+                                ? (value as any).id
+                                : ""
+                          if (!toolCallID) {
+                            observation.reject("missing_id")
+                            break
+                          }
+                          const mcpAppLifecycle = mcpAppToolLifecycles.get(value.toolName)
+                          if (mcpAppLifecycle) {
+                            await mcpAppLifecycle.start(toolCallID)
+                            mcpAppCalls.set(toolCallID, mcpAppLifecycle)
+                          }
+                          await withToolPartLock(toolCallID, async () => {
+                            const existing = await priorToolPart(toolCallID)
+                            const committed = preserveCompletedCapabilitySearch(existing, value.toolName)
+                            if (committed) return committed
+                            const start = existing ? toolStartTime(existing) : Date.now()
+                            const part = await Session.updatePartWithSignal(run.signal, {
+                              id: existing?.id ?? Identifier.ascending("part"),
+                              messageID: input.assistantMessage.id,
+                              sessionID: input.assistantMessage.sessionID,
+                              type: "tool",
+                              tool: value.toolName,
+                              callID: toolCallID,
+                              state: {
+                                status: "pending",
+                                input: {},
+                                raw: "",
+                                time: { start },
+                              },
+                            })
+                            trackToolCall(run.attempt, toolCallID)
+                            toolcalls[toolCallID] = part as Message.ToolPart
+                            await publishToolInputDraft(part as Message.ToolPart, run.signal)
+                            return part
+                          })
+                          semanticChunkAccepted = true
+                          break
+                        }
+
+                        case "tool-input-delta": {
+                          const toolCallID =
+                            typeof (value as any).toolCallId === "string"
+                              ? (value as any).toolCallId
+                              : typeof (value as any).id === "string"
+                                ? (value as any).id
+                                : ""
+                          const delta =
+                            typeof (value as any).inputTextDelta === "string"
+                              ? (value as any).inputTextDelta
+                              : typeof (value as any).delta === "string"
+                                ? (value as any).delta
+                                : ""
+                          if (!toolCallID || !delta) {
+                            observation.reject(!toolCallID ? "missing_id" : "empty_delta")
+                            break
+                          }
+                          const match = toolcalls[toolCallID]
+                          if (match && match.state.status === "pending") {
+                            ;(match.state as any).raw += delta
+                            scheduleStreamedPartFlush(run.signal)
+                            const lifecycle = mcpAppCalls.get(toolCallID)
+                            if (lifecycle) {
+                              const partial = await parsePartialJson((match.state as { raw: string }).raw)
+                              if (partial.value && typeof partial.value === "object" && !Array.isArray(partial.value)) {
+                                await lifecycle.partial(toolCallID, partial.value as Record<string, unknown>)
                               }
                             }
-                            const targetStep = activeStepState ?? currentStepState
-                            const persistedInputForLoop = cloneToolInputForPersistence(args[0])
-                            observedRepeatedCallIDs.add(toolCallID)
+                            semanticChunkAccepted = true
+                          } else {
+                            observation.reject(match ? "not_pending" : "unknown_tool")
+                          }
+                          break
+                        }
+
+                        case "tool-input-end":
+                          observation.reject("control")
+                          break
+
+                        case "tool-call": {
+                          if (coordinationHandoff) {
+                            throw new Error(
+                              `Unexpected tool call ${value.toolCallId} started after coordination handoff ${coordinationHandoff.request_id}`,
+                            )
+                          }
+                          const isInvalidToolCall = Boolean(value.dynamic && value.invalid === true)
+                          if (isInvalidToolCall) invalidToolCalls.add(value.toolCallId)
+                          const hasLocalExecutor = typeof streamInput.tools[value.toolName]?.execute === "function"
+                          // Provider-executed tools (no local `.execute`) may still run during the stream.
+                          // Local tools never execute during Phase 1, so Phase 1 stays replay-safe and unpaused.
+                          if (!hasLocalExecutor) {
+                            markToolExecutionStarted(run.attempt)
+                            if (!isInvalidToolCall) {
+                              run.pause(toolPauseOwner(value.toolCallId))
+                            }
+                          }
+                          const persistedToolInput = cloneToolInputForPersistence(value.input)
+                          await withToolPartLock(value.toolCallId, async () => {
+                            const match = await priorToolPart(value.toolCallId)
+                            const committed = preserveCompletedCapabilitySearch(match, value.toolName, persistedToolInput)
+                            if (committed) return committed
+                            if (match?.state.status === "pending") trackCreatedPart(run.attempt, match.id)
+                            trackToolCall(run.attempt, value.toolCallId)
+                            await retireToolInputDraft(match, run.signal)
+                            const part = await Session.updatePartWithSignal(run.signal, {
+                              ...(match ?? {
+                                id: allocateAttemptPartID(run.attempt),
+                                messageID: input.assistantMessage.id,
+                                sessionID: input.assistantMessage.sessionID,
+                                type: "tool" as const,
+                                callID: value.toolCallId,
+                                tool: value.toolName,
+                              }),
+                              tool: value.toolName,
+                              state: {
+                                status: "running",
+                                input: persistedToolInput,
+                                time: {
+                                  start: match ? toolStartTime(match) : Date.now(),
+                                },
+                              },
+                              metadata: value.providerMetadata,
+                            })
+                            toolcalls[value.toolCallId] = part as Message.ToolPart
+                            return part
+                          })
+                          const mcpAppLifecycle = mcpAppToolLifecycles.get(value.toolName)
+                          if (mcpAppLifecycle && !hasLocalExecutor) {
+                            await mcpAppLifecycle.input(value.toolCallId, value.input as Record<string, unknown>)
+                            mcpAppCalls.set(value.toolCallId, mcpAppLifecycle)
+                          }
+
+                          if (hasLocalExecutor && !isInvalidToolCall) {
+                            pendingBatchToolCalls.push({
+                              toolCallId: value.toolCallId,
+                              toolName: value.toolName,
+                              input: persistedToolInput,
+                              stepKey: (currentStepState ?? activeStepState)?.stepKey,
+                              providerMetadata: value.providerMetadata as Record<string, unknown> | undefined,
+                            })
+                          } else if (!hasLocalExecutor && !observedRepeatedCallIDs.has(value.toolCallId)) {
+                            observedRepeatedCallIDs.add(value.toolCallId)
                             const doomLoop = evaluateRepeatedToolCall(
                               input.sessionID,
-                              name,
-                              persistedInputForLoop,
+                              value.toolName,
+                              persistedToolInput,
                               Date.now(),
-                              targetStep?.stepKey,
-                              definition as object,
+                              (currentStepState ?? activeStepState)?.stepKey,
+                              streamInput.tools[value.toolName] as object | undefined,
                               streamInput.user?.id ?? input.assistantMessage.parentID,
                             )
-                            if (doomLoop.action === "soft_warn") {
-                              log.warn("repeated identical tool call soft warning", {
-                                sessionID: input.sessionID,
-                                tool: name,
-                                consecutiveCalls: doomLoop.count,
-                                cycleLength: doomLoop.cycleLength,
-                                sameStepCount: doomLoop.sameStepCount,
-                                liveProcessPoll: doomLoop.liveProcessPoll,
-                              })
-                              settle()
-                              return Promise.reject(new RepeatedToolCallSoftWarningError(doomLoop.message!))
-                            }
                             if (doomLoop.action === "hard_break") {
                               log.warn("repeated identical tool call hard circuit breaker", {
                                 sessionID: input.sessionID,
-                                tool: name,
+                                tool: value.toolName,
                                 consecutiveCalls: doomLoop.count,
                                 cycleLength: doomLoop.cycleLength,
                                 sameStepCount: doomLoop.sameStepCount,
                                 liveProcessPoll: doomLoop.liveProcessPoll,
                               })
-                              const breakerError = new RepeatedToolCallHardBreakerError(doomLoop.message!)
-                              hardRepeatedToolErrors.set(toolCallID, breakerError)
-                              settle()
-                              return Promise.reject(breakerError)
-                            }
-                            const mayMutate =
-                              mcpAppToolLifecycles.has(name) || !isWorkspaceReadOnlyBuiltin(name, args[0])
-                            if (mayMutate && targetStep && !targetStep.snapshotTracked) {
-                              return ensureStepSnapshotBeforeMutation(targetStep).then(
-                                () => {
-                                  try {
-                                    run.signal.throwIfAborted()
-                                  } catch (error) {
-                                    settle()
-                                    throw error
-                                  }
-                                  return invokeExecute()
-                                },
-                                (error) => {
-                                  settle()
-                                  throw error
-                                },
-                              )
-                            }
-                            return invokeExecute()
-                          },
-                        }),
-                      ]
-                    }),
-                  ),
-                  prepareStep: (step) => {
-                    const preparing = (async () => {
-                      run.signal.throwIfAborted()
-                      const stepStartPartID = allocateAttemptPartID(run.attempt)
-                      await Session.updatePart({
-                        id: stepStartPartID,
-                        messageID: input.assistantMessage.id,
-                        sessionID: input.sessionID,
-                        type: "step-start",
-                      })
-                      const stepState: PreparedStepState = {
-                        stepKey: `${input.assistantMessage.id}:${run.attempt}:${nextStepSequence++}`,
-                        snapshot: undefined,
-                        snapshotTracked: false,
-                      }
-                      preparedSteps.push(stepState)
-                      activeStepState = stepState
-                      run.signal.throwIfAborted()
-                      return await streamInput.prepareStep?.(step)
-                    })()
-                    preparation = preparing
-                    return preparing
-                  },
-                })
-
-                const send = options ? await options.beforeRequest(request) : true
-                run.signal.throwIfAborted()
-                if (!send) {
-                  requestDeferred = true
-                  return
-                }
-                const stream = await request.start()
-
-                // The prepared request starts the canonical @/llm/api wrapped stream.
-                observation.start()
-                for await (const value of stream.stream) {
-                  observation.received(value)
-                  let semanticChunkAccepted = false
-                  let heartbeatEligible = false
-                  try {
-                    run.bump("first-byte")
-                    if (chunkRequiresReplayProtection(value as unknown as Record<string, unknown>)) run.markReplayUnsafe()
-                    await streamInput.stream?.onChunk?.({ chunk: value } as never)
-                    observation.hookFinished()
-                    run.signal.throwIfAborted()
-                    switch (value.type) {
-                      case "start":
-                        observation.reject("control")
-                        SessionStatus.set(
-                          input.sessionID,
-                          { type: "streaming" },
-                          { promptGenerationOwner: input.abort },
-                        )
-                        break
-
-                      case "reasoning-start":
-                        if (value.id in reasoningMap) {
-                          observation.reject("duplicate_start")
-                          continue
-                        }
-                        const reasoningPart = {
-                          id: allocateAttemptPartID(run.attempt),
-                          messageID: input.assistantMessage.id,
-                          sessionID: input.assistantMessage.sessionID,
-                          type: "reasoning" as const,
-                          text: "",
-                          time: {
-                            start: Date.now(),
-                          },
-                          metadata: value.providerMetadata,
-                        }
-                        reasoningMap[value.id] = reasoningPart
-                        await Session.updatePartWithSignal(run.signal, reasoningPart)
-                        semanticChunkAccepted = true
-                        break
-
-                      case "reasoning-delta":
-                        if (value.id in reasoningMap) {
-                          const part = reasoningMap[value.id]
-                          part.text += value.text
-                          if (value.providerMetadata) part.metadata = value.providerMetadata
-                          // Buffer reasoning deltas and flush periodically to avoid
-                          // flooding the SSE stream with per-token events.
-                          const bufKey = part.id
-                          const prev = reasoningDeltaBuf.get(bufKey) || ""
-                          reasoningDeltaBuf.set(bufKey, prev + value.text)
-                          scheduleReasoningFlush(run.signal)
-                          semanticChunkAccepted = true
-                        } else {
-                          observation.reject("stream_mismatch")
-                        }
-                        break
-
-                      case "reasoning-end":
-                        if (value.id in reasoningMap) {
-                          // Flush any buffered reasoning delta before closing the part
-                          await settleReasoningFlush(true, run.signal)
-
-                          const part = reasoningMap[value.id]
-                          part.text = part.text.trimEnd()
-
-                          part.time = {
-                            ...part.time,
-                            end: Date.now(),
-                          }
-                          if (value.providerMetadata) part.metadata = value.providerMetadata
-                          await Session.updatePartWithSignal(run.signal, part)
-                          delete reasoningMap[value.id]
-                          semanticChunkAccepted = true
-                        } else {
-                          observation.reject("stream_mismatch")
-                        }
-                        break
-
-                      case "tool-input-start": {
-                        const toolCallID =
-                          typeof (value as any).toolCallId === "string"
-                            ? (value as any).toolCallId
-                            : typeof (value as any).id === "string"
-                              ? (value as any).id
-                              : ""
-                        if (!toolCallID) {
-                          observation.reject("missing_id")
-                          break
-                        }
-                        const mcpAppLifecycle = mcpAppToolLifecycles.get(value.toolName)
-                        if (mcpAppLifecycle) {
-                          await mcpAppLifecycle.start(toolCallID)
-                          mcpAppCalls.set(toolCallID, mcpAppLifecycle)
-                        }
-                        await withToolPartLock(toolCallID, async () => {
-                          const existing = await priorToolPart(toolCallID)
-                          const committed = preserveCompletedCapabilitySearch(existing, value.toolName)
-                          if (committed) return committed
-                          const start = existing ? toolStartTime(existing) : Date.now()
-                          const part = await Session.updatePartWithSignal(run.signal, {
-                            id: existing?.id ?? Identifier.ascending("part"),
-                            messageID: input.assistantMessage.id,
-                            sessionID: input.assistantMessage.sessionID,
-                            type: "tool",
-                            tool: value.toolName,
-                            callID: toolCallID,
-                            state: {
-                              status: "pending",
-                              input: {},
-                              raw: "",
-                              time: { start },
-                            },
-                          })
-                          trackToolCall(run.attempt, toolCallID)
-                          toolcalls[toolCallID] = part as Message.ToolPart
-                          await publishToolInputDraft(part as Message.ToolPart, run.signal)
-                          return part
-                        })
-                        semanticChunkAccepted = true
-                        break
-                      }
-
-                      case "tool-input-delta": {
-                        const toolCallID =
-                          typeof (value as any).toolCallId === "string"
-                            ? (value as any).toolCallId
-                            : typeof (value as any).id === "string"
-                              ? (value as any).id
-                              : ""
-                        const delta =
-                          typeof (value as any).inputTextDelta === "string"
-                            ? (value as any).inputTextDelta
-                            : typeof (value as any).delta === "string"
-                              ? (value as any).delta
-                              : ""
-                        if (!toolCallID || !delta) {
-                          observation.reject(!toolCallID ? "missing_id" : "empty_delta")
-                          break
-                        }
-                        const match = toolcalls[toolCallID]
-                        if (match && match.state.status === "pending") {
-                          ;(match.state as any).raw += delta
-                          scheduleStreamedPartFlush(run.signal)
-                          const lifecycle = mcpAppCalls.get(toolCallID)
-                          if (lifecycle) {
-                            const partial = await parsePartialJson((match.state as { raw: string }).raw)
-                            if (partial.value && typeof partial.value === "object" && !Array.isArray(partial.value)) {
-                              await lifecycle.partial(toolCallID, partial.value as Record<string, unknown>)
+                              throw new RepeatedToolCallHardBreakerError(doomLoop.message!)
                             }
                           }
                           semanticChunkAccepted = true
-                        } else {
-                          observation.reject(match ? "not_pending" : "unknown_tool")
+                          break
                         }
-                        break
-                      }
-
-                      case "tool-input-end":
-                        observation.reject("control")
-                        break
-
-                      case "tool-call": {
-                        if (coordinationHandoff) {
-                          throw new Error(
-                            `Unexpected tool call ${value.toolCallId} started after coordination handoff ${coordinationHandoff.request_id}`,
-                          )
-                        }
-                        if (value.dynamic && value.invalid === true) invalidToolCalls.add(value.toolCallId)
-                        markToolExecutionStarted(run.attempt)
-                        // Pause the chunk-driven idle monitor while the SDK runs the
-                        // tool's `execute`. Long-running tools (build agent ~100-300s,
-                        // acceptance, architect) hold the LLM stream open without
-                        // emitting chunks; the monitor's 180s default would false-positive
-                        // trip otherwise. Resume on tool-result. Per rule 23 the
-                        // pause is scoped to known stream-pause semantics (tool-call
-                        // boundary), not a generic disable switch.
-                        if (sdkExecutions.get(value.toolCallId)?.settled !== true) {
-                          run.pause(toolPauseOwner(value.toolCallId))
-                        }
-                        const persistedToolInput = cloneToolInputForPersistence(value.input)
-                        const part = await withToolPartLock(value.toolCallId, async () => {
-                          const match = await priorToolPart(value.toolCallId)
-                          const committed = preserveCompletedCapabilitySearch(match, value.toolName, persistedToolInput)
-                          if (committed) return committed
-                          if (match?.state.status === "pending") trackCreatedPart(run.attempt, match.id)
-                          trackToolCall(run.attempt, value.toolCallId)
-                          await retireToolInputDraft(match, run.signal)
-                          const part = await Session.updatePartWithSignal(run.signal, {
-                            ...(match ?? {
-                              id: allocateAttemptPartID(run.attempt),
-                              messageID: input.assistantMessage.id,
-                              sessionID: input.assistantMessage.sessionID,
-                              type: "tool" as const,
-                              callID: value.toolCallId,
-                              tool: value.toolName,
-                            }),
-                            tool: value.toolName,
-                            state: {
-                              status: "running",
-                              input: persistedToolInput,
-                              time: {
-                                start: match ? toolStartTime(match) : Date.now(),
+                        case "tool-result": {
+                          streamSettledToolCallIDs.add(value.toolCallId)
+                          markToolExecutionStarted(run.attempt)
+                          run.resume(toolPauseOwner(value.toolCallId))
+                          const output = normalizeToolResult(value.output)
+                          const control = await completeToolPart(
+                            {
+                              toolCallId: value.toolCallId,
+                              input: value.input,
+                              output: {
+                                output: output.output,
+                                title: output.title,
+                                metadata: output.metadata,
+                                ...(Array.isArray(output.attachments)
+                                  ? { attachments: output.attachments as Message.FilePart[] }
+                                  : {}),
+                                ...(output.display !== undefined ? { display: output.display } : {}),
+                                ...(output.sources !== undefined ? { sources: output.sources } : {}),
                               },
                             },
+                            (partID) => trackCreatedPart(run.attempt, partID),
+                          )
+                          applyToolResultControl(control)
+                          semanticChunkAccepted = true
+                          break
+                        }
+
+                        case "tool-error": {
+                          streamSettledToolCallIDs.add(value.toolCallId)
+                          markToolExecutionStarted(run.attempt)
+                          run.resume(toolPauseOwner(value.toolCallId))
+                          const classification = invalidToolCalls.delete(value.toolCallId)
+                            ? "tool-input-invalid"
+                            : "tool-execution"
+                          const toolErrorAccepted = await persistToolCallError({
+                            toolCallId: value.toolCallId,
+                            toolName: value.toolName,
+                            input: value.input,
+                            error: value.error,
+                            classification,
+                            signal: run.signal,
+                          })
+                          semanticChunkAccepted = toolErrorAccepted
+                          break
+                        }
+                        case "error":
+                          throw value.error
+
+                        case "start-step": {
+                          const prepared = preparedSteps.shift()
+                          if (!prepared) throw new Error("Provider step started without its committed Session boundary")
+                          currentStepState = prepared
+                          lastStepKey = prepared.stepKey
+                          semanticChunkAccepted = true
+                          break
+                        }
+
+                        case "finish-step":
+                          const usage = Session.getUsage({
+                            model: input.model,
+                            usage: value.usage,
                             metadata: value.providerMetadata,
                           })
-                          toolcalls[value.toolCallId] = part as Message.ToolPart
-                          return part
-                        })
-                        const mcpAppLifecycle = mcpAppToolLifecycles.get(value.toolName)
-                        if (mcpAppLifecycle) {
-                          await mcpAppLifecycle.input(value.toolCallId, value.input as Record<string, unknown>)
-                          mcpAppCalls.set(value.toolCallId, mcpAppLifecycle)
-                        }
-
-                        if (
-                          !streamInput.tools[value.toolName]?.execute &&
-                          !observedRepeatedCallIDs.has(value.toolCallId)
-                        ) {
-                          observedRepeatedCallIDs.add(value.toolCallId)
-                          const doomLoop = evaluateRepeatedToolCall(
-                            input.sessionID,
-                            value.toolName,
-                            persistedToolInput,
-                            Date.now(),
-                            (currentStepState ?? activeStepState)?.stepKey,
-                            streamInput.tools[value.toolName] as object | undefined,
-                            streamInput.user?.id ?? input.assistantMessage.parentID,
-                          )
-                          if (doomLoop.action === "hard_break") {
-                            log.warn("repeated identical tool call hard circuit breaker", {
-                              sessionID: input.sessionID,
-                              tool: value.toolName,
-                              consecutiveCalls: doomLoop.count,
-                              cycleLength: doomLoop.cycleLength,
-                              sameStepCount: doomLoop.sameStepCount,
-                              liveProcessPoll: doomLoop.liveProcessPoll,
-                            })
-                            throw new RepeatedToolCallHardBreakerError(doomLoop.message!)
-                          }
-                        }
-                        semanticChunkAccepted = true
-                        break
-                      }
-                      case "tool-result": {
-                        markToolExecutionStarted(run.attempt)
-                        // Pair with the exact call-owned pause from tool-call. resume() is a
-                        // no-op if the monitor isn't paused (e.g. tool-result without
-                        // matching tool-call after a recovery), so this is safe to
-                        // run unconditionally before the match check.
-                        run.resume(toolPauseOwner(value.toolCallId))
-                        sdkExecutions.delete(value.toolCallId)
-                        const output = normalizeToolResult(value.output)
-                        const metadata = output.metadata
-                        const control = await completeToolPart(
-                          {
-                            toolCallId: value.toolCallId,
-                            input: value.input,
-                            output: {
-                              output: output.output,
-                              title: output.title,
-                              metadata: output.metadata,
-                              ...(Array.isArray(output.attachments)
-                                ? { attachments: output.attachments as Message.FilePart[] }
-                                : {}),
-                              ...(output.display !== undefined ? { display: output.display } : {}),
-                              ...(output.sources !== undefined ? { sources: output.sources } : {}),
+                          input.assistantMessage.finish = value.finishReason
+                          input.assistantMessage.cost += usage.cost
+                          input.assistantMessage.billing = usage.billing
+                          // Accumulate across steps so multi-step messages keep all
+                          // tokens (overwrite-only would silently drop earlier steps;
+                          // `cost +=` is already cumulative — match it).
+                          input.assistantMessage.tokens = {
+                            input: input.assistantMessage.tokens.input + usage.tokens.input,
+                            output: input.assistantMessage.tokens.output + usage.tokens.output,
+                            reasoning: input.assistantMessage.tokens.reasoning + usage.tokens.reasoning,
+                            total: (input.assistantMessage.tokens.total ?? 0) + (usage.tokens.total ?? 0),
+                            cache: {
+                              read: input.assistantMessage.tokens.cache.read + usage.tokens.cache.read,
+                              write: input.assistantMessage.tokens.cache.write + usage.tokens.cache.write,
                             },
-                          },
-                          (partID) => trackCreatedPart(run.attempt, partID),
-                        )
-                        const disposition = toolResultDisposition(control)
-                        if (disposition === "handoff") {
-                          if (!control || control.kind !== "handoff_drain") {
-                            throw new Error("Coordination handoff disposition has no handoff control")
                           }
-                          if (
-                            coordinationHandoff &&
-                            (coordinationHandoff.request_id !== control.request_id ||
-                              coordinationHandoff.dispatch_lineage_id !== control.dispatch_lineage_id)
-                          ) {
-                            throw new Error("Conflicting coordination handoff tool results in one assistant turn")
-                          }
-                          coordinationHandoff = control
-                          input.assistantMessage.finish = "tool-calls"
-                        } else if (disposition === "park") {
-                          input.assistantMessage.finish = "tool-calls"
-                          parkAfterToolResult = true
-                        }
-                        semanticChunkAccepted = true
-                        break
-                      }
-
-                      case "tool-error": {
-                        markToolExecutionStarted(run.attempt)
-                        // Pair with the exact call-owned pause from tool-call (errors close the
-                        // tool-call window just like results).
-                        run.resume(toolPauseOwner(value.toolCallId))
-                        sdkExecutions.delete(value.toolCallId)
-                        let toolErrorAccepted = false
-                        await withToolPartLock(value.toolCallId, async () => {
-                          const match = toolcalls[value.toolCallId] ?? (await priorToolPart(value.toolCallId))
-                          if (match && (match.state.status === "running" || match.state.status === "pending")) {
-                            const resolvedInput =
-                              value.input === undefined ? match.state.input : cloneToolInputForPersistence(value.input)
-                            const classification = invalidToolCalls.delete(value.toolCallId)
-                              ? "tool-input-invalid"
-                              : "tool-execution"
-                            const kind =
-                              value.error instanceof RepeatedToolCallSoftWarningError
-                                ? "repeated-tool-call-warning"
-                                : value.error instanceof RepeatedToolCallHardBreakerError
-                                  ? "repeated-tool-call-hard-break"
-                                  : classification
-                            const failure = toolFailureCauseFromUnknown({
-                              error: value.error,
-                              originSite: "session.processor.tool-error",
-                              classification,
-                              kind,
-                              data: {
-                                toolCallId: value.toolCallId,
-                                toolName: value.toolName,
-                              },
-                            })
-                            if (!(await recoverCompletedToolResult(match))) {
+                          {
+                            const hasPendingLocalTools = pendingBatchToolCalls.some(
+                              (call) => !streamSettledToolCallIDs.has(call.toolCallId),
+                            )
+                            if (hasPendingLocalTools) {
+                              // Non-streaming `step-finish` parts are immutable once written; defer
+                              // persisting until Phase 2 finishes so any post-mutation snapshot hash
+                              // is attached in one immutable write.
+                              deferredStepFinish = {
+                                reason: value.finishReason,
+                                tokens: usage.tokens,
+                                cost: usage.cost,
+                                billing: usage.billing,
+                              }
+                            } else {
                               await Session.updatePartWithSignal(run.signal, {
-                                ...match,
-                                state: {
-                                  status: "error",
-                                  input: resolvedInput,
-                                  failure,
-                                  time: completedToolTime(toolStartTime(match)),
-                                },
+                                id: allocateAttemptPartID(run.attempt),
+                                reason: value.finishReason,
+                                messageID: input.assistantMessage.id,
+                                sessionID: input.assistantMessage.sessionID,
+                                type: "step-finish",
+                                tokens: usage.tokens,
+                                cost: usage.cost,
+                                billing: usage.billing,
                               })
                             }
-
-                            delete toolcalls[value.toolCallId]
-                            toolErrorAccepted = true
                           }
-                        })
-                        mcpAppCalls.delete(value.toolCallId)
-                        semanticChunkAccepted = toolErrorAccepted
-                        const hardLoopError = hardRepeatedToolErrors.get(value.toolCallId)
-                        if (hardLoopError) {
-                          hardRepeatedToolErrors.delete(value.toolCallId)
-                          throw hardLoopError
-                        }
-                        break
-                      }
-                      case "error":
-                        throw value.error
+                          await Session.updateMessage(input.assistantMessage)
+                          if (activeStepState === currentStepState) {
+                            activeStepState = undefined
+                          }
+                          currentStepState = undefined
+                          if (
+                            await CompactionOverflow.isOverflow({
+                              tokens: usage.tokens,
+                              model: input.model,
+                              sessionID: input.assistantMessage.sessionID,
+                            })
+                          ) {
+                            needsCompaction = true
+                          }
+                          semanticChunkAccepted = true
+                          break
 
-                      case "start-step": {
-                        const prepared = preparedSteps.shift()
-                        if (!prepared) throw new Error("Provider step started without its committed Session boundary")
-                        currentStepState = prepared
-                        snapshot = prepared.snapshot
-                        semanticChunkAccepted = true
-                        break
-                      }
-
-                      case "finish-step":
-                        const usage = Session.getUsage({
-                          model: input.model,
-                          usage: value.usage,
-                          metadata: value.providerMetadata,
-                        })
-                        input.assistantMessage.finish = value.finishReason
-                        input.assistantMessage.cost += usage.cost
-                        input.assistantMessage.billing = usage.billing
-                        // Accumulate across steps so multi-step messages keep all
-                        // tokens (overwrite-only would silently drop earlier steps;
-                        // `cost +=` is already cumulative — match it).
-                        input.assistantMessage.tokens = {
-                          input: input.assistantMessage.tokens.input + usage.tokens.input,
-                          output: input.assistantMessage.tokens.output + usage.tokens.output,
-                          reasoning: input.assistantMessage.tokens.reasoning + usage.tokens.reasoning,
-                          total: (input.assistantMessage.tokens.total ?? 0) + (usage.tokens.total ?? 0),
-                          cache: {
-                            read: input.assistantMessage.tokens.cache.read + usage.tokens.cache.read,
-                            write: input.assistantMessage.tokens.cache.write + usage.tokens.cache.write,
-                          },
-                        }
-                        if (currentStepState?.snapshotPromise) {
-                          await currentStepState.snapshotPromise
-                        }
-                        const stepTrackedSnapshot = currentStepState ? currentStepState.snapshot : snapshot
-                        const finishSnapshot = stepTrackedSnapshot ? await Snapshot.track() : undefined
-                        {
-                          await Session.updatePartWithSignal(run.signal, {
+                        case "text-start":
+                          currentTextStreamID = value.id
+                          currentText = {
                             id: allocateAttemptPartID(run.attempt),
-                            reason: value.finishReason,
-                            ...(finishSnapshot ? { snapshot: finishSnapshot } : {}),
                             messageID: input.assistantMessage.id,
                             sessionID: input.assistantMessage.sessionID,
-                            type: "step-finish",
-                            tokens: usage.tokens,
-                            cost: usage.cost,
-                            billing: usage.billing,
-                          })
-                        }
-                        await Session.updateMessage(input.assistantMessage)
-                        let patchPersisted = false
-                        if (stepTrackedSnapshot) {
-                          const patch = await Snapshot.patch(stepTrackedSnapshot)
-                          Snapshot.assertPatchEvidenceIntegrity(patch)
-                          if (patch.files.length) {
-                            await Session.updatePartWithSignal(run.signal, {
-                              id: allocateAttemptPartID(run.attempt),
-                              messageID: input.assistantMessage.id,
-                              sessionID: input.sessionID,
-                              type: "patch",
-                              hash: patch.hash,
-                              files: patch.files,
-                            })
-                            patchPersisted = true
-                          }
-                        }
-                        if (activeStepState === currentStepState) {
-                          activeStepState = undefined
-                        }
-                        currentStepState = undefined
-                        snapshot = preparedSteps[0]?.snapshot
-                        if (patchPersisted) {
-                          await SessionSummary.summarize({
-                            sessionID: input.sessionID,
-                            messageID: input.assistantMessage.parentID,
-                          })
-                        }
-                        if (
-                          await CompactionOverflow.isOverflow({
-                            tokens: usage.tokens,
-                            model: input.model,
-                            sessionID: input.assistantMessage.sessionID,
-                          })
-                        ) {
-                          needsCompaction = true
-                        }
-                        semanticChunkAccepted = true
-                        break
-
-                      case "text-start":
-                        currentTextStreamID = value.id
-                        currentText = {
-                          id: allocateAttemptPartID(run.attempt),
-                          messageID: input.assistantMessage.id,
-                          sessionID: input.assistantMessage.sessionID,
-                          type: "text",
-                          text: "",
-                          time: {
-                            start: Date.now(),
-                          },
-                          metadata: value.providerMetadata,
-                        }
-                        await Session.updatePartWithSignal(run.signal, currentText)
-                        semanticChunkAccepted = true
-                        break
-
-                      case "text-delta":
-                        if (currentText && value.id === currentTextStreamID) {
-                          currentText.text += value.text
-                          if (value.providerMetadata) currentText.metadata = value.providerMetadata
-                          scheduleStreamedPartFlush(run.signal)
-                          await Session.updatePartDeltaWithSignal(run.signal, {
-                            sessionID: currentText.sessionID,
-                            messageID: currentText.messageID,
-                            partID: currentText.id,
-                            partType: "text",
-                            field: "text",
-                            delta: value.text,
-                            value: currentText.text,
-                          })
-                          semanticChunkAccepted = true
-                        } else {
-                          observation.reject("stream_mismatch")
-                        }
-                        break
-
-                      case "text-end":
-                        if (currentText && value.id === currentTextStreamID) {
-                          await settleStreamedPartFlush()
-                          currentText.text = currentText.text.trimEnd()
-                          const textOutput = await Plugin.trigger(
-                            "experimental.text.complete",
-                            {
-                              sessionID: input.sessionID,
-                              messageID: input.assistantMessage.id,
-                              partID: currentText.id,
+                            type: "text",
+                            text: "",
+                            time: {
+                              start: Date.now(),
                             },
-                            { text: currentText.text },
-                          )
-                          currentText.text = textOutput.text
-                          const time = currentText.time
-                          if (!time) throw new Error(`Streaming text Part ${currentText.id} has no start time`)
-                          currentText.time = {
-                            ...time,
-                            end: Date.now(),
+                            metadata: value.providerMetadata,
                           }
-                          if (value.providerMetadata) currentText.metadata = value.providerMetadata
-
                           await Session.updatePartWithSignal(run.signal, currentText)
                           semanticChunkAccepted = true
-                          currentText = undefined
-                          currentTextStreamID = undefined
-                        } else {
-                          observation.reject("stream_mismatch")
+                          break
+
+                        case "text-delta":
+                          if (currentText && value.id === currentTextStreamID) {
+                            currentText.text += value.text
+                            stepTextBuffer += value.text
+                            if (value.providerMetadata) currentText.metadata = value.providerMetadata
+                            scheduleStreamedPartFlush(run.signal)
+                            await Session.updatePartDeltaWithSignal(run.signal, {
+                              sessionID: currentText.sessionID,
+                              messageID: currentText.messageID,
+                              partID: currentText.id,
+                              partType: "text",
+                              field: "text",
+                              delta: value.text,
+                              value: currentText.text,
+                            })
+                            semanticChunkAccepted = true
+                          } else {
+                            observation.reject("stream_mismatch")
+                          }
+                          break
+
+                        case "text-end":
+                          if (currentText && value.id === currentTextStreamID) {
+                            await settleStreamedPartFlush()
+                            currentText.text = currentText.text.trimEnd()
+                            const textOutput = await Plugin.trigger(
+                              "experimental.text.complete",
+                              {
+                                sessionID: input.sessionID,
+                                messageID: input.assistantMessage.id,
+                                partID: currentText.id,
+                              },
+                              { text: currentText.text },
+                            )
+                            currentText.text = textOutput.text
+                            const time = currentText.time
+                            if (!time) throw new Error(`Streaming text Part ${currentText.id} has no start time`)
+                            currentText.time = {
+                              ...time,
+                              end: Date.now(),
+                            }
+                            if (value.providerMetadata) currentText.metadata = value.providerMetadata
+
+                            await Session.updatePartWithSignal(run.signal, currentText)
+                            semanticChunkAccepted = true
+                            currentText = undefined
+                            currentTextStreamID = undefined
+                          } else {
+                            observation.reject("stream_mismatch")
+                          }
+                          break
+
+                        case "source": {
+                          observation.reject("nonsemantic")
+                          const source =
+                            value.sourceType === "url"
+                              ? Message.SourceUrlPayload.parse({
+                                  type: "source-url",
+                                  sourceId: value.id,
+                                  url: value.url,
+                                  title: value.title,
+                                  provider: input.assistantMessage.providerID,
+                                  providerMetadata: value.providerMetadata,
+                                })
+                              : Message.SourceDocumentPayload.parse({
+                                  type: "source-document",
+                                  sourceId: value.id,
+                                  mediaType: value.mediaType,
+                                  title: value.title,
+                                  filename: value.filename,
+                                  provider: input.assistantMessage.providerID,
+                                  providerMetadata: value.providerMetadata,
+                                })
+                          const persisted = await persistMessageSources({
+                            sessionID: input.assistantMessage.sessionID,
+                            messageID: input.assistantMessage.id,
+                            sources: [source],
+                          })
+                          for (const part of persisted) trackCreatedPart(run.attempt, part.id)
+                          break
                         }
-                        break
 
-                      case "source": {
-                        observation.reject("nonsemantic")
-                        const source =
-                          value.sourceType === "url"
-                            ? Message.SourceUrlPayload.parse({
-                                type: "source-url",
-                                sourceId: value.id,
-                                url: value.url,
-                                title: value.title,
-                                provider: input.assistantMessage.providerID,
-                                providerMetadata: value.providerMetadata,
-                              })
-                            : Message.SourceDocumentPayload.parse({
-                                type: "source-document",
-                                sourceId: value.id,
-                                mediaType: value.mediaType,
-                                title: value.title,
-                                filename: value.filename,
-                                provider: input.assistantMessage.providerID,
-                                providerMetadata: value.providerMetadata,
-                              })
-                        const persisted = await persistMessageSources({
-                          sessionID: input.assistantMessage.sessionID,
-                          messageID: input.assistantMessage.id,
-                          sources: [source],
-                        })
-                        for (const part of persisted) trackCreatedPart(run.attempt, part.id)
-                        break
+                        case "finish":
+                          observation.reject("control")
+                          await streamInput.stream?.onEnd?.(value as never)
+                          break
+
+                        default:
+                          observation.reject("unsupported")
+                          log.info("unhandled", { type: llmStreamEventType(value) })
+                          continue
                       }
-
-                      case "finish":
-                        observation.reject("control")
-                        await streamInput.stream?.onEnd?.(value as never)
-                        break
-
-                      default:
-                        observation.reject("unsupported")
-                        log.info("unhandled", { type: llmStreamEventType(value) })
-                        continue
-                    }
-                    // An async chunk hook or publication may settle only after
-                    // the activity owner has aborted it. Fence the late handler
-                    // before it can publish another heartbeat or advance the
-                    // physical stream after retry cleanup has started.
-                    run.signal.throwIfAborted()
-                    if (semanticChunkAccepted) {
-                      const heartbeatKind = chunkHeartbeatKind(value as unknown as Record<string, unknown>)
-                      heartbeatEligible = Boolean(heartbeatKind)
-                      if (heartbeatKind) {
-                        run.bump(heartbeatKind)
-                        observation.heartbeat(heartbeatKind, value)
-                      } else {
-                        observation.reject("nonsemantic")
+                      // An async chunk hook or publication may settle only after
+                      // the activity owner has aborted it. Fence the late handler
+                      // before it can publish another heartbeat or advance the
+                      // physical stream after retry cleanup has started.
+                      run.signal.throwIfAborted()
+                      if (semanticChunkAccepted) {
+                        const heartbeatKind = chunkHeartbeatKind(value as unknown as Record<string, unknown>)
+                        heartbeatEligible = Boolean(heartbeatKind)
+                        if (heartbeatKind) {
+                          run.bump(heartbeatKind)
+                          observation.heartbeat(heartbeatKind, value)
+                        } else {
+                          observation.reject("nonsemantic")
+                        }
                       }
+                      if (needsCompaction) break
+                      if (parkAfterToolResult) break
+                    } catch (error) {
+                      observation.failed(run.signal.aborted ? "abort" : observation.phase === "hook" ? "hook" : "handler")
+                      throw error
+                    } finally {
+                      observation.decision(semanticChunkAccepted, heartbeatEligible, value)
+                      observation.chunkFinished()
                     }
-                    if (needsCompaction) break
-                    if (parkAfterToolResult) break
-                  } catch (error) {
-                    observation.failed(run.signal.aborted ? "abort" : observation.phase === "hook" ? "hook" : "handler")
-                    throw error
-                  } finally {
-                    observation.decision(semanticChunkAccepted, heartbeatEligible, value)
-                    observation.chunkFinished()
                   }
-                }
-                await settleStreamedPartFlush()
-              },
-              (event: LLMActivityEvent) => {
-                recordProviderActivityEvent(input.assistantMessage.id, event)
-                // Translate retry events directly into SessionStatus retry
-                // updates. The activity runner is the single source of
-                // truth for "I tried, hit a transient class, will retry
-                // after backoffMs"; the overlay's spinner reads exactly
-                // these SessionStatus retry events.
-                if (event.type === "retry") {
-                  const lastHeartbeat = event.lastHeartbeat
-                    ? `${event.lastHeartbeat.kind}@${new Date(event.lastHeartbeat.ts).toISOString()}`
-                    : "none"
-                  log.warn("activity retry", {
-                    activityID: event.id,
-                    attempt: event.attempt,
-                    cls: event.cls,
-                    backoffMs: event.backoffMs,
-                    lastHeartbeat,
-                  })
-                  SessionStatus.set(
-                    input.sessionID,
-                    {
-                      type: "retry",
+                  await settleStreamedPartFlush()
+                },
+                (event: LLMActivityEvent) => {
+                  recordProviderActivityEvent(input.assistantMessage.id, event)
+                  // Translate retry events directly into SessionStatus retry
+                  // updates. The activity runner is the single source of
+                  // truth for "I tried, hit a transient class, will retry
+                  // after backoffMs"; the overlay's spinner reads exactly
+                  // these SessionStatus retry events.
+                  if (event.type === "retry") {
+                    const lastHeartbeat = event.lastHeartbeat
+                      ? `${event.lastHeartbeat.kind}@${new Date(event.lastHeartbeat.ts).toISOString()}`
+                      : "none"
+                    log.warn("activity retry", {
+                      activityID: event.id,
                       attempt: event.attempt,
-                      message: `${event.cls}: backoff ${event.backoffMs}ms; last heartbeat ${lastHeartbeat}`,
-                      next: event.ts + event.backoffMs,
-                    },
-                    { promptGenerationOwner: input.abort },
-                  )
-                  return
+                      cls: event.cls,
+                      backoffMs: event.backoffMs,
+                      lastHeartbeat,
+                    })
+                    SessionStatus.set(
+                      input.sessionID,
+                      {
+                        type: "retry",
+                        attempt: event.attempt,
+                        message: `${event.cls}: backoff ${event.backoffMs}ms; last heartbeat ${lastHeartbeat}`,
+                        next: event.ts + event.backoffMs,
+                      },
+                      { promptGenerationOwner: input.abort },
+                    )
+                    return
+                  }
+                  if (event.type === "terminal") {
+                    log.debug("activity terminal", {
+                      activityID: event.id,
+                      outcome: event.outcome,
+                      cls: event.cls,
+                    })
+                  }
+                },
+                {
+                  beforeRetry: async ({ event, error }) => cleanupAttemptBeforeRetry(event, error),
+                  // The Session owns its own activity registry; the retry layer
+                  // only reports the monitor it built.
+                  publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
+                },
+              )
+
+              if (requestDeferred) break
+
+              // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream).
+              const batchCalls = pendingBatchToolCalls.filter((call) => !streamSettledToolCallIDs.has(call.toolCallId))
+              if (batchCalls.length === 0) break
+
+              let stepPreSnapshot: string | undefined
+              let stepSnapshotTracked = false
+              let stepSnapshotPromise: Promise<string | undefined> | undefined
+              const ensureBatchSnapshotBeforeMutation = (signal: AbortSignal): Promise<string | undefined> => {
+                if (stepSnapshotTracked) return Promise.resolve(stepPreSnapshot)
+                if (!stepSnapshotPromise) {
+                  stepSnapshotPromise = (async () => {
+                    signal.throwIfAborted()
+                    const tracked = await Snapshot.track()
+                    signal.throwIfAborted()
+                    stepPreSnapshot = tracked
+                    stepSnapshotTracked = true
+                    if (tracked) snapshot = tracked
+                    return tracked
+                  })()
                 }
-                if (event.type === "terminal") {
-                  log.debug("activity terminal", {
-                    activityID: event.id,
-                    outcome: event.outcome,
-                    cls: event.cls,
+                return stepSnapshotPromise
+              }
+
+              const batchMonitor = createToolExecutionBatchMonitor({
+                idleMs: activity.session_tool_idle_ms,
+                signal: input.abort,
+                label: "session-tool",
+                publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
+              })
+              activeBatchMonitor = batchMonitor
+              let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
+              try {
+                batchResult = await executeCollectedToolCalls({
+                  calls: batchCalls,
+                  tools: streamInput.tools,
+                  messages: currentMessages,
+                  monitor: batchMonitor,
+                  externalAbort: input.abort,
+                  beforeExecute: async (call, definition) => {
+                    const doomLoop = evaluateRepeatedToolCall(
+                      input.sessionID,
+                      call.toolName,
+                      call.input,
+                      Date.now(),
+                      call.stepKey ?? lastStepKey,
+                      definition as object,
+                      streamInput.user?.id ?? input.assistantMessage.parentID,
+                    )
+                    if (doomLoop.action === "soft_warn") {
+                      log.warn("repeated identical tool call soft warning", {
+                        sessionID: input.sessionID,
+                        tool: call.toolName,
+                        consecutiveCalls: doomLoop.count,
+                        cycleLength: doomLoop.cycleLength,
+                        sameStepCount: doomLoop.sameStepCount,
+                        liveProcessPoll: doomLoop.liveProcessPoll,
+                      })
+                      return { error: new RepeatedToolCallSoftWarningError(doomLoop.message!), fatal: false }
+                    }
+                    if (doomLoop.action === "hard_break") {
+                      log.warn("repeated identical tool call hard circuit breaker", {
+                        sessionID: input.sessionID,
+                        tool: call.toolName,
+                        consecutiveCalls: doomLoop.count,
+                        cycleLength: doomLoop.cycleLength,
+                        sameStepCount: doomLoop.sameStepCount,
+                        liveProcessPoll: doomLoop.liveProcessPoll,
+                      })
+                      return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
+                    }
+                    const mayMutate =
+                      mcpAppToolLifecycles.has(call.toolName) || !isWorkspaceReadOnlyBuiltin(call.toolName, call.input)
+                    if (mayMutate) {
+                      await ensureBatchSnapshotBeforeMutation(batchMonitor.signal)
+                    }
+                  },
+                  onCompleted: async (call, rawOutput) => {
+                    const output = normalizeToolResult(rawOutput)
+                    const control = await completeToolPart(
+                      {
+                        toolCallId: call.toolCallId,
+                        input: call.input,
+                        output: {
+                          output: output.output,
+                          title: output.title,
+                          metadata: output.metadata,
+                          ...(Array.isArray(output.attachments)
+                            ? { attachments: output.attachments as Message.FilePart[] }
+                            : {}),
+                          ...(output.display !== undefined ? { display: output.display } : {}),
+                          ...(output.sources !== undefined ? { sources: output.sources } : {}),
+                        },
+                      },
+                      (partID) => trackCreatedPart(lastAttemptNumber, partID),
+                    )
+                    applyToolResultControl(control)
+                  },
+                  onError: async (call, error) => {
+                    await persistToolCallError({
+                      toolCallId: call.toolCallId,
+                      toolName: call.toolName,
+                      input: call.input,
+                      error,
+                      classification: "tool-execution",
+                    })
+                    if (error instanceof Error && error.name === "McpCatalogBindingStaleError") {
+                      return { fatal: true }
+                    }
+                  },
+                })
+              } finally {
+                if (activeBatchMonitor === batchMonitor) activeBatchMonitor = undefined
+                batchMonitor.dispose()
+              }
+
+              if (batchResult.fatalError !== undefined) {
+                throw batchResult.fatalError
+              }
+
+              const finishSnapshot = stepPreSnapshot ? await Snapshot.track() : undefined
+              if (deferredStepFinish) {
+                await Session.updatePart({
+                  id: Identifier.ascending("part"),
+                  reason: deferredStepFinish.reason,
+                  ...(finishSnapshot ? { snapshot: finishSnapshot } : {}),
+                  messageID: input.assistantMessage.id,
+                  sessionID: input.assistantMessage.sessionID,
+                  type: "step-finish",
+                  tokens: deferredStepFinish.tokens,
+                  cost: deferredStepFinish.cost,
+                  billing: deferredStepFinish.billing,
+                })
+                deferredStepFinish = undefined
+              }
+
+              if (stepPreSnapshot) {
+                const patch = await Snapshot.patch(stepPreSnapshot)
+                Snapshot.assertPatchEvidenceIntegrity(patch)
+                if (patch.files.length) {
+                  await Session.updatePart({
+                    id: Identifier.ascending("part"),
+                    messageID: input.assistantMessage.id,
+                    sessionID: input.sessionID,
+                    type: "patch",
+                    hash: patch.hash,
+                    files: patch.files,
+                  })
+                  await SessionSummary.summarize({
+                    sessionID: input.sessionID,
+                    messageID: input.assistantMessage.parentID,
                   })
                 }
-              },
-              {
-                beforeRetry: async ({ event, error }) => cleanupAttemptBeforeRetry(event, error),
-                // The Session owns its own activity registry; the retry layer
-                // only reports the monitor it built.
-                publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
-              },
-            )
+                snapshot = undefined
+              }
+
+              inlineStepIndex += 1
+              if (needsCompaction || parkAfterToolResult || coordinationHandoff) break
+              if (await isStopConditionMet(streamInput.stopWhen, inlineStepIndex)) break
+
+              const followUp = await buildFollowUpToolStepMessages({
+                text: stepTextBuffer || undefined,
+                calls: batchCalls,
+                outcomes: batchResult.outcomes,
+                tools: streamInput.tools,
+              })
+              currentMessages = [...currentMessages, ...followUp]
+            }
           } catch (e: any) {
             // withLLMActivity rethrows LLMActivityError only after exhausting
             // its retry budget or hitting a non-retryable class (or as

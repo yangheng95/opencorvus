@@ -46,7 +46,6 @@ const missionRoutineNames = [
   "panel_read_task_message",
   "panel_respond_interaction",
   "panel_resume_task",
-  "planner",
   "process",
   "publish_interactive_artifact",
   "question",

@@ -15,6 +15,7 @@ const cleanImportEntrypoints = [
   "packages/opencorvus/src/runtime/agent-loop.ts",
   "packages/opencorvus/src/runtime/subagent-runtime.ts",
   "packages/opencorvus/src/runtime/extension-host.ts",
+  "packages/opencorvus/src/runtime/tool-pipeline.ts",
   "packages/opencorvus/src/session/loop.ts",
   "packages/opencorvus/src/config/config.ts",
 ] as const
@@ -74,6 +75,19 @@ const forbiddenDependencyRules: ReadonlyArray<{
       "packages/opencorvus/src/agent/",
     ],
     reason: "ExtensionHost container and Runtime Profiles must remain business-domain agnostic and acyclic",
+  },
+  {
+    source: "packages/opencorvus/src/runtime/tool-pipeline.ts",
+    forbiddenTargetPrefixes: [
+      "packages/opencorvus/src/orchestrator/",
+      "packages/opencorvus/src/engine/",
+      "packages/opencorvus/src/mission/",
+      "packages/opencorvus/src/expert-squad/",
+      "packages/opencorvus/src/scheduler/",
+      "packages/opencorvus/src/protocol/",
+      "packages/opencorvus/src/agent/",
+    ],
+    reason: "ToolPipeline Stream-then-Execute primitives must remain business-domain agnostic and acyclic",
   },
 ]
 const cleanImportTimeoutMs = 120_000

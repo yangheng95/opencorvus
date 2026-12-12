@@ -44,10 +44,9 @@ import { SessionEvents } from "./events"
 import { ShellSessionState } from "@/shell/session-env"
 import { SystemPrompt } from "./system"
 import { InstructionPrompt } from "./instruction"
-import { TaskPlan } from "@/memory/task-plan"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
+import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
 import path from "path"
 import { fn } from "@/util/fn"
@@ -689,7 +688,7 @@ export namespace Session {
 
   export async function createNext(input: Parameters<typeof prepareNext>[0]) {
     const created = await persistPreparedNext(await prepareNext(input))
-    void dispatchRuntimeDeclarativeHook({
+    void dispatchLifecycleHook({
       name: "session.start",
       projectDir: created.directory,
       input: { sessionID: created.id },
@@ -1447,7 +1446,7 @@ export namespace Session {
           SystemPrompt.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
           await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
-          void dispatchRuntimeDeclarativeHook({
+          void dispatchLifecycleHook({
             name: "session.end",
             projectDir: deletedDirs.get(sessionID),
             input: { sessionID },
@@ -1835,12 +1834,11 @@ export namespace Session {
         .outputPart as Message.CompactionPart
     })
     if (!info || !part) throw new Error(`Compaction checkpoint ${input.info.id} was not persisted`)
-    // Refresh the session-frozen project memory, instruction, and task-plan
+    // Refresh the session-frozen project memory and instruction
     // baseline snapshots after a compaction boundary so post-compaction
     // history picks up recent edits cleanly.
     MemoryInjection.clearSession(input.info.sessionID)
     InstructionPrompt.clearSession(input.info.sessionID)
-    TaskPlan.clearSession(input.info.sessionID)
     return { info, part }
   })
 

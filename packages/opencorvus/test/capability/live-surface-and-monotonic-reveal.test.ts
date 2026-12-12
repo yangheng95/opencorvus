@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { Bus } from "../../src/bus"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
 import { Provider } from "../../src/provider/provider"
 import type { Provider as ProviderType } from "../../src/provider/provider"
-import { Session } from "../../src/session"
+import { Message, Session } from "../../src/session"
 import { LLM } from "../../src/session/llm"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
@@ -141,7 +142,6 @@ describe("live capability surface and monotonic-append reveal", () => {
         const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
 
         const observedKeyOrderByStep: string[][] = []
-        const executedOutputs: string[] = []
         let step = 0
 
         const stream = mockPreparedStream(async (input) => {
@@ -154,22 +154,6 @@ describe("live capability surface and monotonic-append reveal", () => {
               stream: (async function* () {
                 yield { type: "start" }
                 yield { type: "tool-call", toolCallId: "call_search_zeta", toolName: "capability_search", input: params }
-                const output = await input.tools.capability_search!.execute!(params, {
-                  toolCallId: "call_search_zeta",
-                  messages: input.messages,
-                  abortSignal: input.abort,
-                })
-                const receipt = (output as { metadata?: Record<string, any> }).metadata?.[
-                  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY
-                ]
-                expect(receipt).toMatchObject({ schema_version: 3, revision: 1 })
-                yield {
-                  type: "tool-result",
-                  toolCallId: "call_search_zeta",
-                  toolName: "capability_search",
-                  input: params,
-                  output,
-                }
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as unknown as Awaited<ReturnType<typeof LLM.stream>>
@@ -181,22 +165,6 @@ describe("live capability surface and monotonic-append reveal", () => {
               stream: (async function* () {
                 yield { type: "start" }
                 yield { type: "tool-call", toolCallId: "call_search_alpha", toolName: "capability_search", input: params }
-                const output = await input.tools.capability_search!.execute!(params, {
-                  toolCallId: "call_search_alpha",
-                  messages: input.messages,
-                  abortSignal: input.abort,
-                })
-                const receipt = (output as { metadata?: Record<string, any> }).metadata?.[
-                  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY
-                ]
-                expect(receipt).toMatchObject({ schema_version: 3, revision: 2 })
-                yield {
-                  type: "tool-result",
-                  toolCallId: "call_search_alpha",
-                  toolName: "capability_search",
-                  input: params,
-                  output,
-                }
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as unknown as Awaited<ReturnType<typeof LLM.stream>>
@@ -212,13 +180,6 @@ describe("live capability surface and monotonic-append reveal", () => {
                 ] as const) {
                   const args = { input: value }
                   yield { type: "tool-call", toolCallId: callId, toolName, input: args }
-                  const output = (await input.tools[toolName]!.execute!(args, {
-                    toolCallId: callId,
-                    messages: input.messages,
-                    abortSignal: input.abort,
-                  })) as { output: string }
-                  executedOutputs.push(output.output)
-                  yield { type: "tool-result", toolCallId: callId, toolName, input: args, output }
                 }
                 for (const event of finish("tool-calls")) yield event
               })(),
@@ -250,6 +211,27 @@ describe("live capability surface and monotonic-append reveal", () => {
           const user = await MessageStore.get({ sessionID: session.id, messageID: reply.info.parentID! })
           const userText = user.parts.find((part) => part.type === "text")
           expect(userText?.type === "text" ? userText.metadata : undefined).toEqual({ client_tag: "kept" })
+
+          const allMessages = await Session.messages({ sessionID: session.id })
+          const completedToolParts = allMessages
+            .flatMap((entry) => entry.parts)
+            .filter(
+              (part): part is Extract<(typeof allMessages)[number]["parts"][number], { type: "tool" }> =>
+                part.type === "tool" && part.state.status === "completed",
+            )
+          const byCallID = new Map(completedToolParts.map((part) => [part.callID, part]))
+          expect(byCallID.get("call_search_zeta")?.state.status === "completed" ? byCallID.get("call_search_zeta")?.state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] : undefined).toMatchObject({
+            schema_version: 3,
+            revision: 1,
+          })
+          expect(byCallID.get("call_search_alpha")?.state.status === "completed" ? byCallID.get("call_search_alpha")?.state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] : undefined).toMatchObject({
+            schema_version: 3,
+            revision: 2,
+          })
+          const executedOutputs = ["call_run_zeta", "call_run_alpha"].map((callID) => {
+            const part = byCallID.get(callID)
+            return part?.state.status === "completed" ? part.state.output : undefined
+          })
 
           // 2. Strict monotonic append order: base prefix is immutable, zeta stays before alpha despite "alpha" < "zeta".
           const [step1Keys, step2Keys, step3Keys, step4Keys] = observedKeyOrderByStep
@@ -293,14 +275,30 @@ describe("live capability surface and monotonic-append reveal", () => {
 
         let step = 0
         const observedSurfaces: { step: number; hasFirst: boolean; hasSecond: boolean }[] = []
-        const outputs: string[] = []
+        let reloadedAfterStep1 = false
+        let reloadedAfterStep3 = false
+        const unsubHotReload = Bus.subscribe(Message.Event.PartUpdated, async (event) => {
+          const part = event.properties.part
+          if (part.type !== "tool" || part.state.status !== "completed") return
+          if (part.callID === "call_hot_1" && !reloadedAfterStep1) {
+            reloadedAfterStep1 = true
+            // Hot-reload MCP server mid-turn: add second_tool while keeping first_tool.
+            await fs.writeFile(statePath, JSON.stringify({ tools: ["first_tool", "second_tool"] }), "utf8")
+            await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session.id, ["hot"])
+          } else if (part.callID === "call_hot_run_2" && !reloadedAfterStep3) {
+            reloadedAfterStep3 = true
+            // Remove first_tool mid-turn: subsequent resolution must gracefully skip it instead of aborting.
+            await fs.writeFile(statePath, JSON.stringify({ tools: ["second_tool"] }), "utf8")
+            await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session.id, ["hot"])
+          }
+        })
 
         const stream = mockPreparedStream(async (input) => {
           step += 1
           observedSurfaces.push({
             step,
-            hasFirst: typeof input.tools.hot_first_tool?.execute === "function",
-            hasSecond: typeof input.tools.hot_second_tool?.execute === "function",
+            hasFirst: Object.hasOwn(input.tools, "hot_first_tool"),
+            hasSecond: Object.hasOwn(input.tools, "hot_second_tool"),
           })
 
           if (step === 1) {
@@ -309,21 +307,6 @@ describe("live capability surface and monotonic-append reveal", () => {
               stream: (async function* () {
                 yield { type: "start" }
                 yield { type: "tool-call", toolCallId: "call_hot_1", toolName: "capability_search", input: params }
-                const output = await input.tools.capability_search!.execute!(params, {
-                  toolCallId: "call_hot_1",
-                  messages: input.messages,
-                  abortSignal: input.abort,
-                })
-                yield {
-                  type: "tool-result",
-                  toolCallId: "call_hot_1",
-                  toolName: "capability_search",
-                  input: params,
-                  output,
-                }
-                // Hot-reload MCP server mid-turn: add second_tool while keeping first_tool.
-                await fs.writeFile(statePath, JSON.stringify({ tools: ["first_tool", "second_tool"] }), "utf8")
-                await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session.id, ["hot"])
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as unknown as Awaited<ReturnType<typeof LLM.stream>>
@@ -335,18 +318,6 @@ describe("live capability surface and monotonic-append reveal", () => {
               stream: (async function* () {
                 yield { type: "start" }
                 yield { type: "tool-call", toolCallId: "call_hot_2", toolName: "capability_search", input: params }
-                const output = await input.tools.capability_search!.execute!(params, {
-                  toolCallId: "call_hot_2",
-                  messages: input.messages,
-                  abortSignal: input.abort,
-                })
-                yield {
-                  type: "tool-result",
-                  toolCallId: "call_hot_2",
-                  toolName: "capability_search",
-                  input: params,
-                  output,
-                }
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as unknown as Awaited<ReturnType<typeof LLM.stream>>
@@ -358,16 +329,6 @@ describe("live capability surface and monotonic-append reveal", () => {
                 yield { type: "start" }
                 const args = { input: "live" }
                 yield { type: "tool-call", toolCallId: "call_hot_run_2", toolName: "hot_second_tool", input: args }
-                const output = (await input.tools.hot_second_tool!.execute!(args, {
-                  toolCallId: "call_hot_run_2",
-                  messages: input.messages,
-                  abortSignal: input.abort,
-                })) as { output: string }
-                outputs.push(output.output)
-                yield { type: "tool-result", toolCallId: "call_hot_run_2", toolName: "hot_second_tool", input: args, output }
-                // Remove first_tool mid-turn: subsequent resolution must gracefully skip it instead of aborting.
-                await fs.writeFile(statePath, JSON.stringify({ tools: ["second_tool"] }), "utf8")
-                await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session.id, ["hot"])
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as unknown as Awaited<ReturnType<typeof LLM.stream>>
@@ -392,6 +353,14 @@ describe("live capability surface and monotonic-append reveal", () => {
             model: { providerID: providerModel.providerID, modelID: providerModel.id },
             parts: [{ type: "text", text: "Exercise mid-turn hot reload and removal." }],
           })
+          const allMessages = await Session.messages({ sessionID: session.id })
+          const outputs = allMessages
+            .flatMap((entry) => entry.parts)
+            .filter(
+              (part): part is Extract<(typeof allMessages)[number]["parts"][number], { type: "tool" }> =>
+                part.type === "tool" && part.callID === "call_hot_run_2" && part.state.status === "completed",
+            )
+            .map((part) => (part.state.status === "completed" ? part.state.output : ""))
           expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
           expect(outputs).toEqual(["executed:second_tool:live"])
           expect(observedSurfaces).toEqual([
@@ -401,6 +370,7 @@ describe("live capability surface and monotonic-append reveal", () => {
             { step: 4, hasFirst: false, hasSecond: true },
           ])
         } finally {
+          unsubHotReload()
           stream.mockRestore()
           provider.mockRestore()
         }

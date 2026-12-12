@@ -40,7 +40,6 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
   "list",
   "code_intel",
   "todo",
-  "planner",
   ...PANEL_QUERY_TOOL_IDS,
   "mission_state",
   "wait",
@@ -49,6 +48,7 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
   "request_orchestrator_decision",
   "skill",
   "mission_skill",
+  "run_script",
 ])
 
 const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
@@ -61,7 +61,6 @@ const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
   "webfetch",
   "websearch",
   "external_code_search",
-  "run_script",
   "browser_preview_capture",
   "browser_preview_capture_interaction_state",
 ])
@@ -91,7 +90,6 @@ const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["delegate_agent", "external_effect"],
   ["bash", "process"],
   ["process", "process"],
-  ["run_script", "process"],
   ["browser_preview", "process"],
   ["browser_preview_capture", "network_read"],
   ["browser_preview_capture_interaction_state", "network_read"],
@@ -141,7 +139,7 @@ export type InvocationPermissionDescriptor = Readonly<{
   providerDigest: string
   toolName: string
   effectClass: PermissionEffectClass
-  scopeVersion: "2"
+  scopeVersion: "3"
   scope: Record<string, unknown>
   fingerprint: string
   summary: string
@@ -350,6 +348,93 @@ function externalReadEffect(toolName: string, args: unknown): PermissionEffectCl
   return projectContainsCanonicalPath(resolved) ? undefined : "read_local"
 }
 
+function buildGrantPattern(input: {
+  providerKind: PermissionProviderKind
+  providerID: string
+  providerDigest: string
+  toolName: string
+  effectClass: PermissionEffectClass
+  resource: Record<string, unknown>
+}): Record<string, unknown> | null {
+  if (input.effectClass === "destructive" || input.effectClass === "credential_release") {
+    return null
+  }
+  if (input.providerKind === "builtin") {
+    if (input.resource.scope_type === "filesystem") {
+      const paths = Array.isArray(input.resource.paths)
+        ? input.resource.paths.filter((p): p is string => typeof p === "string")
+        : []
+      if (paths.length === 0) return null
+      if (
+        (input.toolName === "edit" || input.toolName === "write") &&
+        paths.every((p) => projectContainsCanonicalPath(p))
+      ) {
+        const root = canonicalPath(Instance.worktree) ?? canonicalPath(Instance.directory)
+        return root ? { kind: "filesystem_workspace", operation: input.toolName, workspace_root: root } : null
+      }
+      return { kind: "filesystem_path", operation: input.toolName, paths }
+    }
+    if (input.toolName === "bash" && input.resource.scope_type === "shell") {
+      if (input.resource.parse_mode !== "ast") return null
+      const rawCommands = Array.isArray(input.resource.commands)
+        ? (input.resource.commands as Array<{ executable?: unknown; subcommand?: unknown }>)
+        : []
+      if (rawCommands.length === 0) return null
+      const prefixes = rawCommands
+        .map((cmd) => {
+          const exe = typeof cmd.executable === "string" ? cmd.executable : ""
+          const sub = Array.isArray(cmd.subcommand)
+            ? cmd.subcommand.filter((s): s is string => typeof s === "string")
+            : []
+          return [exe, ...sub].filter(Boolean).join(" ")
+        })
+        .filter(Boolean)
+      if (prefixes.length === 0) return null
+      const workingDirectory = typeof input.resource.working_directory === "string" ? input.resource.working_directory : ""
+      const hasRedirects = Array.isArray(input.resource.redirects) && input.resource.redirects.length > 0
+      return {
+        kind: "shell_prefix",
+        working_directory: workingDirectory,
+        prefixes: [...new Set(prefixes)].sort(),
+        has_redirects: hasRedirects,
+      }
+    }
+    if (input.toolName === "webfetch" && input.resource.scope_type === "network") {
+      const ep = input.resource.endpoint as { scheme?: string; hostname?: string; port?: string } | undefined
+      if (!ep?.scheme || !ep?.hostname) return null
+      return {
+        kind: "network_origin",
+        operation: "webfetch",
+        origin: `${ep.scheme}://${ep.hostname}:${ep.port ?? (ep.scheme === "https" ? "443" : "80")}`,
+      }
+    }
+    if (input.toolName === "websearch" || input.toolName === "external_code_search") {
+      return { kind: "tool_operation", tool_name: input.toolName }
+    }
+    if (input.toolName === "schedule" || input.toolName === "skill_market") {
+      const action =
+        typeof input.resource.action === "string"
+          ? input.resource.action
+          : typeof input.resource.operation === "string"
+            ? input.resource.operation
+            : undefined
+      return action ? { kind: "tool_action", tool_name: input.toolName, action } : null
+    }
+    return {
+      kind: "tool_operation",
+      tool_name: input.toolName,
+      effect_class: input.effectClass,
+    }
+  }
+  return {
+    kind: "provider_tool",
+    provider_kind: input.providerKind,
+    provider_id: input.providerID,
+    provider_digest: input.providerDigest,
+    tool_name: input.toolName,
+  }
+}
+
 export async function permissionDescriptor(input: {
   providerKind: ToolInvocationProviderKind
   providerID: string
@@ -386,6 +471,24 @@ export async function permissionDescriptor(input: {
   }
   const providerDigest = input.providerDigest ?? sha256({ kind: "builtin", id: input.providerID, tool: input.toolName })
   const resource = await canonicalResourceScope(input.providerKind, input.toolName, effectClass!, input.args)
+  const grantPattern = buildGrantPattern({
+    providerKind: input.providerKind,
+    providerID: input.providerID,
+    providerDigest,
+    toolName: input.toolName,
+    effectClass: effectClass!,
+    resource,
+  })
+  const grantKey = grantPattern
+    ? sha256({
+        provider_kind: input.providerKind,
+        provider_id: input.providerID,
+        provider_digest: providerDigest,
+        tool_name: input.toolName,
+        effect_class: effectClass,
+        grant_pattern: grantPattern,
+      })
+    : null
   const scope = {
     provider_kind: input.providerKind,
     provider_id: input.providerID,
@@ -393,6 +496,8 @@ export async function permissionDescriptor(input: {
     tool_name: input.toolName,
     effect_class: effectClass,
     resource,
+    grant_pattern: grantPattern,
+    grant_key: grantKey,
   }
   return {
     providerKind: input.providerKind,
@@ -400,7 +505,7 @@ export async function permissionDescriptor(input: {
     providerDigest,
     toolName: input.toolName,
     effectClass: effectClass!,
-    scopeVersion: "2",
+    scopeVersion: "3",
     scope,
     fingerprint: sha256(scope),
     summary: `${input.toolName} (${effectClass})`,
@@ -409,6 +514,8 @@ export async function permissionDescriptor(input: {
       toolName: input.toolName,
       effectClass: effectClass!,
       resource,
+      scopeVersion: "3",
+      grantPattern,
     }),
   }
 }

@@ -1,0 +1,116 @@
+import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
+import { sideChatSystem } from "@/chat/side-chat"
+import { captureContinuousGoalUsage, continuousGoalSystem } from "@/continuous-goal/store"
+import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
+import { VERIFICATION_DISCIPLINE } from "@/prompt/fragments/verification-discipline"
+import type { Provider } from "@/provider/provider"
+import type { Message } from "./message"
+import { SystemPrompt } from "./system"
+
+const VOLATILE_SYSTEM_LABELS = new Set([
+  "session-state",
+  "continued-user-input",
+  "max-steps",
+  "runtime:calendar",
+  "runtime:orchestrator-live-task-render",
+  "runtime:orchestrator-live-task-delta",
+  "runtime:orchestrator-current-ingress",
+  "runtime:orchestrator-attachment-inventory",
+  "runtime:orchestrator-current-task-execution",
+])
+
+function isVolatileSystemBlock(text: string, label?: string): boolean {
+  if (label && VOLATILE_SYSTEM_LABELS.has(label)) return true
+  const trimmed = text.trimStart()
+  return trimmed.startsWith("<session-state>")
+}
+
+export type ComposeSystemPromptInput = {
+  agentID: string
+  agent: SessionAgentRuntime
+  model: Provider.Model
+  system: string[]
+  systemLabels?: string[]
+  user?: Message.User
+  sessionID?: string
+  runtimeSystemMode?: "complete"
+}
+
+/**
+ * Single authoritative prompt assembly pipeline.
+ *
+ * Consolidates provider/agent system prompts, session-scoped side-chat and
+ * continuous-goal contracts, verification discipline, observable work
+ * narrative, and KV-cache stable/volatile partitioning (`system[0]` vs
+ * `system[1]`) outside the low-level LLM transport layer.
+ */
+export async function composeSystemPrompt(input: ComposeSystemPromptInput): Promise<string[]> {
+  const agent = input.agent
+  const completeSystemMode = input.runtimeSystemMode === "complete"
+  const providerPrompt = completeSystemMode
+    ? []
+    : agent.prompt
+      ? [[agent.prompt, agent.promptAppend].filter(Boolean).join("\n")]
+      : await SystemPrompt.provider(input.model, { sessionID: input.sessionID })
+
+  const stableCallerSystem: string[] = []
+  const volatileCallerSystem: string[] = []
+  input.system.forEach((text, index) => {
+    if (!text) return
+    const label = input.systemLabels?.[index]
+    if (isVolatileSystemBlock(text, label)) {
+      volatileCallerSystem.push(text)
+    } else {
+      stableCallerSystem.push(text)
+    }
+  })
+
+  const sideChatBlocks = await sideChatSystem(input.sessionID)
+  const continuousGoalBlocks = continuousGoalSystem(input.sessionID)
+  const dynamicRuntimeBlocks = volatileCallerSystem.filter((x) => x)
+
+  const composedStable = [
+    // use agent prompt otherwise provider prompt, unless caller supplied
+    // a complete system prompt for this turn
+    ...providerPrompt,
+    // side-chat identity is immutable for the lifetime of the session
+    ...sideChatBlocks,
+    // continuous-goal contract omits per-turn counters and stays
+    // byte-stable across turns inside the leading cached system[0] prefix
+    ...continuousGoalBlocks,
+    // session-stable custom prompt blocks
+    ...stableCallerSystem,
+  ]
+    .filter((x) => x)
+    .join("\n")
+
+  const executionPrompt =
+    !completeSystemMode && HelperAgentRegistry.isID(input.agentID)
+      ? composedStable
+      : [composedStable, VERIFICATION_DISCIPLINE].filter(Boolean).join("\n\n")
+  const primaryHeader =
+    !completeSystemMode && PrimaryAssistantRegistry.isID(input.agentID)
+      ? withObservableWorkNarrative(executionPrompt)
+      : executionPrompt
+
+  if (dynamicRuntimeBlocks.length === 0) {
+    return [primaryHeader]
+  }
+  return [primaryHeader, dynamicRuntimeBlocks.join("\n\n")]
+}
+
+/**
+ * Assemble the complete provider-ready system blocks (including request
+ * language directive) so `LLM.prepare` remains a pure transport layer.
+ */
+export async function assembleRequestSystemPrompt(input: ComposeSystemPromptInput): Promise<string[]> {
+  const system = await composeSystemPrompt(input)
+  system[0] = [system[0], SystemPrompt.requestLanguage()].filter(Boolean).join("\n\n")
+  return system
+}
+
+export function captureSessionUsageHook(sessionID: string): ((usageID: string) => void) | undefined {
+  return captureContinuousGoalUsage(sessionID)
+}

@@ -2,11 +2,36 @@ import type { CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { harnessGrantedRefs, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
 import { capabilityRecoveryGuidance } from "./recovery-guidance"
 
+/**
+ * Core universal tools kept permanently materialized on the default interactive
+ * `coding` conversation surface (consistent with `session/prompt/system.txt`).
+ * Specialist and extension tools remain authorized in `coding`'s harness grants
+ * and reveal monotonically on demand via `capability_search`.
+ */
+export const CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  "bash",
+  "capability_search",
+  "delegate_agent",
+  "edit",
+  "glob",
+  "process",
+  "question",
+  "read",
+  "search_code",
+  "skill",
+  "todo",
+  "webfetch",
+  "websearch",
+  "write",
+])
+
 export function routineToolRefs(input: {
   harness: HarnessGrantSet | HarnessProjection
   visibleToolIDs: readonly string[]
 }): CapabilityRef[] {
   const visible = new Set(input.visibleToolIDs)
+  const slimCodingConversation =
+    input.harness.context.kind === "conversation" && input.harness.context.agent_id === "coding"
   return harnessGrantedRefs(input.harness, "execute")
     .filter(
       (ref) =>
@@ -14,7 +39,8 @@ export function routineToolRefs(input: {
         ref.source === "platform" &&
         visible.has(ref.local_ref) &&
         (ref.owner_ref.startsWith("dispatch-stage:") ||
-          ref.owner_ref === "tool-registry" ||
+          (ref.owner_ref === "tool-registry" &&
+            (!slimCodingConversation || CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS.has(ref.local_ref))) ||
           ref.owner_ref.startsWith("runtime-projection:")),
     )
     .sort((left, right) => left.local_ref.localeCompare(right.local_ref))

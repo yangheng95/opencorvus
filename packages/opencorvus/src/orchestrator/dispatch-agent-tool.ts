@@ -45,7 +45,7 @@ import { findDispatchSettlementByDispatchID, settleDispatchOrReturnExisting } fr
 import { Project } from "@/project/project"
 import { ToolPartRequestTable } from "@/session/session.sql"
 import { Database, eq } from "@/storage/db"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
+import { dispatchLifecycleHook } from "@/hooks/runtime"
 
 const log = Log.create({ service: "dispatch-agent-tool" })
 
@@ -931,7 +931,7 @@ export function createDispatchAgentTool(input: {
               dispatchID: dispatch.dispatchID,
               outcome: parsed,
             }).payload.outcome
-            await dispatchRuntimeDeclarativeHook({
+            await dispatchLifecycleHook({
               name: "subagent.stop",
               projectDir: taskPrimaryProjectRoot(input.taskID),
               input: {

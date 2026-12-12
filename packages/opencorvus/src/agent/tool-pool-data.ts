@@ -37,7 +37,6 @@ const BUILD_DEFAULT_DISABLED_RUNTIME_TOOL_IDS = [
   "websearch",
   "external_code_search",
   "memory",
-  "planner",
 ] as const
 
 const STAGE_CONTEXT_GLOBAL_TOOL_IDS = [
@@ -173,7 +172,6 @@ const primaryExecutionGlobal = [
   "skill",
   "memory",
   "schedule",
-  "planner",
   "mission_state",
 ] as const
 

@@ -1,0 +1,353 @@
+import type { ModelMessage, StopCondition, Tool, ToolSet } from "ai"
+import { copyToolCoordinationBindings } from "@/tool/execution-mode"
+import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
+import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
+
+/**
+ * Strip local `.execute` callbacks before passing tools to the AI SDK stream.
+ *
+ * The provider stream still performs full JSON/schema validation, tool-call
+ * repair, and `tool-input-*` / `tool-call` framing, while guaranteeing zero
+ * local side effects can start before the stream finishes cleanly.
+ */
+export function projectWireToolsForStream<T extends ToolSet>(tools: T): T {
+  const projected: Record<string, Tool> = {}
+  for (const [name, definition] of Object.entries(tools)) {
+    if (!definition) continue
+    const { execute: _execute, ...wireDefinition } = definition as Tool & { execute?: unknown }
+    projected[name] = copyToolCoordinationBindings(definition as object, wireDefinition as Tool)
+  }
+  return projected as T
+}
+
+export type CollectedToolCall = {
+  toolCallId: string
+  toolName: string
+  input: unknown
+  stepKey?: string
+  providerMetadata?: Record<string, unknown>
+}
+
+export type ToolBatchCallOutcome =
+  | {
+      status: "completed"
+      toolCallId: string
+      toolName: string
+      input: unknown
+      output: unknown
+    }
+  | {
+      status: "error"
+      toolCallId: string
+      toolName: string
+      input: unknown
+      error: unknown
+    }
+
+export interface ToolExecutionBatchMonitor {
+  readonly signal: AbortSignal
+  readonly monitor: StreamActivityMonitor
+  beginCall(toolCallId: string): () => void
+  holdDeadline(toolCallId: string, deadline: ToolExecutionDeadline): Disposable
+  observe(): void
+  timedOut(): boolean
+  dispose(): void
+}
+
+export function createToolExecutionBatchMonitor(input: {
+  idleMs: number
+  signal: AbortSignal
+  label?: string
+  publishActivityMonitor?: (monitor: StreamActivityMonitor) => () => void
+}): ToolExecutionBatchMonitor {
+  const activeCalls = new Set<string>()
+  const monitor = withStreamActivity({
+    idleMs: input.idleMs,
+    maxPauseMs: input.idleMs,
+    signal: input.signal,
+    label: input.label ?? "session-tool",
+    describePause: () => [...activeCalls].map((id) => `tool-call:${id}`).join(", "),
+  })
+  const retract = input.publishActivityMonitor?.(monitor)
+
+  return {
+    signal: monitor.signal,
+    monitor,
+    beginCall(toolCallId: string) {
+      activeCalls.add(toolCallId)
+      monitor.pause()
+      let settled = false
+      return () => {
+        if (settled) return
+        settled = true
+        activeCalls.delete(toolCallId)
+        monitor.resume()
+      }
+    },
+    holdDeadline(toolCallId: string, deadline: ToolExecutionDeadline): Disposable {
+      assertToolExecutionDeadline(deadline)
+      if (!activeCalls.has(toolCallId)) {
+        throw new Error("Execution deadline requires the exact active SDK Tool call")
+      }
+      return monitor.holdPauseUntil(deadline.settlementDeadlineAt)
+    },
+    observe() {
+      monitor.observe()
+    },
+    timedOut() {
+      return monitor.timedOut()
+    },
+    dispose() {
+      retract?.()
+      monitor.dispose()
+      activeCalls.clear()
+    },
+  }
+}
+
+export async function resolveToolExecutionOutput(
+  raw: unknown,
+  signal: AbortSignal,
+  onChunk?: () => void,
+): Promise<unknown> {
+  if (raw && typeof (raw as AsyncIterable<unknown>)[Symbol.asyncIterator] === "function") {
+    let last: unknown = undefined
+    for await (const item of raw as AsyncIterable<unknown>) {
+      signal.throwIfAborted()
+      onChunk?.()
+      last = item
+    }
+    return last
+  }
+  return await raw
+}
+
+export async function executeCollectedToolCalls(input: {
+  calls: readonly CollectedToolCall[]
+  tools: ToolSet
+  messages: ModelMessage[]
+  monitor: ToolExecutionBatchMonitor
+  externalAbort: AbortSignal
+  beforeExecute?: (
+    call: CollectedToolCall,
+    tool: Tool,
+  ) => Promise<{ fatal?: boolean; error?: unknown } | void> | { fatal?: boolean; error?: unknown } | void
+  onCompleted: (call: CollectedToolCall, output: unknown) => Promise<void> | void
+  onError: (
+    call: CollectedToolCall,
+    error: unknown,
+  ) => Promise<{ fatal?: boolean } | void> | { fatal?: boolean } | void
+}): Promise<{
+  outcomes: ToolBatchCallOutcome[]
+  fatalError?: unknown
+}> {
+  const outcomes: ToolBatchCallOutcome[] = []
+  let fatalError: unknown
+
+  type AdmittedCall = {
+    call: CollectedToolCall
+    execute: NonNullable<Tool["execute"]>
+  }
+  const admitted: AdmittedCall[] = []
+
+  // Run deterministic pre-execution checks (doom-loop classification, lazy pre-mutation snapshot)
+  // in exact provider emission order before launching the coordinated concurrent batch.
+  for (const call of input.calls) {
+    if (fatalError !== undefined) break
+    if (input.monitor.timedOut() || input.externalAbort.aborted) {
+      fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
+      break
+    }
+    const definition = input.tools[call.toolName]
+    const execute = definition?.execute
+    if (!definition || !execute) continue
+
+    if (input.beforeExecute) {
+      try {
+        const verdict = await input.beforeExecute(call, definition)
+        if (verdict?.error !== undefined) {
+          await input.onError(call, verdict.error)
+          outcomes.push({
+            status: "error",
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            input: call.input,
+            error: verdict.error,
+          })
+          if (verdict.fatal) {
+            fatalError = verdict.error
+            break
+          }
+          continue
+        }
+      } catch (error) {
+        if (input.monitor.timedOut() || input.externalAbort.aborted) {
+          fatalError = input.monitor.signal.reason ?? input.externalAbort.reason ?? error
+          break
+        }
+        const errorVerdict = await input.onError(call, error)
+        outcomes.push({
+          status: "error",
+          toolCallId: call.toolCallId,
+          toolName: call.toolName,
+          input: call.input,
+          error,
+        })
+        if (errorVerdict?.fatal) {
+          fatalError = error
+          break
+        }
+        continue
+      }
+    }
+    admitted.push({ call, execute })
+  }
+
+  if (admitted.length > 0 && fatalError === undefined) {
+    const settled = await Promise.all(
+      admitted.map(async ({ call, execute }): Promise<ToolBatchCallOutcome | undefined> => {
+        const finishCall = input.monitor.beginCall(call.toolCallId)
+        try {
+          input.monitor.signal.throwIfAborted()
+          const raw = execute(call.input, {
+            toolCallId: call.toolCallId,
+            messages: input.messages,
+            abortSignal: input.monitor.signal,
+            context: undefined,
+          })
+          const output = await resolveToolExecutionOutput(raw, input.monitor.signal, () => input.monitor.observe())
+          if (input.monitor.timedOut() || input.externalAbort.aborted) {
+            fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason
+            return undefined
+          }
+          await input.onCompleted(call, output)
+          return {
+            status: "completed",
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            input: call.input,
+            output,
+          }
+        } catch (error) {
+          if (input.monitor.timedOut() || input.externalAbort.aborted) {
+            fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason ?? error
+            return undefined
+          }
+          const errorVerdict = await input.onError(call, error)
+          if (errorVerdict?.fatal) {
+            fatalError ??= error
+          }
+          return {
+            status: "error",
+            toolCallId: call.toolCallId,
+            toolName: call.toolName,
+            input: call.input,
+            error,
+          }
+        } finally {
+          finishCall()
+        }
+      }),
+    )
+    for (const outcome of settled) {
+      if (outcome) outcomes.push(outcome)
+    }
+  }
+
+  if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {
+    fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
+  }
+
+  return { outcomes, fatalError }
+}
+
+export async function isStopConditionMet(
+  stopWhen: StopCondition<ToolSet> | Array<StopCondition<ToolSet>> | undefined,
+  completedStepCount: number,
+): Promise<boolean> {
+  if (!stopWhen) return true
+  const conditions = Array.isArray(stopWhen) ? stopWhen : [stopWhen]
+  if (conditions.length === 0) return true
+  const steps = Array.from({ length: completedStepCount }, () => ({}) as never)
+  for (const condition of conditions) {
+    if (await condition({ steps })) return true
+  }
+  return false
+}
+
+export async function buildFollowUpToolStepMessages(input: {
+  text?: string
+  calls: readonly CollectedToolCall[]
+  outcomes: readonly ToolBatchCallOutcome[]
+  tools: ToolSet
+}): Promise<ModelMessage[]> {
+  const assistantContent: Array<
+    | { type: "text"; text: string }
+    | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
+  > = []
+  if (input.text) {
+    assistantContent.push({ type: "text", text: input.text })
+  }
+  for (const call of input.calls) {
+    assistantContent.push({
+      type: "tool-call",
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      input: call.input,
+    })
+  }
+
+  const toolContent: Array<{
+    type: "tool-result"
+    toolCallId: string
+    toolName: string
+    output:
+      | { type: "text"; value: string }
+      | { type: "json"; value: unknown }
+      | { type: "error-text"; value: string }
+      | Record<string, unknown>
+  }> = []
+
+  for (const outcome of input.outcomes) {
+    if (outcome.status === "completed") {
+      const def = input.tools[outcome.toolName] as Tool | undefined
+      let modelOutput: Record<string, unknown>
+      if (typeof def?.toModelOutput === "function") {
+        modelOutput = (await def.toModelOutput({
+          toolCallId: outcome.toolCallId,
+          input: outcome.input,
+          output: outcome.output,
+        } as never)) as unknown as Record<string, unknown>
+      } else if (
+        outcome.output &&
+        typeof outcome.output === "object" &&
+        typeof (outcome.output as { output?: unknown }).output === "string"
+      ) {
+        modelOutput = { type: "text", value: (outcome.output as { output: string }).output }
+      } else if (typeof outcome.output === "string") {
+        modelOutput = { type: "text", value: outcome.output }
+      } else {
+        modelOutput = { type: "json", value: outcome.output ?? null }
+      }
+      toolContent.push({
+        type: "tool-result",
+        toolCallId: outcome.toolCallId,
+        toolName: outcome.toolName,
+        output: modelOutput,
+      })
+    } else {
+      const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
+      toolContent.push({
+        type: "tool-result",
+        toolCallId: outcome.toolCallId,
+        toolName: outcome.toolName,
+        output: { type: "error-text", value: message },
+      })
+    }
+  }
+
+  return [
+    { role: "assistant", content: assistantContent as never },
+    { role: "tool", content: toolContent as never },
+  ]
+}

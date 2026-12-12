@@ -29,7 +29,7 @@ import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
+import { assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
 import { ToolRegistry } from "../tool/registry"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -47,7 +47,6 @@ import {
 import { MemoryInjection } from "@/memory/injection"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import { TaskPlan } from "@/memory/task-plan"
 import { SessionSummary } from "./summary"
 import { SessionPromptLoopFinishedError, SessionPromptReplyError, SessionPromptState } from "./prompt/state"
 import { SessionPromptOwner } from "./prompt/owner"
@@ -500,46 +499,91 @@ export namespace SessionLoop {
     retryFailedReply: boolean
     authority: SessionPromptOwner.Authority
   }): Promise<{ type: "result"; message: Message.WithParts } | { type: "retry" }> {
-    while (true) {
-      if (input.resultMode === "summary" && input.summarySourceMessageID && input.summaryControlID) {
-        const summary = await settledSummaryForControl({
-          sessionID: input.sessionID,
-          sourceMessageID: input.summarySourceMessageID,
-          controlID: input.summaryControlID,
-        })
-        if (summary) return { type: "result", message: summary }
-      } else if (input.replyToMessageID) {
-        const settled = await completedReplyToUserMessage(input.sessionID, input.replyToMessageID, true)
-        if (settled) {
-          if (
-            settled.info.role === "assistant" &&
-            (settled.info.finish === "error" || settled.info.error !== undefined)
-          ) {
-            if (!input.retryFailedReply) {
-              throw new SessionPromptReplyError(input.sessionID, settled.info.id, settled.info.error)
+    let pendingWake = false
+    let resolveWake: (() => void) | undefined
+    const triggerWake = () => {
+      if (resolveWake) {
+        const wake = resolveWake
+        resolveWake = undefined
+        wake()
+      } else {
+        pendingWake = true
+      }
+    }
+    const unsubscribers = [
+      SessionEventLog.subscribeWake(input.sessionID, triggerWake),
+      SessionControl.subscribeWake(input.sessionID, triggerWake),
+      SessionEventLog.subscribeExternalDatabaseWake(triggerWake),
+      Bus.subscribe(SessionStatus.Event.Status, (event) => {
+        if (event.properties.sessionID === input.sessionID) triggerWake()
+      }),
+      Bus.subscribe(Message.Event.Updated, (event) => {
+        if (event.properties.info.sessionID === input.sessionID) triggerWake()
+      }),
+    ]
+    const waitNextSignal = () => {
+      if (pendingWake) {
+        pendingWake = false
+        return Promise.resolve()
+      }
+      return new Promise<void>((resolve) => {
+        let settled = false
+        const finish = () => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          if (resolveWake === finish) resolveWake = undefined
+          resolve()
+        }
+        resolveWake = finish
+        // Bounded 250ms liveness fallback solely for unnotified cross-process owner exits.
+        const timer = setTimeout(finish, 250)
+      })
+    }
+    try {
+      while (true) {
+        if (input.resultMode === "summary" && input.summarySourceMessageID && input.summaryControlID) {
+          const summary = await settledSummaryForControl({
+            sessionID: input.sessionID,
+            sourceMessageID: input.summarySourceMessageID,
+            controlID: input.summaryControlID,
+          })
+          if (summary) return { type: "result", message: summary }
+        } else if (input.replyToMessageID) {
+          const settled = await completedReplyToUserMessage(input.sessionID, input.replyToMessageID, true)
+          if (settled) {
+            if (
+              settled.info.role === "assistant" &&
+              (settled.info.finish === "error" || settled.info.error !== undefined)
+            ) {
+              if (!input.retryFailedReply) {
+                throw new SessionPromptReplyError(input.sessionID, settled.info.id, settled.info.error)
+              }
+              const advanced = await advancedFailedReplyForAttachedInput(input.sessionID, input.replyToMessageID)
+              if (advanced) {
+                throw new FailedReplyReplayAdvancedError({
+                  sessionID: input.sessionID,
+                  messageID: input.replyToMessageID,
+                  failedAssistantMessageID: advanced.info.id,
+                })
+              }
+            } else {
+              return { type: "result", message: settled }
             }
-            const advanced = await advancedFailedReplyForAttachedInput(input.sessionID, input.replyToMessageID)
-            if (advanced) {
-              throw new FailedReplyReplayAdvancedError({
-                sessionID: input.sessionID,
-                messageID: input.replyToMessageID,
-                failedAssistantMessageID: advanced.info.id,
-              })
-            }
-          } else {
-            return { type: "result", message: settled }
           }
         }
+        const current = SessionPromptOwner.current(input.sessionID)
+        if (
+          !current ||
+          current.generation !== input.authority.generation ||
+          SessionPromptOwner.observation(current) === "dead_or_reused"
+        ) {
+          return { type: "retry" }
+        }
+        await waitNextSignal()
       }
-      const current = SessionPromptOwner.current(input.sessionID)
-      if (
-        !current ||
-        current.generation !== input.authority.generation ||
-        SessionPromptOwner.observation(current) === "dead_or_reused"
-      ) {
-        return { type: "retry" }
-      }
-      await Bun.sleep(25)
+    } finally {
+      for (const unsub of unsubscribers) unsub()
     }
   }
 
@@ -666,21 +710,6 @@ export namespace SessionLoop {
       "",
       projectMemory,
       "</project-memory>",
-    ].join("\n")
-  }
-
-  function sessionStateContext(input: { sessionID: string }) {
-    const taskPlan = TaskPlan.sessionPromptSection(input.sessionID)
-    if (!taskPlan || !taskPlan.trim()) return ""
-    return [
-      "<task-plan-baseline>",
-      "This block is a session-frozen baseline view of the task plan captured at",
-      "session start or the latest compaction checkpoint. It is not new user",
-      "instructions — treat it as background context. Live task updates arrive",
-      "in planner tool results (use planner list_tasks to inspect the full tree).",
-      "",
-      taskPlan,
-      "</task-plan-baseline>",
     ].join("\n")
   }
 
@@ -930,9 +959,6 @@ export namespace SessionLoop {
                 sessionID: stepInput.sessionID,
                 memoryToolAvailable: !isLastStep && Object.prototype.hasOwnProperty.call(tools, "memory"),
               })
-              const taskPlanBaselineText = sessionStateContext({
-                sessionID: stepInput.sessionID,
-              })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
                 { label: "runtime:calendar", text: SystemPrompt.calendar() },
@@ -940,7 +966,6 @@ export namespace SessionLoop {
                 ...(skillsSection ? [{ label: "skills", text: skillsSection }] : []),
                 ...instructionSystem.map((text, index) => ({ label: `instructions[${index}]`, text })),
                 ...(projectMemoryText ? [{ label: "project-memory", text: projectMemoryText }] : []),
-                ...(taskPlanBaselineText ? [{ label: "task-plan-baseline", text: taskPlanBaselineText }] : []),
                 ...(runtimeSystem ?? []).map((text, index) => ({
                   label: runtimeSystemLabels?.[index] ?? `runtime-system[${index}]`,
                   text,
@@ -972,6 +997,17 @@ export namespace SessionLoop {
               return { system, systemLabels, modelMessages }
             },
             async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools, beforeRequest }) {
+              const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
+              const assembledSystem = await assembleRequestSystemPrompt({
+                agentID,
+                agent,
+                model: input.model,
+                system,
+                systemLabels,
+                user: stepInput.lastUser,
+                sessionID: stepInput.sessionID,
+                runtimeSystemMode,
+              })
               const disposition = await processor.process(
                 {
                   config: turnConfig.config,
@@ -980,13 +1016,16 @@ export namespace SessionLoop {
                   agent,
                   abort: stepInput.abort,
                   sessionID: stepInput.sessionID,
-                  system,
+                  system: assembledSystem,
+                  systemPrecomposed: true,
+                  diagnosticSystem: runtimeSystemMode === "complete" ? system : undefined,
                   systemLabels,
                   messages: modelMessages,
                   tools: stepTools,
                   model: input.model,
                   stream: runtimeContract?.stream,
-                  runtimeSystemMode: messagePromptProjection?.systemMode ?? runtimeContract?.systemMode,
+                  runtimeSystemMode,
+                  onUsageRecorded: captureSessionUsageHook(stepInput.sessionID),
                 },
                 { beforeRequest },
               )
@@ -1302,7 +1341,7 @@ export namespace SessionLoop {
         .map((part) => part.text)
         .join("\n")
         .trim()
-      await dispatchRuntimeDeclarativeHook({
+      await Plugin.dispatchLifecycleHook({
         name: "session.stop",
         projectDir: directory,
         input: {
@@ -2035,7 +2074,6 @@ export namespace SessionLoop {
     executeCompactionControl,
     isSettledReplyToUserMessage,
     projectMemoryContext,
-    sessionStateContext,
     continuedUserInputSystem,
     providerInputProjection,
     waitForUserMessage,

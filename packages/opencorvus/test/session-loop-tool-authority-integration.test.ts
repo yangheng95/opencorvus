@@ -189,22 +189,6 @@ describe("SessionLoop Tool execution authority integration", () => {
                   toolName: "panel_query_task",
                   input: {},
                 }
-                const output = await input.tools.panel_query_task!.execute!(
-                  {},
-                  {
-                    toolCallId: "call_control_panel_query_task",
-                    messages: input.messages,
-                    abortSignal: input.abort,
-                  },
-                )
-                expect(JSON.parse(output.output)).toEqual({ tasks: [] })
-                yield {
-                  type: "tool-result",
-                  toolCallId: "call_control_panel_query_task",
-                  toolName: "panel_query_task",
-                  input: {},
-                  output,
-                }
                 yield {
                   type: "finish-step",
                   finishReason: "tool-calls",
@@ -247,6 +231,17 @@ describe("SessionLoop Tool execution authority integration", () => {
               parts: [{ type: "text", text: "Show the current Task state." }],
             }),
           )
+          const allMessages = await Session.messages({ sessionID: session.id })
+          const panelQueryPart = allMessages
+            .flatMap((entry) => entry.parts)
+            .find(
+              (part): part is Extract<(typeof allMessages)[number]["parts"][number], { type: "tool" }> =>
+                part.type === "tool" && part.callID === "call_control_panel_query_task",
+            )
+          expect(panelQueryPart?.state.status).toBe("completed")
+          if (panelQueryPart?.state.status === "completed") {
+            expect(JSON.parse(panelQueryPart.state.output)).toEqual({ tasks: [] })
+          }
           expect({ providerStep, info: reply.info }).toMatchObject({
             providerStep: 2,
             info: { role: "assistant", agent: "control", finish: "stop" },
@@ -479,17 +474,11 @@ describe("SessionLoop Tool execution authority integration", () => {
         const toolInput = { filePath: evidencePath, content: "session-loop-conversation-authority\n" }
         const streamSpy = mockPreparedStream(async (streamInput) => {
           const write = streamInput.tools.write
-          if (!write?.execute) throw new Error("SessionLoop did not project the write Tool")
+          if (!write) throw new Error("SessionLoop did not project the write Tool")
           return {
             stream: (async function* () {
               yield { type: "start" }
               yield { type: "tool-call", toolCallId: toolCallID, toolName: "write", input: toolInput }
-              const output = await write.execute(toolInput, {
-                toolCallId: toolCallID,
-                messages: streamInput.messages,
-                abortSignal: streamInput.abort,
-              })
-              yield { type: "tool-result", toolCallId: toolCallID, toolName: "write", input: toolInput, output }
               yield {
                 type: "finish-step",
                 finishReason: "stop",

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { stepCountIs } from "ai"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
@@ -219,14 +220,6 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
               const memInput = { action: "session_read" }
               yield { type: "tool-call", toolCallId: "call_read", toolName: "read", input: readInput }
               yield { type: "tool-call", toolCallId: "call_mem", toolName: "memory", input: memInput }
-
-              const [readResult, memResult] = await Promise.all([
-                streamInput.tools.read.execute!(readInput, { toolCallId: "call_read", messages: [] } as never),
-                streamInput.tools.memory.execute!(memInput, { toolCallId: "call_mem", messages: [] } as never),
-              ])
-
-              yield { type: "tool-result", toolCallId: "call_read", toolName: "read", input: readInput, output: readResult }
-              yield { type: "tool-result", toolCallId: "call_mem", toolName: "memory", input: memInput, output: memResult }
               yield {
                 type: "finish-step",
                 finishReason: "tool-calls",
@@ -305,32 +298,32 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
           },
         }
 
+        let streamStep = 0
         const streamSpy = mockPreparedStream(async (streamInput) => {
+          const currentStep = streamStep++
           return {
             stream: (async function* () {
               yield { type: "start" }
-
-              // Step 1: Two concurrent write calls should trigger exactly ONE pre-mutation Snapshot.track().
-              await streamInput.prepareStep?.({ stepNumber: 0 } as never)
-              yield { type: "start-step" }
-              const inputA = { filePath: fileA, content: "alpha\n" }
-              const inputB = { filePath: fileB, content: "beta\n" }
-              yield { type: "tool-call", toolCallId: "call_write_a", toolName: "write", input: inputA }
-              yield { type: "tool-call", toolCallId: "call_write_b", toolName: "write", input: inputB }
-
-              const [resA, resB] = await Promise.all([
-                streamInput.tools.write.execute!(inputA, { toolCallId: "call_write_a", messages: [] } as never),
-                streamInput.tools.write.execute!(inputB, { toolCallId: "call_write_b", messages: [] } as never),
-              ])
-
-              yield { type: "tool-result", toolCallId: "call_write_a", toolName: "write", input: inputA, output: resA }
-              yield { type: "tool-result", toolCallId: "call_write_b", toolName: "write", input: inputB, output: resB }
-              yield {
-                type: "finish-step",
-                finishReason: "tool-calls",
-                usage: { inputTokens: 15, outputTokens: 12, totalTokens: 27 },
+              if (currentStep === 0) {
+                // Step 1: Two concurrent write calls should trigger exactly ONE pre-mutation Snapshot.track().
+                await streamInput.prepareStep?.({ stepNumber: 0 } as never)
+                yield { type: "start-step" }
+                const inputA = { filePath: fileA, content: "alpha\n" }
+                const inputB = { filePath: fileB, content: "beta\n" }
+                yield { type: "tool-call", toolCallId: "call_write_a", toolName: "write", input: inputA }
+                yield { type: "tool-call", toolCallId: "call_write_b", toolName: "write", input: inputB }
+                yield {
+                  type: "finish-step",
+                  finishReason: "tool-calls",
+                  usage: { inputTokens: 15, outputTokens: 12, totalTokens: 27 },
+                }
+                yield {
+                  type: "finish",
+                  finishReason: "tool-calls",
+                  totalUsage: { inputTokens: 15, outputTokens: 12, totalTokens: 27 },
+                }
+                return
               }
-
               // Step 2: Pure text follow-up step should trigger ZERO Snapshot/SessionSummary calls.
               await streamInput.prepareStep?.({ stepNumber: 1 } as never)
               yield { type: "start-step" }
@@ -345,7 +338,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
               yield {
                 type: "finish",
                 finishReason: "stop",
-                totalUsage: { inputTokens: 35, outputTokens: 17, totalTokens: 52 },
+                totalUsage: { inputTokens: 20, outputTokens: 5, totalTokens: 25 },
               }
             })(),
           } as Awaited<ReturnType<typeof LLM.stream>>
@@ -361,6 +354,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
             system: [],
             messages: [],
             tools: { write: writeTool as never },
+            stopWhen: stepCountIs(2),
             model,
           })
           expect({ outcome, error: assistant.error }).toEqual({ outcome: "continue", error: undefined })

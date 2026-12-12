@@ -4,6 +4,8 @@
 
 - [极简扁平圆角与黑白双色主题体系重构方案](2026-12-12-flat-rounded-monochrome-themes.md)
 
+- [Harness P0+P1 深度现代化重构方案（Stream-then-Execute、模式化权限授权与默认沙箱、Prompt 装配归口、Hook 单一总线与工具面收敛）](2026-12-12-harness-p0-p1-modernization.md)
+
 - [6.2 Sol 执行循环与桌面交互实测](2026-12-12-sol-loop-reliability.md)
 
 - [可视化端到端审计与调度 / UI 缺陷根因修复方案](2026-12-12-visual-e2e-audit.md)

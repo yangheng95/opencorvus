@@ -540,7 +540,11 @@ bytes 派生 revision 并只发布稳定 generation。两者共同覆盖同机�
 `src/runtime/extension-host.ts` 的 `RUNTIME_PROFILES` 与 `resolveRuntimeProfile` 定义两档显式运行时装配档案（可通过 CLI `--profile <id>` 或环境变量 `OPENCORVUS_RUNTIME_PROFILE` 指定，未知档案名直接抛出 `UnknownRuntimeProfileError`）：
 
 - **`studio-full`（默认）**：挂载完整的 Studio、FileWatcher、VCS、Task/Mission 控制面、Automation/Event 调度器、ChannelSupervisor、TerminalProfile 与后台 GC 子系统。
-- **`cli-minimal`**：仅挂载 `AgentLoop`、核心文件/Shell 工具、`SessionEventLog`、`Plugin` / `DeclarativeHooks`（经 `ExtensionHost`）、`File` 与 `Truncate`，跳过 Studio 级后台守护与控制面初始化，显著降低极简单代理 CLI 冷启动与常驻资源开销。
+- **`cli-minimal`**：`src/project/bootstrap.ts` 仅在 `!profile.features.taskControlPlane` 门禁之后通过动态 `import()` 按需加载 Studio 控制面子系统，并严格遵守 `profile.features.terminalProfile` 与 `profile.features.channelSupervisor` 开关；`cli-minimal` 只挂载 `AgentLoop`、核心文件/Shell 工具、`SessionEventLog`、`Plugin` / `DeclarativeHooks`（经 `ExtensionHost`）、`File` 与 `Truncate`，真正避免 Studio 级模块冷启动加载与后台守护。
+
+### 默认 OS 沙箱配置（`sandbox.mode`）
+
+未显式设置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时，运行期默认启用 `workspace-write`（`modeSource: "default"`）：macOS（`seatbelt`）与 Linux（`bubblewrap`）提供 OS 内核工作区写隔离，Windows 启用应用层工作区写保护并在 `bash` 上优雅降级为 `windows-process-tree-only`；显式配置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时严格按 fail-closed 契约执行（详见 [security-permission.md](security-permission.md)）。
 
 ## 相关文档
 

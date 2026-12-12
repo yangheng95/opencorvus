@@ -1,6 +1,6 @@
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
+import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Session } from "@/session"
 import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
@@ -405,7 +405,7 @@ export namespace SubagentRuntime {
         { promptGenerationOwner, inputMessageID },
       )
       if (input.dispatchStopHook !== false) {
-        await dispatchRuntimeDeclarativeHook({
+        await dispatchLifecycleHook({
           name: "subagent.stop",
           projectDir: input.projectDirectory ?? session.directory,
           input: {

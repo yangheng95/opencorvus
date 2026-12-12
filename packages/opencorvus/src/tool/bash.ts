@@ -473,7 +473,7 @@ export const BashTool = Tool.define("bash", async () => {
         throw error
       }
       const effectiveCommand =
-        sandboxWrapped && sandboxWrapped.backend !== "execution-capsule"
+        sandboxWrapped && sandboxWrapped.sandboxed && sandboxWrapped.backend !== "execution-capsule"
           ? Sandbox.toPosixShellCommand(sandboxWrapped)
           : runnableCommand
       log.info("spawning shell", {

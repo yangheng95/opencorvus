@@ -572,9 +572,14 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 ## 业务无关 `AgentLoop` 微内核与领域适配器边界
 
-核心 ReAct（Reasoning and Acting，推理与行动）单步状态机与上下文预算/压缩熔断算法独立沉淀在 `src/runtime/agent-loop.ts` 与 `src/runtime/turn-budget.ts` 中，并通过单一的 `TurnLifecycleAdapter` 接口与上层业务域解耦：
+核心 ReAct（Reasoning and Acting，推理与行动）单步状态机、上下文预算/压缩熔断算法与 Stream-then-Execute 工具执行管道独立沉淀在 `src/runtime/agent-loop.ts`、`src/runtime/turn-budget.ts` 与 `src/runtime/tool-pipeline.ts` 中，并通过单一的 `TurnLifecycleAdapter` 接口与上层业务域解耦：
 
-- **强制单向拓扑红线**：`src/runtime/agent-loop.ts`、`src/runtime/turn-budget.ts` 与 `src/runtime/subagent-runtime.ts` 严禁直接导入（含 `import type`）`src/orchestrator/`、`src/engine/`、`src/mission/`、`src/expert-squad/`、`src/agent/`、`src/scheduler/`、`src/protocol/` 下的任何模块；该边界由 `bun run check:module-topology` 机械检查并把 `src/runtime/agent-loop.ts` 与 `src/runtime/subagent-runtime.ts` 列入 `cleanImportEntrypoints`。
+- **强制单向拓扑红线**：`src/runtime/agent-loop.ts`、`src/runtime/turn-budget.ts`、`src/runtime/subagent-runtime.ts` 与 `src/runtime/tool-pipeline.ts` 严禁直接导入（含 `import type`）`src/orchestrator/`、`src/engine/`、`src/mission/`、`src/expert-squad/`、`src/agent/`、`src/scheduler/`、`src/protocol/` 下的任何模块；该边界由 `bun run check:module-topology` 机械检查并把 `src/runtime/agent-loop.ts`、`src/runtime/subagent-runtime.ts` 与 `src/runtime/tool-pipeline.ts` 列入 `cleanImportEntrypoints`。
+- **Stream-then-Execute 两阶段工具管道（`src/runtime/tool-pipeline.ts` + `src/session/processor.ts`）**：
+  - **Phase 1（纯流式传输）**：通过 `projectWireToolsForStream` 向 AI SDK `streamText` 仅投影剥离 `.execute` 回调的 wire tools，受 `withLLMActivity` 与 `session_llm_idle_ms` 守卫，流式阶段零本地工具副作用，断流可安全回滚重试；同时保留对 Provider 原生工具或直出 `tool-result`/`tool-error` 流事件的兼容结算。
+  - **Phase 2（Harness 批量执行）**：流正常结束后由 `executeCollectedToolCalls` 在独立的 `createToolExecutionBatchMonitor`（`session_tool_idle_ms` + `holdToolExecutionDeadline`）下顺序评估 Doom-Loop、按需触发 `Snapshot.track()`、通过 `ToolTurnExecutionCoordinator` 执行读并行/写串行调度、持久化 `ToolPart`（`McpCatalogBindingStaleError` 标记为致命停步终止当前轮次）并延后一次不可变写入 `step-finish`（附带写后快照）与 `Snapshot.patch()` / `SessionSummary`。
+- **Prompt 装配归口（`src/session/prompt-assembler.ts`）**：`composeSystemPrompt`、`assembleRequestSystemPrompt` 与 `captureSessionUsageHook` 统一收口所有业务系统提示拼装与持续目标用量捕获；`src/session/llm.ts` 退化为纯流式传输准备层，不再隐藏动态耦合业务 Prompt 或注册表。
+- **事件驱动等待与 Rollout CLI**：`waitForPeerPromptOwner` 通过订阅 `SessionEventLog.subscribeWake`、`SessionControl.subscribeWake`、`Bus(Message.Event.Updated)` 与 `Bus(SessionStatus.Event.Status)` 替代 25ms 忙轮询；`opencorvus session rollout <sessionID>`（`src/cli/cmd/session.ts`）直接消费 `SessionEventLog.exportJsonl` 与 `SessionEventLog.projectSummary`。
 - **领域适配器外置**：Task-root / Orchestrator 激活与决策回执适配收敛于 `src/orchestrator/task-root-turn-adapter.ts`；专家团 Worker 描述符与模型解析收敛于 `src/agent/worker-turn-adapter.ts`；普通对话 / Mission 的 `SessionInbox` 准入与能力授权收敛于 `src/session/conversation-turn-adapter.ts`；跨进程中断助手与领域工具恢复收敛于 `src/session/interrupted-assistant-recovery.ts`。`src/session/loop.ts` 仅作为宿主运行态装配层，组合微内核与上述适配器并维护 Prompt 所有权、Standby 唤醒与 Compaction 控制执行。
 
 ## 统一子代理执行原语（`SubagentRuntime`）与声明式 `AgentProfile`

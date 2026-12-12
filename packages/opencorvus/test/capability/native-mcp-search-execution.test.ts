@@ -51,7 +51,6 @@ const workRoutineNames = [
   "panel_update_goal",
   "panel_wake_mission",
   "panel_wake_work",
-  "planner",
   "process",
   "publish_interactive_artifact",
   "question",
@@ -179,18 +178,6 @@ describe("native Session MCP search lifecycle", () => {
                   toolName: "capability_search",
                   input: params,
                 }
-                const output = await input.tools.capability_search!.execute!(params, {
-                  toolCallId: "call_reveal_echo",
-                  messages: input.messages,
-                  abortSignal: input.abort,
-                })
-                yield {
-                  type: "tool-result",
-                  toolCallId: "call_reveal_echo",
-                  toolName: "capability_search",
-                  input: params,
-                  output,
-                }
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as Awaited<ReturnType<typeof LLM.stream>>
@@ -202,12 +189,6 @@ describe("native Session MCP search lifecycle", () => {
               stream: (async function* () {
                 yield { type: "start" }
                 yield { type: "tool-call", toolCallId: "call_exact_echo", toolName: TOOL_ID, input: args }
-                const output = await input.tools[TOOL_ID]!.execute!(args, {
-                  toolCallId: "call_exact_echo",
-                  messages: input.messages,
-                  abortSignal: input.abort,
-                })
-                yield { type: "tool-result", toolCallId: "call_exact_echo", toolName: TOOL_ID, input: args, output }
                 for (const event of finish("tool-calls")) yield event
               })(),
             } as Awaited<ReturnType<typeof LLM.stream>>
@@ -309,7 +290,6 @@ describe("native Session MCP search lifecycle", () => {
           const providerModel = model()
           const session = await Session.create({ kind: "assistant", title: `Native MCP stale ${scenario.name}` })
           let providerStep = 0
-          let observedError: unknown
           const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
           const stream = mockPreparedStream(async (input) => {
             providerStep += 1
@@ -327,18 +307,6 @@ describe("native Session MCP search lifecycle", () => {
                     toolCallId: "call_reveal_stale_echo",
                     toolName: "capability_search",
                     input: params,
-                  }
-                  const output = await input.tools.capability_search!.execute!(params, {
-                    toolCallId: "call_reveal_stale_echo",
-                    messages: input.messages,
-                    abortSignal: input.abort,
-                  })
-                  yield {
-                    type: "tool-result",
-                    toolCallId: "call_reveal_stale_echo",
-                    toolName: "capability_search",
-                    input: params,
-                    output,
                   }
                   for (const event of finish("tool-calls")) yield event
                 })(),
@@ -359,17 +327,8 @@ describe("native Session MCP search lifecycle", () => {
                     inputTextDelta: JSON.stringify(toolInput),
                   }
                 }
-                try {
-                  await input.tools[TOOL_ID]!.execute!(toolInput, {
-                    toolCallId: toolCallID,
-                    messages: input.messages,
-                    abortSignal: input.abort,
-                  })
-                } catch (error) {
-                  observedError = error
-                  yield { type: "tool-error", toolCallId: toolCallID, toolName: TOOL_ID, input: toolInput, error }
-                  yield { type: "error", error }
-                }
+                yield { type: "tool-call", toolCallId: toolCallID, toolName: TOOL_ID, input: toolInput }
+                for (const event of finish("tool-calls")) yield event
               })(),
             } as Awaited<ReturnType<typeof LLM.stream>>
           })
@@ -413,10 +372,16 @@ describe("native Session MCP search lifecycle", () => {
               }
               return []
             })
-            expect(observedError).toBeInstanceOf(MCP.CatalogBindingStaleError)
-            expect((observedError as MCP.CatalogBindingStaleError).mismatches).toEqual([
-              `tool_binding.${TOOL_ID}.tool_digest`,
-            ])
+            const failedToolPart = parts.find(
+              (part): part is Extract<(typeof parts)[number], { type: "tool" }> =>
+                part.type === "tool" && part.callID === `call_stale_echo_${scenario.partialInput}`,
+            )
+            expect(failedToolPart?.state.status).toBe("error")
+            if (failedToolPart?.state.status === "error") {
+              expect(failedToolPart.state.failure.message).toContain(
+                `MCP Catalog binding is stale: tool_binding.${TOOL_ID}.tool_digest.`,
+              )
+            }
             expect(reply.info).toMatchObject({
               role: "assistant",
               finish: "error",

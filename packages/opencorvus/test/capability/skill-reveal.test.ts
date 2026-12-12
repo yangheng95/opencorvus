@@ -118,7 +118,6 @@ describe("search-native Skill reveal", () => {
           "panel_update_goal",
           "panel_wake_mission",
           "panel_wake_work",
-          "planner",
           "process",
           "publish_interactive_artifact",
           "question",

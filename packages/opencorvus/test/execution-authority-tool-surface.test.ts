@@ -40,7 +40,6 @@ const conversationEffects = [
   "skill",
   "memory",
   "schedule",
-  "planner",
   "mission_state",
 ] as const
 
@@ -129,7 +128,6 @@ describe("execution authority Tool surfaces", () => {
           websearch: false,
           external_code_search: false,
           memory: false,
-          planner: false,
         },
       },
     })

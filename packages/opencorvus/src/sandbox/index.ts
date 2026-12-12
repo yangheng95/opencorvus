@@ -30,6 +30,7 @@ const DEFAULT_PROTECTED_WORKSPACE_SUBPATHS = [".git", ".opencorvus", ".husky", "
 const SandboxPolicySchema = z
   .object({
     mode: SandboxModeSchema,
+    modeSource: z.enum(["explicit", "default"]).default("explicit"),
     workspaceRoot: z.string().min(1),
     cwd: z.string().min(1).optional(),
     allowNetwork: z.boolean().default(false),
@@ -467,6 +468,7 @@ function resolvePolicy(
     config?: SandboxConfigInput
     env?: NodeJS.ProcessEnv
     cwd?: string
+    backend?: SandboxBackendInfo
   },
 ): SandboxPolicy {
   const env = options?.env ?? process.env
@@ -476,7 +478,22 @@ function resolvePolicy(
     rawEnvMode === "read-only" || rawEnvMode === "workspace-write" || rawEnvMode === "full-access"
       ? rawEnvMode
       : undefined
-  const mode: SandboxMode = envMode ?? cfg?.mode ?? "full-access"
+  const explicitMode = envMode ?? cfg?.mode
+  let mode: SandboxMode
+  let modeSource: "explicit" | "default"
+  if (explicitMode) {
+    mode = explicitMode
+    modeSource = "explicit"
+  } else {
+    modeSource = "default"
+    const backend = options?.backend ?? detectBackend()
+    mode =
+      backend.backend === "seatbelt" ||
+      backend.backend === "bubblewrap" ||
+      backend.backend === "windows-process-tree-only"
+        ? "workspace-write"
+        : "full-access"
+  }
 
   const rawEnvNet = env.OPENCORVUS_SANDBOX_NETWORK?.trim().toLowerCase()
   const envNet =
@@ -494,6 +511,7 @@ function resolvePolicy(
 
   return SandboxPolicySchema.parse({
     mode,
+    modeSource,
     workspaceRoot,
     ...(options?.cwd ? { cwd: options.cwd } : {}),
     allowNetwork,
@@ -581,6 +599,17 @@ function wrapShellCommand(input: {
       args: bwrapArgs,
       sandboxed: true,
       backend: "bubblewrap",
+    }
+  }
+
+  if (backend.backend === "windows-process-tree-only" && policy.modeSource === "default") {
+    // Default Windows policy activates in-process file write protection via `assertFileWriteAllowed`
+    // while degrading shell execution gracefully until the operator explicitly requests kernel isolation.
+    return {
+      executable: input.shell,
+      args: ["-c", input.command],
+      sandboxed: false,
+      backend: "windows-process-tree-only",
     }
   }
 

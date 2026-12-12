@@ -14,6 +14,7 @@ import { Log } from "@/util/log"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { createHash } from "node:crypto"
 import { AsyncLocalStorage } from "node:async_hooks"
+import { isDeepStrictEqual } from "node:util"
 import z from "zod"
 import { InteractionUserInput } from "@/memory/interaction-user-input"
 import { Identifier } from "@/id/id"
@@ -45,7 +46,7 @@ import { currentRuntimeOccurrenceID } from "@/runtime/process-occurrence"
 import { PermissionDecision } from "./decision"
 import { PermissionPolicyRules, type PermissionRulesConfig } from "./policy-rules"
 import { PermissionIdentity, PermissionMode, PermissionRequest } from "./types"
-import { dispatchRuntimeDeclarativeHook } from "@/hooks/runtime"
+import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { permissionRequestOwnerBelongsToProject } from "./project-authority"
 // Type-only: the value import stays dynamic so the runtime module cycle with
 // SessionLoop is never created.
@@ -690,7 +691,18 @@ export namespace PermissionAuthority {
   }
 
   function activeGrant(db: Database.TxOrDb, request: Request): LedgerRow | undefined {
+    const requestGrantKey =
+      request.scopeVersion === "3" && typeof request.scope.grant_key === "string" && request.scope.grant_key.length > 0
+        ? request.scope.grant_key
+        : undefined
+    if (request.scopeVersion === "3" && !requestGrantKey) {
+      return undefined
+    }
     const owner = alias(PermissionLedgerTable, "owner")
+    const ownerFilter =
+      request.scopeVersion === "3"
+        ? eq(sql<string>`json_extract(${owner.scope}, '$.grant_key')`, requestGrantKey!)
+        : eq(owner.fingerprint, request.fingerprint)
     const grantRows = db
       .select({ grant: PermissionLedgerTable })
       .from(owner)
@@ -701,7 +713,19 @@ export namespace PermissionAuthority {
           eq(PermissionLedgerTable.event_type, "grant_created"),
         ),
       )
-      .where(and(eq(owner.event_type, "requested"), eq(owner.project_id, request.projectID)))
+      .where(
+        and(
+          eq(owner.event_type, "requested"),
+          eq(owner.project_id, request.projectID),
+          eq(owner.tool_name, request.toolName),
+          eq(owner.scope_version, request.scopeVersion),
+          eq(owner.provider_kind, request.providerKind),
+          eq(owner.provider_id, request.providerID),
+          eq(owner.provider_digest, request.providerDigest),
+          eq(owner.effect_class, request.effectClass),
+          ownerFilter,
+        ),
+      )
       .orderBy(desc(sql`${PermissionLedgerTable}.rowid`))
       .all()
     const seenGrantIDs = new Set<string>()
@@ -734,9 +758,28 @@ export namespace PermissionAuthority {
       if (!facts?.authority || facts.authority.id !== grant.id)
         throw new PermissionLedgerIntegrityError("grant_source_invalid", grant.request_id, [grant.id])
       if (inactive.has(grant.id)) return false
-      const owner = facts.request
-      return owner.projectID === request.projectID && owner.fingerprint === request.fingerprint &&
-        (grant.decision_scope === "project" || (grant.decision_scope === "task" && Boolean(request.taskID) && owner.taskID === request.taskID))
+      const ownerReq = facts.request
+      if (
+        ownerReq.projectID !== request.projectID ||
+        ownerReq.scopeVersion !== request.scopeVersion ||
+        ownerReq.providerKind !== request.providerKind ||
+        ownerReq.providerID !== request.providerID ||
+        ownerReq.providerDigest !== request.providerDigest ||
+        ownerReq.toolName !== request.toolName ||
+        ownerReq.effectClass !== request.effectClass
+      ) {
+        return false
+      }
+      const scopeMatches =
+        request.scopeVersion === "3"
+          ? ownerReq.scope.grant_key === requestGrantKey &&
+            isDeepStrictEqual(ownerReq.scope.grant_pattern, request.scope.grant_pattern)
+          : ownerReq.fingerprint === request.fingerprint && isDeepStrictEqual(ownerReq.scope, request.scope)
+      return (
+        scopeMatches &&
+        (grant.decision_scope === "project" ||
+          (grant.decision_scope === "task" && Boolean(request.taskID) && ownerReq.taskID === request.taskID))
+      )
     })
   }
 
@@ -763,7 +806,7 @@ export namespace PermissionAuthority {
       current.waiters.delete(request.id)
       throw error
     }
-    void dispatchRuntimeDeclarativeHook({
+    void dispatchLifecycleHook({
       name: "permission.request",
       projectDir,
       input: {
@@ -780,7 +823,7 @@ export namespace PermissionAuthority {
         error: hookError instanceof Error ? hookError.message : String(hookError),
       })
     })
-    void dispatchRuntimeDeclarativeHook({
+    void dispatchLifecycleHook({
       name: "notification",
       projectDir,
       input: {
@@ -1020,7 +1063,10 @@ export namespace PermissionAuthority {
       fingerprint: descriptor.fingerprint,
       summary: descriptor.summary,
       projectGrantEligible: descriptor.projectGrantEligible,
-      choices: choices(descriptor.projectGrantEligible, Boolean(taskID)),
+      choices: choices(
+        descriptor.projectGrantEligible,
+        Boolean(taskID) && descriptor.scope.grant_key !== null,
+      ),
       timeCreated: Date.now(),
     })
     const expectedRequestID = exactContinuation.getStore()
@@ -1142,8 +1188,8 @@ export namespace PermissionAuthority {
             event_type: "stale",
             source_event_id: decisionEventID,
             reason: isRuleAllow
-              ? "Permission rule inline execution completed without blocking continuation"
-              : "Full-access inline execution completed without blocking continuation",
+              ? "Permission rule inline execution admitted without blocking continuation"
+              : "Full-access inline execution admitted without blocking continuation",
             time_created: now,
           })
           .run()

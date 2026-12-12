@@ -163,16 +163,46 @@ export const EditTool = Tool.define("edit", {
       },
     })
 
+    const diffSnippet = boundedEditDiffSnippet(diff)
     return {
       metadata: {
         diff,
         filediff,
       },
       title: `${path.relative(Instance.worktree, filePath)}`,
-      output: ["Edit applied successfully.", formatting, lspDiagnostics].filter(Boolean).join("\n\n"),
+      output: ["Edit applied successfully.", diffSnippet, formatting, lspDiagnostics].filter(Boolean).join("\n\n"),
     }
   },
 })
+
+export function boundedEditDiffSnippet(diff: string, maxLines = 40, maxChars = 4000): string {
+  if (!diff.trim()) return ""
+  const rawLines = diff.split("\n")
+  // Drop noisy `Index:` and `===...` headers emitted by `createTwoFilesPatch`, keeping unified hunk context.
+  const filtered = rawLines.filter((line) => !line.startsWith("Index:") && !/^={10,}$/.test(line))
+  const lines = filtered.length > 0 ? filtered : rawLines
+  const selected: string[] = []
+  let chars = 0
+  let clipped = false
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!
+    const nextChars = chars + line.length + (selected.length > 0 ? 1 : 0)
+    if (selected.length >= maxLines || nextChars > maxChars) {
+      clipped = true
+      break
+    }
+    selected.push(line)
+    chars = nextChars
+  }
+  if (selected.length === 0) {
+    return `${lines[0]!.slice(0, maxChars)}\n... (diff truncated)`
+  }
+  if (clipped) {
+    const remaining = lines.length - selected.length
+    selected.push(`... (${remaining} more diff line${remaining === 1 ? "" : "s"} truncated)`)
+  }
+  return selected.join("\n")
+}
 
 export function trimDiff(diff: string): string {
   const lines = diff.split("\n")

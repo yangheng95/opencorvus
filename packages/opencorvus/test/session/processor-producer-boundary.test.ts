@@ -343,39 +343,17 @@ test("parallel SDK calls retain their own finite execution owners", async () => 
   })
 }, 30_000)
 
-test("the SDK wrapper preserves a Tool's direct AsyncIterable output", async () => {
+test("Stream-then-Execute ToolPipeline preserves a Tool's direct AsyncIterable output", async () => {
   await processorFixture(async ({ process, processor }) => {
     const observed: string[] = []
-    using provider = mockPreparedStream(async (input) => {
-      const value = input.tools.progress!.execute!(
-        {},
-        { toolCallId: "progress-call", messages: [], abortSignal: input.abort },
-      )
-      for await (const output of value as AsyncIterable<{ output: string }>) observed.push(output.output)
-      return {
-        stream: (async function* () {
-          yield { type: "start" }
-          yield { type: "tool-call", toolCallId: "progress-call", toolName: "progress", input: {} }
-          yield {
-            type: "tool-result",
-            toolCallId: "progress-call",
-            toolName: "progress",
-            input: {},
-            output: { title: "Final", output: observed.at(-1), metadata: {} },
-          }
-          yield {
-            type: "finish",
-            finishReason: "stop",
-            totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-          }
-        })(),
-      } as unknown as Awaited<ReturnType<typeof LLM.stream>>
-    })
+    using provider = spyOn(Provider, "getLanguage").mockResolvedValue(toolCallModel(["progress"]))
     await process({
       progress: tool({
         inputSchema: z.object({}),
         execute: async function* () {
+          observed.push("first observed output")
           yield { title: "Partial", output: "first observed output", metadata: {} }
+          observed.push("final observed output")
           yield { title: "Final", output: "final observed output", metadata: {} }
         },
       }),
@@ -535,27 +513,32 @@ async function processorFixture(
   })
 }
 
-test("a committed producer operation yields unsafe retry before consumer Tool admission", async () => {
+test("Stream-then-Execute defers local side effects until stream completion so an idle stream retries cleanly", async () => {
   await processorFixture(async ({ directory, processor, process, controller }) => {
-    const effect = Promise.withResolvers<void>()
     const file = path.join(directory, "effect.txt")
+    let streamCalls = 0
+    let executeCount = 0
+    let observedCountDuringFirstToolCall = -1
     const language = new MockLanguageModelV3({
-      doStream: async () => ({
-        stream: simulateReadableStream({
-          chunks: [
-            { type: "stream-start", warnings: [] },
-            { type: "tool-call", toolCallId: "commit-once", toolName: "commit", input: "{}" },
-            {
-              type: "finish",
-              finishReason: { unified: "tool-calls", raw: "tool_calls" },
-              usage: {
-                inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
-                outputTokens: { total: 1, text: 1, reasoning: 0 },
+      doStream: async () => {
+        streamCalls += 1
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "stream-start", warnings: [] },
+              { type: "tool-call", toolCallId: "commit-once", toolName: "commit", input: "{}" },
+              {
+                type: "finish",
+                finishReason: { unified: "tool-calls", raw: "tool_calls" },
+                usage: {
+                  inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+                  outputTokens: { total: 1, text: 1, reasoning: 0 },
+                },
               },
-            },
-          ],
-        }),
-      }),
+            ],
+          }),
+        }
+      },
     })
     const provider = spyOn(Provider, "getLanguage").mockResolvedValue(language)
     const engine = spyOn(EngineConfig, "get").mockResolvedValue({
@@ -569,29 +552,38 @@ test("a committed producer operation yields unsafe retry before consumer Tool ad
           commit: tool({
             inputSchema: z.object({}),
             execute: async () => {
+              executeCount += 1
               await fs.appendFile(file, "committed\n")
-              effect.resolve()
               return { title: "Committed", output: "Persisted one operation", metadata: {} }
             },
           }),
         },
         {
           onChunk: async ({ chunk }: any) => {
-            if (chunk.type === "tool-call") {
-              await effect.promise
+            if (chunk.type === "tool-call" && streamCalls === 1) {
+              observedCountDuringFirstToolCall = executeCount
               await Bun.sleep(250)
             }
           },
         },
       )
-      expect({ result, bytes: await fs.readFile(file, "utf8"), error: processor.message.error }).toMatchObject({
-        result: "stop",
+      expect({
+        result,
+        streamCalls,
+        observedCountDuringFirstToolCall,
+        executeCount,
+        bytes: await fs.readFile(file, "utf8"),
+        error: processor.message.error,
+      }).toEqual({
+        result: "continue",
+        streamCalls: 2,
+        observedCountDuringFirstToolCall: 0,
+        executeCount: 1,
         bytes: "committed\n",
-        error: { name: "UnknownError", data: { message: expect.stringContaining("ProcessorUnsafeRetryError") } },
+        error: undefined,
       })
     } finally {
       controller.abort(new DOMException("Release the owned producer fixture", "AbortError"))
-      effect.resolve()
       provider.mockRestore()
       engine.mockRestore()
       backoff.mockRestore()

@@ -40,8 +40,23 @@ export function permissionAttemptIdentity(requestID: string): string {
 }
 
 export function permissionProjectGrantEligible(input: {
-  providerKind: PermissionProviderKind; toolName: string; effectClass: string; resource: Record<string, unknown>
+  providerKind: PermissionProviderKind
+  toolName: string
+  effectClass: string
+  resource: Record<string, unknown>
+  scopeVersion?: string
+  grantPattern?: unknown
 }): boolean {
+  if (input.effectClass === "destructive" || input.effectClass === "credential_release") return false
+  if (input.scopeVersion === "3") {
+    if (!object(input.grantPattern)) return false
+    const kind = input.grantPattern.kind
+    if (kind === "filesystem_workspace") return input.providerKind === "builtin"
+    if (kind === "filesystem_path") return input.providerKind === "builtin" && input.effectClass === "read_local"
+    if (kind === "shell_prefix") return input.providerKind === "builtin" && input.toolName === "bash"
+    if (kind === "network_origin") return input.providerKind === "builtin" && input.toolName === "webfetch"
+    return false
+  }
   if (input.providerKind !== "builtin") return false
   if (input.effectClass === "read_local") {
     return input.resource.scope_type === "filesystem" && Array.isArray(input.resource.paths) && input.resource.paths.length > 0
@@ -128,14 +143,31 @@ function requestOwner(data: Material, requestID: string): { requested: Row; requ
     for (const field of ownerFields) if (!isDeepStrictEqual(row[field], requested[field]))
       fail("request_owner_conflict", requestID, [requested, row], field)
   }
-  if (requested.scope_version !== "2") fail("scope_version_unsupported", requestID, [requested])
+  if (requested.scope_version !== "2" && requested.scope_version !== "3") fail("scope_version_unsupported", requestID, [requested])
   if (!object(requested.scope) || !object(requested.scope.resource)) fail("scope_material_invalid", requestID, [requested])
   for (const field of ["provider_kind", "provider_id", "provider_digest", "tool_name", "effect_class"] as const)
     if (requested.scope[field] !== requested[field]) fail("scope_material_invalid", requestID, [requested], field)
+  if (requested.scope_version === "3") {
+    const pattern = requested.scope.grant_pattern
+    const key = requested.scope.grant_key
+    const patternValid = pattern === null || object(pattern)
+    const keyValid = key === null || (typeof key === "string" && key.length > 0)
+    if (!patternValid || !keyValid || (pattern === null) !== (key === null)) {
+      fail("scope_material_invalid", requestID, [requested], "grant_pattern")
+    }
+  }
   const parsedProvider = PermissionRequest.shape.providerKind.safeParse(requested.provider_kind)
   if (!parsedProvider.success) fail("scope_material_invalid", requestID, [requested], "provider_kind", parsedProvider.error)
-  const eligible = permissionProjectGrantEligible({ providerKind: parsedProvider.data, toolName: requested.tool_name!,
-    effectClass: requested.effect_class!, resource: requested.scope.resource })
+  const eligible = permissionProjectGrantEligible({
+    providerKind: parsedProvider.data,
+    toolName: requested.tool_name!,
+    effectClass: requested.effect_class!,
+    resource: requested.scope.resource,
+    scopeVersion: requested.scope_version,
+    grantPattern: requested.scope.grant_pattern,
+  })
+  const taskGrantEligible =
+    Boolean(requested.task_id) && (requested.scope_version !== "3" || requested.scope.grant_key !== null)
   const request = PermissionRequest.safeParse({ id: requestID, projectID: requested.project_id,
     taskID: requested.task_id ?? undefined, sessionID: requested.session_id, messageID: requested.message_id,
     toolCallID: requested.tool_call_id, mode: requested.mode, policyRevision: requested.policy_revision,
@@ -143,7 +175,7 @@ function requestOwner(data: Material, requestID: string): { requested: Row; requ
     toolName: requested.tool_name, effectClass: requested.effect_class, scopeVersion: requested.scope_version,
     scope: requested.scope, fingerprint: requested.fingerprint, summary: requested.summary,
     projectGrantEligible: eligible, choices: requested.metadata && Object.hasOwn(requested.metadata, "choices")
-      ? requested.metadata.choices : permissionChoices(eligible, Boolean(requested.task_id)),
+      ? requested.metadata.choices : permissionChoices(eligible, taskGrantEligible),
     timeCreated: requested.time_created })
   if (!request.success) fail("scope_material_invalid", requestID, [requested], "Request", request.error)
   if (permissionRequestIdentity(request.data) !== requestID) fail("request_identity_invalid", requestID, [requested])
@@ -204,12 +236,25 @@ function qualifyRequestGraph(data: Material, requestID: string, format: Format):
     directDecision(use, request)
     const source = sourceGrant(data, use)
     const grantOwner = source.request
-    if (use.decision_scope !== source.grant.decision_scope || request.projectID !== grantOwner.projectID ||
-      request.fingerprint !== grantOwner.fingerprint || request.providerKind !== grantOwner.providerKind ||
-      request.providerID !== grantOwner.providerID || request.providerDigest !== grantOwner.providerDigest ||
-      request.toolName !== grantOwner.toolName || request.effectClass !== grantOwner.effectClass ||
-      request.scopeVersion !== grantOwner.scopeVersion || !isDeepStrictEqual(request.scope, grantOwner.scope) ||
-      (use.decision_scope === "task" && (!request.taskID || request.taskID !== grantOwner.taskID)))
+    const sameBaseAuthority =
+      use.decision_scope === source.grant.decision_scope &&
+      request.projectID === grantOwner.projectID &&
+      request.providerKind === grantOwner.providerKind &&
+      request.providerID === grantOwner.providerID &&
+      request.providerDigest === grantOwner.providerDigest &&
+      request.toolName === grantOwner.toolName &&
+      request.effectClass === grantOwner.effectClass &&
+      request.scopeVersion === grantOwner.scopeVersion &&
+      (use.decision_scope !== "task" || (Boolean(request.taskID) && request.taskID === grantOwner.taskID))
+    const scopeMatched =
+      request.scopeVersion === "3"
+        ? typeof request.scope.grant_key === "string" &&
+          request.scope.grant_key.length > 0 &&
+          request.scope.grant_key === grantOwner.scope.grant_key &&
+          object(request.scope.grant_pattern) &&
+          isDeepStrictEqual(request.scope.grant_pattern, grantOwner.scope.grant_pattern)
+        : request.fingerprint === grantOwner.fingerprint && isDeepStrictEqual(request.scope, grantOwner.scope)
+    if (!sameBaseAuthority || !scopeMatched)
       fail("grant_scope_mismatch", requestID, [use, source.grant])
   }
   let authority: Row | undefined = locator

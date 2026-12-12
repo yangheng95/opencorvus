@@ -58,6 +58,24 @@ export async function assertBuildWriteDirectory(
   options?: { kind?: "write" | "cwd" },
 ) {
   if (!target) return
+  let session: Awaited<ReturnType<typeof Session.get>> | undefined
+  try {
+    session = await Session.get(ctx.sessionID)
+  } catch {
+    session = undefined
+  }
+  if (session?.kind === "build") {
+    const anchoredTarget = path.isAbsolute(target) ? target : path.resolve(session.directory, target)
+    const [resolvedSessionDir, resolvedTarget] = await Promise.all([
+      resolveThroughExistingAncestor(session.directory),
+      resolveThroughExistingAncestor(anchoredTarget),
+    ])
+    if (!Filesystem.contains(resolvedSessionDir, resolvedTarget)) {
+      throw new Error(
+        `build session ${ctx.sessionID} cannot write outside its assigned directory ${session.directory}: ${target}`,
+      )
+    }
+  }
   if (options?.kind !== "cwd") {
     let workspaceRoot: string | undefined
     try {
@@ -69,25 +87,17 @@ export async function assertBuildWriteDirectory(
       const cfg = await EffectiveConfig.effective(ctx.sessionID ? { sessionID: ctx.sessionID } : undefined)
         .catch(() => EffectiveConfig.effective())
         .catch(() => undefined)
-      Sandbox.assertFileWriteAllowed(Sandbox.resolvePolicy(workspaceRoot, { config: cfg?.sandbox }), target)
+      const basePolicy = Sandbox.resolvePolicy(workspaceRoot, { config: cfg?.sandbox })
+      const policy =
+        session?.kind === "build" && session.directory !== workspaceRoot
+          ? {
+              ...basePolicy,
+              extraWritablePaths: [...basePolicy.extraWritablePaths, session.directory],
+            }
+          : basePolicy
+      Sandbox.assertFileWriteAllowed(policy, target)
     }
   }
-  let session: Awaited<ReturnType<typeof Session.get>> | undefined
-  try {
-    session = await Session.get(ctx.sessionID)
-  } catch {
-    session = undefined
-  }
-  if (!session || session.kind !== "build") return
-  const anchoredTarget = path.isAbsolute(target) ? target : path.resolve(session.directory, target)
-  const [resolvedSessionDir, resolvedTarget] = await Promise.all([
-    resolveThroughExistingAncestor(session.directory),
-    resolveThroughExistingAncestor(anchoredTarget),
-  ])
-  if (Filesystem.contains(resolvedSessionDir, resolvedTarget)) return
-  throw new Error(
-    `build session ${ctx.sessionID} cannot write outside its assigned directory ${session.directory}: ${target}`,
-  )
 }
 
 export async function assertExternalDirectory(ctx: Tool.Context, target?: string, _options?: Options) {

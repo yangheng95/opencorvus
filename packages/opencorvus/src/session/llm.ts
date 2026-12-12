@@ -18,15 +18,11 @@ import { EffectiveConfig } from "@/config/effective"
 import type { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
-import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
-import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
-import { VERIFICATION_DISCIPLINE } from "@/prompt/fragments/verification-discipline"
 import { Message } from "./message"
 import { SessionEvents } from "./events"
 import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
-import { SystemPrompt } from "./system"
+import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
 import { Flag } from "@/flag/flag"
 import { CapabilityRules } from "@/capability/rules"
 import { Auth } from "@/auth"
@@ -84,6 +80,12 @@ export namespace LLM {
     /** Persist the Session step boundary before the SDK starts its Provider request. */
     prepareStep?: PrepareStepFunction<ToolSet>
     runtimeSystemMode?: "complete"
+    /** Caller already ran PromptAssembler (`assembleRequestSystemPrompt`) so `LLM.prepare` skips re-assembly. */
+    systemPrecomposed?: boolean
+    /** Logical pre-join system blocks retained strictly for AgentTrace prompt-composition diagnostics. */
+    diagnosticSystem?: string[]
+    /** Optional usage accounting hook supplied explicitly by the owning caller. */
+    onUsageRecorded?: (usageID: string) => void
   }
 
   export type StreamOutput = ReturnType<typeof streamText<ToolSet>>
@@ -151,86 +153,7 @@ export namespace LLM {
     }
   }
 
-  const VOLATILE_SYSTEM_LABELS = new Set([
-    "session-state",
-    "continued-user-input",
-    "max-steps",
-    "runtime:calendar",
-    "runtime:orchestrator-live-task-render",
-    "runtime:orchestrator-live-task-delta",
-    "runtime:orchestrator-current-ingress",
-    "runtime:orchestrator-attachment-inventory",
-    "runtime:orchestrator-current-task-execution",
-  ])
-
-  function isVolatileSystemBlock(text: string, label?: string): boolean {
-    if (label && VOLATILE_SYSTEM_LABELS.has(label)) return true
-    const trimmed = text.trimStart()
-    return trimmed.startsWith("<session-state>")
-  }
-
-  export async function composeSystem(input: {
-    agentID: string
-    agent: SessionAgentRuntime
-    model: Provider.Model
-    system: string[]
-    systemLabels?: string[]
-    user?: Message.User
-    sessionID?: string
-    runtimeSystemMode?: "complete"
-  }) {
-    const agent = input.agent
-    const completeSystemMode = input.runtimeSystemMode === "complete"
-    const providerPrompt = completeSystemMode
-      ? []
-      : agent.prompt
-        ? [[agent.prompt, agent.promptAppend].filter(Boolean).join("\n")]
-        : await SystemPrompt.provider(input.model, { sessionID: input.sessionID })
-
-    const stableCallerSystem: string[] = []
-    const volatileCallerSystem: string[] = []
-    input.system.forEach((text, index) => {
-      if (!text) return
-      const label = input.systemLabels?.[index]
-      if (isVolatileSystemBlock(text, label)) {
-        volatileCallerSystem.push(text)
-      } else {
-        stableCallerSystem.push(text)
-      }
-    })
-
-    const sideChatBlocks = await (await import("@/chat/side-chat")).sideChatSystem(input.sessionID)
-    const continuousGoalBlocks = (await import("@/continuous-goal/store")).continuousGoalSystem(input.sessionID)
-    const dynamicRuntimeBlocks = volatileCallerSystem.filter((x) => x)
-
-    const composedStable = [
-      // use agent prompt otherwise provider prompt, unless caller supplied
-      // a complete system prompt for this turn
-      ...providerPrompt,
-      // side-chat identity is immutable for the lifetime of the session
-      ...sideChatBlocks,
-      // continuous-goal contract omits per-turn counters (Step 05b-1) and stays
-      // byte-stable across turns inside the leading cached system[0] prefix
-      ...continuousGoalBlocks,
-      // session-stable custom prompt blocks
-      ...stableCallerSystem,
-    ]
-      .filter((x) => x)
-      .join("\n")
-    const executionPrompt =
-      !completeSystemMode && HelperAgentRegistry.isID(input.agentID)
-        ? composedStable
-        : [composedStable, VERIFICATION_DISCIPLINE].filter(Boolean).join("\n\n")
-    const primaryHeader =
-      !completeSystemMode && PrimaryAssistantRegistry.isID(input.agentID)
-        ? withObservableWorkNarrative(executionPrompt)
-        : executionPrompt
-
-    if (dynamicRuntimeBlocks.length === 0) {
-      return [primaryHeader]
-    }
-    return [primaryHeader, dynamicRuntimeBlocks.join("\n\n")]
-  }
+  export const composeSystem = composeSystemPrompt
 
   export function streamRequestIdentity(input: Pick<StreamInput, "user" | "requestID" | "agentID" | "model">) {
     const requestID = input.user?.id ?? input.requestID
@@ -250,7 +173,7 @@ export namespace LLM {
 
   /** Prepare once; budget inspection and transmission consume this exact request. */
   export async function prepare(input: StreamInput): Promise<PreparedStream> {
-    const onUsageRecorded = (await import("@/continuous-goal/store")).captureContinuousGoalUsage(input.sessionID)
+    const onUsageRecorded = input.onUsageRecorded ?? captureSessionUsageHook(input.sessionID)
     const streamRequest = streamRequestIdentity(input)
     const requestID = streamRequest.requestID
     const config = input.config ?? (await EffectiveConfig.effective({ sessionID: input.sessionID }))
@@ -276,8 +199,9 @@ export namespace LLM {
       Auth.get(input.model.providerID),
     ])
 
-    const system = await composeSystem({ ...input, agent, sessionID: input.sessionID })
-    system[0] = [system[0], SystemPrompt.requestLanguage()].filter(Boolean).join("\n\n")
+    const system = input.systemPrecomposed
+      ? [...input.system]
+      : await assembleRequestSystemPrompt({ ...input, agent, sessionID: input.sessionID })
 
     const header = system[0]
     await Plugin.trigger(
@@ -402,7 +326,7 @@ export namespace LLM {
               // here as the diagnostic view, and fingerprint the final joined string
               // separately so plugins/provider modes cannot create an invisible
               // physical divergence.
-              system: input.runtimeSystemMode === "complete" ? input.system : system,
+              system: input.runtimeSystemMode === "complete" ? (input.diagnosticSystem ?? input.system) : system,
               systemLabels: input.runtimeSystemMode === "complete" ? input.systemLabels : undefined,
               physicalSystemText: systemText,
               messages: requestMessages,

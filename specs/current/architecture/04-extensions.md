@@ -1568,5 +1568,11 @@ Task 根负责者生产的验收缺口在现有 Mission acceptance ledger 中使
 
 `src/runtime/extension-host.ts` 提供业务无关的单一可逆扩展容器 `ExtensionHost`（经 `check:module-topology` 机械禁止导入任何编排/引擎/任务/专家团模块并列入 `cleanImportEntrypoints`）：
 
-- **可逆注册与 LIFO（Last-In, First-Out，后进先出）回收**：所有内置 Auth Plugin、项目 JS Plugin、`builtin:declarative-hooks` 与 `builtin:plugin-bus-bridge` 统一通过 `ExtensionDescriptor.register(ctx)` 挂入当前 `Instance` 的 `ExtensionHost`。任一扩展注册中途抛错时自动按 LIFO 逆序回滚其已登记的全部副作用；调用 `unregister`、`reload` 或 `Instance.dispose()` 时，按注册逆序自动释放所有 hook、service、tool provider、Bus 监听与 `DeclarativeHooks` 文件缓存，杜绝跨实例泄漏。
-- **统一生命周期总线**：`Plugin.trigger` 直接委托给当前实例 `ExtensionHost.triggerHook`，不再维护独立的插件循环与声明式钩子胶水桥。
+- **可逆注册与 LIFO（Last-In, First-Out，后进先出）回收**：所有内置 Auth Plugin、项目 JS Plugin、`Plugin.services()`、`builtin:declarative-hooks` 与 `builtin:plugin-bus-bridge` 统一通过 `ExtensionDescriptor.register(ctx)`（含 `ctx.registerService`）挂入当前 `Instance` 的 `ExtensionHost`。任一扩展注册中途抛错时自动按 LIFO 逆序回滚其已登记的全部副作用；调用 `unregister`、`reload` 或 `Instance.dispose()` 时，按注册逆序自动释放所有 hook、service、tool provider、Bus 监听与 `DeclarativeHooks` 文件缓存，杜绝跨实例泄漏。
+- **统一生命周期总线**：`Plugin.trigger`、`Plugin.dispatchLifecycleHook` 与 `src/hooks/runtime.ts`（`registerExtensionHostHookDispatcher` / `dispatchLifecycleHook`）将全部运行期生命周期事件（`session.created`、`session.idle`、`session.compacted`、`tool.execute.before/after`、`permission.asked/replied`、`subagent.start/stop`）收敛至当前实例 `ExtensionHost.triggerHook`，不再存在绕过 `ExtensionHost` 直调声明式钩子的旁路。
+
+## 默认工具面收敛与 `EditTool` 契约
+
+- **`conversation:coding` 核心 14 工具常驻面（`src/capability/routine-tools.ts`）**：`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS` 将 `coding` 对话常驻工具面收口为 14 个核心通用工具（`bash`、`capability_search`、`delegate_agent`、`edit`、`glob`、`process`、`question`、`read`、`search_code`、`skill`、`todo`、`webfetch`、`websearch`、`write`）；其余授权专有/扩展工具继续保持 `discover_execute`，通过 `capability_search` 按需单调追加激活。
+- **规划工具收敛**：重复的 `planner` 工具已下线，规划任务统一使用 `todo`；`TaskPlanTable`、只读 `TaskPlan.list/toMarkdown` 与 `TaskPlan.Event.Updated` 保留以兼容历史数据库记录与只读 OpenAPI/SDK 投影。
+- **`EditTool` 有界统一 diff 回显**：`src/tool/edit.ts` 保持精确字面匹配编辑契约，并在返回给模型的 `output` 中附加有界统一 diff 片段（上限 40 行 / 4,000 字符），避免模型盲猜编辑结果。

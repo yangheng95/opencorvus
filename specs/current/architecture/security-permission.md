@@ -31,9 +31,25 @@ mounted Skill metadata, `SKILL.md` instructions, and bundled supporting files, s
 and `CapabilityRules` remain enforced. External non-builtin Tools named `skill` or
 `mission_skill` retain their own provider authorization.
 
+The built-in `run_script` Tool is likewise classified as an observation-only built-in
+matching its isolated QuickJS WebAssembly read-only sandbox; every bridged host call
+inside `invokeBridgedTool` enforces active `executionSurface` visibility, passes through
+`PermissionAuthority`, and fires `tool.execute.before` / `tool.execute.after` hooks.
+
 ## Exact scope and decisions
 
-The invocation descriptor binds provider kind and identity, provider/config digest, Tool identity, effect class, redacted normalized arguments, an exact argument hash, and a scope-schema version. Any material change produces a new fingerprint and therefore a new request.
+The invocation descriptor binds provider kind and identity, provider/config digest, Tool identity, effect class, redacted normalized arguments, an exact argument hash, and a scope-schema version (`scopeVersion: "3"` for new requests, preserving full validation of historical `v2` ledger rows with zero schema migration). Any material change produces a new exact `fingerprint` (`sha256(scope)`) for `allow_once`, `deny`, `attempt_id`, and exact continuation recovery.
+
+Alongside the exact `resource` and `fingerprint`, `v3` scopes compute a normalized reusable capability pattern (`grant_pattern` and `grant_key`) used by `allow_task` and `allow_project` grants:
+
+- workspace `edit` / `write`: `filesystem_workspace` (workspace root);
+- external `read` / `glob` / `search_code` / `list`: `filesystem_path` (canonical target path, allowing pagination/offset reuse);
+- parsed `bash` (`parse_mode: "ast"`): `shell_prefix` (`working_directory` + `BashArity.prefix`); unparseable commands degrade safely to `parse_mode: "raw"` instead of throwing on `tree-sitter-bash` parse errors;
+- built-in `webfetch`: `network_origin` (normalized `origin`);
+- non-destructive external/provider tools: `tool_operation` / `tool_action` / `provider_tool`;
+- `destructive`, `credential_release`, and `parse_mode: "raw"` shell invocations set `grant_pattern: null` and never create reusable grants (only `allow_once` / `deny`).
+
+`activeGrant` pushes SQL index filters onto `permission_ledger` before validating candidate grant chains, avoiding full-project table scans.
 
 Local operations use a filesystem descriptor only when their invocation identifies
 actual canonical filesystem paths. Operations with structured resources, including
@@ -47,8 +63,8 @@ presentation. Existing immutable requests retain their original scope.
 `Ask me` can offer:
 
 - `allow_once`: the exact invocation;
-- `allow_task`: the exact typed scope within the owning Task;
-- `allow_project`: the exact typed scope within the project, only for canonical built-in local reads and a normalized built-in `webfetch` endpoint;
+- `allow_task`: the `v3` typed capability pattern (`grant_key`) within the owning Task (or exact scope for historical `v2` rows);
+- `allow_project`: the `v3` typed capability pattern (`grant_key`) within the project, only for canonical built-in local reads, workspace edits, and a normalized built-in `webfetch` origin (never for `destructive`, `credential_release`, or `raw` shell);
 - `deny`: the exact request.
 
 Destructive, credential-release, and general external-effect operations cannot receive project-wide grants. Revocation appends a ledger fact and prevents later grant use. Project deletion appends an `expired` fact for every still-active project-wide grant inside the same fenced database transaction that deletes the Project row. A same-path Project occurrence may reuse durable Project identity, but it cannot inherit reusable authorization across that explicit deletion boundary.
@@ -59,7 +75,7 @@ Destructive, credential-release, and general external-effect operations cannot r
 
 Invocation execution follows a strict **fast/slow dual path**:
 
-- **Non-blocking fast path** (`full_access` mode without a matching `deny` rule, or static `permission_rules` `allow`/`deny`, for non-MCP invocations outside `exactContinuation` recovery when no prior ledger row exists for that `request_id`): commits the immutable audit facts in **one single `Database.immediateTransaction`** (`[requested, denied]` + `Replied` outbox on static deny; `[requested, allowed_once, stale]` + optional `Replied` outbox on static allow / `full_access`) and executes directly without acquiring `control_leases`, spawning lease-renewal timers, writing `execution_started`/`execution_succeeded`, or serializing full tool outputs into `permission_execution_result`. Because the request carries both its decision slot and slotless `stale` retirement immediately, startup continuation scans skip it in O(1) while `permission_ledger` retains the complete immutable audit record.
+- **Non-blocking fast path** (`full_access` mode without a matching `deny` rule, or static `permission_rules` `allow`/`deny`, for non-MCP invocations outside `exactContinuation` recovery when no prior ledger row exists for that `request_id`): commits the immutable audit facts in **one single `Database.immediateTransaction`** (`[requested, denied]` + `Replied` outbox on static deny; `[requested, allowed_once, stale]` with factual reason `"admitted without blocking continuation"` + optional `Replied` outbox on static allow / `full_access`) and executes directly without acquiring `control_leases`, spawning lease-renewal timers, writing `execution_started`/`execution_succeeded`, or serializing full tool outputs into `permission_execution_result`. Because the request carries both its decision slot and slotless `stale` retirement immediately, startup continuation scans skip it in O(1) while `permission_ledger` retains the complete immutable audit record.
 - **Blocking / protocol-task slow path** (`ask` mode requiring human confirmation or reusable saved grants, `exactContinuation` cross-process recovery, MCP/MCP-App tools that may emit protocol tasks via `requireMcpExecutionContext`/`recordMcpTask`, or replays of pre-existing ledger requests): retains the complete durable request, `Event.Asked` pause, `control_leases` physical liveness fencing, `execution_started`, `permission_execution_result` at-most-once replay, and `execution_succeeded`/`execution_failed`/`outcome_unknown` crash recovery.
 - The protocol-task path also applies to the `browser` and `computer` provider kinds and to projected MCP tools. The resolver supplies the execution-context requirement from their exact MCP binding while preserving the stored provider kind and invocation identity.
 
@@ -223,3 +239,4 @@ permission approval does not widen it.
   continuation recovery. A subsequent retirement failure follows that public error contract;
   it does not revoke or roll back the already committed operator decision.
 - Query metric evaluators remain typed named projections rather than arbitrary Structured Query Language (SQL).
+- **Default Operating System (OS) Sandbox (`src/sandbox/index.ts`)**: `SandboxPolicy` records `modeSource: "explicit" | "default"`. When neither `sandbox.mode` nor `OPENCORVUS_SANDBOX_MODE` is configured, OpenCorvus defaults to `workspace-write` (`modeSource: "default"`): macOS (`seatbelt`) and Linux (`bubblewrap`) apply OS-level workspace write isolation, while Windows enforces application-layer workspace write protection and gracefully falls back to `windows-process-tree-only` for `bash` shell wrapping without throwing `SandboxUnavailableError`. Explicit `sandbox.mode` or `OPENCORVUS_SANDBOX_MODE` retains strict fail-closed semantics (`SandboxUnavailableError` when OS kernel isolation is unavailable).

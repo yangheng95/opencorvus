@@ -61,24 +61,12 @@ async function processSearch(input: {
 }) {
   const stream = mockPreparedStream(async (streamInput) => {
     const search = streamInput.tools.capability_search
-    if (!search?.execute) throw new Error("Processor test has no capability_search Tool.")
+    if (!search) throw new Error("Processor test has no capability_search Tool.")
     return {
       stream: (async function* () {
         yield { type: "start" }
         for (const call of input.calls) {
           yield { type: "tool-call", toolCallId: call.callID, toolName: "capability_search", input: call.params }
-          const output = await search.execute(call.params, {
-            toolCallId: call.callID,
-            messages: streamInput.messages,
-            abortSignal: streamInput.abort,
-          })
-          yield {
-            type: "tool-result",
-            toolCallId: call.callID,
-            toolName: "capability_search",
-            input: call.params,
-            output,
-          }
         }
         yield {
           type: "finish-step",

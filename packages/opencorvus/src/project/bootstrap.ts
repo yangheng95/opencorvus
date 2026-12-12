@@ -1,43 +1,12 @@
 import { Plugin } from "../plugin"
-import { FileWatcher } from "../file/watcher"
 import { File } from "../file"
-import { Project } from "./project"
-import { Bus } from "../bus"
-import { Command } from "../command"
 import { Instance } from "./instance"
-import { Vcs } from "./vcs"
 import { Log } from "@/util/log"
-import { ProjectGC } from "./gc"
-import { recoverTaskArtifactsDuringBootstrap } from "@/task-artifact/recovery"
-import { WorktreeGC } from "../worktree/gc"
 import { Truncate } from "../tool/truncation"
-import { AutomationService } from "../scheduler/automation-service"
-import { EventService } from "../scheduler/event-service"
-import { EngineService } from "@/task-api"
-import { EngineEventLog } from "@/engine/event-log"
-import { EngineInteraction } from "@/engine/interaction"
-import { ChannelSupervisor } from "@/channel/supervisor"
 import { Config } from "@/config/config"
-import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
-import { TerminalProfile } from "@/system-terminal/profile"
-import { ensureMissionCallerReceiptBridge } from "@/mission/caller-receipt"
 import { ProjectOpenLifecycle } from "./open-lifecycle"
-import {
-  configureTaskCancellationReconciler,
-  configureTaskIngressRunner,
-  reconcileTaskControlPlane,
-} from "@/engine/task-root-ingress-delivery"
-import { runTaskLoop } from "@/orchestrator/loop"
 import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
-import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { markConversationCapabilityTransactionalInit } from "@/conversation/capability-transaction"
-import { PermissionAuthority } from "@/permission/authority"
-import { ProjectMemoryOrganizer } from "@/memory/project-memory-organizer"
-import { reconcileBuildObservationCleanups } from "@/engine/build-observation-cleanup"
-import { SessionWake } from "@/session/wake"
-import { SchedulerMessageDeliveryService } from "@/protocol/scheduler-message"
-import { initializeContinuousGoals } from "@/continuous-goal/controller"
-import { initializeMissionProjectReconciliation } from "@/engine/host-recovery"
 import { resolveRuntimeProfile } from "@/runtime/extension-host"
 
 async function validateInstanceConversationCapabilities() {
@@ -58,11 +27,17 @@ async function validateInstanceConversationCapabilities() {
 }
 
 async function reconcileRequestedTaskCancellation(taskID: string): Promise<void> {
+  const { EngineService } = await import("@/task-api")
   await EngineService.reconcilePendingTaskCancellation(taskID)
 }
 
 /** Existing cleanup drivers retain accepted stop intents without admitting model work. */
 export async function initializeProjectCleanupControl(): Promise<void> {
+  const [{ configureTaskCancellationReconciler, reconcileTaskControlPlane }, { initializeMissionProjectReconciliation }] =
+    await Promise.all([
+      import("@/engine/task-root-ingress-delivery"),
+      import("@/engine/host-recovery"),
+    ])
   configureTaskCancellationReconciler(reconcileRequestedTaskCancellation)
   initializeMissionProjectReconciliation()
   await reconcileTaskControlPlane()
@@ -83,24 +58,62 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
 
   if (!profile.features.taskControlPlane) {
     // cli-minimal mounts only core AgentLoop, tools, SessionEventLog, Plugin/Hooks,
-    // File, and Truncate — zero FileWatcher, VCS, GC, Scheduler, Channel, or
-    // Task/Mission control-plane background daemons.
+    // File, and Truncate — zero Studio control-plane static imports or background daemons.
     return
   }
+
+  const [
+    { EngineService },
+    { SchedulerMessageDeliveryService },
+    { SessionWake },
+    { configureTaskIngressRunner },
+    { runTaskLoop },
+    { recoverTaskArtifactsDuringBootstrap },
+    { ensureTaskMessageProtocolBridge },
+    { ensureSessionProtocolBridge },
+    { ensureMissionCallerReceiptBridge },
+    { Bus },
+    { reconcileBuildObservationCleanups },
+    { EngineEventLog },
+    { EngineInteraction },
+    { PermissionAuthority },
+    { Command },
+    { Project },
+  ] = await Promise.all([
+    import("@/task-api"),
+    import("@/protocol/scheduler-message"),
+    import("@/session/wake"),
+    import("@/engine/task-root-ingress-delivery"),
+    import("@/orchestrator/loop"),
+    import("@/task-artifact/recovery"),
+    import("@/orchestrator/protocol/message-bridge"),
+    import("@/protocol/session-mirror"),
+    import("@/mission/caller-receipt"),
+    import("../bus"),
+    import("@/engine/build-observation-cleanup"),
+    import("@/engine/event-log"),
+    import("@/engine/interaction"),
+    import("@/permission/authority"),
+    import("../command"),
+    import("./project"),
+  ])
 
   EngineService.bindTaskExecutionDirectoryInitializer(InstanceBootstrap)
   SchedulerMessageDeliveryService.bindSessionWake(SessionWake)
   SchedulerMessageDeliveryService.bindTaskDeliveryMaterializer(EngineService.materializeClaimedSchedulerMessageToTask)
   configureTaskIngressRunner(runTaskLoop)
   if (profile.features.fileWatcher) {
+    const { FileWatcher } = await import("../file/watcher")
     await ProjectOpenLifecycle.stage("file-watcher.init", lifecycleContext, () => FileWatcher.init())
   }
   if (profile.features.vcs) {
+    const { Vcs } = await import("./vcs")
     await ProjectOpenLifecycle.stage("vcs.init", lifecycleContext, () => Vcs.init())
   }
   if (profile.features.backgroundGC) {
     // ProjectGC removes only orphan snapshot/session-diff caches. User-owned
     // Project rows and their Task runtime trees require explicit destruction.
+    const { ProjectGC } = await import("./gc")
     ProjectGC.init()
   }
   const taskArtifactRecovery = await ProjectOpenLifecycle.stage(
@@ -121,16 +134,23 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   if (profile.features.backgroundGC) {
     // Periodic sweep of unbound Task dispatch worktrees proven clean, old, and free of
     // in-transit commits.
+    const { WorktreeGC } = await import("../worktree/gc")
     WorktreeGC.init()
   }
   if (profile.features.schedulers) {
+    const [{ AutomationService }, { EventService }] = await Promise.all([
+      import("../scheduler/automation-service"),
+      import("../scheduler/event-service"),
+    ])
     AutomationService.init()
     EventService.init({ sessionWake: SessionWake })
   }
   if (profile.features.continuousGoals) {
+    const { initializeContinuousGoals } = await import("@/continuous-goal/controller")
     initializeContinuousGoals()
   }
   if (profile.features.memoryOrganizer) {
+    const { ProjectMemoryOrganizer } = await import("@/memory/project-memory-organizer")
     ProjectMemoryOrganizer.init()
   }
   // Durable subscribers must exist before any persisted outbox occurrence is
@@ -171,31 +191,37 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   // config, but neither is required to open a Project. Letting either failure
   // propagate would mean an uninstalled shell or a broken channel adapter
   // makes the whole Project permanently unopenable.
-  await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
-    try {
-      await TerminalProfile.ensureProjectDefaultProfile()
-    } catch (error) {
-      // A host without a resolvable shell is an explicit degraded terminal
-      // outcome. Config commit or runtime-settlement failures are not: they
-      // must fail this stage so Instance rollback remains the one cleanup
-      // authority instead of reporting a partially committed stage complete.
-      if (!(error instanceof TerminalProfile.ConfigError)) throw error
-      Log.Default.warn("default terminal profile unavailable; Project opens without one", {
-        ...lifecycleContext,
-        error: error.message,
-      })
-    }
-  })
-  await ProjectOpenLifecycle.stage("channel-supervisor.sync", lifecycleContext, async () => {
-    try {
-      await ChannelSupervisor.sync(await Config.get())
-    } catch (error) {
-      Log.Default.error("managed channel runtime sync failed; Project opens without it", {
-        ...lifecycleContext,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
-  })
+  if (profile.features.terminalProfile) {
+    const { TerminalProfile } = await import("@/system-terminal/profile")
+    await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
+      try {
+        await TerminalProfile.ensureProjectDefaultProfile()
+      } catch (error) {
+        // A host without a resolvable shell is an explicit degraded terminal
+        // outcome. Config commit or runtime-settlement failures are not: they
+        // must fail this stage so Instance rollback remains the one cleanup
+        // authority instead of reporting a partially committed stage complete.
+        if (!(error instanceof TerminalProfile.ConfigError)) throw error
+        Log.Default.warn("default terminal profile unavailable; Project opens without one", {
+          ...lifecycleContext,
+          error: error.message,
+        })
+      }
+    })
+  }
+  if (profile.features.channelSupervisor) {
+    const { ChannelSupervisor } = await import("@/channel/supervisor")
+    await ProjectOpenLifecycle.stage("channel-supervisor.sync", lifecycleContext, async () => {
+      try {
+        await ChannelSupervisor.sync(await Config.get())
+      } catch (error) {
+        Log.Default.error("managed channel runtime sync failed; Project opens without it", {
+          ...lifecycleContext,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    })
+  }
   Bus.subscribe(Command.Event.Executed, async (payload) => {
     if (payload.properties.name === Command.Default.INIT) {
       await Project.setInitialized(Instance.project.id)

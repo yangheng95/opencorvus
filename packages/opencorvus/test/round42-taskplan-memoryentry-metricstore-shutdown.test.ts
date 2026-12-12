@@ -26,15 +26,21 @@ describe("Round 42: TaskPlan.toMarkdown cyclic parent_id safety", () => {
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "root", title: "Cycle safety" })
-        const first = TaskPlan.add({ sessionID: session.id, goal: "Cycle A", priority: 2 })
-        const second = TaskPlan.add({ sessionID: session.id, goal: "Cycle B", parentID: first.id, priority: 1 })
-        Database.use((db) =>
-          db.update(TaskPlanTable).set({ parent_id: second.id }).where(eq(TaskPlanTable.id, first.id)).run(),
-        )
+        const firstID = Identifier.ascending("task")
+        const secondID = Identifier.ascending("task")
+        Database.transaction((db) => {
+          db.insert(TaskPlanTable)
+            .values([
+              { id: firstID, session_id: session.id, parent_id: null, goal: "Cycle A", priority: 2 },
+              { id: secondID, session_id: session.id, parent_id: firstID, goal: "Cycle B", priority: 1 },
+            ])
+            .run()
+          db.update(TaskPlanTable).set({ parent_id: secondID }).where(eq(TaskPlanTable.id, firstID)).run()
+        })
 
         const markdown = TaskPlan.toMarkdown(session.id)
-        expect(markdown).toContain(`[ ] Cycle A [${first.id}]`)
-        expect(markdown).toContain(`  [ ] Cycle B [${second.id}]`)
+        expect(markdown).toContain(`[ ] Cycle A [${firstID}]`)
+        expect(markdown).toContain(`  [ ] Cycle B [${secondID}]`)
       },
     })
   })

@@ -8,6 +8,33 @@ export type RuntimeDeclarativeHookInput = Omit<
   "inlineHooks" | "projectInlineHooks" | "trustedProjects" | "trustProjectHooks"
 >
 
+type ExtensionHostLifecycleDispatcher = (input: RuntimeDeclarativeHookInput) => Promise<void>
+
+const extensionHostDispatchers = new Map<string, ExtensionHostLifecycleDispatcher>()
+
+function normalizeProjectKey(dir: string): string {
+  return Filesystem.normalizeForCompare(Filesystem.resolve(dir))
+}
+
+/**
+ * Bind an active Instance's ExtensionHost to the unified lifecycle hook bus so
+ * every lifecycle hook (`session.start/stop/end`, `permission.request`,
+ * `notification`, `tool.execute.failure`, `subagent.stop`) flows through
+ * ExtensionHost without introducing circular module imports.
+ */
+export function registerExtensionHostHookDispatcher(
+  projectDir: string,
+  dispatcher: ExtensionHostLifecycleDispatcher,
+): () => void {
+  const key = normalizeProjectKey(projectDir)
+  extensionHostDispatchers.set(key, dispatcher)
+  return () => {
+    if (extensionHostDispatchers.get(key) === dispatcher) {
+      extensionHostDispatchers.delete(key)
+    }
+  }
+}
+
 /**
  * Single runtime dispatch boundary for declarative lifecycle hooks.
  * Resolves user-global hooks and the global-only `trusted_hook_projects`
@@ -20,10 +47,7 @@ export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHo
   if (input.projectDir) {
     try {
       const active = ProjectInstanceContext.use()
-      if (
-        Filesystem.normalizeForCompare(Filesystem.resolve(active.directory)) ===
-        Filesystem.normalizeForCompare(Filesystem.resolve(input.projectDir))
-      ) {
+      if (normalizeProjectKey(active.directory) === normalizeProjectKey(input.projectDir)) {
         projectInlineHooks = (await Config.getProject().catch(() => undefined))?.hooks
       }
     } catch {
@@ -36,4 +60,29 @@ export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHo
     projectInlineHooks,
     trustedProjects: globalConfig?.trusted_hook_projects ?? [],
   })
+}
+
+/**
+ * Unified lifecycle hook entry point. Routes through the active project's
+ * ExtensionHost (invoking JS Plugins + DeclarativeHooks in one bus) when bound,
+ * and falls back cleanly to standalone declarative dispatch outside an active
+ * Instance (e.g., post-disposal `session.end` or cross-project worker stop).
+ */
+export async function dispatchLifecycleHook(input: RuntimeDeclarativeHookInput): Promise<void> {
+  let targetDir = input.projectDir
+  if (!targetDir) {
+    try {
+      targetDir = ProjectInstanceContext.use().directory
+    } catch {
+      targetDir = undefined
+    }
+  }
+  if (targetDir) {
+    const dispatcher = extensionHostDispatchers.get(normalizeProjectKey(targetDir))
+    if (dispatcher) {
+      await dispatcher({ ...input, projectDir: targetDir })
+      return
+    }
+  }
+  await dispatchRuntimeDeclarativeHook({ ...input, projectDir: targetDir })
 }
