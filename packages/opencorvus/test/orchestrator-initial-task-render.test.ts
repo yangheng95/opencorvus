@@ -20,6 +20,7 @@ import type { Provider as ProviderType } from "@/provider/provider"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "./fixture/prepared-stream"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { SessionPrompt } from "@/session/prompt"
 import { EngineService } from "@/task-api"
@@ -161,12 +162,7 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
           partFromToolCall() {
             return undefined
           },
-          async process(processInput: {
-            system: string[]
-            systemLabels?: string[]
-            tools: Record<string, unknown>
-            toolChoice?: "auto" | "required" | "none" | { type: "tool"; toolName: string }
-          }) {
+          process: withPreparedProcessorStep(async (processInput) => {
             providerSteps += 1
             const taskID = SessionRuntimeContractStore.get(assistant.sessionID)?.identity.taskID
             if (!taskID) throw new Error("Actual Orchestrator runtime Task identity required")
@@ -218,7 +214,7 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             assistant.time.completed = Date.now()
             await Session.updateMessage(assistant)
             return "stop"
-          },
+          }),
         } as any
       })
 

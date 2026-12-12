@@ -13,6 +13,7 @@ import { SessionControl } from "../../src/session/control"
 import { SessionPrompt } from "../../src/session/prompt"
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionProcessor } from "../../src/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageTable } from "../../src/session/session.sql"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -150,7 +151,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalTurns += 1
               await Session.updatePart({
                 id: Identifier.ascending("part"),
@@ -163,7 +164,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -278,13 +279,13 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalTurns += 1
               assistant.finish = physicalTurns === 1 ? "error" : "stop"
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -350,7 +351,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalTurns += 1
               confirmStarted()
               await released
@@ -365,7 +366,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -445,7 +446,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               started[turnIndex]?.resolve()
               await releases[turnIndex]?.promise
               await Session.updatePart({
@@ -459,7 +460,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -616,7 +617,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               if (turnIndex === 0) {
                 firstStarted.resolve()
                 await releaseFirst.promise
@@ -629,7 +630,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -763,7 +764,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               if (turnIndex === 0) {
                 firstStarted.resolve()
                 await releaseFirst.promise
@@ -776,7 +777,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -906,7 +907,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalTurns += 1
               if (physicalTurns === 1) {
                 firstStarted.resolve()
@@ -924,7 +925,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -1046,13 +1047,13 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalParent = assistant.parentID
               assistant.finish = "stop"
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -1104,7 +1105,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalParents.set(assistant.sessionID, assistant.parentID)
               started.get(assistant.sessionID)!.resolve()
               await releases.get(assistant.sessionID)!.promise
@@ -1112,7 +1113,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -1226,7 +1227,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               observedContext = {
                 sessionID: SessionContext.use().id,
                 directory: Instance.directory,
@@ -1235,7 +1236,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -1279,7 +1280,7 @@ describe("direct Session prompt identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               observedContext = {
                 sessionID: SessionContext.use().id,
                 directory: Instance.directory,
@@ -1296,7 +1297,7 @@ describe("direct Session prompt identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {

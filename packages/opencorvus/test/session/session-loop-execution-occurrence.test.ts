@@ -7,6 +7,7 @@ import type { Provider as ProviderType } from "../../src/provider/provider"
 import { Session } from "../../src/session"
 import { SessionPrompt } from "../../src/session/prompt"
 import { SessionProcessor } from "../../src/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionStatus } from "../../src/session/status"
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionLoop } from "../../src/session/loop"
@@ -115,7 +116,7 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               const occurrence = SessionStatus.executionOccurrence(session.id)
               expect(occurrence?.owner).toBe(input.abort)
               expect(occurrence?.inputMessageID).toBe(assistant.parentID)
@@ -134,7 +135,7 @@ test("SessionLoop binds each accepted user message to its streaming execution oc
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
 
@@ -309,7 +310,7 @@ test("a queued mid-Turn input receives its own reply after the prior multi-step 
       const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => ({
         message: input.assistantMessage,
         partFromToolCall() { return undefined },
-        async process() {
+        process: withPreparedProcessorStep(async () => {
           const assistant = input.assistantMessage
           parents.push(assistant.parentID)
           if (parents.length === 1) {
@@ -328,7 +329,7 @@ test("a queued mid-Turn input receives its own reply after the prior multi-step 
           assistant.time.completed = Date.now()
           await Session.updateMessage(assistant)
           return parents.length < 3 ? "continue" : "stop"
-        },
+        }),
       }) as any)
       try {
         const first = await SessionPrompt.prompt({ sessionID: session.id, author: "user", agent: "chat", model,

@@ -8,6 +8,7 @@ import z from "zod"
 import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "./fixture/prepared-stream"
 import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -467,7 +468,7 @@ async function installPhysicalBuildSpies(options?: { mockProvider?: boolean; rea
       partFromToolCall() {
         return undefined
       },
-      async process() {
+      process: withPreparedProcessorStep(async () => {
         await Session.updatePart({
           id: Identifier.ascending("part"),
           sessionID: assistant.sessionID,
@@ -479,7 +480,7 @@ async function installPhysicalBuildSpies(options?: { mockProvider?: boolean; rea
         assistant.time.completed = Date.now()
         await Session.updateMessage(assistant)
         return "stop"
-      },
+      }),
     } as any
   })
   return {

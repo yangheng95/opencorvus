@@ -13,6 +13,7 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPrompt } from "@/session/prompt"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "./fixture/prepared-stream"
 import { SessionStatus } from "@/session/status"
 import { Database, eq } from "@/storage/db"
 import { EngineArtifactTable, EngineTaskTable } from "@/engine/engine.sql"
@@ -1404,7 +1405,7 @@ describe("Project directory integrity", () => {
         partFromToolCall() {
           return undefined
         },
-        async process() {
+        process: withPreparedProcessorStep(async () => {
           processorStarted()
           await new Promise<never>((_resolve, reject) => {
             const cancel = () => {
@@ -1414,7 +1415,7 @@ describe("Project directory integrity", () => {
             if (input.abort.aborted) cancel()
             else input.abort.addEventListener("abort", cancel, { once: true })
           })
-        },
+        }),
       } as any
     })
     let terminalLifecycle: ReturnType<typeof ProtocolStore.latestTaskEvent>

@@ -11,6 +11,7 @@ import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const testModel = { providerID: "test", modelID: "inbox-http-mock" }
@@ -185,7 +186,7 @@ describe("Session inbox HTTP and SSE routes", () => {
           const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
           const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
             message: createInput.assistantMessage,
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               await Session.updatePart({
                 id: Identifier.ascending("part"),
                 sessionID: session.id,
@@ -197,7 +198,7 @@ describe("Session inbox HTTP and SSE routes", () => {
               createInput.assistantMessage.time.completed = Date.now()
               await Session.updateMessage(createInput.assistantMessage)
               return "stop" as const
-            },
+            }),
           })) as any)
 
           try {

@@ -31,6 +31,7 @@ import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "./fixture/prepared-stream"
 import { SessionPromptState } from "@/session/prompt/state"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
@@ -307,7 +308,7 @@ test.each([false, true])(
           partFromToolCall() {
             return undefined
           },
-          async process() {
+          process: withPreparedProcessorStep(async () => {
             if (withRepair) {
               const source = await MessageStore.get({ sessionID: assistant.sessionID, messageID: assistant.parentID })
                 const text = source.parts
@@ -330,7 +331,7 @@ test.each([false, true])(
             assistant.time.completed = Date.now()
             await Session.updateMessage(assistant)
             return firstStep ? "continue" : "stop"
-          },
+          }),
         } as any
       })
 

@@ -10,6 +10,7 @@ import { SessionEventLog } from "@/session/event-log"
 import { Identifier } from "@/id/id"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionWake } from "@/session/wake"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { GlobalCreationAllocationTable, ProjectTable } from "@/project/project.sql"
@@ -143,7 +144,7 @@ describe("global Chat start API", () => {
         partFromToolCall() {
           return undefined
         },
-        async process() {
+        process: withPreparedProcessorStep(async () => {
           physicalTurns += 1
           firstAssistantStarted.resolve()
           await assistantGate
@@ -158,7 +159,7 @@ describe("global Chat start API", () => {
           assistant.time.completed = Date.now()
           await Session.updateMessage(assistant)
           return "stop"
-        },
+        }),
       } as any
     })
     try {

@@ -12,6 +12,7 @@ import { serverErrorResponse } from "../../src/server/error-handler"
 import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
 import { SessionProcessor } from "../../src/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 const model = { providerID: "test", modelID: "direct-session-command" }
@@ -79,7 +80,7 @@ describe("public Session command identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalTurns += 1
               await Session.updatePart({
                 id: Identifier.ascending("part"),
@@ -92,7 +93,7 @@ describe("public Session command identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {
@@ -178,7 +179,7 @@ describe("public Session command identity", () => {
             partFromToolCall() {
               return undefined
             },
-            async process() {
+            process: withPreparedProcessorStep(async () => {
               physicalTurns += 1
               await Session.updatePart({
                 id: Identifier.ascending("part"),
@@ -191,7 +192,7 @@ describe("public Session command identity", () => {
               assistant.time.completed = Date.now()
               await Session.updateMessage(assistant)
               return "stop"
-            },
+            }),
           } as any
         })
         try {

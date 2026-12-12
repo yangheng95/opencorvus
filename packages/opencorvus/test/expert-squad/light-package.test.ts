@@ -54,6 +54,7 @@ import { Session } from "../../src/session"
 import { SessionLoop } from "../../src/session/loop"
 import { Message } from "../../src/session/message"
 import { SessionProcessor } from "../../src/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SkillMount } from "../../src/skill/mounts"
 import { CapabilitySearchTool } from "../../src/tool/capability-search"
 import { CapabilitySearchInput } from "../../src/capability/descriptor"
@@ -527,11 +528,7 @@ describe("Light Expert Squad package", () => {
             const processor = createProcessor(input)
             return {
               ...processor,
-              async process(streamInput: {
-                agentID: string
-                agent: Parameters<typeof SessionLoop.resolveTools>[0]["agent"]
-                tools: Parameters<typeof RequestBudget.estimateToolPayload>[0]
-              }) {
+              process: withPreparedProcessorStep(async (streamInput) => {
                 try {
                   workerPhases.set(assistant.sessionID, "processor-entered")
                   if (Object.hasOwn(agentRoles, streamInput.agentID)) {
@@ -689,7 +686,7 @@ describe("Light Expert Squad package", () => {
                   rejectAllStarted(error)
                   throw error
                 }
-              },
+              }),
             } as any
           })
 

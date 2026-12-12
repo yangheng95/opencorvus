@@ -7,6 +7,7 @@ import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionLoop } from "@/session/loop"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { goalContinuationFrontier } from "@/continuous-goal/controller"
@@ -185,7 +186,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
 
         const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
           message: createInput.assistantMessage,
-          async process(processInput: any) {
+          process: withPreparedProcessorStep(async (processInput) => {
             callCount += 1
             const messages = await Session.messages({ sessionID: session.id })
             const lastUser = messages.findLast((m) => m.info.role === "user")!
@@ -231,7 +232,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             createInput.assistantMessage.time.completed = now
             await Session.updateMessage(createInput.assistantMessage)
             return "stop" as const
-          },
+          }),
         })) as any)
 
         try {

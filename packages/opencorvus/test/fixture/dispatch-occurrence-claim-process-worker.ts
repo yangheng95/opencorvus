@@ -24,6 +24,7 @@ import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deplo
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
+import { withPreparedProcessorStep } from "./prepared-stream"
 import { Database, eq } from "@/storage/db"
 import fs from "node:fs"
 import path from "node:path"
@@ -90,7 +91,7 @@ SessionProcessor.create = ((input: Parameters<typeof SessionProcessor.create>[0]
   return {
     message: assistant,
     partFromToolCall() { return undefined },
-    async process() {
+    process: withPreparedProcessorStep(async () => {
       if (mode === "execute-takeover-held") {
         fs.writeFileSync(path.join(barrierPath!, "worker-ready.json"), "ready")
         await waitForBarrierFile("worker-release")
@@ -106,7 +107,7 @@ SessionProcessor.create = ((input: Parameters<typeof SessionProcessor.create>[0]
       assistant.time.completed = Date.now()
       await Session.updateMessage(assistant)
       return "stop"
-    },
+    }),
   } as ReturnType<typeof SessionProcessor.create>
 }) as typeof SessionProcessor.create
 

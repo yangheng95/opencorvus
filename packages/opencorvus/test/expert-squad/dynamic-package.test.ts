@@ -41,6 +41,7 @@ import { Session } from "../../src/session"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
+import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionStatus } from "../../src/session/status"
 import { Database, eq } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -455,7 +456,7 @@ describe("Dynamic Expert Squad package", () => {
               partFromToolCall() {
                 return undefined
               },
-              async process() {
+              process: withPreparedProcessorStep(async () => {
                 starts++
                 if (starts === 2) resolveStarted()
                 await release
@@ -472,7 +473,7 @@ describe("Dynamic Expert Squad package", () => {
                 finishes++
                 if (finishes === 2) resolveFinished()
                 return "stop"
-              },
+              }),
             } as any
           })
 
