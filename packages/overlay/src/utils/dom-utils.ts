@@ -59,14 +59,14 @@ import { isReadingViewportVisible, observeReadingViewport } from "./top-layer"
 const BOTTOM_TOLERANCE = 8
 const PROGRAM_TOLERANCE = 2
 const TRANSCRIPT_READING_EVENT = "opencorvus:transcript-reading"
-const TRANSCRIPT_REPLY_EVENT = "opencorvus:transcript-reply"
+const TRANSCRIPT_ACTION_EVENT = "opencorvus:transcript-action"
 
-type TranscriptReply = { follow?: () => void }
+type TranscriptAction = { follow?: () => void }
 
-/** Capture the owning viewport before an accepted reply replaces the card. */
-export function captureTranscriptReplyFollow(element: HTMLElement): (() => void) | undefined {
-  const detail: TranscriptReply = {}
-  element.dispatchEvent(new CustomEvent(TRANSCRIPT_REPLY_EVENT, { bubbles: true, detail }))
+/** Capture the live edge before a reply or stop replaces the active card. */
+export function captureTranscriptActionFollow(element: HTMLElement): (() => void) | undefined {
+  const detail: TranscriptAction = {}
+  element.dispatchEvent(new CustomEvent(TRANSCRIPT_ACTION_EVENT, { bubbles: true, detail }))
   return detail.follow
 }
 
@@ -189,12 +189,12 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     syncFollowLockAttribute()
   }
 
-  function onReply(event: Event) {
+  function onTranscriptAction(event: Event) {
     event.stopPropagation()
     if (!ownsTranscriptInput(event.target) || fullscreenReturnPending || restoreTop !== null ||
       distanceFromBottom() > BOTTOM_TOLERANCE) return
     const revision = ++readingRevision
-    const { detail } = event as CustomEvent<TranscriptReply>
+    const { detail } = event as CustomEvent<TranscriptAction>
     detail.follow = () => {
       if (disposed || revision !== readingRevision || pauseCoveredViewport() || fullscreenReturnPending) return
       opts.onFollowRequested()
@@ -444,7 +444,7 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
 
   el.addEventListener("wheel", onWheel, { passive: true })
   el.addEventListener(TRANSCRIPT_READING_EVENT, onReadingIntent)
-  el.addEventListener(TRANSCRIPT_REPLY_EVENT, onReply)
+  el.addEventListener(TRANSCRIPT_ACTION_EVENT, onTranscriptAction)
   el.addEventListener("focusin", onFocusIn)
   // Record reading intent before a caller handles and prevents the key's default
   // action. Controller recreation must not change that ordering.
@@ -482,7 +482,7 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
       retirePositionRestore()
       el.removeEventListener("wheel", onWheel)
       el.removeEventListener(TRANSCRIPT_READING_EVENT, onReadingIntent)
-      el.removeEventListener(TRANSCRIPT_REPLY_EVENT, onReply)
+      el.removeEventListener(TRANSCRIPT_ACTION_EVENT, onTranscriptAction)
       el.removeEventListener("focusin", onFocusIn)
       el.removeEventListener("keydown", onKeyDown, true)
       el.removeEventListener("pointerdown", onPointerDown)

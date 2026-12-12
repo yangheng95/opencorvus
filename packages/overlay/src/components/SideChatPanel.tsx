@@ -35,7 +35,7 @@ import { quotedPrompt, type Quotation } from "../services/quotation"
 import type { SubagentConversationTranscript, SubagentTranscriptMessage } from "../services/subagent-conversation"
 import { formatErrorDetails } from "../services/diagnostics"
 import { subscribeWorkLedgerChanges } from "../services/sse"
-import { pauseAutoScrollForReading, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
+import { captureTranscriptActionFollow, pauseAutoScrollForReading, setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
 import { captureConversationReadingAnchor, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import { assistantMessageFailure, conversationMessageHasDisplayContent, countPendingUserInputs, isCardBodyMessagePart, isMessageAbortedError } from "../utils/message-part"
 import { t } from "../utils/i18n"
@@ -465,6 +465,7 @@ export function SideChatPanel(props: {
     const current = generation
     const sessionID = selected()
     const owns = () => current === generation && selected() === sessionID && isApiAuthorityCurrent(authority)
+    const followStop = captureTranscriptActionFollow(scroll)
     setStopping(true)
     try {
       await apiJson(sideChatPath({ ...props.source, sessionID }, "/abort"), {
@@ -472,6 +473,7 @@ export function SideChatPanel(props: {
         method: "POST",
         timeoutMilliseconds: null,
       })
+      if (owns()) followStop?.()
     } catch (error) {
       if (owns()) report(error)
     } finally {

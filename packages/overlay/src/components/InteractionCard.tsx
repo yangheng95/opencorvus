@@ -14,7 +14,7 @@
 
 import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
 import { questionDraft } from "../store/question-draft"
-import { captureTranscriptReplyFollow } from "../utils/dom-utils"
+import { captureTranscriptActionFollow } from "../utils/dom-utils"
 import { localeTag, t } from "../utils/i18n"
 import { PermissionRequestContent } from "./PermissionRequestContent"
 import { boardStore, loadBoard } from "../store/board"
@@ -178,7 +178,7 @@ export function InteractionCard(props: InteractionCardProps) {
     queueMicrotask(() => {
       if (!cardElement?.isConnected) return
       cardElement.focus({ preventScroll: true })
-      if (!isDialogSurface()) followReply = captureTranscriptReplyFollow(cardElement)
+      if (!isDialogSurface()) followReply = captureTranscriptActionFollow(cardElement)
     })
     try {
       const target = replyTarget()

@@ -5247,6 +5247,10 @@ buffer while following output and reading history. Focusing an inline transcript
 control releases follow without changing the render range policy between pointer
 down and up. At the live edge, opening a modal image preview and returning
 focus to its trigger preserve active follow. A paused reader stays paused.
+When an inline reply or a composer stop succeeds at the live edge, the
+original transcript controller resumes following the result. Scrolling or
+changing the selected source while the request is pending cancels that
+intent. Main and Side Chat each own their reading position.
 An explicit buffer also keeps directional scroll/idle overscan changes
 from repeatedly rebuilding offscreen Markdown during streaming pauses. Focused
 controls and a pending history restoration keep their existing mounted-item

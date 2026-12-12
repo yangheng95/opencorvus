@@ -266,6 +266,7 @@ import { directoryScopedPath, taskScopedPath } from "./services/task-path"
 import { loadPersistedChatDebugProjection } from "./services/session-debug"
 import { registerReviewPanelPresenter } from "./services/review-focus"
 import { createAnimationFrameScheduler } from "./utils/animation-frame"
+import { captureTranscriptActionFollow } from "./utils/dom-utils"
 import {
   composerReferenceCatalogRequestKey,
   composerReferenceCatalogScopeKey,
@@ -2611,15 +2612,23 @@ function OverlayRoot() {
       }
     })
   }
-  function composerStop(scope: ComposerStopAction["scope"], stop: () => Promise<void>): ComposerStopAction {
+  function composerStop(scope: ComposerStopAction["scope"], stop: () => Promise<void | boolean>): ComposerStopAction {
     return {
       scope,
       run: () => {
         void runMainAsync("chat.stop", async () => {
           if (composerStopping()) return
+          const authority = captureApiAuthority()
+          const epoch = boardStore.selectEpoch
+          const viewport = document.getElementById("chatScroll")
+          const follow = viewport?.getClientRects().length && primaryWorkspaceSurface() === "conversation"
+            ? captureTranscriptActionFollow(viewport)
+            : undefined
           setComposerStopping(true)
           try {
-            await stop()
+            const accepted = await stop()
+            if (accepted !== false && epoch === boardStore.selectEpoch && isApiAuthorityCurrent(authority) &&
+              primaryWorkspaceSurface() === "conversation") follow?.()
           } finally {
             setComposerStopping(false)
           }
@@ -2630,9 +2639,7 @@ function OverlayRoot() {
   const composerStopAction = createMemo((): ComposerStopAction | undefined => {
     const request = messageStore.chatRequest
     if (request) {
-      return composerStop(request.target.kind === "session" ? "conversation" : request.target.kind, async () => {
-        await stopChatRequest()
-      })
+      return composerStop(request.target.kind === "session" ? "conversation" : request.target.kind, stopChatRequest)
     }
     const taskID = activeTaskID()
     if (taskID && isTaskInterruptable()) {
