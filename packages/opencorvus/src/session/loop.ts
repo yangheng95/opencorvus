@@ -29,7 +29,7 @@ import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
-import { applyToolCallInstructions, assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
+import { assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { fn } from "@/util/fn"
@@ -875,7 +875,6 @@ export namespace SessionLoop {
           if (structuredOutput) {
             bindReservedProviderTool(tools, structuredOutput.name, structuredOutput.owner, structuredOutput.tool)
           }
-          const declaredToolCount = Object.keys(tools).length
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
           let cachedAssembledSystem: string[] | undefined
           let turnAdmitted = false
@@ -994,17 +993,15 @@ export namespace SessionLoop {
                 sessionID: stepInput.sessionID,
                 runtimeSystemMode,
               })
-              const budgetSystem = [...cachedAssembledSystem]
-              applyToolCallInstructions(budgetSystem, input.model, declaredToolCount)
               return {
                 system,
                 systemLabels,
                 modelMessages,
-                budgetSystem,
+                budgetSystem: [...cachedAssembledSystem],
                 maxOutputTokens: ProviderTransform.maxOutputTokens(input.model),
               }
             },
-            async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools, beforeRequest }) {
+            async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools, toolChoice, beforeRequest }) {
               await ensureTurnAdmitted()
               const assembledSystem =
                 cachedAssembledSystem ??
@@ -1028,11 +1025,11 @@ export namespace SessionLoop {
                   sessionID: stepInput.sessionID,
                   system: assembledSystem,
                   systemPrecomposed: true,
-                  declaredToolCount,
                   diagnosticSystem: runtimeSystemMode === "complete" ? system : undefined,
                   systemLabels,
                   messages: modelMessages,
                   tools: stepTools,
+                  ...(toolChoice !== undefined ? { toolChoice } : {}),
                   model: input.model,
                   stream: runtimeContract?.stream,
                   runtimeSystemMode,

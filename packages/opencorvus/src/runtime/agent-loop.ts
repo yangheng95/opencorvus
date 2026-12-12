@@ -296,6 +296,7 @@ export type PreparedTurnStep = {
     systemLabels: string[]
     modelMessages: ModelMessage[]
     tools: Record<string, AITool>
+    toolChoice?: LLM.StreamInput["toolChoice"]
     beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
   }) => Promise<TurnStepExecutionResult>
   readPostStepMessages: () => Promise<Message.WithParts[]>
@@ -410,13 +411,18 @@ export namespace AgentLoop {
       })
       const { system, systemLabels, modelMessages } = prompt
 
-      // The final step can encode a requested structured answer, but cannot
-      // perform more work. Budgeting and execution receive the same surface.
-      const tools = isLastStep
-        ? responseEncoder
+      // The final step can encode a requested structured answer, or disable
+      // further tool invocations via `toolChoice: "none"` while keeping the
+      // exact `prepared.tools` table intact at Byte 0 so the final synthesis
+      // request hits 100% of the conversation's KV Cache prefix.
+      const tools =
+        isLastStep && responseEncoder
           ? { [responseEncoder.name]: responseEncoder.tool }
-          : {}
-        : prepared.tools
+          : prepared.tools
+      const toolChoice: LLM.StreamInput["toolChoice"] =
+        isLastStep && !responseEncoder && Object.keys(prepared.tools).length > 0
+          ? "none"
+          : undefined
 
       const requestState: {
         budget?: ReturnType<typeof estimateTurnRequestBudget>
@@ -647,6 +653,7 @@ export namespace AgentLoop {
         systemLabels,
         modelMessages,
         tools,
+        ...(toolChoice !== undefined ? { toolChoice } : {}),
         beforeRequest,
       })
       if (result.disposition === "deferred") {

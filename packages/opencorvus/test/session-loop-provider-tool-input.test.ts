@@ -98,13 +98,13 @@ function successfulResponsesFetch(capture: { body?: Record<string, any> }) {
   }) as typeof fetch
 }
 
-function serializedToolRequestOptions(model: Provider.Model) {
+function parallelToolRequestOptions(model: Provider.Model) {
   return ProviderTransform.providerOptions(
     model,
     ProviderTransform.optionsForToolRequest(
       model,
       { store: false, parallelToolCalls: true },
-      { toolChoice: "auto", activeToolCount: 1 },
+      { toolChoice: "auto", activeToolCount: 3 },
     ),
   )
 }
@@ -147,7 +147,7 @@ function acceptanceGap(
 }
 
 describe("SessionLoop provider Tool execution input", () => {
-  test("sends the direct call limit together with the serialized Responses tool surface", async () => {
+  test("projects native OpenAI Responses tool definitions with parallel calls enabled when configured", async () => {
     const capture: { body?: Record<string, any> } = {}
     const respond = successfulResponsesFetch(capture)
     const server = Bun.serve({
@@ -168,7 +168,14 @@ describe("SessionLoop provider Tool execution input", () => {
                 npm: "@ai-sdk/openai",
                 api: `http://127.0.0.1:${server.port}/v1`,
                 options: { apiKey: "local-test-transport" },
-                models: { [target.modelID]: { name: "Local", tool_call: true, limit: { context: 128000, output: 4096 } } },
+                models: {
+                  [target.modelID]: {
+                    name: "Local",
+                    tool_call: true,
+                    options: { parallelToolCalls: true },
+                    limit: { context: 128000, output: 4096 },
+                  },
+                },
               },
             },
           })
@@ -190,13 +197,14 @@ describe("SessionLoop provider Tool execution input", () => {
           for await (const part of response.stream) if (part.type === "error") throw part.error
           expect(await response.text).toBe("done")
           const body = capture.body!
-          expect(body).toMatchObject({ stream: true, parallel_tool_calls: false })
+          expect(body).toMatchObject({ stream: true, parallel_tool_calls: true })
           expect(body.tools.map((entry: { name: string }) => entry.name)).toEqual(["read", "glob", "bash"])
-          const instructions = body.input.filter((entry: { role: string }) =>
-            entry.role === "developer" || entry.role === "system").map((entry: { content: string }) => entry.content)
-          expect(instructions.join("\n").match(/at most one direct tool call per response/g)).toEqual([
-            "at most one direct tool call per response",
-          ])
+          const instructions = body.input
+            .filter((entry: { role: string }) => entry.role === "developer" || entry.role === "system")
+            .map((entry: { content: string }) => entry.content)
+          expect(instructions.join("\n")).toContain(
+            "Issue independent read-only calls (`read`, `glob`, `search_code`, `code_intel`, `webfetch`, `websearch`, or background `delegate_agent`) in parallel in a single response",
+          )
         },
       })
     } finally {
@@ -253,7 +261,7 @@ describe("SessionLoop provider Tool execution input", () => {
     )
   })
 
-  test("sends the prepared Tool in a serialized OpenAI Responses request", async () => {
+  test("sends the prepared Tool in a parallel OpenAI Responses request", async () => {
     const capture: { body?: Record<string, any> } = {}
     const model = openAIModel()
     const openAI = createOpenAI({ apiKey: "fixture", fetch: successfulResponsesFetch(capture) })
@@ -262,13 +270,13 @@ describe("SessionLoop provider Tool execution input", () => {
       model: openAI.responses("gpt-5.6-terra"),
       prompt: "Finish without calling a Tool.",
       tools: { panel_resume_task: preparedMissionPanelTool() as any },
-      providerOptions: serializedToolRequestOptions(model),
+      providerOptions: parallelToolRequestOptions(model),
     })
     expect(await result.text).toBe("done")
 
     expect(capture.body).toEqual(
       expect.objectContaining({
-        parallel_tool_calls: false,
+        parallel_tool_calls: true,
         stream: true,
         tools: [expect.objectContaining({ type: "function", name: "panel_resume_task", parameters: expect.any(Object) })],
       }),
@@ -284,10 +292,10 @@ describe("SessionLoop provider Tool execution input", () => {
     expect(validate({ artifact_kind: "corrected-audit-receipt", retry_limit: 1, nested: { accepted: true }, evidence: [null, "receipt"] })).toBe(true)
   })
 
-  test("sends the prepared Tool through Azure's serialized production Responses namespace", async () => {
+  test("sends the prepared Tool through Azure's dual production Responses namespace", async () => {
     const capture: { body?: Record<string, any> } = {}
     const model = azureModel()
-    const options = serializedToolRequestOptions(model)
+    const options = parallelToolRequestOptions(model)
     const azure = createAzure({
       apiKey: "fixture",
       baseURL: "https://azure.example.invalid/openai",
@@ -295,8 +303,8 @@ describe("SessionLoop provider Tool execution input", () => {
     })
 
     expect(options).toEqual({
-      openai: { store: false, parallelToolCalls: false },
-      azure: { store: false, parallelToolCalls: false },
+      openai: { store: false, parallelToolCalls: true },
+      azure: { store: false, parallelToolCalls: true },
     })
     const result = streamText({
       model: azure.responses("gpt-5.6-terra"),
@@ -318,7 +326,7 @@ describe("SessionLoop provider Tool execution input", () => {
 
     expect(capture.body).toEqual(
       expect.objectContaining({
-        parallel_tool_calls: false,
+        parallel_tool_calls: true,
         stream: true,
         tools: [expect.objectContaining({ type: "function", name: "panel_resume_task", parameters: expect.any(Object) })],
       }),

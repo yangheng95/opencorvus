@@ -86,7 +86,8 @@ describe("SOTA Harness Alignment Contracts", () => {
         const capturedPrompts: Array<{
           systemMessages: string[]
           toolCount: number
-          parallelToolCalls: unknown
+          toolsJson: string
+          toolChoice: unknown
         }> = []
         let callIndex = 0
         using _langSpy = spyOn(Provider, "getLanguage").mockResolvedValue(
@@ -100,7 +101,8 @@ describe("SOTA Harness Alignment Contracts", () => {
               capturedPrompts.push({
                 systemMessages,
                 toolCount,
-                parallelToolCalls: (options.providerOptions as any)?.openai?.parallelToolCalls,
+                toolsJson: JSON.stringify(options.tools ?? []),
+                toolChoice: options.toolChoice,
               })
               if (callIndex === 1) {
                 return {
@@ -158,20 +160,20 @@ describe("SOTA Harness Alignment Contracts", () => {
         expect(reply.info.role).toBe("assistant")
         expect(capturedPrompts).toHaveLength(2)
 
-        // Step 1: Single static system[0] (zero volatile system[1] blocks!) + parallelToolCalls: false
+        // Step 1: Single static system[0] (zero volatile system[1] blocks!) + native parallel read-only policy
         expect(capturedPrompts[0]!.systemMessages).toHaveLength(1)
         expect(capturedPrompts[0]!.toolCount).toBeGreaterThan(0)
-        expect(capturedPrompts[0]!.parallelToolCalls).toBe(false)
         expect(capturedPrompts[0]!.systemMessages[0]).toContain(
-          "This request allows at most one direct tool call per response.",
+          "Issue independent read-only calls (`read`, `glob`, `search_code`, `code_intel`, `webfetch`, `websearch`, or background `delegate_agent`) in parallel in a single response",
         )
 
-        // Step 2 (`isLastStep === true`): system[0] stays 100% byte-identical while tools are stripped
-        // and MAX_STEPS is relocated to the trailing system block without sending parallelToolCalls on 0 tools.
+        // Step 2 (`isLastStep === true`): Byte-0 `tools` and `system[0]` both stay 100% byte-identical
+        // while `toolChoice` switches to `{ type: "none" }` and MAX_STEPS is appended as trailing `system[1]`.
         expect(capturedPrompts[1]!.systemMessages).toHaveLength(2)
         expect(capturedPrompts[1]!.systemMessages[0]).toBe(capturedPrompts[0]!.systemMessages[0])
-        expect(capturedPrompts[1]!.toolCount).toBe(0)
-        expect(capturedPrompts[1]!.parallelToolCalls).toBeUndefined()
+        expect(capturedPrompts[1]!.toolCount).toBe(capturedPrompts[0]!.toolCount)
+        expect(capturedPrompts[1]!.toolsJson).toBe(capturedPrompts[0]!.toolsJson)
+        expect(capturedPrompts[1]!.toolChoice).toEqual({ type: "none" })
       },
     })
   }, 30_000)

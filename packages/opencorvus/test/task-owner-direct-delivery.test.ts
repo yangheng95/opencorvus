@@ -93,6 +93,7 @@ test("Base root produces and repairs through write/edit, then the same independe
               const step = rootStep++
               if (step === 0) {
                 expect(names.filter((name) => ["read", "write", "edit", "apply_patch"].includes(name)).sort()).toEqual([
+                  "apply_patch",
                   "edit",
                   "read",
                   "write",

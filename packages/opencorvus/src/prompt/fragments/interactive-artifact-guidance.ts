@@ -1,47 +1,35 @@
-const INTERACTIVE_ARTIFACT_RENDERER_SELECTION = [
-  "`document@1`: Markdown; `table@1`: filterable/sortable/paginated rows;",
-  "`chart@1`: inline-data Vega-Lite; `diagram@1`: Mermaid; `code@1`/`diff@1`: source code;",
-  "`candlestick@1`: Open, High, Low, Close, Volume (OHLCV);",
-  "`media@1`/`file-preview@1`: canonical project attachments only;",
-  "`map@1`: inline Geographic JavaScript Object Notation (GeoJSON);",
-  "`notebook@1`: display-only cells/outputs; `presentation@1`: navigable slides;",
-  "`spreadsheet@1`: multi-sheet cells/formulas; `dashboard@1`: coordinated metrics/filters/inline-data views;",
-  "`timeline@1`: dated points/ranges/groups; `network@1`: typed nodes/edges; `tree@1`: searchable hierarchy;",
-  "`terminal@1`: immutable ANSI transcripts; `model-3d@1`: canonical glTF/GLB attachments.",
-].join(" ")
-
-const CHART_ARTIFACT_THEME_GUIDANCE =
-  "Chart and Dashboard follow the current app theme. Let ordinary text and backgrounds inherit renderer defaults. Use explicit colors when they encode data meaning or a user-requested design. For a fixed background, specify contrasting text, axis, title, and legend colors together."
+const INTERACTIVE_ARTIFACT_RENDERER_SELECTION =
+  "`document@1` (Markdown), `table@1` (filterable/sortable/paginated rows), `chart@1` (inline-data Vega-Lite), `diagram@1` (Mermaid), `code@1`/`diff@1` (source), `candlestick@1` (OHLCV), `media@1`/`file-preview@1` (canonical project attachments), `map@1` (inline GeoJSON, no remote tiles), `notebook@1` (display-only cells/outputs, never executes code), `presentation@1` (ordered Markdown slides, no HTML/scripts), `spreadsheet@1` (declarative cells/formulas, no macros/external links), `dashboard@1` (coordinated inline views/filters), `timeline@1`/`network@1`/`tree@1` (inline stable IDs), `terminal@1` (immutable ANSI replay), `model-3d@1` (canonical glTF 2.0/GLB attachments with embedded resources only)."
 
 export const CHART_ARTIFACT_VALUE_LABEL_GUIDANCE =
-  "For Chart and Dashboard bar value labels, keep positive, negative, and zero values readable. Put a label outside the bar's endpoint away from zero, or give in-bar text clear contrast against that bar. In layered charts, a label that overlaps its bar must not inherit the same fill. Leave plot space for labels at the extremes and check zero-value labels separately."
+  "Chart/Dashboard bar labels must stay readable across positive, negative, and zero values (place outside bar endpoints away from zero or use contrasting fill; check zero labels separately)."
 
 export const CHART_ARTIFACT_TIME_GUIDANCE =
-  "For Chart and Dashboard, keep a timestamp field temporal across axes and tooltips: parsing in one channel changes that field in the shared dataflow, so a nominal tooltip can show epoch milliseconds. Preserve original timestamp text in a separate nominal field. A date/time label must match its actual timezone: a UTC axis scale alone does not make a tooltip UTC; use a UTC time unit for the temporal tooltip or a separate readable UTC display string. Native date and number formatting follows the app language, while explicit authored formats retain their own semantics."
+  "Keep timestamps temporal across axes and tooltips (preserve raw timestamp text in a separate nominal field; use explicit UTC time units or UTC display strings when claiming UTC)."
 
 export const DASHBOARD_ARTIFACT_REVIEW_GUIDANCE =
-  "For Dashboard, keep category colors stable as filters change: declare the same ordered color.scale.domain from the complete inline data in every view using that category, letting the app palette supply colors. For row-by-row verification of long text such as timestamps, publish a companion Table in the same turn instead of approximating a record grid with categorical text marks that overlap in an inline pane. The companion Table has its own controls; explain that scope rather than claiming it shares the Dashboard filters."
+  "Declare the same ordered `color.scale.domain` across Dashboard views for filter-stable category colors; pair row-level long-text inspection with a separate companion `table@1` (note its independent controls)."
 
 export const INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE =
-  "Keep numeric claims in surrounding prose, static metrics, tables and chart annotations tied to the artifact's same source rows, aggregation semantics and stated filter scope. Before reporting additive totals or counts, cross-check source records, category subtotals and the grand total: retain negative and zero-valued rows and count each record once. Reuse the reconciled results consistently; use native aggregates or formulas for displayed derived values. State an unresolved numeric check rather than presenting an unverified additional total as settled."
+  "Reconcile additive totals, category subtotals, negative/zero rows, and filter scopes across prose, tables, and charts before stating totals; flag any unverified derived number."
 
 export const TABLE_ARTIFACT_DOWNLOAD_GUIDANCE =
-  "For Table, search, sorting and pagination change only the current view. The card's original CSV download serializes all declared columns and all published rows in their original published order. With search or sorting active, its download menu also offers Current results CSV: all matching rows in the current sort order across every page. CSV serialization prefixes string cells beginning with =, +, @, -, tab or carriage return with an apostrophe to preserve them as spreadsheet text; numeric cells keep their numeric representation. Explain this escaping when exact text matters, including negative decimal strings. These generated table CSVs are distinct from a byte-for-byte copy of an input file; provide the canonical source download when the user needs the unchanged original."
+  "Table original CSV exports all published rows/columns; active search/sort adds Current results CSV. String cells starting with `=`, `+`, `@`, `-`, tab, or CR are apostrophe-prefixed for spreadsheet safety while numbers stay numeric (provide canonical attachment download when exact raw file bytes are needed)."
 
 export const INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE =
-  "Inline assistant messages and Markdown artifacts have no containing file. Their local file links and path-like inline code refer to the current project directory, or to exact absolute paths already observed through tools. When presenting content from a saved Markdown file inline, resolve its document-relative references against that file first and present the actual project file identities. Inline Markdown images use canonical attachment URLs returned by tools; named original downloads use the returned downloadUrl. The saved Markdown file may keep its document-relative references. To explain a document-relative spelling verbatim, use a fenced code block and provide a separate actionable link with the actual project or attachment identity."
+  "Resolve saved Markdown document-relative links against that file to project paths or canonical `/attachment/<projectID>/<name>` / `downloadUrl` links when presenting inline."
 
 export const MODEL3D_ARTIFACT_VIEWING_GUIDANCE =
-  "For Model 3D, the native viewer supports dragging or arrow keys to rotate, the mouse wheel to zoom, and Reset camera to restore the authored direction and reset zoom. On an animated card, Pause animation holds the current pose and Resume animation continues playback; rotation, zoom and Reset camera remain available while paused. Explain these existing controls when handing over a model. Omit cameraOrbit for automatic framing of the whole model; to choose an angle while retaining automatic distance, use an auto radius such as '25deg 65deg auto'. A fixed distance in meters depends on model dimensions and the viewing pane; use it when the actual framing has been checked. The card downloads the unchanged canonical model original."
+  "Model 3D viewer supports drag/arrow rotate, wheel zoom, Reset camera, and Pause/Resume animation; omit `cameraOrbit` or use `'25deg 65deg auto'` unless fixed meter distance was verified."
 
 export const WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE =
-  "A successful `work_artifact_deliver` has already published the final file's inline delivery card in the current message. Its returned artifactID identifies that card, which includes the editable original download and the format-specific review; DOCX/XLSX cards already show the derived PDF preview. Use that existing card for preview and download and describe its controls in the final answer. A separately titled extra view requested by the user, or a presentation of different content, can be published as a distinct artifact."
+  "A successful `work_artifact_deliver` already publishes the inline delivery card (`artifactID`, editable original download, and DOCX/XLSX PDF preview); reference that card instead of re-publishing duplicate content."
 
 export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
-  "Publish an interactive artifact owned by and displayed inline in this assistant message.",
-  "Choose",
+  "Publish an inline interactive artifact under `artifact` (`schemaVersion: '1'`, `title`, `content: { renderer, ... }`).",
+  "Renderers:",
   INTERACTIVE_ARTIFACT_RENDERER_SELECTION,
-  CHART_ARTIFACT_THEME_GUIDANCE,
+  "All data/specs must be inline (never fetch remote URLs or embed base64; media/3D require canonical 64-hex SHA-256 project attachment objects; never author `mcp-app@1` HTML manually).",
   CHART_ARTIFACT_VALUE_LABEL_GUIDANCE,
   CHART_ARTIFACT_TIME_GUIDANCE,
   DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
@@ -51,14 +39,6 @@ export const PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION = [
   MODEL3D_ARTIFACT_VIEWING_GUIDANCE,
   WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
 ].join(" ")
-
-const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE_HEADING = "# Interactive artifacts"
-
-const MCP_STRUCTURED_RESULT_ARTIFACT_GUIDANCE =
-  "After a connected Model Context Protocol (MCP) tool returns structured multi-item data, prefer the appropriate native interactive artifact when filtering, comparison, or item-by-item review materially improves the response."
-
-const MCP_APP_SINGLE_PRESENTATION_GUIDANCE =
-  "Treat an automatically produced `mcp-app@1` as the sole interactive presentation for that tool result."
 
 export const CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS = {
   chart: JSON.stringify({
@@ -94,42 +74,9 @@ export const CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS = {
 } as const
 
 export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE = [
-  CHAT_INTERACTIVE_ARTIFACT_GUIDANCE_HEADING,
-  "For webpages and interactive deliverables, use relevant mounted skills when available. Ground the design in the user’s content, implement real interactions and visually check the rendered result before delivery.",
-  "",
-  "Use `publish_interactive_artifact` when a structured or interactive presentation materially improves the answer. Keep ordinary explanations, short lists, and small code snippets as normal assistant text.",
-  "",
-  "Publish the artifact in the same assistant turn as the answer it supports. After the tool succeeds, briefly tell the user what the artifact contains and how to use its controls; do not duplicate the full artifact content in prose.",
-  "",
-  "Renderer selection:",
-  INTERACTIVE_ARTIFACT_RENDERER_SELECTION,
-  "",
-  "Source and safety boundaries:",
-  `- ${MCP_STRUCTURED_RESULT_ARTIFACT_GUIDANCE}`,
-  `- ${MCP_APP_SINGLE_PRESENTATION_GUIDANCE}`,
-  "- Put renderer-specific fields under `artifact.content`. Put chart rows in `artifact.content.data`; a Vega-Lite `spec` must not fetch an external data URL.",
-  "- Put map features directly in `artifact.content.geojson`; do not add remote tiles or data sources.",
-  "- A notebook is a presentation of cells and existing outputs. It never executes code.",
-  "- Presentation slides are ordered Markdown content, not arbitrary Hypertext Markup Language (HTML) or scripts. Speaker notes remain local to the deck.",
-  "- Spreadsheet formulas are declarative cell content. Do not publish macros, scripts, external workbook links, or hidden execution.",
-  "- Dashboard rows and every view specification are inline. Timeline, network, and tree data are fully embedded and must use explicit stable IDs.",
-  `- ${CHART_ARTIFACT_THEME_GUIDANCE}`,
-  `- ${CHART_ARTIFACT_VALUE_LABEL_GUIDANCE}`,
-  `- ${CHART_ARTIFACT_TIME_GUIDANCE}`,
-  `- ${DASHBOARD_ARTIFACT_REVIEW_GUIDANCE}`,
-  `- ${INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE}`,
-  `- ${TABLE_ARTIFACT_DOWNLOAD_GUIDANCE}`,
-  `- ${INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE}`,
-  `- ${MODEL3D_ARTIFACT_VIEWING_GUIDANCE}`,
+  "# Interactive artifacts",
+  "Keep ordinary explanations, short lists, and small code snippets as normal Markdown text. When a structured chart, table, diagram, dashboard, presentation, spreadsheet, timeline, map, or 3D/media preview materially improves inspection, reveal `publish_interactive_artifact` via `capability_search` (if not already in your active tool definitions) and publish it in the same turn, then briefly summarize its controls without duplicating full data in prose.",
+  "- After a connected Model Context Protocol (MCP) tool returns structured multi-item data, prefer the appropriate native interactive artifact when filtering, comparison, or item-by-item review materially improves the response.",
+  "- Treat an automatically produced `mcp-app@1` as the sole interactive presentation for that tool result.",
   `- ${WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE}`,
-  "- A terminal artifact replays existing American National Standards Institute (ANSI) output. It never starts a shell, process, socket, or pseudoterminal.",
-  "- Media, file previews, presentation images, notebook media outputs, and three-dimensional (3D) models require a canonical attachment object with its 64-character SHA-256 (Secure Hash Algorithm 256-bit) digest, `/attachment/<projectID>/<name>` URL, Multipurpose Internet Mail Extensions (MIME) type, byte size, and optional filename. Never guess an attachment reference, publish raw remote URLs, or embed base64 bytes.",
-  "- A JavaScript Object Notation (JSON) glTF attachment must be version 2.0 and contain only internally embedded resources; relative or remote buffer, image, and extension resource references are rejected.",
-  "- Never publish Model Context Protocol (MCP) App HTML yourself. A real MCP tool that declares `_meta.ui.resourceUri` automatically produces one server-bound App for its real input, result, cancellation, or failure lifecycle.",
-  "",
-  "Minimal chart example:",
-  `Call \`publish_interactive_artifact\` with \`${CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS.chart}\`.`,
-  "",
-  "Minimal diagram example:",
-  `Call \`publish_interactive_artifact\` with \`${CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS.diagram}\`.`,
 ].join("\n")

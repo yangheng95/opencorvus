@@ -125,10 +125,11 @@ describe("AgentLoop business-agnostic microkernel", () => {
               modelMessages: [{ role: "user", content: "solve the task" }] as ModelMessage[],
             }
           },
-          async executeProviderStep({ systemLabels, tools }) {
+          async executeProviderStep({ systemLabels, tools, toolChoice }) {
             stepCalls++
             events.push(`exec:${stepCalls}:${systemLabels.join(",")}`)
-            expect(Object.keys(tools)).toEqual(stepCalls === 1 ? ["echo"] : [])
+            expect(Object.keys(tools)).toEqual(["echo"])
+            expect(toolChoice).toBe(stepCalls === 1 ? undefined : "none")
             return {
               disposition: "continue",
             }

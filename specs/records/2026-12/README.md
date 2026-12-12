@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [SOTA Harness 底层契约解绑与深度瘦身重构方案（砍除 `chat`/`work`/`coding` 首轮 3.7万～5.3万 Token 上下文税、Byte-0 `tools` 全步长 KV Cache 恒等、解锁 OpenAI/Azure 原生并行工具调用、跨多文件事务级 `apply_patch` 原语）](2026-12-13-sota-harness-context-parallel-patch-overhaul.md)
+
 - [SOTA Harness 四大核心架构深水区重构方案（`UnifiedExec` 持久进程态 Shell 与 PTY 终端引擎、动态表面驱动 PTC Code Mode v2、防失忆确定性台账 + 有界并行 Map-Reduce 压缩引擎、`HarnessProtocol` 双向 `Op`/`Event` 协议缝与 Cordis 级可逆 `ExtensionHost` 微内核）](2026-12-13-sota-harness-deep-architecture-overhaul.md)
 
 - [对标 SOTA Harness 深度补齐重构方案（批量多文件 `read`/`glob`、动态能力 64 槽位预算治理、沙箱网络与权限模式对齐、Shell `unset`/`trap` 状态保真及 `cli-minimal`/`ExtensionHost` 恢复闭环）](2026-12-13-sota-harness-alignment-refactor.md)

@@ -11,8 +11,10 @@ export const CAPABILITY_SEARCH_INITIAL_MAX_CHARS = 4_000
 export const CAPABILITY_SEARCH_INITIAL_MAX_TOKENS = 1_000
 export const CAPABILITY_REVEAL_MAX_RESULTS = 5
 export const CAPABILITY_REVEAL_MAX_ACTIVE_REFS = 64
-export const CAPABILITY_REVEAL_MAX_ACTIVE_CHARS = 32_000
-export const CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS = 8_000
+export const CAPABILITY_REVEAL_MAX_LEAF_CHARS = 32_000
+export const CAPABILITY_REVEAL_MAX_LEAF_TOKENS = 8_000
+export const CAPABILITY_REVEAL_MAX_ACTIVE_CHARS = 160_000
+export const CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS = 40_000
 
 export const NormalizedProviderToolDefinition = z
   .object({
@@ -49,7 +51,7 @@ class CapabilityToolDefinitionBudgetError extends Error {
     readonly tokens: number,
   ) {
     super(
-      `Capability ${capabilityRef} Tool definition is ${chars} chars / ${tokens} estimated tokens; maximum is ${CAPABILITY_REVEAL_MAX_ACTIVE_CHARS} chars / ${CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS} estimated tokens. Split an irreducibly oversized action into canonical leaves.`,
+      `Capability ${capabilityRef} Tool definition is ${chars} chars / ${tokens} estimated tokens; maximum is ${CAPABILITY_REVEAL_MAX_LEAF_CHARS} chars / ${CAPABILITY_REVEAL_MAX_LEAF_TOKENS} estimated tokens. Split an irreducibly oversized action into canonical leaves.`,
     )
     this.name = "CapabilityToolDefinitionBudgetError"
   }
@@ -61,7 +63,7 @@ export function assertCapabilityToolDefinitionBudget(
 ): void {
   const chars = providerToolDefinitionChars(definition)
   const tokens = providerToolDefinitionTokens(definition)
-  if (chars > CAPABILITY_REVEAL_MAX_ACTIVE_CHARS || tokens > CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS) {
+  if (chars > CAPABILITY_REVEAL_MAX_LEAF_CHARS || tokens > CAPABILITY_REVEAL_MAX_LEAF_TOKENS) {
     throw new CapabilityToolDefinitionBudgetError(capabilityRef, chars, tokens)
   }
 }

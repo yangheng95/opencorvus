@@ -9,6 +9,7 @@ import { capabilityRecoveryGuidance } from "./recovery-guidance"
  * and reveal monotonically on demand via `capability_search`.
  */
 export const CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  "apply_patch",
   "bash",
   "capability_search",
   "code_intel",
@@ -28,13 +29,32 @@ export const CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = ne
   "write",
 ])
 
+export const CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  ...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
+  "panel_wake_mission",
+])
+
+export const CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  ...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
+  "panel_wake_mission",
+])
+
+function conversationRoutineAllowlist(agentID: string | undefined): ReadonlySet<string> | undefined {
+  if (agentID === "coding") return CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS
+  if (agentID === "chat") return CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS
+  if (agentID === "work") return CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS
+  return undefined
+}
+
 export function routineToolRefs(input: {
   harness: HarnessGrantSet | HarnessProjection
   visibleToolIDs: readonly string[]
 }): CapabilityRef[] {
   const visible = new Set(input.visibleToolIDs)
-  const slimCodingConversation =
-    input.harness.context.kind === "conversation" && input.harness.context.agent_id === "coding"
+  const allowlist =
+    input.harness.context.kind === "conversation"
+      ? conversationRoutineAllowlist(input.harness.context.agent_id)
+      : undefined
   return harnessGrantedRefs(input.harness, "execute")
     .filter(
       (ref) =>
@@ -42,8 +62,7 @@ export function routineToolRefs(input: {
         ref.source === "platform" &&
         visible.has(ref.local_ref) &&
         (ref.owner_ref.startsWith("dispatch-stage:") ||
-          (ref.owner_ref === "tool-registry" &&
-            (!slimCodingConversation || CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS.has(ref.local_ref))) ||
+          (ref.owner_ref === "tool-registry" && (!allowlist || allowlist.has(ref.local_ref))) ||
           ref.owner_ref.startsWith("runtime-projection:")),
     )
     .sort((left, right) => left.local_ref.localeCompare(right.local_ref))

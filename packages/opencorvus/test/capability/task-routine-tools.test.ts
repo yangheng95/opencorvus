@@ -3,12 +3,17 @@ import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { PlatformCapabilitySetRegistry } from "../../src/agent/platform-capability-sets"
 import { RuntimeTemplateID } from "../../src/agent/runtime-template-id"
 import { bindHarnessProjection, createHarnessGrantSet } from "../../src/capability/harness-projection"
-import { routineToolRefs } from "../../src/capability/routine-tools"
+import {
+  CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS,
+  routineToolRefs,
+} from "../../src/capability/routine-tools"
 import { AgentToolPool } from "../../src/agent/tool-pool-contract"
 
 describe("Task role routine authority", () => {
   for (const role of ["coding", "chat", "work", "control", "mission"] as const) {
-    test(`${role} directly projects its granted built-in tools on every occurrence`, () => {
+    test(`${role} projects its authoritative permanent routine built-in tools on every occurrence`, () => {
       const ids = [...AgentToolPool.visibleToolIDs(AgentToolPool.assignment(role))]
       const grants = createHarnessGrantSet({
         context: role === "mission" ? { kind: "mission" } : { kind: "conversation", agent_id: role },
@@ -18,7 +23,14 @@ describe("Task role routine authority", () => {
           access: "execute",
         })),
       })
-      const expected = ids.toSorted()
+      const expected =
+        role === "coding"
+          ? [...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].sort()
+          : role === "chat"
+            ? [...CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS].sort()
+            : role === "work"
+              ? [...CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS].sort()
+              : ids.toSorted()
       for (const harness of [
         grants,
         bindHarnessProjection(grants, {

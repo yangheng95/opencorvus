@@ -10,8 +10,8 @@ import { AgentToolPool } from "../../src/agent/tool-pool-contract"
 import {
   providerToolDefinitionChars,
   providerToolDefinitionTokens,
-  CAPABILITY_REVEAL_MAX_ACTIVE_CHARS,
-  CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS,
+  CAPABILITY_REVEAL_MAX_LEAF_CHARS,
+  CAPABILITY_REVEAL_MAX_LEAF_TOKENS,
 } from "../../src/capability/reveal-receipt"
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
@@ -51,8 +51,8 @@ for (const npm of ["@ai-sdk/openai", "@ai-sdk/anthropic", "@ai-sdk/google"]) {
       tool: aiTool({ description: definition.description, inputSchema: jsonSchema(definition.inputSchema) }),
     })
     const normalized = normalizedProviderToolDefinition("publisher", prepared)
-    expect(providerToolDefinitionChars(normalized)).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_ACTIVE_CHARS)
-    expect(providerToolDefinitionTokens(normalized)).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS)
+    expect(providerToolDefinitionChars(normalized)).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_LEAF_CHARS)
+    expect(providerToolDefinitionTokens(normalized)).toBeLessThanOrEqual(CAPABILITY_REVEAL_MAX_LEAF_TOKENS)
     console.log(
       JSON.stringify({
         provider: npm,

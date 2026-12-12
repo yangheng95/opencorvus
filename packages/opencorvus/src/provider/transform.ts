@@ -14,7 +14,6 @@ import { decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text
 import { normalizeVendorMessages } from "./vendor-messages"
 import { GLM_EVALUATION_TEMPERATURE, THINKING_MODEL_TOP_P } from "./sampling"
 import { requiresOpenAIStrictToolSchema } from "./strict-tool-schema"
-import { requiresSerializedOpenAIToolCalls } from "./tool-call-policy"
 import { schemaAllowsNull } from "./schema-nullability"
 import traverse from "json-schema-traverse"
 
@@ -1215,14 +1214,11 @@ export namespace ProviderTransform {
       activeToolCount: number
     },
   ) {
-    let resolved = options
-    if (requiresSerializedOpenAIToolCalls(model, input.activeToolCount)) {
-      resolved = { ...resolved, parallelToolCalls: false }
-    }
-    if (!toolChoiceForcesToolCall(input.toolChoice)) return resolved
-    if (!hasKimiDashScopeThinkingToolChoiceConflict(model)) return resolved
-    if (resolved.enable_thinking !== true) return resolved
-    return { ...resolved, enable_thinking: false }
+    void input.activeToolCount
+    if (!toolChoiceForcesToolCall(input.toolChoice)) return options
+    if (!hasKimiDashScopeThinkingToolChoiceConflict(model)) return options
+    if (options.enable_thinking !== true) return options
+    return { ...options, enable_thinking: false }
   }
 
   function toolChoiceForcesToolCall(toolChoice: ToolChoice | undefined) {

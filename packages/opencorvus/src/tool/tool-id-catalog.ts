@@ -51,6 +51,7 @@ export const GLOBAL_TOOL_IDS = [
   "external_code_search",
   "skill",
   "mission_skill",
+  "apply_patch",
   "memory",
   "schedule",
   ...PANEL_LEAF_TOOL_IDS,

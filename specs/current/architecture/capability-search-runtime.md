@@ -28,13 +28,19 @@ universal executable interface.
    Tool call. For Task workers and schedulers, their granted platform Registry
    and runtime-projected tools form the routine base; the specialized Skill
    loaders retain exact selection. `capability/routine-tools.ts` intersects those
-   grants with model projection, permissions and Message switches. Every
-   role-authorized built-in general tool is directly available, including native
-   Conversation/Mission web, memory, planning, scheduling and panel tools. Its
-   guidance describes usage only; it cannot narrow tool availability or impose
-   an additional role allowlist. Skill/Mission Skill behavior and external
-   extensions retain their exact on-demand loading contracts. Declared
-   dispatch-stage interfaces also belong to their worker's base.
+   grants with model projection, permissions and Message switches. Interactive
+   primary conversations (`coding`, `chat`, `work`) permanently materialize
+   their high-frequency core engineering and handoff tools at revision zero
+   (`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS`,
+   `CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS`,
+   `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`) while deferring heavy specialist
+   and secondary admin/artifact schemas (`publish_interactive_artifact`,
+   `work_artifact_*`, secondary `panel_*`, `schedule`, `skill_market`,
+   `continuous_goal`, `mission_state`) to on-demand monotonic reveal via
+   `capability_search` without reducing role grants. Skill/Mission Skill
+   behavior and external extensions retain their exact on-demand loading
+   contracts. Declared dispatch-stage interfaces also belong to their worker's
+   base.
    `capability_search` discovers and activates specialist and extension
    capabilities that are not already callable. A caller-requested JSON-schema
    response can additionally use the existing reserved `StructuredOutput`

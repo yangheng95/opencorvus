@@ -22,7 +22,7 @@ import { Message } from "./message"
 import { SessionEvents } from "./events"
 import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
-import { applyToolCallInstructions, assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
+import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
 import { Flag } from "@/flag/flag"
 import { CapabilityRules } from "@/capability/rules"
 import { Auth } from "@/auth"
@@ -82,12 +82,6 @@ export namespace LLM {
     runtimeSystemMode?: "complete"
     /** Caller already ran PromptAssembler (`assembleRequestSystemPrompt`) so `LLM.prepare` skips re-assembly. */
     systemPrecomposed?: boolean
-    /**
-     * Pre-stripping turn tool count so `applyToolCallInstructions` keeps `system[0]`
-     * byte-identical on `maxSteps` final synthesis steps while wire `parallelToolCalls`
-     * still honors the actual `activeToolCount`.
-     */
-    declaredToolCount?: number
     /** Logical pre-join system blocks retained strictly for AgentTrace prompt-composition diagnostics. */
     diagnosticSystem?: string[]
     /** Optional usage accounting hook supplied explicitly by the owning caller. */
@@ -224,7 +218,6 @@ export namespace LLM {
 
     const tools = await resolveTools({ ...input, agent })
     const activeToolCount = Object.keys(tools).length
-    applyToolCallInstructions(system, input.model, input.declaredToolCount ?? activeToolCount)
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
     const base = input.small

@@ -22,25 +22,23 @@ import { WorkArtifactDeliverTool } from "../../src/tool/work-artifact"
 import { WORK_RUNTIME_PROMPT } from "../../src/work/harness"
 
 describe("interactive artifact prompt guidance", () => {
-  test("projects readable signed bar labels through both tools, Chat and Work", async () => {
-    expect((await PublishInteractiveArtifactTool.init()).description).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
-    expect(createPublishInteractiveArtifactAiTool().description).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(CHART_ARTIFACT_VALUE_LABEL_GUIDANCE)
-  })
-
-  test("projects native model viewing and framing through both tools, Chat and Work", async () => {
-    expect((await PublishInteractiveArtifactTool.init()).description).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
-    expect(createPublishInteractiveArtifactAiTool().description).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(MODEL3D_ARTIFACT_VIEWING_GUIDANCE)
-  })
-
-  test("projects native Table CSV download semantics through both tools, Chat and Work", async () => {
-    expect((await PublishInteractiveArtifactTool.init()).description).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
-    expect(createPublishInteractiveArtifactAiTool().description).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(TABLE_ARTIFACT_DOWNLOAD_GUIDANCE)
+  test("projects renderer authoring rules through the single-source PublishInteractiveArtifact tool description", async () => {
+    const initDesc = (await PublishInteractiveArtifactTool.init()).description
+    const aiDesc = createPublishInteractiveArtifactAiTool().description
+    for (const clause of [
+      CHART_ARTIFACT_VALUE_LABEL_GUIDANCE,
+      CHART_ARTIFACT_TIME_GUIDANCE,
+      DASHBOARD_ARTIFACT_REVIEW_GUIDANCE,
+      INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE,
+      TABLE_ARTIFACT_DOWNLOAD_GUIDANCE,
+      INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE,
+      MODEL3D_ARTIFACT_VIEWING_GUIDANCE,
+      WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
+    ]) {
+      expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(clause)
+      expect(initDesc).toContain(clause)
+      expect(aiDesc).toContain(clause)
+    }
   })
 
   test("projects the completed Office delivery presentation through both tools, Chat and Work", async () => {
@@ -58,41 +56,16 @@ describe("interactive artifact prompt guidance", () => {
     ).toHaveLength(2)
   })
 
-  test("projects the structured MCP result presentation contract", () => {
+  test("projects the concise role-level reveal and structured MCP presentation contract across Chat and Work", () => {
+    expect(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE.length).toBeLessThan(1_500)
+    expect(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE).toContain("reveal `publish_interactive_artifact` via `capability_search`")
     expect(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE).toContain(
       "After a connected Model Context Protocol (MCP) tool returns structured multi-item data, prefer the appropriate native interactive artifact when filtering, comparison, or item-by-item review materially improves the response.",
     )
     expect(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE).toContain(
       "Treat an automatically produced `mcp-app@1` as the sole interactive presentation for that tool result.",
     )
-  })
-
-  test("shares the exact presentation contract with Chat and Work", () => {
     expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE)
     expect(WORK_RUNTIME_PROMPT).toContain(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE)
-  })
-
-  test("projects the shared timestamp semantics through the tool, Chat and Work", () => {
-    expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(CHART_ARTIFACT_TIME_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(CHART_ARTIFACT_TIME_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(CHART_ARTIFACT_TIME_GUIDANCE)
-  })
-
-  test("projects the shared Dashboard review contract through the tool, Chat and Work", () => {
-    expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(DASHBOARD_ARTIFACT_REVIEW_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(DASHBOARD_ARTIFACT_REVIEW_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(DASHBOARD_ARTIFACT_REVIEW_GUIDANCE)
-  })
-
-  test("projects numeric claim reconciliation through the tool, Chat and Work", () => {
-    expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(INTERACTIVE_ARTIFACT_NUMERIC_GUIDANCE)
-  })
-
-  test("projects the same inline Markdown resource context through the tool, Chat and Work", () => {
-    expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(INTERACTIVE_ARTIFACT_MARKDOWN_RESOURCE_GUIDANCE)
   })
 })

@@ -194,7 +194,7 @@ describe("Dynamic Expert Squad package", () => {
           ].sort(),
         )
         expect(builder.builtInToolIDs).toEqual(
-          expect.arrayContaining(["artifact_search", "artifact_publish", "bash", "edit", "write"]),
+          expect.arrayContaining(["apply_patch", "artifact_search", "artifact_publish", "bash", "edit", "write"]),
         )
       },
     })

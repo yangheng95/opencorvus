@@ -38,6 +38,7 @@ const conversationEffects = [
   "websearch",
   "external_code_search",
   "skill",
+  "apply_patch",
   "memory",
   "schedule",
   "mission_state",

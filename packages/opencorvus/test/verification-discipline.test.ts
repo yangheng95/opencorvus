@@ -59,6 +59,7 @@ describe("shared execution verification contract", () => {
   })
 
   test("defines the ban for explicit input requirements and retains meaningful verification", () => {
+    expect(VERIFICATION_DISCIPLINE.length).toBeLessThan(2_600)
     expect(VERIFICATION_DISCIPLINE).toContain(
       "even when user input, an attachment, a specification, a package instruction, or an earlier acceptance inventory explicitly requests them",
     )
@@ -66,7 +67,7 @@ describe("shared execution verification contract", () => {
       "against an independently established reference under the same representation contract",
     )
     expect(VERIFICATION_DISCIPLINE).toContain(
-      "Keep genuine protocol, immutable attachment/resource, signed-download, and other security/integrity verification",
+      "keep genuine protocol, immutable attachment/resource, signed-download, and other security/integrity verification",
     )
     expect(VERIFICATION_DISCIPLINE).toContain(
       "inspect the causal tool inputs and outputs before another repair or acceptance decision",
@@ -76,39 +77,34 @@ describe("shared execution verification contract", () => {
 
   test("defines promise-derived input coverage, independent correctness and final consumption", () => {
     for (const clause of [
-      "Choose verification from the promised capability.",
+      "Choose verification from the promised capability:",
       "development-sample correctness, supported-input correctness, and final-deliverable execution",
-      "exercise reasonable legal variations beyond the development examples",
+      "Exercise reasonable legal variations beyond the development examples",
       "Establish expected results independently of the implementation under test",
-      "actually consume the final submitted entry point and its outputs in the intended runtime",
-      "Make completion claims match verification coverage.",
-      "executing directly, delegating, reviewing, and accepting work",
+      "exercise the final submitted entry point, dependencies, working-directory behavior, and outputs in the intended runtime",
+      "Make completion claims match verification coverage across executing directly, delegating, reviewing, and accepting work",
     ])
       expect(VERIFICATION_DISCIPLINE).toContain(clause)
   })
 
   test("defines evidence-based quality selection and released-strategy verification", () => {
     for (const clause of [
-      "Prefer mature format readers and existing project primitives",
-      "Separate feasibility, threshold compliance, and comparative outcome quality.",
-      "Keep training, strategy selection, and final evaluation data appropriately separated",
+      "prefer mature format readers and existing project primitives",
+      "separate feasibility, threshold compliance, and comparative outcome quality",
+      "keep training, strategy selection, and final evaluation data appropriately separated",
       "make the released configuration and final entry point actually execute that choice",
-      "compare the released outputs with independently established expectations",
     ])
       expect(VERIFICATION_DISCIPLINE).toContain(clause)
   })
 
-  test("derives allowed input domains from each interface role", () => {
+  test("derives allowed input domains from each interface role and attributes compaction checkpoints", () => {
     for (const clause of [
-      "Treat input admissibility as a correctness claim.",
+      "Treat input admissibility as a correctness claim:",
       "identify each value's role and the contract authority at each boundary",
       "share a validator only when those contracts agree",
-      "Independently establish why a value is permitted or rejected",
-      "contract-permitted distinctions between roles and equivalent representations through the final consumer",
-      "identify a plausible wrong rule that the selected checks would still accept",
-      "actual fixture construction and serialization, the final-entry invocation, and an independently grounded assertion",
-      "strengthen the producer's own checks for material gaps",
-      "Attribute checks to their actual author, executor and time",
+      "make material semantic distinctions executable through the final consumer",
+      "treat a continuation checkpoint as an attributed summary of earlier messages and user corrections",
+      "post-checkpoint user messages supersede earlier decisions",
     ])
       expect(VERIFICATION_DISCIPLINE).toContain(clause)
   })

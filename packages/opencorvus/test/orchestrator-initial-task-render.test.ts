@@ -31,6 +31,7 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 const model = { providerID: "test", modelID: "orchestrator-initial-render" }
 
 const expectedRoutineToolIDs = [
+  "apply_patch",
   "artifact_read",
   "artifact_search",
   "artifact_select",
@@ -167,10 +168,22 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
             const taskID = SessionRuntimeContractStore.get(assistant.sessionID)?.identity.taskID
             if (!taskID) throw new Error("Actual Orchestrator runtime Task identity required")
             const requestContext = renderUserRequestSection({ heading: "## Task Request Provenance", request: originalRequest, taskID })
-            stableRequestContexts.push(processInput.system.some((part, index) => processInput.systemLabels?.[index] === "runtime:orchestrator-wake-and-capabilities" && part.includes(requestContext)))
-            runtimeAttachmentInventories.push(processInput.system.some((part, index) =>
-              processInput.systemLabels?.[index] === "runtime:orchestrator-attachment-inventory" &&
-              part.includes(attachment.url) && part.includes("creator-input.txt")))
+            const labeledSystem = processInput.diagnosticSystem ?? processInput.system
+            stableRequestContexts.push(
+              labeledSystem.some(
+                (part, index) =>
+                  processInput.systemLabels?.[index] === "runtime:orchestrator-wake-and-capabilities" &&
+                  part.includes(requestContext),
+              ),
+            )
+            runtimeAttachmentInventories.push(
+              labeledSystem.some(
+                (part, index) =>
+                  processInput.systemLabels?.[index] === "runtime:orchestrator-attachment-inventory" &&
+                  part.includes(attachment.url) &&
+                  part.includes("creator-input.txt"),
+              ),
+            )
             if (providerSteps === 1 && streamCase === "helper-and-primary") {
               for (const agentID of ["memory", "orchestrator"])
                 await rejectLocalStream({
@@ -185,7 +198,7 @@ async function assertInitialTaskRender(streamCase: "normal" | "helper-and-primar
               toolChoice: processInput.toolChoice ?? "auto",
             })
             promptSystemAudits.push({
-              countMatch: processInput.system.length === processInput.systemLabels?.length,
+              countMatch: labeledSystem.length === processInput.systemLabels?.length,
               runtimeLabels: (processInput.systemLabels ?? []).filter((label) => label.startsWith("runtime:")),
             })
             const messages = await Session.messages({ sessionID: assistant.sessionID })

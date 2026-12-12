@@ -23,7 +23,7 @@ function model(input: { providerID: string; id: string; npm: string }): Provider
 }
 
 describe("Provider Tool-call request policy", () => {
-  test("serializes an OpenAI Tool step through the canonical provider namespace", () => {
+  test("preserves parallel OpenAI Tool steps through the canonical provider namespace", () => {
     const openAI = model({ providerID: "openai", id: "gpt-5.6-terra", npm: "@ai-sdk/openai" })
     const options = ProviderTransform.optionsForToolRequest(
       openAI,
@@ -32,7 +32,7 @@ describe("Provider Tool-call request policy", () => {
     )
 
     expect(ProviderTransform.providerOptions(openAI, options)).toEqual({
-      openai: { store: false, parallelToolCalls: false },
+      openai: { store: false, parallelToolCalls: true },
     })
   })
 
@@ -49,16 +49,17 @@ describe("Provider Tool-call request policy", () => {
     })
   })
 
-  test("preserves the configured OpenAI request when the step has no Tool surface", () => {
-    const openAI = model({ providerID: "openai", id: "gpt-5.6-terra", npm: "@ai-sdk/openai" })
+  test("preserves the configured Azure parallel request across dual Responses namespaces", () => {
+    const azure = model({ providerID: "azure", id: "gpt-5.6-terra", npm: "@ai-sdk/azure" })
     const options = ProviderTransform.optionsForToolRequest(
-      openAI,
+      azure,
       { store: false, parallelToolCalls: true },
-      { toolChoice: "none", activeToolCount: 0 },
+      { toolChoice: "auto", activeToolCount: 4 },
     )
 
-    expect(ProviderTransform.providerOptions(openAI, options)).toEqual({
+    expect(ProviderTransform.providerOptions(azure, options)).toEqual({
       openai: { store: false, parallelToolCalls: true },
+      azure: { store: false, parallelToolCalls: true },
     })
   })
 
