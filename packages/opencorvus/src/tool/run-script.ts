@@ -66,7 +66,7 @@ async function invokeBridgedTool(
   rawArgs: unknown,
   ctx: Tool.Context,
   rpcIndex: number,
-): Promise<{ title: string; output: string; metadata: unknown }> {
+) {
   if (CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
     throw new Error(`Tool '${toolName}' is denied by the current execution surface`)
   }
@@ -112,27 +112,23 @@ async function invokeBridgedTool(
     },
     run,
   )
-  const output = {
-    title: executed.title,
-    output: executed.output,
-    metadata: executed.metadata,
-  }
   await Plugin.trigger(
     "tool.execute.after",
     { tool: toolName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs },
-    output,
+    executed,
   )
-  return output
+  return executed
 }
 
 export const RunScriptTool = Tool.define("run_script", {
-  description: `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access) that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
+  description: `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access) that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Binary attachments from successful reads accompany the result in call order, even when the script returns only a summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     const logs: string[] = []
     const stderrLogs: string[] = []
     const pendingHostRpcs = new Set<Promise<void>>()
+    const media: Pick<Awaited<ReturnType<typeof invokeBridgedTool>>, "attachments" | "sources">[] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     let rpcCount = 0
     let outcome: SandboxOutcome | undefined
@@ -186,7 +182,12 @@ export const RunScriptTool = Tool.define("run_script", {
               throw new Error(`Tool '${message.tool}' is not permitted inside run_script`)
             const args: unknown = JSON.parse(message.argsJson)
             const result = await invokeBridgedTool(message.tool as PtcToolName, args, ctx, rpcIndex)
-            respond(true, JSON.stringify(result))
+            if (exited || outcome) return
+            const { title, output, metadata, attachments, sources } = result
+            // Keep media on the host. Script-authored JSON cannot create file parts,
+            // and concurrent reads can finish in a different order from their calls.
+            respond(true, JSON.stringify({ title, output, metadata }))
+            if (attachments?.length) media[rpcIndex - 1] = { attachments, sources }
           } catch (error) {
             respond(false, error instanceof Error ? error.message : String(error))
           }
@@ -246,6 +247,10 @@ export const RunScriptTool = Tool.define("run_script", {
     return {
       title: params.description ?? `PTC script (${rpcCount} tool calls)`,
       output: sections.join("\n\n"),
+      ...(media.length ? {
+        attachments: media.flatMap((result) => result.attachments ?? []),
+        sources: media.flatMap((result) => result.sources ?? []),
+      } : {}),
       metadata: {
         rpcCalls: rpcCount,
         hasResult: true,

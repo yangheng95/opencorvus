@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
+import sharp from "sharp"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { RunScriptTool } from "@/tool/run-script"
 import { Tool } from "@/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -26,6 +28,38 @@ async function inProject(check: (tool: Awaited<ReturnType<typeof RunScriptTool.i
     } as Tool.Context)
   } })
 }
+
+test("concurrent script reads retain same-name image originals and sources in invocation order", async () => {
+  await inProject(async (tool, ctx) => {
+    const paths = ["east", "west"].map((folder) => path.join(Instance.directory, folder, "ticket.png"))
+    const images = await Promise.all(["#a31040", "#147fc0"].map((background, i) =>
+      sharp({ create: { width: i ? 12 : 800, height: i ? 10 : 480, channels: 3, background } }).png().toBuffer(),
+    ))
+    for (const [i, file] of paths.entries()) {
+      await fs.mkdir(path.dirname(file))
+      await fs.writeFile(file, images[i]!)
+    }
+    await fs.writeFile(path.join(Instance.directory, "note.txt"), "Ledger")
+    const result = await tool.execute({
+      code: `const rows = await Promise.all(["east/ticket.png", "absent.txt", "note.txt", "west/ticket.png"].map(
+        async filePath => {
+          try { return (await tools.read({filePath})).title }
+          catch { return "missing" }
+        }
+      )); return rows;`,
+    }, ctx)
+    expect(result.metadata.rpcCalls).toBe(4)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
+      path.join("east", "ticket.png"), "missing", "note.txt", path.join("west", "ticket.png"),
+    ])
+    expect(result.attachments?.map((item) => item.filename)).toEqual(["ticket.png", "ticket.png"])
+    expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual(paths)
+    const received = await Promise.all(result.attachments!.map(async ({ url, mime }) =>
+      (await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url, mime })).bytes,
+    ))
+    expect(received).toEqual(images)
+  })
+}, 30_000)
 
 test("retains a complete structured result in the authoritative recovery file", async () => {
   await inProject(async (tool, ctx) => {
