@@ -191,19 +191,7 @@ export namespace SessionInboxRunner {
       })
       return { mode: "steered", view }
     }
-    const current = SessionInbox.state(input.sessionID)
-    const inNextTurn = current.nextTurn.some((entry) => entry.id === input.itemID)
-    const inNextStep = current.nextStep.some((entry) => entry.id === input.itemID)
-    if (!inNextTurn && !inNextStep) {
-      throw new SessionInbox.ItemNotPendingError({
-        sessionID: input.sessionID,
-        itemID: input.itemID,
-        message: `Inbox item ${input.itemID} is no longer pending`,
-      })
-    }
-    if (inNextTurn) {
-      SessionInbox.move({ sessionID: input.sessionID, itemID: input.itemID, toIndex: 0 })
-    }
+    SessionInbox.move({ sessionID: input.sessionID, itemID: input.itemID, forResume: true })
     const { view } = resumeParked({ sessionID: input.sessionID, directory: input.directory })
     return { mode: "resumed", view }
   }

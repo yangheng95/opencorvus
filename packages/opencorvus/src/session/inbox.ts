@@ -718,8 +718,27 @@ export namespace SessionInbox {
     return result
   }
 
-  export function move(input: { sessionID: string; itemID: string; toIndex: number }): { view: View } {
-    if (!Number.isInteger(input.toIndex) || input.toIndex < 0) {
+  // A new turn has no running step to steer. Keep the visible order and the
+  // original enqueue identities, including when recovering a parked inbox.
+  function prepareTurnQueue(db: Database.TxOrDb, current: ProjectionState): ProjectionState {
+    if (!current.nextStep.length) return current
+    let revision = current.revision
+    for (const [toIndex, entry] of current.nextStep.entries()) {
+      revision = appendEventInTransaction(db, {
+        sessionID: current.sessionID,
+        currentRevision: revision,
+        kind: "moved",
+        payload: { itemID: entry.id, toIndex },
+      }).seq
+    }
+    return loadStateInTransaction(db, current.sessionID)
+  }
+
+  export function move(
+    input: { sessionID: string; itemID: string } & ({ toIndex: number } | { forResume: true }),
+  ): { view: View } {
+    const toIndex = "forResume" in input ? 0 : input.toIndex
+    if (!Number.isInteger(toIndex) || toIndex < 0) {
       throw new EditUnsupportedError({
         sessionID: input.sessionID,
         itemID: input.itemID,
@@ -728,7 +747,8 @@ export namespace SessionInbox {
     }
     const active = isSessionActive(input.sessionID)
     const result = Database.immediateTransaction((db) => {
-      const current = loadStateInTransaction(db, input.sessionID)
+      const pending = loadStateInTransaction(db, input.sessionID)
+      const current = "forResume" in input ? prepareTurnQueue(db, pending) : pending
       if (!current.nextTurn.some((entry) => entry.id === input.itemID)) {
         throw new ItemNotPendingError({
           sessionID: input.sessionID,
@@ -740,7 +760,7 @@ export namespace SessionInbox {
         sessionID: input.sessionID,
         currentRevision: current.revision,
         kind: "moved",
-        payload: { itemID: input.itemID, toIndex: input.toIndex },
+        payload: { itemID: input.itemID, toIndex },
       })
       const updated = loadStateInTransaction(db, input.sessionID)
       return { view: buildViewInTransaction(db, updated, active) }
@@ -847,7 +867,7 @@ export namespace SessionInbox {
   /**
    * Atomically claim pending inbox items for the active prompt owner.
    * - `target = "next_step"`: drains all `nextStep` items (mid-turn steering + passive injections).
-   * - `target = "next_turn"`: drains all `nextStep` items + at most ONE head `nextTurn` item (one-send-one-turn).
+   * - `target = "next_turn"`: carries outstanding steers forward and claims just the head.
    */
   export function claim(input: {
     sessionID: string
@@ -866,15 +886,13 @@ export namespace SessionInbox {
         }
         return undefined
       }
-      const selected: Entry[] = [...current.nextStep]
-      if (input.target === "next_turn" && current.nextTurn.length > 0) {
-        selected.push(current.nextTurn[0]!)
-      }
+      const queue = input.target === "next_turn" ? prepareTurnQueue(db, current) : current
+      const selected = input.target === "next_turn" ? queue.nextTurn.slice(0, 1) : queue.nextStep
       if (selected.length === 0) return undefined
       const claimID = Identifier.ascending("session_inbox_event")
       appendEventInTransaction(db, {
         sessionID: input.sessionID,
-        currentRevision: current.revision,
+        currentRevision: queue.revision,
         kind: "claimed",
         payload: {
           claimID,

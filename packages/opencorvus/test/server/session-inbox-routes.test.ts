@@ -105,6 +105,17 @@ describe("Session inbox HTTP and SSE routes", () => {
           requestID: "first-mission-input",
           parts: [{ type: "text", text: "Read the report" }],
         })
+        if (operation === "send_now") {
+          SessionInbox.enqueue({
+            sessionID,
+            sourceKind: "mission",
+            agent: "mission",
+            lane: "next_step",
+            model: testModel,
+            requestID: "pending-correction",
+            parts: [{ type: "text", text: "Check the date" }],
+          })
+        }
         const closed = await closeMissionExecutionOperation({
           missionID: session.missionID,
           sessionID,
@@ -134,7 +145,11 @@ describe("Session inbox HTTP and SSE routes", () => {
           expect(current).toMatchObject({ state: "opened", missionID: session.missionID, requestID: first.item.id })
           const users = (await Session.messages({ sessionID })).filter((message) => message.info.role === "user")
           expect(users.map(({ parts }) => parts.find((part) => part.type === "text")?.text))
-            .toEqual(operation === "append" ? ["Read the report", "Report its ID"] : ["Read the report"])
+            .toEqual({
+              append: ["Read the report", "Report its ID"],
+              send_now: ["Read the report", "Check the date"],
+              resume: ["Read the report"],
+            }[operation])
           expect(users[0]?.info).toMatchObject({
             agent: "mission",
             extra: {

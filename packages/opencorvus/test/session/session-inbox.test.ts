@@ -125,7 +125,7 @@ describe("SessionInbox durable reducer and operations", () => {
         const goalOwner = resolveGoalOwner({ kind: "chat", id: session.id })
         expect(goalContinuationFrontier(goalOwner)).toBeUndefined()
 
-        // One-send-one-turn: claim('next_turn') claims ONLY head item (`second`), leaving `first` queued!
+        // A steer left at a new turn boundary needs its own reply.
         const steer = SessionInbox.enqueue({
           sessionID: session.id,
           lane: "next_step",
@@ -136,9 +136,8 @@ describe("SessionInbox durable reducer and operations", () => {
           target: "next_turn",
           ownerGeneration: "gen-dead-owner",
         })
-        expect(claimed?.claim.items.map((item) => item.id)).toEqual([steer.item.id, second.item.id])
-        expect(claimed?.view.nextTurn.map((item) => item.id)).toEqual([first.item.id])
-        expect(claimed?.view.nextStep).toEqual([])
+        expect(claimed?.claim.items).toMatchObject([{ id: steer.item.id, lane: "next_turn" }])
+        expect(claimed?.view.nextTurn.map((item) => item.id)).toEqual([second.item.id, first.item.id])
 
         // Simulate process death before admission: dead-owner recovery restores claimed batch to head of next_turn!
         expect(SessionInbox.recoverDeadOwnerClaim(session.id)).toBe(true)
@@ -157,7 +156,7 @@ describe("SessionInbox durable reducer and operations", () => {
 })
 
 describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", () => {
-  test.each(["park", "resume", "send_now", "enqueue"])("honors %s while a cancelled inbox owner is releasing", async (action) => {
+  test.each(["park", "resume", "send_now", "enqueue", "resume_mixed", "send_steer", "send_turn"])("honors %s while a cancelled inbox owner is releasing", async (action) => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -200,6 +199,15 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           enqueue("first")
           await started.promise
           const second = enqueue("second")
+          const mixed = ["resume_mixed", "send_steer", "send_turn"].includes(action)
+          const correction = (text: string) => SessionInboxRunner.enqueueAndWake({
+            ...target,
+            model: testModel,
+            requestID: text,
+            lane: "next_step",
+            parts: [{ type: "text", text }],
+          })
+          const corrections = mixed ? [correction("B"), correction("C")] : []
           const stopping = SessionInboxRunner.abortSession({
             session,
             origin: createExecutionCancellationOrigin({
@@ -219,7 +227,18 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             lane: "next_step",
             parts: [{ type: "text", text: "third" }],
           }
-          if (action === "resume") {
+          if (mixed) {
+            expect(SessionInbox.view(session.id).nextStep.map((item) => item.textPreview)).toEqual(["B", "C"])
+            if (action === "resume_mixed") {
+              expect(SessionInboxRunner.resumeParked(target).resumed).toBe(true)
+              order.unshift("B", "C")
+            } else {
+              const itemID = action === "send_steer" ? corrections[1]!.item.id : second.item.id
+              expect(SessionInboxRunner.sendNow({ ...target, itemID }).mode).toBe("resumed")
+              if (action === "send_steer") order.unshift("C", "B")
+              else order.splice(0, 2, "second", "B", "C", "first")
+            }
+          } else if (action === "resume") {
             expect(SessionInboxRunner.resumeParked(target).resumed).toBe(true)
           } else if (action === "send_now") {
             expect(SessionInboxRunner.sendNow({ ...target, itemID: second.item.id }).mode).toBe("resumed")
@@ -252,6 +271,9 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             .filter((m) => m.info.role === "assistant" && m.info.finish === "stop")
             .flatMap((m) => m.parts.filter((p) => p.type === "text").map((p) => p.text))
           expect(replies).toEqual(order.map((text) => `reply to ${text}`))
+          if (mixed) {
+            expect(correction("C")).toMatchObject({ deduplicated: true, position: -1, item: { id: corrections[1]!.item.id } })
+          }
         } finally {
           release.resolve()
           modelSpy.mockRestore()
