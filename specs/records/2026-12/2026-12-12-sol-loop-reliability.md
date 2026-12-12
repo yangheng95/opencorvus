@@ -269,3 +269,10 @@
 - 阅读 03-control、06-provider、8 月 28 日架构记录、12 月 prompt-assembler 决策及 [OpenAI 函数调用指南](https://developers.openai.com/api/docs/guides/function-calling#parallel-function-calling)。检索所有 requiresSerializedOpenAIToolCalls、optionsForToolRequest、LLM.prepare、systemPrecomposed、assembleRequestSystemPrompt、提供方输入测试、直接与工具内部并发、系统及工具提示。OpenAI 与 Azure 原生适配器在非空工具请求中强制 parallel_tool_calls 为 false，一次响应最多发出一个直接调用。系统及 read、glob、bash 声明却要求并行，甚至把建立分支、推送、创建拉取请求要求并行。这些步骤依赖前项结果，会造成对工具能力的错误预期。现有检查只验证提供方参数，没有同时核对模型所见说明。
 - 维持原生串行策略。将非空工具判断归到既有请求策略，最终可用工具集解析后由提示装配器写入简短的顶层约束，与实际请求、预算和缓存稳定段使用同一份指令。移除各静态说明无条件并行承诺，保留独立操作在允许时并发及依赖操作的顺序。不引入工具选择规则、合成消息或隐藏工具，不动 run_script 批处理、跨会话并发、Task、Mission、重试与恢复路径，保持无工具调用合同。验收用本地流式原生适配器捕获工具说明和请求参数，再在隔离 6.2 Sol 直接读取时复核结果。
 - 修前本地生产路径发出的流式请求包含 read、glob、bash 且 parallel_tool_calls 为 false，新增检查未找到对应直接调用上限说明。修后同一请求稳定段出现一次准确说明，原生请求与工具输入 10、策略 4、缓存前缀 7、提示组成 10、原生压缩与重放 7 项通过。文档、索引、类型和模块拓扑通过。可见页面 F42 要求只用 read，三次直接调用分别落到独立的模型步，实读 SOUTH-3617、1500、2925，差值 1425。F43 原样重跑 F36，一次 run_script，库中为 Promise.allSettled 与五次 tools.read，rpcCalls 为 5，截图可见五项有序结果。后者仅证明单一工具的批处理，不能据此声称原生接口同时发了五个直接调用。
+
+## 第二十六轮 Recall 与实施方案
+
+- 可见 F41 窄列时，点击模型选择器后指针仍落在原模型按钮，延迟出现的账户提示遮住 Configure Provider。搜索 6.2 sol 时仍覆盖配置行。按退格外的退出键 Escape 一次清空搜索，再按一次只关悬浮提示，第三次才退出选择器。
+- 已读 07-panel 与模型选择器历史，检索 ComposerModelSelector、ChatComposer 的全宽、图标、菜单入口，以及账户提示、搜索键盘导航和共享 Tooltip。触发器同时属于点击弹层和悬停提示，后者只看账户能否展示，未观察已打开的选择器。共享 Tooltip 本来就会在 disabled 时关闭和清空打开状态，不需新定时器、层级覆盖或全局键盘处理。
+- 把现有选择器的展开状态纳入提示可见条件。保持原账户数据来源、点击、搜索、选择、用量及权限不变，无调度、持久化或模型请求调整。构建后可见桌面实测先悬停再点击、搜索、清空、关闭和重新悬停。
+- 修后构建、渲染器、类型、语言资源、样式、文档和索引通过。手工在窄列加载目录、悬停显示账户提示后原位点击并搜索 6.2 sol，保持指针停留时完整显示选中模型与配置行。第一次 Escape 清空搜索，第二次关闭选择器并恢复悬浮提示，焦点可直接继续输入。

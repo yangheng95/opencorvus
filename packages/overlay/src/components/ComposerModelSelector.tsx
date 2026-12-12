@@ -486,7 +486,7 @@ export function ComposerModelSelector() {
         data-ui="composer-model-selector"
         data-requires-selection={boardStore.selectedSource && !selectedModel() ? "true" : undefined}
       >
-        <Tooltip.Root disabled={!accountUsage.eligible()} openDelay={250} closeDelay={120} placement="top" gutter={7}>
+        <Tooltip.Root disabled={disclosure.open() || !accountUsage.eligible()} openDelay={250} closeDelay={120} placement="top" gutter={7}>
           <Tooltip.Trigger as="div" class="composer-model-usage-trigger">
             <Popover.Trigger
               as={Button}
