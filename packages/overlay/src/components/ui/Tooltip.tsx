@@ -1,12 +1,40 @@
 import * as KobalteTooltip from "@kobalte/core/tooltip"
-import { Show, splitProps, type ComponentProps, type JSX } from "solid-js"
+import { Show, createEffect, createSignal, splitProps, type ComponentProps, type JSX } from "solid-js"
 
+export type TooltipRootProps = ComponentProps<typeof KobalteTooltip.Root>
 export type TooltipContentProps = ComponentProps<typeof KobalteTooltip.Content>
 export type TooltipExplainerContentProps = Omit<TooltipContentProps, "children"> & {
   heading: JSX.Element
   description: JSX.Element
   /** Optional feature detail rendered below the description, inside the shared explainer rhythm. */
   detail?: JSX.Element
+}
+
+function TooltipRoot(props: TooltipRootProps): JSX.Element {
+  const [local, rest] = splitProps(props, ["open", "defaultOpen", "onOpenChange", "disabled"])
+  const [internalOpen, setInternalOpen] = createSignal(Boolean(local.defaultOpen))
+  const isControlled = () => local.open !== undefined
+  const resolvedOpen = () => (local.disabled ? false : Boolean(isControlled() ? local.open : internalOpen()))
+
+  createEffect(() => {
+    if (local.disabled && !isControlled() && internalOpen()) {
+      setInternalOpen(false)
+      local.onOpenChange?.(false)
+    }
+  })
+
+  return (
+    <KobalteTooltip.Root
+      {...rest}
+      disabled={local.disabled}
+      open={resolvedOpen()}
+      onOpenChange={(next) => {
+        const effective = local.disabled ? false : next
+        if (!isControlled()) setInternalOpen(effective)
+        local.onOpenChange?.(effective)
+      }}
+    />
+  )
 }
 
 function TooltipContent(props: TooltipContentProps): JSX.Element {
@@ -30,13 +58,14 @@ function TooltipExplainerContent(props: TooltipExplainerContentProps): JSX.Eleme
 /**
  * Canonical accessible tooltip parts.
  *
- * Kobalte owns delay, placement, trigger and dismissal semantics. The
- * wrapped Content always receives the shared `.oc-tooltip` visual recipe;
- * feature classes may arrange their internal copy but must not recreate the
- * popup surface chrome.
+ * Kobalte owns delay, placement, trigger and dismissal semantics, while
+ * `TooltipRoot` deterministically closes an open tooltip whenever `disabled`
+ * becomes true. The wrapped Content always receives the shared `.oc-tooltip`
+ * visual recipe; feature classes may arrange their internal copy but must not
+ * recreate the popup surface chrome.
  */
 export const Tooltip = {
-  Root: KobalteTooltip.Root,
+  Root: TooltipRoot,
   Trigger: KobalteTooltip.Trigger,
   Portal: KobalteTooltip.Portal,
   Content: TooltipContent,

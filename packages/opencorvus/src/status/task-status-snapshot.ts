@@ -86,7 +86,7 @@ export function activityFromTaskExecution(
   taskStatus: TaskActivityState = "inactive",
 ): TaskActivityState {
   if (taskStatus === "running") return "running"
-  return listTaskSessionIDs(taskID).some((sessionID) => SessionStatus.isExecuting(SessionStatus.get(sessionID)))
+  return listTaskSessionIDs(taskID).some((sessionID) => SessionStatus.isActive(sessionID))
     ? "running"
     : "inactive"
 }

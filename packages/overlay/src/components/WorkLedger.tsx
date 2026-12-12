@@ -1102,6 +1102,11 @@ export function WorkLedger(props: WorkLedgerProps) {
   let controller: AbortController | null = null
   let loadSequence = 0
   let loadedRows: WorkLedgerRow[] = []
+  let reloadTimer: ReturnType<typeof setTimeout> | null = null
+  let reloadPending: Promise<void> | null = null
+  let reloadPendingAuthorityRevision: number | null = null
+  let reloadQueued = false
+  let reloadQueuedAuthority: ApiAuthority | null = null
   let startGlobalChatAfterCreateMenuClose = false
   let projectsScrollRef!: HTMLDivElement
   let projectsHeading: HTMLDivElement | undefined
@@ -1216,46 +1221,89 @@ export function WorkLedger(props: WorkLedgerProps) {
     })
   }
 
+  function clearReloadTimer(): void {
+    if (reloadTimer !== null) {
+      clearTimeout(reloadTimer)
+      reloadTimer = null
+    }
+  }
+
+  function resetReloadLifecycle(): void {
+    clearReloadTimer()
+    reloadQueued = false
+    reloadQueuedAuthority = null
+    reloadPending = null
+    reloadPendingAuthorityRevision = null
+    loadSequence += 1
+    controller?.abort()
+    controller = null
+  }
+
   async function reload(authority: ApiAuthority = captureApiAuthority()): Promise<void> {
     if (!isApiAuthorityCurrent(authority)) return
-    controller?.abort()
-    const nextController = new AbortController()
-    controller = nextController
-    const sequence = ++loadSequence
-    const ownsLoad = () =>
-      sequence === loadSequence && controller === nextController && isApiAuthorityCurrent(authority)
-    setLoading(true)
-    try {
-      const merged = new Map<string, WorkLedgerRow>()
-      let cursor: WorkLedgerCursor | null = null
-      do {
-        const result = await loadWorkLedger({
-          limit: WORK_LEDGER_PAGE_SIZE,
-          cursor,
-          signal: nextController.signal,
-          authority,
-        })
-        if (!ownsLoad()) return
-        for (const row of result.rows) merged.set(ledgerRowKey(row), row)
-        cursor = result.nextCursor
-      } while (cursor)
-      if (!ownsLoad()) return
-      if (listRetryButton && listRetryButton.ownerDocument.activeElement === listRetryButton) projectsHeading?.focus()
-      batch(() => {
-        loadedRows = [...merged.values()]
-        setWorkLedgerRuntimeRows(loadedRows, authority)
-        renderGroups()
-        setError("")
-      })
-    } catch (nextError) {
-      if (nextError instanceof DOMException && nextError.name === "AbortError") return
-      if (!ownsLoad() || nextError instanceof ApiAuthorityChangedError) return
-      setError(formatErrorDetails(nextError) || String(nextError))
-    } finally {
-      if (ownsLoad()) {
-        setLoading(false)
-      }
+    clearReloadTimer()
+    if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
+      reloadQueued = true
+      reloadQueuedAuthority = authority
+      return reloadPending
     }
+    controller?.abort()
+    const sequence = ++loadSequence
+    reloadPendingAuthorityRevision = authority.revision
+    const run = (async () => {
+      let currentAuthority = authority
+      setLoading(true)
+      try {
+        do {
+          reloadQueued = false
+          reloadQueuedAuthority = null
+          const nextController = new AbortController()
+          controller = nextController
+          const ownsLoad = () =>
+            sequence === loadSequence && controller === nextController && isApiAuthorityCurrent(currentAuthority)
+          const merged = new Map<string, WorkLedgerRow>()
+          let cursor: WorkLedgerCursor | null = null
+          do {
+            const result = await loadWorkLedger({
+              limit: WORK_LEDGER_PAGE_SIZE,
+              cursor,
+              signal: nextController.signal,
+              authority: currentAuthority,
+            })
+            if (!ownsLoad()) return
+            for (const row of result.rows) merged.set(ledgerRowKey(row), row)
+            cursor = result.nextCursor
+          } while (cursor)
+          if (!ownsLoad()) return
+          if (listRetryButton && listRetryButton.ownerDocument.activeElement === listRetryButton) projectsHeading?.focus()
+          batch(() => {
+            loadedRows = [...merged.values()]
+            setWorkLedgerRuntimeRows(loadedRows, currentAuthority)
+            renderGroups()
+            setError("")
+          })
+          if (reloadQueued && !disposed && appStore.connectionStatus === "online") {
+            const nextAuthority = reloadQueuedAuthority ?? captureApiAuthority()
+            if (!isApiAuthorityCurrent(nextAuthority)) break
+            currentAuthority = nextAuthority
+          } else {
+            break
+          }
+        } while (true)
+      } catch (nextError) {
+        if (nextError instanceof DOMException && nextError.name === "AbortError") return
+        if (sequence !== loadSequence || nextError instanceof ApiAuthorityChangedError || !isApiAuthorityCurrent(currentAuthority)) return
+        setError(formatErrorDetails(nextError) || String(nextError))
+      } finally {
+        if (sequence === loadSequence) {
+          reloadPending = null
+          reloadPendingAuthorityRevision = null
+          setLoading(false)
+        }
+      }
+    })()
+    reloadPending = run
+    return run
   }
 
   createEffect((previousKey: string | undefined) => {
@@ -1264,26 +1312,29 @@ export function WorkLedger(props: WorkLedgerProps) {
     const key = `${authority.revision}:${connectionStatus}:${props.refreshToken ?? 0}`
     if (key === previousKey) return key
     if (!previousKey?.startsWith(`${authority.revision}:`)) {
-      loadSequence += 1
-      controller?.abort()
-      controller = null
+      resetReloadLifecycle()
       loadedRows = []
       renderGroups()
       setError("")
     }
     if (connectionStatus !== "online") {
-      loadSequence += 1
-      controller?.abort()
-      controller = null
+      resetReloadLifecycle()
       setError("")
       setLoading(connectionStatus === "connecting")
       return key
     }
-    const timer = setTimeout(() => {
-      if (!isApiAuthorityCurrent(authority)) return
-      void reload(authority)
-    }, PROJECTION_REFRESH_DELAY_MS)
-    onCleanup(() => clearTimeout(timer))
+    if (reloadPending && reloadPendingAuthorityRevision === authority.revision) {
+      reloadQueued = true
+      reloadQueuedAuthority = authority
+      return key
+    }
+    if (reloadTimer === null) {
+      reloadTimer = setTimeout(() => {
+        reloadTimer = null
+        if (disposed || !isApiAuthorityCurrent(authority) || appStore.connectionStatus !== "online") return
+        void reload(authority)
+      }, PROJECTION_REFRESH_DELAY_MS)
+    }
     return key
   })
 
@@ -1303,8 +1354,7 @@ export function WorkLedger(props: WorkLedgerProps) {
 
   onCleanup(() => {
     disposed = true
-    loadSequence += 1
-    controller?.abort()
+    resetReloadLifecycle()
     organizationPreferenceOwner.invalidate()
     sortPreferenceOwner.invalidate()
   })

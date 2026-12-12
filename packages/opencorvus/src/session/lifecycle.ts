@@ -39,6 +39,6 @@ export type SessionActivityStatus = "active" | "idle" | "terminal"
  */
 export function resolveSessionActivityStatus(sessionID: string): SessionActivityStatus {
   const lifecycle = resolveSessionLifecycle(sessionID)
-  if (lifecycle.type === "streaming" || lifecycle.type === "retry") return "active"
-  return lifecycle.type
+  if (lifecycle.type === "terminal") return "terminal"
+  return SessionStatus.isActive(sessionID) ? "active" : "idle"
 }

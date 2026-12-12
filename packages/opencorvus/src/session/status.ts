@@ -117,6 +117,7 @@ export namespace SessionStatus {
   const activityMonitors: Record<string, StreamActivityMonitor> = {}
   const promptGenerationOwners: Record<string, AbortSignal> = {}
   const finishedPromptGenerationOwners: Record<string, AbortSignal> = {}
+  const continuingPromptOwners: Record<string, AbortSignal> = {}
   const executionOccurrences: Record<string, { inputMessageID: string; owner?: AbortSignal }> = {}
   const publications: Record<string, { status: Info; completion: Promise<void> }> = {}
   const settlementWaiters = new Map<string, Set<() => void>>()
@@ -155,7 +156,35 @@ export namespace SessionStatus {
    */
   export function beginPromptGeneration(sessionID: string, owner: AbortSignal): void {
     delete finishedPromptGenerationOwners[sessionID]
+    delete continuingPromptOwners[sessionID]
     promptGenerationOwners[sessionID] = owner
+  }
+
+  /**
+   * Mark a live prompt owner as transitioning directly into already-pending
+   * work (e.g. a queued SessionInbox turn, compaction control, or runtime
+   * wake) without entering standby. Cleared automatically once the next
+   * occurrence streams, enters standby, terminates, or finishes.
+   */
+  export function markContinuingPromptGeneration(sessionID: string, owner: AbortSignal): void {
+    if (promptGenerationOwners[sessionID] !== owner || owner.aborted) return
+    continuingPromptOwners[sessionID] = owner
+  }
+
+  export function clearContinuingPromptGeneration(sessionID: string, owner?: AbortSignal): void {
+    if (owner && continuingPromptOwners[sessionID] !== owner) return
+    delete continuingPromptOwners[sessionID]
+  }
+
+  /**
+   * Whether this process currently owns active execution for the Session:
+   * either streaming/retrying an occurrence, or handing off continuously to
+   * already-queued work under the same live prompt owner.
+   */
+  export function isActive(sessionID: string): boolean {
+    if (isExecuting(get(sessionID))) return true
+    const continuing = continuingPromptOwners[sessionID]
+    return Boolean(continuing && continuing === promptGenerationOwners[sessionID] && !continuing.aborted)
   }
 
   export function beginExecutionOccurrence(sessionID: string, inputMessageID: string, owner?: AbortSignal): void {
@@ -227,6 +256,7 @@ export namespace SessionStatus {
   }
 
   export function finishPromptGeneration(sessionID: string, owner: AbortSignal): void {
+    if (continuingPromptOwners[sessionID] === owner) delete continuingPromptOwners[sessionID]
     if (promptGenerationOwners[sessionID] !== owner) return
     delete promptGenerationOwners[sessionID]
     finishedPromptGenerationOwners[sessionID] = owner
@@ -286,6 +316,7 @@ export namespace SessionStatus {
     delete activityMonitors[sessionID]
     delete promptGenerationOwners[sessionID]
     delete finishedPromptGenerationOwners[sessionID]
+    delete continuingPromptOwners[sessionID]
     delete executionOccurrences[sessionID]
     for (const key of Object.keys(publications)) {
       if (key.startsWith(`${sessionID}:`)) delete publications[key]
@@ -368,8 +399,9 @@ export namespace SessionStatus {
     if (parsedStatus.type === "idle") {
       if (isCurrentOccurrence) executionStates[sessionID] = { inputMessageID, status: parsedStatus }
       if (executionOccurrences[sessionID]?.inputMessageID === inputMessageID) delete activityMonitors[sessionID]
-    } else if (isCurrentOccurrence) {
-      executionStates[sessionID] = { inputMessageID, status: parsedStatus }
+    } else {
+      delete continuingPromptOwners[sessionID]
+      if (isCurrentOccurrence) executionStates[sessionID] = { inputMessageID, status: parsedStatus }
     }
     {
       // Bus subscribers can synchronously re-enter set() with this same fact.

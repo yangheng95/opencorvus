@@ -368,7 +368,18 @@ export function MissionBoard(props: MissionBoardProps) {
   const searchHintID = createUniqueId()
   const currentSavedDraftReceipt = createMemo(() => {
     const receipt = savedDraftReceipt()
-    return receipt && isApiAuthorityCurrent(receipt.authority) ? receipt : null
+    if (!receipt || !isApiAuthorityCurrent(receipt.authority)) return null
+    if (missionBoardStore.accepted) {
+      const current = missionBoardStore.records.find((mission) => mission.sessionID === receipt.sessionID)
+      if (current && !current.pendingPrompt) return null
+    }
+    return receipt
+  })
+  createEffect(() => {
+    const receipt = savedDraftReceipt()
+    if (!receipt || !missionBoardStore.accepted) return
+    const current = missionBoardStore.records.find((mission) => mission.sessionID === receipt.sessionID)
+    if (current && !current.pendingPrompt) setSavedDraftReceipt(null)
   })
   const projectContexts = createMemo(() => {
     const directories = new Set([
@@ -535,6 +546,7 @@ export function MissionBoard(props: MissionBoardProps) {
     setPendingAction({ kind: "dispatch", missionID: mission.missionID })
     try {
       await props.onDispatchMission(mission)
+      if (savedDraftReceipt()?.sessionID === mission.sessionID) setSavedDraftReceipt(null)
     } catch (nextError) {
       if (nextError instanceof DOMException && nextError.name === "AbortError") return
       if (generation === actionGeneration) {
@@ -558,7 +570,8 @@ export function MissionBoard(props: MissionBoardProps) {
     const generation = ++actionGeneration
     setPendingAction({ kind: "delete", missionID: mission.missionID })
     try {
-      await props.onDeleteMission(mission)
+      const deleted = await props.onDeleteMission(mission)
+      if (deleted && savedDraftReceipt()?.sessionID === mission.sessionID) setSavedDraftReceipt(null)
     } catch (nextError) {
       if (generation === actionGeneration) {
         setActionError(nextError instanceof Error ? nextError.message : String(nextError))

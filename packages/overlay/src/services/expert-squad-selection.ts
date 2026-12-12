@@ -29,3 +29,48 @@ export function squadSelectionKey(squad: Pick<ExpertSquadOption | ExpertSquadDet
       : { installationScope: squad.source.installation_scope, namespace: squad.source.namespace, id: squad.id },
   )
 }
+
+/**
+ * Resolve which Expert Squad IDs should query `/expert-squad/market/detail`.
+ * Built-in squads never exist in the bundled package market and must be
+ * skipped to avoid guaranteed HTTP 404 requests. When the bundled market index
+ * is complete (`next_cursor === null`), only IDs present in that index need
+ * detail enrichment, and IDs whose full detail has already been loaded are
+ * deduplicated.
+ */
+export function expertSquadMarketDetailCandidateIDs(input: {
+  candidateIDs: readonly (string | undefined | null)[]
+  squads: readonly Pick<ExpertSquadOption, "id" | "built_in" | "source">[]
+  activePackageScope?: "built_in" | ExpertSquadInstallationScope | null
+  activeSquadID?: string
+  marketIndexIDs?: ReadonlySet<string>
+  marketIndexComplete?: boolean
+  loadedDetailIDs?: ReadonlySet<string>
+}): string[] {
+  const installedPackageIDs = new Set<string>()
+  const builtInOnlyIDs = new Set<string>()
+  for (const squad of input.squads) {
+    if (squad.source.kind === "installed_package" && !squad.built_in) {
+      installedPackageIDs.add(squad.id)
+      builtInOnlyIDs.delete(squad.id)
+    } else if (!installedPackageIDs.has(squad.id)) {
+      builtInOnlyIDs.add(squad.id)
+    }
+  }
+  if (input.activeSquadID && input.activePackageScope === "built_in" && !installedPackageIDs.has(input.activeSquadID)) {
+    builtInOnlyIDs.add(input.activeSquadID)
+  }
+
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const rawID of input.candidateIDs) {
+    const id = typeof rawID === "string" ? rawID.trim() : ""
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    if (builtInOnlyIDs.has(id)) continue
+    if (input.loadedDetailIDs?.has(id)) continue
+    if (input.marketIndexComplete && input.marketIndexIDs && !input.marketIndexIDs.has(id)) continue
+    result.push(id)
+  }
+  return result
+}

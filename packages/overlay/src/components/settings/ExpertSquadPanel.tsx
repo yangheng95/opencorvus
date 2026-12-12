@@ -1,4 +1,5 @@
 import {
+  expertSquadMarketDetailCandidateIDs,
   squadSelectionKey,
   squadInstallationKey,
   parseSquadInstallationKey,
@@ -353,6 +354,8 @@ export default function ExpertSquadPanel() {
   }
   const [market, setMarket] = createSignal<ExpertSquadMarketItem[]>([])
   const [marketIdentity, setMarketIdentity] = createSignal("")
+  const [marketIndexComplete, setMarketIndexComplete] = createSignal(false)
+  const [marketLoadedDetailIDs, setMarketLoadedDetailIDs] = createSignal<ReadonlySet<string>>(new Set())
   const [marketLoading, setMarketLoading] = createSignal(false)
   const [catalogFilter, setCatalogFilter] = createSignal<CatalogFilter>("all")
   const [catalogError, setCatalogError] = createSignal<{ error: unknown } | null>(null)
@@ -784,6 +787,8 @@ export default function ExpertSquadPanel() {
       marketLoadSequence++
       setMarket([])
       setMarketIdentity("")
+      setMarketIndexComplete(false)
+      setMarketLoadedDetailIDs(new Set<string>())
       setMarketLoading(false)
       return
     }
@@ -791,18 +796,31 @@ export default function ExpertSquadPanel() {
     const sequence = ++marketLoadSequence
     try {
       const next = await loadExpertSquadMarket(scope.directory, { availability: "all", limit: 20 })
-      const exactIDs = [nextSelectedID, currentSquadIndex()?.id, effectiveActiveID()].filter((id): id is string =>
-        Boolean(id),
-      )
+      const marketIndexIDs = new Set(next.entries.map((item) => item.id))
+      const indexComplete = next.next_cursor === null
+      const exactIDs = expertSquadMarketDetailCandidateIDs({
+        candidateIDs: [nextSelectedID, currentSquadIndex()?.id, effectiveActiveID()],
+        squads: squads(),
+        activePackageScope: scopedCatalog()?.active.package_revision?.scope ?? null,
+        activeSquadID: effectiveActiveID(),
+        marketIndexIDs,
+        marketIndexComplete: indexComplete,
+      })
       const exactResults = await Promise.allSettled(
-        [...new Set(exactIDs)].map((id) => loadExpertSquadMarketDetail(scope.directory, id)),
+        exactIDs.map((id) => loadExpertSquadMarketDetail(scope.directory, id)),
       )
       if (sequence !== marketLoadSequence || currentScopeIdentity() !== expectedScopeIdentity) return
       const items = new Map(next.entries.map((item) => [item.id, marketIndexView(item)]))
+      const loadedDetailIDs = new Set<string>()
       for (const result of exactResults) {
-        if (result.status === "fulfilled") items.set(result.value.id, result.value)
+        if (result.status === "fulfilled") {
+          items.set(result.value.id, result.value)
+          loadedDetailIDs.add(result.value.id)
+        }
       }
       setMarket([...items.values()])
+      setMarketIndexComplete(indexComplete)
+      setMarketLoadedDetailIDs(loadedDetailIDs)
       setMarketIdentity(expectedScopeIdentity)
     } finally {
       if (sequence === marketLoadSequence && currentScopeIdentity() === expectedScopeIdentity) setMarketLoading(false)
@@ -970,6 +988,8 @@ export default function ExpertSquadPanel() {
       setLoading(false)
       setMarket([])
       setMarketIdentity("")
+      setMarketIndexComplete(false)
+      setMarketLoadedDetailIDs(new Set<string>())
       setMarketLoading(false)
       return key
     }
@@ -981,15 +1001,29 @@ export default function ExpertSquadPanel() {
   createEffect(() => {
     const scope = currentScope()
     const identity = currentScopeIdentity()
-    const ids = [...new Set([currentSquadIndex()?.id, effectiveActiveID()].filter((id): id is string => Boolean(id)))]
-    const sequence = ++marketDetailLoadSequence
-    if (ids.length === 0 || marketIdentity() !== identity || (scope.kind !== "project" && scope.kind !== "session")) {
+    if (marketIdentity() !== identity || (scope.kind !== "project" && scope.kind !== "session")) {
       return
     }
+    const ids = expertSquadMarketDetailCandidateIDs({
+      candidateIDs: [currentSquadIndex()?.id, effectiveActiveID()],
+      squads: squads(),
+      activePackageScope: scopedCatalog()?.active.package_revision?.scope ?? null,
+      activeSquadID: effectiveActiveID(),
+      marketIndexIDs: new Set(scopedMarket().map((item) => item.id)),
+      marketIndexComplete: marketIndexComplete(),
+      loadedDetailIDs: marketLoadedDetailIDs(),
+    })
+    const sequence = ++marketDetailLoadSequence
+    if (ids.length === 0) return
     void Promise.allSettled(ids.map((id) => loadExpertSquadMarketDetail(scope.directory, id))).then((results) => {
       if (sequence !== marketDetailLoadSequence || currentScopeIdentity() !== identity) return
       const details = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []))
       if (details.length === 0) return
+      setMarketLoadedDetailIDs((current) => {
+        const nextLoaded = new Set(current)
+        for (const detail of details) nextLoaded.add(detail.id)
+        return nextLoaded
+      })
       setMarket((current) => {
         const items = new Map(current.map((item) => [item.id, item]))
         for (const detail of details) items.set(detail.id, detail)

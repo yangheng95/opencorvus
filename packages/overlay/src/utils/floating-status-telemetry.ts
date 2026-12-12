@@ -310,6 +310,49 @@ export function computeContextWindowMetrics(input: {
 }
 
 /** Combine active session telemetry and global daily usage into one UI view model. */
+export interface ConversationContextSessionTargetInput {
+  selectedSource: { kind: "task" | "session"; id: string; directory?: string } | null
+  board?: {
+    task?: { id?: string; sessionID?: string; directory?: string } | null
+    sessionInvocationTopology?: {
+      nodes?: ReadonlyArray<{ sessionID?: string; kind?: string } | null> | null
+    } | null
+  } | null
+  activeDirectory?: string
+}
+
+/**
+ * Resolve the physical Session whose turn/step counts and context diagnostics
+ * represent the selected conversation. Direct sessions use their own ID;
+ * Expert Squad Tasks execute in their child `orchestrator` Session rather than
+ * the empty Task root Session.
+ */
+export function resolveConversationContextSessionTarget(
+  input: ConversationContextSessionTargetInput,
+): { sessionID: string; directory: string } | null {
+  const source = input.selectedSource
+  if (!source) return null
+  if (source.kind === "session") {
+    const directory = String(source.directory || input.activeDirectory || "").trim()
+    return directory ? { sessionID: source.id, directory } : null
+  }
+  const task = input.board?.task
+  if (!task || typeof task !== "object" || String(task.id || "").trim() !== source.id) {
+    return null
+  }
+  const nodes = input.board?.sessionInvocationTopology?.nodes
+  const orchestratorSessionID = Array.isArray(nodes)
+    ? String(
+        nodes.find(
+          (node) => node && node.kind === "orchestrator" && typeof node.sessionID === "string" && node.sessionID.trim(),
+        )?.sessionID || "",
+      ).trim()
+    : ""
+  const sessionID = orchestratorSessionID || String(task.sessionID || "").trim()
+  const directory = String(task.directory || source.directory || input.activeDirectory || "").trim()
+  return sessionID && directory ? { sessionID, directory } : null
+}
+
 export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): FloatingTelemetrySnapshot {
   const sessionBilled =
     finiteNonNegative(input.sessionUsage.inputTokens) +

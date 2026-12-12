@@ -146,7 +146,7 @@ function listTaskSessionIDsInTransaction(db: Database.TxOrDb, taskID: string): s
 
 export function taskActivityStatusInTransaction(db: Database.TxOrDb, taskID: string): "running" | "inactive" {
   if (taskHasUnsettledWorkInTransaction(db, taskID)) return "running"
-  if (listTaskSessionIDsInTransaction(db, taskID).some((sessionID) => SessionStatus.isExecuting(SessionStatus.get(sessionID)))) {
+  if (listTaskSessionIDsInTransaction(db, taskID).some((sessionID) => SessionStatus.isActive(sessionID))) {
     return "running"
   }
   return "inactive"
@@ -199,7 +199,7 @@ export function currentTaskObservationAnchorInTransaction(db: Database.TxOrDb, t
     : undefined
 
   const executing = listTaskSessionIDsInTransaction(db, taskID).some((sessionID) =>
-    SessionStatus.isExecuting(SessionStatus.get(sessionID)),
+    SessionStatus.isActive(sessionID),
   )
   const settled = !executing && !taskHasUnsettledWorkInTransaction(db, taskID)
 

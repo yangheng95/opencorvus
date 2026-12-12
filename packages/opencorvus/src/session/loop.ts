@@ -639,6 +639,7 @@ export namespace SessionLoop {
       observedRuntimeContract: input.observedRuntimeContract,
       wakeAt: input.wakeAt,
     })
+    SessionStatus.clearContinuingPromptGeneration(input.sessionID, input.abort)
     await SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
     SessionRuntimeContractStore.settleConsumedWake(input.sessionID)
     await standbyObserverForTest?.(input.sessionID)
@@ -1168,19 +1169,33 @@ export namespace SessionLoop {
       if (joined.type === "result") return joined.message
     }
     const { abort, startedOwner, firstResult } = admitted
+    const hasContinuationWork = (
+      result?: Message.WithParts,
+      mode: "reply" | "summary" = "reply",
+      summaryControlID?: string,
+    ): boolean =>
+      Boolean(
+        abort &&
+          !abort.aborted &&
+          ((result !== undefined &&
+            SessionPromptState.hasCallbacksBeyondResult(sessionID, result, directory, mode, summaryControlID)) ||
+            SessionControl.pending(sessionID).some(isActionableSessionControl) ||
+            SessionRuntimeContractStore.hasPendingWake(sessionID) ||
+            hasPendingConversationInbox(session)),
+      )
+
     const publishTerminalResult = (
       result: Message.WithParts,
       mode: "reply" | "summary",
       summaryControlID?: string,
     ): boolean => {
       if (!abort || state(directory)[sessionID]?.abort.signal !== abort) return false
-      const continueWork =
-        !abort.aborted &&
-        (SessionPromptState.hasCallbacksBeyondResult(sessionID, result, directory, mode, summaryControlID) ||
-          SessionControl.pending(sessionID).some(isActionableSessionControl) ||
-          SessionRuntimeContractStore.hasPendingWake(sessionID) ||
-          hasPendingConversationInbox(session))
-      if (!continueWork) SessionPromptState.beginTermination(sessionID, abort, directory)
+      const continueWork = hasContinuationWork(result, mode, summaryControlID)
+      if (continueWork) SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+      else {
+        SessionStatus.clearContinuingPromptGeneration(sessionID, abort)
+        SessionPromptState.beginTermination(sessionID, abort, directory)
+      }
       flushCallbacks(sessionID, result, directory, mode, summaryControlID)
       return continueWork
     }
@@ -1304,19 +1319,43 @@ export namespace SessionLoop {
       summary?: { message: Message.WithParts; controlID: string },
       emitStopHook = false,
     ): Promise<boolean> => {
-      await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
-      if (summary) return publishTerminalResult(summary.message, "summary", summary.controlID)
+      const updateContinuingBeforeSettlement = (
+        result?: Message.WithParts,
+        mode: "reply" | "summary" = "reply",
+        summaryControlID?: string,
+      ) => {
+        if (hasContinuationWork(result, mode, summaryControlID)) {
+          SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+        } else {
+          SessionStatus.clearContinuingPromptGeneration(sessionID, abort)
+        }
+      }
+      if (summary) {
+        updateContinuingBeforeSettlement(summary.message, "summary", summary.controlID)
+        await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+        return publishTerminalResult(summary.message, "summary", summary.controlID)
+      }
       if (replyToMessageID) {
         const reply = await completedReplyToUserMessage(sessionID, replyToMessageID, true)
         if (!reply) {
+          SessionStatus.clearContinuingPromptGeneration(sessionID, abort)
+          await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
           await assertTaskRootCompletedReplyIntegrity({ sessionID, replyToMessageID })
           throw new Error(`Session ${sessionID} completed without a durable reply to ${replyToMessageID}`)
         }
+        updateContinuingBeforeSettlement(reply, "reply")
+        await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
         if (emitStopHook) await emitTurnStopHook(reply)
         return publishTerminalResult(reply, "reply")
       }
       const selected = await resolvePromptFinalMessage({ sessionID, abort, resultMode })
-      if (selected) return publishTerminalResult(selected.message, selected.resultMode, input.summary_control_id)
+      if (selected) {
+        updateContinuingBeforeSettlement(selected.message, selected.resultMode, input.summary_control_id)
+        await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+        return publishTerminalResult(selected.message, selected.resultMode, input.summary_control_id)
+      }
+      SessionStatus.clearContinuingPromptGeneration(sessionID, abort)
+      await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
       SessionPromptState.beginTermination(sessionID, abort, directory)
       return false
     }
@@ -1416,24 +1455,66 @@ export namespace SessionLoop {
                 lastUserAlreadySettled &&
                 input.retry_failed_reply !== true &&
                 !attachedTargets.has(lastUser.id) &&
-                (await tryAdmitNextTurnInbox({
-                  session,
-                  ownerGeneration,
-                  abort,
-                  hasPendingControls: controls.length > 0,
-                  runRuntimeContractTurn,
-                }))
+                !runRuntimeContractTurn &&
+                controls.length === 0 &&
+                hasPendingConversationInbox(session)
               ) {
-                acceptedInputMessageIDs = undefined
-                step = 0
-                continue
+                SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+                if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
+                  await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+                }
+                if (step > 0 && lastAssistantWithParts) await emitTurnStopHook(lastAssistantWithParts)
+                if (
+                  await tryAdmitNextTurnInbox({
+                    session,
+                    ownerGeneration,
+                    abort,
+                    hasPendingControls: false,
+                    runRuntimeContractTurn: false,
+                  })
+                ) {
+                  acceptedInputMessageIDs = undefined
+                  step = 0
+                  continue
+                }
               }
               if (!runRuntimeContractTurn && controls.length === 0 && shouldEnterStandby({ lastUser, lastAssistant })) {
                 if (!lastAssistant) break
                 const lastResult = msgs.find((m) => m.info.id === lastAssistant.id)
+                const hasQueuedFollowUp =
+                  !abort.aborted &&
+                  (MessageStore.hasPendingInput(sessionID) ||
+                    (input.retry_failed_reply !== true && hasPendingConversationInbox(session)))
+                if (hasQueuedFollowUp) {
+                  SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+                  if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
+                    await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+                  }
+                }
                 if (lastResult) {
                   if (step > 0) await emitTurnStopHook(lastResult)
                   flushCallbacks(sessionID, lastResult, directory, "reply")
+                }
+                if (hasQueuedFollowUp) {
+                  if (MessageStore.hasPendingInput(sessionID)) {
+                    acceptedInputMessageIDs = undefined
+                    step = 0
+                    continue
+                  }
+                  if (
+                    input.retry_failed_reply !== true &&
+                    (await tryAdmitNextTurnInbox({
+                      session,
+                      ownerGeneration,
+                      abort,
+                      hasPendingControls: false,
+                      runRuntimeContractTurn: false,
+                    }))
+                  ) {
+                    acceptedInputMessageIDs = undefined
+                    step = 0
+                    continue
+                  }
                 }
                 const { waitForWake } = await beginStandby({
                   sessionID,
@@ -1444,6 +1525,10 @@ export namespace SessionLoop {
               }
 
               SessionStatus.beginExecutionOccurrence(sessionID, lastUser.id, abort)
+              // Keep process-local activity continuous while preparing the turn
+              // without writing a durable execution lifecycle event before
+              // Session.beginAssistantReplyWithCommit clears pendingDelivery.
+              SessionStatus.markContinuingPromptGeneration(sessionID, abort)
 
               step++
               if (step === 1) {
@@ -1637,6 +1722,10 @@ export namespace SessionLoop {
               if (runRuntimeContractTurn && !pendingCompaction) consumeRuntimeContractTurn(sessionID)
               await fireStepHook(sessionID, { step, turn })
               if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort, pendingCompaction })) {
+                // A correction can arrive as the final answer streams. Settle
+                // that answer's callers before beginning the newly admitted input.
+                const reply = await completedReplyToUserMessage(sessionID, lastUser.id, true)
+                if (reply) flushCallbacks(sessionID, reply, directory, "reply")
                 acceptedInputMessageIDs = undefined
                 continue
               }

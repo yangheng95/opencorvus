@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
-import { Session } from "@/session"
+import { Session, SessionStatus } from "@/session"
+import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionLoop } from "@/session/loop"
+import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionPromptOwner } from "@/session/prompt/owner"
@@ -325,6 +328,309 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
         } finally {
           releaseTurn1()
           releaseTurn3()
+          modelSpy.mockRestore()
+          defaultSpy.mockRestore()
+          processorSpy.mockRestore()
+        }
+      },
+    })
+  }, 30_000)
+
+  test("keeps session activity status active across next_turn inbox handoff and settles to idle when queue drains", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Queued handoff activity continuity" })
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
+        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
+
+        let callCount = 0
+        let releaseTurn1!: () => void
+        const turn1Gate = new Promise<void>((resolve) => {
+          releaseTurn1 = resolve
+        })
+        let turn1Started!: () => void
+        const waitTurn1Started = new Promise<void>((resolve) => {
+          turn1Started = resolve
+        })
+
+        const observedOnLifecycleEvents: Array<{ lifecycle: string; activity: string }> = []
+        const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, (event) => {
+          if (event.properties.sessionID !== session.id) return
+          observedOnLifecycleEvents.push({
+            lifecycle: event.properties.status.type,
+            activity: resolveSessionActivityStatus(session.id),
+          })
+        })
+
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
+          message: createInput.assistantMessage,
+          process: withPreparedProcessorStep(async () => {
+            callCount += 1
+            if (callCount === 1) {
+              turn1Started()
+              await turn1Gate
+            }
+            const now = Date.now()
+            await Session.updatePart({
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: createInput.assistantMessage.id,
+              type: "text",
+              text: `handoff-reply-${callCount}`,
+            })
+            createInput.assistantMessage.finish = "stop"
+            createInput.assistantMessage.time.completed = now
+            await Session.updateMessage(createInput.assistantMessage)
+            return "stop" as const
+          }),
+        })) as any)
+
+        try {
+          SessionInboxRunner.enqueueAndWake({
+            sessionID: session.id,
+            directory: session.directory,
+            lane: "next_turn",
+            model: testModel,
+            parts: [{ type: "text", text: "Turn 1" }],
+          })
+          await waitTurn1Started
+          expect(resolveSessionActivityStatus(session.id)).toBe("active")
+
+          SessionInboxRunner.enqueueAndWake({
+            sessionID: session.id,
+            directory: session.directory,
+            lane: "next_turn",
+            model: testModel,
+            parts: [{ type: "text", text: "Turn 2" }],
+          })
+
+          releaseTurn1()
+          await SessionInboxRunner.waitForDrainForTest(session.id)
+
+          expect(observedOnLifecycleEvents).toEqual([
+            { lifecycle: "streaming", activity: "active" },
+            { lifecycle: "idle", activity: "active" },
+            { lifecycle: "streaming", activity: "active" },
+            { lifecycle: "idle", activity: "idle" },
+          ])
+          expect(resolveSessionActivityStatus(session.id)).toBe("idle")
+        } finally {
+          unsubscribe()
+          releaseTurn1()
+          modelSpy.mockRestore()
+          defaultSpy.mockRestore()
+          processorSpy.mockRestore()
+        }
+      },
+    })
+  }, 30_000)
+
+  test("delivers a pendingDelivery follow-up message after next_turn handoff while preserving active status", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Pending delivery follow-up" })
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
+        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
+
+        let callCount = 0
+        let releaseTurn1!: () => void
+        const turn1Gate = new Promise<void>((resolve) => {
+          releaseTurn1 = resolve
+        })
+        let turn1Started!: () => void
+        const waitTurn1Started = new Promise<void>((resolve) => {
+          turn1Started = resolve
+        })
+        const activityDuringAccept: string[] = []
+
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
+          message: createInput.assistantMessage,
+          process: withPreparedProcessorStep(async () => {
+            callCount += 1
+            activityDuringAccept.push(resolveSessionActivityStatus(session.id))
+            if (callCount === 1) {
+              turn1Started()
+              await turn1Gate
+            }
+            const now = Date.now()
+            await Session.updatePart({
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: createInput.assistantMessage.id,
+              type: "text",
+              text: `reply-${callCount}`,
+            })
+            createInput.assistantMessage.finish = "stop"
+            createInput.assistantMessage.time.completed = now
+            await Session.updateMessage(createInput.assistantMessage)
+            return "stop" as const
+          }),
+        })) as any)
+
+        try {
+          const turn1Promise = SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "chat",
+            model: testModel,
+            parts: [{ type: "text", text: "Turn 1" }],
+          })
+          await waitTurn1Started
+
+          // Persist an overlapping direct prompt while Turn 1 owns the Session:
+          // it is stamped pendingDelivery=true and must clear cleanly in
+          // beginAssistantReplyWithCommit before streaming lifecycle publishes.
+          const turn2ID = Identifier.ascending("message")
+          const turn2Promise = SessionPrompt.prompt({
+            sessionID: session.id,
+            messageID: turn2ID,
+            author: "user",
+            agent: "chat",
+            model: testModel,
+            parts: [{ type: "text", text: "Turn 2 overlapping pendingDelivery" }],
+          })
+          const deadline = Date.now() + 5_000
+          while (true) {
+            const messages = await Session.messages({ sessionID: session.id })
+            const queued = messages.find((m) => m.info.id === turn2ID)
+            if (queued?.info.role === "user" && queued.info.pendingDelivery === true) break
+            if (Date.now() >= deadline) throw new Error("Timed out waiting for pendingDelivery user message")
+            await Bun.sleep(10)
+          }
+
+          releaseTurn1()
+          const [turn1Reply, turn2Reply] = await Promise.all([turn1Promise, turn2Promise])
+          await SessionPrompt.waitForFinish(session.id, session.directory)
+
+          expect(turn1Reply.info.role).toBe("assistant")
+          expect(turn2Reply.info.role === "assistant" && turn2Reply.info.finish).toBe("stop")
+          expect(turn2Reply.info.role === "assistant" && turn2Reply.info.acceptedInputMessageIDs).toEqual([turn2ID])
+          expect(activityDuringAccept).toEqual(["active", "active"])
+
+          const persistedTurn2 = (await Session.messages({ sessionID: session.id })).find((m) => m.info.id === turn2ID)
+          expect(persistedTurn2?.info.role === "user" && persistedTurn2.info.pendingDelivery).toBeUndefined()
+          expect(resolveSessionActivityStatus(session.id)).toBe("idle")
+        } finally {
+          releaseTurn1()
+          modelSpy.mockRestore()
+          defaultSpy.mockRestore()
+          processorSpy.mockRestore()
+        }
+      },
+    })
+  }, 30_000)
+
+  test("keeps session activity active across continue-mode standby boundary when next_turn inbox item is queued", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Continue-mode handoff continuity" })
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
+        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
+
+        let callCount = 0
+        let releaseTurn1!: () => void
+        const turn1Gate = new Promise<void>((resolve) => {
+          releaseTurn1 = resolve
+        })
+        let turn1Started!: () => void
+        const waitTurn1Started = new Promise<void>((resolve) => {
+          turn1Started = resolve
+        })
+        let resolveStandby!: () => void
+        const waitStandby = new Promise<void>((resolve) => {
+          resolveStandby = resolve
+        })
+        const standbyEntries: number[] = []
+        using _standby = SessionLoop.TestHooks.installStandbyObserver(() => {
+          standbyEntries.push(callCount)
+          if (callCount >= 2) resolveStandby()
+        })
+
+        const observedOnLifecycle: Array<{ lifecycle: string; activity: string }> = []
+        const observedOnInbox: Array<{ pending: number; activity: string }> = []
+        const unsubStatus = Bus.subscribe(SessionStatus.Event.Status, (event) => {
+          if (event.properties.sessionID !== session.id) return
+          observedOnLifecycle.push({
+            lifecycle: event.properties.status.type,
+            activity: resolveSessionActivityStatus(session.id),
+          })
+        })
+        const unsubInbox = Bus.subscribe(SessionInbox.Event.Updated, (event) => {
+          if (event.properties.sessionID !== session.id) return
+          observedOnInbox.push({
+            pending: event.properties.view.nextTurn.length + event.properties.view.nextStep.length,
+            activity: resolveSessionActivityStatus(session.id),
+          })
+        })
+
+        // Match real SessionProcessor.process() which returns "continue" on normal finish="stop" turns.
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((createInput: any) => ({
+          message: createInput.assistantMessage,
+          process: withPreparedProcessorStep(async () => {
+            callCount += 1
+            if (callCount === 1) {
+              turn1Started()
+              await turn1Gate
+            }
+            const now = Date.now()
+            await Session.updatePart({
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: createInput.assistantMessage.id,
+              type: "text",
+              text: `continue-reply-${callCount}`,
+            })
+            createInput.assistantMessage.finish = "stop"
+            createInput.assistantMessage.time.completed = now
+            await Session.updateMessage(createInput.assistantMessage)
+            return "continue" as const
+          }),
+        })) as any)
+
+        try {
+          const turn1Promise = SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "chat",
+            model: testModel,
+            parts: [{ type: "text", text: "Turn 1 interactive prompt" }],
+          })
+          await waitTurn1Started
+
+          SessionInboxRunner.enqueueAndWake({
+            sessionID: session.id,
+            directory: session.directory,
+            lane: "next_turn",
+            model: testModel,
+            parts: [{ type: "text", text: "Turn 2 queued via inbox" }],
+          })
+
+          releaseTurn1()
+          const turn1Reply = await turn1Promise
+          expect(turn1Reply.info.role).toBe("assistant")
+          await waitStandby
+
+          // Must never have entered standby between Turn 1 and Turn 2; only after Turn 2 settled.
+          expect(standbyEntries).toEqual([2])
+          expect(observedOnLifecycle).toEqual([
+            { lifecycle: "streaming", activity: "active" },
+            { lifecycle: "idle", activity: "active" },
+            { lifecycle: "streaming", activity: "active" },
+            { lifecycle: "idle", activity: "idle" },
+          ])
+          expect(observedOnInbox.every((entry) => entry.activity === "active")).toBe(true)
+          expect(resolveSessionActivityStatus(session.id)).toBe("idle")
+        } finally {
+          unsubStatus()
+          unsubInbox()
+          releaseTurn1()
+          await SessionPrompt.release(session.id, session.directory)
           modelSpy.mockRestore()
           defaultSpy.mockRestore()
           processorSpy.mockRestore()

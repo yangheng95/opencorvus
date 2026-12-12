@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [可视化端到端审计与调度 / UI 缺陷根因修复方案](records/2026-12/2026-12-12-visual-e2e-audit.md)
+
 - [Reactive压缩决定与不可变助手终态](records/2026-12/2026-12-12-reactive-compaction-terminal.md)
 
 - [最终请求预算：准备边界与真实压缩续聊](records/2026-12/2026-12-12-compaction-summary-workspace.md)

@@ -1443,13 +1443,9 @@ export function ChatComposer(props: ChatComposerProps) {
     const copy = stopCopy()
     return copy && t(copy.label)
   }
-  const stopTooltip = () => {
+  const stopDescription = () => {
     const copy = stopCopy()
-    return copy && (
-      <Tooltip.Portal>
-        <Tooltip.Content>{t(copy.description)}</Tooltip.Content>
-      </Tooltip.Portal>
-    )
+    return copy ? t(copy.description) : ""
   }
 
   const sendDisabledReason = createMemo(() => {
@@ -2014,7 +2010,7 @@ export function ChatComposer(props: ChatComposerProps) {
               </Tooltip.Root>
             </Show>
             <Show when={busy() && !stopMode()}>
-              <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport>
+              <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport disabled={!stopDescription()}>
                 <Tooltip.Trigger
                   as={Button}
                   id={props.stopID ?? "btnTaskInterrupt"}
@@ -2036,11 +2032,13 @@ export function ChatComposer(props: ChatComposerProps) {
                   </span>
                   <span class="chat-send-label">{stopLabel()}</span>
                 </Tooltip.Trigger>
-                {stopTooltip()}
+                <Tooltip.Portal>
+                  <Tooltip.Content>{stopDescription()}</Tooltip.Content>
+                </Tooltip.Portal>
               </Tooltip.Root>
             </Show>
             {/* Send / Stop button */}
-            <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport disabled={!stopMode()}>
+            <Tooltip.Root openDelay={160} placement="top" gutter={8} fitViewport disabled={!stopMode() || !stopDescription()}>
               <Tooltip.Trigger
                 as={Button}
                 id={stopMode() ? (props.stopID ?? "btnTaskInterrupt") : (props.sendID ?? "chatSend")}
@@ -2068,7 +2066,9 @@ export function ChatComposer(props: ChatComposerProps) {
                 </span>
                 <span class="chat-send-label">{sendLabel()}</span>
               </Tooltip.Trigger>
-              <Show when={stopMode()}>{stopTooltip()}</Show>
+              <Tooltip.Portal>
+                <Tooltip.Content>{stopDescription()}</Tooltip.Content>
+              </Tooltip.Portal>
             </Tooltip.Root>
           </div>
         </div>

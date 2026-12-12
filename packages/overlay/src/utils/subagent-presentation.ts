@@ -245,7 +245,7 @@ export function subagentProgressEvents(input: {
         kind: "tool",
         icon: display.icon,
         label: display.label,
-        detail: compactProgressText(display.detail, 120),
+        detail: display.status === "pending" ? "" : compactProgressText(display.detail, 120),
         status: display.status,
       })
       continue
@@ -306,7 +306,7 @@ export interface SubagentStatusCounts {
 }
 
 const CANONICAL_DISPATCH_SECTIONS: readonly RegExp[] = [
-  /^#{1,3}\s+Current guidance\s*$/i,
+  /^#{1,3}\s+Current(?:\s+\w+)*\s+guidance\s*$/i,
   /^#{1,3}\s+Delegated instruction\s*$/i,
   /^#{1,3}\s+Why this was dispatched\s*$/i,
   /^#{1,3}\s+Request\s*$/i,
@@ -317,6 +317,8 @@ const DISPATCH_BOILERPLATE_LINES: readonly RegExp[] = [
   /^Continue the existing physical worker Session\b/i,
   /^Execute this independent responsibility within the fixed Task capability authority\b/i,
   /^Implement this request, verify it, and finish with a visible assistant message\.?$/i,
+  /^Semantic authority follows real participant provenance\b/i,
+  /^Task request:\s*$/i,
   /^Incremental continuation$/i,
   /^Initial responsibility authority$/i,
   /^Delegation$/i,

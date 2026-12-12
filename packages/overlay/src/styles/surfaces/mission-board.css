@@ -765,6 +765,10 @@ body {
   align-items: stretch;
 }
 
+.mission-board[data-layout="list"] .mission-board-card__draft-controls > .oc-button {
+  flex: 0 0 auto;
+}
+
 .mission-board[data-layout="list"] .mission-board-card__blockers {
   grid-column: 1 / -1;
 }

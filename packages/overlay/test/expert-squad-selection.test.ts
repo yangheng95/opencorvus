@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import {
+  expertSquadMarketDetailCandidateIDs,
   parseSquadInstallationKey,
   squadInstallationKey,
   squadSelectionKey,
@@ -111,4 +112,42 @@ test("retained physical key dispatches actual inspection with exact namespace", 
   } finally {
     __setHostTransportForTest(null)
   }
+})
+
+test("market detail candidates include only eligible installed market packages and deduplicate loaded entries", () => {
+  const squads = [
+    { id: "advanced", built_in: true, source: { kind: "built_in" as const } },
+    { id: "dynamic", built_in: true, source: { kind: "built_in" as const } },
+    {
+      id: "market-pack",
+      built_in: false,
+      source: { kind: "installed_package" as const, installation_scope: "global" as const, namespace: "opencorvus" },
+    },
+    {
+      id: "local-pack",
+      built_in: false,
+      source: { kind: "installed_package" as const, installation_scope: "project" as const, namespace: "custom" },
+    },
+  ]
+
+  expect(
+    expertSquadMarketDetailCandidateIDs({
+      candidateIDs: ["advanced", "dynamic", "market-pack", "local-pack", "market-pack"],
+      squads,
+      activePackageScope: "built_in",
+      activeSquadID: "dynamic",
+      marketIndexIDs: new Set(["market-pack", "other-market-pack"]),
+      marketIndexComplete: true,
+    }),
+  ).toEqual(["market-pack"])
+
+  expect(
+    expertSquadMarketDetailCandidateIDs({
+      candidateIDs: ["market-pack", "local-pack"],
+      squads,
+      marketIndexIDs: new Set(["other-market-pack"]),
+      marketIndexComplete: false,
+      loadedDetailIDs: new Set(["market-pack"]),
+    }),
+  ).toEqual(["local-pack"])
 })

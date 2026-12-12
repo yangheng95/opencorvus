@@ -29,6 +29,7 @@ import {
   deriveFloatingTelemetrySnapshot,
   formatCompactTokens,
   formatExactTokens,
+  resolveConversationContextSessionTarget,
   type ContextBreakdownSegment,
   type TelemetryScope,
 } from "../utils/floating-status-telemetry"
@@ -50,20 +51,11 @@ export interface FloatingStatusHudProps {
 }
 
 function activeConversationSessionTarget(): { sessionID: string; directory: string } | null {
-  const source = boardStore.selectedSource
-  if (!source) return null
-  const board = boardStore.board
-  if (source.kind === "session") {
-    const directory = String(source.directory || activeDirectory() || "").trim()
-    return directory ? { sessionID: source.id, directory } : null
-  }
-  const task = board?.task
-  const sessionID =
-    task && typeof task === "object" && String(task.id || "").trim() === source.id
-      ? String(task.sessionID || "").trim()
-      : ""
-  const directory = String(task?.directory || source.directory || activeDirectory() || "").trim()
-  return sessionID && directory ? { sessionID, directory } : null
+  return resolveConversationContextSessionTarget({
+    selectedSource: boardStore.selectedSource,
+    board: boardStore.board,
+    activeDirectory: activeDirectory(),
+  })
 }
 
 function formatTokenCountCompact(value: number): string {

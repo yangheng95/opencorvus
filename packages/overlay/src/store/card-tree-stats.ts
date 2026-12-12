@@ -116,6 +116,7 @@ function toolHitText(part: any): string {
   if (TODO_TOOLS.has(key)) return ""
   if (PREVIEW_SUPPRESS_TOOLS.has(key)) return ""
   const state = part.state || {}
+  if (state.status === "pending") return name
   const detail = displayToolDetail(name, state.input, state, "")
   return detail ? `${name}: ${detail}` : name
 }

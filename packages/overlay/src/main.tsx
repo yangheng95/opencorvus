@@ -54,7 +54,6 @@ import {
   workLedgerPresentationStatus,
   workLedgerRefreshScope,
   workLedgerSessionExecution,
-  workLedgerSessionInterruptible,
 } from "./services/work-ledger"
 import { LogViewer } from "./components/LogViewer"
 import { FileExplorerPanel } from "./components/FileExplorerPanel"
@@ -2643,9 +2642,15 @@ function OverlayRoot() {
       }))
     }
     const sessionID = activeSessionID()
-    if (!workLedgerSessionInterruptible(sessionID)) return undefined
-    const execution = workLedgerSessionExecution(sessionID)
-    if (execution?.kind === "mission") {
+    const currentItem = selectedItem()
+    const execution =
+      currentItem && currentItem.kind !== "task" && currentItem.sessionID === sessionID
+        ? currentItem
+        : workLedgerSessionExecution(sessionID)
+    const interruptible =
+      execution?.kind === "mission" ? execution.interruptible : execution?.status === "active"
+    if (!interruptible || !execution) return undefined
+    if (execution.kind === "mission") {
       return composerStop("mission", async () => {
         const ok = await abortMission(
           { missionID: execution.missionID, directory: execution.directory },
@@ -2658,14 +2663,14 @@ function OverlayRoot() {
         refreshWorkLedgerViews()
       })
     }
-    if (execution?.kind === "chat") {
+    if (execution.kind === "chat") {
       return composerStop("conversation", async () => {
         await stopConversationSession({
           sessionID: execution.sessionID,
           directory: execution.directory,
           experience: execution.experience,
         })
-          refreshWorkLedgerViews({ sessionID: execution.sessionID })
+        refreshWorkLedgerViews({ sessionID: execution.sessionID })
       })
     }
   })
