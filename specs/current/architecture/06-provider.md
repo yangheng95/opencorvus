@@ -715,6 +715,12 @@ dimensions and pixel limits refer to the upright image. Orientation alone is
 not a crop. Margin trimming treats only pure white as blank and preserves
 thin rules and colored edge bands. Originals retain their exact bytes and metadata.
 
+Model-bound images use the decoded pixel format even when a filename or declared
+media type differs. An undecodable image contributes a file-specific diagnostic
+to that input or tool result. Its peers keep their original order. Replaying a
+damaged image must leave the rest of the conversation usable. Attachment store
+verification, data URL validation and model input limits keep their own errors.
+
 Tool-result replay reads the verified canonical bytes and metadata together on
 each projection. Only after verification can a prepared tool image be reused.
 The process-local least-recently-used cache keys by project-scoped content

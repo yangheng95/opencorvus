@@ -1,5 +1,5 @@
 import z from "zod"
-import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
+import { mediaInputModality } from "@opencorvus-ai/util/mime"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import {
@@ -162,25 +162,12 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
     return [{ mime: input.mime, bytes: input.bytes }]
   }
 
-  const normalized = await normalizeModelImageFormat(input)
-  const originalDimensions = readModelImageDimensions(normalized.bytes)
-  if (!originalDimensions) {
-    assertModelImageInputWithinLimits({ ...input, mime: normalized.mime, bytes: normalized.bytes })
-    return [{
-      mime: normalized.mime,
-      bytes: normalized.bytes,
-      ...(normalized.note ? { note: normalized.note } : {}),
-    }]
-  }
-
-  const processed = await orientAndTrim({
-    mime: normalized.mime,
-    bytes: normalized.bytes,
-    originalDimensions,
+  // Only codec failures belong to one attachment. Storage integrity, request
+  // limits and programming errors outside the decoder retain their contracts.
+  const normalized = await decodeModelImage(input).catch((cause) => {
+    throw new ModelImagePreparationError(input.source, input.mime, cause)
   })
-  const bytes = processed?.bytes ?? normalized.bytes
-  const dimensions = readModelImageDimensions(bytes) ?? originalDimensions
-  const crop = processed?.crop
+  const { bytes, dimensions, crop } = normalized
   const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
   const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
   const limits = { maxDimension, maxPixels }
@@ -202,7 +189,7 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
   // Process one region at a time so a long document doesn't multiply peak decoder memory.
   for (const region of regions.length ? regions : [undefined]) {
     const resized = await resizeForModelInputLimits({
-      mime: normalized.mime, bytes, source: input.source, ...limits, region,
+      bytes, ...limits, region,
       dimensions: region ? { format: dimensions.format, width: region.width, height: region.height } : dimensions,
     })
     const output = resized?.bytes ?? bytes
@@ -225,53 +212,40 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
   return parts
 }
 
-async function normalizeModelImageFormat(input: {
-  mime: string
-  bytes: Buffer
-  source: string
-}): Promise<{ mime: string; bytes: Buffer; note?: string }> {
-  const mime = baseMediaType(input.mime)
-  if (mime === "image/png" || mime === "image/jpeg" || mime === "image/webp") {
-    return { mime, bytes: input.bytes }
-  }
-  if (mime === "image/jpg") return { mime: "image/jpeg", bytes: input.bytes }
+export class ModelImagePreparationError extends Error {
+  override readonly name = "ModelImagePreparationError"
 
-  const { data, info } = await sharp(input.bytes, { failOn: "error", pages: 1 })
-    .autoOrient()
-    .png()
-    .toBuffer({ resolveWithObject: true })
-  return {
-    mime: "image/png",
-    bytes: data,
-    note:
-      `[model-image-input] Converted ${input.source} from ${input.mime} to image/png ` +
-      `(${info.width}x${info.height}) for provider input. Original attachment remains unchanged.`,
+  constructor(source: string, mime: string, cause: unknown) {
+    super(`[model-image-input] Image unavailable: ${JSON.stringify(source)} (${mime}). The file could not be decoded for model input. No pixels from this file were included.`, { cause })
   }
 }
 
-async function orientAndTrim(input: {
-  mime: string
-  bytes: Buffer
-  originalDimensions: ImageDimensions
-}): Promise<{ bytes: Buffer; crop?: ModelImageBlankMarginCrop } | undefined> {
-  const encoder = encoderForMime(input.mime)
-  if (!encoder) return undefined
-  const pipeline = sharp(input.bytes, { failOn: "error" })
+async function decodeModelImage(input: ModelImageInput): Promise<PreparedModelImageInput & { dimensions: ImageDimensions }> {
+  const pipeline = sharp(input.bytes, { failOn: "error", pages: 1 })
   const metadata = await pipeline.metadata()
+  const original = metadata.format
+  const supported = original === "jpeg" || original === "png" || original === "webp"
+  const format = supported ? original : "png"
+  const mime = `image/${format}`
   const orient = metadata.orientation !== undefined && metadata.orientation > 1 && metadata.orientation <= 8
-  const { width, height } = orient ? metadata.autoOrient : input.originalDimensions
-  const trim = width >= 3 && height >= 3
-  if (!orient && !trim) return undefined
+  const { width, height } = metadata.autoOrient
   if (orient) pipeline.autoOrient()
   // A solid first row or column can be data. Keep thin marks and trim only pure white.
-  if (trim) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
-  const { data, info } = await encoder(pipeline).toBuffer({ resolveWithObject: true })
-  if (info.width <= 0 || info.height <= 0) return undefined
-  // Mirroring and 180-degree turns change the pixels even when both dimensions stay the same.
-  if (info.width === width && info.height === height) return orient ? { bytes: data } : undefined
-  return {
-    bytes: data,
-    crop: {
+  if (width >= 3 && height >= 3) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
+  // Header parsing alone cannot validate the pixel stream, even for a 1x1 file.
+  const { data, info } = await pipeline.toFormat(format).toBuffer({ resolveWithObject: true })
+  const cropped = info.width !== width || info.height !== height
+  const result: PreparedModelImageInput & { dimensions: ImageDimensions } = {
+    mime,
+    bytes: supported && !orient && !cropped ? input.bytes : data,
+    dimensions: { format, width: info.width, height: info.height },
+  }
+  if (!supported) {
+    result.note = `[model-image-input] Converted ${input.source} from ${input.mime} to image/png ` +
+      `(${width}x${height}) for provider input. Original attachment remains unchanged.`
+  }
+  if (cropped) {
+    result.crop = {
       originalWidth: width,
       originalHeight: height,
       width: info.width,
@@ -279,33 +253,15 @@ async function orientAndTrim(input: {
       // Sharp's trim offsets are in the stored pixel coordinates.
       ...(!orient && typeof info.trimOffsetLeft === "number" ? { trimOffsetLeft: info.trimOffsetLeft } : {}),
       ...(!orient && typeof info.trimOffsetTop === "number" ? { trimOffsetTop: info.trimOffsetTop } : {}),
-    },
+    }
   }
-}
-
-type SharpPipeline = ReturnType<typeof sharp>
-
-function encoderForMime(mime: string): ((image: SharpPipeline) => SharpPipeline) | undefined {
-  const normalized = baseMediaType(mime)
-  switch (normalized) {
-    case "image/png":
-      return (image) => image.png()
-    case "image/jpeg":
-    case "image/jpg":
-      return (image) => image.jpeg()
-    case "image/webp":
-      return (image) => image.webp()
-    default:
-      return undefined
-  }
+  return result
 }
 
 async function resizeForModelInputLimits(input: {
-  mime: string
   bytes: Buffer
   region?: ImageRegion
   dimensions: ImageDimensions
-  source: string
   maxDimension: number
   maxPixels: number
 }): Promise<{ bytes: Buffer; dimensions: ImageDimensions; resize: ModelImageResize } | undefined> {
@@ -316,31 +272,12 @@ async function resizeForModelInputLimits(input: {
     maxPixels: input.maxPixels,
   })
   if (!input.region && target.width === input.dimensions.width && target.height === input.dimensions.height) return undefined
-  const encoder = encoderForMime(input.mime)
-  if (!encoder) {
-    throw new ModelImageInputTooLargeError({
-      mime: input.mime,
-      source: input.source,
-      width: input.dimensions.width,
-      height: input.dimensions.height,
-      pixels: input.dimensions.width * input.dimensions.height,
-      maxDimension: input.maxDimension,
-      maxPixels: input.maxPixels,
-      message:
-        `Model image input too large: ${input.dimensions.width}x${input.dimensions.height} ` +
-        `(${input.dimensions.width * input.dimensions.height} pixels, ${input.mime}); encoder unavailable for resize.`,
-    })
-  }
   const pipeline = sharp(input.bytes, { failOn: "error" })
   if (input.region) pipeline.extract(input.region)
-  const { data, info } = await encoder(
-    pipeline.resize({
-      width: target.width,
-      height: target.height,
-      fit: "inside",
-      withoutEnlargement: true,
-    }),
-  ).toBuffer({ resolveWithObject: true })
+  const { data, info } = await pipeline
+    .resize({ width: target.width, height: target.height, fit: "inside", withoutEnlargement: true })
+    .toFormat(input.dimensions.format)
+    .toBuffer({ resolveWithObject: true })
   const dimensions = readModelImageDimensions(data) ?? {
     format: input.dimensions.format,
     width: info.width,

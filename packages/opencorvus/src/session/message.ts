@@ -36,7 +36,7 @@ import {
   sameFailureOccurrence,
 } from "./tool-failure-cause"
 import { normalizeToolInput } from "./tool-input-norm"
-import { ModelImageInputTooLargeError, prepareModelImageInput, prepareModelToolImage } from "./model-image-input"
+import { ModelImageInputTooLargeError, ModelImagePreparationError, prepareModelImageInput, prepareModelToolImage } from "./model-image-input"
 import { VISIBLE_PART_TYPE } from "./part-types"
 import { ExecutionCancellationError, ExecutionCancellationOrigin } from "./prompt/cancellation"
 import { ProcessExecutionInterruptedError as TypedProcessExecutionInterruptedError } from "./process-execution-interrupted-error"
@@ -1135,7 +1135,13 @@ export namespace Message {
               }],
             }
           }
-          const images = await prepareToolImage(attachment)
+          let images: PreparedImages
+          try {
+            images = await prepareToolImage(attachment)
+          } catch (error) {
+            if (!(error instanceof ModelImagePreparationError)) throw error
+            return { parts: [], note: error.message }
+          }
           return {
             parts: images.map((image) => ({
               type: "image-data",
@@ -1148,7 +1154,7 @@ export namespace Message {
       ),
     )
     const attachmentParts = encodedAttachments.flatMap((entry) => entry.parts)
-    const cropNotes = encodedAttachments
+    const imageNotes = encodedAttachments
       .map((entry) => entry.note)
       .filter((note): note is string => typeof note === "string" && note.length > 0)
     const baseText =
@@ -1157,7 +1163,7 @@ export namespace Message {
         : typeof outputObject.output === "string"
           ? outputObject.output
           : ""
-    const text = [baseText, decodedAttachmentText, unsupportedText, ...cropNotes]
+    const text = [baseText, decodedAttachmentText, unsupportedText, ...imageNotes]
       .filter((item) => item.length > 0)
       .join("\n\n")
 
@@ -1234,10 +1240,6 @@ export namespace Message {
       }
     }
 
-    const userFilePart = async (part: Message.FilePart): Promise<{ url: string; mime: string; note?: string }> => {
-      return await modelBoundFilePart(part)
-    }
-
     // AI SDK v6 invokes tool.toModelOutput with an args object
     // ({ toolCallId, input, output }), not a raw output. v5 passed `output`
     // directly. Reading the wrapped argument as if it were the output gave
@@ -1307,7 +1309,14 @@ export namespace Message {
             const isPdf = modality === "pdf"
             const capable = (isImage && model.capabilities.input.image) || (isPdf && model.capabilities.input.pdf)
             if (capable) {
-              const file = await userFilePart(part)
+              const file = await modelBoundFilePart(part).catch((error: unknown) => {
+                if (!(error instanceof ModelImagePreparationError)) throw error
+                return error
+              })
+              if (file instanceof ModelImagePreparationError) {
+                userMessage.parts.push({ type: "text", text: file.message })
+                continue
+              }
               userMessage.parts.push({
                 type: "file",
                 url: file.url,

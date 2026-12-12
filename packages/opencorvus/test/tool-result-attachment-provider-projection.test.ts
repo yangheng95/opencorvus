@@ -42,6 +42,67 @@ const openAIModel = {
 } satisfies Provider.Model
 
 describe("tool-result attachment provider projection", () => {
+  test("keeps ordered healthy pixels and attributes each decode failure to its original file", async () => {
+    const make = (background: string) => sharp({ create: { width: 48, height: 36, channels: 3, background } }).png().toBuffer()
+    const orange = await make("#db620e"), blue = await make("#2264b9")
+    const files = [
+      { filename: "east.png", mime: "image/png", bytes: orange },
+      { filename: "export.png", mime: "image/png", bytes: orange.subarray(0, 42) },
+      { filename: "label.png", mime: "image/png", bytes: Buffer.from("invalid image payload") },
+      { filename: "map.jpg", mime: "image/jpeg", bytes: blue },
+    ]
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({ directory: tmp.path, fn: async () => {
+      const sessionID = Identifier.ascending("session"), messageID = Identifier.ascending("message")
+      const attachments = await Promise.all(files.map(async ({ filename, mime, bytes }) => {
+        const ref = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+        return { id: Identifier.ascending("part"), type: "file" as const, sessionID, messageID, filename, mime, url: ref.url }
+      }))
+      for (const attempt of ["initial", "replay"]) {
+        const output = await Message.toolResultToModelOutput({ output: attempt, attachments }, openAIModel)
+        if (output.type !== "content") throw new Error("Expected mixed image result")
+        expect(output.value.map((part) => part.type)).toEqual(["text", "image-data", "image-data"])
+        const text = output.value[0]
+        if (text?.type !== "text") throw new Error("Expected the tool result with image diagnostics")
+        expect(text.text).toContain(attempt)
+        expect(text.text).toMatch(/Image unavailable.*export\.png/)
+        expect(text.text).toMatch(/Image unavailable.*label\.png/)
+        expect(output.value.flatMap((part) => part.type === "image-data" ? [[part.mediaType, Buffer.from(part.data, "base64")]] : []))
+          .toEqual([["image/png", orange], ["image/png", blue]])
+      }
+      const [user] = await Message.toModelMessages([{ info: {
+        id: messageID, sessionID, role: "user", author: "user", time: { created: Date.now() }, agent: "coding",
+        model: { providerID: openAIModel.providerID, modelID: openAIModel.id },
+      }, parts: attachments }], openAIModel)
+      if (user?.role !== "user" || !Array.isArray(user.content)) throw new Error("Expected typed user message")
+      expect(user.content.map((part) => part.type === "file" ? part.mediaType : part.type)).toEqual([
+        "image/png", "text", "text", "image/png",
+      ])
+      const [inline] = await ProviderTransform.message([{ role: "user", content: [
+        { type: "file", mediaType: "image/jpeg", data: attachments[3]!.url, filename: "map.jpg" },
+        { type: "file", mediaType: "image/png", data: attachments[2]!.url, filename: "label.png" },
+        { type: "file", mediaType: "image/png", data: orange.toString("base64"), filename: "east.png" },
+      ] }], openAIModel, {})
+      expect(inline?.content).toEqual([
+        { type: "file", mediaType: "image/png", data: blue.toString("base64"), filename: "map.jpg" },
+        { type: "text", text: expect.stringMatching(/Image unavailable.*label\.png/) },
+        { type: "file", mediaType: "image/png", data: orange.toString("base64"), filename: "east.png" },
+      ])
+    } })
+  })
+
+  test("provides explicit image diagnostics and continues through inline provider file data", async () => {
+    const broken = Buffer.from("not an image").toString("base64")
+    const rows = await ProviderTransform.message([{ role: "user", content: [
+      { type: "file", mediaType: "image/png", data: `data:image/png;base64,${broken}`, filename: "damaged.png" },
+      { type: "text", text: "Continue with the remaining evidence" },
+    ] }], openAIModel, {})
+    expect(rows[0]?.content).toEqual([
+      { type: "text", text: expect.stringMatching(/Image unavailable.*damaged\.png/) },
+      { type: "text", text: "Continue with the remaining evidence" },
+    ])
+  })
+
   test.each([true, false])("long images preserve ordered overlapping regions and the following attachment (vertical=%s)", async (vertical) => {
     const width = vertical ? 768 : 6144
     const height = vertical ? 6144 : 768

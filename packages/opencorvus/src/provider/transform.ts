@@ -9,7 +9,7 @@ import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { iife } from "@/util/iife"
 import { Flag } from "@/flag/flag"
 import { AttachmentStore } from "@/storage/attachment-store"
-import { prepareModelImageInput } from "@/session/model-image-input"
+import { ModelImagePreparationError, prepareModelImageInput } from "@/session/model-image-input"
 import { decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
 import { normalizeVendorMessages } from "./vendor-messages"
 import { GLM_EVALUATION_TEMPERATURE, THINKING_MODEL_TOP_P } from "./sampling"
@@ -435,103 +435,35 @@ export namespace ProviderTransform {
     if (!mime) return { part }
     const mediaType = mediaInputModality(mime) ? baseMediaType(mime) : mime
 
-    // AI SDK v6 `file` part shape contract diverges by field:
-    //   - `data`: openai-compatible adapter ALWAYS prepends `data:<mediaType>;base64,`
-    //     itself when serializing to image_url. Feeding it a full data URL
-    //     here double-wraps; some OpenAI-compatible gateways reject it as "Non-base64 digit
-    //     found". Inline must be RAW base64 payload only.
-    //   - `url`: adapter forwards verbatim. Full data URL is correct.
-    const ref = (value: unknown): string | undefined =>
-      typeof value === "string" && value.length > 0 && !value.startsWith("data:") ? value : undefined
-
-    async function modelDataUrlFromReference(
-      localRef: string,
-    ): Promise<{ dataUrl: string; note?: string } | undefined> {
-      const located = AttachmentStore.nameFromUrl(localRef)
-      if (!located) return undefined
-      const bytes = await AttachmentStore.read(located.projectID, located.name)
-      const prepared = await prepareModelImageInput({
-        mime: mediaType,
-        bytes,
-        source: typeof record.filename === "string" ? record.filename : localRef,
-      })
-      return {
-        dataUrl: `data:${prepared.mime};base64,${prepared.bytes.toString("base64")}`,
-        ...(prepared.note ? { note: prepared.note } : {}),
-      }
+    // Data fields carry raw base64. URL fields carry a complete data URL.
+    // Keep the media type and bytes from the same preparation operation.
+    const source = typeof record.filename === "string" ? record.filename : undefined
+    async function materialize(field: "data" | "url", bytes: Buffer, label: string) {
+      const prepared = await prepareModelImageInput({ mime: mediaType, bytes, source: source ?? label })
+      const payload = prepared.bytes.toString("base64")
+      const value = field === "data" ? payload : `data:${prepared.mime};base64,${payload}`
+      return { part: { ...record, [field]: value, mediaType: prepared.mime }, note: prepared.note }
     }
 
-    const source = typeof record.filename === "string" ? record.filename : "inline file data URL"
-    const dataUrlFromBytes = async (bytes: Buffer): Promise<{ dataUrl: string; note?: string }> => {
-      if (mediaInputModality(mediaType) !== "image")
-        return { dataUrl: `data:${mediaType};base64,${bytes.toString("base64")}` }
-      const prepared = await prepareModelImageInput({
-        mime: mediaType,
-        bytes,
-        source,
-      })
-      return {
-        dataUrl: `data:${prepared.mime};base64,${prepared.bytes.toString("base64")}`,
-        ...(prepared.note ? { note: prepared.note } : {}),
+    const inline = source ?? "inline file data URL"
+    for (const field of ["data", "url"] as const) {
+      const value = record[field]
+      if (typeof value === "string" && value.startsWith("data:")) {
+        const bytes = decodeDataUrlBase64Bytes(value, `ProviderTransform file.${field} ${inline}`)
+        return materialize(field, bytes, inline)
       }
     }
-
-    if (typeof record.data === "string" && record.data.startsWith("data:")) {
-      const prepared = await dataUrlFromBytes(
-        decodeDataUrlBase64Bytes(record.data, `ProviderTransform file.data ${source}`),
-      )
-      return {
-        part: {
-          ...record,
-          data: prepared.dataUrl.replace(/^data:[^;]+;base64,/, ""),
-          mediaType: prepared.dataUrl.slice("data:".length, prepared.dataUrl.indexOf(";base64,")),
-        },
-        ...(prepared.note ? { note: prepared.note } : {}),
+    for (const field of ["data", "url"] as const) {
+      const value = record[field]
+      if (typeof value !== "string" || !value) continue
+      const located = AttachmentStore.nameFromUrl(value)
+      if (located) {
+        const bytes = await AttachmentStore.read(located.projectID, located.name)
+        return materialize(field, bytes, value)
       }
-    }
-    if (typeof record.url === "string" && record.url.startsWith("data:")) {
-      const prepared = await dataUrlFromBytes(
-        decodeDataUrlBase64Bytes(record.url, `ProviderTransform file.url ${source}`),
-      )
-      return {
-        part: {
-          ...record,
-          url: prepared.dataUrl,
-          mediaType: prepared.dataUrl.slice("data:".length, prepared.dataUrl.indexOf(";base64,")),
-        },
-        ...(prepared.note ? { note: prepared.note } : {}),
-      }
-    }
-
-    const dataRef = ref(record.data)
-    if (dataRef) {
-      const prepared = await modelDataUrlFromReference(dataRef)
-      if (prepared) {
-        return {
-          part: { ...record, data: prepared.dataUrl.replace(/^data:[^;]+;base64,/, "") },
-          ...(prepared.note ? { note: prepared.note } : {}),
-        }
-      }
-      if (!/^https?:\/\//i.test(dataRef)) {
-        const raw = await dataUrlFromBytes(decodeRawBase64Payload(dataRef, `ProviderTransform file.data ${source}`))
-        return {
-          part: {
-            ...record,
-            data: raw.dataUrl.replace(/^data:[^;]+;base64,/, ""),
-            mediaType: raw.dataUrl.slice("data:".length, raw.dataUrl.indexOf(";base64,")),
-          },
-          ...(raw.note ? { note: raw.note } : {}),
-        }
-      }
-    }
-    const urlRef = ref(record.url)
-    if (urlRef) {
-      const prepared = await modelDataUrlFromReference(urlRef)
-      if (prepared) {
-        return {
-          part: { ...record, url: prepared.dataUrl },
-          ...(prepared.note ? { note: prepared.note } : {}),
-        }
+      if (field === "data" && !/^https?:\/\//i.test(value)) {
+        const bytes = decodeRawBase64Payload(value, `ProviderTransform file.data ${inline}`)
+        return materialize(field, bytes, inline)
       }
     }
     return { part }
@@ -547,7 +479,10 @@ export namespace ProviderTransform {
       const content: unknown[] = []
       let changed = false
       for (const part of msg.content) {
-        const next = await inlineLocalFilePart(part)
+        const next = await inlineLocalFilePart(part).catch((error: unknown) => {
+          if (!(error instanceof ModelImagePreparationError)) throw error
+          return { part: { type: "text", text: error.message }, note: undefined }
+        })
         changed ||= next.part !== part || typeof next.note === "string"
         content.push(next.part)
         if (next.note) content.push({ type: "text", text: next.note })

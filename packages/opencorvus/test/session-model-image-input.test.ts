@@ -8,6 +8,22 @@ const transparentTrackingPixelGif = Buffer.from(
 )
 
 describe("model image input preparation", () => {
+  test("uses the decoded format for mislabeled pixels while retaining the source bytes", async () => {
+    const bytes = await sharp({ create: { width: 40, height: 30, channels: 3, background: "#a62f49" } }).png().toBuffer()
+    const image = await prepareModelImageInput({ mime: "image/jpeg", bytes, source: "export.jpg" })
+    expect({ mime: image.mime, bytes: image.bytes, format: image.dimensions?.format }).toEqual({
+      mime: "image/png", bytes, format: "png",
+    })
+  })
+
+  test("checks pixel data even on tiny untrimmed images with intact metadata", async () => {
+    const png = await sharp({ create: { width: 2, height: 1, channels: 3, background: "#24659f" } }).png().toBuffer()
+    const broken = png.subarray(0, png.indexOf("IDAT") + 5)
+    expect(await sharp(broken).metadata()).toMatchObject({ width: 2, height: 1 })
+    await expect(prepareModelImageInput({ mime: "image/png", bytes: broken, source: "pair.png" }))
+      .rejects.toMatchObject({ name: "ModelImagePreparationError", message: expect.stringContaining("pair.png") })
+  })
+
   test.each([
     [1, [40, 90, 140, 190]],
     [2, [90, 40, 190, 140]],
