@@ -599,9 +599,11 @@ continue to use the canonical public receipt projection.
 Authorized image, audio, video and PDF reads expose the same explicit source
 refetch through their current resource, retaining captured authority and shared
 Blob ownership. Localized Feedback includes complete read diagnostics, a named
-retry action and its busy state. Composer image failures keep retry, details and
-remove actions reachable within the attachment chip; diagnostics scroll inside
-that chip. Media decoding and PDF parsing retain their separate lifecycles.
+retry action and its busy state. Composer and queue image failures occupy
+the same thumbnail slot as a healthy image. The named warning button opens
+a popover with retry and scrollable details. Removal stays directly available
+on the composer chip. Long attachment lists scroll independently of the input.
+Media decoding and PDF parsing retain their separate lifecycles.
 The shared PDF reader expresses page and zoom limits with guarded aria-disabled
 buttons and removes unavailable actions from the Tab sequence. Reaching a limit
 keeps the current button focused, allowing native Tab navigation to continue.

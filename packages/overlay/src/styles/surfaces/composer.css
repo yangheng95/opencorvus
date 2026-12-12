@@ -40,8 +40,21 @@
   gap: var(--ui-gap-sm);
   width: 100%;
   min-width: 0;
+  max-block-size: 30dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   box-sizing: border-box;
   padding: 0 var(--ui-gap-3xs);
+}
+
+.chat-attachments:has(> :nth-child(4)) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(174px * var(--ui-scale))), 1fr));
+}
+
+.chat-attachments:has(> :nth-child(4)) > .chat-attachment-item {
+  max-width: none;
+  min-width: 0;
 }
 
 /* Flat-redesign Step 2 (2026-05-04): attachment chip border retired
@@ -71,24 +84,76 @@
   flex-shrink: 0;
 }
 
-.chat-attachment-item:has(> .msg-file-error) {
-  flex-wrap: wrap;
-  width: calc(220px * var(--ui-scale));
+.chat-attachment-item:has(.composer-attachment-error-trigger) {
+  position: relative;
+  background: color-mix(in srgb, var(--bad) 5%, var(--surface-inset));
 }
 
-.chat-attachment-item > .msg-file-error {
-  flex-basis: 100%;
-  flex-direction: column;
-  align-items: stretch;
+/* The warning and filename share a hit target. Removal stays independent. */
+.chat-attachment-item .composer-attachment-error-trigger::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
 }
 
-.chat-attachment-item > .msg-file-error .oc-feedback__diagnostic {
-  max-height: calc(160px * var(--ui-scale));
+.chat-attachment-item:has(.composer-attachment-error-trigger) > [data-ui="chat-attachment-remove"] {
+  position: relative;
+}
+
+.oc-button.composer-attachment-error-trigger[data-chrome="row-action"] {
+  --oc-button-height: calc(28px * var(--ui-scale));
+  --oc-button-padding-x: 0;
+  --oc-button-padding-y: 0;
+  --oc-button-bg: color-mix(in srgb, var(--bad) 10%, transparent);
+  --oc-button-color: var(--bad);
+  flex: 0 0 var(--oc-button-height);
+  min-width: var(--oc-button-height);
+  width: var(--oc-button-height);
+  height: var(--oc-button-height);
+  color: var(--bad);
+  border-radius: var(--oc-radius-soft);
+}
+
+.chat-attachment-item:has(.composer-attachment-error-trigger:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface-inset));
+}
+
+.composer-attachment-error-popover {
+  inline-size: min(calc(360px * var(--ui-scale)), calc(100vw - 24px));
+  max-block-size: min(50dvh, var(--kb-popper-content-available-height, 50dvh));
   overflow: auto;
 }
 
-.chat-attachment-item:has(> .msg-file-error) > .chat-attachment-name {
-  flex: 1;
+.composer-attachment-error-popover .msg-file-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: var(--ui-gap-xs) var(--ui-gap-sm);
+  border: 0;
+  background: transparent;
+}
+
+.composer-attachment-error-popover .oc-feedback__copy {
+  display: contents;
+}
+
+.composer-attachment-error-popover .oc-feedback__body {
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+
+.composer-attachment-error-popover .oc-feedback__actions {
+  grid-area: 1 / 2;
+}
+
+.composer-attachment-error-popover .oc-feedback__details {
+  grid-area: 2 / 1 / auto / -1;
+}
+
+.composer-attachment-error-popover .oc-feedback__diagnostic {
+  max-block-size: calc(160px * var(--ui-scale));
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
 .composer-attachment-thumbnail {
@@ -197,6 +262,7 @@
   --oc-button-padding-x: 0;
 
   flex-shrink: 0;
+  margin-inline-start: auto;
   width: var(--oc-density-chip-height);
   min-width: var(--oc-density-chip-height);
 }

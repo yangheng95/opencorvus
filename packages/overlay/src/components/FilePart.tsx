@@ -23,6 +23,7 @@ import { DownloadLink, OriginalFileDownload } from "./OriginalFileDownload"
 import { attachmentDownloadFilename } from "../services/attachment-reference"
 import { formatErrorDetails } from "../utils/error-details"
 import { Feedback } from "./ui/Feedback"
+import { Popover } from "./ui/Popover"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 import { fileIconName } from "../utils/file-icon"
@@ -450,7 +451,8 @@ function AuthedImage(props: { url: string; name: string; filename?: string; alt:
 
   return (
     <Show when={!objectUrl.error} fallback={
-      <LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading} onRetry={() => void refetch()}>
+      <LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading}
+        onRetry={() => void refetch()} compact={composerThumbnail()}>
         <Show when={!composerThumbnail() && isStoredAttachmentUrl(props.url)}>
           <OriginalFileDownload url={props.url} name={props.name} displayLabel={props.displayLabel} />
         </Show>
@@ -598,8 +600,16 @@ function FallbackDownload(props: { url: string; name: string; displayLabel?: str
   )
 }
 
-function LoadError(props: { name: string; error: unknown; loading: boolean; onRetry: () => void; children?: JSX.Element }) {
-  return (
+function LoadError(props: {
+  name: string
+  error: unknown
+  loading: boolean
+  onRetry: () => void
+  compact?: boolean
+  children?: JSX.Element
+}) {
+  const previewError = () => t("file.preview_unavailable_named", { name: props.name })
+  const feedback = () => (
     <Feedback
       class="msg-file-error"
       tone="error"
@@ -621,7 +631,22 @@ function LoadError(props: { name: string; error: unknown; loading: boolean; onRe
         </>
       }
     >
-      {t("file.load_failed", { name: props.name })}
+      {props.compact ? previewError() : t("file.load_failed", { name: props.name })}
     </Feedback>
+  )
+  return (
+    <Show when={props.compact} fallback={feedback()}>
+      <Popover.Root placement="top-start" gutter={6} fitViewport>
+        <Popover.Trigger as={Button} type="button" class="composer-attachment-error-trigger"
+          variant="ghost" size="icon" tone="danger" data-chrome="row-action" title={previewError()} aria-label={previewError()}>
+          <Icon name="error-reason" size="medium" />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content class="composer-attachment-error-popover" aria-label={previewError()}>
+            {feedback()}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </Show>
   )
 }
