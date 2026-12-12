@@ -22,6 +22,8 @@
 
 - [对话导出双语言工具诊断与真实附件交接复核](2026-12-11-conversation-error-export-review.zip)
 
+- [历史工具元数据预算、晚到取消结算与真实续轮验收](2026-12-11-history-metadata-budget-review.zip)
+
 - [MCP错误状态、图片与历史压缩验收](2026-12-11-mcp-error-context-projection-review.zip)
 
 - [工具结果预览、真实业务状态与完整原件复核](2026-12-11-tool-preview-outcome-neutrality-review.zip)
@@ -47,6 +49,7 @@
 
 - [0.1.59 发布证据](2026-12-03-release-0.1.59/README.md)
 
+- [真实任务控制与取消显示证据](2026-12-02-task-business-handoff/README.md)
 - [图表失败反馈证据](2026-12-02-vega-render-failure-feedback/README.md)
 - [声明标量排序证据](2026-12-02-table-declared-scalar-ordering/README.md)
 - [独立记录表长编号排序证据](2026-12-02-table-string-ordering/README.md)
@@ -58,7 +61,6 @@
 - [PNG 原件业务核对证据](2026-12-02-image-reconciliation/README.md)
 - [NDJSON 正文引用定位证据](2026-12-02-ndjson-file-citations/README.md)
 - [0.1.58 发布证据](2026-12-02-release-0.1.58/README.md)
-
 - [JSON Lines 原件阅读证据](2026-12-01-json-lines-original-reading/README.md)
 - [日志时间原件与本地显示证据](2026-12-01-log-timestamp-reading/README.md)
 - [Markdown 文档目录导航证据](2026-12-01-markdown-outline-navigation/README.md)
@@ -194,6 +196,7 @@
 - [代码交付阅读证据](2026-11-28-code-artifact-reading/README.md)
 - [销售交接演示备注证据](2026-11-28-presentation-notes/README.md)
 - [0.1.56 发布证据](2026-11-28-release-0.1.56/README.md) · 原生、官网与随包日志
+
 - [真实脚本流程图交付证据](2026-11-28-diagram-delivery/README.md)
 - [真实工作簿浏览证据](2026-11-28-workbook-browser/README.md)
 - [销售看板筛选阅读状态证据](2026-11-28-dashboard-reading-state/README.md)
@@ -293,9 +296,9 @@
 - [项目改名后全局查找的实际证据](2026-11-25-palette-refreshes-renamed-projects/README.md)
 - [同一个项目用不同拼写打开时的草稿证据](2026-11-25-project-launcher-draft-canonical-path/README.md)
 - [保存成功后原操作报告忙碌的桌面证据](2026-11-25-file-save-continues-through-editor-admission/README.md)
-- [0.1.55 发布证据](2026-11-25-release-0.1.55/README.md) · 原生、官网与随包日志
 - [重命名已打开文件的桌面证据](2026-11-25-file-rename-keeps-explorer-focus/README.md)
 - [全局查找跟进保存标题的页面证据](2026-11-25-palette-refreshes-renamed-conversations/README.md)
+- [0.1.55 发布证据](2026-11-25-release-0.1.55/README.md) · 原生、官网与随包日志
 - [环境面板接收工作树列表变化的证据](2026-11-25-environment-worktree-project-updates/README.md)
 - [Git 说明重新生成失败的桌面证据](2026-11-25-git-regeneration-retains-authored-subject/README.md)
 - [Git 回执结算与在途手写说明的桌面证据](2026-11-25-git-commit-retains-newer-message-draft/README.md)
@@ -421,6 +424,7 @@
 - [文件审阅行文件名的真实桌面截图](2026-11-24-file-review-distinguishable-filenames/README.md)
 - [文件审阅翻页键的真实桌面截图](2026-11-24-file-review-page-navigation/README.md)
 - [0.1.54 发布证据](2026-11-24-release-0.1.54/README.md) · 原生、官网与随包日志
+
 - [文件审阅跨虚拟窗口的键盘焦点截图](2026-11-24-file-review-virtual-keyboard-focus/README.md)
 - [文件审阅搜索结果与键盘截图](2026-11-24-file-review-search-result-focus/README.md)
 - [日志查看器键盘阅读区截图](2026-11-24-log-reading-viewport-keyboard-focus/README.md)
@@ -455,8 +459,9 @@
 - [专家团配置归属说明的真实桌面实拍](2026-11-23-expert-squad-configuration-scope-copy/README.md)
 - [专家团安装筛选的真实桌面实拍](2026-11-23-installed-expert-squad-filter-feedback/README.md)
 - [专家团详情标签的真实桌面实拍](2026-11-23-expert-squad-detail-tabs-wrap/README.md)
-- [0.1.53 发布证据](2026-11-23-release-0.1.53/README.md) · 原生、官网与公开日志
 - [设置导航滚动与键盘焦点实拍](2026-11-23-settings-tablist-scroll-owner/README.md)
+- [0.1.53 发布证据](2026-11-23-release-0.1.53/README.md) · 原生、官网与公开日志
+
 - [设置搜索焦点与导航提示的实拍](2026-11-23-settings-search-dismiss-navigation-tooltip/README.md)
 - [导航提示与标题菜单的桌面实拍](2026-11-23-navigation-tooltip-workspace-layer/README.md)
 - [对话框关闭后的桌面交接截图](2026-11-23-dialog-close-keyboard-release/README.md)
@@ -534,8 +539,8 @@
 - [文件查看器路径的桌面证据](2026-11-22-file-editor-readable-location/README.md)
 - [资源管理器同名文件搜索的桌面证据](2026-11-22-explorer-same-name-search/README.md)
 - [用量活动时间提示的桌面证据](2026-11-22-usage-interval-time-details/README.md)
-- [0.1.52 发布证据](2026-11-22-release-0.1.52/README.md) · 原生、官网与公开包日志
 - [设置搜索保留页的桌面验收](2026-11-22-settings-search-retained-page/README.md)
+- [0.1.52 发布证据](2026-11-22-release-0.1.52/README.md) · 原生、官网与公开包日志
 - [记忆页两个同名项目的桌面验收](2026-11-19-memory-picker-same-name-projects/README.md)
 - [新项目记忆的初始文档呈现](2026-11-19-project-memory-initial-state/README.md)
 - [定时任务清除筛选焦点验收](2026-11-19-scheduled-clear-filters-focus/README.md)
@@ -933,6 +938,7 @@
 - [目录搜索优先级证据](2026-11-08-directory-search-priority/README.md)：真实接口、功能测试和桌面页面复核。
 
 - [0.1.48发布证据](2026-11-07-release-0.1.48/README.md)：准入调查、真实页面、原生及官网终态。
+
 - [输入框中文搜索实页](2026-11-07-composer-producer-matches/README.md)：生产者身份、前后实页及完整来源资格。
 
 - [专家团说明实页](2026-11-07-expert-description-locale/README.md)：真实中文创建、选择与详情及完整来源资格。
@@ -947,9 +953,9 @@
 
 - [文件编辑决定实页](2026-11-06-file-edit-decision/README.md)：真实临时草稿、离开提示和重新打开。
 
-- [文件导航上下文实页](2026-11-06-file-navigation-context/README.md)：实际文件错误、原比较和当前文件。
-
 - [0.1.47发布证据](2026-11-06-release-0.1.47/README.md)：23原生/8官网、29资源/5更新平台/18下载及七张实图。
+
+- [文件导航上下文实页](2026-11-06-file-navigation-context/README.md)：实际文件错误、原比较和当前文件。
 
 - [目标提问交付实页](2026-11-06-goal-question-delivery/README.md)：后台隔离页面与实际数据证据。
 
@@ -968,11 +974,8 @@
 - [两轮文件修订实页](2026-11-06-two-turn-file-revision/README.md)：真实反馈、逐次修改与当前正文。
 
 - [三题回答到文件交付实页](2026-11-06-question-delivery-journey/README.md)：精确Sol问答与文件实际结果。
-
 - [当前文件阅读往返实页](2026-11-06-current-file-reading/README.md)：原记录与当前文件实际阅读。
-
 - [审阅区阅读空间实页](2026-11-06-review-reading-space/README.md)：真实修改记录和比较阅读。
-
 - [协调请求摘要实页](2026-11-06-coordination-request-summary/README.md)：原成员请求与实际阅读。
 
 - [产物请求摘要实页](2026-11-06-artifact-request-summary/README.md)：中英数量与原结果核对。
@@ -1013,9 +1016,9 @@
 
 - [重名项目实页证据](2026-11-05-project-name-context/README.md)：隔离页面、真实目录和项目操作。
 
-- [提问清空体验实页证据](2026-11-05-question-answer-reset/README.md)：实际选择、清空和原部分回复。
-
 - [0.1.46发布证据](2026-11-05-release-0.1.46/README.md)：23项原生/8项官网、公开包实图及三平台两文件定向CI。
+
+- [提问清空体验实页证据](2026-11-05-question-answer-reset/README.md)：实际选择、清空和原部分回复。
 
 - [提问填写提示实页证据](2026-11-05-question-answer-hints/README.md)：真实三种题目与实际回复。
 
@@ -1083,9 +1086,9 @@
 
 - [真实流式来源体验](2026-11-04-live-source-work/README.md)：实际模型请求、人工视觉与内容检查证据。
 
-- [来源文件首次打开调查](2026-11-03-source-open-admission/README.md)：隔离页面、只读轨迹和原数据保全。
-
 - [0.1.44发布证据](2026-11-04-release-0.1.44/README.md)：五平台原生与精确配对官网、29资源/更新回读、随包日志实图及失败候选清退。
+
+- [来源文件首次打开调查](2026-11-03-source-open-admission/README.md)：隔离页面、只读轨迹和原数据保全。
 
 - [空Markdown文件编辑验收](2026-11-03-empty-markdown-editing/README.md)：真实新建、编辑、保存与原数据保全。
 
@@ -1099,9 +1102,9 @@
 
 - [审阅筛选状态与恢复验收](2026-11-03-change-status-meaning/README.md)：中英类型说明、无匹配恢复与已知分类实页。
 
-- [文件修改记录入口验收](2026-11-03-file-review-orientation/README.md)：历史修改路径与当前文件的真实页面复核。
-
 - [0.1.43发布证据](2026-11-03-release-0.1.43/README.md)：23原生任务、8官网任务、29资源、5更新平台和18下载入口的完整成功证据。
+
+- [文件修改记录入口验收](2026-11-03-file-review-orientation/README.md)：历史修改路径与当前文件的真实页面复核。
 
 - [文件读取失败反馈验收](2026-11-03-file-read-feedback/README.md)：缺失路径、中英恢复说明、正常文件和隔离迁移备份实证。
 
@@ -1123,9 +1126,9 @@
 
 - [全局查找阅读验收](2026-11-02-palette-result-reading/README.md)：真实工作查询、项目上下文和键盘导航截图。
 
-- [演示控件语言验收](2026-11-02-presentation-language/README.md)：原两页、动态控件、语言与应用内展开。
-
 - [0.1.42 发布证据](2026-11-02-release-0.1.42/README.md)：原生、官网、自动更新及中英文日志。
+
+- [演示控件语言验收](2026-11-02-presentation-language/README.md)：原两页、动态控件、语言与应用内展开。
 
 - [笔记本阅读验收](2026-11-02-notebook-reading/README.md)：原代码单元、输出、语言和应用内展开。
 
@@ -1181,23 +1184,24 @@
 
 - [执行与来源阅读](2026-11-02-execution-reading/README.md)：真实流式执行、网页/文件来源和成果截图。
 
-- [对话管理与真实继续执行](2026-11-01-session-management-live/README.md)：真实生命周期原图与模型交付证据。
-
 - [界面可理解性](2026-11-01-ui-comprehension/README.md)：真实中文与英文完整路径原图。
 
 - [0.1.41发布](2026-11-01-release-0.1.41/README.md)：CI、Intel预检、原生/官网及公网回读证据。
 
-- [模型自产测试的语义覆盖](2026-11-01-self-verification-coverage/README.md)：原程序漏测敏感性、新领域真实运行和逐次故障。
+- [对话管理与真实继续执行](2026-11-01-session-management-live/README.md)：真实生命周期原图与模型交付证据。
 
 - [审阅阅读空间](2026-11-01-review-content-space/README.md)：真实单/多文件布局与阅读原图。
+
+- [模型自产测试的语义覆盖](2026-11-01-self-verification-coverage/README.md)：原程序漏测敏感性、新领域真实运行和逐次故障。
 
 - [文件审阅与继续操作](2026-11-01-file-review-continuation/README.md)：独立实页截图和数据保留证据。
 
 - [输入语义边界根因与真实复验](2026-11-01-contract-domain-repair/README.md)：旧归档漏验因果链、共享修复及不同任务逐次故障。
 
+- [结果质量与多任务端到端故障](2026-11-01-outcome-quality-repair/README.md)：每次真实工具故障、独立交付消费、原源码和运行器限制。
+
 - [Goal 真实预算与继续执行](2026-11-01-goal-live-budget-workflow/README.md)：真实截图、原请求、用量与文件证据。
 
-- [结果质量与多任务端到端故障](2026-11-01-outcome-quality-repair/README.md)：每次真实工具故障、独立交付消费、原源码和运行器限制。
 - [紧凑面板与统一对齐](2026-11-01-compact-panel/README.md)：真实页面修改前后原图与视觉复核。
 
 - [尺寸观察通知因果](2026-11-01-resize-delivery-causality/README.md)：被动回调、原图及正式页面证据。
@@ -1396,29 +1400,29 @@
 
 - [2026-10-29-ledger-action-feedback](2026-10-29-ledger-action-feedback/README.md)：真实归档恢复、静默失败与焦点诊断原图、规范数据与进程结算。
 
-- [2026-10-29-release-0.1.38](2026-10-29-release-0.1.38/README.md)：真实sudo策略验收、38双语原图及完整正式发布回读。
-
 - [2026-10-29-rename-feedback-journey](2026-10-29-rename-feedback-journey/README.md)：21张实页原图、五类改名与双语失败反馈、数据和原生运行结算。
 
 - [2026-10-29-project-search-journey](2026-10-29-project-search-journey/README.md)：19张实页原图、项目搜索/分页/设置与无目录导航、实际原生发布测试与完整结算。
 
-- [2026-10-29-release-0.1.37](2026-10-29-release-0.1.37/README.md)：37日志原图、成功Intel预检及0资源取消候选收据。
+- [2026-10-29-release-0.1.38](2026-10-29-release-0.1.38/README.md)：真实sudo策略验收、38双语原图及完整正式发布回读。
 
 - [2026-10-29-project-identity-journey](2026-10-29-project-identity-journey/README.md)：16张原图、模型不可用时真实改名、名称一致/关闭重开/双语与三实例完整结算。
 
-- [2026-10-29-release-0.1.36](2026-10-29-release-0.1.36/README.md)：未公开候选的双语日志原图与原40分钟重试失败边界。
+- [2026-10-29-release-0.1.37](2026-10-29-release-0.1.37/README.md)：37日志原图、成功Intel预检及0资源取消候选收据。
 
 - [2026-10-29-completed-goal-return](2026-10-29-completed-goal-return/README.md)：28张实页原图、Goal草稿/原预算、两次真实保存与全数据/原生结算。
 
 - [H05 OpenCorvus真实试跑](2026-10-29-heavy-workbench-h05-opencorvus/README.md)：保留三轮自设限取消；第4轮自然完成、20/20诊断和非盲业务复核、完整复跑证据。
 
+- [2026-10-29-release-0.1.36](2026-10-29-release-0.1.36/README.md)：未公开候选的双语日志原图与原40分钟重试失败边界。
+
 - [2026-10-29-release-0.1.35](2026-10-29-release-0.1.35/README.md)：35官网日志预备原图，明确已公开安装包但联合发布超时的边界。
 
 - [2026-10-29-source-reader-journey](2026-10-29-source-reader-journey/README.md)：24张原图、真实来源阅读与原文件定位、逐行数据和原生结算。
 
-- [HeavyWorkBench-10](2026-10-29-heavy-workbench/README.md)：十题、200评分叶、输入/公开合同、参考计算、计划验算与审查账本；经验成熟度尚未达成。
-
 - [2026-10-29-message-reader-journey](2026-10-29-message-reader-journey/README.md)：32张实页原图、PDF下载/键盘、归档恢复及数据/原生结算。
+
+- [HeavyWorkBench-10](2026-10-29-heavy-workbench/README.md)：十题、200评分叶、输入/公开合同、参考计算、计划验算与审查账本；经验成熟度尚未达成。
 
 - [2026-10-29-release-0.1.34](2026-10-29-release-0.1.34/README.md)：未公开候选的双语官网日志预备截图，保留真实发布边界。
 
@@ -1603,8 +1607,6 @@
 - [当前产品体验修复验证](2026-10-25-current-product-walkthrough/README.md)：592默认选择值、Mission卡片和真实保存回读。
 
 - [原Task成员续跑与渲染生命周期](2026-10-25-task-member-rendering-lifecycle/README.md)：591真实原Task/B、Sources截图与安全标量。
-
-- [运行依赖安全与实际网站验收](2026-10-25-runtime-dependency-security/README.md)：590真实网络/日期/编译运行合同与人工页面截图。
 
 - [成员分组与真实事件中的身份变化](2026-10-25-member-group-identity/README.md)：589真实事件/分组与Markdown词法调查。
 
@@ -2416,7 +2418,7 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [Goal与侧边对话体验](2026-10-22-goal-docked-experience/README.md)：真实截图与隔离服务事实。
 
 - [启动页、Goal 与模型目录刷新](2026-10-22-startup-model-refresh/README.md)：真实目录刷新、草稿预算与中英文视觉复核。
-- [真实任务控制与取消显示证据](2026-12-02-task-business-handoff/README.md)
+- [运行依赖安全与实际网站验收](2026-10-25-runtime-dependency-security/README.md)：590真实网络/日期/编译运行合同与人工页面截图。
 - [真实业务任务成果证据](2026-12-02-task-business-artifact-handoff/README.md)
 - [MCP工具执行显示证据](2026-12-02-mcp-tool-display-identity/README.md)
 - [工具内容工具栏阅读证据](2026-12-02-tool-payload-toolbar-reading/README.md)
@@ -2829,8 +2831,6 @@ Selected current operating deliverables; this is not an exhaustive inventory of 
 - [压缩拒绝的双语提示、原始诊断与续轮视觉复核](2026-12-11-compaction-rejection-display-review.zip)
 
 - [原生展开续轮复核与误判更正原图](2026-12-11-native-disclosure-continuation-review.zip)
-
-- [历史工具元数据预算、晚到取消结算与真实续轮验收](2026-12-11-history-metadata-budget-review.zip)
 
 - [停止期间队列保序的真实页面验收](2026-12-11-stop-queue-handoff-review.zip)
 

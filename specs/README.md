@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Reactive压缩决定与不可变助手终态](records/2026-12/2026-12-12-reactive-compaction-terminal.md)
+
 - [最终请求预算：准备边界与真实压缩续聊](records/2026-12/2026-12-12-compaction-summary-workspace.md)
 
 - [最终请求预算：原图、三文件更正与完整输出恢复](artifacts/2026-12-12-compaction-summary-workspace-review.zip)

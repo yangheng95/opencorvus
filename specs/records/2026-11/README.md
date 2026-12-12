@@ -117,6 +117,7 @@
 - [销售汇总代码交付的定位与临时阅读](2026-11-28-code-artifact-reading.md)
 - [销售交接演示的逐页讲者备注](2026-11-28-presentation-notes.md)
 - [0.1.56 发布](2026-11-28-release-0.1.56.md)
+
 - [从真实销售脚本生成和导出处理流程图](2026-11-28-diagram-delivery.md)
 - [从真实 Excel 工作簿浏览全部原始单元格](2026-11-28-workbook-browser.md)
 - [销售看板筛选在正文与交付预览间的连续性](2026-11-28-dashboard-reading-state.md)
@@ -216,9 +217,9 @@
 - [已打开的全局查找跟进项目改名](2026-11-25-palette-refreshes-renamed-projects.md)
 - [同一 Windows 项目使用一份首页草稿](2026-11-25-project-launcher-draft-canonical-path.md)
 - [文件保存确认后续接原来的操作](2026-11-25-file-save-continues-through-editor-admission.md)
-- [0.1.55 发布](2026-11-25-release-0.1.55.md)
 - [重命名已打开的文件时保持资源管理器焦点](2026-11-25-file-rename-keeps-explorer-focus.md)
 - [打开的全局查找跟进会话更名](2026-11-25-palette-refreshes-renamed-conversations.md)
+- [0.1.55 发布](2026-11-25-release-0.1.55.md)
 - [环境面板跟进项目工作树更新](2026-11-25-environment-worktree-project-updates.md)
 - [Git 说明生成失败时保留手写正文](2026-11-25-git-regeneration-retains-authored-subject.md)
 - [提交成功后保留在途编辑的新说明](2026-11-25-git-commit-retains-newer-message-draft.md)
@@ -344,6 +345,7 @@
 - [文件审阅窄栏保留可辨识文件名](2026-11-24-file-review-distinguishable-filenames.md)
 - [文件审阅列表的 Page Up 和 Page Down](2026-11-24-file-review-page-navigation.md)
 - [0.1.54 发布](2026-11-24-release-0.1.54.md)
+
 - [文件审阅跨虚拟窗口时保持键盘焦点](2026-11-24-file-review-virtual-keyboard-focus.md)
 - [文件审阅的搜索结果可见且可用键盘进入](2026-11-24-file-review-search-result-focus.md)
 - [日志查看器的键盘阅读区](2026-11-24-log-reading-viewport-keyboard-focus.md)
@@ -378,8 +380,9 @@
 - [专家团配置说明明确安装范围](2026-11-23-expert-squad-configuration-scope-copy.md)
 - [已安装专家团筛选的空状态和续页动作](2026-11-23-installed-expert-squad-filter-feedback.md)
 - [窄桌面专家团详情标签的完整显示](2026-11-23-expert-squad-detail-tabs-wrap.md)
-- [0.1.53 发布](2026-11-23-release-0.1.53.md)
 - [设置导航让键盘焦点随标签列表滚动](2026-11-23-settings-tablist-scroll-owner.md)
+- [0.1.53 发布](2026-11-23-release-0.1.53.md)
+
 - [设置搜索接管焦点时退场导航提示](2026-11-23-settings-search-dismiss-navigation-tooltip.md)
 - [工作区导航提示的绘制层](2026-11-23-navigation-tooltip-workspace-layer.md)
 - [对话框关闭后立即交还键盘](2026-11-23-dialog-close-keyboard-release.md)
@@ -457,8 +460,8 @@
 - [在文件查看器保留可读的完整位置](2026-11-22-file-editor-readable-location.md)
 - [在资源管理器搜索中区分同名文件](2026-11-22-explorer-same-name-search.md)
 - [用量活动时间提示保留必要日期与偏移](2026-11-22-usage-interval-time-details.md)
-- [0.1.52 发布](2026-11-22-release-0.1.52.md)
 - [设置搜索标明保留的当前页](2026-11-22-settings-search-retained-page.md)
+- [0.1.52 发布](2026-11-22-release-0.1.52.md)
 - [在记忆页选择前区分同名项目](2026-11-19-memory-picker-same-name-projects.md)
 - [项目记忆初始状态的正文与元数据](2026-11-19-project-memory-initial-state.md)
 - [定时任务清除筛选后回到搜索框](2026-11-19-scheduled-clear-filters-focus.md)
@@ -856,6 +859,7 @@
 - [目录搜索的可见路径优先级](2026-11-08-directory-search-priority.md)：隐藏候选拥挤、原路径和有界输出。
 
 - [0.1.48发布](2026-11-07-release-0.1.48.md)：发布准入修复、冻结来源与交付核验。
+
 - [输入框真实搜索匹配](2026-11-07-composer-producer-matches.md)：目录查询事实、参考选择与提及。
 
 - [专家团说明语言](2026-11-07-expert-description-locale.md)：原文身份、审校译文与全部共享显示入口。
@@ -870,9 +874,9 @@
 
 - [文件编辑与未保存决定](2026-11-06-file-edit-decision.md)：单代理后台实页和草稿收敛。
 
-- [文件导航与审阅上下文](2026-11-06-file-navigation-context.md)：单代理后台实页与上下文检查。
-
 - [0.1.47发布](2026-11-06-release-0.1.47.md)：冻结777，36分10秒完成原生、更新、官网与公开包实页复核。
+
+- [文件导航与审阅上下文](2026-11-06-file-navigation-context.md)：单代理后台实页与上下文检查。
 
 - [持续目标中的提问与文件交付](2026-11-06-goal-question-delivery.md)：单会话真实模型流程及中文摘要核验。
 
@@ -891,11 +895,8 @@
 - [两轮文件交付与历史阅读](2026-11-06-two-turn-file-revision.md)：原始比较与最新文件。
 
 - [三题回答到文件交付的真实旅程](2026-11-06-question-delivery-journey.md)：规范回答、真实文件和实页阅读。
-
 - [审阅到当前文件的阅读往返](2026-11-06-current-file-reading.md)：实际打开、阅读与返回审阅。
-
 - [审阅区的阅读空间](2026-11-06-review-reading-space.md)：窄侧栏实际阅读与记录选择。
-
 - [协调请求的实际摘要](2026-11-06-coordination-request-summary.md)：真实问题、原回执和中英阅读。
 
 - [产物查询与读取请求摘要](2026-11-06-artifact-request-summary.md)：单项、多项及原读取结果。
@@ -936,9 +937,9 @@
 
 - [侧栏重名项目目录上下文](2026-11-05-project-name-context.md)：真实目录消歧与固定、重命名。
 
-- [提问选择与清空答案体验](2026-11-05-question-answer-reset.md)：本题清空与部分回答的真实进度。
-
 - [0.1.46发布](2026-11-05-release-0.1.46.md)：五平台与配对官网完整交付，后续三平台定向CI通过。
+
+- [提问选择与清空答案体验](2026-11-05-question-answer-reset.md)：本题清空与部分回答的真实进度。
 
 - [提问填写方式与题数说明](2026-11-05-question-answer-hints.md)：填写提示与每题一次的进度。
 
@@ -1006,9 +1007,9 @@
 
 - [真实流式来源工作](2026-11-04-live-source-work.md)：运行中交互、原始文件事实和隔离数据保全。
 
-- [来源文件首次打开的准入调查](2026-11-03-source-open-admission.md)：会话切换后的真实点击、导航状态和截图证据。
-
 - [0.1.44发布](2026-11-04-release-0.1.44.md)：八项界面改进与Linux基线修复，五平台、更新及精确配对官网完整公开交付。
+
+- [来源文件首次打开的准入调查](2026-11-03-source-open-admission.md)：会话切换后的真实点击、导航状态和截图证据。
 
 - [空Markdown文件的开始编辑](2026-11-03-empty-markdown-editing.md)：空文件输入、视图选择与保存/重载往返。
 
@@ -1022,9 +1023,9 @@
 
 - [审阅筛选的状态与恢复](2026-11-03-change-status-meaning.md)：共享状态标签与真实筛选恢复验收。
 
-- [文件修改记录的入口与语义](2026-11-03-file-review-orientation.md)：聊天文件汇总和审阅入口的实页调查。
-
 - [0.1.43发布](2026-11-03-release-0.1.43.md)：冻结327完整成功，原生/更新/配对官网、实际发行包日志与隔离资源结清。
+
+- [文件修改记录的入口与语义](2026-11-03-file-review-orientation.md)：聊天文件汇总和审阅入口的实页调查。
 
 - [文件读取失败反馈](2026-11-03-file-read-feedback.md)：当前路径缺失、原诊断与重试归属验收。
 
@@ -1046,9 +1047,9 @@
 
 - [全局查找结果阅读](2026-11-02-palette-result-reading.md)：最近记录、原目录、长标题与键盘实页调查。
 
-- [演示文稿控件语言](2026-11-02-presentation-language.md)：原产物与库生成控件的中英文实页调查。
-
 - [0.1.42 发布](2026-11-02-release-0.1.42.md)：版本同步、完整一小时流程与公开交付证据。
+
+- [演示文稿控件语言](2026-11-02-presentation-language.md)：原产物与库生成控件的中英文实页调查。
 
 - [笔记本阅读说明与单元名称](2026-11-02-notebook-reading.md)：原交互产物及双语阅读入口调查。
 
@@ -1104,23 +1105,24 @@
 
 - [执行与来源阅读](2026-11-02-execution-reading.md)：操作显示、来源原文和成果衔接。
 
-- [对话管理与真实继续执行](2026-11-01-session-management-live.md)：原身份/草稿/产物与恢复后实际发送。
-
 - [界面可理解性](2026-11-01-ui-comprehension.md)：导航命名、用途选择、文档与改动阅读。
 
 - [0.1.41发布](2026-11-01-release-0.1.41.md)：版本日志、CI修复、原生及官网发布与失败候选。
 
-- [模型自产测试的语义覆盖](2026-11-01-self-verification-coverage.md)：分开核模型实际自验、内部复核和外部消费。
+- [对话管理与真实继续执行](2026-11-01-session-management-live.md)：原身份/草稿/产物与恢复后实际发送。
 
 - [审阅阅读空间](2026-11-01-review-content-space.md)：少量文件收敛高度、多文件滚动与真实历史实页。
+
+- [模型自产测试的语义覆盖](2026-11-01-self-verification-coverage.md)：分开核模型实际自验、内部复核和外部消费。
 
 - [文件审阅与继续操作](2026-11-01-file-review-continuation.md)：真实历史文件审阅和操作链路。
 
 - [输入语义边界根因修复](2026-11-01-contract-domain-repair.md)：解释归档漏验并修通用规则、检查器与真实多任务复验。
 
+- [结果质量选择与交付修复](2026-11-01-outcome-quality-repair.md)：正式策略、独立质量与真实最终程序的有限前后验收。
+
 - [Goal 真实预算与继续执行](2026-11-01-goal-live-budget-workflow.md)：当前流式模型、实页操作和持久化事实。
 
-- [结果质量选择与交付修复](2026-11-01-outcome-quality-repair.md)：正式策略、独立质量与真实最终程序的有限前后验收。
 - [紧凑面板与统一对齐](2026-11-01-compact-panel.md)：字体、控件、导航与页面节奏的截图修复。
 
 - [尺寸观察通知因果](2026-11-01-resize-delivery-causality.md)：共享输入/布局写入与浏览器通知的因果调查。

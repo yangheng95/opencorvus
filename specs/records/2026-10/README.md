@@ -76,9 +76,9 @@
 
 - [2026-10-30-conversation-navigation-lifetime.md](2026-10-30-conversation-navigation-lifetime.md)：原消息定位进行中操作归属与跨来源收尾。
 
-- [2026-10-30-task-mission-conversation-find.md](2026-10-30-task-mission-conversation-find.md)：Task/Mission完整原消息查找、身份归属与实际定位。
-
 - [2026-10-30-release-0.1.39.md](2026-10-30-release-0.1.39.md)：新版本原生与官网交付、失败候选精确归属清退与公开回读。
+
+- [2026-10-30-task-mission-conversation-find.md](2026-10-30-task-mission-conversation-find.md)：Task/Mission完整原消息查找、身份归属与实际定位。
 
 - [2026-10-30-archive-library-reading.md](2026-10-30-archive-library-reading.md)：归档库原内容阅读入口、现有导航寿命与实页验证。
 
@@ -92,10 +92,10 @@
 
 - [2026-10-30-attachment-download-recovery.md](2026-10-30-attachment-download-recovery.md)：原文件下载失败及实际局部恢复验收。
 
-- [2026-10-30-approved-code-workflow.md](2026-10-30-approved-code-workflow.md)：独立QA的真实审批后提交全流程，保留旧793失败历史。
-
 - [2026-10-30-heavy-workbench-l02-qualification.md](2026-10-30-heavy-workbench-l02-qualification.md)：[持续Recall](2026-10-29-heavy-workbench-long.md)保旧验收与纠偏、原问题质量/运营交付及首次整类方法对照；未知输入/正式质量/重型资格仍待，L01原训练不重开。；L06三原完整raw构造等价与两预登记新输入全链已实测，质量标尺/整题审查/有效小时未成立；L06真实有理经济界/完整数字正错交付已核，科学整审与重型资格仍待；[实际Codex对照结果](../../artifacts/2026-10-29-heavy-workbench-long/CODEX-COMPARISON-RESULTS.md)单列原成绩和成本差异，未完成有效重型比较；L06实质完整case收敛及首次整审进行中，尚未启动新模型对照；L06实质完整case首整审集中闭合，待登记同pool/profile后进行必要fresh实际对照，非重型资格 新完整海运题整审闭合后实际fresh Codex/OC已各启动，业务结果仍null。 已直接核真实候选15完整计划，合法性与经济质量分离，实物评价诊断另交。
 - [2026-10-30-heavy-workbench-l05-qualification.md](2026-10-30-heavy-workbench-l05-qualification.md)：完整两库事故/真实在途/持久恢复/双sender/监测交付及三输入/正错程序/整审开发冻，参考100、伪保证94关键失败。
+
+- [2026-10-30-approved-code-workflow.md](2026-10-30-approved-code-workflow.md)：独立QA的真实审批后提交全流程，保留旧793失败历史。
 
 - [2026-10-30-mission-selection-journey.md](2026-10-30-mission-selection-journey.md)：创建表单专家团搜索与选择的实际体验。
 
@@ -109,11 +109,11 @@
 
 - [Task恢复实证](../../artifacts/2026-10-29-task-recovery-integrity/README.md)：真实原Task/Session证据重放与失败唤醒结算，完整提交工作流仍待验收。
 
+- [2026-10-29-task-terminal-checkpoint-recovery.md](2026-10-29-task-terminal-checkpoint-recovery.md)：原Task Git终态、55条预算失败与续跑原文身份错误的共享机制后续方案。
+
 - [2026-10-29-heavy-workbench-l04-qualification.md](2026-10-29-heavy-workbench-l04-qualification.md)：合成原库、真实ACK及原子版本/写者切换与进程恢复的便宜构造。
 
 - [2026-10-29-build-handoff-observation.md](2026-10-29-build-handoff-observation.md)：协调前保留实际文件观测、失败回执与续跑Review。
-
-- [2026-10-29-task-terminal-checkpoint-recovery.md](2026-10-29-task-terminal-checkpoint-recovery.md)：原Task Git终态、55条预算失败与续跑原文身份错误的共享机制后续方案。
 
 - [2026-10-29-heavy-workbench-l06-qualification.md](2026-10-29-heavy-workbench-l06-qualification.md)：L06同冻结双系统各100/关键项全过，触发另升版本，分阶段信息机制及真实证据。
 
@@ -131,11 +131,11 @@
 
 - [2026-10-29-text-encoding-journey.md](2026-10-29-text-encoding-journey.md)：文本原文编码、结构化附件真实历史与下载核验。
 
-- [2026-10-29-text-attachment-history.md](2026-10-29-text-attachment-history.md)：真实文本附件发送、历史阅读入口与原件身份验证。
-
 - [2026-10-29-heavy-workbench-cross-system.md](2026-10-29-heavy-workbench-cross-system.md)：同一H05旧题两方真实业务交付、清洁复跑、升级触发及小时级要求。
 
 - [2026-10-29-heavy-workbench-long.md](2026-10-29-heavy-workbench-long.md)：SQLite真实结果已封/保存；Wasmi原参考跨实例资源归属真实失败、候选尚未启动，准备不充新模型成果。旧pair不重开，十题/有效小时0/10、心跳ACTIVE、通用行为根治未证。
+
+- [2026-10-29-text-attachment-history.md](2026-10-29-text-attachment-history.md)：真实文本附件发送、历史阅读入口与原件身份验证。
 
 - [2026-10-29-attachment-workspace-journey.md](2026-10-29-attachment-workspace-journey.md)：跨项目文件附加、内容核对与草稿作用域实页调查。
 
@@ -177,9 +177,9 @@
 
 - [2026-10-29-source-reader-journey.md](2026-10-29-source-reader-journey.md)：Sources文字锚点修复、宽度/重开/跨会话/双语实页与只读告警。
 
-- [2026-10-29-heavy-workbench.md](2026-10-29-heavy-workbench.md)：十题重型工作基准、原始输入、独立多轮审查与工具验证。
-
 - [2026-10-29-message-reader-journey.md](2026-10-29-message-reader-journey.md)：消息PDF按需阅读、四个边界按钮焦点及归档说明实际验收。
+
+- [2026-10-29-heavy-workbench.md](2026-10-29-heavy-workbench.md)：十题重型工作基准、原始输入、独立多轮审查与工具验证。
 
 - [2026-10-29-release-0.1.35.md](2026-10-29-release-0.1.35.md)：当前编辑合同、过期UI测试退休与35不可变源码正式交付。
 
@@ -195,9 +195,9 @@
 
 - [2026-10-28-composer-attachment-review.md](2026-10-28-composer-attachment-review.md)：提交前附件核对、共享文本预览及删除焦点修复。
 
-- [Issue 51、40 与 58–60 跟进](2026-10-28-issue-followup-51-58-60.md)：真实合同复现、共享机制审计及带证据关闭。
-
 - [2026-10-28-default-goal-journey.md](2026-10-28-default-goal-journey.md)：默认页持续目标入口、双语提示、预算/指南草稿与既有目标详情体验。
+
+- [Issue 51、40 与 58–60 跟进](2026-10-28-issue-followup-51-58-60.md)：真实合同复现、共享机制审计及带证据关闭。
 
 - [中文Work查找与键盘阅读](2026-10-28-conversation-search-interaction.md)：查找关闭、焦点/查询保留与共享归档文案。
 
@@ -345,9 +345,9 @@
 
 - [设置与归档完整体验](2026-10-26-settings-archive-experience.md)：620/621真实页面、四角色生产入口与归档/恢复领域验证。
 
-- [0.1.28 失败候选](2026-10-26-release-0.1.28.md)：实际工具横幅与纯版本预检不一致，保留原运行。
-
 - [Goal 表单与执行控制](2026-10-26-goal-guide-form-lifetime.md)：615–619双语实页、初始化失败根因、领域边界和最终流式执行验收。
+
+- [0.1.28 失败候选](2026-10-26-release-0.1.28.md)：实际工具横幅与纯版本预检不一致，保留原运行。
 
 - [0.1.27 失败候选](2026-10-26-release-0.1.27.md)：保留原标签、草稿、成功资源及失败运行。
 
@@ -387,9 +387,9 @@
 
 - [CI 依赖与过期测试修复](2026-10-25-ci-repair.md)：audit、过期 UI 测试及真实 CI。
 
-- [运行依赖的内容编码、集合校验与网站补丁](2026-10-25-runtime-dependency-security.md)：590 Undici/Zod/Astro修复与真实验证。
-
 - [Package Tool RPC 物理寿命](2026-10-25-package-tool-rpc-lifetime.md)：issue 51 真实 worker 与物理结算。
+
+- [运行依赖的内容编码、集合校验与网站补丁](2026-10-25-runtime-dependency-security.md)：590 Undici/Zod/Astro修复与真实验证。
 
 - [成员分组与真实事件中的身份变化](2026-10-25-member-group-identity.md)：589生产投影与成员正文归属。
 
@@ -397,9 +397,9 @@
 
 - [专家团完成后分页反馈与服务重启](2026-10-25-expert-word-feedback-recovery.md)：原轮失败保全、验收准备修正和Base五页实物验收。
 
-- [专家团未知保全后的恢复与接续](2026-10-24-expert-recovery-continuation-audit.md)：真实备份、重复升级、重试和发布并发。
-
 - [专家团追加交付与更正场景](2026-10-24-expert-steering-recovery-cases.md)：三组真实交付与根输入、PDF、历史投影的共享修复及原生并发证据。
+
+- [专家团未知保全后的恢复与接续](2026-10-24-expert-recovery-continuation-audit.md)：真实备份、重复升级、重试和发布并发。
 
 - [来源摘录与工具附件的共同身份](2026-10-24-source-attachment-identity.md)：587共享响应附件表与实际页面验证。
 
