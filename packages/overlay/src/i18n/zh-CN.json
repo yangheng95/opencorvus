@@ -1713,6 +1713,11 @@
     "one": "文件修改 · {{count}} 条记录",
     "other": "文件修改 · {{count}} 条记录"
   },
+  "files.loaded_count": {
+    "one": "文件修改 · 已加载 {{count}} 条记录",
+    "other": "文件修改 · 已加载 {{count}} 条记录"
+  },
+  "files.none_loaded": "已加载的消息中没有文件修改记录。",
   "files.total_counts_unavailable": "无法计算总行数，请查看各条修改记录；同一文件的多次修改不能直接相加。",
   "files.recorded_changes_hint": "点击记录查看当时的修改详情。",
   "files.loaded_changes_hint": "当前显示已加载的修改记录。较早消息中可能还有修改，可向上滚动对话继续加载。",
@@ -3759,6 +3764,8 @@
   "floating_hud.cache_hit_pill": "缓存命中 {{percent}}%",
   "floating_hud.activity_title": "会话统计",
   "floating_hud.usage_title": "Token 用量",
+  "floating_hud.usage_title_loaded": "已加载消息的 Token 用量",
+  "floating_hud.scope.loaded": "已加载",
   "floating_hud.usage_title_global": "今日 Token 用量",
   "floating_hud.kv_hit_rate": "缓存命中",
   "floating_hud.bucket.uncached_input": "未缓存输入",

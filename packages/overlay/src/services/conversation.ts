@@ -1,4 +1,4 @@
-import { batch } from "solid-js"
+import { batch, createSignal } from "solid-js"
 import {
   apiJson,
   ApiAuthorityChangedError,
@@ -85,13 +85,13 @@ let tailMergeEpoch = 0
 let tailMergeAbort: AbortController | null = null
 let historySource: BoardSource | null = null
 let historyAuthority: ApiAuthority | null = null
-let historyState: HistoryState = {
+const [historyState, setHistoryState] = createSignal<HistoryState>({
   oldestTimestamp: null,
   oldestOrderKey: null,
   oldestMessageID: null,
   hasMore: false,
   limit: CONVERSATION_HISTORY_PAGE_LIMIT,
-}
+})
 let historyLoading = false
 const sourceDirectoryByKey = new Map<string, string>()
 
@@ -132,13 +132,13 @@ export function cancelConversationReplay(): void {
   historyLoading = false
   historySource = null
   historyAuthority = null
-  historyState = {
+  setHistoryState({
     oldestTimestamp: null,
     oldestOrderKey: null,
     oldestMessageID: null,
     hasMore: false,
     limit: CONVERSATION_HISTORY_PAGE_LIMIT,
-  }
+  })
 }
 
 /** Retire the existing source-directory cache only on an admitted namespace departure. */
@@ -522,7 +522,7 @@ export function mergeSessionConnectionSnapshot(
     }
   })
   historySource = source
-  historyState = history
+  setHistoryState(history)
   publishSubagentConversationUpdate({ kind: "snapshot", source })
   if (source.sessionKind === "mission") {
     void refreshConversationTurnArtifacts().catch((error) => {
@@ -809,7 +809,7 @@ export async function hydrateConversation(
     })
     historySource = source
     historyAuthority = authority
-    historyState = history
+    setHistoryState(history)
     publishSubagentConversationUpdate({ kind: "snapshot", source })
     if (source.kind === "task") {
       recordHydratedSelectedTaskActivity({
@@ -919,7 +919,7 @@ export async function mergeLatestConversationTail(
     })
     historySource = { kind: "task", id: selectedTaskID }
     historyAuthority = authority
-    historyState = history
+    setHistoryState(history)
     recordHydratedSelectedTaskActivity({
       board,
       events,
@@ -932,18 +932,22 @@ export async function mergeLatestConversationTail(
   }
 }
 
-export function canLoadOlderConversationHistory(source: BoardSource | null = boardStore.selectedSource): boolean {
-  publishedCardTreeVersion()
+/** A page in flight is still a partial history until the next cursor commits. */
+export function hasOlderConversationHistory(source: BoardSource | null = boardStore.selectedSource): boolean {
+  const history = historyState()
   return (
     !!source &&
     !!historyAuthority &&
     isApiAuthorityCurrent(historyAuthority) &&
     sourceMatches(source, historySource) &&
-    historyState.hasMore &&
-    historyState.oldestTimestamp !== null &&
-    historyState.oldestOrderKey !== null &&
-    !historyLoading
+    history.hasMore
   )
+}
+
+export function canLoadOlderConversationHistory(source: BoardSource | null = boardStore.selectedSource): boolean {
+  const history = historyState()
+  return hasOlderConversationHistory(source) && history.oldestTimestamp !== null &&
+    history.oldestOrderKey !== null && !historyLoading
 }
 
 /** Current loaded history ownership, separate from the next selected source. */
@@ -997,9 +1001,7 @@ async function loadOlderConversationHistoryPage(
   if (!source) return false
   if (!canLoadOlderConversationHistory(source)) return false
   const directory = conversationSourceDirectory(source)
-  const before = historyState.oldestTimestamp
-  const beforeOrderKey = historyState.oldestOrderKey
-  const beforeID = historyState.oldestMessageID
+  const { oldestTimestamp: before, oldestOrderKey: beforeOrderKey, oldestMessageID: beforeID } = historyState()
   if (before === null || beforeOrderKey === null) return false
   historyLoading = true
   historyAbort?.abort(new DOMException("Conversation history superseded", "AbortError"))
@@ -1024,7 +1026,7 @@ async function loadOlderConversationHistoryPage(
     const view = requireObject(page?.view, "view")
     const nextHistory = parseHistoryState(page?.history)
     if (transcript.length === 0 && events.length === 0) {
-      historyState = nextHistory
+      setHistoryState(nextHistory)
       return false
     }
     const preparedConversation = prepareConversationView(view, transcript)
@@ -1049,7 +1051,7 @@ async function loadOlderConversationHistoryPage(
       }
     })
     assertActiveHistory(source, epoch, controller.signal, authority)
-    historyState = nextHistory
+    setHistoryState(nextHistory)
     return true
   } catch (error) {
     if (!(error instanceof DOMException && error.name === "AbortError")) {

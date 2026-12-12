@@ -8,7 +8,7 @@ import {
   type ChangeGroup,
 } from "../services/diff"
 import { requestReviewFocus, requestReviewPanel } from "../services/review-focus"
-import { canLoadOlderConversationHistory } from "../services/conversation"
+import { hasOlderConversationHistory } from "../services/conversation"
 import {
   conversationArtifactFileRows,
   changeGroupLabel,
@@ -81,7 +81,7 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
   const contextNotes = createMemo(() => {
     const notes: string[] = []
     if (totals().hasUnresolvedChanges) notes.push(unresolvedHint())
-    if (canLoadOlderConversationHistory()) notes.push(t("files.loaded_changes_hint"))
+    if (hasOlderConversationHistory()) notes.push(t("files.loaded_changes_hint"))
     if (fileRows().length > 0) {
       notes.push(t("files.recorded_changes_hint"))
       if (totals().additions === null || totals().deletions === null) {
@@ -101,7 +101,9 @@ export function ConversationArtifactSummary(props: { onContentChanged?: () => vo
           <div class="conversation-artifact-summary__identity">
             <strong>
               {fileRows().length > 0
-                ? tc("files.recorded_count", fileRows().length, { count: fileRows().length.toLocaleString(localeTag()) })
+                ? tc(hasOlderConversationHistory() ? "files.loaded_count" : "files.recorded_count", fileRows().length, {
+                    count: fileRows().length.toLocaleString(localeTag()),
+                  })
                 : t(deferred() ? "diff.deferred_title" : "diff.unresolved_title")}
             </strong>
             <span class="conversation-artifact-summary__totals">

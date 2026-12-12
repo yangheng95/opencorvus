@@ -19,7 +19,7 @@ import {
 } from "../utils/file-change-summary"
 import { FileChangesView } from "./FileChangesView"
 import { captureApiAuthority } from "../services/api"
-import { canLoadOlderConversationHistory } from "../services/conversation"
+import { hasOlderConversationHistory } from "../services/conversation"
 import { Feedback } from "./ui/Feedback"
 import { Button } from "./ui/Button"
 import { t } from "../utils/i18n"
@@ -78,7 +78,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
 
   return (
     <>
-      <Show when={panelActive() && canLoadOlderConversationHistory()}>
+      <Show when={panelActive() && hasOlderConversationHistory()}>
         <p class="empty-hint">{t("files.loaded_changes_hint")}</p>
       </Show>
       <Show when={panelActive() && resolvedGroups.loading}>
@@ -102,7 +102,7 @@ export function ChangesPanel(props: ChangesPanelProps) {
         groups={groups()}
         directory={boardStore.selectedSource?.directory?.trim() || selectedTaskDirectory().trim()}
         scopeKey={activeTaskID()}
-        emptyMessage={t(boardStore.selectedSource ? "files.none" : "files.select_target")}
+        emptyMessage={t(!boardStore.selectedSource ? "files.select_target" : hasOlderConversationHistory() ? "files.none_loaded" : "files.none")}
         groupsSettled={panelActive() && !resolvedGroups.loading}
       />
     </>

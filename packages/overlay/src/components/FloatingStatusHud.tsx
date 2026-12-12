@@ -19,6 +19,8 @@ import { cardTreeStore, publishedCardTreeVersion } from "../store/card-tree"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
 import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
 import { openConfigDialog } from "../services/config-dialog-control"
+import { loadProviderInfo } from "../services/config-load"
+import { hasOlderConversationHistory } from "../services/conversation"
 import { currentPermissionMode } from "../services/permission-mode"
 import { loadSessionContextDiagnostics, type SessionContextDiagnosticsReport } from "../services/session-context"
 import { loadUsageStatistics, type UsageStatistics } from "../services/usage"
@@ -254,6 +256,11 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   createEffect(
     on([openPill, () => snapshot().effectiveScope], ([active, scope]) => {
       if (active === null) return
+      if (active === "context" && appStore.connected && !appStore.providerCatalog) {
+        void loadProviderInfo().catch(() => {
+          // The measured input count remains available without a confirmed limit.
+        })
+      }
       if (active === "activity" || active === "context" || scope === "session") {
         void refreshSessionContext(false)
       }
@@ -293,15 +300,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const hasAnyPill = createMemo(() => showActivityPill() || showUsagePill() || showContextMeter())
   const shouldRenderDock = createMemo(() => Boolean(props.goalHud) || hasAnyPill())
 
-  const usageTotalCompact = createMemo(() => {
-    const total = snapshot().kv.totalAllTokens > 0 ? snapshot().kv.totalAllTokens : snapshot().totalTokens
-    return formatTokenCountCompact(total)
-  })
-
-  const usageTotalExact = createMemo(() => {
-    const total = snapshot().kv.totalAllTokens > 0 ? snapshot().kv.totalAllTokens : snapshot().totalTokens
-    return formatTokenCountExact(total, locale())
-  })
+  const partialUsage = () => snapshot().effectiveScope === "session" && hasOlderConversationHistory()
+  const usageScopeLabel = () => snapshot().effectiveScope === "global"
+    ? t("floating_hud.scope.global_prefix")
+    : partialUsage() ? t("floating_hud.scope.loaded") : ""
+  const usageTotalCompact = createMemo(() => formatTokenCountCompact(snapshot().totalTokens))
+  const usageTotalExact = createMemo(() => formatTokenCountExact(snapshot().totalTokens, locale()))
 
   const cacheHitPillText = createMemo(() => {
     const pct = snapshot().kv.hitRateCompact
@@ -480,12 +484,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             type="button"
             class="oc-stat-pill"
             data-ui="floating-status-hud-trigger"
-            aria-label={cacheHitPillText() ? `${usageTotalCompact()} · ${cacheHitPillText()}` : usageTotalCompact()}
+            aria-label={[usageScopeLabel(), usageTotalCompact(), cacheHitPillText()].filter(Boolean).join(" · ")}
           >
             <Icon name="database" size="standard" />
             <span class="oc-stat-pill__label">
-              <Show when={snapshot().effectiveScope === "global"}>
-                <span>{t("floating_hud.scope.global_prefix")}</span>
+              <Show when={usageScopeLabel()}>
+                <span>{usageScopeLabel()}</span>
                 <span class="oc-stat-pill__sep" aria-hidden="true">
                   ·
                 </span>
@@ -510,7 +514,7 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   <Icon name="database" size="standard" />
                   <span>
                     {snapshot().effectiveScope === "session"
-                      ? t("floating_hud.usage_title")
+                      ? t(partialUsage() ? "floating_hud.usage_title_loaded" : "floating_hud.usage_title")
                       : t("floating_hud.usage_title_global")}
                   </span>
                 </span>
