@@ -235,12 +235,6 @@ await Instance.provide({
     } else {
       state = JSON.parse(await fs.readFile(statePath, "utf8"))
     }
-    const expectedRetained = {
-      ...state.correction,
-      parts: state.correction.parts.map((part: Message.Part) =>
-        part.type === "text" ? { ...part, text: state.correctionExcerpt.text } : part,
-      ),
-    }
     const before = await snapshot()
     if (mode === "inspect") {
       process.stdout.write(JSON.stringify({ stage: "inspect", snapshot: before }) + "\n")
@@ -272,18 +266,15 @@ await Instance.provide({
     const summaryID = after.control.payload.result_summary_message_id
     assert.equal(after.memory?.sourceMessageID, summaryID)
     assert.equal(after.memory?.content, checkpoint)
+    // With tail_turns=0 both user messages are covered by this checkpoint.
     assert.deepEqual(after.projection, [
       state.initialID,
-      summaryID,
       state.correction.info.id,
       state.sourceID,
+      summaryID,
       ...(controlKind === "automatic" ? [result.info.id] : []),
     ])
-    assert.equal(after.retained[0]?.info.id, state.correction.info.id)
-    assert(
-      after.retained[0]?.parts.some((part) => part.type === "text" && part.text.includes(correctionText)),
-      "Recovered checkpoint deterministically retains the original user correction",
-    )
+    assert.deepEqual(after.retained, [state.correction], "Recovered checkpoint retains the complete user correction")
     if (controlKind === "manual") assert.equal(result.info.id, summaryID)
     else {
       assert.equal(result.info.role === "assistant" && result.info.finish, "stop")
