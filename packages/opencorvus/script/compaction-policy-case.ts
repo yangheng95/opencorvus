@@ -88,18 +88,38 @@ export namespace CompactionPolicyCase {
     sourceID: string
   }) {
     const { CompactionRetainedUsers } = await import("@/session/compaction-retained-users")
+    const canonicalIDs = input.canonical.map((message) => message.info.id)
+    const sourcePosition = canonicalIDs.indexOf(input.sourceID)
+    const summary = input.canonical.find((message) => message.info.id === input.summaryID)
+    assert(summary?.info.role === "assistant" && summary.info.parentID === input.sourceID && sourcePosition >= 0)
+    const checkpoint = summary.parts.find((part) => part.type === "compaction")
+    assert(checkpoint && checkpoint.anchor_id === input.anchorID, "Checkpoint replay retains its original anchor")
+    const tailPosition = checkpoint.tail_start_id ? canonicalIDs.indexOf(checkpoint.tail_start_id) : sourcePosition + 1
+    assert(tailPosition >= 0, "Checkpoint tail starts at a retained canonical message")
     const retained = CompactionRetainedUsers.select({
       chronological: input.canonical,
       anchorID: input.anchorID,
       cutoffMessageID: input.sourceID,
       alreadyIncludedIDs: new Set([input.anchorID, input.summaryID, input.sourceID]),
     })
+    const retainedIDs = new Set(retained.map((message) => message.info.id))
+    const userIDs = [...retainedIDs, input.sourceID]
+    const coveredIDs = new Set(canonicalIDs.slice(0, Math.min(sourcePosition + 1, tailPosition)))
     assert.deepEqual(
       input.projected.map((message) => message.info.id),
-      [input.anchorID, input.summaryID, ...retained.map((message) => message.info.id), input.sourceID],
-      "Checkpoint replay contains the anchor, actual summary, Host-retained user sources and neutral latest input",
+      [
+        input.anchorID,
+        ...userIDs.filter((id) => coveredIDs.has(id)),
+        input.summaryID,
+        ...userIDs.filter((id) => !coveredIDs.has(id)),
+      ],
+      "Checkpoint replay places exact covered and uncovered user inputs on their respective sides",
     )
-    assert.deepEqual(input.projected.slice(2, -1), retained, "Additional history is exact Host-retained user-source replay")
+    assert.deepEqual(
+      input.projected.filter((message) => retainedIDs.has(message.info.id)),
+      retained,
+      "Additional history is exact Host-retained user-source replay",
+    )
     return retained.map((message) => ({
       messageID: message.info.id,
       role: message.info.role,

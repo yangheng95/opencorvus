@@ -168,6 +168,13 @@ const texts = (messages: Message.WithParts[]) =>
       .join("\n"),
   )
 
+const checkpointTexts = [
+  "Original durable request",
+  "Current correction overrides the earlier value",
+  "Checkpoint retains current correction and exact evidence",
+  "Latest verified evidence",
+]
+
 test.each(["fork", "side-chat"] as const)(
   "reconstructs the original anchor and retained tail after %s",
   async (purpose) => {
@@ -176,20 +183,14 @@ test.each(["fork", "side-chat"] as const)(
       directory: project.path,
       fn: async () => {
         const { session } = await seed()
-        const expected = [
-          "Original durable request",
-          "Checkpoint retains current correction and exact evidence",
-          "Current correction overrides the earlier value",
-          "Latest verified evidence",
-        ]
-        expect(texts(await Message.filterCompacted(MessageStore.stream(session.id)))).toEqual(expected)
+        expect(texts(await Message.filterCompacted(MessageStore.stream(session.id)))).toEqual(checkpointTexts)
         const copied = await Session.fork({ sessionID: session.id, purpose })
         Database.close()
         const projected = await Message.filterCompacted(MessageStore.stream(copied.id))
-        expect(texts(projected)).toEqual(expected)
+        expect(texts(projected)).toEqual(checkpointTexts)
         const marker = projected.flatMap((m) => m.parts).find((p) => p.type === "compaction")
         expect(marker).toMatchObject({ anchor_id: projected[0]!.info.id, tail_start_id: projected[3]!.info.id })
-        expect(projected[1]!.info).toMatchObject({ parentID: projected[2]!.info.id })
+        expect(projected[2]!.info).toMatchObject({ parentID: projected[1]!.info.id })
       },
     })
   },
@@ -327,12 +328,7 @@ test("keeps historical execution references read-only in an independent side con
       })
       const side = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
       const projected = await Message.filterCompacted(MessageStore.stream(side.id))
-      expect(texts(projected)).toEqual([
-        "Original durable request",
-        "Checkpoint retains current correction and exact evidence",
-        "Current correction overrides the earlier value",
-        "Latest verified evidence",
-      ])
+      expect(texts(projected)).toEqual(checkpointTexts)
       expect(projected[0]!.info).toMatchObject({
         extra: { workerTurnDescriptor: { hash: "unresolved-historical-reference" } },
       })
