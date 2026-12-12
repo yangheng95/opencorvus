@@ -2,7 +2,9 @@ import { InvalidToolResultControlError, toolResultControl } from "@/session/tool
 
 export type ToolExecutionMode = "ordinary" | "serialized" | "turn_control_exclusive"
 type ToolExecutionModeResolver = (args: unknown) => ToolExecutionMode
-export type ToolExecutionModeDeclaration = ToolExecutionMode | ToolExecutionModeResolver
+// Receipt-dependent tools run after the ordinary batch has durably settled.
+// Their invocation still takes the coordinator's serialized slot.
+export type ToolExecutionModeDeclaration = ToolExecutionMode | ToolExecutionModeResolver | "after_siblings"
 
 const modeByTool = new WeakMap<object, ToolExecutionModeDeclaration>()
 
@@ -13,7 +15,12 @@ export function bindToolExecutionMode<T extends object>(tool: T, declaration: To
 
 export function toolExecutionModeOf(tool: object, args?: unknown): ToolExecutionMode {
   const declaration = modeByTool.get(tool)
+  if (declaration === "after_siblings") return "serialized"
   return typeof declaration === "function" ? declaration(args) : (declaration ?? "ordinary")
+}
+
+export function requiresSettledSiblings(tool: object): boolean {
+  return modeByTool.get(tool) === "after_siblings"
 }
 
 /**

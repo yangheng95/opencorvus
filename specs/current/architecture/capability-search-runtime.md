@@ -459,7 +459,11 @@ permission/switch projection terminalizes the recovered ToolPart and retires the
 continuation as stale once so startup scans replay zero copies.
 
 The reveal transaction refuses active-set changes while non-search Tool calls
-are pending/running. Historical `StaleCatalogOccurrenceError` records remain
+are pending/running. Within one collected batch, search declares `after_siblings`.
+The executor waits for ordinary calls and their outcome writes, then runs
+searches in emission order. Results keep their original request positions.
+Separate occurrences and processes still verify revision continuity in the
+transaction. Historical `StaleCatalogOccurrenceError` records remain
 readable in `session/message.ts` without requiring a database migration.
 
 All Language Model (LLM) calls continue through the single streaming Provider

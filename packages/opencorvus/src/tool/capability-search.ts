@@ -9,6 +9,7 @@ const CAPABILITY_SEARCH_DESCRIPTION =
 export const CapabilitySearchTool = Tool.define(CAPABILITY_SEARCH_TOOL_ID, async () => {
   return {
     description: CAPABILITY_SEARCH_DESCRIPTION,
+    executionMode: "after_siblings",
     parameters: CapabilitySearchInput,
     async execute(params, ctx) {
       const owner = ctx.extra?.[CAPABILITY_REVEAL_OWNER_EXTRA_KEY] as CapabilityRevealOwner | undefined

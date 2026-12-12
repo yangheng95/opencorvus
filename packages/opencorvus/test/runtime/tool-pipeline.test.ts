@@ -3,6 +3,7 @@ import { setImmediate } from "node:timers/promises"
 import { tool } from "ai"
 import z from "zod"
 import { createToolExecutionBatchMonitor, executeCollectedToolCalls } from "@/runtime/tool-pipeline"
+import { bindToolExecutionMode } from "@/tool/execution-mode"
 
 function batch(ids: string[], execute: (id: string) => Promise<string>) {
   const controller = new AbortController()
@@ -23,6 +24,37 @@ function batch(ids: string[], execute: (id: string) => Promise<string>) {
     [Symbol.dispose]: () => monitor.dispose(),
   }
 }
+
+test("receipt-dependent calls see sibling commits and preceding revisions while results retain request order", async () => {
+  const committed: string[] = []
+  using run = batch(["one", "slow", "two", "bad"], async (id) => {
+    if (id === "bad") throw Error("read failed")
+    return id
+  })
+  const revision = bindToolExecutionMode(tool({
+    inputSchema: z.object({ id: z.string() }),
+    execute: async () => committed.slice().sort(),
+  }), "after_siblings")
+  const result = await executeCollectedToolCalls({
+    ...run.input,
+    calls: run.input.calls.map((call, index) => index % 2 === 0 ? { ...call, toolName: "revision" } : call),
+    tools: { ...run.input.tools, revision },
+    async onCompleted(call) {
+      await setImmediate()
+      committed.push(call.toolCallId)
+    },
+    async onError(call) {
+      await setImmediate()
+      committed.push(call.toolCallId)
+    },
+  })
+  expect(result.outcomes).toMatchObject([
+    { toolCallId: "one", output: ["bad", "slow"] },
+    { toolCallId: "slow", status: "completed" },
+    { toolCallId: "two", output: ["bad", "one", "slow"] },
+    { toolCallId: "bad", status: "error" },
+  ])
+})
 
 test("a rejected preflight receipt propagates the write failure with the original reason delivered once", async () => {
   using run = batch(["first"], async (id) => id)

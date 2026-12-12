@@ -378,6 +378,12 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
                       { type: "stream-start", warnings: [] },
                       {
                         type: "tool-call",
+                        toolCallId: "call_work_skill",
+                        toolName: "skill",
+                        input: JSON.stringify({ name: "work-artifacts" }),
+                      },
+                      {
+                        type: "tool-call",
                         toolCallId: "call_reveal_work_specialists",
                         toolName: "capability_search",
                         input: JSON.stringify({
@@ -385,6 +391,18 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
                           kinds: ["tool"],
                           limit: 5,
                         }),
+                      },
+                      {
+                        type: "tool-call",
+                        toolCallId: "call_work_glob",
+                        toolName: "glob",
+                        input: JSON.stringify({ patterns: ["*.xlsx"] }),
+                      },
+                      {
+                        type: "tool-call",
+                        toolCallId: "call_reveal_work_review",
+                        toolName: "capability_search",
+                        input: JSON.stringify({ queries: ["work_artifact_validate", "work_artifact_deliver"], kinds: ["tool"] }),
                       },
                       {
                         type: "finish",
@@ -429,8 +447,18 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
           agent: "work",
           author: "user",
           model: { providerID: "openai", modelID },
-          parts: [{ type: "text", text: "Reveal work_artifact_author, work_artifact_inspect, publish_interactive_artifact, and schedule." }],
+          parts: [{ type: "text", text: "Inspect the project, load work-artifacts and reveal Office authoring and review tools, publish_interactive_artifact, and schedule." }],
         })
+        const workMessages = await Session.messages({ sessionID: workSession.id })
+        const receipts = workMessages.flatMap(({ parts }) => parts.flatMap((part) =>
+          part.type === "tool" ? [[part.callID, part.state.status]] : [],
+        ))
+        expect(receipts).toEqual([
+          ["call_work_skill", "completed"],
+          ["call_reveal_work_specialists", "completed"],
+          ["call_work_glob", "completed"],
+          ["call_reveal_work_review", "completed"],
+        ])
         expect(revealStepSystems).toHaveLength(2)
         expect(revealStepSystems[0]).toContain("Deferred authorized tools (call capability_search with exact tool names or keywords to load schemas on demand):")
         expect(revealStepSystems[0]).toContain("work_artifact_author")
@@ -440,6 +468,8 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
           expect.arrayContaining([
             "work_artifact_author",
             "work_artifact_inspect",
+            "work_artifact_validate",
+            "work_artifact_deliver",
             "publish_interactive_artifact",
             "schedule",
           ]),

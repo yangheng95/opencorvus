@@ -1,5 +1,5 @@
 import type { ModelMessage, StopCondition, Tool, ToolSet } from "ai"
-import { copyToolCoordinationBindings } from "@/tool/execution-mode"
+import { copyToolCoordinationBindings, requiresSettledSiblings } from "@/tool/execution-mode"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
 
@@ -152,6 +152,7 @@ export async function executeCollectedToolCalls(input: {
     execute: NonNullable<Tool["execute"]>
   }
   const admitted: AdmittedCall[] = []
+  const afterSiblings: AdmittedCall[] = []
 
   async function recordFailure(index: number, call: CollectedToolCall, error: unknown, fatal = false) {
     const verdict = await input.onError(call, error)
@@ -195,12 +196,14 @@ export async function executeCollectedToolCalls(input: {
         continue
       }
     }
-    admitted.push({ index, call, execute })
+    const group = requiresSettledSiblings(definition) ? afterSiblings : admitted
+    group.push({ index, call, execute })
   }
 
-  if (admitted.length > 0 && fatalError === undefined) {
+  async function settle(group: AdmittedCall[]) {
+    if (group.length === 0 || fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) return
     const settled = await Promise.allSettled(
-      admitted.map(async ({ index, call, execute }) => {
+      group.map(async ({ index, call, execute }) => {
         const finishCall = input.monitor.beginCall(call.toolCallId)
         try {
           input.monitor.signal.throwIfAborted()
@@ -240,6 +243,11 @@ export async function executeCollectedToolCalls(input: {
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, "Failed to settle tool calls")
   }
+
+  // Coordinator slots are released before onCompleted/onError writes the
+  // receipt. A later revision must observe the commit, not just that release.
+  await settle(admitted)
+  for (const call of afterSiblings) await settle([call])
 
   if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {
     fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
