@@ -39,6 +39,7 @@ import { Popover } from "./ui/Popover"
 import { StatusIndicator } from "./ui/StatusIndicator"
 
 const GLOBAL_USAGE_SOFT_DEBOUNCE_MS = 12_000
+const SESSION_CONTEXT_OPEN_SOFT_DEBOUNCE_MS = 5_000
 /** Ring geometry matching `dsh` ContextMeter.tsx: 14px viewBox, r=5.5, 2px stroke. */
 const RING_RADIUS = 5.5
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
@@ -91,6 +92,8 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   let contextController: AbortController | undefined
   let globalDebounceTimer: number | undefined
   let lastGlobalLoadedAt = 0
+  let lastContextLoadedKey = ""
+  let lastContextLoadedAt = 0
 
   const selectedSource = createMemo(() => boardStore.selectedSource)
   const sessionTarget = createMemo(() => activeConversationSessionTarget())
@@ -180,11 +183,24 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     }
   }
 
-  async function refreshSessionContext(): Promise<void> {
+  async function refreshSessionContext(force = true): Promise<void> {
+    const currentTarget = contextRefreshTarget()
+    const cacheKey = `${currentTarget.targetKey}:${currentTarget.messageIDs}`
+    if (
+      !force &&
+      sessionContext() &&
+      snapshot().activeAgentCount === 0 &&
+      lastContextLoadedKey === cacheKey &&
+      Date.now() - lastContextLoadedAt < SESSION_CONTEXT_OPEN_SOFT_DEBOUNCE_MS
+    ) {
+      return
+    }
     cancelContextRefresh()
     const target = sessionTarget()
     if (!appStore.connected || !target) {
       setSessionContext(null)
+      lastContextLoadedKey = ""
+      lastContextLoadedAt = 0
       return
     }
     const controller = new AbortController()
@@ -199,6 +215,8 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
       })
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setSessionContext(report)
+      lastContextLoadedKey = cacheKey
+      lastContextLoadedAt = Date.now()
     } catch {
       if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
       setSessionContext(null)
@@ -237,10 +255,10 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
     on([openPill, () => snapshot().effectiveScope], ([active, scope]) => {
       if (active === null) return
       if (active === "activity" || active === "context" || scope === "session") {
-        void refreshSessionContext()
+        void refreshSessionContext(false)
       }
       if (active === "usage" && scope === "global") {
-        void refreshGlobalToday(true)
+        void refreshGlobalToday(false)
       }
     }),
   )

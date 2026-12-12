@@ -53,6 +53,7 @@ import { appStore } from "../store/app"
 import { cardTreeStore } from "../store/card-tree"
 import { dialogStore } from "../store/dialog"
 import { openConfigDialog } from "../services/config-dialog-control"
+import { prewarmCommandMenuSurface } from "../services/command-menu-surface"
 import type { AutomationRunSession } from "../services/automations"
 import {
   workLedgerActionFailureText,
@@ -504,6 +505,11 @@ export interface AppProps {
 }
 
 export function App(props: AppProps) {
+  createEffect(() => {
+    if (!appStore.connected) return
+    const timer = window.setTimeout(() => prewarmCommandMenuSurface(), 350)
+    onCleanup(() => window.clearTimeout(timer))
+  })
   const filesAvailable = createMemo(() => appStore.connected && Boolean(activeDirectory().trim()))
   const conversationIsMission = () => {
     const source = boardStore.selectedSource

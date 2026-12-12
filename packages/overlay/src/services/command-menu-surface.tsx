@@ -547,3 +547,8 @@ export async function closeCommandMenuSurface(owner: string): Promise<void> {
     console.error(`[native-menu-surface:${owner}] close failed`, error)
   })
 }
+
+export function prewarmCommandMenuSurface(): void {
+  if (getHostTransport().kind === "browser" || surfaceWindow || surfaceWindowPromise) return
+  void ensureSurfaceWindow().catch(() => undefined)
+}

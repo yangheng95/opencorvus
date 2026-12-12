@@ -5630,27 +5630,20 @@ after the editor launcher and the Right Dock button remains the trailing
 chat-header action. The Popover retains native `bottom-end` placement and uses
 Kobalte's cross-axis shift with the shared trailing-control-width-plus-header-gap
 token, so its right edge occupies that trailing toolbar span instead of covering
-the wide readable Conversation lane. The Environment instance opts into Floating UI's animation-frame
-anchor tracking so its portaled position follows the trigger continuously while the
-Right Dock width transition moves the chat header; other poppers retain event-driven
-position updates. While it is open, the named `chat-workbench` container
-reserves inline-end readable-content clearance at and above the existing
-900-pixel desktop boundary. The one `#chatScroll` viewport, its physical right
-edge, and its native scrollbar remain full width; only the inherited
-message/Composer/empty-home content insets transition through the shared slow
-motion token while the Popover reveals from its trailing edge. The canonical
-reduced-motion preference makes both changes instant. Below that boundary the
-same portaled Popover reserves no content clearance and renders above the
-message panel through the canonical overlay layer. Environment and Right Dock
+the wide readable Conversation lane. Like all canonical poppers, the Environment
+Popover uses event-driven and ResizeObserver anchor tracking without per-frame
+animation-frame layout polling, reserves no transcript or Composer inline-end
+content clearance at any viewport width, and renders above the message panel
+through the canonical GPU-composited overlay layer so opening or closing never
+reflows `#chatScroll` or `#solidChatComposer`. The canonical reduced-motion
+preference makes its entrance and exit instant. Environment and Right Dock
 continue to read the same board, worktree, Version Control System (VCS), and
 task-evidence sources without sharing visibility state.
 
 The left Projects panel and Right Dock are stable desktop layout roots rather
 than conditionally mounted overlays. Their canonical collapse/open signals
-project onto `data-collapsed` or `data-open` and transition the owning
-flex-basis and width through the same slow motion scale as the Environment
-conversation squeeze. This continuously releases or reserves Workbench width
-instead of removing a panel with `display:none`. Closed roots remain mounted
+project onto `data-collapsed` or `data-open` without layout-reflow width
+transitions. Closed roots remain mounted
 for the transition but are `inert`, accessibility-hidden, removed from tab
 order where applicable, and non-interactive at zero width. The canonical
 reduced-motion preference makes these layout transitions instant. Persisted
@@ -5709,9 +5702,8 @@ The floating scroll-to-bottom Button is portaled into the same Composer host
 but does not use that full-width host's midpoint. Its horizontal coordinate is
 the midpoint between the inherited message start and end inset edges, so the
 Button, Composer, and message dialog share one center-axis source while the
-desktop Environment panel reserves inline-end clearance. Opening or closing
-that panel animates the shared inset projection; compact Workbenches keep the
-panel as an overlay and therefore keep the ordinary centered axis.
+Environment Popover renders as a pure floating overlay without shifting the
+centered transcript axis.
 
 The Environment Popover owns an independent content disclosure inside the
 still-open Popover. Its collapsed header keeps the canonical

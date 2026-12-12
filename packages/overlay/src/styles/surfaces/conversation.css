@@ -41,13 +41,12 @@
 }
 
 .conversation-body {
-  --conversation-environment-content-clearance: 0px;
   --conversation-scroll-button-size: calc(32px * var(--ui-scale));
   --conversation-message-inline-inset: max(
     var(--ui-chat-message-padding-x),
     calc(
       (
-          100% - var(--conversation-environment-content-clearance) - var(--conversation-message-content-width) -
+          100% - var(--conversation-message-content-width) -
             var(--ui-chat-scrollbar-gutter-x)
         ) /
         2
@@ -55,7 +54,7 @@
   );
   --conversation-message-start-clearance: var(--ui-chat-message-padding-x);
   --conversation-message-end-inset: max(
-    calc(var(--conversation-message-inline-inset) + var(--conversation-environment-content-clearance)),
+    var(--conversation-message-inline-inset),
     calc(var(--conversation-scroll-button-size) + 2 * var(--ui-gap-xs))
   );
   --conversation-message-start-inset: clamp(
@@ -3099,38 +3098,7 @@
   font-size: var(--ui-font-body);
 }
 
-.project-runtime-status-panel:not([data-closed]) {
-  animation: project-runtime-panel-enter var(--ui-duration-slow) var(--ui-timing-standard);
-}
-
-/* The single portaled Environment panel narrows only the readable content
-   lane. The full-width transcript scrollport and its native scrollbar stay
-   anchored to the conversation viewport. Compact Workbenches retain the
-   canonical Popover overlay behavior. */
-@container chat-workbench (width >= 900px) {
-  /* breakpoint: --ui-breakpoint-lg */
-  body:has(.project-runtime-status-panel) #conversationBody {
-    --conversation-environment-content-clearance: var(--ui-runtime-environment-chat-clearance);
-  }
-}
-
-@keyframes project-runtime-panel-enter {
-  from {
-    clip-path: inset(0 0 0 100%);
-    opacity: var(--ui-opacity-hidden);
-  }
-
-  to {
-    clip-path: inset(0);
-    opacity: var(--ui-opacity-full);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .project-runtime-status-panel {
-    animation-duration: var(--ui-duration-instant);
-  }
-
   .chat-scroll,
   #solidChatComposer,
   .chat-home-composition {

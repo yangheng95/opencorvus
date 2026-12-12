@@ -52,6 +52,62 @@ function relativePath(value: string): string {
   return pathname
 }
 
+async function mapBounded<T, R>(items: readonly T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  if (items.length === 0) return []
+  const results = new Array<R>(items.length)
+  let nextIndex = 0
+  const count = Math.min(limit, items.length)
+  await Promise.all(
+    Array.from({ length: count }, async () => {
+      while (nextIndex < items.length) {
+        const current = nextIndex++
+        results[current] = await worker(items[current]!)
+      }
+    }),
+  )
+  return results
+}
+
+async function assertUniqueAncestors(
+  root: string,
+  entries: readonly { ancestor: string; samplePath: string }[],
+  inspected: Set<string>,
+) {
+  const uninspected = entries.filter((item) => !inspected.has(item.ancestor))
+  if (uninspected.length === 0) return
+  const checks = await mapBounded(uninspected, 64, async ({ ancestor, samplePath }) => {
+    let stat
+    try {
+      stat = await fs.lstat(path.join(root, ancestor))
+    } catch (error) {
+      if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        return { ancestor, samplePath, linked: false, exists: false }
+      }
+      throw error
+    }
+    return { ancestor, samplePath, linked: stat.isSymbolicLink(), exists: true }
+  })
+  for (const check of checks) {
+    if (check.linked) fail("linked_ancestor", check.samplePath, `Git source path ${check.samplePath} crosses link ${check.ancestor}`)
+    if (check.exists) inspected.add(check.ancestor)
+  }
+}
+
+function collectOrderedAncestors(pathnames: readonly string[], inspected: Set<string>) {
+  const seen = new Set<string>(inspected)
+  const ordered: { ancestor: string; samplePath: string }[] = []
+  for (const pathname of pathnames) {
+    const parts = pathname.split("/")
+    for (let index = 1; index < parts.length; index++) {
+      const ancestor = parts.slice(0, index).join("/")
+      if (seen.has(ancestor)) continue
+      seen.add(ancestor)
+      ordered.push({ ancestor, samplePath: pathname })
+    }
+  }
+  return ordered
+}
+
 async function assertAncestors(root: string, pathname: string, inspected: Set<string>) {
   const parts = pathname.split("/")
   for (let index = 1; index < parts.length; index++) {
@@ -118,24 +174,26 @@ export async function gitSourceSnapshot(
   root: string,
   run: Runner = (args, input) => hostGit(args, { cwd: root, input, timeoutProfile: "default" }),
 ) {
-  const indexed = await gitSourceIndexEntries(run)
+  const [indexed, other] = await Promise.all([
+    gitSourceIndexEntries(run),
+    checked(run, ["ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", "."]),
+  ])
   const tracked = [...new Set(indexed.map((entry) => entry.pathname))].sort()
   const inspected = new Set<string>()
-  for (const pathname of tracked) await assertAncestors(root, pathname, inspected)
-  const other = await checked(run, ["ls-files", "--others", "--exclude-standard", "--directory", "-z", "--", "."])
+  await assertUniqueAncestors(root, collectOrderedAncestors(tracked, inspected), inspected)
   const trackedSet = new Set(tracked)
   const untracked = new Set<string>()
   const gitlinks = new Set(indexed.filter((entry) => entry.mode === "160000").map((entry) => entry.pathname))
-  const replacedDirectories: string[] = []
-  for (const pathname of tracked) {
-    if (gitlinks.has(pathname)) continue
-    const entry = await fs.lstat(path.join(root, pathname)).catch((error: NodeJS.ErrnoException) => {
+  const nonGitlinkTracked = tracked.filter((pathname) => !gitlinks.has(pathname))
+  const trackedDirChecks = await mapBounded(nonGitlinkTracked, 64, async (pathname) => {
+    const fullPath = path.join(root, pathname)
+    const entry = await fs.lstat(fullPath).catch((error: NodeJS.ErrnoException) => {
       if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return undefined
       throw error
     })
-    if (entry?.isDirectory() && !entry.isSymbolicLink() && !Filesystem.isGitRepo(path.join(root, pathname)))
-      replacedDirectories.push(pathname)
-  }
+    return entry?.isDirectory() && !entry.isSymbolicLink() && !Filesystem.isGitRepo(fullPath) ? pathname : undefined
+  })
+  const replacedDirectories = trackedDirChecks.filter((pathname): pathname is string => pathname !== undefined)
 
   async function visit(pathname: string, candidates: string[]) {
     await assertAncestors(root, pathname, inspected)

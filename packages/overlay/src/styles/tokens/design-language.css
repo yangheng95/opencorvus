@@ -248,9 +248,6 @@
   --ui-workbench-panel-min-width: calc(280px * var(--ui-scale));
   --ui-runtime-environment-panel-width: calc(300px * var(--ui-scale));
   --ui-runtime-environment-anchor-shift: calc(var(--ui-header-control-height) + var(--oc-header-gap));
-  --ui-runtime-environment-chat-clearance: calc(
-    var(--ui-runtime-environment-panel-width) + var(--ui-chat-header-padding-x)
-  );
   --ui-right-dock-max-width: calc(960px * var(--ui-scale));
   --ui-right-dock-tab-preferred-width: calc(176px * var(--ui-scale));
   --ui-right-dock-tab-min-width: calc(120px * var(--ui-scale));

@@ -809,7 +809,7 @@ export namespace Vcs {
     // upstream presence, and working-tree entries without spawning separate rev-parse
     // and symbolic-ref child processes. Link diffs are scoped strictly to the paths
     // reported by status, skipping all symlink blob reads on clean trees.
-    const [, text, source] = await Promise.all([
+    const [, text, source, configuredRemote] = await Promise.all([
       ensureMonitoring(),
       gitText(
         gitSourceEntryGit(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=no"], {
@@ -822,6 +822,7 @@ export namespace Vcs {
       gitSourceSnapshot(directory, (args, input) =>
         git(args, { cwd: directory, input, abort, timeoutProfile: "fast" }),
       ),
+      hasConfiguredRemote(directory, abort),
     ])
     const changedPaths = porcelainV2ChangedPaths(text)
     const links = await gitSourceLinkDiffs({ cwd: directory, abort, timeoutProfile: "fast" }, "index", undefined, {
@@ -829,7 +830,7 @@ export namespace Vcs {
       filterPaths: changedPaths,
     })
     const parsed = parsePorcelainV2(text, links)
-    const hasRemote = parsed.hasUpstream ? true : await hasConfiguredRemote(directory, abort)
+    const hasRemote = parsed.hasUpstream ? true : configuredRemote
     const totalUntracked = parsed.untracked + source.untracked.length
     const dirty = parsed.staged > 0 || parsed.modified > 0 || totalUntracked > 0 || parsed.conflicts > 0
     return {

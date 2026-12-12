@@ -63,6 +63,7 @@ interface ProviderAccountUsageResourceKey extends ProviderAccountUsageBaseResour
 }
 
 const PROVIDER_ACCOUNT_USAGE_REFRESH_MILLISECONDS = 60_000
+const PROVIDER_CATALOG_OPEN_SOFT_DEBOUNCE_MILLISECONDS = 10_000
 
 function splitModelID(modelID: string): ModelParts {
   const trimmed = modelID.trim()
@@ -324,6 +325,9 @@ export function ComposerModelSelector() {
   const [catalogRetry, setCatalogRetry] = createSignal<{ trigger: HTMLButtonElement }>()
   const [query, setQuery] = createSignal("")
   let providerLoadsInFlight = 0
+  let lastProviderReadKey = ""
+  let lastProviderReadAt = 0
+  let openRefreshFrame = 0
   let searchInputRef: HTMLInputElement | undefined
   let modelListRef: HTMLDivElement | undefined
   const searchKeyboardHintID = createUniqueId()
@@ -364,29 +368,56 @@ export function ComposerModelSelector() {
     captureApiAuthority().revision
     boardStore.selectEpoch
     activeDirectory().trim()
+    if (openRefreshFrame) {
+      window.cancelAnimationFrame(openRefreshFrame)
+      openRefreshFrame = 0
+    }
     providerLoadsInFlight = 0
+    lastProviderReadKey = ""
+    lastProviderReadAt = 0
     setProviderLoading(false)
     close()
   })
 
-  async function readProviderInfo(): Promise<void> {
+  onCleanup(() => {
+    if (openRefreshFrame) window.cancelAnimationFrame(openRefreshFrame)
+  })
+
+  async function readProviderInfo(force = false): Promise<void> {
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
     const directory = activeDirectory().trim()
+    const scopeKey = `${authority.revision}:${selectionEpoch}:${directory}`
+    if (
+      !force &&
+      appStore.providerCatalog &&
+      appStore.providerLoadIssues.length === 0 &&
+      lastProviderReadKey === scopeKey &&
+      Date.now() - lastProviderReadAt < PROVIDER_CATALOG_OPEN_SOFT_DEBOUNCE_MILLISECONDS
+    ) {
+      return
+    }
     const owns = () =>
       isApiAuthorityCurrent(authority) &&
       boardStore.selectEpoch === selectionEpoch &&
       activeDirectory().trim() === directory
-    providerLoadsInFlight += 1
-    setProviderLoading(true)
+    const silent = !force && Boolean(appStore.providerCatalog) && appStore.providerLoadIssues.length === 0
+    if (!silent) {
+      providerLoadsInFlight += 1
+      setProviderLoading(true)
+    }
     try {
-      await loadProviderInfo(undefined, {
+      const issues = await loadProviderInfo(undefined, {
         authority,
         directory,
         isCurrentDirectory: (candidate) => candidate === directory && owns(),
       })
+      if (owns() && issues.length === 0) {
+        lastProviderReadKey = scopeKey
+        lastProviderReadAt = Date.now()
+      }
     } finally {
-      if (owns()) {
+      if (!silent && owns()) {
         providerLoadsInFlight -= 1
         setProviderLoading(providerLoadsInFlight > 0)
       }
@@ -398,7 +429,7 @@ export function ComposerModelSelector() {
     const retry = { trigger }
     setCatalogRetry(retry)
     try {
-      await readProviderInfo()
+      await readProviderInfo(true)
       if (catalogRetry() === retry && disclosure.open() && appStore.providerCatalog && !catalogIssue()
         && document.activeElement === retry.trigger) searchInputRef?.focus({ preventScroll: true })
     } finally {
@@ -413,9 +444,14 @@ export function ComposerModelSelector() {
   }
 
   function open() {
-    runModelSelectorAction("composer-provider-info", readProviderInfo)
     disclosure.openIt()
     queueMicrotask(() => searchInputRef?.focus())
+    if (openRefreshFrame) window.cancelAnimationFrame(openRefreshFrame)
+    openRefreshFrame = window.requestAnimationFrame(() => {
+      openRefreshFrame = 0
+      if (!disclosure.open()) return
+      runModelSelectorAction("composer-provider-info", () => readProviderInfo(false))
+    })
   }
 
   async function pickModel(value: string) {

@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [工作区环境浮层与全站弹出层即时响应重构及 0.2.0beta 正式发布方案](2026-12-12-popover-instant-open-and-release.md)
+
 - [弱化 Mission / 专家团子 Agent 存在感与消除跨模式 Agent 角色头部方案](2026-12-12-subagent-minimal-and-roleless-turns.md)
 
 - [工作台高级感重构、官网高转化改版与 GitHub 品牌门面升级方案](2026-12-12-premium-ui-website-github-overhaul.md)

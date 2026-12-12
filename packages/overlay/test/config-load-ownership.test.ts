@@ -312,3 +312,22 @@ test("project config reload projects the selected server and project after an ea
   await loading
   expect(appStore.config).toEqual({ permission_mode: "ask", locale: "zh-CN" })
 })
+
+test("unchanged provider reload preserves catalog identity and auth revision until payload changes", async () => {
+  let connected = ["project-provider"]
+  transport((request) => (request.path === "provider" ? { connected } : { "project-provider": { type: "api" } }))
+  await loadProviderInfo()
+  const initialCatalog = appStore.providerCatalog
+  const initialAuth = appStore.providerAuth
+  const initialRevision = appStore.providerAuthRefreshRevision
+
+  await loadProviderInfo()
+  expect(appStore.providerCatalog).toBe(initialCatalog)
+  expect(appStore.providerAuth).toBe(initialAuth)
+  expect(appStore.providerAuthRefreshRevision).toBe(initialRevision)
+
+  connected = ["project-provider", "second-provider"]
+  await loadProviderInfo()
+  expect(appStore.providerCatalog).toEqual({ connected: ["project-provider", "second-provider"] })
+  expect(appStore.providerAuthRefreshRevision).toBe(initialRevision + 1)
+})

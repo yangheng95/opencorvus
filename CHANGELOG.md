@@ -31,7 +31,7 @@
 
 #### 调整
 
-- 全面应用极简圆角单色界面、精雕单色品牌徽标与对话披露：主题收敛为浅色（Light）、深色（Dark）与跟随系统（System），升级黑曜石/钛白三切面单色徽标与中西文屏显字体回退链（优先调用 PingFang SC、HarmonyOS Sans SC、MiSans），去除侧栏导航、新建对话、设置搜索、更新日志次级动作与首页固有宽度起步胶囊的冗余静止线框，并为输入区（Composer）恢复细腻悬浮微层次；消除 Chat 模式与 Mission 模式之间的对话轮次智能体角色头部与多色角色图标分化，将 Mission 与专家团中的子智能体弱化为无外框的紧凑行内图标加名称（点击仍可在右侧面板查看完整子会话），正常完成轮次可展开完整过程，交付物面板按纯净文件名与相对目录降噪呈现。
+- 全面应用极简圆角单色界面、精雕单色品牌徽标与即时弹出交互：主题收敛为浅色（Light）、深色（Dark）与跟随系统（System），升级黑曜石/钛白三切面单色徽标与中西文屏显字体回退链（优先调用 PingFang SC、HarmonyOS Sans SC、MiSans），去除侧栏导航、新建对话、设置搜索、更新日志次级动作与首页固有宽度起步胶囊的冗余静止线框，并为输入区（Composer）恢复细腻悬浮微层次；将顶栏工作区环境浮层重构为零布局回流的纯合成层悬浮面板，结合按项目作用域保留的 VCS（Version Control System，版本控制系统）/工作树/分支/文件空闲预热、桌面原生命令菜单后台预热、并行化 Git 源路径扫描以及模型选择器与遥测浮层无闪烁静默刷新，实现全站弹出层瞬时稳定展开；消除 Chat 模式与 Mission 模式之间的对话轮次智能体角色头部与多色角色图标分化，将 Mission 与专家团中的子智能体弱化为无外框的紧凑行内图标加名称（点击仍可在右侧面板查看完整子会话），正常完成轮次可展开完整过程，交付物面板按纯净文件名与相对目录降噪呈现。
 - 工具执行升级为两阶段“流式后执行”管线；权限授权升级至 v3 规范化模式匹配（`allow_task`/`allow_project`）并保留历史 v2 账本兼容；编码默认工具面收敛至14项核心通用工具并按需通过 `capability_search` 揭示扩展能力，退役重复 `planner` 工具同时保留只读 `TaskPlan` 历史与 OpenAPI 连续性；生命周期钩子与扩展服务统一经扩展宿主分派。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。切换权限模式后，存量会话的下一次调用按新设置生效，历史审计事实保留。
@@ -75,7 +75,7 @@
 - 合并重复 Git 状态扫描，减轻慢仓库对对话加载的阻塞；改善工具错误标签与完整诊断，支持复制和导出原始失败详情。文件导航遇到正在执行的操作时说明原因，工作详情导轨与压缩交接正文按共享图标几何对齐。
 - 保持排队、待机续接与待送达交接期间的会话活跃态连续性；队列重试失败时保持停泊而不丢弃草稿，将编辑后的排队输入同步写入项目记忆；在取消期间重放显式唤醒、保留原引导身份、正确结清中途引导回复并遵守最终步工具调用。
 - 保护已中止轮次的状态与投影不被后续状态覆盖；将后台进程实时输出进展及新用户输入与重复工具调用循环区分开；保持文件编辑按字面替换并区分未回答交接与用户同意。
-- 保留聊天段落与列表项中的作者换行；居中悬浮遥测 HUD（Heads-Up Display，平视状态栏）并从编排器会话解析任务遥测；折行显示长定时任务最近运行摘要、本地化专家团徽章、隐藏子代理卡片未完成原始 JSON、修复 Mission 草稿按钮拉伸与陈旧保存回执、确定性关闭禁用态提示浮层，并跳过非市场内置专家团的远端详情请求。
+- 保留聊天段落与列表项中的作者换行；居中悬浮遥测 HUD（Heads-Up Display，平视状态栏）并从编排器会话解析任务遥测；重连后按精确回复核销已接纳输入告警、保持对话框入场居中与问题操作栏稳定、在底部接纳回复后自动恢复对话流跟随滚动；折行显示长定时任务最近运行摘要、本地化专家团徽章、隐藏子代理卡片未完成原始 JSON、修复 Mission 草稿按钮拉伸与陈旧保存回执、确定性关闭禁用态提示浮层，并跳过非市场内置专家团的远端详情请求。
 
 #### 升级影响与已知限制
 
@@ -117,7 +117,7 @@
 
 #### Changed
 
-- Converge the interface to a refined monochrome design system and faceted monochrome brand emblem across Light, Dark and System themes: prioritize precision CJK/Latin screen fonts (`PingFang SC`, `HarmonyOS Sans SC`, `MiSans`), eliminate redundant resting wireframe borders across rail navigation, New Chat, settings search, release-notes actions and intrinsic-width home starter chips, restore subtle tactile micro-elevation on the composer, unify Chat and Mission conversation turns without per-role headers or role-costume icons, de-emphasize Mission and Expert Squad subagents to borderless inline icon-plus-name chips (opening full transcripts in the right dock on demand), expand completed turns cleanly, and de-noise project deliverables to clean filenames and relative paths.
+- Converge the interface to a refined monochrome design system, faceted monochrome brand emblem and instant-open floating surfaces across Light, Dark and System themes: prioritize precision CJK/Latin screen fonts (`PingFang SC`, `HarmonyOS Sans SC`, `MiSans`), eliminate redundant resting wireframe borders across rail navigation, New Chat, settings search, release-notes actions and intrinsic-width home starter chips, restore subtle tactile micro-elevation on the composer, convert the workspace Environment popover into a zero-reflow GPU-composited overlay backed by scoped idle prewarming (VCS, worktrees, branches, root files, and Tauri native command menus), parallelized Git source-path reads, and flicker-free silent model/telemetry refreshes, unify Chat and Mission conversation turns without per-role headers or role-costume icons, de-emphasize Mission and Expert Squad subagents to borderless inline icon-plus-name chips (opening full transcripts in the right dock on demand), expand completed turns cleanly, and de-noise project deliverables to clean filenames and relative paths.
 - Modernize tool execution into a two-phase stream-then-execute pipeline; upgrade permission grants to normalized v3 rules (`allow_task`/`allow_project`) while preserving historical v2 ledger compatibility; slim the default coding tool surface to 14 universal tools with on-demand `capability_search` reveal, retire the duplicate `planner` tool while retaining read-only `TaskPlan` history and OpenAPI continuity, and unify lifecycle hook and service dispatch through the extension host.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state. Permission-mode changes apply to the next invocation in existing sessions while retaining historical audit facts.
@@ -161,7 +161,7 @@
 - Deduplicate Git status scans to reduce slow-repository conversation-loading delays. Improve tool error labels and allow copying and exporting complete failure diagnostics. Explain when active operations block file navigation and align work-detail rails and compaction handoffs with shared icon geometry.
 - Keep session activity continuous across next-turn, standby-continue and pending-delivery handoffs; keep inbox retries parked without clearing drafts and carry edited queued inputs into project memory; replay explicit wakes through cancellation, retain original steering identity, settle steered replies and honor final-step tool calls.
 - Guard aborted turn status and projection against overwriting terminal state; distinguish live background process output progress and new user inputs from repeated tool-call loops; keep file edits literal and distinguish unanswered handoffs from user consent.
-- Preserve authored line breaks in chat paragraphs and list items; center the floating telemetry HUD and resolve Task HUD telemetry from the orchestrator session; wrap long scheduled last-run summaries, localize Expert Squad badges, suppress partial pending raw JSON in subagent cards, fix Mission draft button stretching and stale saved receipts, deterministically dismiss disabled tooltips, and skip non-market IDs when querying Expert Squad market details.
+- Preserve authored line breaks in chat paragraphs and list items; center the floating telemetry HUD and resolve Task HUD telemetry from the orchestrator session; reconcile accepted input warnings with exact replies after reconnect, keep dialogs centered during entry with stable question actions, and resume transcript follow after accepting a reply at the bottom; wrap long scheduled last-run summaries, localize Expert Squad badges, suppress partial pending raw JSON in subagent cards, fix Mission draft button stretching and stale saved receipts, deterministically dismiss disabled tooltips, and skip non-market IDs when querying Expert Squad market details.
 
 #### Upgrade impact and known limitations
 

@@ -89,6 +89,8 @@ import { currentConversationDeliveries } from "./ProjectDeliveries"
 
 const directoryMemo = () => activeDirectory()
 const WORKTREE_PROJECTION_RETRY_MS = 3_000
+const RUNTIME_PANEL_IDLE_WARM_DELAY_MS = 220
+const RUNTIME_PROJECTION_FRESH_MS = 5_000
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -202,12 +204,12 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const ownsProject = (authority: ApiAuthority, directory: string, selectionEpoch: number) =>
     ownsAuthority(authority) && boardStore.selectEpoch === selectionEpoch && dir().trim() === directory
   const projectName = createMemo(() => dir().split(/[\\/]/).filter(Boolean).at(-1) || t("project_runtime.local"))
-  const deliveryCount = createMemo(() => currentConversationDeliveries().length)
   const environmentAnchorShift = createMemo(() => {
     settingsStore.zoom
     return layoutTokenPx("--ui-runtime-environment-anchor-shift")
   })
   const [panelOpen, setPanelOpen] = createSignal(false)
+  const [panelWarm, setPanelWarm] = createSignal(false)
   const [panelExpanded, setPanelExpanded] = createSignal(true)
   let panelShell!: HTMLDivElement
   let runtimePanelTrigger: HTMLButtonElement | undefined
@@ -244,6 +246,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const runtimePanelOpen = createMemo(
     () => props.anchorVisible && panelOpen() && !gitActionOpen() && !localEnvironmentOpen(),
   )
+  const deliveryCount = createMemo(() => (runtimePanelOpen() ? currentConversationDeliveries().length : 0))
   const showingGitMetadata = () => runtimePanelOpen() || gitActionOpen()
   const [localEnvironmentName, setLocalEnvironmentName] = createSignal("")
   const [localEnvironmentVariables, setLocalEnvironmentVariables] = createStore<LocalEnvironmentVariableDraft[]>([])
@@ -270,6 +273,20 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const [bulkDeleteOperationDirectory, setBulkDeleteOperationDirectory] = createSignal("")
   let worktreeProjectionRetryTimer: ReturnType<typeof setTimeout> | undefined
   let worktreeProjectionGeneration = 0
+  let lastWorktreeLoadedAt = 0
+  let lastMetaOpenedKey = ""
+  let lastMetaOpenedAt = 0
+  let warmBranchesCache:
+    | {
+        key: string
+        branches: VcsBranch[]
+      }
+    | undefined
+  let warmBranchesInFlightKey = ""
+  const [acceptedFileCount, setAcceptedFileCount] = createSignal<{
+    key: string
+    count: number
+  }>()
   const pendingWorktreeRefresh = new Set<string>()
   const visibleWorktrees = createMemo(() => worktrees().filter((item) => item.status !== "primary"))
   const removableWorktrees = createMemo(() => visibleWorktrees().filter((item) => item.removable))
@@ -324,8 +341,9 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
       .join(" · "),
   )
   const triggerTitle = createMemo(() => t("project_runtime.environment_title"))
-  const changeGroups = createMemo(currentChangeGroups)
+  const changeGroups = createMemo(() => (runtimePanelOpen() ? currentChangeGroups() : []))
   const changeGroupsRequestKey = createMemo(() => {
+    if (!runtimePanelOpen()) return false
     const taskID = activeTaskID()
     const groups = changeGroups()
     return taskID && groups.length > 0
@@ -337,6 +355,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     groups: await resolveCurrentChangeGroups(),
   }))
   const visibleChangeGroups = createMemo(() => {
+    if (!runtimePanelOpen()) return []
     const resolved = resolvedChangeGroups()
     return resolved?.key === changeGroupsRequestKey() ? resolved.groups : changeGroups()
   })
@@ -349,11 +368,14 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     return totals.additions === null || totals.deletions === null || totals.additions > 0 || totals.deletions > 0
   }
   const requestSources = createMemo(() => {
+    if (!runtimePanelOpen()) return []
     const attachments = (boardStore.board as any)?.task?.attachments
     return Array.isArray(attachments) ? attachments : []
   })
   const subagentRecords = createMemo(() =>
-    conversationAgentRecordsForSource(boardStore.selectedSource).filter(isSubagentActivityRecord),
+    runtimePanelOpen()
+      ? conversationAgentRecordsForSource(boardStore.selectedSource).filter(isSubagentActivityRecord)
+      : [],
   )
   const workingSubagentCount = createMemo(
     () => subagentRecords().filter(
@@ -382,10 +404,12 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     return `${t("project_runtime.subagents")}: ${counts.join(", ")}`
   })
   const hasGoalInformation = createMemo(() => {
+    if (!runtimePanelOpen()) return false
     const goals = (boardStore.board as any)?.goals
     return Array.isArray(goals) && goals.length > 0
   })
   const taskScopeShortcuts = createMemo(() => {
+    if (!runtimePanelOpen()) return []
     const board = boardStore.board as any
     const requirements = Array.isArray(board?.requirements) ? board.requirements : []
     const goals = Array.isArray(board?.goals) ? board.goals : []
@@ -412,6 +436,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     return shortcuts
   })
   const browserCanInspect = createMemo(() => {
+    if (!runtimePanelOpen()) return false
     const read = props.taskBrowserPreview
     const scope = read.scope()
     return !!scope && scope.taskID === activeTaskID() && scope.directory === dir().trim() &&
@@ -420,9 +445,11 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const browserReadSummary = () => props.taskBrowserPreview.loading()
     ? t("common.loading")
     : props.taskBrowserPreview.failure() ? t("browser_preview.target_read_status") : ""
+  const fileScopeKey = (authority: ApiAuthority, selectionEpoch: number, directory: string) =>
+    `${authority.revision}:${selectionEpoch}:${directory}`
   const fileInformationScope = createMemo(() => {
     const directory = dir().trim()
-    if (!appStore.connected || !runtimePanelOpen() || !directory) return undefined
+    if (!appStore.connected || (!runtimePanelOpen() && !panelWarm()) || !directory) return undefined
     return {
       directory,
       refreshKey: fileWorkbenchRevision(),
@@ -433,14 +460,17 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   const [fileInformation] = createResource(
     fileInformationScope,
     async (scope): Promise<ProjectRuntimeFileInformation | undefined> => {
+      const key = fileScopeKey(scope.authority, scope.selectionEpoch, scope.directory)
       try {
         const items = await loadFileDirectory("", { directory: scope.directory, authority: scope.authority })
         if (!ownsProject(scope.authority, scope.directory, scope.selectionEpoch) || scope !== fileInformationScope())
           return undefined
+        setAcceptedFileCount({ key, count: items.length })
         return { status: "loaded", directory: scope.directory, count: items.length }
       } catch (error) {
         if (!ownsProject(scope.authority, scope.directory, scope.selectionEpoch) || scope !== fileInformationScope())
           return undefined
+        setAcceptedFileCount((current) => (current?.key === key ? undefined : current))
         const message = errorMessage(error)
         AppLog.warn("ui", "Failed to load project Files information", {
           directory: scope.directory,
@@ -452,27 +482,31 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   )
   const filesHaveInformation = createMemo(() => {
     const scope = fileInformationScope()
+    if (!scope || !ownsAuthority(scope.authority)) return false
+    const key = fileScopeKey(scope.authority, scope.selectionEpoch, scope.directory)
+    const retained = acceptedFileCount()
+    if (fileInformation.loading) {
+      return Boolean(retained && retained.key === key && retained.count > 0)
+    }
     const information = fileInformation()
-    return Boolean(
-      scope &&
-        ownsAuthority(scope.authority) &&
-        !fileInformation.loading &&
-        information?.status === "loaded" &&
-        information.directory === scope.directory &&
-        information.count > 0,
-    )
+    if (information && information.directory === scope.directory) {
+      return information.status === "loaded" && information.count > 0
+    }
+    return Boolean(retained && retained.key === key && retained.count > 0)
   })
   const resourceToolInformation = createMemo(
     () =>
-      new Set<RightDockPanel>([
-        ...taskScopeShortcuts().map((shortcut) => shortcut.id),
-        ...(deliveryCount() > 0 ? (["deliveries"] as const) : []),
-        ...(browserCanInspect() ? (["browser"] as const) : []),
-        ...(changedFileCount() > 0 ? (["diff"] as const) : []),
-        ...(filesHaveInformation() ? (["explorer"] as const) : []),
-        ...(cardTreeStore.screenshotItems.length > 0 ? (["screenshots"] as const) : []),
-        ...(selectedFileTarget() ? (["file"] as const) : []),
-      ]),
+      !runtimePanelOpen()
+        ? new Set<RightDockPanel>()
+        : new Set<RightDockPanel>([
+            ...taskScopeShortcuts().map((shortcut) => shortcut.id),
+            ...(deliveryCount() > 0 ? (["deliveries"] as const) : []),
+            ...(browserCanInspect() ? (["browser"] as const) : []),
+            ...(changedFileCount() > 0 ? (["diff"] as const) : []),
+            ...(filesHaveInformation() ? (["explorer"] as const) : []),
+            ...(cardTreeStore.screenshotItems.length > 0 ? (["screenshots"] as const) : []),
+            ...(selectedFileTarget() ? (["file"] as const) : []),
+          ]),
   )
   const runtimeToolShortcuts = createMemo<ProjectRuntimeToolShortcut[]>(() => {
     const taskScopeByID = new Map(taskScopeShortcuts().map((shortcut) => [shortcut.id, shortcut]))
@@ -975,7 +1009,39 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     }
   }
 
-  async function openBranchMenu(anchor: HTMLElement): Promise<void> {
+  function warmBranchCacheKey(authority: ApiAuthority, selectionEpoch: number, directory: string): string | undefined {
+    const current = lastVcs()
+    if (!current?.initialized || !current.commit) return undefined
+    return `${authority.revision}:${selectionEpoch}:${directory}:${current.branch ?? ""}:${current.commit}`
+  }
+
+  function prewarmVcsBranches(): void {
+    const directory = dir().trim()
+    if (!directory || !appStore.connected || !gitMetadataFresh()) return
+    const authority = captureApiAuthority()
+    const selectionEpoch = boardStore.selectEpoch
+    const key = warmBranchCacheKey(authority, selectionEpoch, directory)
+    if (!key || warmBranchesCache?.key === key || warmBranchesInFlightKey === key) return
+    warmBranchesInFlightKey = key
+    void loadVcsBranches(directory, authority)
+      .then((branches) => {
+        if (ownsProject(authority, directory, selectionEpoch) && warmBranchCacheKey(authority, selectionEpoch, directory) === key) {
+          warmBranchesCache = { key, branches }
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (warmBranchesInFlightKey === key) warmBranchesInFlightKey = ""
+      })
+  }
+
+  function warmRuntimeProjections(): void {
+    if (!props.anchorVisible || !appStore.connected || !dir().trim()) return
+    if (!panelWarm()) setPanelWarm(true)
+    prewarmVcsBranches()
+  }
+
+  async function openBranchMenu(anchor: HTMLElement, forceReload = false): Promise<void> {
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
     const directory = dir().trim()
@@ -990,18 +1056,25 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     setBranchError("")
     const request = new AbortController()
     const ownsIntent = () => ownsMenu() && branchMenu()?.request === request
-    setBranchMenu({ phase: "reading", request })
+    const cacheKey = !forceReload ? warmBranchCacheKey(authority, selectionEpoch, directory) : undefined
     let branches: VcsBranch[] = []
     let failure: string | undefined
-    try {
-      branches = await loadVcsBranches(directory, authority, request.signal)
-    } catch (error) {
+    if (cacheKey && warmBranchesCache?.key === cacheKey) {
+      branches = warmBranchesCache.branches
+    } else {
+      setBranchMenu({ phase: "reading", request })
+      try {
+        branches = await loadVcsBranches(directory, authority, request.signal)
+        const latestKey = warmBranchCacheKey(authority, selectionEpoch, directory)
+        if (latestKey && ownsIntent()) warmBranchesCache = { key: latestKey, branches }
+      } catch (error) {
+        if (!ownsIntent()) return
+        failure = errorMessage(error)
+        setBranchError(failure)
+        AppLog.warn("ui", "Failed to load project branches", { directory, error: failure })
+      }
       if (!ownsIntent()) return
-      failure = errorMessage(error)
-      setBranchError(failure)
-      AppLog.warn("ui", "Failed to load project branches", { directory, error: failure })
     }
-    if (!ownsIntent()) return
 
     const branchActions = new Map<string, VcsBranch>()
     const items = failure
@@ -1064,7 +1137,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
         onAction: (itemID) => {
           if (!ownsMenu()) return
           if (itemID === "branch-retry") {
-            void openBranchMenu(anchor)
+            void openBranchMenu(anchor, true)
             return
           }
           const branch = branchActions.get(itemID)
@@ -1149,6 +1222,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
         }
       }
       batch(() => {
+        lastWorktreeLoadedAt = Date.now()
         setWorktrees(items)
         setWorktreeDirectory(projectDirectory)
         setWorktreeRead({ loading: false })
@@ -1189,6 +1263,7 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
 
   function clearWorktreeProjection(): void {
     invalidateWorktreeProjection()
+    lastWorktreeLoadedAt = 0
     batch(() => {
       setWorktrees([])
       setWorktreeDirectory("")
@@ -1384,6 +1459,12 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
     boardStore.selectEpoch
     dir()
     gitOperationID += 1
+    setPanelWarm(false)
+    setAcceptedFileCount(undefined)
+    warmBranchesCache = undefined
+    warmBranchesInFlightKey = ""
+    lastMetaOpenedKey = ""
+    lastMetaOpenedAt = 0
     setGitBusy(false)
     setBranchSwitchBusy("")
     localEnvironmentBaseline = undefined
@@ -1425,21 +1506,72 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
   }, rightDockOpen())
 
   createEffect(() => {
+    const directory = dir().trim()
+    captureApiAuthority().revision
+    boardStore.selectEpoch
+    if (!props.anchorVisible || !appStore.connected || !directory || panelWarm()) return
+    const timer = window.setTimeout(() => {
+      if (!disposed && props.anchorVisible && appStore.connected && dir().trim() === directory) {
+        setPanelWarm(true)
+      }
+    }, RUNTIME_PANEL_IDLE_WARM_DELAY_MS)
+    onCleanup(() => window.clearTimeout(timer))
+  })
+
+  createEffect(() => {
     const authority = captureApiAuthority()
     const selectionEpoch = boardStore.selectEpoch
-    const eligible = runtimePanelOpen() && !!dir().trim() && canReadWorktrees()
+    const directory = dir().trim()
+    const readable = !!directory && canReadWorktrees()
+    const active = runtimePanelOpen() || panelWarm()
     untrack(() => {
-      if (eligible) void syncWorktrees({ authority, selectionEpoch })
-      else clearWorktreeProjection()
+      if (!readable) {
+        clearWorktreeProjection()
+        return
+      }
+      if (!active) return
+      if (
+        worktreeDirectory() === directory &&
+        !worktreeRead().failure &&
+        !worktreeRead().loading &&
+        Date.now() - lastWorktreeLoadedAt < RUNTIME_PROJECTION_FRESH_MS
+      ) {
+        return
+      }
+      void syncWorktrees({ authority, selectionEpoch })
     })
   })
 
   createEffect(() => {
     const directory = dir().trim()
     const authority = captureApiAuthority()
-    boardStore.selectEpoch
-    if (runtimePanelOpen() && appStore.connected && directory)
-      untrack(() => void loadMeta(directory, authority, { joinPending: true }).catch(() => undefined))
+    const selectionEpoch = boardStore.selectEpoch
+    if ((!runtimePanelOpen() && !panelWarm()) || !appStore.connected || !directory) return
+    untrack(() => {
+      prewarmVcsBranches()
+      const scopeKey = `${authority.revision}:${selectionEpoch}:${directory}`
+      if (
+        metadataCurrent() &&
+        Boolean(lastVcs()) &&
+        !pathReadFailure() &&
+        !gitReadFailure() &&
+        !pendingFileMetadata() &&
+        lastMetaOpenedKey === scopeKey &&
+        Date.now() - lastMetaOpenedAt < RUNTIME_PROJECTION_FRESH_MS
+      ) {
+        return
+      }
+      lastMetaOpenedKey = scopeKey
+      lastMetaOpenedAt = Date.now()
+      void loadMeta(directory, authority, { joinPending: true }).catch(() => undefined)
+    })
+  })
+
+  createEffect(() => {
+    if ((!runtimePanelOpen() && !panelWarm()) || !gitMetadataFresh()) return
+    lastVcs()?.branch
+    lastVcs()?.commit
+    untrack(() => prewarmVcsBranches())
   })
 
   onCleanup(subscribeWorkLedgerChanges((event) => {
@@ -2039,7 +2171,6 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
           gutter={8}
           shift={-environmentAnchorShift()}
           fitViewport
-          autoUpdateAnimationFrame
         >
           <Popover.Trigger
             as={Button}
@@ -2057,6 +2188,8 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
             aria-haspopup="dialog"
             aria-controls="projectRuntimeStatusPanel"
             aria-expanded={runtimePanelOpen()}
+            onPointerEnter={warmRuntimeProjections}
+            onFocus={warmRuntimeProjections}
           >
             <Icon name="runtime-environment" size="medium" />
           </Popover.Trigger>

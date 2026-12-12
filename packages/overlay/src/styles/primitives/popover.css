@@ -9,26 +9,30 @@
   z-index: calc(var(--ui-z-dialog) + 1);
 }
 
-/* Kobalte owns presence and placement; motion only runs on opening/closing. */
+/* Kobalte owns presence, placement, and inline transform-origin; motion runs on GPU-composited opacity + scale. */
+:is(.oc-popover, .oc-select-content)[data-closed] {
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   :is(.oc-popover, .oc-menu, .oc-select-content)[data-expanded] {
-    animation: oc-floating-enter var(--ui-duration-base) ease-out;
+    animation: oc-floating-enter var(--ui-duration-fast) var(--ui-timing-spring);
   }
 
   /* Menu unmount returns keyboard focus; do not keep closed menus present. */
   :is(.oc-popover, .oc-select-content)[data-closed] {
-    animation: oc-floating-exit var(--ui-duration-fast) ease-in;
+    animation: oc-floating-exit var(--ui-duration-fast) ease-out;
   }
 }
 
 @keyframes oc-floating-enter {
   from {
     opacity: 0;
-    transform: translateY(calc(4px * var(--ui-scale))) scale(0.985);
+    transform: scale(0.98);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1);
   }
 }
 

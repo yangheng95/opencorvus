@@ -99,6 +99,16 @@ function configLoadIssue(resource: ConfigLoadIssue["resource"], cause: unknown):
   return { resource, message: providerLoadErrorMessage(cause), cause }
 }
 
+function equalJsonSnapshot(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false
+  try {
+    return JSON.stringify(left) === JSON.stringify(right)
+  } catch {
+    return false
+  }
+}
+
 function dedupeProviderLoadIssues(issues: ProviderLoadIssue[]): ProviderLoadIssue[] {
   return issues.filter(
     (issue, index) =>
@@ -251,14 +261,19 @@ export async function loadProviderInfo(
       issues.push(providerLoadIssue("auth", authResult.reason))
     }
     const settledIssues = dedupeProviderLoadIssues(issues)
-    setAppStore({
-      ...(providerCatalog ? { providerCatalog } : {}),
-      ...(providerAuth ? { providerAuth } : {}),
-      providerLoadIssues: settledIssues,
-      ...((providerCatalog || providerAuth) && {
-        providerAuthRefreshRevision: appStore.providerAuthRefreshRevision + 1,
-      }),
-    })
+    const catalogChanged = providerCatalog !== undefined && !equalJsonSnapshot(appStore.providerCatalog, providerCatalog)
+    const authChanged = providerAuth !== undefined && !equalJsonSnapshot(appStore.providerAuth, providerAuth)
+    const issuesChanged = !equalJsonSnapshot(appStore.providerLoadIssues, settledIssues)
+    if (catalogChanged || authChanged || issuesChanged) {
+      setAppStore({
+        ...(catalogChanged && providerCatalog ? { providerCatalog } : {}),
+        ...(authChanged && providerAuth ? { providerAuth } : {}),
+        ...(issuesChanged ? { providerLoadIssues: settledIssues } : {}),
+        ...((catalogChanged || authChanged) && {
+          providerAuthRefreshRevision: appStore.providerAuthRefreshRevision + 1,
+        }),
+      })
+    }
     const configIssues: ProviderLoadIssue[] = configResult.status === "fulfilled"
       ? configResult.value.map(({ message }) => ({ resource: "config", message }))
       : [providerLoadIssue("config", configResult.reason)]
@@ -290,13 +305,18 @@ export async function loadProviderInfo(
     issues.push(providerLoadIssue("auth", authResult.reason))
   }
   const settledIssues = dedupeProviderLoadIssues(issues)
-  setAppStore({
-    ...(providerCatalog ? { providerCatalog } : {}),
-    ...(providerAuth ? { providerAuth } : {}),
-    providerLoadIssues: settledIssues,
-    ...((providerCatalog || providerAuth) && {
-      providerAuthRefreshRevision: appStore.providerAuthRefreshRevision + 1,
-    }),
-  })
+  const catalogChanged = providerCatalog !== undefined && !equalJsonSnapshot(appStore.providerCatalog, providerCatalog)
+  const authChanged = providerAuth !== undefined && !equalJsonSnapshot(appStore.providerAuth, providerAuth)
+  const issuesChanged = !equalJsonSnapshot(appStore.providerLoadIssues, settledIssues)
+  if (catalogChanged || authChanged || issuesChanged) {
+    setAppStore({
+      ...(catalogChanged && providerCatalog ? { providerCatalog } : {}),
+      ...(authChanged && providerAuth ? { providerAuth } : {}),
+      ...(issuesChanged ? { providerLoadIssues: settledIssues } : {}),
+      ...((catalogChanged || authChanged) && {
+        providerAuthRefreshRevision: appStore.providerAuthRefreshRevision + 1,
+      }),
+    })
+  }
   return settledIssues
 }
