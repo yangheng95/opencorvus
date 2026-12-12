@@ -1,4 +1,6 @@
-import { createStore, produce } from "solid-js/store"
+import { batch } from "solid-js"
+import { createStore, produce, reconcile } from "solid-js/store"
+import { onAuthChange } from "../services/api-state"
 
 export type SessionInboxLane = "next_turn" | "next_step"
 export type BusyEnterBehavior = "queue" | "steer"
@@ -70,17 +72,57 @@ function saveBusyEnterBehavior(behavior: BusyEnterBehavior): void {
   }
 }
 
+export interface InboxEdit {
+  id: string
+  original: string
+  text: string
+}
+
 export interface SessionInboxStoreState {
   views: Record<string, SessionInboxView>
   pendingSubmissions: Record<string, PendingInboxSubmission[]>
+  edits: Record<string, InboxEdit[]>
   busyEnterBehavior: BusyEnterBehavior
 }
 
 export const [sessionInboxStore, setSessionInboxStore] = createStore<SessionInboxStoreState>({
   views: {},
   pendingSubmissions: {},
+  edits: {},
   busyEnterBehavior: loadBusyEnterBehavior(),
 })
+
+onAuthChange(() => clearSessionInboxState())
+
+export function entryEditableText(entry: SessionInboxEntry): string {
+  return entry.parts
+    .filter((part) => part?.type === "text" && typeof part.text === "string")
+    .map((part) => part.text)
+    .join("\n\n") || entry.textPreview
+}
+
+export function sessionInboxEdits(sessionID: string): readonly InboxEdit[] {
+  return sessionInboxStore.edits[sessionID] ?? []
+}
+
+export function editInboxDraft(entry: SessionInboxEntry, text = entryEditableText(entry)): void {
+  setSessionInboxStore(produce((draft) => {
+    const list = draft.edits[entry.sessionID] ??= []
+    const current = list.find((item) => item.id === entry.id)
+    if (current) current.text = text
+    else list.push({ id: entry.id, original: entryEditableText(entry), text })
+  }))
+}
+
+export function discardInboxEdit(sessionID: string, edit: Pick<InboxEdit, "id" | "text">): void {
+  setSessionInboxStore(produce((draft) => {
+    const edits = draft.edits[sessionID]
+    if (!edits) return
+    const index = edits.findIndex((item) => item.id === edit.id && item.text === edit.text)
+    if (index >= 0) edits.splice(index, 1)
+    if (!edits.length) delete draft.edits[sessionID]
+  }))
+}
 
 export function isSessionInboxView(value: unknown): value is SessionInboxView {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false
@@ -98,10 +140,10 @@ export function isSessionInboxView(value: unknown): value is SessionInboxView {
   )
 }
 
-export function applySessionInboxView(view: SessionInboxView, options?: { force?: boolean }): boolean {
+export function applySessionInboxView(view: SessionInboxView): boolean {
   if (!isSessionInboxView(view)) return false
   const existing = sessionInboxStore.views[view.sessionID]
-  if (existing && !options?.force && view.revision < existing.revision) {
+  if (existing && view.revision < existing.revision) {
     return false
   }
   const admittedRequestIDs = new Set<string>()
@@ -112,21 +154,25 @@ export function applySessionInboxView(view: SessionInboxView, options?: { force?
     if (entry.requestID) admittedRequestIDs.add(entry.requestID)
   }
 
-  setSessionInboxStore(
-    produce((draft) => {
-      draft.views[view.sessionID] = {
-        sessionID: view.sessionID,
-        revision: view.revision,
-        nextTurn: view.nextTurn.map((entry) => ({
-          ...entry,
-          parts: Array.isArray(entry.parts) ? entry.parts.map((part) => ({ ...part })) : [],
-        })),
-        nextStep: view.nextStep.map((entry) => ({
-          ...entry,
-          parts: Array.isArray(entry.parts) ? entry.parts.map((part) => ({ ...part })) : [],
-        })),
-        parked: view.parked,
-        capabilities: { ...view.capabilities },
+  const copyEntry = (entry: SessionInboxEntry) => ({
+    ...entry,
+    parts: Array.isArray(entry.parts) ? entry.parts.map((part) => ({ ...part })) : [],
+  })
+  batch(() => {
+    // Keep the editor mounted while its row moves or another item is admitted.
+    setSessionInboxStore("views", view.sessionID, reconcile({
+      ...view,
+      nextTurn: view.nextTurn.map(copyEntry),
+      nextStep: view.nextStep.map(copyEntry),
+      capabilities: { ...view.capabilities },
+    }))
+    setSessionInboxStore(produce((draft) => {
+      const edits = draft.edits[view.sessionID]
+      if (edits) {
+        const present = new Set([...view.nextStep, ...view.nextTurn].map((entry) => entry.id))
+        const retained = edits.filter((edit) => present.has(edit.id) || (edit.text.trim() && edit.text !== edit.original))
+        if (retained.length) draft.edits[view.sessionID] = retained
+        else delete draft.edits[view.sessionID]
       }
       const pending = draft.pendingSubmissions[view.sessionID]
       if (pending?.length && admittedRequestIDs.size > 0) {
@@ -134,8 +180,8 @@ export function applySessionInboxView(view: SessionInboxView, options?: { force?
           (item) => !admittedRequestIDs.has(item.requestID),
         )
       }
-    }),
-  )
+    }))
+  })
   return true
 }
 
@@ -170,10 +216,12 @@ export function clearSessionInboxState(sessionID?: string): void {
       if (!sessionID) {
         draft.views = {}
         draft.pendingSubmissions = {}
+        draft.edits = {}
         return
       }
       delete draft.views[sessionID]
       delete draft.pendingSubmissions[sessionID]
+      delete draft.edits[sessionID]
     }),
   )
 }

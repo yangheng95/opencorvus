@@ -3821,6 +3821,8 @@
   "queue.edit_unsupported": "Queued messages with attachments cannot be edited inline",
   "queue.save_edit": "Save edit",
   "queue.cancel_edit": "Cancel edit",
+  "queue.unsent_edit": "This message left the queue. Your edits weren’t sent.",
+  "queue.discard_edit": "Discard edits",
   "queue.move_up": "Move earlier in queue",
   "queue.move_down": "Move later in queue",
   "queue.steer_now": "Steer next step",

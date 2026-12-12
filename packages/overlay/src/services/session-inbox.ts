@@ -55,7 +55,7 @@ export async function getSessionInbox(input: {
     { authority },
   )
   if (isApiAuthorityCurrent(authority) && isSessionInboxView(view)) {
-    applySessionInboxView(view, { force: true })
+    applySessionInboxView(view)
   }
   return view
 }

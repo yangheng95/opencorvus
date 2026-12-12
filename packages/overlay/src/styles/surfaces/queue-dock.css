@@ -179,6 +179,16 @@
   gap: var(--ui-gap-3xs);
 }
 
+.oc-queue-dock__unsent {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  font-size: var(--ui-font-caption);
+  color: var(--text-soft);
+}
+
 .oc-queue-dock__editor {
   box-sizing: border-box;
   flex: 1 1 auto;

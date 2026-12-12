@@ -11,10 +11,17 @@ import {
   sendNowSessionInboxItem,
 } from "../services/session-inbox"
 import {
+  discardInboxEdit,
+  editInboxDraft,
+  entryEditableText,
+  sessionInboxEdits,
   sessionInboxView,
   sessionPendingInboxSubmissions,
+  type InboxEdit,
   type SessionInboxEntry,
 } from "../store/session-inbox"
+import { sizeChat } from "../utils/dom-utils"
+import { createClipboardCopy } from "./ui/clipboard-copy"
 import { localeTag, t, tc } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -26,16 +33,6 @@ export interface QueueDockProps {
   directory: string
   busy: boolean
   disabled?: boolean
-}
-
-function entryEditableText(entry: SessionInboxEntry): string {
-  const texts: string[] = []
-  for (const part of entry.parts) {
-    if (part?.type === "text" && typeof part.text === "string") {
-      texts.push(part.text)
-    }
-  }
-  return texts.join("\n\n") || entry.textPreview
 }
 
 function describeInboxError(error: unknown, fallback: string): string {
@@ -50,7 +47,7 @@ function describeInboxError(error: unknown, fallback: string): string {
 export function QueueDock(props: QueueDockProps) {
   const listID = createUniqueId()
   const [collapsed, setCollapsed] = createSignal(true)
-  const [editing, setEditing] = createSignal<{ id: string; text: string } | null>(null)
+  let focusEditorID: string | undefined
   const [mutatingID, setMutatingID] = createSignal<string | null>(null)
   const [bulkBusy, setBulkBusy] = createSignal<"resume" | "clear" | null>(null)
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
@@ -58,6 +55,11 @@ export function QueueDock(props: QueueDockProps) {
   const view = createMemo(() => sessionInboxView(props.sessionID))
   const nextStep = createMemo(() => view()?.nextStep ?? [])
   const nextTurn = createMemo(() => view()?.nextTurn ?? [])
+  const edits = () => sessionInboxEdits(props.sessionID)
+  const unsent = createMemo(() => {
+    const pending = new Set([...nextStep(), ...nextTurn()].map((entry) => entry.id))
+    return edits().filter((edit) => !pending.has(edit.id))
+  })
   const pendingSubmissions = createMemo(() => {
     const admittedRequestIDs = new Set<string>()
     for (const item of nextStep()) {
@@ -77,21 +79,10 @@ export function QueueDock(props: QueueDockProps) {
   const canMutate = createMemo(() => !props.disabled && Boolean(props.sessionID && props.directory))
   const anyActionBusy = createMemo(() => mutatingID() !== null || bulkBusy() !== null)
 
-  // Reset local editor/collapse state cleanly when items disappear or session changes.
   createEffect(() => {
-    const count = totalCount()
-    if (count === 0) {
+    if (totalCount() === 0) {
       setCollapsed(true)
-      setEditing(null)
       setErrorMessage(null)
-      return
-    }
-    const currentEditing = editing()
-    if (currentEditing) {
-      const stillPresent =
-        nextStep().some((item) => item.id === currentEditing.id) ||
-        nextTurn().some((item) => item.id === currentEditing.id)
-      if (!stillPresent) setEditing(null)
     }
   })
 
@@ -100,7 +91,7 @@ export function QueueDock(props: QueueDockProps) {
     if (parked()) setCollapsed(false)
   })
 
-  const interactionActive = createMemo(() => editing() !== null || anyActionBusy())
+  const interactionActive = createMemo(() => edits().length > 0 || anyActionBusy())
   const expanded = createMemo(() => !collapsed() || interactionActive())
   const showHeader = createMemo(() => parked() || totalCount() > 1)
   const listVisible = createMemo(() => totalCount() === 1 || expanded())
@@ -138,16 +129,16 @@ export function QueueDock(props: QueueDockProps) {
     }
   }
 
-  async function saveEdit() {
-    const current = editing()
+  async function saveEdit(current: InboxEdit | undefined) {
     if (!current) return
+    const sessionID = props.sessionID
     const text = current.text
     if (!text.trim()) return
     const ok = await runRowAction(
       current.id,
       () =>
         editSessionInboxItem({
-          sessionID: props.sessionID,
+          sessionID,
           directory: props.directory,
           itemID: current.id,
           text,
@@ -155,7 +146,7 @@ export function QueueDock(props: QueueDockProps) {
         }),
       t("queue.error_edit_failed"),
     )
-    if (ok) setEditing(null)
+    if (ok) discardInboxEdit(sessionID, { id: current.id, text })
   }
 
   async function handleResumeAll() {
@@ -185,7 +176,6 @@ export function QueueDock(props: QueueDockProps) {
         directory: props.directory,
         authority: captureApiAuthority(),
       })
-      setEditing(null)
     } catch (error) {
       setErrorMessage(describeInboxError(error, t("queue.error_clear_failed")))
     } finally {
@@ -193,11 +183,16 @@ export function QueueDock(props: QueueDockProps) {
     }
   }
 
-  function renderEntryRow(entry: SessionInboxEntry, lane: "next_step" | "next_turn", indexInLane: number, laneLength: number) {
-    const isEditing = () => editing()?.id === entry.id
+  function renderEntryRow(entry: SessionInboxEntry, lane: "next_step" | "next_turn", indexInLane: () => number) {
+    const editing = () => edits().find((item) => item.id === entry.id)
+    const isEditing = () => Boolean(editing())
+    const cancelEdit = () => {
+      const edit = editing()
+      if (edit) discardInboxEdit(entry.sessionID, edit)
+    }
     const showSteerAction = () => lane === "next_turn" && running() && Boolean(view()?.capabilities.steer)
     const showSendNowAction = () => parked()
-    const showMoveActions = () => lane === "next_turn" && laneLength > 1
+    const showMoveActions = () => lane === "next_turn" && nextTurn().length > 1
     const isSingleStrip = () => !showHeader()
 
     return (
@@ -247,22 +242,26 @@ export function QueueDock(props: QueueDockProps) {
             disabled={anyActionBusy()}
             ref={(el) => {
               queueMicrotask(() => {
-                if (el.isConnected) {
+                if (!el.isConnected) return
+                sizeChat(el)
+                if (focusEditorID === entry.id) {
+                  focusEditorID = undefined
                   el.focus()
                   el.setSelectionRange(el.value.length, el.value.length)
                 }
               })
             }}
             onInput={(event) => {
-              setEditing({ id: entry.id, text: event.currentTarget.value })
+              editInboxDraft(entry, event.currentTarget.value)
+              sizeChat(event.currentTarget)
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
                 event.preventDefault()
-                void saveEdit()
+                void saveEdit(editing())
               } else if (event.key === "Escape") {
                 event.preventDefault()
-                setEditing(null)
+                cancelEdit()
               }
             }}
           />
@@ -275,7 +274,7 @@ export function QueueDock(props: QueueDockProps) {
               fallback={
                 <>
                   <Show when={showMoveActions()}>
-                    <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport disabled={indexInLane === 0}>
+                    <Tooltip.Root openDelay={320} placement="top" gutter={6} fitViewport disabled={indexInLane() === 0}>
                       <Tooltip.Trigger
                         as={Button}
                         type="button"
@@ -285,7 +284,7 @@ export function QueueDock(props: QueueDockProps) {
                         class="oc-queue-dock__action"
                         data-ui="queue-dock-move-up"
                         aria-label={t("queue.move_up")}
-                        disabled={anyActionBusy() || indexInLane === 0}
+                        disabled={anyActionBusy() || indexInLane() === 0}
                         onClick={() =>
                           void runRowAction(
                             entry.id,
@@ -294,7 +293,7 @@ export function QueueDock(props: QueueDockProps) {
                                 sessionID: props.sessionID,
                                 directory: props.directory,
                                 itemID: entry.id,
-                                toIndex: Math.max(0, indexInLane - 1),
+                                toIndex: Math.max(0, indexInLane() - 1),
                                 authority: captureApiAuthority(),
                               }),
                             t("queue.error_reorder_failed"),
@@ -312,7 +311,7 @@ export function QueueDock(props: QueueDockProps) {
                       placement="top"
                       gutter={6}
                       fitViewport
-                      disabled={indexInLane >= laneLength - 1}
+                      disabled={indexInLane() >= nextTurn().length - 1}
                     >
                       <Tooltip.Trigger
                         as={Button}
@@ -323,7 +322,7 @@ export function QueueDock(props: QueueDockProps) {
                         class="oc-queue-dock__action"
                         data-ui="queue-dock-move-down"
                         aria-label={t("queue.move_down")}
-                        disabled={anyActionBusy() || indexInLane >= laneLength - 1}
+                        disabled={anyActionBusy() || indexInLane() >= nextTurn().length - 1}
                         onClick={() =>
                           void runRowAction(
                             entry.id,
@@ -332,7 +331,7 @@ export function QueueDock(props: QueueDockProps) {
                                 sessionID: props.sessionID,
                                 directory: props.directory,
                                 itemID: entry.id,
-                                toIndex: Math.min(laneLength - 1, indexInLane + 1),
+                                toIndex: Math.min(nextTurn().length - 1, indexInLane() + 1),
                                 authority: captureApiAuthority(),
                               }),
                             t("queue.error_reorder_failed"),
@@ -360,7 +359,10 @@ export function QueueDock(props: QueueDockProps) {
                       title={!entry.editable ? t("queue.edit_unsupported") : undefined}
                       disabled={anyActionBusy() || !entry.editable}
                       onClick={() => {
-                        if (entry.editable) setEditing({ id: entry.id, text: entryEditableText(entry) })
+                        if (entry.editable) {
+                          focusEditorID = entry.id
+                          editInboxDraft(entry)
+                        }
                       }}
                     >
                       <Icon name="edit" size="compact" />
@@ -483,7 +485,7 @@ export function QueueDock(props: QueueDockProps) {
                   data-ui="queue-dock-edit-save"
                   aria-label={t("queue.save_edit")}
                   disabled={anyActionBusy() || !(editing()?.text.trim())}
-                  onClick={() => void saveEdit()}
+                  onClick={() => void saveEdit(editing())}
                 >
                   <Icon name="check" size="compact" />
                 </Tooltip.Trigger>
@@ -502,7 +504,7 @@ export function QueueDock(props: QueueDockProps) {
                   data-ui="queue-dock-edit-cancel"
                   aria-label={t("queue.cancel_edit")}
                   disabled={anyActionBusy()}
-                  onClick={() => setEditing(null)}
+                  onClick={cancelEdit}
                 >
                   <Icon name="close" size="compact" />
                 </Tooltip.Trigger>
@@ -518,7 +520,7 @@ export function QueueDock(props: QueueDockProps) {
   }
 
   return (
-    <Show when={totalCount() > 0}>
+    <Show when={totalCount() > 0 || unsent().length > 0}>
       <section
         class="oc-queue-dock"
         data-ui="queue-dock"
@@ -617,11 +619,57 @@ export function QueueDock(props: QueueDockProps) {
 
           <ul id={listID} class="oc-queue-dock__list" hidden={!listVisible()}>
             <Show when={listVisible()}>
+              <For each={unsent()}>
+                {(edit) => {
+                  const clipboard = createClipboardCopy({
+                    text: () => edit.text,
+                    label: () => t("common.copy"),
+                    diagnosticID: "queue-unsent-edit",
+                  })
+                  return (
+                    <li class="oc-queue-dock__row">
+                      <div class="oc-queue-dock__unsent">
+                        <span role="status">{t("queue.unsent_edit")}</span>
+                        <textarea
+                          rows={2}
+                          class="oc-queue-dock__editor"
+                          readOnly
+                          aria-label={t("queue.unsent_edit")}
+                          value={edit.text}
+                          ref={(el) => queueMicrotask(() => { if (el.isConnected) sizeChat(el) })}
+                        />
+                        <Show when={clipboard.failure()}>
+                          {(failure) => <span role="alert">{t("clipboard.copy_failed")} {failure().message}</span>}
+                        </Show>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        tone="neutral"
+                        disabled={clipboard.pending()}
+                        onClick={() => void clipboard.copy()}
+                      >
+                        {clipboard.copied() ? t("common.copied") : t("common.copy")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        tone="neutral"
+                        onClick={() => discardInboxEdit(props.sessionID, edit)}
+                      >
+                        {t("queue.discard_edit")}
+                      </Button>
+                    </li>
+                  )
+                }}
+              </For>
               <For each={nextStep()}>
-                {(entry, index) => renderEntryRow(entry, "next_step", index(), nextStep().length)}
+                {(entry, index) => renderEntryRow(entry, "next_step", index)}
               </For>
               <For each={nextTurn()}>
-                {(entry, index) => renderEntryRow(entry, "next_turn", index(), nextTurn().length)}
+                {(entry, index) => renderEntryRow(entry, "next_turn", index)}
               </For>
               <For each={pendingSubmissions()}>
                 {(pending) => (

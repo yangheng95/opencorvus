@@ -518,7 +518,7 @@ export function mergeSessionConnectionSnapshot(
       hydrateConversationAgentView(sourceKey(source), agentView, { validated: true })
     })
     if (isSessionInboxView(snapshot.inbox)) {
-      applySessionInboxView(snapshot.inbox, { force: true })
+      applySessionInboxView(snapshot.inbox)
     }
   })
   historySource = source

@@ -1,0 +1,70 @@
+import { afterEach, expect, test } from "bun:test"
+import { renewApiAuthority } from "../src/services/api-state"
+import {
+  applySessionInboxView,
+  clearSessionInboxState,
+  discardInboxEdit,
+  editInboxDraft,
+  sessionInboxEdits,
+  sessionInboxView,
+  type SessionInboxEntry,
+  type SessionInboxView,
+} from "../src/store/session-inbox"
+
+afterEach(() => clearSessionInboxState())
+
+function entry(sessionID: string, id: string): SessionInboxEntry {
+  return {
+    sessionID, id, lane: "next_turn", sourceKind: "user", author: "user", agent: "chat",
+    parts: [{ type: "text", text: id }], textPreview: id, editable: true, attachmentCount: 0,
+    timeCreated: 1, timeUpdated: 1,
+  }
+}
+
+function view(sessionID: string, revision: number, nextTurn: SessionInboxEntry[]): SessionInboxView {
+  return {
+    sessionID, revision, nextTurn, nextStep: [], parked: false,
+    capabilities: { enqueue: true, edit: true, remove: true, reorder: true, steer: true, resume: false, clear: true },
+  }
+}
+
+test("each pending item retains its own edit across project changes, reordering and late receipts", () => {
+  const first = entry("north", "A")
+  const second = entry("north", "B")
+  const south = entry("south", "C")
+  applySessionInboxView(view("north", 2, [first, second]))
+  const owned = sessionInboxView("north")!.nextTurn[1]
+  editInboxDraft(first, "A1")
+  editInboxDraft(second, "B1")
+  applySessionInboxView(view("south", 1, [south]))
+  editInboxDraft(south, "C1")
+  applySessionInboxView(view("north", 3, [second, first]))
+  expect(sessionInboxView("north")!.nextTurn[0]).toBe(owned)
+  editInboxDraft(first, "A2")
+  discardInboxEdit("north", { id: "A", text: "A1" })
+  discardInboxEdit("north", { id: "B", text: "B1" })
+  expect(sessionInboxEdits("north")).toEqual([{ id: "A", original: "A", text: "A2" }])
+  expect(sessionInboxEdits("south")).toEqual([{ id: "C", original: "C", text: "C1" }])
+})
+
+test("a claim retains changed prose, and a late snapshot keeps the newer queue revision", () => {
+  const original = entry("north", "A")
+  const unchanged = entry("north", "B")
+  const remaining = entry("north", "C")
+  const initial = view("north", 3, [original, unchanged, remaining])
+  applySessionInboxView(initial)
+  editInboxDraft(original, "not yet sent")
+  editInboxDraft(unchanged)
+  applySessionInboxView(view("north", 4, [remaining]))
+  applySessionInboxView(initial)
+  applySessionInboxView({ ...view("north", 4, [remaining]), parked: true })
+  const current = sessionInboxView("north")!
+  expect([current.revision, current.parked, current.nextTurn.map((item) => item.id)]).toEqual([4, true, ["C"]])
+  expect(sessionInboxEdits("north")).toEqual([{ id: "A", original: "A", text: "not yet sent" }])
+  renewApiAuthority()
+  const replacement = entry("north", "D")
+  applySessionInboxView(view("north", 1, [replacement]))
+  editInboxDraft(replacement, "new server")
+  expect(sessionInboxView("north")!.nextTurn.map((item) => item.id)).toEqual(["D"])
+  expect(sessionInboxEdits("north")).toEqual([{ id: "D", original: "D", text: "new server" }])
+})
