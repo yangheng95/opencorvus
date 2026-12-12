@@ -26,6 +26,7 @@ import { Database, and, eq } from "../../src/storage/db"
 import { MemoryTool } from "../../src/tool/memory"
 import { Tool } from "../../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const model = { providerID: "test", modelID: "memory-test" }
 
@@ -877,7 +878,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
         const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue({
           compaction: { tail_turns: 0 },
         } as never)
-        const streamSpy = spyOn(LLM, "stream").mockResolvedValue({
+        const streamSpy = mockPreparedStream(async () => ({
           stream: (async function* () {
             yield { type: "start" }
             yield { type: "reasoning-start", id: "reasoning-empty" }
@@ -894,7 +895,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
               totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
             }
           })(),
-        } as unknown as Awaited<ReturnType<typeof LLM.stream>>)
+        } as unknown as Awaited<ReturnType<typeof LLM.stream>>))
 
         let observed: unknown
         try {

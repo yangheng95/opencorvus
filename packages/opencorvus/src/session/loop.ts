@@ -101,7 +101,6 @@ import {
   AgentLoop,
   collectLoopState,
   completedCompactionForSource as completedCompactionForSourceImpl,
-  compactionThrashingOverflow as compactionThrashingOverflowImpl,
   continuedUserInputSystem,
   createStructuredOutputTool as createStructuredOutputToolImpl,
   currentUnacceptedInputBatch,
@@ -122,7 +121,6 @@ import {
   structuredOutputToolChoice as structuredOutputToolChoiceImpl,
   summarizeModelMessagePayloads as summarizeModelMessagePayloadsImpl,
   validateStructuredOutputPayload as validateStructuredOutputPayloadImpl,
-  type CompactionThrashingCheck as AgentLoopCompactionThrashingCheck,
   type PredictiveCompactionDecision as AgentLoopPredictiveCompactionDecision,
   type PromptFinalMessageSelection as AgentLoopPromptFinalMessageSelection,
   type TurnLifecycleAdapter,
@@ -434,21 +432,9 @@ export namespace SessionLoop {
     sessionID: string
     error: NonNullable<Message.Assistant["error"]>
   }) {
-    const message = typeof input.error?.data?.message === "string" ? input.error.data.message : input.error?.name
     input.processor.message.error = input.error
     input.processor.message.finish = "error"
     input.processor.message.time.completed = Date.now()
-    await Session.updatePart({
-      id: Identifier.ascending("part"),
-      sessionID: input.sessionID,
-      messageID: input.processor.message.id,
-      type: "text",
-      text: `Predictive compaction budget error: ${input.error?.name}${message ? `: ${message}` : ""}`,
-      time: {
-        start: Date.now(),
-        end: Date.now(),
-      },
-    } satisfies Message.TextPart)
     await Session.updateMessage(input.processor.message)
     await Bus.publish(Session.Event.Error, {
       sessionID: input.sessionID,
@@ -474,8 +460,6 @@ export namespace SessionLoop {
   export const lastRequestTokenUsage = lastRequestTokenUsageImpl
   export const completedCompactionForSource = completedCompactionForSourceImpl
   export const hasCompletedCompactionForSource = hasCompletedCompactionForSourceImpl
-  export type CompactionThrashingCheck = AgentLoopCompactionThrashingCheck
-  export const compactionThrashingOverflow = compactionThrashingOverflowImpl
   export const hasPostCompactionMaterialForSource = hasPostCompactionMaterialForSourceImpl
   export const resolveOccurrenceHarnessGrants = resolveOccurrenceHarnessGrantsImpl
   export const structuredOutputToolChoice = structuredOutputToolChoiceImpl
@@ -759,7 +743,7 @@ export namespace SessionLoop {
         }
       },
 
-      async beforeTurn({ stepInput, createStructuredOutput }) {
+      async beforeTurn({ stepInput, turnConfig, createStructuredOutput }) {
         let localStructured: unknown | undefined
         const openTaskRootAssistant = taskRootPrepared.openTaskRootAssistant
         const assistantMessage: Message.Assistant = openTaskRootAssistant
@@ -891,7 +875,11 @@ export namespace SessionLoop {
             structuredOutputTool ? [...Object.keys(tools), "StructuredOutput"] : Object.keys(tools),
           )
           coordinateResolvedToolExecutionSurface(tools)
-          await SessionStatus.set(stepInput.sessionID, { type: "streaming" }, { promptGenerationOwner: stepInput.abort })
+          await SessionStatus.set(
+            stepInput.sessionID,
+            { type: "streaming" },
+            { promptGenerationOwner: stepInput.abort },
+          )
           if (structuredOutput) {
             bindReservedProviderTool(tools, structuredOutput.name, structuredOutput.owner, structuredOutput.tool)
           }
@@ -982,21 +970,25 @@ export namespace SessionLoop {
               })
               return { system, systemLabels, modelMessages }
             },
-            async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools }) {
-              const disposition = await processor.process({
-                user: stepInput.lastUser,
-                agentID,
-                agent,
-                abort: stepInput.abort,
-                sessionID: stepInput.sessionID,
-                system,
-                systemLabels,
-                messages: modelMessages,
-                tools: stepTools,
-                model: input.model,
-                stream: runtimeContract?.stream,
-                runtimeSystemMode: messagePromptProjection?.systemMode ?? runtimeContract?.systemMode,
-              })
+            async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools, beforeRequest }) {
+              const disposition = await processor.process(
+                {
+                  config: turnConfig.config,
+                  user: stepInput.lastUser,
+                  agentID,
+                  agent,
+                  abort: stepInput.abort,
+                  sessionID: stepInput.sessionID,
+                  system,
+                  systemLabels,
+                  messages: modelMessages,
+                  tools: stepTools,
+                  model: input.model,
+                  stream: runtimeContract?.stream,
+                  runtimeSystemMode: messagePromptProjection?.systemMode ?? runtimeContract?.systemMode,
+                },
+                { beforeRequest },
+              )
               return {
                 disposition,
                 structuredOutput: localStructured,

@@ -898,9 +898,13 @@ export namespace SessionProcessor {
           await failToolPart(match, failure)
         })
       },
-      async process(streamInput: LLM.StreamInput) {
+      async process(
+        streamInput: LLM.StreamInput,
+        options?: { beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean> },
+      ) {
         log.info("process")
         needsCompaction = false
+        let requestDeferred = false
         const activity = (await EngineConfig.get()).activity
         const idleMs = activity.session_llm_idle_ms
         const canonicalActivityErrors = new Map<unknown, NonNullable<Message.Assistant["error"]>>()
@@ -1278,7 +1282,7 @@ export namespace SessionProcessor {
                     if (pending.length) await Promise.allSettled(pending)
                   },
                 }
-                const stream = await LLM.stream({
+                const request = await LLM.prepare({
                   ...streamInput,
                   abort: run.signal,
                   activity,
@@ -1422,7 +1426,15 @@ export namespace SessionProcessor {
                   },
                 })
 
-                // LLM.stream returns the canonical @/llm/api wrapped stream.
+                const send = options ? await options.beforeRequest(request) : true
+                run.signal.throwIfAborted()
+                if (!send) {
+                  requestDeferred = true
+                  return
+                }
+                const stream = await request.start()
+
+                // The prepared request starts the canonical @/llm/api wrapped stream.
                 observation.start()
                 for await (const value of stream.stream) {
                   observation.received(value)
@@ -2167,6 +2179,9 @@ export namespace SessionProcessor {
               }
             }
           }
+          // Preparation can yield to compaction without inventing a completed
+          // model response or sealing the owning Task's accepted source.
+          if (requestDeferred && !input.assistantMessage.error && !failureOccurrence) return "deferred"
           if (currentText) {
             const time = currentText.time
             if (!time) throw new Error(`Streaming text Part ${currentText.id} has no start time`)

@@ -9,6 +9,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { resolveTestCapabilityTools } from "./capability-occurrence"
 import { installDefaultControlPlaneToolLoaders } from "@/tool/control-plane-tool-composition"
+import { preparedStreamImplementation } from "./prepared-stream"
 
 const [projectPath, statePath] = process.argv.slice(2)
 if (!projectPath || !statePath) throw new Error("usage: worker <project> <state>")
@@ -51,8 +52,8 @@ try {
         agentID: "coding",
         messages: await Session.messages({ sessionID: session.id }),
       })
-      const original = LLM.stream
-      LLM.stream = (async (input: any) => {
+      const original = LLM.prepare
+      LLM.prepare = preparedStreamImplementation((async (input: any) => {
         const search = input.tools.capability_search
         return {
           stream: (async function* () {
@@ -82,7 +83,7 @@ try {
             }
           })(),
         }
-      }) as typeof LLM.stream
+      }) as typeof LLM.stream)
       try {
         await processor.process({
           user: persistedUser.info,
@@ -96,7 +97,7 @@ try {
           model: state.model,
         })
       } finally {
-        LLM.stream = original
+        LLM.prepare = original
       }
       const replayed = await MessageStore.get({ sessionID: state.sessionID, messageID: state.assistantID })
       const parts = replayed.parts.filter((part) => part.type === "tool" && part.tool === "capability_search")

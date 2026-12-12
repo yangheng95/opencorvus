@@ -1,5 +1,9 @@
 # Specs Storage Index
 
+- [最终请求预算：准备边界与真实压缩续聊](records/2026-12/2026-12-12-compaction-summary-workspace.md)
+
+- [最终请求预算：原图、三文件更正与完整输出恢复](artifacts/2026-12-12-compaction-summary-workspace-review.zip)
+
 - [已覆盖输入顺序：真实大结果交付与后续未完成证据](artifacts/2026-12-12-compaction-user-chronology-review.zip)
 
 - [已覆盖用户输入的交接顺序与多轮工具恢复](records/2026-12/2026-12-12-compaction-user-chronology.md)

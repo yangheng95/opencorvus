@@ -36,6 +36,7 @@ import { RuntimeExecutionSettlement } from "../../src/runtime/execution-settleme
 import { GlobalBus } from "../../src/bus/global"
 import { EngineTaskTable } from "../../src/engine/engine.sql"
 import { SessionTable } from "../../src/session/session.sql"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const model = { providerID: "test", modelID: "project-memory" }
 const packageRevision = {
@@ -998,7 +999,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           return resolvedModel
         })
         const streamCalls: Parameters<typeof LLM.stream>[0][] = []
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const streamSpy = mockPreparedStream(async (input) => {
           streamCalls.push(input)
           if (streamCalls.length === 1) throw new APICallError({ message: "local fixture service unavailable", url: "https://example.invalid/responses", requestBodyValues: {}, statusCode: 503, isRetryable: true })
           return textOnlyLLMStream(candidate)
@@ -1065,7 +1066,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           return { ...organizerModel(), providerID, id: modelID }
         })
         const streamCalls: Parameters<typeof LLM.stream>[0][] = []
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const streamSpy = mockPreparedStream(async (input) => {
           streamCalls.push(input)
           const candidate = JSON.stringify({
             baseRevision: ProjectMemory.read(Instance.project.id).revision,
@@ -1144,7 +1145,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           return organizerModel()
         })
         const streamCalls: Parameters<typeof LLM.stream>[0][] = []
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const streamSpy = mockPreparedStream(async (input) => {
           streamCalls.push(input)
           const candidate = JSON.stringify({
             baseRevision: 0,
@@ -1298,7 +1299,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         })
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(organizerModel())
         const streamCalls: Parameters<typeof LLM.stream>[0][] = []
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const streamSpy = mockPreparedStream(async (input) => {
           streamCalls.push(input)
           const candidate = JSON.stringify({
             baseRevision: 0,
@@ -1363,7 +1364,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         const resolvedModel = organizerModel()
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(resolvedModel)
         const streamCalls: Parameters<typeof LLM.stream>[0][] = []
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const streamSpy = mockPreparedStream(async (input) => {
           streamCalls.push(input)
           const split = Math.floor(candidate.length / 2)
           return textOnlyLLMStream(candidate.slice(0, split), candidate.slice(split))
@@ -1452,7 +1453,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           firstStarted = resolve
         })
         let streamCalls = 0
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async () => {
+        const streamSpy = mockPreparedStream(async () => {
           streamCalls += 1
           if (streamCalls === 1) {
             firstStarted()
@@ -1539,7 +1540,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         const started = new Promise<void>((resolve) => {
           streamStarted = resolve
         })
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const streamSpy = mockPreparedStream(async (input) => {
           streamStarted()
           const physicalStream = new Promise<string>((_, reject) => {
             input.abort.addEventListener(

@@ -1117,6 +1117,12 @@ export namespace SessionCompaction {
       stopWhen: isStepCount(1),
     })
 
+    if (result === "deferred") {
+      return {
+        status: "failed",
+        error: new Error("Compaction request was deferred without an owning preparation check"),
+      } satisfies ProcessFailure
+    }
     if (result === "compact") {
       log.warn("compaction provider rejected the reduced request", {
         sessionID: input.sessionID,

@@ -864,6 +864,14 @@ Retained user inputs within that checkpoint's covered source prefix precede the 
 model history. Coverage ends before its explicit tail and never extends beyond its source parent.
 Uncovered tail inputs and subsequent or queued inputs keep their later positions. This projection
 preserves canonical Message/Part identities and never replays a covered request as a new arrival.
+Final request preparation belongs to the original Processor activity/attempt. A deferred budget decision
+does not complete a model reply or publish synthetic Message/Part content. The existing loop consumes
+that decision and owns the exact compaction control or typed budget failure. Accepted Task-root source
+identity remains authoritative; ordinary empty occurrences follow their existing removal contract.
+Cancellation during preparation settles the actual error before a deferred handoff can be consumed.
+Budget failure persists its error, finish, completed time and original source identity; its visible error
+projection does not require an additional host-authored assistant TextPart. Existing historical Parts
+remain immutable. This boundary adds no persistent state or database schema.
 Windows 进程对象即使在退出后仍可能因外部 query handle 而保持可查询；只有持有 `SYNCHRONIZE` 权限的
 process handle 经零时长 `WaitForSingleObject` 返回 `WAIT_TIMEOUT`，才可结合匹配的 creation FILETIME 证明
 `exact_live`。已 signaled 的 process object 必须投影为 `dead_or_reused`；`GetProcessTimes` 在未退出时的 exit

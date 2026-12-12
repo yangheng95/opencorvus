@@ -21,6 +21,7 @@ import { persistEstablishedTask } from "./engine-task"
 import { resolveTestCapabilityTools } from "./capability-occurrence"
 import { openMissionThroughRealWake } from "./mission-opened"
 import { SessionPromptState } from "@/session/prompt/state"
+import { preparedStreamImplementation } from "./prepared-stream"
 
 type ProcessState = {
   requestID: string
@@ -249,7 +250,7 @@ async function prepare(scenario: ProcessState["scenario"]) {
 async function resume() {
   const state = JSON.parse(await fs.readFile(statePath, "utf8")) as ProcessState
   Provider.getModel = (async () => model) as typeof Provider.getModel
-  LLM.stream = (async () => ({
+  LLM.prepare = preparedStreamImplementation((async () => ({
     stream: (async function* () {
       yield { type: "start" }
       yield { type: "text-start", id: "settled-reply" }
@@ -262,7 +263,7 @@ async function resume() {
       yield { type: "finish-step", finishReason: "stop", usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
       yield { type: "finish", finishReason: "stop", totalUsage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } }
     })(),
-  })) as typeof LLM.stream
+  })) as typeof LLM.stream)
   if (mode === "resume-drift" || mode === "resume-missing") {
     const exactRuntimeTools = ToolRegistry.exactRuntimeTools
     ToolRegistry.exactRuntimeTools = (async (...args: Parameters<typeof ToolRegistry.exactRuntimeTools>) =>

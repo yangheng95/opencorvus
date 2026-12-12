@@ -175,6 +175,16 @@ Provider step 发送前复核最终输入容量，使用该请求实际的 outpu
 不冒充供应商的精确图像计费或从错误中学习第二容量阈值。`compaction.reserved` 是组合窗口的
 最低 output reservation，不能低于实际请求 output；独立 input cap 不重复扣减 reservation。
 
+普通执行的预测压力判断使用 `LLM.prepare` 返回的同一次最终准备结果：完整代理/Provider
+system、语言与 system/parameter hooks、实际授权 Tool schema、消息及最终 output reservation。
+`LLM.stream` 是同一实现的 prepare→start 简写；start 捕获本次结果，只有 start 才记录真实
+Provider 请求并调用流式 SDK（Software Development Kit，软件开发工具包），每步最终容量复核继续生效。
+不得用调用方尚未组合完整的 system 或 catalog 默认 output cap 作第二套预测预算。
+Processor 在原 activity/attempt 内准备并移交纯预算判断；需要摘要或明确预算失败时返回 deferred，
+由原循环消费既有压缩控制或 typed error，不制造模型回复、空流或 Provider 失败。准备期间的真实
+取消优先沿原错误终态收敛。固定 system/schema 已超过触发线时，明确返回不可恢复的预算错误；
+不以摘要次数、经验余量比例或工具调用次数替代实际请求的可恢复性。
+
 只有正常 `stop`、有最终可见正文且替换后估算 token 少于被替换历史的摘要才可发布 checkpoint。
 达到输出上限、异常终止或不缩小的结果保留为 typed failed assistant/control，上一有效 Session
 memory 与原始历史继续权威。所有摘要识别、持久化与 memory 重建共享这一完成判定。

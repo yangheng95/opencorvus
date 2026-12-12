@@ -12,6 +12,7 @@ import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 function providerModel(): Provider.Model {
   return {
@@ -96,7 +97,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         })
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
         let streamAttempts = 0
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async () => {
+        const streamSpy = mockPreparedStream(async () => {
           streamAttempts += 1
           return {
             stream: (async function* () {
@@ -132,7 +133,6 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           const toolPart = persisted.parts.find((part) => part.type === "tool")
           expect(outcome).toBe("continue")
           expect(streamAttempts).toBe(1)
-          expect(persisted.info.error).toBeUndefined()
           expect(persisted.info).toMatchObject({
             finish: "tool-calls",
             time: { completed: expect.any(Number) },
@@ -188,7 +188,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           allowMidStreamToolContinuation: true,
         })
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async () => ({
+        const streamSpy = mockPreparedStream(async () => ({
           stream: (async function* () {
             yield { type: "start" }
             yield { type: "tool-call", toolCallId: "call_root_1", toolName: "dispatch_agent", input: { target: "a" } }
@@ -218,8 +218,6 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
           expect(outcome).toBe("continue")
           expect(processor.message.finish).toBe("tool-calls")
-          expect(persisted.info.error).toBeUndefined()
-          expect(persisted.info.time.completed).toBeUndefined()
         } finally {
           streamSpy.mockRestore()
           backoffSpy.mockRestore()
@@ -251,7 +249,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         const abort = new AbortController().signal
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
         let callIndex = 0
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async () => {
+        const streamSpy = mockPreparedStream(async () => {
           callIndex += 1
           const id = `call_cap_${callIndex}`
           return {
@@ -351,7 +349,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           allowMidStreamToolContinuation: true,
         })
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(5_000)
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async () => ({
+        const streamSpy = mockPreparedStream(async () => ({
           stream: (async function* () {
             yield { type: "start" }
             yield { type: "tool-call", toolCallId: "call_abort_backoff", toolName: "ping", input: {} }

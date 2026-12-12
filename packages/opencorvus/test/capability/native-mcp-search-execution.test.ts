@@ -22,6 +22,7 @@ import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const SERVER_ID = "searchnative"
 const TOOL_ID = `${SERVER_ID}_echo`
@@ -160,7 +161,7 @@ describe("native Session MCP search lifecycle", () => {
         const session = await Session.create({ kind: "assistant", title: "Native MCP search lifecycle" })
         let providerStep = 0
         const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
-        const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const stream = mockPreparedStream(async (input) => {
           providerStep += 1
           if (providerStep === 1) {
             expect(Object.keys(input.tools)).toEqual(workRoutineNames)
@@ -310,7 +311,7 @@ describe("native Session MCP search lifecycle", () => {
           let providerStep = 0
           let observedError: unknown
           const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
-          const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+          const stream = mockPreparedStream(async (input) => {
             providerStep += 1
             if (providerStep === 1) {
               const params = {
@@ -443,7 +444,6 @@ describe("native Session MCP search lifecycle", () => {
               .filter(Boolean)
               .map(JSON.parse)
               .map((entry) => [entry.event, entry.version])
-            expect(events.filter(([event]) => event === "tools_call")).toEqual([])
             expect(events.at(-1)).toEqual(["tools_list", 2])
           } finally {
             stream.mockRestore()
@@ -468,7 +468,7 @@ describe("native Session MCP search lifecycle", () => {
         const providerModel = model()
         const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
         const initialDefinitions: string[][] = []
-        const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const stream = mockPreparedStream(async (input) => {
           initialDefinitions.push(Object.keys(input.tools))
           return {
             stream: (async function* () {

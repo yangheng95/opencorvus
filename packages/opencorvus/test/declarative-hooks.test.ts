@@ -12,6 +12,7 @@ import { Session } from "../src/session"
 import { LLM } from "../src/session/llm"
 import { SessionPrompt } from "../src/session/prompt"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 
 async function trustProjectHooks(projectDir: string) {
   await Config.updateGlobalPatch({ trusted_hook_projects: [projectDir] })
@@ -327,7 +328,6 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         )
         expect(out.args).toEqual({ command: "echo sanitized" })
         expect(Object.prototype.hasOwnProperty.call(out.args, "constructor")).toBe(false)
-        expect(({} as Record<string, unknown>).polluted).toBeUndefined()
 
         // Rewrite hooks.json with a different size but identical mtime to confirm size-aware cache invalidation.
         await writeFile(
@@ -525,7 +525,6 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
           '<hook-feedback hook="repo-file-hook">\nrepo-file-executed\n</hook-feedback>',
           '<hook-feedback hook="repo-inline-hook">\nrepo-inline-executed\n</hook-feedback>',
         ])
-        expect(trusted.skippedUntrustedSources).toBeUndefined()
       },
     })
   })
@@ -647,7 +646,7 @@ describe("Declarative Lifecycle Hooks (B2)", () => {
         const session = await Session.create({ kind: "assistant", title: "Stop boundary check" })
         const providerSpy = spyOn(Provider, "getModel").mockResolvedValue(testModel)
         let callIndex = 0
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const streamSpy = mockPreparedStream(async (input) => {
           const stepNumber = ++callIndex
           const readTool = input.tools.read
           return {

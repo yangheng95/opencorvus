@@ -7,6 +7,7 @@ import { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { Session } from "@/session"
 import { ensureTitle } from "@/session/prompt/title"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const restore: Array<() => void> = []
 
@@ -51,13 +52,13 @@ describe("Session title LLM activity", () => {
   test("streams a generated title and persists the normalized first line", async () => {
     const { session, history } = titleFixture()
     const streamSpy = track(
-      spyOn(LLM, "stream").mockResolvedValue({
+      mockPreparedStream(async () => ({
         stream: (async function* () {
           yield { type: "start" as const }
           yield { type: "text-delta" as const, id: "text-1", text: "  Bounded title  \nignored" }
           yield { type: "finish" as const }
         })(),
-      } as never),
+      } as never)),
     )
     const setTitleSpy = track(spyOn(Session, "setTitle").mockResolvedValue(session))
 
@@ -76,7 +77,7 @@ describe("Session title LLM activity", () => {
     const { session, history } = titleFixture()
     const inputs: Parameters<typeof LLM.stream>[0][] = []
     const original = new APICallError({ message: "local fixture service unavailable", url: "https://example.invalid/responses", requestBodyValues: {}, statusCode: 503, isRetryable: true })
-    track(spyOn(LLM, "stream").mockImplementation(async (input) => {
+    track(mockPreparedStream(async (input) => {
       inputs.push(input)
       const first = inputs.length === 1
       return { stream: (async function* () {
@@ -101,7 +102,7 @@ describe("Session title LLM activity", () => {
     const host = { ...firstHuman, info: { ...firstHuman.info, id: "controller-prefix", author: "goal-controller" } }
     const secondHuman = { ...firstHuman, info: { ...firstHuman.info, id: "second-human" } }
     const calls: Parameters<typeof LLM.stream>[0][] = []
-    track(spyOn(LLM, "stream").mockImplementation(async input => {
+    track(mockPreparedStream(async input => {
       calls.push(input)
       return { stream: (async function* () {
         yield { type: "text-delta" as const, id: "title", text: "Actual human outcome" }
@@ -120,7 +121,7 @@ describe("Session title LLM activity", () => {
     let started!: () => void
     const streamStarted = new Promise<void>((resolve) => (started = resolve))
     track(
-      spyOn(LLM, "stream").mockImplementation(async (input) => {
+      mockPreparedStream(async (input) => {
         activitySignal = input.abort
         started()
         return {

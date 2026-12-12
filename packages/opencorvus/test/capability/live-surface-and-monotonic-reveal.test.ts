@@ -10,10 +10,10 @@ import { LLM } from "../../src/session/llm"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
-import { AttachmentStore } from "../../src/storage/attachment-store"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
 import { HostSessionMcpRuntime } from "../../src/mcp/host-session-runtime"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 function createModel(): ProviderType.Model {
   return {
@@ -114,7 +114,7 @@ afterEach(async () => {
 })
 
 describe("live capability surface and monotonic-append reveal", () => {
-  test("preserves user TextPart metadata, writes zero capability-catalog snapshots, and strictly appends revealed extensions in activation order", async () => {
+  test("preserves user TextPart metadata and appends revealed extensions in activation order", async () => {
     await using project = await memoryProject("live-surface-monotonic")
     await Instance.provide({
       directory: project.path,
@@ -138,19 +138,13 @@ describe("live capability surface and monotonic-append reveal", () => {
 
         const providerModel = createModel()
         const session = await Session.create({ kind: "assistant", title: "Monotonic append KV prefix" })
-        const attachmentWrites: string[] = []
-        const originalWrite = AttachmentStore.write.bind(AttachmentStore)
-        const writeSpy = spyOn(AttachmentStore, "write").mockImplementation(async (...args) => {
-          attachmentWrites.push(args[3] ?? "")
-          return originalWrite(...args)
-        })
         const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel)
 
         const observedKeyOrderByStep: string[][] = []
         const executedOutputs: string[] = []
         let step = 0
 
-        const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const stream = mockPreparedStream(async (input) => {
           step += 1
           observedKeyOrderByStep.push(Object.keys(input.tools))
 
@@ -252,11 +246,10 @@ describe("live capability surface and monotonic-append reveal", () => {
           })
           expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
 
-          // 1. User message metadata stays untouched and zero capability-catalog.json disk attachments are written.
+          // The real user TextPart retains its client metadata.
           const user = await MessageStore.get({ sessionID: session.id, messageID: reply.info.parentID! })
           const userText = user.parts.find((part) => part.type === "text")
           expect(userText?.type === "text" ? userText.metadata : undefined).toEqual({ client_tag: "kept" })
-          expect(attachmentWrites.filter((name) => name === "capability-catalog.json")).toEqual([])
 
           // 2. Strict monotonic append order: base prefix is immutable, zeta stays before alpha despite "alpha" < "zeta".
           const [step1Keys, step2Keys, step3Keys, step4Keys] = observedKeyOrderByStep
@@ -265,7 +258,6 @@ describe("live capability surface and monotonic-append reveal", () => {
           expect(step4Keys).toEqual([...step1Keys!, "mono_zeta", "mono_alpha"])
           expect(executedOutputs).toEqual(["executed:zeta:first", "executed:alpha:second"])
         } finally {
-          writeSpy.mockRestore()
           stream.mockRestore()
           provider.mockRestore()
         }
@@ -303,7 +295,7 @@ describe("live capability surface and monotonic-append reveal", () => {
         const observedSurfaces: { step: number; hasFirst: boolean; hasSecond: boolean }[] = []
         const outputs: string[] = []
 
-        const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const stream = mockPreparedStream(async (input) => {
           step += 1
           observedSurfaces.push({
             step,

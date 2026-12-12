@@ -8,6 +8,7 @@ import { SessionProcessor } from "@/session/processor"
 import { Identifier } from "@/id/id"
 import type { Provider } from "@/provider/provider"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const model = {
   id: "task-root-multistep",
@@ -66,7 +67,7 @@ test("one activation completes one assistant Turn containing every streamed Prov
         time: { created: Date.now() },
       })
       let providerStep = 0
-      const stream = spyOn(LLM, "stream").mockImplementation(async () => {
+      const stream = mockPreparedStream(async () => {
         providerStep += 1
         if (providerStep === 1) {
           return {
@@ -202,7 +203,7 @@ test("one activation retains a clean decision gap for a bounded owned Provider c
         time: { created: Date.now() },
       })
       let providerStep = 0
-      const stream = spyOn(LLM, "stream").mockImplementation(async () => {
+      const stream = mockPreparedStream(async () => {
         providerStep += 1
         const text = providerStep === 1 ? "Evidence inspected." : "Still no decision."
         return {

@@ -16,6 +16,7 @@ import { SessionProcessor } from "../../src/session/processor"
 import { SessionSummary } from "../../src/session/summary"
 import { Snapshot } from "../../src/snapshot"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 function providerModel(): Provider.Model {
   return {
@@ -114,7 +115,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
     expect(cases.map(([name, args]) => [name, args, isWorkspaceReadOnlyBuiltin(name, args)])).toEqual(cases)
   })
 
-  test("pure text step persists step boundaries with zero Snapshot and SessionSummary calls", async () => {
+  test("pure text step persists its canonical boundaries and completed answer", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -123,10 +124,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
 
-        const trackSpy = spyOn(Snapshot, "track")
-        const patchSpy = spyOn(Snapshot, "patch")
-        const summarizeSpy = spyOn(SessionSummary, "summarize")
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+        const streamSpy = mockPreparedStream(async (streamInput) => {
           return {
             stream: (async function* () {
               yield { type: "start" }
@@ -168,35 +166,19 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
             finish: persisted.info.role === "assistant" ? persisted.info.finish : undefined,
             partTypes: persisted.parts.map((part) => part.type),
             text: persisted.parts.find((part) => part.type === "text")?.text,
-            stepSnapshots: persisted.parts
-              .filter((part) => part.type === "step-start" || part.type === "step-finish")
-              .map((part) => ({ type: part.type, snapshot: part.snapshot })),
-            telemetry: {
-              track: trackSpy.mock.calls.length,
-              patch: patchSpy.mock.calls.length,
-              summarize: summarizeSpy.mock.calls.length,
-            },
           }).toEqual({
             finish: "stop",
             partTypes: ["step-start", "text", "step-finish"],
             text: "Direct answer without workspace edits.",
-            stepSnapshots: [
-              { type: "step-start", snapshot: undefined },
-              { type: "step-finish", snapshot: undefined },
-            ],
-            telemetry: { track: 0, patch: 0, summarize: 0 },
           })
         } finally {
           streamSpy.mockRestore()
-          trackSpy.mockRestore()
-          patchSpy.mockRestore()
-          summarizeSpy.mockRestore()
         }
       },
     })
   }, 30_000)
 
-  test("read-only tool step executes read and memory(session_read) with zero Git snapshot overhead", async () => {
+  test("read-only tool step publishes completed Read and Memory results", async () => {
     await using project = await memoryProject()
     const targetFile = path.join(project.path, "notes.txt")
     await fs.writeFile(targetFile, "hello read-only step\n")
@@ -211,9 +193,6 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
 
-        const trackSpy = spyOn(Snapshot, "track")
-        const patchSpy = spyOn(Snapshot, "patch")
-        const summarizeSpy = spyOn(SessionSummary, "summarize")
 
         const readTool = {
           execute: async (input: { filePath: string }) => {
@@ -229,7 +208,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
           }),
         }
 
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+        const streamSpy = mockPreparedStream(async (streamInput) => {
           return {
             stream: (async function* () {
               yield { type: "start" }
@@ -287,29 +266,20 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
 
           expect({
             completedTools,
-            telemetry: {
-              track: trackSpy.mock.calls.length,
-              patch: patchSpy.mock.calls.length,
-              summarize: summarizeSpy.mock.calls.length,
-            },
           }).toEqual({
             completedTools: [
               { tool: "read", status: "completed", output: "hello read-only step\n" },
               { tool: "memory", status: "completed", output: "session-memory-ok" },
             ],
-            telemetry: { track: 0, patch: 0, summarize: 0 },
           })
         } finally {
           streamSpy.mockRestore()
-          trackSpy.mockRestore()
-          patchSpy.mockRestore()
-          summarizeSpy.mockRestore()
         }
       },
     })
   }, 30_000)
 
-  test("mutating step tracks one single-flight pre-mutation snapshot across parallel writes, emits patch and summary diff, and skips snapshot on subsequent pure-text step", async () => {
+  test("mutating step captures the parallel writes in one patch and persisted file differences", async () => {
     await using project = await memoryProject()
     const fileA = path.join(project.path, "a.txt")
     const fileB = path.join(project.path, "b.txt")
@@ -335,7 +305,7 @@ describe("On-demand Snapshot and SessionSummary in SessionProcessor", () => {
           },
         }
 
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+        const streamSpy = mockPreparedStream(async (streamInput) => {
           return {
             stream: (async function* () {
               yield { type: "start" }

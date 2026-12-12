@@ -14,6 +14,7 @@ import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-run
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const model: Provider.Model = {
   id: "capability-search-processor",
@@ -58,7 +59,7 @@ async function processSearch(input: {
   tools: Record<string, import("ai").Tool>
   calls: readonly { callID: string; params: Record<string, unknown> }[]
 }) {
-  const stream = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+  const stream = mockPreparedStream(async (streamInput) => {
     const search = streamInput.tools.capability_search
     if (!search?.execute) throw new Error("Processor test has no capability_search Tool.")
     return {

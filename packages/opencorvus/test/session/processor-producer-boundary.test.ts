@@ -29,9 +29,10 @@ import { AgentTrace } from "@/trace"
 import { completedReadResult } from "../fixture/completed-read-result"
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import { createToolExecutionDeadline } from "@/tool/execution-deadline"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
-// These producer-boundary spies intentionally expose only stream. The unknown
-// intermediate marks that partial fixture boundary, not a complete SDK result.
+// These producer-boundary substitutes expose a local stream through both public
+// request entry points; their partial SDK results are local lifecycle contracts.
 afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
@@ -99,7 +100,7 @@ for (const boundary of ["tool-error", "consumer-error"] as const) {
         const value = await completedReadResult({
           mode: "ask", filePath, session: await Session.get(sessionID), message: processor.message,
         })
-        using stream = spyOn(LLM, "stream").mockImplementation(async () => ({
+        using stream = mockPreparedStream(async () => ({
           stream: (async function* () {
             yield { type: "start" }
             const error = new HostProcessingFaultError("Completed effect transport failed")
@@ -136,7 +137,7 @@ test("real idle retry scopes pending JSON observations to each actual attempt be
       activity: { ...EngineConfig.defaults.activity, session_llm_idle_ms: 150 },
     })
     using backoff = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
-    using stream = spyOn(LLM, "stream").mockImplementation(async (input) => ({
+    using stream = mockPreparedStream(async (input) => ({
       stream: (async function* () {
         const attempt = input.activity?.attempt
         if (attempt !== 0 && attempt !== 1) throw new Error("Expected actual initial or retry attempt")
@@ -345,7 +346,7 @@ test("parallel SDK calls retain their own finite execution owners", async () => 
 test("the SDK wrapper preserves a Tool's direct AsyncIterable output", async () => {
   await processorFixture(async ({ process, processor }) => {
     const observed: string[] = []
-    using provider = spyOn(LLM, "stream").mockImplementation(async (input) => {
+    using provider = mockPreparedStream(async (input) => {
       const value = input.tools.progress!.execute!(
         {},
         { toolCallId: "progress-call", messages: [], abortSignal: input.abort },
@@ -606,7 +607,7 @@ test("processor observation records accepted and rejected current event identiti
     const recorder = spyOn(AgentTrace, "recordLLMStreamObservation").mockImplementation((input) => {
       recorded.push(structuredClone(input)); originalRecord(input)
     })
-    const stream = spyOn(LLM, "stream").mockImplementation(async () => ({ stream: (async function* () {
+    const stream = mockPreparedStream(async () => ({ stream: (async function* () {
       yield { type: "start" }
       yield { type: "reasoning-start", id: "reasoning-one" }
       yield { type: "reasoning-start", id: "reasoning-one" }
@@ -654,7 +655,7 @@ test("abort during an awaited caller hook publishes its immediate hook phase and
       recorded.push(structuredClone(input)); originalRecord(input)
       if (input.phase === "aborted") abortRecorded.resolve()
     })
-    const stream = spyOn(LLM, "stream").mockImplementation(async () => ({ stream: (async function* () {
+    const stream = mockPreparedStream(async () => ({ stream: (async function* () {
       yield { type: "start" }
     })() }) as unknown as Awaited<ReturnType<typeof LLM.stream>>)
     const running = process({}, { onChunk: async () => { hookEntered.resolve(); await hookRelease.promise } })
@@ -686,7 +687,7 @@ test("an aborted current attempt records its exact pending JSON structure throug
       recorded.push(structuredClone(input))
       original(input)
     })
-    const stream = spyOn(LLM, "stream").mockImplementation(async () => ({ stream: (async function* () {
+    const stream = mockPreparedStream(async () => ({ stream: (async function* () {
       yield { type: "start" }
       yield { type: "tool-input-start", id: "complete-input", toolName: "echo" }
       yield { type: "tool-input-delta", id: "complete-input", delta: '{"n":null} \n' }
@@ -720,7 +721,7 @@ test("an aborted current attempt records its exact pending JSON structure throug
 test("a throwing diagnostic trace recorder preserves the original successful processor output", async () => {
   await processorFixture(async ({ process, processor }) => {
     const recorder = spyOn(AgentTrace, "recordLLMStreamObservation").mockImplementation(() => { throw new Error("Owned diagnostic writer failed") })
-    const stream = spyOn(LLM, "stream").mockImplementation(async () => ({ stream: (async function* () {
+    const stream = mockPreparedStream(async () => ({ stream: (async function* () {
       yield { type: "start" }
       yield { type: "text-start", id: "answer" }
       yield { type: "text-delta", id: "answer", text: "Original successful output" }
@@ -754,7 +755,7 @@ for (const boundary of ["complete", "cancel"] as const) {
       const stopRemoved = Bus.subscribe(Message.Event.PartRemoved, ({ properties }) => {
         if (properties.sessionID === sessionID) events.push({ type: "removed", partID: properties.partID })
       })
-      const stream = spyOn(LLM, "stream").mockImplementation(async (input) => ({
+      const stream = mockPreparedStream(async (input) => ({
         stream: (async function* () {
           yield { type: "start" }
           yield { type: "tool-input-start", id: "partial-input", toolName: "echo" }
@@ -849,7 +850,7 @@ test("a delta received during slow draft publication produces a complete latest 
       }
       if (part.state.raw === '{"value":"first-last') latest.resolve()
     })
-    const stream = spyOn(LLM, "stream").mockImplementation(async (input) => ({
+    const stream = mockPreparedStream(async (input) => ({
       stream: (async function* () {
         yield { type: "start" }
         yield { type: "tool-input-start", id: "slow-publication", toolName: "echo" }

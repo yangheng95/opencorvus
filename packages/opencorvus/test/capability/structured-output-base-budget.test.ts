@@ -17,6 +17,7 @@ import {
 import { normalizedProviderToolDefinition } from "../../src/capability/reveal-owner"
 import { capabilityRevealBaseDefinitions } from "../../src/capability/reveal-receipt"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const model: ProviderType.Model = {
   id: "structured-base-budget",
@@ -50,7 +51,7 @@ test("a real structured turn admits StructuredOutput into the immutable revision
       const session = await Session.create({ kind: "assistant", title: "Structured base budget" })
       const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
       let observedBaseChars = 0
-      const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+      const stream = mockPreparedStream(async (input) => {
         const names = Object.keys(input.tools).sort()
         if (!names.includes("StructuredOutput")) {
           return {
@@ -168,7 +169,7 @@ test("a streamed Conversation reads its project file directly on the first model
       const session = await Session.create({ kind: "assistant", title: "Routine first step" })
       const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
       const observed: string[] = []
-      const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+      const stream = mockPreparedStream(async (input) => {
         const read = input.tools.read
         const executeRead = observed.length === 0 && read?.execute
         if (executeRead)

@@ -2,6 +2,7 @@ import type { Tool as AITool, ModelMessage } from "ai"
 import { Log } from "@/util/log"
 import type { Config } from "@/config/config"
 import type { Provider } from "@/provider/provider"
+import type { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
 import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
@@ -9,7 +10,6 @@ import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
 import {
   alreadyCompactedPromptBudgetError,
-  compactionThrashingOverflow,
   estimateTurnRequestBudget,
   hasCompletedCompactionForSource,
   hasPostCompactionMaterialForSource,
@@ -24,7 +24,6 @@ import {
 
 export {
   alreadyCompactedPromptBudgetError,
-  compactionThrashingOverflow,
   compileStructuredOutputPayloadValidator,
   completedCompactionForSource,
   createStructuredOutputTool,
@@ -41,7 +40,6 @@ export {
   structuredOutputToolChoice,
   summarizeModelMessagePayloads,
   validateStructuredOutputPayload,
-  type CompactionThrashingCheck,
   type PredictiveCompactionDecision,
   type ReservedStructuredOutputTool,
   type StructuredOutputPayloadValidator,
@@ -158,9 +156,7 @@ export type PromptFinalMessageSelection =
   | { type: "maintenance-summary"; message: Message.WithParts }
   | { type: "none" }
 
-export function selectPromptFinalMessageFromNewest(
-  messages: Iterable<Message.WithParts>,
-): PromptFinalMessageSelection {
+export function selectPromptFinalMessageFromNewest(messages: Iterable<Message.WithParts>): PromptFinalMessageSelection {
   for (const item of messages) {
     if (item.info.role === "user") return { type: "none" }
     if (item.info.role !== "assistant") continue
@@ -202,7 +198,9 @@ export function continuedUserInputSystem(input: {
       message.info.role === "user" &&
       message.info.author === "user" &&
       compareTimelineOrderKeys(message.info.orderKey ?? timelineMessageOrderKey(message), lastFinishedOrderKey) > 0 &&
-      message.parts.some((part) => part.type === "text" && typeof part.text === "string" && part.text.trim().length > 0),
+      message.parts.some(
+        (part) => part.type === "text" && typeof part.text === "string" && part.text.trim().length > 0,
+      ),
   )
   if (!hasLaterUserText) return
   return "A real user message arrived after the last completed assistant response. Address that message as current input, then continue the active work."
@@ -254,7 +252,7 @@ export type TurnStepPrompt = {
 }
 
 export type TurnStepExecutionResult = {
-  disposition: AgentLoopStepDisposition
+  disposition: AgentLoopStepDisposition | "deferred"
   structuredOutput?: unknown
   assistantError?: Message.Assistant["error"]
   postStepMessages?: Message.WithParts[]
@@ -274,6 +272,7 @@ export type PreparedTurnStep = {
     systemLabels: string[]
     modelMessages: ModelMessage[]
     tools: Record<string, AITool>
+    beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
   }) => Promise<TurnStepExecutionResult>
   readPostStepMessages: () => Promise<Message.WithParts[]>
   stopWithBudgetError: (error: NonNullable<Message.Assistant["error"]>) => Promise<void>
@@ -340,9 +339,9 @@ export namespace AgentLoop {
    *   1. Resolve turn config & max-steps boundary
    *   2. Prepare turn context, tools & optional StructuredOutput reservation
    *   3. Build labeled system + model message projection
-   *   4. Run predictive request-budget & compaction-thrashing gates
+   *   4. Run final prepared request-budget validation
    *   5. Stream LLM + execute tools
-   *   6. Run reactive compaction / thrashing guard and return `"continue"` or `"stop"`
+   *   6. Run reactive compaction / request-budget validation and return `"continue"` or `"stop"`
    */
   export async function executeStep(
     input: ExecuteTurnStepInput,
@@ -384,193 +383,192 @@ export namespace AgentLoop {
         extraSystemBlocks: turnConfig.extraSystemBlocks,
       })
 
-      const budget = estimateTurnRequestBudget({
-        system,
-        modelMessages,
-        tools: prepared.tools,
-        model: turnConfig.model,
-      })
-
-      log.info("context-diagnostics", {
-        step: input.step,
-        providerID: turnConfig.model.providerID,
-        modelID: turnConfig.model.id,
-        contextLimit: turnConfig.model.limit.context,
-        catalogInputLimit: turnConfig.model.limit.input,
-        catalogOutputLimit: turnConfig.model.limit.output,
-        effectiveOutputLimit: budget.effectiveOutputLimit,
-        systemPromptParts: system.length,
-        systemChars: budget.systemChars,
-        systemTokensEst: budget.systemTokensEst,
-        toolCount: budget.toolCount,
-        toolNames: budget.toolNames,
-        messageCount: modelMessages.length,
-        userMsgCount: budget.userMsgCount,
-        assistantMsgCount: budget.assistantMsgCount,
-        messagePayloadChars: budget.messagePayloadChars,
-        toolSchemaChars: budget.toolSchemaChars,
-        totalContentChars: budget.totalContentChars,
-        contentTokensEst: budget.contentTokensEst,
-        mediaCount: budget.mediaCount,
-        mediaCounts: budget.mediaCounts,
-        mediaTokensEst: budget.mediaTokensEst,
-        toolCallCount: budget.toolCallCount,
-        totalTokensEst: budget.totalTokensEst,
-      })
-
-      const predictiveBudget = ContextBudget.predictiveLimit({
-        config: turnConfig.config,
-        model: turnConfig.model,
-      })
-      const usagePressure =
-        input.lastFinished &&
-        input.lastFinished.summary !== true &&
-        ContextBudget.isUsageOverflow({
-          config: turnConfig.config,
-          model: turnConfig.model,
-          tokens: input.lastFinishedRequestTokens ?? input.lastFinished.tokens,
+      const requestState: {
+        budget?: ReturnType<typeof estimateTurnRequestBudget>
+        decision?: { kind: "compact" } | { kind: "stop"; error: NonNullable<Message.Assistant["error"]> }
+      } = {}
+      const deferWithError = (error: NonNullable<Message.Assistant["error"]>) => {
+        requestState.decision = { kind: "stop", error }
+        return false
+      }
+      const beforeRequest = async (request: LLM.PreparedRequest) => {
+        const budget = estimateTurnRequestBudget({
+          system: request.system,
+          modelMessages: request.messages,
+          tools: request.tools,
+          maxOutputTokens: request.maxOutputTokens,
         })
+        requestState.budget = budget
 
-      if (!predictiveBudget) {
-        log.warn("predictive-compaction-skipped-no-budget", {
+        log.info("context-diagnostics", {
           step: input.step,
           providerID: turnConfig.model.providerID,
           modelID: turnConfig.model.id,
-        })
-      } else {
-        const ratio = turnConfig.toolSchemaBudgetRatio ?? parseToolSchemaBudgetRatio()
-        let decision = predictiveCompactionDecision({
-          totalTokensEst: budget.totalTokensEst,
-          limit: predictiveBudget.limit,
-          usableBudget: predictiveBudget.usableBudget,
+          contextLimit: turnConfig.model.limit.context,
+          catalogInputLimit: turnConfig.model.limit.input,
+          catalogOutputLimit: turnConfig.model.limit.output,
+          effectiveOutputLimit: budget.effectiveOutputLimit,
+          systemPromptParts: request.system.length,
+          systemChars: budget.systemChars,
           systemTokensEst: budget.systemTokensEst,
-          toolSchemaTokensEst: budget.toolSchemaTokensEst,
-          messagePayloadTokensEst: budget.messagePayloadTokensEst,
+          toolCount: budget.toolCount,
+          toolNames: budget.toolNames,
+          messageCount: request.messages.length,
+          userMsgCount: budget.userMsgCount,
+          assistantMsgCount: budget.assistantMsgCount,
+          messagePayloadChars: budget.messagePayloadChars,
+          toolSchemaChars: budget.toolSchemaChars,
+          totalContentChars: budget.totalContentChars,
+          contentTokensEst: budget.contentTokensEst,
+          mediaCount: budget.mediaCount,
+          mediaCounts: budget.mediaCounts,
           mediaTokensEst: budget.mediaTokensEst,
-          toolSchemaBudgetRatio: ratio,
+          toolCallCount: budget.toolCallCount,
+          totalTokensEst: budget.totalTokensEst,
         })
-        if (
-          decision.kind === "skip" &&
-          usagePressure &&
-          !compactionThrashingOverflow({
-            messages: input.msgs,
-            sourceUserMessageID: input.lastUser.id,
-            overflowLimit: predictiveBudget.limit,
-          }).thrashing &&
-          (!hasCompletedCompactionForSource(input.msgs, input.lastUser.id) ||
-            hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id))
-        ) {
-          decision = { kind: "compact" }
-        }
 
-        if (decision.kind === "fail-tool-schema") {
-          log.error("predictive-compaction-fail-tool-schema", {
-            step: input.step,
-            toolSchemaChars: budget.toolSchemaChars,
-            toolSchemaTokensEst: budget.toolSchemaTokensEst,
-            usableBudget: predictiveBudget.usableBudget,
-            ratio,
-            toolNames: budget.toolNames,
+        const predictiveBudget = ContextBudget.predictiveLimit({
+          config: turnConfig.config,
+          model: turnConfig.model,
+          effectiveOutputTokens: request.maxOutputTokens,
+        })
+        const usagePressure =
+          input.lastFinished &&
+          input.lastFinished.summary !== true &&
+          ContextBudget.isUsageOverflow({
+            config: turnConfig.config,
+            model: turnConfig.model,
+            tokens: input.lastFinishedRequestTokens ?? input.lastFinished.tokens,
+            effectiveOutputTokens: request.maxOutputTokens,
           })
-          await prepared.stopWithBudgetError(
-            new Message.ToolSchemaBudgetError({
-              message:
-                `Tool schema payload (${budget.toolSchemaChars} chars, estimated ${budget.toolSchemaTokensEst} tokens) exceeds ` +
-                `${Math.round(ratio * 100)}% of model input ` +
-                `budget (${predictiveBudget.usableBudget}). Compaction does not shrink tool ` +
-                `definitions; reduce the agent's tool surface or pick a model ` +
-                `with a larger context window.`,
-              toolSchemaChars: budget.toolSchemaChars,
-              usableBudget: predictiveBudget.usableBudget,
-              ratio,
-              toolNames: budget.toolNames,
-            }).toObject(),
-          )
-          return "stop"
-        }
 
-        if (decision.kind === "fail-prompt-budget") {
-          const nonCompressiblePromptChars = budget.systemChars + budget.toolSchemaChars
-          const topPayloadParts = summarizeModelMessagePayloads(modelMessages)
-          log.error("predictive-compaction-fail-prompt-budget", {
+        if (!predictiveBudget) {
+          log.warn("predictive-compaction-skipped-no-budget", {
             step: input.step,
-            reason: decision.reason,
+            providerID: turnConfig.model.providerID,
+            modelID: turnConfig.model.id,
+          })
+        } else {
+          const ratio = turnConfig.toolSchemaBudgetRatio ?? parseToolSchemaBudgetRatio()
+          let decision = predictiveCompactionDecision({
             totalTokensEst: budget.totalTokensEst,
             limit: predictiveBudget.limit,
             usableBudget: predictiveBudget.usableBudget,
             systemTokensEst: budget.systemTokensEst,
-            toolSchemaChars: budget.toolSchemaChars,
-            messagePayloadChars: budget.messagePayloadChars,
-            topPayloadParts,
-            nonCompressiblePromptChars,
-            toolNames: budget.toolNames,
-          })
-          await prepared.stopWithBudgetError(
-            new Message.PromptBudgetOverflowError({
-              message:
-                `Predictive compaction cannot recover this turn ` +
-                `(reason=${decision.reason}). totalTokensEst=${budget.totalTokensEst} ` +
-                `> limit=${predictiveBudget.limit}; system+tool schemas alone ` +
-                `=${nonCompressiblePromptChars} chars. Either drop tools or ` +
-                `pick a larger-context model.`,
-              systemTokensEst: budget.systemTokensEst,
-              messagePayloadChars: budget.messagePayloadChars,
-              toolSchemaChars: budget.toolSchemaChars,
-              compressibleMessageChars: budget.messagePayloadChars,
-              nonCompressiblePromptChars,
-              usableBudget: predictiveBudget.usableBudget,
-              limit: predictiveBudget.limit,
-              toolNames: budget.toolNames,
-            }).toObject(),
-          )
-          return "stop"
-        }
-
-        if (decision.kind === "compact") {
-          const topPayloadParts = summarizeModelMessagePayloads(modelMessages)
-          log.warn("predictive-compaction-triggered", {
-            step: input.step,
-            totalTokensEst: budget.totalTokensEst,
-            limit: predictiveBudget.limit,
-            threshold: predictiveBudget.threshold,
-            usableBudget: predictiveBudget.usableBudget,
-            messagePayloadChars: budget.messagePayloadChars,
-            topPayloadParts,
-          })
-          const thrashingCheck = compactionThrashingOverflow({
-            messages: input.msgs,
-            sourceUserMessageID: input.lastUser.id,
-            overflowLimit: predictiveBudget.limit,
-            nonCompressibleTokensEst: budget.systemTokensEst + budget.toolSchemaTokensEst,
+            toolSchemaTokensEst: budget.toolSchemaTokensEst,
+            messagePayloadTokensEst: budget.messagePayloadTokensEst,
+            mediaTokensEst: budget.mediaTokensEst,
+            toolSchemaBudgetRatio: ratio,
           })
           if (
-            (hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
-              !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id) &&
-              !hasUncompactedRetainedTailForSource(input.msgs, input.lastUser.id)) ||
-            thrashingCheck.thrashing
+            decision.kind === "skip" &&
+            usagePressure &&
+            (!hasCompletedCompactionForSource(input.msgs, input.lastUser.id) ||
+              hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id))
           ) {
-            await prepared.stopWithBudgetError(
-              alreadyCompactedPromptBudgetError({
-                sourceUserID: input.lastUser.id,
-                reason:
-                  thrashingCheck.reason ??
-                  `Predictive compaction cannot recover this turn because the filtered ` +
-                    `prompt is still estimated at ${budget.totalTokensEst} tokens over ` +
-                    `limit=${predictiveBudget.limit}`,
+            decision = { kind: "compact" }
+          }
+
+          if (decision.kind === "fail-tool-schema") {
+            log.error("predictive-compaction-fail-tool-schema", {
+              step: input.step,
+              toolSchemaChars: budget.toolSchemaChars,
+              toolSchemaTokensEst: budget.toolSchemaTokensEst,
+              usableBudget: predictiveBudget.usableBudget,
+              ratio,
+              toolNames: budget.toolNames,
+            })
+            return deferWithError(
+              new Message.ToolSchemaBudgetError({
+                message:
+                  `Tool schema payload (${budget.toolSchemaChars} chars, estimated ${budget.toolSchemaTokensEst} tokens) exceeds ` +
+                  `${Math.round(ratio * 100)}% of model input ` +
+                  `budget (${predictiveBudget.usableBudget}). Compaction does not shrink tool ` +
+                  `definitions; reduce the agent's tool surface or pick a model ` +
+                  `with a larger context window.`,
+                toolSchemaChars: budget.toolSchemaChars,
+                usableBudget: predictiveBudget.usableBudget,
+                ratio,
+                toolNames: budget.toolNames,
+              }).toObject(),
+            )
+          }
+
+          if (decision.kind === "fail-prompt-budget") {
+            const nonCompressiblePromptChars = budget.systemChars + budget.toolSchemaChars
+            const topPayloadParts = summarizeModelMessagePayloads(request.messages)
+            log.error("predictive-compaction-fail-prompt-budget", {
+              step: input.step,
+              reason: decision.reason,
+              totalTokensEst: budget.totalTokensEst,
+              limit: predictiveBudget.limit,
+              usableBudget: predictiveBudget.usableBudget,
+              systemTokensEst: budget.systemTokensEst,
+              toolSchemaChars: budget.toolSchemaChars,
+              messagePayloadChars: budget.messagePayloadChars,
+              topPayloadParts,
+              nonCompressiblePromptChars,
+              toolNames: budget.toolNames,
+            })
+            return deferWithError(
+              new Message.PromptBudgetOverflowError({
+                message:
+                  `Compaction cannot recover this prepared request ` +
+                  `(reason=${decision.reason}). totalTokensEst=${budget.totalTokensEst} ` +
+                  `> limit=${predictiveBudget.limit}; system+tool schemas alone ` +
+                  `=${nonCompressiblePromptChars} chars. Increase the configured prompt budget or ` +
+                  `compaction threshold within the model's input capacity.`,
                 systemTokensEst: budget.systemTokensEst,
                 messagePayloadChars: budget.messagePayloadChars,
                 toolSchemaChars: budget.toolSchemaChars,
-                systemChars: budget.systemChars,
+                compressibleMessageChars: budget.messagePayloadChars,
+                nonCompressiblePromptChars,
                 usableBudget: predictiveBudget.usableBudget,
                 limit: predictiveBudget.limit,
                 toolNames: budget.toolNames,
-              }),
+              }).toObject(),
             )
-            return "stop"
           }
-          await prepared.onPredictiveCompaction({ assistantMessageID: prepared.assistantMessageID })
-          return "continue"
+
+          if (decision.kind === "compact") {
+            const topPayloadParts = summarizeModelMessagePayloads(request.messages)
+            log.warn("predictive-compaction-triggered", {
+              step: input.step,
+              totalTokensEst: budget.totalTokensEst,
+              limit: predictiveBudget.limit,
+              threshold: predictiveBudget.threshold,
+              usableBudget: predictiveBudget.usableBudget,
+              messagePayloadChars: budget.messagePayloadChars,
+              topPayloadParts,
+            })
+            if (
+              hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
+              !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id) &&
+              !hasUncompactedRetainedTailForSource(input.msgs, input.lastUser.id)
+            ) {
+              return deferWithError(
+                alreadyCompactedPromptBudgetError({
+                  sourceUserID: input.lastUser.id,
+                  reason:
+                    `Predictive compaction cannot recover this turn because the filtered ` +
+                    `prompt is still estimated at ${budget.totalTokensEst} tokens over ` +
+                    `limit=${predictiveBudget.limit}`,
+                  systemTokensEst: budget.systemTokensEst,
+                  messagePayloadChars: budget.messagePayloadChars,
+                  toolSchemaChars: budget.toolSchemaChars,
+                  systemChars: budget.systemChars,
+                  usableBudget: predictiveBudget.usableBudget,
+                  limit: predictiveBudget.limit,
+                  toolNames: budget.toolNames,
+                }),
+              )
+            }
+            requestState.decision = { kind: "compact" }
+            return false
+          }
         }
+
+        return true
       }
 
       const result = await prepared.executeProviderStep({
@@ -578,7 +576,24 @@ export namespace AgentLoop {
         systemLabels,
         modelMessages,
         tools: prepared.tools,
+        beforeRequest,
       })
+      if (result.disposition === "deferred") {
+        input.abort.throwIfAborted()
+        const decision = requestState.decision
+        if (!decision) throw new Error("A deferred Provider request must carry its owned budget decision")
+        if (decision.kind === "stop") {
+          await prepared.stopWithBudgetError(decision.error)
+          return "stop"
+        }
+        await prepared.onPredictiveCompaction({ assistantMessageID: prepared.assistantMessageID })
+        return "continue"
+      }
+      const budget = requestState.budget
+      if (!budget) {
+        if (result.assistantError) return "stop"
+        throw new Error("The Provider adapter must inspect its final prepared request")
+      }
 
       if (structured !== undefined || result.structuredOutput !== undefined) {
         return "stop"
@@ -589,27 +604,22 @@ export namespace AgentLoop {
       if (result.disposition === "compact") {
         const confirmedOverflow = Message.ContextOverflowError.isInstance(result.assistantError)
         const currentMessages = result.postStepMessages ?? (await prepared.readPostStepMessages())
-        const usableBudget = ContextBudget.usable({ config: turnConfig.config, model: turnConfig.model })
-        const overflowLimit = Math.floor(usableBudget * ContextBudget.threshold({ config: turnConfig.config }))
-        const thrashingCheck = compactionThrashingOverflow({
-          messages: currentMessages,
-          sourceUserMessageID: input.lastUser.id,
-          overflowLimit,
-          nonCompressibleTokensEst: budget.systemTokensEst + budget.toolSchemaTokensEst,
+        const usableBudget = ContextBudget.usable({
+          config: turnConfig.config,
+          model: turnConfig.model,
+          effectiveOutputTokens: budget.effectiveOutputLimit,
         })
+        const overflowLimit = Math.floor(usableBudget * ContextBudget.threshold({ config: turnConfig.config }))
         if (
-          (hasCompletedCompactionForSource(currentMessages, input.lastUser.id) &&
-            !hasPostCompactionMaterialForSource(currentMessages, input.lastUser.id) &&
-            !hasUncompactedRetainedTailForSource(currentMessages, input.lastUser.id)) ||
-          thrashingCheck.thrashing
+          hasCompletedCompactionForSource(currentMessages, input.lastUser.id) &&
+          !hasPostCompactionMaterialForSource(currentMessages, input.lastUser.id) &&
+          !hasUncompactedRetainedTailForSource(currentMessages, input.lastUser.id)
         ) {
           const decision = alreadyCompactedPromptBudgetError({
             sourceUserID: input.lastUser.id,
-            reason:
-              thrashingCheck.reason ??
-              (confirmedOverflow
-                ? "Provider reported context overflow"
-                : "Measured request usage exceeded the context threshold"),
+            reason: confirmedOverflow
+              ? "Provider reported context overflow"
+              : "Measured request usage exceeded the context threshold",
             systemTokensEst: budget.systemTokensEst,
             messagePayloadChars: budget.messagePayloadChars,
             toolSchemaChars: budget.toolSchemaChars,

@@ -1,0 +1,239 @@
+import { afterEach, expect, spyOn, test } from "bun:test"
+import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "../src/agent/session-agent-runtime"
+import { Config } from "../src/config/config"
+import { Identifier } from "../src/id/id"
+import { Plugin } from "../src/plugin"
+import { Provider } from "../src/provider/provider"
+import { Instance } from "../src/project/instance"
+import { Session } from "../src/session"
+import { MessageStore } from "../src/session/message-store"
+import { SessionPrompt } from "../src/session/prompt"
+import { SessionProcessor } from "../src/session/processor"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterEach(resetMemoryDatabase)
+
+const target = { providerID: "prepared-budget", modelID: "continuation" }
+const answer = "The local streaming response completed."
+
+async function withProvider(
+  options: { context: number; output: number; budget: number; threshold: number },
+  run: (fixture: { project: string; requests: Record<string, unknown>[] }) => Promise<void>,
+) {
+  const requests: Record<string, unknown>[] = []
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const body = (await request.json()) as Record<string, unknown>
+      requests.push(body)
+      const event = (delta: unknown, finish: string | null) =>
+        `data: ${JSON.stringify({
+          id: "prepared-budget-response",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: target.modelID,
+          choices: [{ index: 0, delta, finish_reason: finish }],
+        })}\n\n`
+      return new Response(
+        event({ role: "assistant", content: answer }, null) + event({}, "stop") + "data: [DONE]\n\n",
+        { headers: { "content-type": "text/event-stream" } },
+      )
+    },
+  })
+  try {
+    await using project = await memoryProject("prepared-request-budget")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateGlobalPatch({
+          compaction: { max_context_tokens: options.budget, threshold: options.threshold },
+          provider: {
+            [target.providerID]: {
+              name: "Local prepared request budget",
+              npm: "@ai-sdk/openai-compatible",
+              api: `http://127.0.0.1:${server.port}/v1`,
+              models: {
+                [target.modelID]: {
+                  name: "Prepared request",
+                  tool_call: true,
+                  modalities: { input: ["text"], output: ["text"] },
+                  limit: { context: options.context, output: options.output },
+                },
+              },
+            },
+          },
+        })
+        await run({ project: project.path, requests })
+      },
+    })
+  } finally {
+    await server.stop(true)
+  }
+}
+
+test("the final system hook is included in the ordinary request pressure decision", async () => {
+  await withProvider({ context: 1_000_000, output: 16_000, budget: 256_000, threshold: 0.6 }, async () => {
+    const session = await Session.create({ kind: "assistant", title: "Prepared budget contract" })
+    const hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output: any) => {
+      if (name === "experimental.chat.system.transform") {
+        output.system.push("SYSTEM_CAPACITY_DETAIL ".repeat(25_000))
+      }
+      return output
+    })
+    try {
+      const reply = await SessionPrompt.prompt({
+        sessionID: session.id,
+        agent: "chat",
+        author: "user",
+        model: target,
+        parts: [{ type: "text", text: "Confirm the final request budget." }],
+      })
+      const expected = {
+        role: "assistant",
+        finish: "error",
+        error: { name: "PromptBudgetOverflowError", data: { limit: 153_600 } },
+        time: { completed: expect.any(Number) },
+      }
+      expect(reply.info).toMatchObject(expected)
+      expect((await MessageStore.get({ sessionID: session.id, messageID: reply.info.id })).info).toMatchObject(expected)
+    } finally {
+      hook.mockRestore()
+    }
+  })
+})
+
+test("the final output reservation admits and streams the same prepared request", async () => {
+  await withProvider({ context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9 }, async ({ requests }) => {
+    const session = await Session.create({ kind: "assistant", title: "Prepared output reservation" })
+    using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output: any) => {
+      if (name === "chat.params") output.maxOutputTokens = 20_000
+      return output
+    })
+    const reply = await SessionPrompt.prompt({
+      sessionID: session.id,
+      agent: "chat",
+      author: "user",
+      model: target,
+      parts: [{ type: "text", text: "Confirm the final output reservation." }],
+    })
+    expect(reply.info).toMatchObject({ finish: "stop", time: { completed: expect.any(Number) } })
+    expect(
+      reply.parts
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join(""),
+    ).toBe(answer)
+    expect(requests).toEqual([expect.objectContaining({ model: target.modelID, stream: true, max_tokens: 20_000 })])
+  })
+})
+
+for (const mode of ["cancel", "resume"] as const) {
+  test(
+    mode === "cancel"
+      ? "cancellation during preparation persists its real completed error before budget handoff"
+      : "a deferred request resumes the same assistant and accepted input identity through a real stream",
+    async () => {
+      await withProvider({ context: 120_000, output: 16_000, budget: 100_000, threshold: 0.9 }, async ({ project }) => {
+        const session = await Session.create({ kind: "assistant", title: "Prepared cancellation" })
+        const user = await Session.updateMessage({
+          id: Identifier.ascending("message"),
+          sessionID: session.id,
+          role: "user",
+          author: "user",
+          agent: "chat",
+          model: target,
+          time: { created: Date.now() },
+        })
+        const assistant = await Session.updateMessage({
+          id: Identifier.ascending("message"),
+          sessionID: session.id,
+          parentID: user.id,
+          acceptedInputMessageIDs: [user.id],
+          role: "assistant",
+          author: "chat",
+          agent: "chat",
+          path: { cwd: project, root: project },
+          ...target,
+          cost: 0,
+          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          time: { created: Date.now() },
+        })
+        if (user.role !== "user" || assistant.role !== "assistant") throw new Error("Actual participant roles required")
+        const controller = new AbortController()
+        const model = await Provider.getModel(target.providerID, target.modelID)
+        const agent = sessionRuntimeFromNativeAgent(
+          await PrimaryAssistantRegistry.get("chat", { config: await Config.get() }),
+        )
+        const processor = SessionProcessor.create({
+          assistantMessage: assistant,
+          sessionID: session.id,
+          model,
+          abort: controller.signal,
+        })
+        const result = await processor.process(
+          {
+            user,
+            agentID: "chat",
+            agent,
+            abort: controller.signal,
+            sessionID: session.id,
+            system: [],
+            tools: {},
+            model,
+            messages: [{ role: "user", content: "Prepare the requested operation." }],
+          },
+          {
+            beforeRequest: async () => {
+              if (mode === "cancel") controller.abort(new DOMException("Cancel prepared request", "AbortError"))
+              return false
+            },
+          },
+        )
+        if (mode === "resume") {
+          expect(result).toBe("deferred")
+          const retained = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+          expect(retained.info).toMatchObject({
+            id: assistant.id,
+            parentID: user.id,
+            acceptedInputMessageIDs: [user.id],
+          })
+          await processor.process({
+            user,
+            agentID: "chat",
+            agent,
+            abort: controller.signal,
+            sessionID: session.id,
+            system: [],
+            tools: {},
+            model,
+            messages: [{ role: "user", content: "Complete the prepared operation." }],
+          })
+          const completed = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
+          expect(completed.info).toMatchObject({
+            id: assistant.id,
+            parentID: user.id,
+            acceptedInputMessageIDs: [user.id],
+            finish: "stop",
+            time: { completed: expect.any(Number) },
+          })
+          expect(
+            completed.parts
+              .filter((part) => part.type === "text")
+              .map((part) => part.text)
+              .join(""),
+          ).toBe(answer)
+          return
+        }
+        expect(result).toBe("stop")
+        expect((await MessageStore.get({ sessionID: session.id, messageID: assistant.id })).info).toMatchObject({
+          role: "assistant",
+          finish: "error",
+          error: { name: "MessageAbortedError" },
+          time: { completed: expect.any(Number) },
+        })
+      })
+    },
+  )
+}

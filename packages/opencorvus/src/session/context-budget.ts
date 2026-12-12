@@ -56,7 +56,11 @@ export namespace ContextBudget {
     return input.config.compaction?.threshold ?? COMPACTION_THRESHOLD_DEFAULT
   }
 
-  export function predictiveLimit(input: { config: Config.Info; model: Provider.Model }) {
+  export function predictiveLimit(input: {
+    config: Config.Info
+    model: Provider.Model
+    effectiveOutputTokens?: number
+  }) {
     if (input.config.compaction?.auto === false) return undefined
     const budget = capacity(input)
     const usableBudget = budget.tokens
@@ -72,6 +76,7 @@ export namespace ContextBudget {
     config: Config.Info
     tokens: Message.Assistant["tokens"]
     model: Provider.Model
+    effectiveOutputTokens?: number
   }) {
     if (input.config.compaction?.auto === false) return false
     return usageCount(input.tokens) >= usable(input) * threshold({ config: input.config })

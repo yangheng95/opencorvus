@@ -90,6 +90,10 @@ export namespace LLM {
 
   export type StreamResult = ReturnType<typeof streamText<ToolSet>>
 
+  export type PreparedStream = PreparedRequest & {
+    start(): Promise<StreamResult>
+  }
+
   export async function applyRequestHooks(
     input: {
       sessionID: string
@@ -240,6 +244,11 @@ export namespace LLM {
   }
 
   export async function stream(input: StreamInput): Promise<StreamResult> {
+    return (await prepare(input)).start()
+  }
+
+  /** Prepare once; budget inspection and transmission consume this exact request. */
+  export async function prepare(input: StreamInput): Promise<PreparedStream> {
     const onUsageRecorded = (await import("@/continuous-goal/store")).captureContinuousGoalUsage(input.sessionID)
     const streamRequest = streamRequestIdentity(input)
     const requestID = streamRequest.requestID
@@ -252,10 +261,6 @@ export namespace LLM {
       .tag("sessionID", input.sessionID)
       .tag("small", (input.small ?? false).toString())
       .tag("agent", input.agentID)
-    l.info("stream", {
-      modelID: input.model.id,
-      providerID: input.model.providerID,
-    })
     const [language, cfg, provider, auth] = await Promise.all([
       Provider.getLanguage(input.model, {
         config,
@@ -368,109 +373,122 @@ export namespace LLM {
       }
     }
 
-    if (AgentTrace.isEnabled()) {
-      const parentSessionID = sessionParentID(input.sessionID)
-      const taskID = taskIDForSession(input.sessionID)
-      if (taskID) {
-        // Composed here rather than in the caller: this is the one place that
-        // holds the exact system array, message array and Tool table that go
-        // out, so a fingerprint taken anywhere else could describe a request
-        // that was never sent. Divergence against the previous call is derived
-        // offline from consecutive trace events, which keeps this hot path
-        // stateless — a per-Session cache of the last fingerprint would be one
-        // more thing to bound and to clean up on Session disposal.
-        const promptComposition = fingerprintPromptComposition({
-          // `composeSystem` intentionally joins the request into the one physical
-          // system string the Provider receives. Keep the pre-join logical parts
-          // here as the diagnostic view, and fingerprint the final joined string
-          // separately so plugins/provider modes cannot create an invisible
-          // physical divergence.
-          system: input.runtimeSystemMode === "complete" ? input.system : system,
-          systemLabels: input.runtimeSystemMode === "complete" ? input.systemLabels : undefined,
-          physicalSystemText: systemText,
-          messages: requestMessages,
-          toolPayloads: toolPayloadTexts(tools),
-        })
-        AgentTrace.recordLLMRequest({
-          promptComposition,
-          sessionID: input.sessionID,
-          parentSessionID,
-          taskID,
-          agentName: input.agentID,
-          agentMode: "runtime",
-          model: { providerID: input.model.providerID, modelID: input.model.id },
-          small: input.small,
-          toolChoice,
-          requestMessageID: requestID,
-          tools: Object.keys(tools),
-        })
-      }
-    }
-
-    const result = streamText({
-      prepareStep: async (step) => {
-        const prepared = await input.prepareStep?.(step)
-        const activeTools = prepared?.activeTools
-          ? Object.fromEntries(prepared.activeTools.map((name) => [name, tools[name]!]))
-          : tools
-        const stepSystem =
-          prepared?.instructions === undefined
-            ? system
-            : typeof prepared.instructions === "string"
-              ? [prepared.instructions]
-              : (Array.isArray(prepared.instructions) ? prepared.instructions : [prepared.instructions]).map(
-                  (message) => message.content,
-                )
-        checkCapacity(prepared?.messages ?? step.messages, activeTools, stepSystem)
-        return prepared
-      },
-      onError(event) {
-        void input.stream?.onError?.(event)
-        const error = Message.fromError(event.error, { providerID: input.model.providerID })
-        Bus.publishOwned(SessionEvents.Error, {
-          sessionID: input.sessionID,
-          orderKey: sessionLifecycleOrderKey(input.sessionID),
-          error,
-          streamRequest,
-        })
-        l.error("stream error", {
-          error,
-        })
-      },
-      // Tool-call repair (name-normalization + discriminated-union legal-value
-      // enumeration) is installed once at the `@/llm/api` streamText wrapper —
-      // single source for every caller (see llm/repair-hint.ts
-      // createToolCallRepair). Do not re-add a per-call repair here.
-      temperature: params.temperature,
-      topP: params.topP,
-      topK: params.topK,
-      providerOptions,
-      activeTools: Object.keys(tools),
-      tools,
-      toolChoice,
-      instructions,
-      maxOutputTokens: params.maxOutputTokens,
-      abortSignal: input.abort,
-      // Disable the wrapper's 5 s default soft timeout — every production
-      // caller owns an LLM-activity boundary (the full Session processor or
-      // collectLLMText for text-only helpers) and composes its signal into
-      // `input.abort`. A second timeout here would race that authority.
-      timeoutMs: false,
-      usagePurpose: "session",
-      usageAttribution: { sessionID: input.sessionID, agentID: input.agentID },
-      onUsageRecorded,
-      headers: requestHeaders,
-      maxRetries: input.retries ?? 0,
-      stopWhen: input.stopWhen,
+    return {
       messages: requestMessages,
-      model: ProviderLLM.wrapModel(language, input.model, options),
-      telemetry: telemetryConfig({
-        enabled: cfg.experimental?.openTelemetry,
-        username: cfg.username,
-        sessionID: input.sessionID,
-      }),
-    })
-    return result
+      system,
+      tools,
+      capacityTokens: capacity.tokens,
+      maxOutputTokens: params.maxOutputTokens ?? maxOutputTokens,
+      async start() {
+        l.info("stream", {
+          modelID: input.model.id,
+          providerID: input.model.providerID,
+        })
+        if (AgentTrace.isEnabled()) {
+          const parentSessionID = sessionParentID(input.sessionID)
+          const taskID = taskIDForSession(input.sessionID)
+          if (taskID) {
+            // Composed here rather than in the caller: this is the one place that
+            // holds the exact system array, message array and Tool table that go
+            // out, so a fingerprint taken anywhere else could describe a request
+            // that was never sent. Divergence against the previous call is derived
+            // offline from consecutive trace events, which keeps this hot path
+            // stateless — a per-Session cache of the last fingerprint would be one
+            // more thing to bound and to clean up on Session disposal.
+            const promptComposition = fingerprintPromptComposition({
+              // `composeSystem` intentionally joins the request into the one physical
+              // system string the Provider receives. Keep the pre-join logical parts
+              // here as the diagnostic view, and fingerprint the final joined string
+              // separately so plugins/provider modes cannot create an invisible
+              // physical divergence.
+              system: input.runtimeSystemMode === "complete" ? input.system : system,
+              systemLabels: input.runtimeSystemMode === "complete" ? input.systemLabels : undefined,
+              physicalSystemText: systemText,
+              messages: requestMessages,
+              toolPayloads: toolPayloadTexts(tools),
+            })
+            AgentTrace.recordLLMRequest({
+              promptComposition,
+              sessionID: input.sessionID,
+              parentSessionID,
+              taskID,
+              agentName: input.agentID,
+              agentMode: "runtime",
+              model: { providerID: input.model.providerID, modelID: input.model.id },
+              small: input.small,
+              toolChoice,
+              requestMessageID: requestID,
+              tools: Object.keys(tools),
+            })
+          }
+        }
+
+        const result = streamText({
+          prepareStep: async (step) => {
+            const prepared = await input.prepareStep?.(step)
+            const activeTools = prepared?.activeTools
+              ? Object.fromEntries(prepared.activeTools.map((name) => [name, tools[name]!]))
+              : tools
+            const stepSystem =
+              prepared?.instructions === undefined
+                ? system
+                : typeof prepared.instructions === "string"
+                  ? [prepared.instructions]
+                  : (Array.isArray(prepared.instructions) ? prepared.instructions : [prepared.instructions]).map(
+                      (message) => message.content,
+                    )
+            checkCapacity(prepared?.messages ?? step.messages, activeTools, stepSystem)
+            return prepared
+          },
+          onError(event) {
+            void input.stream?.onError?.(event)
+            const error = Message.fromError(event.error, { providerID: input.model.providerID })
+            Bus.publishOwned(SessionEvents.Error, {
+              sessionID: input.sessionID,
+              orderKey: sessionLifecycleOrderKey(input.sessionID),
+              error,
+              streamRequest,
+            })
+            l.error("stream error", {
+              error,
+            })
+          },
+          // Tool-call repair (name-normalization + discriminated-union legal-value
+          // enumeration) is installed once at the `@/llm/api` streamText wrapper —
+          // single source for every caller (see llm/repair-hint.ts
+          // createToolCallRepair). Do not re-add a per-call repair here.
+          temperature: params.temperature,
+          topP: params.topP,
+          topK: params.topK,
+          providerOptions,
+          activeTools: Object.keys(tools),
+          tools,
+          toolChoice,
+          instructions,
+          maxOutputTokens: params.maxOutputTokens,
+          abortSignal: input.abort,
+          // Disable the wrapper's 5 s default soft timeout — every production
+          // caller owns an LLM-activity boundary (the full Session processor or
+          // collectLLMText for text-only helpers) and composes its signal into
+          // `input.abort`. A second timeout here would race that authority.
+          timeoutMs: false,
+          usagePurpose: "session",
+          usageAttribution: { sessionID: input.sessionID, agentID: input.agentID },
+          onUsageRecorded,
+          headers: requestHeaders,
+          maxRetries: input.retries ?? 0,
+          stopWhen: input.stopWhen,
+          messages: requestMessages,
+          model: ProviderLLM.wrapModel(language, input.model, options),
+          telemetry: telemetryConfig({
+            enabled: cfg.experimental?.openTelemetry,
+            username: cfg.username,
+            sessionID: input.sessionID,
+          }),
+        })
+        return result
+      },
+    }
   }
 
   export async function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {

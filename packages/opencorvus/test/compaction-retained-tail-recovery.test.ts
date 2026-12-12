@@ -1,4 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
+import { withPreparedRequest } from "./fixture/prepared-request-adapter"
 import { tool } from "ai"
 import z from "zod"
 import { Config } from "@/config/config"
@@ -282,7 +283,7 @@ async function pressure(seed: Setup, mode: "predictive" | "usage" | "provider-ov
       acceptedInputMessageIDs: [source.id],
       abort: new AbortController().signal,
     },
-    adapter,
+    withPreparedRequest(adapter),
   )
   return { outcome, controls, errors }
 }

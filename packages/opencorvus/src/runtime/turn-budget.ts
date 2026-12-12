@@ -180,8 +180,6 @@ export function structuredOutputToolChoice(
 
 const TOOL_SCHEMA_BUDGET_RATIO_DEFAULT = 0.5
 const COMPACTION_MIN_RESIDUE_TOKENS = 1_500
-const COMPACTION_THRASHING_MIN_HEADROOM_RATIO = 0.15
-const COMPACTION_THRASHING_OVERFLOW_REPEAT_CAP = 3
 
 export function parseToolSchemaBudgetRatio(raw?: string): number {
   const value = Number(raw ?? process.env.OPENCORVUS_TOOL_SCHEMA_BUDGET_RATIO ?? "")
@@ -309,109 +307,6 @@ export function hasCompletedCompactionForSource(messages: Message.WithParts[], s
   return completedCompactionForSource(messages, sourceUserMessageID) !== undefined
 }
 
-export type CompactionThrashingCheck = {
-  thrashing: boolean
-  reason?: string
-  completedAutoCount: number
-  completedOverflowCount: number
-  postCompactionBaseTokens?: number
-  overflowLimit: number
-}
-
-export function compactionThrashingOverflow(input: {
-  messages: Message.WithParts[]
-  sourceUserMessageID: string
-  overflowLimit: number
-  nonCompressibleTokensEst?: number
-}): CompactionThrashingCheck {
-  const autoSummaries = input.messages.filter((msg) => {
-    if (msg.info.role !== "assistant") return false
-    if (msg.info.parentID !== input.sourceUserMessageID) return false
-    if (!CompactionHandoff.isValidSummaryMessage(msg.info)) return false
-    const marker = msg.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
-    return marker?.auto === true
-  })
-  const completedAutoCount = autoSummaries.length
-  const completedOverflowCount = autoSummaries.filter((msg) =>
-    msg.parts.some((part) => part.type === "compaction" && part.overflow === true),
-  ).length
-  if (completedAutoCount < 2 || input.overflowLimit <= 0) {
-    return {
-      thrashing: false,
-      completedAutoCount,
-      completedOverflowCount,
-      overflowLimit: input.overflowLimit,
-    }
-  }
-
-  const latestSummary = autoSummaries.at(-1)!
-  const latestSummaryOrderKey = timelineMessageOrderKey(latestSummary)
-  const latestMarker = latestSummary.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
-  const coverage = new Map(latestMarker?.covered_parts?.map((entry) => [entry.messageID, entry]))
-  let postCompactionBaseTokens: number | undefined
-  let postCompactionToolCalls = 0
-  for (const msg of input.messages) {
-    if (msg.info.role !== "assistant" || CompactionHandoff.isValidSummaryMessage(msg.info)) continue
-    const entry = coverage.get(msg.info.id)
-    const matched = entry ? CompactionCoverage.matchingPartIDs(entry, msg) : undefined
-    const isOpenForSource =
-      msg.info.parentID === input.sourceUserMessageID && msg.info.time.completed === undefined
-    if (
-      !entry &&
-      !isOpenForSource &&
-      compareTimelineOrderKeys(timelineMessageOrderKey(msg), latestSummaryOrderKey) <= 0
-    ) {
-      continue
-    }
-    for (const part of msg.parts) {
-      if (matched?.has(part.id)) continue
-      if (part.type === "tool") postCompactionToolCalls += 1
-      if (part.type === "step-finish" && postCompactionBaseTokens === undefined) {
-        const count = ContextBudget.usageCount(part.tokens)
-        if (count > 0) postCompactionBaseTokens = count
-      }
-    }
-  }
-
-  const effectiveBaseTokens = Math.max(postCompactionBaseTokens ?? 0, input.nonCompressibleTokensEst ?? 0)
-  const headroom = Math.max(0, input.overflowLimit - effectiveBaseTokens)
-  const minRequiredHeadroom = Math.floor(input.overflowLimit * COMPACTION_THRASHING_MIN_HEADROOM_RATIO)
-  if (effectiveBaseTokens > 0 && headroom < minRequiredHeadroom) {
-    return {
-      thrashing: true,
-      reason:
-        `Compaction thrashing detected after ${completedAutoCount} auto-compactions for source ` +
-        `${input.sourceUserMessageID}: post-compaction base prompt (${effectiveBaseTokens} tokens) ` +
-        `leaves only ${headroom} tokens below limit=${input.overflowLimit} (<${minRequiredHeadroom} minimum headroom).`,
-      completedAutoCount,
-      completedOverflowCount,
-      postCompactionBaseTokens,
-      overflowLimit: input.overflowLimit,
-    }
-  }
-
-  if (completedOverflowCount >= COMPACTION_THRASHING_OVERFLOW_REPEAT_CAP && postCompactionToolCalls <= 2) {
-    return {
-      thrashing: true,
-      reason:
-        `Compaction thrashing detected after ${completedOverflowCount} overflow compactions for source ` +
-        `${input.sourceUserMessageID} with only ${postCompactionToolCalls} tool call(s) in the latest epoch.`,
-      completedAutoCount,
-      completedOverflowCount,
-      postCompactionBaseTokens,
-      overflowLimit: input.overflowLimit,
-    }
-  }
-
-  return {
-    thrashing: false,
-    completedAutoCount,
-    completedOverflowCount,
-    postCompactionBaseTokens,
-    overflowLimit: input.overflowLimit,
-  }
-}
-
 function hasUncoveredCompactionMaterial(message: Message.WithParts, matched?: ReadonlySet<string>): boolean {
   return message.parts.some(
     (part) =>
@@ -504,7 +399,7 @@ export function estimateTurnRequestBudget(input: {
   system: readonly string[]
   modelMessages: ModelMessage[]
   tools: Record<string, AITool>
-  model: Provider.Model
+  maxOutputTokens: number
 }): TurnRequestBudgetEstimate {
   const systemChars = input.system.reduce((sum, s) => sum + s.length, 0)
   const systemTokensEst = input.system.reduce((sum, s) => sum + Token.estimate(s), 0)
@@ -536,7 +431,7 @@ export function estimateTurnRequestBudget(input: {
   const mediaTokensEst = payloadEstimate.mediaTokensEst
   const mediaCount = Object.values(payloadEstimate.mediaCounts).reduce((sum, count) => sum + count, 0)
   const totalTokensEst = systemTokensEst + contentTokensEst + mediaTokensEst
-  const effectiveOutputLimit = ProviderTransform.maxOutputTokens(input.model)
+  const effectiveOutputLimit = input.maxOutputTokens
 
   return {
     systemChars,

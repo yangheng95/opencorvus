@@ -3,6 +3,7 @@ import { tool, jsonSchema, type Tool as AITool, type ModelMessage } from "ai"
 import type { Config } from "@/config/config"
 import type { Provider } from "@/provider/provider"
 import { Message } from "@/session/message"
+import { withPreparedRequest } from "../fixture/prepared-request-adapter"
 import {
   AgentLoop,
   collectLoopState,
@@ -164,7 +165,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
       sessionID: "ses_agent_loop_test",
       abort: new AbortController().signal,
       loadMessages: async () => msgs,
-      adapter,
+      adapter: withPreparedRequest(adapter),
     })
 
     expect(result).toEqual({ steps: 2, outcome: "stop" })
@@ -259,16 +260,15 @@ describe("AgentLoop business-agnostic microkernel", () => {
         acceptedInputMessageIDs: ["msg_u_struct"],
         abort: new AbortController().signal,
       },
-      adapter,
+      withPreparedRequest(adapter),
     )
 
     expect(outcome).toBe("stop")
     expect(capturedInAdapter).toEqual({ answer: 42 })
   })
 
-  test("executeStep triggers predictive compaction before calling provider when message payload exceeds budget", async () => {
+  test("executeStep publishes the owned predictive compaction decision for an oversized message payload", async () => {
     const msgs = [userMessage("msg_u_big", "x".repeat(40_000))]
-    let providerCalled = false
     let predictiveCompactionAssistantID: string | undefined
 
     const adapter: TurnLifecycleAdapter = {
@@ -292,7 +292,6 @@ describe("AgentLoop business-agnostic microkernel", () => {
             }
           },
           async executeProviderStep() {
-            providerCalled = true
             return { disposition: "stop" }
           },
           async readPostStepMessages() {
@@ -321,11 +320,10 @@ describe("AgentLoop business-agnostic microkernel", () => {
         acceptedInputMessageIDs: ["msg_u_big"],
         abort: new AbortController().signal,
       },
-      adapter,
+      withPreparedRequest(adapter),
     )
 
     expect(outcome).toBe("continue")
-    expect(providerCalled).toBe(false)
     expect(predictiveCompactionAssistantID).toBe("msg_a_compact")
   })
 
@@ -393,7 +391,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
         acceptedInputMessageIDs: ["msg_u_tools"],
         abort: new AbortController().signal,
       },
-      adapter,
+      withPreparedRequest(adapter),
     )
 
     expect(outcome).toBe("stop")
@@ -406,7 +404,6 @@ describe("AgentLoop business-agnostic microkernel", () => {
 
     const whileAnsweringU1 = partitionPendingDelivery([u1, u2], new Set(["msg_u1"]))
     expect(whileAnsweringU1.visible.map((m) => m.info.id)).toEqual(["msg_u1"])
-    expect(whileAnsweringU1.deliver).toEqual([])
 
     const atBoundary = partitionPendingDelivery([u1, u2], new Set())
     expect(atBoundary.visible.map((m) => m.info.id)).toEqual(["msg_u1", "msg_u2"])

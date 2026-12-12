@@ -98,6 +98,7 @@ import { harnessGrantedRefs } from "../src/capability/harness-projection"
 import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 import { createRuntimeToolOwner } from "../src/session/runtime-tool-owner"
 import { testRuntimeToolFactories } from "./fixture/runtime-tool-owner"
+import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 
 const model = {
   id: "tool-result-control-model",
@@ -830,7 +831,7 @@ describe("single Tool-result turn-control protocol", () => {
         const abort = new AbortController().signal
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         const metadata = withImmediateParkToolResultControl({ jobID: "automation_live" })
-        const stream = spyOn(LLM, "stream").mockResolvedValue({
+        const stream = mockPreparedStream(async () => ({
           stream: (async function* () {
             yield { type: "start" }
             yield { type: "tool-call", toolCallId: "call_live_park", toolName: "wait", input: {} }
@@ -845,7 +846,7 @@ describe("single Tool-result turn-control protocol", () => {
             yield { type: "text-delta", id: "text_after_park", text: "must not be consumed" }
             yield { type: "text-end", id: "text_after_park" }
           })(),
-        } as Awaited<ReturnType<typeof LLM.stream>>)
+        } as Awaited<ReturnType<typeof LLM.stream>>))
         try {
           const disposition = await processor.process({
             user,
@@ -2592,7 +2593,7 @@ describe("single Tool-result turn-control protocol", () => {
           choices: ["allow_once", "deny"],
           timeCreated: Date.now(),
         })
-        const stream = spyOn(LLM, "stream").mockRejectedValue(new Error("park recovery must not start a model turn"))
+        const stream = mockPreparedStream(async () => { throw (new Error("park recovery must not start a model turn")) })
         try {
           await SessionLoop.resumePermissionContinuation(request)
           const first = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })

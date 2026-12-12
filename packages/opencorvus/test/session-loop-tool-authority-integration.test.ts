@@ -53,6 +53,7 @@ import { createDispatchLineageOrigin } from "../src/engine/dispatch-lineage"
 import { expertSquadPackageRevisionBinding } from "../src/engine/expert-squad-package-revision-binding"
 import { taskRequestSHA256 } from "../src/orchestrator/dispatch-turn-projection"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
+import { mockPreparedStream } from "./fixture/mock-prepared-stream"
 
 function workerHarness(input: Parameters<typeof PromptProfileResolver.workerHarnessGrants>[0]) {
   const grants = PromptProfileResolver.workerHarnessGrants(input)
@@ -148,7 +149,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         const session = await Session.create({ kind: "assistant", title: "Control direct Task query" })
         const provider = spyOn(Provider, "getModel").mockResolvedValue(model)
         let providerStep = 0
-        const stream = spyOn(LLM, "stream").mockImplementation(async (input) => {
+        const stream = mockPreparedStream(async (input) => {
           providerStep += 1
           if (providerStep === 1) {
             expect(Object.keys(input.tools).sort()).toEqual([
@@ -476,7 +477,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         const evidencePath = path.join(project.path, "session-loop-authority-evidence.txt")
         const toolCallID = "call_session_loop_authority"
         const toolInput = { filePath: evidencePath, content: "session-loop-conversation-authority\n" }
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+        const streamSpy = mockPreparedStream(async (streamInput) => {
           const write = streamInput.tools.write
           if (!write?.execute) throw new Error("SessionLoop did not project the write Tool")
           return {
@@ -757,7 +758,7 @@ describe("SessionLoop Tool execution authority integration", () => {
       directory: project.path,
       fn: async () => {
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(model)
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(
+        const streamSpy = mockPreparedStream(
           async () =>
             ({
               stream: (async function* () {

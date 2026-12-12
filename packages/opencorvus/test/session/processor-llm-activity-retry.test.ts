@@ -19,6 +19,7 @@ import { Database, eq } from "../../src/storage/db"
 import { abortableIterable } from "../../src/util/stream-activity"
 import * as StreamActivity from "../../src/util/stream-activity"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 function providerModel(): Provider.Model {
   return {
@@ -104,7 +105,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
           await new Promise((resolve) => setTimeout(resolve, 25))
           order.push("publication-settled")
         })
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async () => {
+        const streamSpy = mockPreparedStream(async () => {
           attempts += 1
           if (attempts === 1) return {
             stream: (async function* () {
@@ -194,7 +195,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
         let attempts = 0
         const { spy: idleSpy } = shortIdleForAttempts(() => attempts, [1, 3])
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+        const streamSpy = mockPreparedStream(async (streamInput) => {
           attempts += 1
           if (attempts === 1) {
             const stream = (async function* () {
@@ -343,7 +344,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
         let attempts = 0
         const { spy: idleSpy } = shortIdleForAttempts(() => attempts, [1])
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+        const streamSpy = mockPreparedStream(async (streamInput) => {
           attempts += 1
           if (attempts === 1) {
             const stream = (async function* () {
@@ -473,7 +474,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
         let resolveLateSourceResumed!: () => void
         const lateSourceResumed = new Promise<void>((resolve) => (resolveLateSourceResumed = resolve))
         const firstAttemptStartedAt = Date.now()
-        const streamSpy = spyOn(LLM, "stream").mockImplementation(async (streamInput) => {
+        const streamSpy = mockPreparedStream(async (streamInput) => {
           attempts += 1
           if (attempts === 1) {
             firstAttemptSignal = streamInput.abort
@@ -637,7 +638,7 @@ describe("SessionProcessor semantic LLM activity retry", () => {
             await Session.get(event.properties.sessionID)
             observedDeltas.push(event.properties)
           })
-          const streamSpy = spyOn(LLM, "stream").mockImplementation(
+          const streamSpy = mockPreparedStream(
             async () =>
               ({
                 stream: (async function* () {
