@@ -189,11 +189,6 @@ export async function stopChatRequest(): Promise<boolean> {
   return true
 }
 
-/** Retire the visible request owner; accepted HTTP work retains its real settlement. */
-export function retireChatRequestProjection(): void {
-  setChatRequest(null)
-}
-
 function sessionPromptParts(text: string, attachments: any[], metadata: any): any[] {
   const parts: any[] = [
     {
@@ -476,3 +471,4 @@ export async function panelMessage(
 // ── Re-export store accessors used by consumers ──
 
 export { setChatRequest, abortChatRequest, setChatAttachments }
+export { retireChatRequestProjection } from "../store/messages"

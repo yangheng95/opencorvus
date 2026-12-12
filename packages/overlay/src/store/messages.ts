@@ -49,6 +49,13 @@ export function abortChatRequest(): void {
   setStore("chatRequest", null)
 }
 
+/** Navigation cancels preparation. A dispatched request still owns its receipt. */
+export function retireChatRequestProjection(): void {
+  const request = store.chatRequest
+  if (request && !request.messageID) request.controller.abort()
+  setChatRequest(null)
+}
+
 export function setChatAttachments(attachments: any[]): void {
   setStore("chatAttachments", Array.isArray(attachments) ? attachments : [])
 }

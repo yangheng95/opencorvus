@@ -1,6 +1,6 @@
 import { batch } from "solid-js"
 import { clearBoard, setBoardStore, setSelectedSource, boardStore, type BoardSource } from "../store/board"
-import { abortChatRequest, setChatAttachments } from "../store/messages"
+import { abortChatRequest, retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import {
   conversationSessionStore,
   setConversationStore,
@@ -442,7 +442,7 @@ export async function selectConversationSession(options: SelectConversationSessi
     sessionKind: "conversation",
     experience: options.experience,
   }
-  abortChatRequest()
+  retireChatRequestProjection()
   clearComposerModelProjection()
   cancelConversationReplay()
   if (!options.preserveComposerAttachments) setChatAttachments([])

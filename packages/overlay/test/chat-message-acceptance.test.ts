@@ -3,7 +3,7 @@ import { reconcile } from "solid-js/store"
 import { WorkLedgerMissionRow } from "@opencorvus-ai/transport-protocol"
 import { ApiError, captureApiAuthority, configure } from "../src/services/api"
 import { panelMessage, promptSessionMessage, retireChatRequestProjection, stopChatRequest } from "../src/services/chat"
-import { composerDraftStore, composerSubmission, setComposerDraftStore } from "../src/services/composer-draft"
+import { captureComposerDraftRevision, clearComposerDraftRevision, composerDraftStore, composerSubmission, setComposerDraftStore } from "../src/services/composer-draft"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest, type TransportResponse } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
 import { wakeMission } from "../src/services/mission"
@@ -172,8 +172,54 @@ test("Task follow-up retries reuse the authored request and acknowledge the retu
   expect(events).toEqual(["dispatch", "dispatch", "accepted"])
 })
 
-test("confirmed Mission Stop retires the exact dispatched wake identity and retains authored input", async () => {
+function selectMissionExecution() {
   setWorkLedgerRuntimeRows([WorkLedgerMissionRow.parse({ kind: "mission", id: "owned-mission", missionID: "owned-mission", sessionID: "ses_owned", title: "Owned Mission", directory, created: 1, started: 1, updated: 2, pinned: false, interruptible: true, outcome: null, productPillar: "code", taskStats: { total: 0, running: 0, inactive: 0 }, pendingInteractions: 0, tasks: [] })])
+}
+
+test("retiring a Mission during request preparation cancels the pending transport owner", async () => {
+  selectMissionExecution()
+  transport(() => response({ missionID: "owned-mission", sessionID: "ses_owned" }))
+  const sending = promptSessionMessage({
+    sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current",
+  })
+  const signal = messageStore.chatRequest!.controller.signal
+  retireChatRequestProjection()
+  await sending
+  expect(signal.reason).toMatchObject({ name: "AbortError" })
+  expect(composerDraftStore.drafts.current.text).toBe("author input")
+})
+
+test("retiring a dispatched Mission preserves its receipt and the next request owner", async () => {
+  selectMissionExecution()
+  const pending = Promise.withResolvers<TransportResponse>()
+  const dispatched = Promise.withResolvers<void>()
+  transport(request => {
+    request.signal?.addEventListener("abort", () => pending.reject(request.signal?.reason), { once: true })
+    dispatched.resolve()
+    return pending.promise
+  })
+  let source: ReturnType<typeof captureComposerDraftRevision>
+  let consumed: Promise<boolean> | undefined
+  const sending = promptSessionMessage({
+    sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current",
+    onDispatch: () => { source = captureComposerDraftRevision("current") },
+    onAccepted: () => { consumed = clearComposerDraftRevision(source!) },
+  })
+  await dispatched.promise
+  retireChatRequestProjection()
+  setChatRequest({
+    authority: captureApiAuthority(), requestID: "new-owner", controller: new AbortController(),
+    target: { kind: "session", sessionID: "ses_other", directory: "D:/other" },
+  })
+  const receipt = { missionID: "owned-mission", sessionID: "ses_owned", created: false, productPillar: "code" }
+  pending.resolve(response(receipt))
+  expect(await sending).toEqual(receipt)
+  expect(await consumed).toBe(true)
+  expect(messageStore.chatRequest?.requestID).toBe("new-owner")
+})
+
+test("confirmed Mission Stop retires the exact dispatched wake identity and retains authored input", async () => {
+  selectMissionExecution()
   const pending = Promise.withResolvers<TransportResponse>()
   const dispatched = Promise.withResolvers<void>()
   const paths: string[] = []

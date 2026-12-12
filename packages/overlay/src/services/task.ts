@@ -23,7 +23,7 @@ import type { StreamHandle } from "./host-transport"
 import { getHostTransport } from "./host-transport-runtime"
 import { isSelectedTaskSSEConnected, startSSE, stopSSE } from "./sse"
 import { t } from "../utils/i18n"
-import { abortChatRequest, setChatAttachments, messageStore } from "../store/messages"
+import { retireChatRequestProjection, setChatAttachments, messageStore } from "../store/messages"
 import { clearConversationUiState, loadConversationUiStateForSource } from "../store/conversation-ui"
 import {
   loadTasks,
@@ -277,7 +277,7 @@ export async function selectTask(taskID: string, options: SelectTaskOptions): Pr
   // flip taskSwitching=true so the top progress bar appears. Any async work
   // is deferred to the next phase under epoch guard so rapid-fire clicks
   // don't trample each other.
-  abortChatRequest()
+  retireChatRequestProjection()
   clearComposerModelProjection()
   cancelConversationReplay()
   if (!options.preserveComposerAttachments) setChatAttachments([])

@@ -103,7 +103,7 @@ import {
   setSelectedSource,
   type BoardSource,
 } from "./store/board"
-import { abortChatRequest, messageStore, setChatAttachments } from "./store/messages"
+import { retireChatRequestProjection, messageStore, setChatAttachments } from "./store/messages"
 import { loadConversationUiStateForSource } from "./store/conversation-ui"
 import { appStore } from "./store/app"
 import { clearComposerModelProjection, projectComposerModelFromSession } from "./services/composer-model"
@@ -1788,7 +1788,7 @@ async function openMissionSession(
     sessionKind: "mission" as const,
   }
   stopSSE()
-  abortChatRequest()
+  retireChatRequestProjection()
   clearComposerModelProjection()
   cancelConversationReplay()
   setChatAttachments([])

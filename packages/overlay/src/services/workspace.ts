@@ -28,7 +28,7 @@ import {
   type FileEditorCloseHandle,
   type FileDocumentOrigin,
 } from "./file-workbench"
-import { abortChatRequest, setChatAttachments } from "../store/messages"
+import { retireChatRequestProjection, setChatAttachments } from "../store/messages"
 import { clearConversationUiState } from "../store/conversation-ui"
 import { appStore, setAppStore } from "../store/app"
 import { fileReferenceReveal, type FileReference, type FileReferenceLocation } from "../utils/file-reference"
@@ -203,7 +203,7 @@ export function enterSessionWorkspace(): never {
  * Increments workspaceEpoch so any in-flight requests can detect staleness.
  */
 function clearConversationRuntime(cause: string): void {
-  abortChatRequest()
+  retireChatRequestProjection()
   setChatAttachments([])
   cancelConversationReplay()
   clearConversationUiState()
