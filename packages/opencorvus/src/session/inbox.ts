@@ -191,7 +191,7 @@ export namespace SessionInbox {
   }
 
   export function consumePostCancelWakeLatch(sessionID: string): boolean {
-    return postCancelWakeLatches.delete(sessionID)
+    return postCancelWakeLatches.delete(sessionID) && hasPending(sessionID)
   }
 
   export function clearPostCancelWakeLatch(sessionID: string): void {
@@ -199,8 +199,7 @@ export namespace SessionInbox {
   }
 
   export function replayPostCancelWakeIfLatched(sessionID: string, directory: string): boolean {
-    if (!postCancelWakeLatches.delete(sessionID)) return false
-    if (!hasPending(sessionID)) return false
+    if (!consumePostCancelWakeLatch(sessionID)) return false
     postCancelWakeHandler?.(sessionID, directory)
     return true
   }
@@ -361,11 +360,10 @@ export namespace SessionInbox {
         case "moved": {
           const itemID = String(payload.itemID ?? "")
           const rawIndex = typeof payload.toIndex === "number" ? Math.trunc(payload.toIndex) : 0
-          const currentIdx = nextTurn.findIndex((entry) => entry.id === itemID)
-          if (currentIdx < 0) continue
-          const [entry] = nextTurn.splice(currentIdx, 1)
+          const removed = removeByID(itemID)
+          if (!removed) continue
           const clamped = Math.max(0, Math.min(rawIndex, nextTurn.length))
-          nextTurn.splice(clamped, 0, { ...entry!, timeUpdated: event.time_created })
+          nextTurn.splice(clamped, 0, { ...removed.entry, lane: "next_turn", timeUpdated: event.time_created })
           break
         }
         case "promoted": {
@@ -513,8 +511,8 @@ export namespace SessionInbox {
   export function isSessionActive(sessionID: string): boolean {
     // The assistant row covers a single model step. A live local turn also
     // owns the gaps between those rows, including tool and prompt preparation.
-    const owner = SessionPromptState.promptOwner(sessionID)
-    if (owner) return !owner.aborted && SessionStatus.isActive(sessionID)
+    const phase = SessionPromptState.promptPhase(sessionID)
+    if (phase !== "absent") return phase === "open" && SessionStatus.isActive(sessionID)
     return SessionPromptOwner.activeExecution(sessionID) !== undefined
   }
 
@@ -549,7 +547,7 @@ export namespace SessionInbox {
     return state(sessionID).nextStep.length > 0
   }
 
-  export function enqueue(rawInput: EnqueueInput): {
+  export function enqueue(rawInput: EnqueueInput, options?: { deferSteer?: boolean }): {
     item: Entry
     view: View
     deduplicated: boolean
@@ -626,7 +624,7 @@ export namespace SessionInbox {
           time_created: now,
         })
         .run()
-      appendEventInTransaction(db, {
+      const enqueued = appendEventInTransaction(db, {
         sessionID: input.sessionID,
         currentRevision: current.revision,
         kind: "enqueued",
@@ -637,8 +635,20 @@ export namespace SessionInbox {
         },
         now,
       })
+      // The original lane belongs to request identity. Move a deferred steer
+      // atomically so readers only ever see it at the tail of the next turn.
+      const deferred = options?.deferSteer && input.lane === "next_step"
+      if (deferred) {
+        appendEventInTransaction(db, {
+          sessionID: input.sessionID,
+          currentRevision: enqueued.seq,
+          kind: "moved",
+          payload: { itemID, toIndex: current.nextTurn.length },
+          now,
+        })
+      }
       const updated = loadStateInTransaction(db, input.sessionID)
-      const list = input.lane === "next_step" ? updated.nextStep : updated.nextTurn
+      const list = input.lane === "next_step" && !deferred ? updated.nextStep : updated.nextTurn
       const position = list.findIndex((entry) => entry.id === itemID)
       const item = list[position]!
       return {

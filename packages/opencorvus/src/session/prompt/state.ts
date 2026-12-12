@@ -527,8 +527,14 @@ export namespace SessionPromptState {
     }
   }
 
+  export function promptPhase(sessionID: string, directory?: string): "absent" | "open" | "closing" {
+    const owner = existingStateEntryForSession(sessionID, directory).promptState?.[sessionID]
+    if (!owner) return "absent"
+    return owner.abort.signal.aborted || owner.terminating ? "closing" : "open"
+  }
+
   export function hasOwnedPrompt(sessionID: string, directory?: string): boolean {
-    return Boolean(existingStateEntryForSession(sessionID, directory).promptState?.[sessionID])
+    return promptPhase(sessionID, directory) !== "absent"
   }
 
   export function hasOwnedPromptInAnyDirectory(sessionID: string): boolean {

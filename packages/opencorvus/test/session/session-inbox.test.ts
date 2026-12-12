@@ -157,6 +157,111 @@ describe("SessionInbox durable reducer and operations", () => {
 })
 
 describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", () => {
+  test.each(["park", "resume", "send_now", "enqueue"])("honors %s while a cancelled inbox owner is releasing", async (action) => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Resume during Stop" })
+        const target = { sessionID: session.id, directory: session.directory }
+        const started = Promise.withResolvers<void>()
+        const release = Promise.withResolvers<void>()
+        const inputs: string[] = []
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(mockProviderModel())
+        const defaultSpy = spyOn(Provider, "defaultModel").mockResolvedValue(testModel)
+        const processorSpy = spyOn(SessionProcessor, "create").mockImplementation(((input: any) => ({
+          message: input.assistantMessage,
+          process: withPreparedProcessorStep(async ({ abort }) => {
+            const messages = await Session.messages({ sessionID: session.id })
+            const text = messages.findLast((m) => m.info.role === "user")!.parts.find((p) => p.type === "text")!.text
+            inputs.push(text)
+            if (inputs.length === 1) {
+              started.resolve()
+              await release.promise
+              abort.throwIfAborted()
+            }
+            await Session.updatePart({
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: input.assistantMessage.id,
+              type: "text",
+              text: `reply to ${text}`,
+            })
+            input.assistantMessage.finish = "stop"
+            input.assistantMessage.time.completed = Date.now()
+            await Session.updateMessage(input.assistantMessage)
+            return "stop" as const
+          }),
+        })) as any)
+        try {
+          const enqueue = (text: string) =>
+            SessionInboxRunner.enqueueAndWake({ ...target, model: testModel, parts: [{ type: "text", text }] })
+          enqueue("initial")
+          enqueue("first")
+          await started.promise
+          const second = enqueue("second")
+          const stopping = SessionInboxRunner.abortSession({
+            session,
+            origin: createExecutionCancellationOrigin({
+              actor: "user",
+              source: "session.abort",
+              surface: "session",
+              reason: "Stop",
+              targetSessionID: session.id,
+            }),
+          })
+          expect(SessionInbox.view(session.id).parked).toBe(true)
+          const order = ["first", "second"]
+          const steer: Parameters<typeof SessionInboxRunner.enqueueAndWake>[0] = {
+            ...target,
+            model: testModel,
+            requestID: "during-stop",
+            lane: "next_step",
+            parts: [{ type: "text", text: "third" }],
+          }
+          if (action === "resume") {
+            expect(SessionInboxRunner.resumeParked(target).resumed).toBe(true)
+          } else if (action === "send_now") {
+            expect(SessionInboxRunner.sendNow({ ...target, itemID: second.item.id }).mode).toBe("resumed")
+            order.reverse()
+          } else if (action === "enqueue") {
+            expect(SessionInboxRunner.enqueueAndWake(steer)).toMatchObject({
+              item: { lane: "next_turn", textPreview: "third" },
+              position: 2,
+            })
+            order.push("third")
+          }
+          release.resolve()
+          await stopping
+          await SessionInboxRunner.waitForDrainForTest(session.id)
+          if (action === "enqueue") {
+            expect(SessionInboxRunner.enqueueAndWake(steer)).toMatchObject({ deduplicated: true, position: -1 })
+            expect(() => SessionInboxRunner.enqueueAndWake({ ...steer, lane: "next_turn" }))
+              .toThrow(SessionInbox.RequestConflictError)
+          }
+          if (action === "park") {
+            expect(SessionInbox.view(session.id)).toMatchObject({
+              parked: true,
+              nextTurn: [{ textPreview: "first" }, { textPreview: "second" }],
+            })
+            SessionInboxRunner.resumeParked(target)
+            await SessionInboxRunner.waitForDrainForTest(session.id)
+          }
+          expect(inputs).toEqual(["initial", ...order])
+          const replies = (await Session.messages({ sessionID: session.id }))
+            .filter((m) => m.info.role === "assistant" && m.info.finish === "stop")
+            .flatMap((m) => m.parts.filter((p) => p.type === "text").map((p) => p.text))
+          expect(replies).toEqual(order.map((text) => `reply to ${text}`))
+        } finally {
+          release.resolve()
+          modelSpy.mockRestore()
+          defaultSpy.mockRestore()
+          processorSpy.mockRestore()
+        }
+      },
+    })
+  }, 30_000)
+
   test("delivers mid-turn next_step steer before turn end, enforces one-send-one-turn, parks on Stop, and resumes explicitly", async () => {
     await using project = await memoryProject()
     await Instance.provide({

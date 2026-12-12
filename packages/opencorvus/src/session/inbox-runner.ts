@@ -23,7 +23,11 @@ export namespace SessionInboxRunner {
    * SessionInbox work under an independent initialized Project owner.
    */
   export function scheduleDrain(sessionID: string, directory: string): void {
-    if (activeDrains.has(sessionID)) return
+    if (activeDrains.has(sessionID)) {
+      // The prompt may already be released while its project is still unwinding.
+      SessionInbox.latchPostCancelWake(sessionID)
+      return
+    }
     const reservation = RuntimeExecutionSettlement.reserve("session_wake_loop", `session-inbox-drain:${sessionID}`)
     let promptOwner: AbortSignal | undefined
     reservation.onCancel((reason) => {
@@ -45,8 +49,8 @@ export namespace SessionInboxRunner {
       }
     })
 
-    const run = Promise.resolve()
-      .then(async () => {
+    const drain = async () => {
+      try {
         await runWithInitializedIndependentProject({
           directory,
           signal: reservation.signal,
@@ -56,6 +60,8 @@ export namespace SessionInboxRunner {
                 sessionID,
                 (owner) => {
                   promptOwner = owner
+                  // Submissions before the first owner arrived belong to this run.
+                  SessionInbox.clearPostCancelWakeLatch(sessionID)
                 },
                 () =>
                   SessionPrompt.loop({
@@ -67,8 +73,7 @@ export namespace SessionInboxRunner {
             }
           },
         })
-      })
-      .catch((error) => {
+      } catch (error) {
         if (isExecutionCancellationError(error) || isExecutionCancellationError(reservation.signal.reason)) {
           log.info("session inbox drain cancelled", { sessionID })
           return
@@ -77,10 +82,23 @@ export namespace SessionInboxRunner {
           sessionID,
           error: error instanceof Error ? error.message : String(error),
         })
-      })
-      .finally(() => {
+      }
+    }
+
+    const run = Promise.resolve().then(async () => {
+      try {
+        do {
+          await drain()
+        } while (
+          !reservation.signal.aborted &&
+          !SessionPromptState.hasOwnedPrompt(sessionID, directory) &&
+          SessionInbox.consumePostCancelWakeLatch(sessionID)
+        )
+      } finally {
+        // Do not yield between the last wake check and retiring this driver.
         if (activeDrains.get(sessionID) === run) activeDrains.delete(sessionID)
-      })
+      }
+    })
 
     activeDrains.set(sessionID, run)
     reservation.settleWith(run)
@@ -102,29 +120,15 @@ export namespace SessionInboxRunner {
     deduplicated: boolean
     position: number
   } {
-    const wakeup = input.wakeup !== false
-    const ownerSignal = SessionPromptState.promptOwner(input.sessionID)
-    const terminating = SessionPromptState.TestHooks.isPromptTerminating(input.sessionID, input.directory)
-    const wakingAfterAbort = wakeup && (ownerSignal?.aborted === true || terminating)
-    const resolvedLane: SessionInbox.Lane = wakingAfterAbort ? "next_turn" : (input.lane ?? "next_turn")
-
-    const result = SessionInbox.enqueue({
-      sessionID: input.sessionID,
-      requestID: input.requestID,
-      lane: resolvedLane,
-      sourceKind: input.sourceKind,
-      author: input.author,
-      agent: input.agent,
-      model: input.model,
-      parts: input.parts,
-      metadata: input.metadata,
-    })
+    const { directory, wakeup = true, ...submission } = input
+    const deferWake = wakeup && SessionPromptState.promptPhase(input.sessionID, directory) === "closing"
+    const result = SessionInbox.enqueue(submission, { deferSteer: deferWake })
 
     // A transport replay acknowledges the original submission. A later Stop
     // still owns the queue, including while its prompt is being released.
     if (!wakeup || result.deduplicated) return result
 
-    if (wakingAfterAbort) {
+    if (deferWake) {
       SessionInbox.latchPostCancelWake(input.sessionID)
       return result
     }
@@ -144,13 +148,16 @@ export namespace SessionInboxRunner {
     view: SessionInbox.View
   } {
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
-    SessionInbox.clearPostCancelWakeLatch(input.sessionID)
     if (!SessionInbox.hasPending(input.sessionID)) {
+      SessionInbox.clearPostCancelWakeLatch(input.sessionID)
       return { resumed: false, view: SessionInbox.view(input.sessionID) }
     }
-    const active = SessionInbox.isSessionActive(input.sessionID)
-    const localOwner = SessionPromptState.hasOwnedPrompt(input.sessionID, input.directory)
-    if (!active && !localOwner) {
+    const phase = SessionPromptState.promptPhase(input.sessionID, input.directory)
+    if (phase === "closing") {
+      // A closing loop cannot consume a standby notification. Its release
+      // will replay this explicit resume just like a newly accepted input.
+      SessionInbox.latchPostCancelWake(input.sessionID)
+    } else if (phase === "absent" && !SessionInbox.isSessionActive(input.sessionID)) {
       scheduleDrain(input.sessionID, input.directory)
     } else {
       SessionInbox.notifyWake(input.sessionID)

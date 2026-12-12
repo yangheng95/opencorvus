@@ -564,8 +564,10 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 
 - **双车道模型**：`next_turn`（按一次发送一轮 `one-send-one-turn` 顺序排队）与 `next_step`（安全步边界中途引导，不强杀在途 LLM 流或运行中工具，在最近 `SessionLoop` 步边界原子认领并物化为带 `deliveryLane: "next_step"` 标记的规范用户消息）。
 - **原子准入与崩溃自愈**：`claimAndAdmitSessionInbox` 先按当前 `SessionPromptOwner` 代次认领，再在同一 SQLite immediate transaction 内写入规范用户 `Message`/`Part` 并追加 `admitted` 事件；准入前若取消或失败则追加 `returned` 将原条目归还 `next_turn` 队头；若持有认领的进程异常退出，后续读/唤醒通过 `SessionPromptOwner.observation === "dead_or_reused"` 确定性回收认领。
-- **停止即驻留（Park on Stop）**：`POST /session/:sessionID/abort` 默认保留队列（`clearInbox !== true`），取消当前执行后未准入条目进入 `parked: true` 驻留态，不自动续跑，等待用户在队列面板或 API 显式执行单条立即发送（`send_now`）、恢复全部（`POST /session/:sessionID/inbox/resume`）或清空（`DELETE /session/:sessionID/inbox`）；若取消收尾窗口内到达新的主动提交，通过 `wakingAfterAbort` 锁存并在旧执行真正释放后重放一次唤醒。
+- **停止即驻留（Park on Stop）**：`POST /session/:sessionID/abort` 默认保留队列（`clearInbox !== true`），取消当前执行后未准入条目进入 `parked: true` 驻留态，不自动续跑，等待用户在队列面板或 API 显式执行单条立即发送（`send_now`）、恢复全部（`POST /session/:sessionID/inbox/resume`）或清空（`DELETE /session/:sessionID/inbox`）。
+- **释放期间的唤醒**：当前执行已取消或已关闭接收时，恢复全部、立即发送和新的主动输入共用一次释放后唤醒。立即发送先把选定的待处理下一轮移至队首。若独立项目的旧驱动仍在收尾，保留唤醒直到该驱动可再次接管。驱动启动前的多次提交在接管时合并，后续单独停止仍会驻留。进程重启按持久队列显式恢复。
 - **接收回执幂等**：同一会话已接受的相同 `requestID` 与内容重试时，返回原条目身份及当前队列投影。重试已准入、仍排队或已移除的条目都保留停止后的驻留状态，取消收尾也只有新提交可以登记后续唤醒。同一标识的不同内容仍返回 `SessionInboxRequestConflictError`。
+- **更正请求身份**：收尾期间提交的 `next_step` 仍以调用方的原始车道参与去重。接收和移到 `next_turn` 队尾以 `enqueued`、`moved` 在同一事务中记录，读者只看到最终队列。后续重放不受归属释放、编辑、提升或移动的时点影响。
 - **交互提交保序**：支持Inbox的当前Session在运行、正在停止或已有待处理输入时，输入框继续通过唯一Inbox准入；已有待处理事实同时包含该Session的规范两车道及尚在提交的请求。停止时本地transport请求被移除、活动控件暂时消失或`parked`尚未变化，都不能让后来输入直接物化并越过队头。停止/驻留期间默认下一轮；仅真正运行时保留用户的queue/steer选择。完全idle且没有待处理输入时才使用普通立即准入，其他Session/Project的队列不参与当前输入选择。
 - **队列原文编辑**：纯文本待处理输入使用唯一多行原文编辑器，保留正文换行和首尾空白；非空校验不改写实际提交文本。Enter保存、Shift+Enter换行，输入法合成中的Enter保持原生行为；取消编辑保留上次已保存的Inbox正文。预览压缩空白只用于显示摘要，不得回写编辑内容；含附件条目继续遵守既有不可行内编辑契约。
 - **Continuous Goal 礼让**：当目标会话 `SessionInbox.hasPending(sessionID)` 为真时，`goalContinuationFrontier` 暂缓自动续轮，避免自主目标循环抢跑人类排队或驻留输入。
