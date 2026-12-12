@@ -7711,8 +7711,12 @@ returns the notes scrollport to its beginning on an actual page change; same-pag
 reading survives resize and language updates, and disposal removes that handler.
 Native notes labels and their empty
 placeholder use the interface language while author text and line breaks remain
-original. Theme tokens style that native region, and expanded stages retain its
-75-percent width boundary so the adjacent notes stay within the same Frame.
+original. Theme tokens style that native region. Inline and narrow expanded
+presentations reserve room for scrolling notes beneath the stage. Wide expanded
+frames allocate 75 percent of their width to the stage and 25 percent to notes.
+Native navigation and the page counter share a centered row below the slide,
+clear of its contents and independent of the slide background.
+The artifact title and action group wrap independently within the frame.
 Markdown tables inside authored slides inherit the stage's text size; the shared
 chat-table caption scale does not override presentation reading size.
 Render-backed PowerPoint slides contain the exact OfficeCLI image without a

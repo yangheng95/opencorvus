@@ -116,7 +116,33 @@
   font-size: inherit;
 }
 
-.msg-artifact-presentation .speaker-notes {
+.msg-artifact[data-artifact-renderer="Presentation"] {
+  container: presentation-frame / inline-size;
+}
+
+/* Reserve space outside the slide itself for Reveal's native controls. */
+.msg-artifact[data-artifact-renderer="Presentation"] > .msg-artifact__body {
+  --presentation-nav-height: calc(36px * var(--ui-scale));
+  --presentation-notes-height: min(22dvh, calc(132px * var(--ui-scale)));
+  box-sizing: border-box;
+  padding-bottom: var(--presentation-nav-height);
+}
+
+.msg-artifact[data-artifact-renderer="Presentation"] > .msg-artifact__body:has(> .show-notes) {
+  padding-bottom: calc(var(--presentation-nav-height) + var(--presentation-notes-height));
+}
+
+.msg-artifact__body > .reveal.msg-artifact-presentation {
+  max-width: 100%;
+  max-height: none;
+  overflow: visible;
+}
+
+.msg-artifact-presentation.show-notes > .speaker-notes {
+  top: calc(100% + var(--presentation-nav-height));
+  left: 0;
+  width: 100%;
+  height: var(--presentation-notes-height);
   padding: var(--ui-gap-lg);
   border-top: var(--oc-border-width) solid var(--border);
   border-radius: 0 0 var(--oc-radius-medium) var(--oc-radius-medium);
@@ -144,8 +170,53 @@
   outline-offset: calc(-2px * var(--ui-scale));
 }
 
-.msg-artifact-presentation .controls {
-  color: var(--accent) !important;
+.reveal.msg-artifact-presentation > .controls,
+.reveal.msg-artifact-presentation > .slide-number {
+  top: 100%;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  height: var(--presentation-nav-height);
+  color: var(--text);
+}
+
+.reveal.msg-artifact-presentation > .slide-number {
+  padding: 0;
+  background: transparent;
+  font: var(--ui-font-weight-medium) var(--ui-font-secondary) / var(--presentation-nav-height) var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+.reveal.msg-artifact-presentation > .controls {
+  width: calc(152px * var(--ui-scale));
+}
+
+.reveal.msg-artifact-presentation > .controls :is(.navigate-left, .navigate-right) {
+  display: grid;
+  place-items: center;
+  width: var(--presentation-nav-height);
+  height: var(--presentation-nav-height);
+  top: 0;
+  bottom: auto;
+  right: 0;
+  border-radius: var(--oc-radius-soft);
+  font-size: calc(var(--ui-font-body) / 3);
+}
+
+.reveal.msg-artifact-presentation > .controls .navigate-left {
+  left: 0;
+  right: auto;
+}
+
+.reveal.msg-artifact-presentation > .controls button.enabled:is(:hover, :focus-visible) {
+  background: var(--surface-inset);
+  opacity: 1;
+}
+
+.reveal.msg-artifact-presentation > .controls button:focus-visible {
+  outline: var(--oc-border-width) solid var(--accent);
+  outline-offset: calc(-2px * var(--ui-scale));
 }
 
 .msg-artifact-presentation .progress {
@@ -160,6 +231,21 @@
   aspect-ratio: auto;
 }
 
-.msg-artifact[data-artifact-workspace]:popover-open .msg-artifact-presentation.show-notes {
-  max-width: 75%;
+@container presentation-frame (width >= 52rem) {
+  .msg-artifact[data-artifact-workspace]:popover-open .msg-artifact__body:has(> .msg-artifact-presentation.show-notes) {
+    padding-bottom: var(--presentation-nav-height);
+  }
+
+  .msg-artifact[data-artifact-workspace]:popover-open .msg-artifact-presentation.show-notes {
+    max-width: 75%;
+  }
+
+  .msg-artifact[data-artifact-workspace]:popover-open .msg-artifact-presentation.show-notes > .speaker-notes {
+    top: 0;
+    left: 100%;
+    width: calc(100% / 3);
+    height: calc(100% + var(--presentation-nav-height));
+    border-top: 0;
+    border-left: var(--oc-border-width) solid var(--border);
+  }
 }
