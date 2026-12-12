@@ -310,7 +310,7 @@ function ExecutionToolIdentity(props: {
       <span class="msg-transcript-disclosure__label msg-work-details__tool-name" title={props.tool.name}>{props.tool.label}</span>
       <Show when={detail()}>
         <span class="msg-disclosure-dot" aria-hidden="true" />
-        <span class="msg-work-details__tool-detail" data-tool={props.tool.name}>{detail()}</span>
+        <span class="msg-work-details__tool-detail" data-tool={props.tool.name} data-status={props.tool.status}>{detail()}</span>
       </Show>
     </>
   )
@@ -329,17 +329,15 @@ function ExecutionEventRun(props: PartCollectionProps) {
   const pendingCount = () => tools().filter((tool) => tool.status === "pending").length
   const runningCount = () => tools().filter((tool) => tool.status === "running").length
   const activeCount = () => pendingCount() + runningCount()
-  const errorCount = () => tools().filter((tool) => tool.status === "error" && !tool.cancelled).length
-  const cancelledCount = () => tools().filter((tool) => tool.cancelled).length
+  const errorCount = () => tools().filter((tool) => tool.status === "error").length
+  const cancelledCount = () => tools().filter((tool) => tool.status === "cancelled").length
   const nonzeroExitCount = () => tools().filter((tool) => tool.commandExitCode !== undefined && tool.commandExitCode !== 0).length
   const number = (count: number) => count.toLocaleString(localeTag())
   const active = () => Boolean(props.streaming && activeCount() > 0)
   const hasVisibleStatus = () => Boolean(pendingCount() || runningCount() || errorCount() || cancelledCount() || nonzeroExitCount())
   const summary = () => [
     tools().length > 1 ? t("card.activity.tools", { count: number(tools().length) }) : "",
-    latest()
-      ? tools().length > 1 ? latest()!.label : toolIdentitySummary(latest()!)
-      : t("transcript.execution_patch", { count: props.parts.length }),
+    latest() ? toolIdentitySummary(latest()!) : t("transcript.execution_patch", { count: props.parts.length }),
     pendingCount() ? t("tool.group_receiving_input", { count: number(pendingCount()) }) : "",
     runningCount() ? t("tool.group_running", { count: number(runningCount()) }) : "",
     errorCount() ? t("tool.group_errors", { count: number(errorCount()) }) : "",
@@ -352,7 +350,6 @@ function ExecutionEventRun(props: PartCollectionProps) {
       data-expanded={expanded() ? "true" : "false"}
       data-multiple-tools={tools().length > 1 ? "true" : undefined}
       data-active={active() ? "true" : undefined}
-      data-has-error={errorCount() > 0 ? "true" : undefined}
     >
       <Button
         type="button"

@@ -497,8 +497,7 @@
 }
 
 .msg-assistant-error[data-cancelled="true"] {
-  background: var(--surface-inset);
-  border-color: var(--border);
+  box-shadow: none;
   color: var(--text-soft);
 }
 
@@ -3922,10 +3921,6 @@ button.msg-source-chip .msg-source-chip__filename {
   color: var(--accent-fg);
 }
 
-.msg-work-details[data-has-error="true"] > .oc-button[data-ui="work-details-toggle"] .msg-work-details__tool-detail {
-  color: var(--bad);
-}
-
 .msg-transcript-disclosure__marker {
   display: inline-flex;
   flex: none;
@@ -3997,6 +3992,10 @@ button.msg-source-chip .msg-source-chip__filename {
   color: inherit;
   font-family: var(--font);
   font-weight: var(--ui-font-weight-body);
+}
+
+.msg-work-details__tool-detail[data-status="error"] {
+  color: var(--bad);
 }
 
 .msg-work-details

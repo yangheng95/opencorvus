@@ -3872,7 +3872,8 @@ a separate display-only message. Historical messages retain their original
 ordering and content.
 
 Consecutive Tool/Patch runs have one chronological disclosure, labelled by the
-latest actual Tool name and its summary. One expansion directly exposes all
+latest actual Tool name and its summary. A detail's error styling belongs to
+that invocation. Failure counts still cover the whole run. One expansion directly exposes all
 results in order; multiple results have static identities rather than nested
 per-Tool toggles. The shared identity row reserves the Tool name's intrinsic
 width, capped at 220 scaled pixels. When a detail is present, the name is also
@@ -9505,4 +9506,7 @@ localized explanation and optional original token estimates follow the current
 interface language at render time. The original diagnostic remains in Details;
 rendering does not publish a summary, change a control outcome or alter messages.
 Other Provider error reasons remain directly readable. Cancellation keeps its
-existing neutral display and original diagnostic format.
+neutral display and original diagnostic format. Cancelled tool calls use a
+single cancelled presentation in group counts, expanded rows and detail cards.
+Their summary keeps the invocation identity and the localized status. The
+original cancellation reason remains available in the diagnostic details.

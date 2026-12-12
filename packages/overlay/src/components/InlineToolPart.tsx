@@ -758,8 +758,8 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
           </Show>
           <Show when={status() === "error" && error()}>
             <Feedback
-              tone={display().cancelled ? "neutral" : "error"}
-              title={display().cancelled ? display().statusLabel : failure().headline}
+              tone={display().status === "cancelled" ? "neutral" : "error"}
+              title={display().status === "cancelled" ? display().statusLabel : failure().headline}
               actions={(
                 <Show when={failure().diagnostic}>
                   <Button

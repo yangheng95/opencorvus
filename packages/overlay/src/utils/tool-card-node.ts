@@ -48,7 +48,7 @@ export function toolToCardNode(part: any): CardNode {
     id,
     kind: "tool",
     stage: key,
-    status,
+    ...(status === "cancelled" ? { status: "completed" as const, terminalReason: "aborted" as const } : { status }),
     title,
     subtitle: args || undefined,
     parts: [],

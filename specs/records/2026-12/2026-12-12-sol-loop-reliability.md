@@ -92,3 +92,13 @@
 - 前台页面用 6.2 Sol 执行 55 秒命令并排队 B92。用同样的停止、驻留读取与显式恢复请求，8 毫秒读到驻留，11 毫秒受理，停止返回时已认领，版本 9 至 11，页面一次交付 B92。随后页面启动 35 秒命令，排队 60 秒命令并点击停止，第二条按预期暂停。手动恢复后，在独立队列驱动命令内排入 C93、D94。重叠停止与指定 D94 立即发送，7 毫秒观察到驻留，18 毫秒收到队首调换，120 毫秒旧轮停止完成。第 17 至 21 条事件为移动、两组认领与准入。界面和数据库显示旧轮已取消，D94、C93 各完成一次。
 - 更正请求身份回归修改前命中 SessionInboxRequestConflictError。改后对照实际服务，48 秒命令期间已排队 G97，取消后 10 毫秒读到驻留，26 毫秒受理更正 H98 并延后到下一轮，188 毫秒停止完成，220 毫秒同请求重试返回 200、deduplicated=true、位置 0。版本 29 与 30 同时记录接收和移至队尾，随后分别交付 G97、H98。可见界面确认。再次重启后重放同一请求得到去重位置 -1，改变车道保持 409，两次均保持版本 34 和会话 39 条消息。
 - 聚焦 session-inbox、inbox-activity、session-loop-execution-occurrence、execution-cancellation-lifecycle、session-inbox-routes、single-agent-and-squad-recovery-stress 共 28 项通过。更正身份修复后重跑队列、路由、活动及 session-inbox-migration 共 12 项通过，含保留数据升级、重新打开。docs:check、check:architecture-index 和后端类型检查通过。只验证了停止与恢复时的当前服务进程，未将授权跨服务重启自动续跑，未改写已经组织完成的项目记忆。
+
+## 第五轮 Recall 与实施方案
+
+- 继续按用户要求做中文与英文桌面实测。第四轮交付前后都有截图，在 G97 前一轮主动停止的命令，英文与中文的已停止卡都有红色条，切成中文展开后工具行和工具结果再次显示红条，两处直接显示英文 session aborted。命令身份在摘要中被原因覆盖。实际工具与消息分别存在结构化 MessageAbortedError，D94 与 G97 等后续输入都已正常交付。
+- 已读 07-panel 的取消中性展示和原诊断合同、12 月 12 日 visual-e2e-audit-round2、AssistantMessageFailure、CardHeader、CardHeaderChrome、CardParts、InlineToolPart、tree-writer 和 messages 样式。检索取消显示、ToolDisplayStatus、ToolDisplayModel、工具摘要、卡片和子代理展示、对话导出与中英文词条。原实现工具状态同时暴露 error 和 cancelled，分组用布尔值而详情用错误状态，已停止卡继承错误阴影。工具摘要先返回错误字符串，绕过命令身份与语言。前一批只改了标题与取消轮次重放，仍留下两处红条。
+- 只在显示模型中为已验证的取消提供单一 cancelled 状态，移除相互矛盾的显示布尔值。保留原始工具状态、实际工具输入输出、诊断折叠和复制。使用已存在的本地化取消说明，保持命令或文件摘要，卡片沿用完成并标明 aborted 的现有终态。真实错误仍需有错误样式。仅界面显示变更，无数据库、协议、权限、模型或调度策略改动。运行构建、类型、样式、语言及文档检查；在可见页面复看中文与英文取消、详情、真实错误、正常命令。并行的版本和官网改动不入本批。
+
+- 实机对照又发现错误归属问题。先读缺少的 samples-missing-85.txt，后读有效 report.txt，落库 FileNotFoundError 和 completed，页面两项明细各自正确，但折叠摘要把成功的 report.txt 标红。07-panel 规定身份按最新实际调用，计数按整组。全仓只有 CardParts 写入 data-has-error，messages.css 直接把整组标记用于最新项。删除该错误绑定，让同一个显示状态决定具体工具详情的颜色，组内失败数仍独立提示。标题与无障碍摘要同样使用最新调用身份。对照前后真实截图，保留明细中的真实错误、成功输出与用户停止原始原因。
+
+- 第五轮复验。构建并重启隔离服务后重新加载可见页面。中文浅色下 node delay.cjs 48 保留命令名称，显示 1 个已取消，工具与停止卡均为中性，展开后原始 MessageAbortedError、用户来源与 session.abort 可读。切至英文深色后显示 Cancelled、Stopped 及对应说明。实际失败项 samples-missing-85.txt 保留错误色，report.txt 和 1 行恢复中性，整组显示 1 次失败，明细中 report.txt 读出 NORTH-9421。构建、渲染入口、两种语言、样式、前端类型、文档与架构索引检查均通过。

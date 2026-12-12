@@ -43,6 +43,13 @@ export function toolFailurePresentation(value: unknown): {
     const receiptSource = parsed.data.kind === "tool-execution" && parsed.data.name === "WorkArtifactReceiptSourceError"
     const textDecoding = parsed.data.kind === "tool-execution" && parsed.data.name === "TextDecodingError"
     const cancelled = parsed.data.kind === "MessageAbortedError" && parsed.data.name === "MessageAbortedError"
+    if (cancelled) {
+      return {
+        message: t("card.cancelled_reason_hint"),
+        diagnostic: renderToolFailureCause(parsed.data),
+        cancelled: true,
+      }
+    }
     const metadata = parsed.data.data?.canonical_error_metadata
     const path = record(metadata) ? (metadata as Record<string, unknown>).path : undefined
     const script = parsed.data.kind === "tool-execution" && parsed.data.name === "RunScriptWorkerError" && record(metadata)
@@ -60,14 +67,14 @@ export function toolFailurePresentation(value: unknown): {
             : scriptExit
               ? t("tool.script_worker_exit", { code: new Intl.NumberFormat(localeTag()).format(script!.exitCode as number) })
               : scriptResult ? t("tool.script_worker_result") : undefined
-    const genericFailure = !headline && !cancelled
+    const genericFailure = !headline
     return {
       message: missing
         ? typeof path === "string" ? t("explorer.error.not_found", { path }) : headline!
         : receiptSource ? t("tool.work_artifact_receipt_source_hint")
         : textDecoding ? t("tool.text_decoding_failed_hint")
         : genericFailure || scriptExit || scriptResult ? t("tool.failure_details_hint") : parsed.data.message,
-      ...(headline || genericFailure ? { headline: headline ?? t("tool.failure_summary") } : {}),
+      headline: headline ?? t("tool.failure_summary"),
       diagnostic: renderToolFailureCause(parsed.data),
       cancelled,
     }
@@ -478,7 +485,7 @@ export function displayToolLabel(name: string): string {
   return presentation ? t(presentation.label) : name
 }
 
-export type ToolDisplayStatus = "pending" | "running" | "completed" | "error"
+export type ToolDisplayStatus = "pending" | "running" | "completed" | "error" | "cancelled"
 
 export interface ToolDisplayModel {
   name: string
@@ -486,7 +493,6 @@ export interface ToolDisplayModel {
   label: string
   detail: string
   status?: ToolDisplayStatus
-  cancelled: boolean
   statusLabel: string
   commandExitCode?: number
   command?: string
@@ -502,7 +508,7 @@ function commandExitLabel(code: number): string {
   return t("tool.command_exit_code", { code: code.toLocaleString(localeTag()) })
 }
 
-export function normalizeToolStatus(status: unknown): ToolDisplayStatus | undefined {
+export function normalizeToolStatus(status: unknown): Exclude<ToolDisplayStatus, "cancelled"> | undefined {
   const value = typeof status === "string" ? status.trim().toLowerCase() : ""
   if (value === "pending") return "pending"
   if (value === "running") return "running"
@@ -556,10 +562,12 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
       ? `${failure.headline} · ${shortRelativePath(path, base)}`
       : failure.headline
   }
-  const message = failure.message || shortValue((safeState as any).error)
-  if (message) return singleLine(message)
+  if (!failure.cancelled) {
+    const message = failure.message || shortValue((safeState as any).error)
+    if (message) return singleLine(message)
+  }
   const n = toolNameKey(name)
-  const status = normalizeToolStatus(safeState.status)
+  const status = failure.cancelled ? "cancelled" : normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
   if (n === "capabilitysearch" && status === "completed") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
@@ -825,9 +833,12 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
 export function describeToolCall(name: string, input: unknown, state: unknown, base = ""): ToolDisplayModel {
   const toolName = typeof name === "string" && name.trim() ? name.trim() : "tool"
   const callStatus = normalizeToolStatus(record(state) ? (state as any).status : undefined)
-  const status = callStatus === "completed" && mcpToolResultMetadata(record(state) ? (state as any).metadata : undefined)?.is_error
-    ? "error" : callStatus
-  const cancelled = callStatus === "error" && toolFailurePresentation(record(state) ? (state as any).failure : undefined).cancelled
+  let status: ToolDisplayStatus | undefined = callStatus
+  if (callStatus === "completed" && mcpToolResultMetadata(record(state) ? (state as any).metadata : undefined)?.is_error) {
+    status = "error"
+  } else if (callStatus === "error" && toolFailurePresentation(record(state) ? (state as any).failure : undefined).cancelled) {
+    status = "cancelled"
+  }
   const commandExitCode = completedCommandExitCode(toolName, state)
   const key = toolNameKey(toolName)
   const identity = conversationToolIdentity(toolName, input, record(state) ? (state as any).metadata : undefined)
@@ -850,10 +861,9 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
       ? [mcp.ref, status === "error" ? displayToolDetail(toolName, input, state, base) : ""].filter(Boolean).join(t("card.meta_separator"))
       : displayToolDetail(toolName, input, state, base),
     status,
-    cancelled,
     statusLabel: commandExitCode !== undefined
       ? commandExitLabel(commandExitCode)
-      : cancelled ? t("task.status.cancelled") : status ? toolStatusLabel(status) : "",
+      : status ? toolStatusLabel(status) : "",
     commandExitCode,
     command: commandExitCode === undefined ? undefined : toolInputCommand(input),
   }
@@ -911,6 +921,7 @@ export function displayToolArguments(name: string, input: unknown, state?: unkno
 // ── Tool status label ──
 
 export function toolStatusLabel(status: string): string {
+  if (status === "cancelled") return t("task.status.cancelled")
   const normalized = normalizeToolStatus(status)
   if (normalized === "completed") return t("task.status.completed")
   if (normalized === "running") return t("common.active")
