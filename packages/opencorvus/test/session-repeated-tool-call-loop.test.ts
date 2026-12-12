@@ -37,7 +37,6 @@ const {
   observeRepeatedToolCallDetail,
   evaluateRepeatedToolCall,
   repeatedCallThreshold,
-  forgetRepeatedToolCalls,
   DOOM_LOOP_THRESHOLD,
   REPEATED_CALL_SOFT_THRESHOLD,
   REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
@@ -53,6 +52,7 @@ afterEach(async () => {
 describe("repeated Tool call runs across assistant turns", () => {
   test.each(["output", "list"])("process %s starts a new run on output, exit and fresh user input", async (action) => {
     const sessionID = `ses_progress_${action}`
+    const run = SessionProcessor.createToolLoopState(sessionID)
     const id = `bg_${action}`
     const handle = BackgroundProcessRegistry.register({
       id, sessionID, pid: 42423, command: "job", description: "progress", cwd: process.cwd(), stop: async () => 0,
@@ -62,7 +62,7 @@ describe("repeated Tool call runs across assistant turns", () => {
       const args = action === "list" ? { action } : { action, process_id: id, cursor: 0 }
       let step = 0
       const poll = (user = "first") =>
-        evaluateRepeatedToolCall(sessionID, "process", args, Date.now(), String(++step), tool, user)
+        evaluateRepeatedToolCall(run, "process", args, Date.now(), String(++step), tool, user)
       for (let i = 1; i <= 7; i++) expect(poll()).toMatchObject({ action: "allow", count: i })
       handle.append("working")
       expect(poll()).toMatchObject({ action: "allow", count: 1 })
@@ -76,24 +76,19 @@ describe("repeated Tool call runs across assistant turns", () => {
       expect(poll("follow-up")).toMatchObject({ action: "allow", count: 1 })
     } finally {
       await BackgroundProcessRegistry.disposeSession(sessionID)
-      forgetRepeatedToolCalls(sessionID)
     }
   })
 
   test("compares object values independently of key order and preserves array order and business fields", () => {
-    const sessionID = "ses_repeat_semantics"
+    const run = SessionProcessor.createToolLoopState("ses_repeat_semantics")
     const item = { description: "first", order: [1, 2] }
-    try {
-      const calls = [
-        { key: "a", item },
-        { item: { order: [1, 2], description: "first" }, key: "a" },
-        { item: { ...item, order: [2, 1] }, key: "a" },
-        { key: "a", item: { order: [2, 1], description: "second" } },
-      ]
-      expect(calls.map((args) => observeRepeatedToolCall(sessionID, "save", args))).toEqual([1, 2, 1, 1])
-    } finally {
-      forgetRepeatedToolCalls(sessionID)
-    }
+    const calls = [
+      { key: "a", item },
+      { item: { order: [1, 2], description: "first" }, key: "a" },
+      { item: { ...item, order: [2, 1] }, key: "a" },
+      { key: "a", item: { order: [2, 1], description: "second" } },
+    ]
+    expect(calls.map((args) => observeRepeatedToolCall(run, "save", args))).toEqual([1, 2, 1, 1])
   })
 
   test("foreground descriptions leave the same operation while directory, timeout and command identify new work", async () => {
@@ -101,151 +96,124 @@ describe("repeated Tool call runs across assistant turns", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const sessionID = "ses_repeat_description"
+        const run = SessionProcessor.createToolLoopState("ses_repeat_description")
         const tool = bindToolRepeatCallPolicy({}, (await BashTool.init()).repeatCallPolicy!)
         let step = 0
         const check = (overrides: Record<string, unknown> = {}) => {
           const args = { command: "cat report.txt", description: `Read ${++step}`, ...overrides }
-          const result = evaluateRepeatedToolCall(sessionID, "bash", args, Date.now(), String(step), tool, "input")
+          const result = evaluateRepeatedToolCall(run, "bash", args, Date.now(), String(step), tool, "input")
           expect(args.description).toBe(`Read ${step}`)
           return result
         }
-        try {
-          expect([check(), check(), check(), check()].map((call) => call.action))
-            .toEqual(["allow", "allow", "allow", "soft_warn"])
-          expect(check({ workdir: "other" })).toMatchObject({ action: "allow", count: 1 })
-          expect(check({ workdir: "other", timeout: 2000 })).toMatchObject({ action: "allow", count: 1 })
-          expect(check({ workdir: "other", timeout: 2000, command: "cat totals.txt" })).toMatchObject({ action: "allow", count: 1 })
-          expect([check({ background: true }).count, check({ background: true }).count]).toEqual([1, 1])
-        } finally {
-          forgetRepeatedToolCalls(sessionID)
-        }
+        expect([check(), check(), check(), check()].map((call) => call.action))
+          .toEqual(["allow", "allow", "allow", "soft_warn"])
+        expect(check({ workdir: "other" })).toMatchObject({ action: "allow", count: 1 })
+        expect(check({ workdir: "other", timeout: 2000 })).toMatchObject({ action: "allow", count: 1 })
+        expect(check({ workdir: "other", timeout: 2000, command: "cat totals.txt" })).toMatchObject({ action: "allow", count: 1 })
+        expect([check({ background: true }).count, check({ background: true }).count]).toEqual([1, 1])
       },
     })
   })
 
   test("counts byte-identical calls that span separate assistant messages", () => {
-    const sessionID = `ses_repeat_${Date.now()}`
+    const run = SessionProcessor.createToolLoopState(`ses_repeat_${Date.now()}`)
     const input = { action: "read_task_artifact", artifact_locator_ref: "al_GIh18i81dETs6b3d", byte_offset: 0 }
-    try {
-      const observations = Array.from({ length: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1 }, () =>
-        observeRepeatedToolCallDetail(sessionID, "panel", input),
-      )
-      expect(observations.map((entry) => entry.count)).toEqual([1, 2, 3, 4, 5, 6, 7])
-      expect(observations.at(-1)).toEqual({
-        count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
-        cycleLength: 1,
-      })
-    } finally {
-      forgetRepeatedToolCalls(sessionID)
-    }
+    const observations = Array.from({ length: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1 }, () =>
+      observeRepeatedToolCallDetail(run, "panel", input),
+    )
+    expect(observations.map((entry) => entry.count)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(observations.at(-1)).toEqual({
+      count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
+      cycleLength: 1,
+    })
   })
 
   test("detects an A-B-A-B alternating Tool loop across turns", () => {
-    const sessionID = `ses_ab_loop_${Date.now()}`
+    const run = SessionProcessor.createToolLoopState(`ses_ab_loop_${Date.now()}`)
     const first = { action: "read_task_artifact", artifact_locator_ref: "al_first", byte_offset: 0 }
     const second = { action: "read_task_artifact", artifact_locator_ref: "al_second", byte_offset: 0 }
-    try {
-      let last = { count: 0, cycleLength: 0 }
-      const cycleCounts: number[] = []
-      for (let cycle = 1; cycle <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; cycle++) {
-        observeRepeatedToolCallDetail(sessionID, "panel", first)
-        last = observeRepeatedToolCallDetail(sessionID, "panel", second)
-        cycleCounts.push(last.count)
-      }
-      expect(cycleCounts).toEqual([1, 2, 3, 4, 5, 6, 7])
-      expect(last).toEqual({
-        count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
-        cycleLength: 2,
-      })
-    } finally {
-      forgetRepeatedToolCalls(sessionID)
+    let last = { count: 0, cycleLength: 0 }
+    const cycleCounts: number[] = []
+    for (let cycle = 1; cycle <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; cycle++) {
+      observeRepeatedToolCallDetail(run, "panel", first)
+      last = observeRepeatedToolCallDetail(run, "panel", second)
+      cycleCounts.push(last.count)
     }
+    expect(cycleCounts).toEqual([1, 2, 3, 4, 5, 6, 7])
+    expect(last).toEqual({
+      count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
+      cycleLength: 2,
+    })
   })
 
   test("detects a 3-call A-B-C repeating Tool loop across turns", () => {
-    const sessionID = `ses_abc_loop_${Date.now()}`
+    const run = SessionProcessor.createToolLoopState(`ses_abc_loop_${Date.now()}`)
     const calls = [
       ["panel", { action: "read_task_artifact", artifact_locator_ref: "al_1" }],
       ["panel", { action: "read_task_artifact", artifact_locator_ref: "al_2" }],
       ["read", { filePath: "notes.md" }],
     ] as const
-    try {
-      let last = { count: 0, cycleLength: 0 }
-      for (let cycle = 1; cycle <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; cycle++) {
-        for (const [tool, input] of calls) {
-          last = observeRepeatedToolCallDetail(sessionID, tool, input)
-        }
+    let last = { count: 0, cycleLength: 0 }
+    for (let cycle = 1; cycle <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; cycle++) {
+      for (const [tool, input] of calls) {
+        last = observeRepeatedToolCallDetail(run, tool, input)
       }
-      expect(REPEATED_CALL_MAX_CYCLE_LENGTH).toBeGreaterThanOrEqual(3)
-      expect(last).toEqual({
-        count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
-        cycleLength: 3,
-      })
-    } finally {
-      forgetRepeatedToolCalls(sessionID)
     }
+    expect(REPEATED_CALL_MAX_CYCLE_LENGTH).toBeGreaterThanOrEqual(3)
+    expect(last).toEqual({
+      count: REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1,
+      cycleLength: 3,
+    })
   })
 
   test("keeps brief interleaving and progressing edit-test cycles below the threshold", () => {
-    const sessionID = `ses_progress_${Date.now()}`
-    try {
-      // Brief A-B interleaving stays well below the repeat threshold.
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 })).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 })).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 })).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 })).toBe(2)
+    const run = SessionProcessor.createToolLoopState(`ses_progress_${Date.now()}`)
+    // Brief A-B interleaving stays well below the repeat threshold.
+    expect(observeRepeatedToolCall(run, "panel", { a: 1 })).toBe(1)
+    expect(observeRepeatedToolCall(run, "panel", { a: 2 })).toBe(1)
+    expect(observeRepeatedToolCall(run, "panel", { a: 1 })).toBe(1)
+    expect(observeRepeatedToolCall(run, "panel", { a: 2 })).toBe(2)
 
-      // Progressing edit -> identical test runs change the edit payload every
-      // step, so they form no repeating cycle even past the threshold.
-      const observed: number[] = []
-      for (let step = 1; step <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 3; step++) {
-        observed.push(observeRepeatedToolCall(sessionID, "edit", { filePath: "app.ts", oldString: `v${step - 1}`, newString: `v${step}` }))
-        observed.push(observeRepeatedToolCall(sessionID, "bash", { command: "bun test" }))
-      }
-      expect(observed.every((count) => count === 1)).toBe(true)
-    } finally {
-      forgetRepeatedToolCalls(sessionID)
+    // Progressing edit -> identical test runs change the edit payload every
+    // step, so they form no repeating cycle even past the threshold.
+    const observed: number[] = []
+    for (let step = 1; step <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 3; step++) {
+      observed.push(observeRepeatedToolCall(run, "edit", { filePath: "app.ts", oldString: `v${step - 1}`, newString: `v${step}` }))
+      observed.push(observeRepeatedToolCall(run, "bash", { command: "bun test" }))
     }
+    expect(observed.every((count) => count === 1)).toBe(true)
   })
 
   test("resets history after the idle window elapses", () => {
-    const sessionID = `ses_idle_${Date.now()}`
+    const run = SessionProcessor.createToolLoopState(`ses_idle_${Date.now()}`)
     const start = 1_700_000_000_000
-    try {
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 }, start)).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 }, start + 1_000)).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 1 }, start + 2_000)).toBe(1)
-      expect(observeRepeatedToolCall(sessionID, "panel", { a: 2 }, start + 3_000)).toBe(2)
-      expect(
-        observeRepeatedToolCall(sessionID, "panel", { a: 1 }, start + 3_000 + REPEATED_CALL_RUN_IDLE_MS + 1),
-      ).toBe(1)
-      expect(
-        observeRepeatedToolCall(sessionID, "panel", { a: 2 }, start + 4_000 + REPEATED_CALL_RUN_IDLE_MS + 1),
-      ).toBe(1)
-    } finally {
-      forgetRepeatedToolCalls(sessionID)
-    }
+    expect(observeRepeatedToolCall(run, "panel", { a: 1 }, start)).toBe(1)
+    expect(observeRepeatedToolCall(run, "panel", { a: 2 }, start + 1_000)).toBe(1)
+    expect(observeRepeatedToolCall(run, "panel", { a: 1 }, start + 2_000)).toBe(1)
+    expect(observeRepeatedToolCall(run, "panel", { a: 2 }, start + 3_000)).toBe(2)
+    expect(
+      observeRepeatedToolCall(run, "panel", { a: 1 }, start + 3_000 + REPEATED_CALL_RUN_IDLE_MS + 1),
+    ).toBe(1)
+    expect(
+      observeRepeatedToolCall(run, "panel", { a: 2 }, start + 4_000 + REPEATED_CALL_RUN_IDLE_MS + 1),
+    ).toBe(1)
   })
 
-  test("keeps sessions independent and forgets a session on demand", () => {
-    const first = `ses_a_${Date.now()}`
-    const second = `ses_b_${Date.now()}`
-    try {
-      expect(observeRepeatedToolCall(first, "panel", { a: 1 })).toBe(1)
-      expect(observeRepeatedToolCall(second, "panel", { a: 1 })).toBe(1)
-      expect(observeRepeatedToolCall(first, "panel", { a: 1 })).toBe(2)
-      forgetRepeatedToolCalls(first)
-      expect(observeRepeatedToolCall(first, "panel", { a: 1 })).toBe(1)
-      expect(observeRepeatedToolCall(second, "panel", { a: 1 })).toBe(2)
-    } finally {
-      forgetRepeatedToolCalls(first)
-      forgetRepeatedToolCalls(second)
-    }
+  test("isolates replacements and unrelated sessions while an earlier owner is still settling", () => {
+    const original = SessionProcessor.createToolLoopState("ses_owner")
+    const observe = (run: SessionProcessor.ToolLoopState) => observeRepeatedToolCall(run, "panel", { a: 1 })
+    expect([observe(original), observe(original)]).toEqual([1, 2])
+    const replacement = SessionProcessor.createToolLoopState(original.sessionID)
+    expect(observe(replacement)).toBe(1)
+    const otherRuns = Array.from({ length: 512 }, (_, index) => SessionProcessor.createToolLoopState(`ses_${index}`))
+    expect(otherRuns.map(observe)).toEqual(Array(512).fill(1))
+    expect([observe(original), observe(replacement)]).toEqual([3, 2])
+    expect(otherRuns.map(observe)).toEqual(Array(512).fill(2))
   })
 
   test("applies the higher live-poll ceiling declared by ProcessTool while a background process is running and restores the normal ceiling once stopped", async () => {
     const sessionID = `ses_live_poll_${Date.now()}`
+    const run = SessionProcessor.createToolLoopState(sessionID)
     const processID = `bg_live_${Date.now()}`
     const pollInput = { action: "output", process_id: processID, wait_ms: 1000 }
     const processInit = await ProcessTool.init()
@@ -271,7 +239,7 @@ describe("repeated Tool call runs across assistant turns", () => {
         liveProcessPoll: true,
       })
       for (let i = 1; i <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 4; i++) {
-        const obs = observeRepeatedToolCallDetail(sessionID, "process", pollInput)
+        const obs = observeRepeatedToolCallDetail(run, "process", pollInput)
         expect(obs.count).toBe(i)
         expect(obs.count).toBeLessThanOrEqual(LIVE_PROCESS_POLL_HARD_THRESHOLD)
       }
@@ -284,19 +252,19 @@ describe("repeated Tool call runs across assistant turns", () => {
       })
     } finally {
       await BackgroundProcessRegistry.disposeSession(sessionID)
-      forgetRepeatedToolCalls(sessionID)
     }
   })
 
   test("evaluateRepeatedToolCall transitions cleanly from allow -> soft_warn -> hard_break across turns and live process polls", async () => {
     const sessionID = `ses_two_tier_${Date.now()}`
+    let run = SessionProcessor.createToolLoopState(sessionID)
     const input = { filePath: "report.md" }
     const processInit = await ProcessTool.init()
     const processToolObj = bindToolRepeatCallPolicy({}, processInit.repeatCallPolicy!)
     try {
       const actions: string[] = []
       for (let i = 1; i <= REPEATED_CALL_ACROSS_TURNS_THRESHOLD + 1; i++) {
-        const decision = evaluateRepeatedToolCall(sessionID, "read", input, Date.now(), `step:${i}`)
+        const decision = evaluateRepeatedToolCall(run, "read", input, Date.now(), `step:${i}`)
         actions.push(decision.action)
         if (i > REPEATED_CALL_SOFT_THRESHOLD) {
           expect(decision.message).toContain("read")
@@ -305,15 +273,15 @@ describe("repeated Tool call runs across assistant turns", () => {
       expect(actions).toEqual(["allow", "allow", "allow", "soft_warn", "soft_warn", "soft_warn", "hard_break"])
 
       // Same-step parallel burst triggers soft_warn on the 3rd duplicate before hitting hard_break.
-      forgetRepeatedToolCalls(sessionID)
+      run = SessionProcessor.createToolLoopState(sessionID)
       const burstActions = [1, 2, 3].map(
-        () => evaluateRepeatedToolCall(sessionID, "write", { filePath: "out.txt" }, Date.now(), "same-step:0").action,
+        () => evaluateRepeatedToolCall(run, "write", { filePath: "out.txt" }, Date.now(), "same-step:0").action,
       )
       expect(burstActions).toEqual(["allow", "allow", "soft_warn"])
       expect(DOOM_LOOP_THRESHOLD).toBe(3)
 
       // Live background process polls allow up to LIVE_PROCESS_POLL_SOFT_THRESHOLD, then soft-warn with wait_ms, then hard-break.
-      forgetRepeatedToolCalls(sessionID)
+      run = SessionProcessor.createToolLoopState(sessionID)
       const processID = `bg_two_tier_${Date.now()}`
       const pollInput = { action: "output", process_id: processID, wait_ms: 1000 }
       BackgroundProcessRegistry.register({
@@ -326,7 +294,7 @@ describe("repeated Tool call runs across assistant turns", () => {
         stop: async () => 0,
       })
       const pollDecisions = Array.from({ length: LIVE_PROCESS_POLL_HARD_THRESHOLD + 1 }, (_, idx) =>
-        evaluateRepeatedToolCall(sessionID, "process", pollInput, Date.now(), `poll:${idx}`, processToolObj),
+        evaluateRepeatedToolCall(run, "process", pollInput, Date.now(), `poll:${idx}`, processToolObj),
       )
       expect(pollDecisions.slice(0, LIVE_PROCESS_POLL_SOFT_THRESHOLD).every((d) => d.action === "allow")).toBe(
         true,
@@ -339,7 +307,6 @@ describe("repeated Tool call runs across assistant turns", () => {
       expect(pollDecisions.at(-1)?.action).toBe("hard_break")
     } finally {
       await BackgroundProcessRegistry.disposeSession(sessionID)
-      forgetRepeatedToolCalls(sessionID)
     }
   })
 })
@@ -463,7 +430,6 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
             abort: AbortSignal.timeout(30_000),
           })
           const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-          forgetRepeatedToolCalls(session.id)
           return { outcome, persisted, requests }
         },
       })

@@ -146,13 +146,21 @@ export namespace SessionProcessor {
     }
   }
 
-  /** Per-session bounded history of recent Tool calls. Process-local: a loop
-   *  that matters is a live one, and a restart already breaks it. */
   type CallRecord = { signature: string; at: number; stepKey?: string; resultKey?: string }
-  const repeatedCallRuns = new Map<string, CallRecord[]>()
+
+  /** Owned by one active loop, shared across its streamed processor steps. */
+  export type ToolLoopState = {
+    readonly sessionID: string
+    readonly calls: CallRecord[]
+    continuation?: { userMessageID: string; count: number }
+  }
+
+  export function createToolLoopState(sessionID: string): ToolLoopState {
+    return { sessionID, calls: [] }
+  }
 
   function observeRepeatedToolCallRecord(
-    sessionID: string,
+    run: ToolLoopState,
     toolName: string,
     input: unknown,
     now = Date.now(),
@@ -165,15 +173,13 @@ export namespace SessionProcessor {
     const signature = canonicalDigestSource("repeat-tool-call",
       JSON.parse(JSON.stringify([inputMessageID, toolName, input, progressKey])),
     ).sha256
-    const previous = repeatedCallRuns.get(sessionID)
-    const entries =
-      previous && previous.length > 0 && now - previous.at(-1)!.at <= REPEATED_CALL_RUN_IDLE_MS ? previous : []
+    const entries = run.calls
+    if (entries.length && now - entries.at(-1)!.at > REPEATED_CALL_RUN_IDLE_MS) entries.length = 0
     const record: CallRecord = { signature, at: now, stepKey }
     entries.push(record)
     if (entries.length > REPEATED_CALL_HISTORY_LIMIT) {
       entries.splice(0, entries.length - REPEATED_CALL_HISTORY_LIMIT)
     }
-    repeatedCallRuns.set(sessionID, entries)
 
     let count = 1
     let cycleLength = 1
@@ -210,17 +216,17 @@ export namespace SessionProcessor {
   }
 
   function observeRepeatedToolCallDetail(
-    sessionID: string,
+    run: ToolLoopState,
     toolName: string,
     input: unknown,
     now = Date.now(),
   ): RepeatedToolCallObservation {
-    const { count, cycleLength } = observeRepeatedToolCallRecord(sessionID, toolName, input, now)
+    const { count, cycleLength } = observeRepeatedToolCallRecord(run, toolName, input, now)
     return { count, cycleLength }
   }
 
-  function observeRepeatedToolCall(sessionID: string, toolName: string, input: unknown, now = Date.now()): number {
-    return observeRepeatedToolCallDetail(sessionID, toolName, input, now).count
+  function observeRepeatedToolCall(run: ToolLoopState, toolName: string, input: unknown, now = Date.now()): number {
+    return observeRepeatedToolCallDetail(run, toolName, input, now).count
   }
 
   function repeatedCallThreshold(
@@ -244,7 +250,7 @@ export namespace SessionProcessor {
   }
 
   function evaluateRepeatedToolCall(
-    sessionID: string,
+    run: ToolLoopState,
     toolName: string,
     input: unknown,
     now = Date.now(),
@@ -253,13 +259,13 @@ export namespace SessionProcessor {
     inputMessageID?: string,
   ): RepeatedToolCallDecision {
     const { softThreshold, threshold: hardThreshold, liveProcessPoll, policy } = repeatedCallThreshold(
-      sessionID,
+      run.sessionID,
       toolName,
       input,
       tool,
     )
     const { count, cycleLength, sameStepCount, record } = observeRepeatedToolCallRecord(
-      sessionID,
+      run,
       toolName,
       policy?.comparisonInput ?? input,
       now,
@@ -330,28 +336,19 @@ export namespace SessionProcessor {
     }
   }
 
-  function forgetRepeatedToolCalls(sessionID: string): void {
-    repeatedCallRuns.delete(sessionID)
-  }
-
   const MAX_MID_STREAM_TOOL_CONTINUATIONS = 3
-  const midStreamToolContinuations = new Map<string, { userMessageID: string; count: number }>()
 
   function consumeMidStreamToolContinuation(
-    sessionID: string,
+    run: ToolLoopState,
     userMessageID: string,
   ): { allowed: boolean; count: number } {
-    const current = midStreamToolContinuations.get(sessionID)
+    const current = run.continuation
     const nextCount = current && current.userMessageID === userMessageID ? current.count + 1 : 1
     if (nextCount > MAX_MID_STREAM_TOOL_CONTINUATIONS) {
       return { allowed: false, count: current?.count ?? MAX_MID_STREAM_TOOL_CONTINUATIONS }
     }
-    midStreamToolContinuations.set(sessionID, { userMessageID, count: nextCount })
+    run.continuation = { userMessageID, count: nextCount }
     return { allowed: true, count: nextCount }
-  }
-
-  function forgetMidStreamToolContinuations(sessionID: string): void {
-    midStreamToolContinuations.delete(sessionID)
   }
 
   function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
@@ -369,14 +366,11 @@ export namespace SessionProcessor {
     })
   }
 
-  /** The run counter is process-local and reachable only through a live stream,
-   *  so its bound is asserted directly rather than by driving a provider. */
   export const RepeatedCallTestHooks = {
     observeRepeatedToolCall,
     observeRepeatedToolCallDetail,
     evaluateRepeatedToolCall,
     repeatedCallThreshold,
-    forgetRepeatedToolCalls,
     DOOM_LOOP_THRESHOLD,
     REPEATED_CALL_SOFT_THRESHOLD,
     REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
@@ -386,7 +380,6 @@ export namespace SessionProcessor {
 
   export const MidStreamContinuationTestHooks = {
     MAX_MID_STREAM_TOOL_CONTINUATIONS,
-    forgetMidStreamToolContinuations,
   }
 
   function continuationRetention(input: {
@@ -505,7 +498,11 @@ export namespace SessionProcessor {
      * but can seal the persisted tool outcomes as finish="tool-calls" and return
      * "continue" so the next loop step resumes safely from durable history. */
     allowMidStreamToolContinuation?: boolean
+    /** Standalone processors own their state. SessionLoop passes the same state across steps. */
+    toolLoop?: ToolLoopState
   }) {
+    const toolLoop = input.toolLoop ?? createToolLoopState(input.sessionID)
+    if (toolLoop.sessionID !== input.sessionID) throw new Error("Tool loop belongs to another session")
     const toolcalls: Record<string, Message.ToolPart> = {}
     const mcpAppToolLifecycles = new Map<string, McpAppToolLifecycleController>()
     const mcpAppCalls = new Map<string, McpAppToolLifecycleController>()
@@ -1138,7 +1135,7 @@ export namespace SessionProcessor {
               if (scope.toolExecutionStarted) {
                 if (input.allowMidStreamToolContinuation === true && !input.abort.aborted) {
                   const budget = consumeMidStreamToolContinuation(
-                    input.sessionID,
+                    toolLoop,
                     streamInput.user?.id ?? input.assistantMessage.parentID,
                   )
                   if (budget.allowed) {
@@ -1636,7 +1633,7 @@ export namespace SessionProcessor {
                           } else if (!hasLocalExecutor && !observedRepeatedCallIDs.has(value.toolCallId)) {
                             observedRepeatedCallIDs.add(value.toolCallId)
                             const doomLoop = evaluateRepeatedToolCall(
-                              input.sessionID,
+                              toolLoop,
                               value.toolName,
                               persistedToolInput,
                               Date.now(),
@@ -2007,7 +2004,7 @@ export namespace SessionProcessor {
                   externalAbort: input.abort,
                   beforeExecute: async (call, definition) => {
                     const doomLoop = evaluateRepeatedToolCall(
-                      input.sessionID,
+                      toolLoop,
                       call.toolName,
                       call.input,
                       Date.now(),
@@ -2379,12 +2376,8 @@ export namespace SessionProcessor {
             parkAfterToolResult ||
             coordinationHandoff ||
             !!input.assistantMessage.error
-          if (stopping) {
-            forgetRepeatedToolCalls(input.sessionID)
-            forgetMidStreamToolContinuations(input.sessionID)
-          } else if (!midStreamTransientResume) {
-            forgetMidStreamToolContinuations(input.sessionID)
-          }
+          if (stopping) toolLoop.calls.length = 0
+          if (stopping || !midStreamTransientResume) toolLoop.continuation = undefined
           if (needsCompaction) return "compact"
           if (completedOwnerBoundary) return "stop"
           if (parkAfterToolResult) return "stop"

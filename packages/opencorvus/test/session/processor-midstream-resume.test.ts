@@ -146,7 +146,6 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         } finally {
           streamSpy.mockRestore()
           backoffSpy.mockRestore()
-          SessionProcessor.MidStreamContinuationTestHooks.forgetMidStreamToolContinuations(session.id)
         }
       },
     })
@@ -221,13 +220,12 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         } finally {
           streamSpy.mockRestore()
           backoffSpy.mockRestore()
-          SessionProcessor.MidStreamContinuationTestHooks.forgetMidStreamToolContinuations(session.id)
         }
       },
     })
   })
 
-  test("trips into ProcessorUnsafeRetryError once consecutive mid-stream drops exceed the continuation cap", async () => {
+  test("a new owner gets its own continuation budget and stops at its cap across processor steps", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -246,7 +244,8 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
           time: { created: Date.now() },
           model: { providerID: model.providerID, modelID: model.id },
         })
-        const abort = new AbortController().signal
+        const previous = new AbortController()
+        const current = new AbortController()
         const backoffSpy = spyOn(DefaultLLMActivityPolicy, "backoffMs").mockReturnValue(0)
         let callIndex = 0
         const streamSpy = mockPreparedStream(async () => {
@@ -270,9 +269,13 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         })
         try {
           const cap = SessionProcessor.MidStreamContinuationTestHooks.MAX_MID_STREAM_TOOL_CONTINUATIONS
+          const previousLoop = SessionProcessor.createToolLoopState(session.id)
+          const currentLoop = SessionProcessor.createToolLoopState(session.id)
           const results: string[] = []
           let lastError: Message.Assistant["error"]
-          for (let i = 0; i <= cap; i++) {
+          for (let i = 0; i <= cap + 1; i++) {
+            if (i === 1) previous.abort()
+            const abort = i === 0 ? previous.signal : current.signal
             const assistant = await createAssistantMessage({
               sessionID: session.id,
               parentID: user.id,
@@ -282,6 +285,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
             const processor = SessionProcessor.create({
               assistantMessage: assistant,
               sessionID: session.id,
+              toolLoop: i === 0 ? previousLoop : currentLoop,
               model,
               abort,
               allowMidStreamToolContinuation: true,
@@ -301,7 +305,7 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
             )
             lastError = (await MessageStore.get({ sessionID: session.id, messageID: assistant.id })).info.error
           }
-          expect(results).toEqual([...Array(cap).fill("continue"), "stop"])
+          expect(results).toEqual(["continue", ...Array(cap).fill("continue"), "stop"])
           expect(lastError).toMatchObject({
             name: "UnknownError",
             data: { message: expect.stringContaining("ProcessorUnsafeRetryError") },
@@ -309,7 +313,6 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         } finally {
           streamSpy.mockRestore()
           backoffSpy.mockRestore()
-          SessionProcessor.MidStreamContinuationTestHooks.forgetMidStreamToolContinuations(session.id)
         }
       },
     })
@@ -389,7 +392,6 @@ describe("SessionProcessor mid-stream transient tool continuation", () => {
         } finally {
           streamSpy.mockRestore()
           backoffSpy.mockRestore()
-          SessionProcessor.MidStreamContinuationTestHooks.forgetMidStreamToolContinuations(session.id)
         }
       },
     })

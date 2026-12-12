@@ -715,6 +715,7 @@ export namespace SessionLoop {
 
   async function processTurn(input: {
     step: number
+    toolLoop: SessionProcessor.ToolLoopState
     sessionID: string
     session: Session.Info
     msgs: Message.WithParts[]
@@ -814,6 +815,7 @@ export namespace SessionLoop {
 
         const processor = SessionProcessor.create({
           assistantMessage,
+          toolLoop: input.toolLoop,
           sessionID: stepInput.sessionID,
           model: input.model,
           abort: stepInput.abort,
@@ -1443,6 +1445,7 @@ export namespace SessionLoop {
         let step = 0
         while (true) {
           const runActiveTurn = async () => {
+            const toolLoop = SessionProcessor.createToolLoopState(sessionID)
             let finalizedTerminalTurn = false
             let acceptedInputMessageIDs: readonly string[] | undefined
             while (true) {
@@ -1764,6 +1767,7 @@ export namespace SessionLoop {
                 })
                 turn = await processTurn({
                   step,
+                  toolLoop,
                   sessionID,
                   session,
                   msgs,

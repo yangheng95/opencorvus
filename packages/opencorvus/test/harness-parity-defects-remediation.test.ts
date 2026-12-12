@@ -1183,7 +1183,6 @@ describe("harness parity defects remediation", () => {
           })
         } finally {
           await BackgroundProcessRegistry.disposeSession(session.id)
-          SessionProcessor.RepeatedCallTestHooks.forgetRepeatedToolCalls(session.id)
         }
       },
     })
