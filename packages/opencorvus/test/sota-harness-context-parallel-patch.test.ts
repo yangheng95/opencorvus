@@ -360,13 +360,17 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
         expect(chatWire.totalChars).toBeLessThan(112_000)
         expect(workWire.totalChars).toBeLessThan(115_000)
 
-        // Verify deferred specialist capabilities reveal monotonically on demand in `work`:
+        // Verify deferred specialist capabilities appear in zero-schema system[0] index,
+        // reveal monotonically on demand by exact tool names in 1 step, and keep system[0] byte-identical across steps:
         let revealStep = 0
         let revealedStep2Tools: string[] = []
+        const revealStepSystems: string[] = []
         using _revealSpy = spyOn(Provider, "getLanguage").mockResolvedValue(
           new MockLanguageModelV3({
             doStream: async (options) => {
               revealStep += 1
+              const sys0 = options.prompt.find((msg) => msg.role === "system")
+              revealStepSystems.push(typeof sys0?.content === "string" ? sys0.content : JSON.stringify(sys0?.content ?? ""))
               if (revealStep === 1) {
                 return {
                   stream: simulateReadableStream({
@@ -377,7 +381,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
                         toolCallId: "call_reveal_work_specialists",
                         toolName: "capability_search",
                         input: JSON.stringify({
-                          queries: ["work_artifact_author", "work_artifact_inspect", "publish_interactive_artifact"],
+                          queries: ["work_artifact_author", "work_artifact_inspect", "publish_interactive_artifact", "schedule"],
                           kinds: ["tool"],
                           limit: 5,
                         }),
@@ -425,13 +429,19 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
           agent: "work",
           author: "user",
           model: { providerID: "openai", modelID },
-          parts: [{ type: "text", text: "Reveal work_artifact_inspect and publish_interactive_artifact." }],
+          parts: [{ type: "text", text: "Reveal work_artifact_author, work_artifact_inspect, publish_interactive_artifact, and schedule." }],
         })
+        expect(revealStepSystems).toHaveLength(2)
+        expect(revealStepSystems[0]).toContain("Deferred authorized tools (call capability_search with exact tool names or keywords to load schemas on demand):")
+        expect(revealStepSystems[0]).toContain("work_artifact_author")
+        expect(revealStepSystems[0]).toContain("schedule")
+        expect(revealStepSystems[1]).toBe(revealStepSystems[0])
         expect(revealedStep2Tools).toEqual(
           expect.arrayContaining([
             "work_artifact_author",
             "work_artifact_inspect",
             "publish_interactive_artifact",
+            "schedule",
           ]),
         )
       },

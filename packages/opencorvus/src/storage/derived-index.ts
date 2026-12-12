@@ -1,0 +1,233 @@
+import type { Database as SQLite } from "bun:sqlite"
+import { memoryIndexTextV1 } from "@/memory/search-text"
+import { sanitizeConversationSearchText } from "@/memory/sanitize-text"
+import { queryAllFinalized } from "./sqlite-statement"
+
+const CONVERSATION_BACKFILL_BATCH_SIZE = 500
+
+export type DerivedIndexDefinition = {
+  readonly name: string
+  /** Bump this string whenever the index schema, tokenizer, or projection changes. */
+  readonly definitionVersion: string
+  /** Authoritative CREATE statements included in SCHEMA_DDL and replayed on rebuild. */
+  readonly ddl: string
+  /** Drop all SQLite objects owned exclusively by this derived index before recreating it. */
+  readonly dropSql: string
+  /** Deterministically populate the freshly created derived index from authoritative tables. */
+  readonly populate: (sqlite: SQLite) => void
+}
+
+const MEMORY_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+  content,
+  chunk_id UNINDEXED,
+  project_id UNINDEXED,
+  title
+);`
+
+const CONVERSATION_USER_FTS_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS conversation_user_fts USING fts5(
+  content,
+  part_id UNINDEXED,
+  message_id UNINDEXED
+);
+
+CREATE TRIGGER IF NOT EXISTS conversation_user_fts_part_delete
+AFTER DELETE ON part
+FOR EACH ROW
+BEGIN
+  DELETE FROM conversation_user_fts WHERE rowid = OLD.rowid;
+END;`
+
+function populateMemoryFts(sqlite: SQLite): void {
+  const rows = queryAllFinalized<{
+    chunk_id: string
+    project_id: string
+    content: string
+    title: string
+  }>(
+    sqlite,
+    `SELECT mc.id AS chunk_id, mc.project_id AS project_id, mc.content AS content, mf.title AS title
+     FROM memory_chunk mc
+     JOIN memory_file mf ON mf.id = mc.file_id AND mf.project_id = mc.project_id
+     ORDER BY mc.rowid ASC`,
+  )
+  if (rows.length === 0) return
+  const insert = sqlite.query("INSERT INTO memory_fts(content, chunk_id, project_id, title) VALUES(?, ?, ?, ?)")
+  try {
+    for (const row of rows) {
+      insert.run(memoryIndexTextV1(row.content), row.chunk_id, row.project_id, memoryIndexTextV1(row.title))
+    }
+  } finally {
+    insert.finalize()
+  }
+}
+
+type ConversationBackfillRow = {
+  part_rowid: number
+  part_id: string
+  message_id: string
+  text: string
+}
+
+function populateConversationUserFts(sqlite: SQLite): void {
+  const selectBatch = sqlite.query<ConversationBackfillRow, [number, number]>(
+    `SELECT
+      p.rowid AS part_rowid,
+      p.id AS part_id,
+      p.message_id AS message_id,
+      json_extract(p.data, '$.text') AS text
+     FROM part p
+     JOIN message m ON m.id = p.message_id
+     JOIN session s ON s.id = m.session_id
+     WHERE p.rowid > ?
+       AND s.kind != 'system'
+       AND NOT EXISTS (
+         SELECT 1 FROM protocol_event pe
+         WHERE pe.aggregate_type = 'session'
+           AND pe.aggregate_id = s.id
+           AND pe.type = 'session.deleted'
+       )
+       AND json_extract(m.data, '$.role') = 'user'
+       AND json_extract(m.data, '$.author') = 'user'
+       AND json_extract(m.data, '$.copySources') IS NULL
+       AND json_extract(p.data, '$.type') = 'text'
+       AND json_type(p.data, '$.text') = 'text'
+       AND (json_extract(p.data, '$.kind') IS NULL OR json_extract(p.data, '$.kind') = 'user_content')
+       AND (json_extract(p.data, '$.source') IS NULL OR json_extract(p.data, '$.source') = 'user')
+     ORDER BY p.rowid ASC
+     LIMIT ?`,
+  )
+  const insert = sqlite.query(
+    "INSERT INTO conversation_user_fts(rowid, content, part_id, message_id) VALUES(?, ?, ?, ?)",
+  )
+  try {
+    let lastRowid = 0
+    while (true) {
+      const batch = selectBatch.all(lastRowid, CONVERSATION_BACKFILL_BATCH_SIZE)
+      if (batch.length === 0) break
+      for (const row of batch) {
+        lastRowid = row.part_rowid
+        const sanitized = sanitizeConversationSearchText(row.text)
+        if (!sanitized.trim()) continue
+        insert.run(row.part_rowid, memoryIndexTextV1(sanitized), row.part_id, row.message_id)
+      }
+      if (batch.length < CONVERSATION_BACKFILL_BATCH_SIZE) break
+    }
+  } finally {
+    selectBatch.finalize()
+    insert.finalize()
+  }
+}
+
+/**
+ * Single authoritative registry of rebuildable derived SQLite indexes.
+ * Updating any entry's `definitionVersion` (and `ddl` / `populate`) triggers
+ * automatic transactional self-healing on next database open without requiring
+ * a database schema migration revision.
+ */
+export const DERIVED_INDEX_DEFINITIONS: readonly DerivedIndexDefinition[] = Object.freeze([
+  Object.freeze({
+    name: "memory_fts",
+    definitionVersion: "memory_fts@v2-han-title",
+    ddl: MEMORY_FTS_DDL,
+    dropSql: "DROP TABLE IF EXISTS memory_fts;",
+    populate: populateMemoryFts,
+  }),
+  Object.freeze({
+    name: "conversation_user_fts",
+    definitionVersion: "conversation_user_fts@v2-rowid-keyed",
+    ddl: CONVERSATION_USER_FTS_DDL,
+    dropSql: "DROP TRIGGER IF EXISTS conversation_user_fts_part_delete; DROP TABLE IF EXISTS conversation_user_fts;",
+    populate: populateConversationUserFts,
+  }),
+])
+
+export const DERIVED_INDEX_DDL = DERIVED_INDEX_DEFINITIONS.map((def) => def.ddl).join("\n\n")
+
+function rebuildSingleDerivedIndex(sqlite: SQLite, def: DerivedIndexDefinition, now: number): void {
+  sqlite.exec(def.dropSql)
+  sqlite.exec(def.ddl)
+  def.populate(sqlite)
+  const upsert = sqlite.query(
+    `INSERT INTO database_derived_index(name, definition_version, rebuilt_at)
+     VALUES(?, ?, ?)
+     ON CONFLICT(name) DO UPDATE SET
+       definition_version = excluded.definition_version,
+       rebuilt_at = excluded.rebuilt_at`,
+  )
+  try {
+    upsert.run(def.name, def.definitionVersion, now)
+  } finally {
+    upsert.finalize()
+  }
+}
+
+/**
+ * Reconcile all registered derived indexes against their recorded versions.
+ * Must be called inside an active SQLite write transaction (such as during
+ * schema admission) or via `rebuildDerivedIndexes` which owns its own transaction.
+ * Fast-path: performs one metadata SELECT and zero writes when all versions match.
+ */
+export function reconcileDerivedIndexesInTransaction(
+  sqlite: SQLite,
+  options?: {
+    definitions?: readonly DerivedIndexDefinition[]
+    forceNames?: ReadonlySet<string>
+  },
+): { rebuilt: string[] } {
+  const definitions = options?.definitions ?? DERIVED_INDEX_DEFINITIONS
+  const forceNames = options?.forceNames
+  const recorded = new Map(
+    queryAllFinalized<{ name: string; definition_version: string }>(
+      sqlite,
+      "SELECT name, definition_version FROM database_derived_index",
+    ).map((row) => [row.name, row.definition_version]),
+  )
+  const now = Date.now()
+  const rebuilt: string[] = []
+  for (const def of definitions) {
+    const force = forceNames !== undefined && (forceNames.size === 0 || forceNames.has(def.name))
+    if (!force && recorded.get(def.name) === def.definitionVersion) continue
+    rebuildSingleDerivedIndex(sqlite, def, now)
+    rebuilt.push(def.name)
+  }
+  return { rebuilt }
+}
+
+/**
+ * Explicitly rebuild one or all registered derived SQLite indexes inside an
+ * immediate SQLite transaction. Authoritative fact tables remain untouched.
+ */
+export function rebuildDerivedIndexes(
+  sqlite: SQLite,
+  options?: {
+    names?: readonly string[]
+    definitions?: readonly DerivedIndexDefinition[]
+  },
+): { rebuilt: string[] } {
+  const definitions = options?.definitions ?? DERIVED_INDEX_DEFINITIONS
+  const known = new Set(definitions.map((def) => def.name))
+  if (options?.names) {
+    for (const name of options.names) {
+      if (!known.has(name)) {
+        throw new Error(`Unknown derived SQLite index: ${JSON.stringify(name)}`)
+      }
+    }
+  }
+  const forceNames = new Set(options?.names ?? [])
+  const ownTx = !sqlite.inTransaction
+  if (ownTx) sqlite.exec("BEGIN IMMEDIATE")
+  try {
+    const result = reconcileDerivedIndexesInTransaction(sqlite, { definitions, forceNames })
+    if (ownTx) sqlite.exec("COMMIT")
+    return result
+  } catch (error) {
+    if (ownTx && sqlite.inTransaction) {
+      try {
+        sqlite.exec("ROLLBACK")
+      } catch {
+        // preserve primary failure
+      }
+    }
+    throw error
+  }
+}

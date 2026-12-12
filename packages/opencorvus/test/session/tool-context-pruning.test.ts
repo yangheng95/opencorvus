@@ -5,17 +5,11 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import { Session } from "@/session"
-import { CompactionCoverage } from "@/session/compaction-coverage"
 import { ContextBudget } from "@/session/context-budget"
 import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
-import { MessageStore } from "@/session/message-store"
-import { SessionPromptOwner } from "@/session/prompt/owner"
 import { RequestBudget } from "@/session/request-budget"
-import { ToolContextPruningTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
-import { AttachmentStore } from "@/storage/attachment-store"
-import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -45,36 +39,6 @@ const model = {
   status: "active",
   release_date: "2026-12-10",
 } as Provider.Model
-
-function seedPersistedReceipt(input: {
-  partID: string
-  sourceMessageID: string
-  promptGeneration: string
-  policy: ToolContextPruning.Policy
-  charsBefore: number
-  charsAfter: number
-}) {
-  const decision = ToolContextPruning.Decision.parse({
-    version: 1,
-    actor: "orchestrator",
-    policy: input.policy,
-    providerID: model.providerID,
-    modelID: model.id,
-    charsBefore: input.charsBefore,
-    charsAfter: input.charsAfter,
-    timeCreated: Date.now(),
-  })
-  Database.immediateTransaction((db) => {
-    db.insert(ToolContextPruningTable)
-      .values({
-        request_part_id: input.partID,
-        source_message_id: input.sourceMessageID,
-        prompt_generation: input.promptGeneration,
-        data: decision,
-      })
-      .run()
-  })
-}
 
 for (const length of [0, 1, 8192]) {
   test(`replay policy preserves the complete ${length}-code-point result at or under threshold`, () => {
@@ -221,125 +185,6 @@ async function resultPart(sessionID: string, parentID: string, output = text, at
   return { info, part }
 }
 
-test("pre-existing persisted pruning receipts replay read-only without mutating original Tool outcomes or forked sessions", async () => {
-  await using project = await memoryProject()
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Legacy receipt replay" })
-      const user = await source(session.id)
-      const first = await resultPart(session.id, user.id)
-      const second = await resultPart(session.id, user.id, "AB".repeat(50))
-      const owner = SessionPromptOwner.acquire({
-        sessionID: session.id,
-        projectID: session.projectID,
-        directory: session.directory,
-      })
-      if (!owner.acquired) throw Error("Expected actual Prompt authority")
-      try {
-        const originals = Database.use((db) => db.select().from(ToolPartOutcomeTable).all())
-        const history = await Session.messages({ sessionID: session.id })
-        const coverage = CompactionCoverage.snapshot(history)!
-        const before = await Message.toModelProjection(history, model)
-        expect([...before.toolResults.keys()]).toEqual([first.part.id, second.part.id])
-
-        for (const item of [first, second]) {
-          seedPersistedReceipt({
-            partID: item.part.id,
-            sourceMessageID: user.id,
-            promptGeneration: owner.authority.generation,
-            policy,
-            charsBefore: 100,
-            charsAfter: 55,
-          })
-        }
-
-        const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
-        expect([...replay.toolResults.values()].map(({ result }) => result.output)).toEqual([
-          { type: "text", value: expected },
-          { type: "text", value: "AB".repeat(4) + ToolContextPruning.MARKER + "AB".repeat(4) },
-        ])
-        expect(RequestBudget.estimate({ messages: replay.messages }).totalTokensEst).toBeLessThan(
-          RequestBudget.estimate({ messages: before.messages }).totalTokensEst,
-        )
-        expect(Database.use((db) => db.select().from(ToolPartOutcomeTable).all())).toEqual(originals)
-        const retained = await MessageStore.get({ sessionID: session.id, messageID: first.info.id })
-        expect(retained.parts.find((part) => part.id === first.part.id)).toMatchObject({
-          state: { status: "completed", output: text },
-          contextPruning: { policy },
-        })
-        expect(
-          CompactionCoverage.matchingPartIDs(coverage.find((entry) => entry.messageID === first.info.id)!, retained),
-        ).toEqual(new Set([first.part.id]))
-      } finally {
-        SessionPromptOwner.release(owner.authority)
-      }
-      for (const { info } of [first, second]) {
-        await Session.updateMessage({ ...info, finish: "stop", time: { ...info.time, completed: Date.now() } })
-      }
-      const copied = await Session.fork({ sessionID: session.id })
-      const copiedProjection = await Message.toModelProjection(await Session.messages({ sessionID: copied.id }), model)
-      expect([...copiedProjection.toolResults.values()].map(({ result }) => result.output)).toEqual([
-        { type: "text", value: text },
-        { type: "text", value: "AB".repeat(50) },
-      ])
-    },
-  })
-})
-
-test("pre-existing pruning receipts project decoded text attachments while the complete attachment remains readable", async () => {
-  await using project = await memoryProject()
-  await Instance.provide({
-    directory: project.path,
-    fn: async () => {
-      const session = await Session.create({ kind: "assistant", title: "Text attachment replay" })
-      const user = await source(session.id)
-      const bytes = Buffer.from(text.repeat(10))
-      const reference = await AttachmentStore.write(Instance.project.id, bytes, "text/plain", "原件.txt")
-      const file: Message.FilePart = {
-        id: Identifier.ascending("part"),
-        messageID: user.id,
-        sessionID: session.id,
-        type: "file",
-        mime: "text/plain",
-        filename: "原件.txt",
-        url: reference.url,
-      }
-      const { part } = await resultPart(session.id, user.id, "Attached original.", [file])
-      const owner = SessionPromptOwner.acquire({
-        sessionID: session.id,
-        projectID: session.projectID,
-        directory: session.directory,
-      })
-      if (!owner.acquired) throw Error("Expected actual Prompt authority")
-      try {
-        const before = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
-        const raw = before.toolResults.get(part.id)!.result.output
-        const expectedProjection = ToolContextPruning.project(raw, policy)
-        seedPersistedReceipt({
-          partID: part.id,
-          sourceMessageID: user.id,
-          promptGeneration: owner.authority.generation,
-          policy,
-          charsBefore: expectedProjection.charsBefore,
-          charsAfter: expectedProjection.charsAfter,
-        })
-        const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
-        expect(replay.toolResults.get(part.id)?.result.output).toEqual(expectedProjection.output)
-        expect(
-          await AttachmentStore.readVerifiedReference({
-            projectID: Instance.project.id,
-            url: reference.url,
-            mime: reference.mime,
-          }),
-        ).toEqual({ reference, bytes })
-      } finally {
-        SessionPromptOwner.release(owner.authority)
-      }
-    },
-  })
-})
-
 test("append-only projection preserves historical tool results verbatim at the 90% compaction boundary and accepts legacy compaction config keys", async () => {
   await using project = await memoryProject()
   await Instance.provide({
@@ -385,7 +230,6 @@ test("append-only projection preserves historical tool results verbatim at the 9
       ).toEqual({ kind: "compact" })
 
       expect(projected.toolResults.get(first.part.id)?.result.output).toEqual({ type: "text", value: largeOutput })
-      expect(Database.use((db) => db.select().from(ToolContextPruningTable).all())).toEqual([])
     },
   })
 })

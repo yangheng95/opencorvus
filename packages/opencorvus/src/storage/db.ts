@@ -23,8 +23,9 @@ import * as fsPromises from "fs/promises"
 import { randomUUID } from "crypto"
 import { ApplicationSchema, DatabaseAuthorityTable } from "./schema"
 import { SCHEMA_DDL } from "./ddl"
-import { migrateSchema, SchemaMigrationError } from "./schema-migration"
+import { DATABASE_APPLICATION_ID, migrateSchema, SchemaMigrationError } from "./schema-migration"
 import { DATABASE_MIGRATIONS } from "./migrations"
+import { rebuildDerivedIndexes as rebuildDerivedIndexesOnSqlite, reconcileDerivedIndexesInTransaction } from "./derived-index"
 import { standaloneScheduledConversationIdentityIssues } from "@/scheduler/scheduled-conversation-identity"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Identifier } from "@/id/id"
@@ -1173,6 +1174,9 @@ export namespace Database {
           databasePath: dbPath,
           migrations: DATABASE_MIGRATIONS,
           currentDDL: SCHEMA_DDL,
+          applicationId: DATABASE_APPLICATION_ID,
+          rebuildLegacy: true,
+          reconcileDerivedIndexes: (txSqlite) => reconcileDerivedIndexesInTransaction(txSqlite),
           validate: () =>
             provideDatabaseContext(
               { effects: [], tx: integrityDB, closed: false, transactionDepth: 0 },
@@ -1195,7 +1199,6 @@ export namespace Database {
       if (existed) configureSqlite(sqlite)
       log.info("database schema ready", {
         path: dbPath,
-        action: migration.from === 0 ? "initialized" : migration.from === migration.to ? "validated" : "migrated",
         ...migration,
       })
 
@@ -1232,6 +1235,18 @@ export namespace Database {
     const sqlite = state.sqlite
     if (!sqlite) throw new Error("Database.allFinalized requires an open SQLite connection")
     return queryAllFinalized<TResult>(sqlite, sql)
+  }
+
+  /**
+   * Explicitly rebuild one or all registered derived SQLite indexes (e.g., FTS5
+   * full-text search indexes) from authoritative tables inside a write transaction.
+   */
+  export function rebuildDerivedIndexes(names?: readonly string[]): { rebuilt: string[] } {
+    assertDatabaseAccess("Database.rebuildDerivedIndexes")
+    Client()
+    const sqlite = state.sqlite
+    if (!sqlite) throw new Error("Database.rebuildDerivedIndexes requires an open SQLite connection")
+    return rebuildDerivedIndexesOnSqlite(sqlite, { names })
   }
 
   /**

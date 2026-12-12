@@ -68,15 +68,51 @@ export function routineToolRefs(input: {
     .sort((left, right) => left.local_ref.localeCompare(right.local_ref))
 }
 
-export function routineToolPrompt(refs: readonly CapabilityRef[]): string {
+export function deferredRoutineToolNames(input: {
+  harness: HarnessGrantSet | HarnessProjection
+  visibleToolIDs: readonly string[]
+  permanentRefs?: readonly CapabilityRef[]
+}): string[] {
+  const visible = new Set(input.visibleToolIDs)
+  const permanent = new Set(
+    (input.permanentRefs ?? routineToolRefs({ harness: input.harness, visibleToolIDs: input.visibleToolIDs })).map(
+      (ref) => ref.local_ref,
+    ),
+  )
+  const deferred = new Set<string>()
+  for (const ref of harnessGrantedRefs(input.harness, "execute")) {
+    if (ref.local_ref === "skill" || ref.local_ref === "mission_skill") continue
+    if (!visible.has(ref.local_ref) || permanent.has(ref.local_ref)) continue
+    if (
+      (ref.kind === "tool" && ref.source === "platform" && ref.owner_ref === "tool-registry") ||
+      ref.kind === "mcp_tool"
+    ) {
+      deferred.add(ref.local_ref)
+    }
+  }
+  return [...deferred].sort((left, right) => left.localeCompare(right))
+}
+
+export function routineToolPrompt(
+  refs: readonly CapabilityRef[],
+  options?: { deferredToolNames?: readonly string[] },
+): string {
   if (refs.length === 0) return ""
   const names = refs.map((ref) => ref.local_ref)
   const hasCapabilitySearch = names.includes("capability_search")
+  const deferred = hasCapabilitySearch
+    ? [...new Set(options?.deferredToolNames ?? [])].filter((name) => !names.includes(name)).sort()
+    : []
   return [
     "# Available routine capabilities",
     hasCapabilitySearch
       ? "The tools declared in your active tool definitions are already callable for this role. Use them directly; do not search for or reveal them first. Their tool definitions provide the exact input contracts. Use capability_search only when a needed specialist or extension capability is not already callable."
       : "The tools declared in your active tool definitions are the complete callable surface for this role. Use them directly according to their input contracts.",
+    ...(deferred.length > 0
+      ? [
+          `Deferred authorized tools (call capability_search with exact tool names or keywords to load schemas on demand): ${deferred.join(", ")}`,
+        ]
+      : []),
     "# Capability and permission recovery",
     capabilityRecoveryGuidance(names),
   ].join("\n")

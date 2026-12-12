@@ -410,7 +410,7 @@ test("reopens a freshly reset database with the exact current schema", async () 
     const sqlite = new BunDatabase(Database.Path(), { readonly: true })
     const reference = new BunDatabase(":memory:")
     try {
-      reference.exec(DATABASE_MIGRATIONS.at(-1)!.ddl)
+      reference.exec(DATABASE_MIGRATIONS.at(-1)!.ddl!)
       expect([...readSchemaObjectShape(sqlite)]).toEqual([...readSchemaObjectShape(reference)])
     } finally {
       reference.close(true)

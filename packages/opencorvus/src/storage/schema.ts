@@ -1,6 +1,6 @@
 import type { AnySQLiteTable } from "drizzle-orm/sqlite-core"
 import { ControlAccountTable } from "../control/control.sql"
-import { DatabaseAuthorityTable } from "./database.sql"
+import { DatabaseAuthorityTable, DatabaseDerivedIndexTable } from "./database.sql"
 import {
   BusPublicationAttemptReceiptTable,
   BusPublicationDeliveryReceiptTable,
@@ -17,7 +17,6 @@ import {
   ToolPartRequestTable,
   ToolPartProgressTable,
   ToolPartOutcomeTable,
-  ToolContextPruningTable,
   ProviderActivityRequestTable,
   ProviderActivityOutcomeTable,
   InteractiveArtifactTable,
@@ -101,6 +100,7 @@ export {
   ExpertSquadMutationReceiptTable,
   ControlAccountTable,
   DatabaseAuthorityTable,
+  DatabaseDerivedIndexTable,
   BusPublicationDeliveryTable,
   BusPublicationDeliveryReceiptTable,
   BusPublicationPhaseReceiptTable,
@@ -115,7 +115,6 @@ export {
   ToolPartRequestTable,
   ToolPartProgressTable,
   ToolPartOutcomeTable,
-  ToolContextPruningTable,
   ProviderActivityRequestTable,
   ProviderActivityOutcomeTable,
   InteractiveArtifactTable,
@@ -194,6 +193,7 @@ export const ApplicationSchema = {
   ExpertSquadMutationReceiptTable,
   ControlAccountTable,
   DatabaseAuthorityTable,
+  DatabaseDerivedIndexTable,
   BusPublicationDeliveryTable,
   BusPublicationDeliveryReceiptTable,
   BusPublicationPhaseReceiptTable,
@@ -208,7 +208,6 @@ export const ApplicationSchema = {
   ToolPartRequestTable,
   ToolPartProgressTable,
   ToolPartOutcomeTable,
-  ToolContextPruningTable,
   ProviderActivityRequestTable,
   ProviderActivityOutcomeTable,
   InteractiveArtifactTable,

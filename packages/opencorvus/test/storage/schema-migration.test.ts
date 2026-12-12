@@ -50,7 +50,7 @@ function fixture(ddl = first, version = 1) {
 }
 
 function run(value: ReturnType<typeof fixture>, migrations: SchemaMigration[], validate = () => {}) {
-  return migrateSchema({ ...value, migrations, currentDDL: migrations.at(-1)!.ddl, validate })
+  return migrateSchema({ ...value, migrations, currentDDL: migrations.at(-1)!.ddl!, validate })
 }
 
 test("a later preparation runs between its declared predecessor and the unchanged historical guard", () => {
@@ -110,54 +110,42 @@ test("the immutable migration target constructs the current application schema",
   using value = fixture(SCHEMA_DDL)
   const reference = new SQLite(":memory:")
   try {
-    reference.exec(DATABASE_MIGRATIONS.at(-1)!.ddl)
+    reference.exec(DATABASE_MIGRATIONS.at(-1)!.ddl!)
     expect([...readSchemaObjectShape(reference)]).toEqual([...readSchemaObjectShape(value.sqlite)])
   } finally {
     reference.close(true)
   }
 })
 
-test("version four preserves exact historical Move facts and indexes the ownership seek", () => {
-  using value = fixture(DATABASE_MIGRATIONS[2]!.ddl, 3)
-  const properties = JSON.stringify({
-    sourceSessionID: "source",
-    info: { id: "message", sessionID: "target" },
-    parts: [],
+test("incremental sql-only revisions advance schema cleanly without duplicating full baseline DDL", () => {
+  using value = fixture(first, 1)
+  value.sqlite.run('INSERT INTO "note" (rowid, id, body, bytes) VALUES (17, ?, ?, ?)', [
+    "inc-1",
+    "增量迁移验证",
+    Buffer.from([1, 2, 3]),
+  ])
+  const result = migrateSchema({
+    ...value,
+    currentDDL: second,
+    migrations: [
+      { version: 1, name: "baseline", ddl: first },
+      {
+        version: 2,
+        name: "add-priority-incremental",
+        sql: 'ALTER TABLE "note" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 3; CREATE INDEX "note_body" ON "note"("body");',
+      },
+    ],
+    validate() {},
   })
-  value.sqlite.run(
-    "INSERT INTO bus_publication_outbox(occurrence_id,project_id,directory,event_type,properties,time_created) VALUES(?,?,?,?,?,?)",
-    ["move", "project", "directory", "message.moved", properties, 123],
-  )
-  const removed = JSON.stringify({ sessionID: "source", messageID: "message", partID: "part", partType: "text" })
-  value.sqlite.run(
-    "INSERT INTO bus_publication_outbox(occurrence_id,project_id,directory,event_type,properties,time_created) VALUES(?,?,?,?,?,?)",
-    ["remove", "project", "directory", "message.part.removed", removed, 122],
-  )
-  const result = run(value, DATABASE_MIGRATIONS.slice(0, 4))
-  const query = `SELECT occurrence_id,properties FROM bus_publication_outbox WHERE project_id='project' AND event_type='message.moved' AND json_extract(properties,'$.info.id')='message' AND json_extract(properties,'$.sourceSessionID')='source' AND json_extract(properties,'$.info.sessionID')='target'`
-  expect({
-    from: result.from,
-    to: result.to,
-    version: schemaVersion(value.sqlite),
-    facts: read(value.sqlite, query),
-  }).toEqual({
-    from: 3,
-    to: 4,
-    version: 4,
-    facts: [{ occurrence_id: "move", properties }],
+  expect(result).toMatchObject({
+    action: "migrated",
+    from: 1,
+    to: 2,
+    backupPath: expect.any(String),
   })
-  expect(read(value.sqlite, `EXPLAIN QUERY PLAN ${query}`)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ detail: expect.stringContaining("bus_publication_outbox_message_move_idx") }),
-    ]),
-  )
-  const removalQuery = `SELECT occurrence_id,properties FROM bus_publication_outbox WHERE project_id='project' AND event_type='message.part.removed' AND json_extract(properties,'$.messageID')='message' AND json_extract(properties,'$.sessionID')='source' AND json_extract(properties,'$.partID')='part' AND json_extract(properties,'$.partType')='text'`
-  expect(read(value.sqlite, removalQuery)).toEqual([{ occurrence_id: "remove", properties: removed }])
-  expect(read(value.sqlite, `EXPLAIN QUERY PLAN ${removalQuery}`)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ detail: expect.stringContaining("bus_publication_outbox_part_removal_idx") }),
-    ]),
-  )
+  expect(read(value.sqlite, 'SELECT rowid, id, body, priority FROM "note"')).toEqual([
+    { rowid: 17, id: "inc-1", body: "增量迁移验证", priority: 3 },
+  ])
 })
 
 test("the production opener creates and reopens the current database version and identity", async () => {
@@ -296,7 +284,7 @@ test("sequential revisions retain rowid, Unicode text and binary values while ad
       { version: 1, name: "initial", ddl: first },
       { version: 2, name: "priority", ddl: second },
     ]),
-  ).toEqual({ from: 2, to: 2 })
+  ).toEqual({ action: "validated", from: 2, to: 2 })
 })
 
 test("an explicit version migration renames the original field before reaching the new canonical table", () => {

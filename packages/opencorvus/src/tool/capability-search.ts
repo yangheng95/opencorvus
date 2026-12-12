@@ -4,7 +4,7 @@ import { Tool } from "./tool"
 
 export const CAPABILITY_SEARCH_TOOL_ID = "capability_search" as const
 const CAPABILITY_SEARCH_DESCRIPTION =
-  "Search for and activate extension tools, MCP integrations, skills, or Expert Squads not already in your routine toolset. Non-empty queries automatically activate up to five matched authorized extensions so you can call them immediately (pass auto_reveal=false or empty queries to browse metadata only)."
+  "Search for and activate deferred built-in specialist tools, MCP integrations, skills, or Expert Squads not already in your routine toolset. Pass exact deferred tool names (from your available capabilities list) or keywords in queries to automatically activate up to five matched authorized tools in one step (pass auto_reveal=false or empty queries to browse metadata only)."
 
 export const CapabilitySearchTool = Tool.define(CAPABILITY_SEARCH_TOOL_ID, async () => {
   return {

@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [数据库框架级重建（Clean `OCV2` 基线 DDL、旧库无损自动归档重建、轻量增量迁移引擎、声明式可重建派生索引注册表）与渐进式暴露纯名录闭环方案](records/2026-12/2026-12-13-database-baseline-rebuild-and-deferred-tool-index.md)
+
 - [SOTA Harness 底层契约解绑与深度瘦身重构方案（砍除 `chat`/`work`/`coding` 首轮 3.7万～5.3万 Token 上下文税、Byte-0 `tools` 全步长 KV Cache 恒等、解锁 OpenAI/Azure 原生并行工具调用、跨多文件事务级 `apply_patch` 原语）](records/2026-12/2026-12-13-sota-harness-context-parallel-patch-overhaul.md)
 
 - [SOTA Harness 四大核心架构深水区重构方案（`UnifiedExec` 持久进程态 Shell 与 PTY 终端引擎、动态表面驱动 PTC Code Mode v2、防失忆确定性台账 + 有界并行 Map-Reduce 压缩引擎、`HarnessProtocol` 双向 `Op`/`Event` 协议缝与 Cordis 级可逆 `ExtensionHost` 微内核）](records/2026-12/2026-12-13-sota-harness-deep-architecture-overhaul.md)

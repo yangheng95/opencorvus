@@ -4,6 +4,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { Database } from "../../src/storage/db"
 import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
+import { DATABASE_APPLICATION_ID } from "../../src/storage/schema-migration"
 import { Log } from "../../src/util/log"
 import { createTestDatabase, resetDatabase } from "../fixture/db"
 
@@ -36,6 +37,7 @@ test("the production opener records initialization of a fresh database", async (
     data: { path: Database.Path(), action: "initialized", from: 0, to: version },
   })
   expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: version }])
+  expect(Database.allFinalized("PRAGMA application_id")).toEqual([{ application_id: DATABASE_APPLICATION_ID }])
 })
 
 test("the production opener records current-version validation and retains database identity", async () => {
@@ -55,18 +57,18 @@ test("the production opener records current-version validation and retains datab
   expect(Database.Identity()).toBe(identity)
 })
 
-test("the production opener records the real upgrade and its readable pre-upgrade backup", async () => {
+test("the production opener archives a pre-OCV2 legacy database and records a clean rebuild", async () => {
   await resetDatabase()
-  const prior = DATABASE_MIGRATIONS.at(-2)!
   const databasePath = Database.Path()
   await fs.mkdir(path.dirname(databasePath), { recursive: true })
-  const previous = new SQLite(databasePath)
+  const legacy = new SQLite(databasePath)
   try {
-    previous.exec("PRAGMA journal_mode=WAL")
-    previous.exec(prior.ddl)
-    previous.exec(`PRAGMA user_version=${prior.version}`)
+    legacy.exec("PRAGMA journal_mode=WAL")
+    legacy.exec('CREATE TABLE "legacy_note" ("id" TEXT PRIMARY KEY, "body" TEXT NOT NULL)')
+    legacy.run('INSERT INTO "legacy_note" ("id", "body") VALUES (?, ?)', ["legacy-1", "preserved snapshot"])
+    legacy.exec("PRAGMA user_version=21")
   } finally {
-    previous.close(true)
+    legacy.close(true)
   }
   await Log.init({ print: false })
 
@@ -79,9 +81,10 @@ test("the production opener records the real upgrade and its readable pre-upgrad
     message: "database schema ready",
     data: {
       path: databasePath,
-      action: "migrated",
-      from: prior.version,
+      action: "rebuilt",
+      from: 0,
       to: version,
+      legacyVersion: 21,
     },
   })
   expect(typeof record.data.backupPath).toBe("string")
@@ -89,12 +92,19 @@ test("the production opener records the real upgrade and its readable pre-upgrad
   try {
     const statement = backup.query("PRAGMA user_version")
     try {
-      expect(statement.all()).toEqual([{ user_version: prior.version }])
+      expect(statement.all()).toEqual([{ user_version: 21 }])
     } finally {
       statement.finalize()
+    }
+    const rows = backup.query('SELECT id, body FROM "legacy_note"')
+    try {
+      expect(rows.all()).toEqual([{ id: "legacy-1", body: "preserved snapshot" }])
+    } finally {
+      rows.finalize()
     }
   } finally {
     backup.close(true)
   }
   expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: version }])
+  expect(Database.allFinalized("PRAGMA application_id")).toEqual([{ application_id: DATABASE_APPLICATION_ID }])
 })

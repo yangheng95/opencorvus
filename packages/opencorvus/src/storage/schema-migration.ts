@@ -5,14 +5,22 @@ import { randomUUID } from "node:crypto"
 import { queryAllFinalized } from "./sqlite-statement"
 import { findSchemaObjectDrift, readSchemaObjects, readSchemaObjectShape } from "./schema-contract"
 
+/**
+ * SQLite header application_id ("OCV2" = 0x4F435632 = 1329813042) separating
+ * the clean OCV2 baseline epoch from pre-rebuild legacy databases (application_id = 0).
+ */
+export const DATABASE_APPLICATION_ID = 0x4f435632
+
 export type SchemaMigrationContext = { databasePath: string }
 
 export type SchemaMigration = {
   version: number
   name: string
-  /** Immutable historical target, bundled with the application. */
-  ddl: string
-  /** Explicit semantic changes run with the old tables and suspended triggers. */
+  /** Full target schema (required for version 1 baseline, or optional for declarative table rebuilds). */
+  ddl?: string
+  /** Lightweight incremental SQL applied directly on top of the previous version without duplicating full DDL. */
+  sql?: string
+  /** Explicit semantic changes run synchronously inside the upgrade transaction. */
   migrate?: (sqlite: SQLite, context: SchemaMigrationContext) => void
   /** A later published repair can prepare data before an immutable older guard.
    * Runs after beforeVersion-1, under the same backup, lock and transaction. */
@@ -106,34 +114,68 @@ function synchronizeTables(sqlite: SQLite, target: SQLite): void {
 }
 
 function applyMigration(sqlite: SQLite, migration: SchemaMigration, context: SchemaMigrationContext): void {
-  const target = new SQLite(":memory:")
-  try {
-    target.exec(migration.ddl)
-    // The transaction's writer lock excludes other writes throughout the complete upgrade.
-    for (const object of readSchemaObjects(sqlite)) {
-      if (object.type === "trigger" || object.type === "view" || object.type === "index") {
-        sqlite.exec(`DROP ${object.type.toUpperCase()} ${quote(object.name)}`)
+  if (migration.ddl !== undefined) {
+    const target = new SQLite(":memory:")
+    try {
+      target.exec(migration.ddl)
+      // The transaction's writer lock excludes other writes throughout the complete upgrade.
+      for (const object of readSchemaObjects(sqlite)) {
+        if (object.type === "trigger" || object.type === "view" || object.type === "index") {
+          sqlite.exec(`DROP ${object.type.toUpperCase()} IF EXISTS ${quote(object.name)}`)
+        }
       }
+      if (migration.sql) sqlite.exec(migration.sql)
+      const result: unknown = migration.migrate?.(sqlite, context)
+      if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+        throw new Error(`Migration ${migration.version} must complete synchronously inside its SQLite transaction.`)
+      }
+      synchronizeTables(sqlite, target)
+      for (const object of readSchemaObjects(target)) {
+        if (object.type !== "table" && object.sql) sqlite.exec(object.sql)
+      }
+      const drift = findSchemaObjectDrift(readSchemaObjectShape(target), readSchemaObjectShape(sqlite))
+      if (drift) required(`Migration ${migration.version} did not reach its declared target: ${drift}`)
+    } finally {
+      target.close(true)
     }
-    const result: unknown = migration.migrate?.(sqlite, context)
-    if (result && typeof (result as PromiseLike<unknown>).then === "function") {
-      throw new Error(`Migration ${migration.version} must complete synchronously inside its SQLite transaction.`)
-    }
-    synchronizeTables(sqlite, target)
-    for (const object of readSchemaObjects(target)) {
-      if (object.type !== "table" && object.sql) sqlite.exec(object.sql)
-    }
-    const drift = findSchemaObjectDrift(readSchemaObjectShape(target), readSchemaObjectShape(sqlite))
-    if (drift) required(`Migration ${migration.version} did not reach its declared target: ${drift}`)
-  } finally {
-    target.close(true)
+    return
+  }
+
+  if (migration.sql) sqlite.exec(migration.sql)
+  const result: unknown = migration.migrate?.(sqlite, context)
+  if (result && typeof (result as PromiseLike<unknown>).then === "function") {
+    throw new Error(`Migration ${migration.version} must complete synchronously inside its SQLite transaction.`)
   }
 }
 
-function saveBackup(sqlite: SQLite, databasePath: string, from: number, to: number): string {
-  const directory = path.join(path.dirname(databasePath), "migration-backups")
+function dropAllUserSchemaObjects(sqlite: SQLite): void {
+  for (const object of readSchemaObjects(sqlite)) {
+    if (object.type === "trigger") sqlite.exec(`DROP TRIGGER IF EXISTS ${quote(object.name)}`)
+  }
+  for (const object of readSchemaObjects(sqlite)) {
+    if (object.type === "view") sqlite.exec(`DROP VIEW IF EXISTS ${quote(object.name)}`)
+  }
+  for (const object of readSchemaObjects(sqlite)) {
+    if (object.type === "index") sqlite.exec(`DROP INDEX IF EXISTS ${quote(object.name)}`)
+  }
+  // Drop virtual tables (e.g., FTS5) first so SQLite cleans up their shadow tables automatically.
+  for (const table of tables(sqlite).values()) {
+    if (table.type === "virtual") sqlite.exec(`DROP TABLE IF EXISTS ${quote(table.name)}`)
+  }
+  for (const table of tables(sqlite).values()) {
+    if (table.type === "table") sqlite.exec(`DROP TABLE IF EXISTS ${quote(table.name)}`)
+  }
+}
+
+function saveSnapshotFile(
+  sqlite: SQLite,
+  databasePath: string,
+  subdir: "migration-backups" | "legacy-backups",
+  tag: string,
+): string {
+  const directory = path.join(path.dirname(databasePath), subdir)
   fs.mkdirSync(directory, { recursive: true })
-  const name = `${path.basename(databasePath)}.v${from}-to-v${to}.${Date.now()}.${randomUUID()}.sqlite`
+  const name = `${path.basename(databasePath)}.${tag}.${Date.now()}.${randomUUID()}.sqlite`
   const destination = path.join(directory, name)
   const pending = `${destination}.partial`
   let descriptor: number | undefined
@@ -162,10 +204,27 @@ export function schemaVersion(sqlite: SQLite): number {
   return queryAllFinalized<{ user_version: number }>(sqlite, "PRAGMA user_version")[0].user_version
 }
 
-/** Check the actual SQLite objects represented by the published migration target. */
+export function schemaApplicationId(sqlite: SQLite): number {
+  return queryAllFinalized<{ application_id: number }>(sqlite, "PRAGMA application_id")[0].application_id
+}
+
+function isLegacyEpochDatabase(sqlite: SQLite, targetApplicationId: number | undefined): boolean {
+  if (targetApplicationId === undefined) return false
+  const currentAppId = schemaApplicationId(sqlite)
+  if (currentAppId === targetApplicationId) return false
+  const from = schemaVersion(sqlite)
+  const hasObjects = readSchemaObjects(sqlite).length > 0
+  return currentAppId === 0 && (from > 0 || hasObjects)
+}
+
+/** Check that replaying baseline v1 + all incremental revisions matches currentDDL with zero drift. */
 export function validateMigrationRegistry(migrations: readonly SchemaMigration[], currentDDL: string): number {
   if (migrations.length === 0 || migrations.some((step, index) => step.version !== index + 1)) {
     throw new Error("Database migrations must declare a contiguous sequence beginning at version 1.")
+  }
+  const baseline = migrations[0]!
+  if (!baseline.ddl) {
+    throw new Error("Database migration version 1 must declare the baseline ddl.")
   }
   const version = migrations.at(-1)!.version
   for (const step of migrations) {
@@ -181,15 +240,26 @@ export function validateMigrationRegistry(migrations: readonly SchemaMigration[]
     }
   }
   const expected = new SQLite(":memory:")
-  const declared = new SQLite(":memory:")
+  const replayed = new SQLite(":memory:")
   try {
     expected.exec(currentDDL)
-    declared.exec(migrations.at(-1)!.ddl)
-    const drift = findSchemaObjectDrift(readSchemaObjectShape(expected), readSchemaObjectShape(declared))
+    let anchorIndex = migrations.length - 1
+    while (anchorIndex > 0 && migrations[anchorIndex]!.ddl === undefined) {
+      anchorIndex -= 1
+    }
+    const anchor = migrations[anchorIndex]!
+    replayed.exec("PRAGMA foreign_keys = OFF")
+    replayed.exec(anchor.ddl!)
+    replayed.exec(`PRAGMA user_version = ${anchor.version}`)
+    for (const step of migrations.slice(anchorIndex + 1)) {
+      if (step.sql) replayed.exec(step.sql)
+      replayed.exec(`PRAGMA user_version = ${step.version}`)
+    }
+    const drift = findSchemaObjectDrift(readSchemaObjectShape(expected), readSchemaObjectShape(replayed))
     if (drift) required(`The application schema requires a new versioned migration: ${drift}`)
   } finally {
     expected.close(true)
-    declared.close(true)
+    replayed.close(true)
   }
   return version
 }
@@ -199,58 +269,119 @@ type MigrationInput = {
   databasePath: string
   migrations: readonly SchemaMigration[]
   currentDDL: string
+  /** When set, stamps SQLite header PRAGMA application_id to distinguish clean OCV2 databases from legacy files. */
+  applicationId?: number
+  /** When true (and applicationId is set), archives pre-epoch legacy databases and rebuilds cleanly in-place. */
+  rebuildLegacy?: boolean
+  /** Optional transactional hook to reconcile declarative derived indexes (e.g., FTS5) before drift validation. */
+  reconcileDerivedIndexes?: (sqlite: SQLite) => { rebuilt: string[] }
   validate: () => void
 }
 
-type MigrationReceipt = { from: number; to: number; backupPath?: string }
+export type MigrationAction = "initialized" | "validated" | "migrated" | "rebuilt"
+
+export type MigrationReceipt = {
+  action: MigrationAction
+  from: number
+  to: number
+  backupPath?: string
+  legacyVersion?: number
+  rebuiltDerivedIndexes?: string[]
+}
 
 function migrateSchemaTransaction(input: MigrationInput, version: number, guarded: boolean): MigrationReceipt {
   const { sqlite, migrations } = input
   let transaction = false
   let backupPath: string | undefined
   let from = schemaVersion(sqlite)
+  let action: MigrationAction = "validated"
+  let legacyVersion: number | undefined
+  let rebuiltDerivedIndexes: string[] | undefined
+  const privateMemory = input.databasePath === ":memory:"
   try {
     sqlite.exec("BEGIN IMMEDIATE")
     transaction = true
     from = schemaVersion(sqlite)
-    if (from < 0) required(`Database version ${from} is invalid; its metadata requires recovery.`)
-    if (from > version) {
-      throw new SchemaMigrationError(
-        "SCHEMA_VERSION_AHEAD",
-        `Database version ${from} requires a newer application (this build supports ${version}).`,
-      )
-    }
-    const fresh = readSchemaObjects(sqlite).length === 0 && from === 0
-    if (!fresh && from === 0) {
-      throw new SchemaMigrationError(
-        "SCHEMA_BASELINE_REQUIRED",
-        "This unversioned database predates the supported migration baseline. Establish the current baseline through explicitly authorized database maintenance.",
-      )
-    }
-    if (fresh) {
-      sqlite.exec(input.currentDDL)
-      sqlite.exec(`PRAGMA user_version = ${version}`)
-    } else if (from < version) {
-      if (!guarded)
+    const appId = input.applicationId !== undefined ? schemaApplicationId(sqlite) : undefined
+    const legacy = Boolean(input.rebuildLegacy && isLegacyEpochDatabase(sqlite, input.applicationId))
+    const fresh = !legacy && readSchemaObjects(sqlite).length === 0 && from === 0
+
+    if (legacy) {
+      if (!guarded && !privateMemory) {
         required(
-          "The database became an older version during admission. Reopen it to acquire the migration file lock before upgrading.",
+          "The database belongs to a legacy pre-OCV2 epoch. Reopen it to acquire the exclusive rebuild lock before archiving and rebuilding.",
         )
-      backupPath = saveBackup(sqlite, input.databasePath, from, version)
-      for (const migration of migrations) {
-        if (migration.version <= from) continue
-        for (const repair of migrations) {
-          if (repair.version <= from || repair.prepare?.beforeVersion !== migration.version) continue
-          const prepared: unknown = repair.prepare.run(sqlite, { databasePath: input.databasePath })
-          if (prepared && typeof (prepared as PromiseLike<unknown>).then === "function") {
-            throw new Error(
-              `Migration ${repair.version} preparation must complete synchronously inside its SQLite transaction.`,
-            )
-          }
+      }
+      legacyVersion = from
+      if (!privateMemory) {
+        backupPath = saveSnapshotFile(sqlite, input.databasePath, "legacy-backups", `legacy-v${from}`)
+      }
+      dropAllUserSchemaObjects(sqlite)
+      sqlite.exec(input.currentDDL)
+      if (input.applicationId !== undefined) sqlite.exec(`PRAGMA application_id = ${input.applicationId}`)
+      sqlite.exec(`PRAGMA user_version = ${version}`)
+      action = "rebuilt"
+      from = 0
+    } else {
+      if (input.applicationId !== undefined && !fresh && appId !== input.applicationId) {
+        throw new SchemaMigrationError(
+          "SCHEMA_BASELINE_REQUIRED",
+          `Database application_id ${appId} does not match the current schema epoch (${input.applicationId}).`,
+        )
+      }
+      if (from < 0) required(`Database version ${from} is invalid; its metadata requires recovery.`)
+      if (from > version) {
+        throw new SchemaMigrationError(
+          "SCHEMA_VERSION_AHEAD",
+          `Database version ${from} requires a newer application (this build supports ${version}).`,
+        )
+      }
+      if (!fresh && from === 0) {
+        throw new SchemaMigrationError(
+          "SCHEMA_BASELINE_REQUIRED",
+          "This unversioned database predates the supported migration baseline. Establish the current baseline through explicitly authorized database maintenance.",
+        )
+      }
+      if (fresh) {
+        sqlite.exec(input.currentDDL)
+        if (input.applicationId !== undefined) sqlite.exec(`PRAGMA application_id = ${input.applicationId}`)
+        sqlite.exec(`PRAGMA user_version = ${version}`)
+        action = "initialized"
+      } else if (from < version) {
+        if (!guarded && !privateMemory)
+          required(
+            "The database became an older version during admission. Reopen it to acquire the migration file lock before upgrading.",
+          )
+        if (!privateMemory) {
+          backupPath = saveSnapshotFile(sqlite, input.databasePath, "migration-backups", `v${from}-to-v${version}`)
         }
-        applyMigration(sqlite, migration, { databasePath: input.databasePath })
-        sqlite.exec(`PRAGMA user_version = ${migration.version}`)
+        for (const migration of migrations) {
+          if (migration.version <= from) continue
+          for (const repair of migrations) {
+            if (repair.version <= from || repair.prepare?.beforeVersion !== migration.version) continue
+            const prepared: unknown = repair.prepare.run(sqlite, { databasePath: input.databasePath })
+            if (prepared && typeof (prepared as PromiseLike<unknown>).then === "function") {
+              throw new Error(
+                `Migration ${repair.version} preparation must complete synchronously inside its SQLite transaction.`,
+              )
+            }
+          }
+          applyMigration(sqlite, migration, { databasePath: input.databasePath })
+          sqlite.exec(`PRAGMA user_version = ${migration.version}`)
+        }
+        action = "migrated"
+      } else {
+        action = "validated"
       }
     }
+
+    if (input.reconcileDerivedIndexes) {
+      const reconciled = input.reconcileDerivedIndexes(sqlite)
+      if (reconciled.rebuilt.length > 0) {
+        rebuiltDerivedIndexes = reconciled.rebuilt
+      }
+    }
+
     const target = new SQLite(":memory:")
     try {
       target.exec(input.currentDDL)
@@ -273,7 +404,14 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
     }
     sqlite.exec("COMMIT")
     transaction = false
-    return { from, to: version, ...(backupPath ? { backupPath } : {}) }
+    return {
+      action,
+      from,
+      to: version,
+      ...(backupPath ? { backupPath } : {}),
+      ...(legacyVersion !== undefined ? { legacyVersion } : {}),
+      ...(rebuiltDerivedIndexes ? { rebuiltDerivedIndexes } : {}),
+    }
   } catch (cause) {
     if (
       !transaction &&
@@ -309,10 +447,10 @@ function migrateSchemaTransaction(input: MigrationInput, version: number, guarde
       throw new SchemaMigrationError(cause.code, cause.message, backupPath ?? cause.backupPath, { cause })
     }
     // Ordinary current-version data errors retain their public domain contract.
-    if (from === version && !backupPath) throw cause
+    if (action === "validated" && from === version && !backupPath) throw cause
     throw new SchemaMigrationError(
       "SCHEMA_MIGRATION_FAILED",
-      `Database migration from ${from} to ${version} failed and was rolled back: ${cause instanceof Error ? cause.message : String(cause)}`,
+      `Database migration from ${legacyVersion ?? from} to ${version} failed and was rolled back: ${cause instanceof Error ? cause.message : String(cause)}`,
       backupPath,
       { cause },
     )
@@ -329,7 +467,8 @@ export function migrateSchema(input: MigrationInput): MigrationReceipt {
   if (sqlite.inTransaction) throw new Error("Schema migration requires its owned connection outside a transaction.")
   sqlite.exec("PRAGMA main.locking_mode = NORMAL")
   const from = schemaVersion(sqlite)
-  const fresh = from === 0 && readSchemaObjects(sqlite).length === 0
+  const legacy = Boolean(input.rebuildLegacy && isLegacyEpochDatabase(sqlite, input.applicationId))
+  const fresh = !legacy && from === 0 && readSchemaObjects(sqlite).length === 0
   const foreignKeys = queryAllFinalized<{ foreign_keys: number }>(sqlite, "PRAGMA foreign_keys")[0].foreign_keys
   let guardAttempted = false
   let primary: { error: unknown } | undefined
@@ -337,7 +476,10 @@ export function migrateSchema(input: MigrationInput): MigrationReceipt {
   const cleanupErrors: unknown[] = []
   try {
     const privateMemory = input.databasePath === ":memory:"
-    if (!fresh && from < version && !privateMemory) {
+    if (!privateMemory && legacy) {
+      guardAttempted = true
+      sqlite.exec("PRAGMA main.locking_mode = EXCLUSIVE")
+    } else if (!fresh && !legacy && from < version && !privateMemory) {
       const journal = queryAllFinalized<{ journal_mode: string }>(sqlite, "PRAGMA main.journal_mode")[0]?.journal_mode
       if (journal !== "wal")
         required(

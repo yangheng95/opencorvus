@@ -1,0 +1,210 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { Database as SQLite } from "bun:sqlite"
+import fs from "node:fs"
+import path from "node:path"
+import { randomUUID } from "node:crypto"
+import { Identifier } from "@/id/id"
+import { Database } from "@/storage/db"
+import { SCHEMA_DDL } from "@/storage/ddl"
+import {
+  DERIVED_INDEX_DEFINITIONS,
+  reconcileDerivedIndexesInTransaction,
+} from "@/storage/derived-index"
+import { DATABASE_MIGRATIONS } from "@/storage/migrations"
+import {
+  DATABASE_APPLICATION_ID,
+  migrateSchema,
+  schemaApplicationId,
+  schemaVersion,
+  validateMigrationRegistry,
+} from "@/storage/schema-migration"
+import { queryAllFinalized } from "@/storage/sqlite-statement"
+import { createTestDatabase, editTestDatabase, resetDatabase } from "../fixture/db"
+
+afterEach(resetDatabase)
+
+describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrations, and rebuildable derived FTS5 indexes", () => {
+  test("archives a WAL-backed pre-OCV2 legacy v21 database into legacy-backups and cleanly rebuilds OCV2 v1 in-place", async () => {
+    await resetDatabase()
+    const dbPath = Database.Path()
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+    const legacy = new SQLite(dbPath)
+    const oldIdentity = randomUUID()
+    try {
+      legacy.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0")
+      legacy.exec(`
+        CREATE TABLE database_authority (key TEXT PRIMARY KEY, instance_id TEXT NOT NULL UNIQUE, time_created INTEGER NOT NULL);
+        CREATE TABLE legacy_session_table (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+        CREATE VIRTUAL TABLE legacy_fts USING fts5(content);
+      `)
+      legacy.run("INSERT INTO database_authority(key, instance_id, time_created) VALUES('primary', ?, ?)", [
+        oldIdentity,
+        100,
+      ])
+      legacy.run("INSERT INTO legacy_session_table(id, payload) VALUES(?, ?)", ["ses_old", "keep-in-backup"])
+      legacy.run("INSERT INTO legacy_fts(content) VALUES(?)", ["legacy indexed text"])
+      legacy.exec("PRAGMA user_version = 21")
+    } finally {
+      legacy.close(true)
+    }
+
+    // Production open automatically archives legacy DB and rebuilds clean OCV2 v1 in-place:
+    const newIdentity = Database.Identity()
+    expect(newIdentity).not.toBe(oldIdentity)
+    expect(Database.allFinalized("PRAGMA application_id")).toEqual([{ application_id: DATABASE_APPLICATION_ID }])
+    expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: 1 }])
+
+    // Verify all registered derived FTS5 indexes were initialized with current definition versions:
+    const indexState = Database.allFinalized<{ name: string; definition_version: string }>(
+      "SELECT name, definition_version FROM database_derived_index ORDER BY name",
+    )
+    expect(indexState).toEqual(
+      DERIVED_INDEX_DEFINITIONS.map((def) => ({
+        name: def.name,
+        definition_version: def.definitionVersion,
+      })).sort((a, b) => a.name.localeCompare(b.name)),
+    )
+
+    // Verify the complete standalone WAL-included legacy archive is intact and readable:
+    const legacyDir = path.join(path.dirname(dbPath), "legacy-backups")
+    const archives = fs.readdirSync(legacyDir).filter((name) => name.includes(".legacy-v21."))
+    expect(archives.length).toBeGreaterThanOrEqual(1)
+    const archive = new SQLite(path.join(legacyDir, archives.at(-1)!), { readonly: true })
+    try {
+      expect(schemaVersion(archive)).toBe(21)
+      expect(schemaApplicationId(archive)).toBe(0)
+      expect(queryAllFinalized(archive, "SELECT id, payload FROM legacy_session_table")).toEqual([
+        { id: "ses_old", payload: "keep-in-backup" },
+      ])
+      expect(queryAllFinalized(archive, "SELECT instance_id FROM database_authority")).toEqual([
+        { instance_id: oldIdentity },
+      ])
+    } finally {
+      archive.close(true)
+    }
+
+    // Reopening the rebuilt OCV2 DB preserves its new identity and validates cleanly:
+    Database.close()
+    expect(Database.Identity()).toBe(newIdentity)
+  })
+
+  test("validateMigrationRegistry replays baseline v1 + lightweight incremental sql v2/v3 without duplicating full DDL", () => {
+    const base = 'CREATE TABLE "item" ("id" TEXT PRIMARY KEY, "title" TEXT NOT NULL);'
+    const v2Sql = 'ALTER TABLE "item" ADD COLUMN "priority" INTEGER NOT NULL DEFAULT 1;'
+    const v3Sql = 'CREATE INDEX "item_priority_idx" ON "item"("priority");'
+    const targetDDL =
+      'CREATE TABLE "item" ("id" TEXT PRIMARY KEY, "title" TEXT NOT NULL, "priority" INTEGER NOT NULL DEFAULT 1);\nCREATE INDEX "item_priority_idx" ON "item"("priority");'
+
+    const migrations = [
+      { version: 1, name: "baseline", ddl: base },
+      { version: 2, name: "add-priority", sql: v2Sql },
+      { version: 3, name: "index-priority", sql: v3Sql },
+    ]
+    expect(validateMigrationRegistry(migrations, targetDDL)).toBe(3)
+
+    const sqlite = new SQLite(":memory:")
+    try {
+      sqlite.exec(base)
+      sqlite.exec(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}; PRAGMA user_version = 1`)
+      sqlite.run('INSERT INTO "item"("id", "title") VALUES(?, ?)', ["i1", "incremental-row"])
+      const receipt = migrateSchema({
+        sqlite,
+        databasePath: ":memory:",
+        migrations,
+        currentDDL: targetDDL,
+        applicationId: DATABASE_APPLICATION_ID,
+        validate() {},
+      })
+      expect(receipt).toEqual({ action: "migrated", from: 1, to: 3 })
+      expect(queryAllFinalized(sqlite, 'SELECT id, title, priority FROM "item"')).toEqual([
+        { id: "i1", title: "incremental-row", priority: 1 },
+      ])
+    } finally {
+      sqlite.close(true)
+    }
+  })
+
+  test("DerivedIndexRegistry automatically self-heals stale memory_fts and conversation_user_fts on open and via Database.rebuildDerivedIndexes", async () => {
+    await createTestDatabase()
+    const projectID = Identifier.ascending("project")
+    const fileID = Identifier.ascending("memory")
+    const chunkID = Identifier.ascending("memory")
+    const sessionID = Identifier.ascending("session")
+    const messageID = Identifier.ascending("message")
+    const partID = Identifier.ascending("part")
+    const now = Date.now()
+
+    // Seed authoritative rows in memory_file/memory_chunk and session/message/part,
+    // then simulate a stale derived index version + empty FTS tables (as after a tokenizer update):
+    editTestDatabase((sqlite) => {
+      sqlite.run(
+        "INSERT INTO project(id, worktree, sandboxes, generation, time_created, time_updated) VALUES(?, ?, '[]', ?, ?, ?)",
+        [projectID, "/tmp/derived-index-test", randomUUID(), now, now],
+      )
+      sqlite.run(
+        "INSERT INTO memory_file(id, project_id, title, source, kind, key, importance, confidence, time_created, time_updated) VALUES(?, ?, ?, 'user', 'fact', 'k1', 60, 75, ?, ?)",
+        [fileID, projectID, "架构规范", now, now],
+      )
+      sqlite.run(
+        "INSERT INTO memory_chunk(id, file_id, project_id, content, token_count, time_created, time_updated) VALUES(?, ?, ?, ?, 12, ?, ?)",
+        [chunkID, fileID, projectID, "数据库派生索引自动重建机制", now, now],
+      )
+      sqlite.run(
+        "INSERT INTO session(id, project_id, slug, directory, title, version, kind, metadata, permission, time_created, time_updated) VALUES(?, ?, 'slug', '/tmp/derived-index-test', 'Title', '1', 'assistant', '{}', NULL, ?, ?)",
+        [sessionID, projectID, now, now],
+      )
+      sqlite.run(
+        "INSERT INTO message(id, session_id, time_created, time_updated, data) VALUES(?, ?, ?, ?, ?)",
+        [messageID, sessionID, now, now, JSON.stringify({ role: "user", author: "user" })],
+      )
+      sqlite.run(
+        "INSERT INTO part(id, message_id, time_created, time_updated, data) VALUES(?, ?, ?, ?, ?)",
+        [
+          partID,
+          messageID,
+          now,
+          now,
+          JSON.stringify({ type: "text", text: "框架性一次改好数据库派生索引", source: "user", kind: "user_content" }),
+        ],
+      )
+      // Simulate stale derived index versions while authoritative rows remain intact:
+      sqlite.exec("DELETE FROM memory_fts; DELETE FROM conversation_user_fts;")
+      sqlite.exec("UPDATE database_derived_index SET definition_version = 'stale@v0'")
+    })
+
+    // Reopen through Database.Client() — DerivedIndexRegistry reconciles both FTS5 indexes automatically without bumping user_version:
+    expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: DATABASE_MIGRATIONS[0]!.version }])
+    expect(
+      Database.allFinalized<{ chunk_id: string }>(
+        "SELECT chunk_id FROM memory_fts WHERE memory_fts MATCH '派 生 索 引'",
+      ),
+    ).toEqual([{ chunk_id: chunkID }])
+    expect(
+      Database.allFinalized<{ part_id: string }>(
+        "SELECT part_id FROM conversation_user_fts WHERE conversation_user_fts MATCH '框 架 性'",
+      ),
+    ).toEqual([{ part_id: partID }])
+
+    // Verify fast-path reconcile on current versions performs zero rebuilds, while explicit rebuildDerivedIndexes refreshes targeted index:
+    const explicit = Database.rebuildDerivedIndexes(["memory_fts"])
+    expect(explicit).toEqual({ rebuilt: ["memory_fts"] })
+    expect(
+      Database.allFinalized<{ chunk_id: string }>(
+        "SELECT chunk_id FROM memory_fts WHERE memory_fts MATCH '架 构 规 范'",
+      ),
+    ).toEqual([{ chunk_id: chunkID }])
+  })
+
+  test("reconcileDerivedIndexesInTransaction skips already-current indexes on the warm fast path", () => {
+    const sqlite = new SQLite(":memory:")
+    try {
+      sqlite.exec(SCHEMA_DDL)
+      const firstPass = reconcileDerivedIndexesInTransaction(sqlite)
+      expect(firstPass.rebuilt.sort()).toEqual(DERIVED_INDEX_DEFINITIONS.map((d) => d.name).sort())
+      const secondPass = reconcileDerivedIndexesInTransaction(sqlite)
+      expect(secondPass).toEqual({ rebuilt: [] })
+    } finally {
+      sqlite.close(true)
+    }
+  })
+})

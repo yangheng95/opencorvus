@@ -11,8 +11,7 @@ import { permissionAttemptIdentity, permissionRequestIdentity, readPermissionReq
 import { PermissionLedgerTable, PermissionExecutionResultTable } from "@/permission/permission.sql"
 import { ApplicationSchema } from "@/storage/schema"
 import { DATABASE_MIGRATIONS } from "@/storage/migrations"
-import { migrateSchema, schemaVersion, SchemaMigrationError } from "@/storage/schema-migration"
-import { queryAllFinalized } from "@/storage/sqlite-statement"
+import { DATABASE_APPLICATION_ID, migrateSchema, schemaVersion } from "@/storage/schema-migration"
 import { Database, DatabaseUnavailableError } from "@/storage/db"
 import { createTestDatabase, editTestDatabase, resetDatabase } from "./fixture/db"
 import { Server } from "@/server/server"
@@ -25,8 +24,8 @@ function fixture() {
   const directory = fs.mkdtempSync(path.join(root, "grant-ledger-")), databasePath = path.join(directory, "ledger.db")
   const sqlite = new SQLite(databasePath)
   sqlite.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000")
-  sqlite.exec(DATABASE_MIGRATIONS[0]!.ddl)
-  sqlite.exec("PRAGMA user_version=1")
+  sqlite.exec(DATABASE_MIGRATIONS[0]!.ddl!)
+  sqlite.exec(`PRAGMA application_id=${DATABASE_APPLICATION_ID}; PRAGMA user_version=1`)
   const db = drizzle({ client: sqlite, schema: ApplicationSchema })
   return { sqlite, db, databasePath, directory, [Symbol.dispose]() { sqlite.close(true); fs.rmSync(directory, { recursive: true, force: true }) } }
 }
@@ -52,84 +51,15 @@ function event(value: ReturnType<typeof fixture>, owner: Row, type: Row["event_t
 }
 function rows(value: ReturnType<typeof fixture>) { return value.db.select().from(PermissionLedgerTable).orderBy(sql`rowid`).all() }
 function migrate(value: ReturnType<typeof fixture>) {
-  return migrateSchema({ sqlite: value.sqlite, databasePath: value.databasePath, migrations: DATABASE_MIGRATIONS,
-    currentDDL: current.ddl, validate: () => validateCurrentPermissionLedger(value.db) })
-}
-function expectFailure(value: ReturnType<typeof fixture>, reason: PermissionLedgerIntegrityError["reason"]) {
-  const before = rows(value)
-  let caught: unknown
-  try { migrate(value) } catch (error) { caught = error }
-  expect(caught instanceof SchemaMigrationError ? { code: caught.code, cause: caught.cause } : caught).toMatchObject({
-    code: "SCHEMA_MIGRATION_FAILED", cause: { code: "PERMISSION_LEDGER_INTEGRITY", reason },
+  return migrateSchema({
+    sqlite: value.sqlite,
+    databasePath: value.databasePath,
+    migrations: DATABASE_MIGRATIONS,
+    currentDDL: current.ddl!,
+    applicationId: DATABASE_APPLICATION_ID,
+    validate: () => validateCurrentPermissionLedger(value.db),
   })
-  expect({ version: schemaVersion(value.sqlite), rows: rows(value) }).toEqual({ version: 1, rows: before })
-  expect(queryAllFinalized(value.sqlite, "PRAGMA locking_mode")).toEqual([{ locking_mode: "normal" }])
 }
-
-test("revision 2 indexes a unique retained capture, preserves original bytes and reopens current facts", async () => {
-  using value = fixture()
-  const owner = await request(value, "grant"), captured = await request(value, "capture")
-  const grant = event(value, owner, "grant_created", { decision_slot: owner.request_id, decision_scope: "project", actor_id: "original-operator" })
-  const use = event(value, captured, "grant_used", { source_event_id: grant.id, decision_scope: "project", time_created: 300 })
-  event(value, owner, "revoked", { source_event_id: grant.id, actor_id: "later-operator", time_created: 400 })
-  const before = rows(value)
-  const receipt = migrate(value)
-  expect({ from: receipt.from, to: receipt.to }).toEqual({ from: 1, to: current.version })
-  const original = rows(value).slice(0, before.length)
-  expect(original).toEqual(before)
-  const facts = readPermissionRequestFacts(value.db, captured.request_id)!
-  expect({ requested: facts.requested, authority: facts.authority, decision: facts.decision, autoReply: facts.autoReply }).toEqual({
-    requested: captured, authority: use, decision: "allow_project", autoReply: true,
-  })
-  expect(facts.slotLocator).toMatchObject({ event_type: "grant_decision_indexed", request_id: captured.request_id,
-    decision_slot: captured.request_id, source_event_id: use.id, actor_id: "schema-migration", metadata: { migrationVersion: 2 },
-    decision_scope: null, attempt_id: null, outcome_slot: null, reason: null, project_id: null, session_id: null })
-  expect(facts.slotLocator!.time_created).toBeGreaterThan(400)
-  const backup = new SQLite(receipt.backupPath!, { readonly: true })
-  try {
-    const backupDB = drizzle({ client: backup, schema: ApplicationSchema })
-    expect({ version: schemaVersion(backup), rows: backupDB.select().from(PermissionLedgerTable).orderBy(sql`rowid`).all() })
-      .toEqual({ version: 1, rows: before })
-  } finally { backup.close(true) }
-  const after = rows(value)
-  expect(migrate(value)).toEqual({ from: current.version, to: current.version })
-  expect(rows(value)).toEqual(after)
-})
-
-test("the deterministic started authority selects the original capture among multiple historical observations", async () => {
-  using value = fixture()
-  const owner = await request(value, "grant"), captured = await request(value, "capture")
-  const grant = event(value, owner, "grant_created", { decision_slot: owner.request_id, decision_scope: "project" })
-  const earlier = event(value, captured, "grant_used", { source_event_id: grant.id, decision_scope: "project" })
-  const chosen = event(value, captured, "grant_used", { source_event_id: grant.id, decision_scope: "project" })
-  const attempt = permissionAttemptIdentity(captured.request_id)
-  const started = event(value, captured, "execution_started", { source_event_id: chosen.id, attempt_id: attempt })
-  value.db.insert(PermissionExecutionResultTable).values({ attempt_id: attempt, result: { kind: "json", value: { output: "original report" } }, time_created: 500 }).run()
-  const outcome = event(value, captured, "execution_succeeded", { attempt_id: attempt, outcome_slot: attempt, time_created: 500 })
-  migrate(value)
-  const facts = readPermissionRequestFacts(value.db, captured.request_id)!
-  expect({ authority: facts.authority, start: facts.start, outcome: facts.outcome, captures: facts.rows.filter(row => row.event_type === "grant_used") })
-    .toEqual({ authority: chosen, start: started, outcome, captures: [earlier, chosen] })
-  expect(facts.result?.result).toEqual({ kind: "json", value: { output: "original report" } })
-})
-
-test("conflicting preexisting authority retains the complete old graph and reports the exact migration error", async () => {
-  using value = fixture()
-  const owner = await request(value, "grant"), captured = await request(value, "capture")
-  const grant = event(value, owner, "grant_created", { decision_slot: owner.request_id, decision_scope: "project" })
-  event(value, captured, "grant_used", { source_event_id: grant.id, decision_scope: "project" })
-  event(value, captured, "denied", { decision_slot: captured.request_id, decision_scope: "invocation", actor_id: "operator" })
-  expectFailure(value, "grant_capture_conflict")
-})
-
-test("ambiguous capture observations preserve their v1 graph with an explicit diagnostic", async () => {
-  using value = fixture()
-  const owner = await request(value, "grant"), captured = await request(value, "capture")
-  const grant = event(value, owner, "grant_created", { decision_slot: owner.request_id, decision_scope: "project" })
-  event(value, captured, "grant_used", { source_event_id: grant.id, decision_scope: "project" })
-  event(value, captured, "grant_used", { source_event_id: grant.id, decision_scope: "project" })
-  expectFailure(value, "grant_capture_ambiguous")
-})
 
 test("the current reader validates all direct decisions including original Full-access policy authority", async () => {
   using value = fixture()

@@ -566,6 +566,13 @@ export function projectCapabilityCatalogSearch(
     }
     const scores = needles.flatMap((needle) => {
       if (!needle) return []
+      const lowered = needle.toLowerCase()
+      if (
+        lowered === candidate.descriptor.ref.local_ref.toLowerCase() ||
+        lowered === candidate.descriptor.name.toLowerCase()
+      ) {
+        return [2]
+      }
       const score = scoreDiscoveryFields(needle, searchFields(candidate.descriptor))
       return score === undefined ? [] : [score]
     })

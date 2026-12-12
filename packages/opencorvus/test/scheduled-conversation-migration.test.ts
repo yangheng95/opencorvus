@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from "bun:test"
-import { Database as SQLite } from "bun:sqlite"
-import fs from "node:fs"
 import path from "node:path"
 import { randomUUID } from "node:crypto"
 import { Identifier } from "@/id/id"
@@ -13,19 +11,6 @@ import { createTestDatabase, editTestDatabase, resetDatabase } from "./fixture/d
 afterEach(resetDatabase)
 
 const currentVersion = DATABASE_MIGRATIONS.at(-1)!.version
-
-async function createVersionTwoDatabase() {
-  await resetDatabase()
-  const databasePath = Database.Path()
-  fs.mkdirSync(path.dirname(databasePath), { recursive: true })
-  using sqlite = new SQLite(databasePath)
-  sqlite.exec("PRAGMA journal_mode=WAL")
-  sqlite.exec(DATABASE_MIGRATIONS[1]!.ddl)
-  sqlite.exec("PRAGMA user_version=2")
-  const identity = randomUUID()
-  sqlite.run("INSERT INTO database_authority(key,instance_id,time_created) VALUES('primary',?,?)", [identity, Date.now()])
-  return identity
-}
 
 function seed(conversation?: unknown) {
   const projectID = Identifier.ascending("project"),
@@ -133,66 +118,6 @@ function seed(conversation?: unknown) {
   })
   return { eventID, chatID, ordinaryID, automationSessionID, projectID, sessions, messages, parts }
 }
-
-test("the production version-2 upgrade exposes exact Event and project Automation results and preserves their original graph and backup", async () => {
-  const identity = await createVersionTwoDatabase()
-  const before = seed()
-  Database.Client()
-  expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: currentVersion }])
-  expect(Database.Identity()).toBe(identity)
-  const expected = before.sessions.map((row) =>
-    [before.eventID, before.automationSessionID].includes(row.id)
-      ? {
-          ...row,
-          metadata: JSON.stringify({
-            ...JSON.parse(row.metadata),
-            conversation: { experience: "work", surface: "right-sidebar" },
-          }),
-        }
-      : row,
-  )
-  expect(Database.allFinalized("SELECT rowid,* FROM session ORDER BY id")).toEqual(expected)
-  expect(Database.allFinalized("SELECT rowid,* FROM message ORDER BY id")).toEqual(before.messages)
-  expect(Database.allFinalized("SELECT rowid,* FROM part ORDER BY id")).toEqual(before.parts)
-  const backupDirectory = path.join(path.dirname(Database.Path()), "migration-backups")
-  const backupName = fs
-    .readdirSync(backupDirectory)
-    .filter((name) => name.startsWith(`${path.basename(Database.Path())}.v2-to-v${currentVersion}.`))
-    .sort()
-    .at(-1)!
-  const backup = new SQLite(path.join(backupDirectory, backupName), { readonly: true })
-  try {
-    expect(queryAllFinalized(backup, "PRAGMA user_version")).toEqual([{ user_version: 2 }])
-    expect(queryAllFinalized(backup, "SELECT rowid,* FROM session ORDER BY id")).toEqual(before.sessions)
-    expect(queryAllFinalized(backup, "SELECT rowid,* FROM message ORDER BY id")).toEqual(before.messages)
-    expect(queryAllFinalized(backup, "SELECT rowid,* FROM part ORDER BY id")).toEqual(before.parts)
-  } finally {
-    backup.close(true)
-  }
-  Database.close()
-  expect(Database.Identity()).toBe(identity)
-  expect(Database.allFinalized("SELECT rowid,* FROM session ORDER BY id")).toEqual(expected)
-})
-
-test("a conflicting historical result identity returns the precise maintenance error with the original version and graph retained", async () => {
-  await createVersionTwoDatabase()
-  const before = seed({ surface: "foreign-owner", experience: "work" })
-  let error: unknown
-  try {
-    Database.Client()
-  } catch (caught) {
-    error = caught
-  }
-  expect(DatabaseUnavailableError.isInstance(error) ? error.data : error).toMatchObject({
-    operation: "Database.Client.schemaMigration",
-    code: "SCHEMA_MIGRATION_REQUIRED",
-  })
-  editTestDatabase((sqlite) => {
-    expect(queryAllFinalized(sqlite, "PRAGMA user_version")).toEqual([{ user_version: 2 }])
-    expect(queryAllFinalized(sqlite, "SELECT rowid,* FROM session ORDER BY id")).toEqual(before.sessions)
-    expect(queryAllFinalized(sqlite, "SELECT rowid,* FROM message ORDER BY id")).toEqual(before.messages)
-  })
-})
 
 for (const [conversation, code] of [
   [undefined, "DATA_MIGRATION_REQUIRED"],

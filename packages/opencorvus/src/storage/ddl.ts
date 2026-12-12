@@ -2,12 +2,7 @@ import { SQL } from "drizzle-orm"
 import { getTableConfig, SQLiteSyncDialect, type AnySQLiteTable } from "drizzle-orm/sqlite-core"
 import { ENGINE_ARTIFACT_CATALOG_LABEL_INDEX_CODE_POINTS } from "@/engine/artifact-catalog-constants"
 import { ApplicationSchema } from "./schema"
-import taskOperatorMessageRequest from "./migrations/0013-task-operator-request.sql" with { type: "text" }
-import toolContextPruningGuards from "./migrations/0016-tool-context-pruning-guards.sql" with { type: "text" }
-import conversationUserSearchKeyed from "./migrations/0018-conversation-user-search-keyed.sql" with { type: "text" }
-import conversationUserSearchKeyedGuards from "./migrations/0018-conversation-user-search-keyed-guards.sql" with { type: "text" }
-import sessionInboxGuards from "./migrations/0019-session-inbox-guards.sql" with { type: "text" }
-import sessionEventLogGuards from "./migrations/0021-session-event-log-guards.sql" with { type: "text" }
+import { DERIVED_INDEX_DDL } from "./derived-index"
 
 type Column = ReturnType<typeof getTableConfig>["columns"][number]
 type IndexColumn = ReturnType<typeof getTableConfig>["indexes"][number]["config"]["columns"][number]
@@ -1135,13 +1130,6 @@ WHEN OLD.kind = 'mission'
 BEGIN
   SELECT RAISE(ABORT, 'session: Mission draft creation binding is immutable');
 END;
-
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
-  content,
-  chunk_id UNINDEXED,
-  project_id UNINDEXED,
-  title
-);
 
 -- Dispatch lineage is immutable physical-execution authority. Adapter input
 -- and the exact delivery-owner disposition are required JSON (JavaScript
@@ -4757,6 +4745,75 @@ CREATE TRIGGER IF NOT EXISTS engine_progress_snapshot_no_delete
 BEFORE DELETE ON engine_progress_snapshot FOR EACH ROW
 WHEN EXISTS (SELECT 1 FROM engine_task WHERE id=OLD.task_id)
 BEGIN SELECT RAISE(ABORT, 'engine_progress_snapshot: immutable authored checkpoint'); END;
+
+CREATE TRIGGER IF NOT EXISTS task_operator_message_request_insert
+BEFORE INSERT ON message
+FOR EACH ROW
+WHEN json_type(NEW.data, '$.extra.task_root_message.operatorRequest') IS NOT NULL
+  AND (
+    json_extract(NEW.data, '$.role') IS NOT 'user'
+    OR json_extract(NEW.data, '$.author') IS NOT 'user'
+    OR json_extract(NEW.data, '$.extra.task_root_message.protocol') IS NOT 'task-root-message'
+    OR json_extract(NEW.data, '$.extra.task_root_message.kind') IS NOT 'operator'
+    OR json_type(NEW.data, '$.extra.task_root_message.schedulerDelivery') IS NOT NULL
+    OR json_type(NEW.data, '$.extra.task_root_message.operatorRequest') IS NOT 'object'
+    OR json_type(NEW.data, '$.extra.task_root_message.operatorRequest.version') IS NOT 'integer'
+    OR json_extract(NEW.data, '$.extra.task_root_message.operatorRequest.version') IS NOT 1
+    OR json_type(NEW.data, '$.extra.task_root_message.operatorRequest.requestID') IS NOT 'text'
+    OR length(trim(json_extract(NEW.data, '$.extra.task_root_message.operatorRequest.requestID'))) NOT BETWEEN 1 AND 200
+    OR json_type(NEW.data, '$.extra.task_root_message.operatorRequest.fingerprint') IS NOT 'text'
+    OR length(json_extract(NEW.data, '$.extra.task_root_message.operatorRequest.fingerprint')) != 64
+    OR json_extract(NEW.data, '$.extra.task_root_message.operatorRequest.fingerprint') GLOB '*[^0-9a-f]*'
+    OR NOT EXISTS (
+      SELECT 1 FROM engine_task t JOIN session s ON s.id=t.session_id
+      WHERE t.id=json_extract(NEW.data, '$.extra.task_root_message.taskID')
+        AND s.id=NEW.session_id AND s.project_id=t.project_id AND s.kind='root'
+    )
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'message: invalid Task operator request binding');
+END;
+
+CREATE TRIGGER IF NOT EXISTS task_operator_message_request_immutable_update
+BEFORE UPDATE ON message
+FOR EACH ROW
+WHEN json_extract(NEW.data, '$.extra.task_root_message.operatorRequest')
+  IS NOT json_extract(OLD.data, '$.extra.task_root_message.operatorRequest')
+BEGIN
+  SELECT RAISE(ABORT, 'message: Task operator request binding is immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS session_inbox_item_no_update
+BEFORE UPDATE ON session_inbox_item FOR EACH ROW
+BEGIN SELECT RAISE(ABORT, 'session_inbox_item: immutable submitted item'); END;
+
+CREATE TRIGGER IF NOT EXISTS session_inbox_event_no_update
+BEFORE UPDATE ON session_inbox_event FOR EACH ROW
+BEGIN SELECT RAISE(ABORT, 'session_inbox_event: immutable inbox event'); END;
+
+CREATE TRIGGER IF NOT EXISTS deleted_session_inbox_item_no_insert
+BEFORE INSERT ON session_inbox_item FOR EACH ROW
+WHEN EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=NEW.session_id AND type='session.deleted')
+BEGIN SELECT RAISE(ABORT, 'session_inbox_item: deleted Session rejects new items'); END;
+
+CREATE TRIGGER IF NOT EXISTS deleted_session_inbox_event_no_insert
+BEFORE INSERT ON session_inbox_event FOR EACH ROW
+WHEN EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type='session' AND aggregate_id=NEW.session_id AND type='session.deleted')
+BEGIN SELECT RAISE(ABORT, 'session_inbox_event: deleted Session rejects new events'); END;
+
+CREATE TRIGGER IF NOT EXISTS session_event_no_update
+BEFORE UPDATE ON session_event FOR EACH ROW
+BEGIN SELECT RAISE(ABORT, 'session_event: immutable event log'); END;
+
+CREATE TRIGGER IF NOT EXISTS session_event_no_delete
+BEFORE DELETE ON session_event FOR EACH ROW
+WHEN EXISTS (SELECT 1 FROM session WHERE id = OLD.session_id)
+BEGIN SELECT RAISE(ABORT, 'session_event: immutable event log'); END;
+
+CREATE TRIGGER IF NOT EXISTS deleted_session_event_no_insert
+BEFORE INSERT ON session_event FOR EACH ROW
+WHEN EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type = 'session' AND aggregate_id = NEW.session_id AND type = 'session.deleted')
+BEGIN SELECT RAISE(ABORT, 'session_event: deleted Session rejects new events'); END;
 `
 
-export const SCHEMA_DDL = `${generatedSchemaDdl()}\n\n${STORAGE_EXTENSION_DDL}\n\n${taskOperatorMessageRequest}\n\n${toolContextPruningGuards}\n\n${conversationUserSearchKeyed}\n\n${conversationUserSearchKeyedGuards}\n\n${sessionInboxGuards}\n\n${sessionEventLogGuards}`
+export const SCHEMA_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`

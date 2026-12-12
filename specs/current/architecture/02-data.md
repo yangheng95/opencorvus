@@ -15,12 +15,7 @@
 
 ## Tool 完整结果与 Source 提交
 
-版本16已持久化的不可变`tool_context_pruning`回执继续只读回放，不能改写Tool request/outcome、
-Permission成功receipt或附件。它绑定原Tool、同Session真实输入与当时Prompt generation；
-reader将其派生为只读`contextPruning`，原始结果继续通过同一Tool Part读取。
-当前运行不再创建这种历史重写决定，压力直接进入可见流式摘要；表、既有迁移和不可变约束保留，
-Session仍存在时禁止改写或单独删除，整Session删除可级联。fork/import保留完整Tool事实，
-不复制原Session压缩回执或形成新的压力剪枝决定。
+历史 v16 压力剪枝表 `tool_context_pruning` 已随 `OCV2` 基线重建物理退场；上下文压力直接进入可见流式摘要，不再维护重写决策表或在读取每个 `ToolPart` 时查询空表。
 
 `persistMessageSources` 在同一 SQLite immediate transaction 内验证真实 Session/Message
 归属、读取该消息的规范 Source Parts，并按 `(type, sourceId)` 去重写入整批来源。
@@ -102,18 +97,15 @@ SQLite句柄和回写job确认归属；不产生业务消息、额外进程、�
 PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入现有DatabaseUnavailableError，
 真实SQLite错误码保留，非SQLite错误为`SQLITE_CHECKPOINT_FAILED`，操作为`Database.checkpoint`。
 
-## 数据库版本化迁移
+## 数据库基线纪元（`OCV2`）、轻量增量迁移与可重建派生索引
 
-当前版本为 21，从不可改写的版本 1 基线开始支持自动迁移。唯一 registry 位于
-`src/storage/migrations/index.ts`，每版保存完整、不可改写的目标 SQL；后续结构或持久
-payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一已完成版本，当前
-`SCHEMA_DDL` 与 typed schema 继续定义唯一业务 reader/writer。`check:database-migrations`
-在 typecheck 和正式构建中实例化两份内存 SQLite，比较当前对象与最后迁移目标的实际结构。
-它不依赖可变源码摘要。
+- **干净基线纪元 `OCV2`**：自当前基线起，数据库以 SQLite 原生头部 `PRAGMA application_id = 0x4F435632`（`"OCV2"`）与 `PRAGMA user_version = 1` 标识；唯一注册表位于 `src/storage/migrations/index.ts`，版本 1 直接复用唯一权威 `SCHEMA_DDL`（零全量 SQL 快照拷贝），历史 v1..v21 迁移快照已全部退役。后续结构演进通过 `SchemaMigration.sql` 轻量增量 SQL（或可选声明式 `ddl` 表重建）追加连续版本；`check:database-migrations` 在内存 SQLite 中从基线版本 1 按序重放全部增量版本，并与直接执行当前 `SCHEMA_DDL` 的对象形状逐项比对，不依赖可变源码摘要。
+- **旧库零丢数据自动归档与原地重建**：当打开 `PRAGMA application_id = 0` 且存在旧表或 `user_version > 0` 的历史数据库（v0..v21）时，`migrateSchema` 在 `PRAGMA main.locking_mode = EXCLUSIVE` + `BEGIN IMMEDIATE` 独占事务内先将完整含 WAL 快照原子写入同目录 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`（rollback 头格式，独立可读），随后于同一事务内原地清表并按当前 `SCHEMA_DDL` 初始化 `OCV2` 版本 1，日志记为 `action: "rebuilt"`（附 `legacyVersion` 与 `backupPath`）；多进程并发开启同一旧库时后入者自动收敛至已完成重建的新库。`OCV2` 纪元内的既有库仍严格受 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_VERSION_AHEAD`、`SCHEMA_MIGRATION_REQUIRED` 与 WAL 独占 `migration-backups/` 自动备份保护。
+- **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts` 与 `conversation_user_fts` 及其删除触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
 
-### Append-Only `session_event` 事件日志与事件驱动待机唤醒（版本 21）
+### Append-Only `session_event` 事件日志与事件驱动待机唤醒
 
-- **不可变纯追加事件流**：`session_event`（`SessionEventTable`，主键 `(session_id, seq)` 严格单调递增）随 `MessageTable`、`ToolPartRequestTable`、`ToolPartOutcomeTable`、`PartTable`（`compaction`）与 `SessionControl` 在同一 SQLite 写事务内原子追加 `user_input`、`assistant_turn`、`tool_call`、`tool_result`、`compaction_checkpoint`、`permission_decision`、`session_control` 事实；触发器 `session_event_no_update`、`session_event_no_delete`（存活会话禁止单行删除，整会话删除仍级联）与 `deleted_session_event_no_insert` 强制保障不可变性。版本 21 迁移（`0021-session-event-log`）在备份与独占事务内将存量活跃会话历史无损回填进 `session_event`，不修改任何既有表数据。
+- **不可变纯追加事件流**：`session_event`（`SessionEventTable`，主键 `(session_id, seq)` 严格单调递增）随 `MessageTable`、`ToolPartRequestTable`、`ToolPartOutcomeTable`、`PartTable`（`compaction`）与 `SessionControl` 在同一 SQLite 写事务内原子追加 `user_input`、`assistant_turn`、`tool_call`、`tool_result`、`compaction_checkpoint`、`permission_decision`、`session_control` 事实；触发器 `session_event_no_update`、`session_event_no_delete`（存活会话禁止单行删除，整会话删除仍级联）与 `deleted_session_event_no_insert` 强制保障不可变性。
 - **JSONL Rollout 导出/导入、纯函数投影与双向 `HarnessProtocol` 事件流**：`src/session/event-log.ts`（`SessionEventLog`）提供 `exportJsonl` / `parseJsonl` / `importJsonl` 与纯函数投影 `projectSummary`、`projectTimeline`，支持离线调试、重放与审计；`src/runtime/harness-protocol.ts` 与 `src/session/harness-driver.ts`（`SessionHarnessDriver`）直接以 `session_event` 为唯一持久事件源提供游标可恢复、零轮询的 `HarnessEvent` 异步流（`opencorvus session events <sessionID>`）及 `HarnessOp`（`user_turn`、`steer`、`interrupt`、`compact`、`fork`、`subagent`）双向提交端口，不引入任何冗余事件表。
 - **事件驱动待机唤醒（消除 `pollDurableWake` 轮询）**：`SessionLoop` 的 `waitForUserMessage` 彻底移除 100ms–500ms 定时 SQLite 轮询循环，改由同进程提交后事件回调（`SessionEventLog.subscribeWake`、`SessionControl.subscribeWake`、`SessionInbox.subscribeWake`、`subscribeControlLeaseRelease`、`Bus`、`SessionRuntimeContractStore.subscribeWake`）、单次 `wakeAt` 截止定时器，以及基于 OS 文件变更通知 + `PRAGMA data_version` 的跨进程唤醒（`SessionEventLog.subscribeExternalDatabaseWake`）驱动。
 
@@ -125,58 +117,22 @@ payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一�
 
 `Database.Client` 成功完成开库后只输出一条 `database schema ready` 完成记录，
 包含实际数据库 `path`、迁移事务回执的 `from`/`to` 与存在时的 `backupPath`。
-`action` 根据同一回执区分 `initialized`（从0创建）、`validated`（版本相同的校验）
-和 `migrated`（非零旧版本升级），不能把当前版本开库校验记为结构升级。
-
-版本9沿用版本8的表结构，只修复既有复制历史中同Project的跨Session产物引用。
-按目标Message与原artifactID去重复制完整payload及原时间，展示Part绑定新身份；
-原Message、Tool输出、复制证据与源记录保持。压缩覆盖先验证原Part的精确摘要，
-只重绑定确实覆盖修复内容的条目，并按依赖顺序更新后续覆盖；历史已变化的绑定保留。
-原payload已丢失或跨Project的引用不能据猜测补造，保持明确读取错误。
-
-版本 11 允许现有全局创建分配接受无项目 Chat 或 Work，复用项目预留和 Session 接受事实。
-旧 Global Task、Global Chat Start 和 Automation 分配的所有列及行号由现有事务重建保留；
-升级前自动备份，保留原分配、项目和会话身份。新约束绑定请求体验、所属项目及初始配置事实。
-
-版本 12 为新手动 Mission 草稿的 `session.metadata.mission.draftCreation` 声明写入形状和不可变性。
-首次 Session 插入必须同时有标题、待执行请求和作者绑定；后续编辑、执行、归档及项目迁移不改绑定。
-原 Mission 行不回填请求身份。迁移只追加两个触发器，使用现有自动备份和事务升级。
-
-版本 13 为 Task 跟进的真实用户 Message 声明版本化 `task_root_message.operatorRequest`。
-首次插入校验请求绑定和原 Task 根 Session，后续不能改写。原 accepted Message 可随
-现 Task 根输入交付移动到 Orchestrator，会保留业务绑定和所有用户内容。迁移保留旧行，
-不为历史消息补配请求键，沿现备份和事务升级。
-
-版本 14 为已有记忆全文索引内容加入确定性汉字码点边界，保留原FTS（Full-Text Search，
-全文检索）rowid、chunk/project引用及索引资格。现自动备份与事务只转换派生content，
-原memory_file/chunk、用户正文、标题、身份、时间及受保护记忆均保持。
-当前新写入与查询使用同一版本化文本转换；原生命中映射回同一原chunk的准确区间。
-已交付的版本14转换合同不得暗改；后续文本格式演进须追加迁移，不能重新执行旧转换。
-
-版本 15 将原file标题投影到同一memory_fts的独立第四列，正文和标题共同参与原生查询。
-迁移保留已有rowid、chunk/project与派生content、索引资格，标题从同项目真实所属file
-读取并沿版本14文本规范派生；原file/chunk任何字段均保持。缺失或项目错配的原owner
-返回明确迁移错误，不丢弃索引行。虚拟表替换、填充和版本提交在同一既有备份与事务内，
-新writer读取当前原标题，file更新及chunk替换沿同一事务；暖启动不重复迁移。
-
-版本 17 追加只读派生的历史用户输入全文索引 `conversation_user_fts(content, part_id, message_id, project_id)` 与 `AFTER DELETE ON part` 级联清理触发器。迁移沿既有自动备份与独占事务回填当前非 `system`、未软删会话中真实用户输入（`role='user'`、`author='user'`、`copySources IS NULL`、`type='text'`、非 `context`/`control`/`system`）的脱敏文本，复用版本 14 的确定性汉字码点边界转换，不修改任何 `session`、`message` 或 `part` 权威行。`Session` 规范 Part 写入在同一事务同步该派生索引，会话改名、归档与 Task 根消息跨会话移动在查询期直连权威表读取最新元数据，不存在双源正文。
-
-版本 18 在不改写已交付版本 17 的前提下重建派生索引 `conversation_user_fts(content, part_id, message_id)`，以 `part.rowid` 作为 FTS5 主键 `rowid`，并将 `AFTER DELETE ON part` 触发器升级为按 `OLD.rowid` 精确删除（避免删除/同步 Part 时全表扫描 FTS5 占住写锁）。同时移除易在 `ProjectIdentityConvergence` 后失真的派生 `project_id` 列，统一由实时 `session.project_id` 判定项目归属；迁移按 `part.rowid` 500 行分批流式回填并对派生投影做 NUL 字符安全规范化，权威 `session`/`message`/`part` 表行字节保持不变。
-
-版本 19 追加会话级交互消息队列的两张纯追加表：`session_inbox_item`（不可变提交载体，含按 `(session_id, request_id)` 唯一幂等键与原始 `parts`/`model`/`metadata`）和 `session_inbox_event`（按 `(session_id, seq)` 严格单调的入队/编辑/排序/升级引导/删除/清空/认领/准入/归还生命周期事件），并附加 SQLite 不可变更新拦截触发器及已软删 Session（存在 `session.deleted` 协议事件）写入围栏。迁移复用既有 WAL 独占锁自动备份与单事务升级，不改写任何历史表行；队列当前视图（`nextTurn` / `nextStep` / `activeClaim` / `revision`）由纯归约器从追加事实确定性推导，不存在可变状态列或影子位序表。
+`action` 根据同一回执区分 `initialized`（从 0 创建）、`validated`（版本相同的校验）、
+`migrated`（`OCV2` 旧版本增量升级）和 `rebuilt`（历史 pre-`OCV2` 库归档重建），
+不能把当前版本开库校验记为结构升级。
 
 所有 CLI、服务及子执行进程经 `Database.Client` 在业务访问/恢复前进入同一个迁移器。
-旧版文件升级要求实际 Write-Ahead Logging（WAL，预写日志）模式，在原连接上取得
+`OCV2` 旧版文件升级要求实际 Write-Ahead Logging（WAL，预写日志）模式，在原连接上取得
 EXCLUSIVE 物理锁后进入 `BEGIN IMMEDIATE`，排除持旧语义的空闲只读连接；仅 writer 锁
 不能证明这项排除。未关闭旧连接时保留原库并返回实际 SQLite busy 错误。非 WAL 旧文件
 明确返回 `SCHEMA_MIGRATION_REQUIRED` 的维护说明，不自动切换 journal mode。
-事务内重读版本；同库并发开库加入已提交的升级，独立数据库各自迁移。若未持物理保护的
+事务内重读版本；同库并发开库加入已提交的升级或重建，独立数据库各自处理。若未持物理保护的
 fresh/current 初判在事务内变为旧版，明确要求维护并回滚，不能无保护升级。
-新库直接事务创建当前 schema 和版本。支持范围内的旧版本先在锁定快照序列化完整
-SQLite 到同目录 `migration-backups`，包含 WAL 中的已提交行；完整快照副本的读写格式
+新库直接事务创建当前 schema 和版本。`OCV2` 升级与历史旧库重建均在锁定快照下先序列化完整
+SQLite 到同目录 `migration-backups` 或 `legacy-backups`，包含 WAL 中的已提交行；完整快照副本的读写格式
 使用 rollback header，可独立只读开库或反序列化，无需伴随 WAL/SHM；原连接的 WAL 模式
-和物理锁不变。独占临时文件 fsync 后原子
-重命名，成功后才开始迁移。这个备份只覆盖数据库，不替代项目文件/附件和配置备份。
+和物理锁不变。独占临时文件 fsync 后原子重命名，成功后才开始变更。这个备份只覆盖数据库，
+不替代项目文件/附件和配置备份。
 
 每版可用同步函数转换明确的数据语义，再按目标 schema 更新表、索引、视图和触发器。
 表重建显式复制共同列和 rowid，新增列使用声明的默认值；字段移除、改名、类型或虚拟表

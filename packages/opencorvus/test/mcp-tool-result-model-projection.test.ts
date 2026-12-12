@@ -12,7 +12,6 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { RequestBudget } from "@/session/request-budget"
-import { ToolContextPruningTable } from "@/session/session.sql"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Database } from "@/storage/db"
@@ -131,38 +130,23 @@ for (const is_error of [false, true]) {
       const original = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
       expect(original.toolResults.get(part.id)!.result.output)
         .toEqual(await Message.toolResultToModelOutput({ output: text, metadata: metadata(is_error) }, model))
-      const owner = SessionPromptOwner.acquire({ sessionID: session.id, projectID: session.projectID, directory: session.directory })
-      if (!owner.acquired) throw Error("Expected the actual prompt owner")
-      try {
-        const decision = ToolContextPruning.Decision.parse({
-          version: 1,
-          actor: "orchestrator",
-          policy: { threshold_chars: 64, head_chars: 0, tail_chars: 0 },
-          providerID: model.providerID,
-          modelID: model.id,
-          charsBefore: 100,
-          charsAfter: 39,
-          timeCreated: Date.now(),
-        })
-        Database.immediateTransaction((db) => {
-          db.insert(ToolContextPruningTable)
-            .values({
-              request_part_id: part.id,
-              source_message_id: user.id,
-              prompt_generation: owner.authority.generation,
-              data: decision,
-            })
-            .run()
-        })
-        const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
-        const projected = replay.toolResults.get(part.id)!.result.output
-        expect(projected).toEqual({ type: is_error ? "error-text" : "text", value: ToolContextPruning.MARKER, providerOptions: metadata(is_error) })
-        expect(result(await ProviderTransform.message(messages(projected), model, {}))).toEqual({
-          type: is_error ? "error-text" : "text", value: `MCP isError=${is_error}\n\n${ToolContextPruning.MARKER}`, providerOptions: undefined,
-        })
-        expect(await MessageStore.part({ sessionID: session.id, messageID: assistant.id, partID: part.id }))
-          .toMatchObject({ state: { status: "completed", output: text, metadata: metadata(is_error) } })
-      } finally { SessionPromptOwner.release(owner.authority) }
+      const prunedOutput = ToolContextPruning.project(original.toolResults.get(part.id)!.result.output, {
+        threshold_chars: 64,
+        head_chars: 0,
+        tail_chars: 0,
+      }).output
+      expect(prunedOutput).toEqual({
+        type: is_error ? "error-text" : "text",
+        value: ToolContextPruning.MARKER,
+        providerOptions: metadata(is_error),
+      })
+      expect(result(await ProviderTransform.message(messages(prunedOutput), model, {}))).toEqual({
+        type: is_error ? "error-text" : "text",
+        value: `MCP isError=${is_error}\n\n${ToolContextPruning.MARKER}`,
+        providerOptions: undefined,
+      })
+      expect(await MessageStore.part({ sessionID: session.id, messageID: assistant.id, partID: part.id }))
+        .toMatchObject({ state: { status: "completed", output: text, metadata: metadata(is_error) } })
     } })
   })
 }

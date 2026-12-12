@@ -40,6 +40,7 @@ import { ensureTitle } from "./prompt/title"
 import {
   applyToolExecutionPolicy,
   toolSwitchAllows as executionToolSwitchAllows,
+  visibleExecutionToolIDs,
 } from "@/tool/execution-surface"
 import { MemoryInjection } from "@/memory/injection"
 import { resolveSessionMessageIdentity } from "./message-identity"
@@ -65,9 +66,10 @@ import {
   sessionKindRequiresRuntimeContract as sessionKindRequiresRuntimeContractImpl,
   validateSessionRuntimeContractForContinuation as validateSessionRuntimeContractForContinuationImpl,
 } from "./runtime-contract-validation"
-import type { HarnessGrantSet } from "@/capability/harness-projection"
+import { CapabilityRules } from "@/capability/rules"
+import { harnessGrantedRefs, type HarnessGrantSet } from "@/capability/harness-projection"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
-import { routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
+import { deferredRoutineToolNames, routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
 import {
   bindReservedProviderTool,
   capabilityProjectionForResolvedTools as capabilityProjectionForResolvedToolsImpl,
@@ -937,12 +939,28 @@ export namespace SessionLoop {
                 )
               }
               const messageProjectionSystem = messagePromptProjection?.system ?? []
-              const routineSystem = routineToolPrompt(
-                routineToolRefs({
+              const permanentRefs = routineToolRefs({
+                harness: occurrenceGrants,
+                visibleToolIDs: Object.keys(tools),
+              })
+              const policyVisibleGrantIDs = visibleExecutionToolIDs({
+                toolIDs: harnessGrantedRefs(occurrenceGrants, "execute")
+                  .filter(
+                    (ref) =>
+                      (ref.kind === "tool" && ref.source === "platform" && ref.owner_ref === "tool-registry") ||
+                      ref.kind === "mcp_tool",
+                  )
+                  .map((ref) => ref.local_ref),
+                permission: CapabilityRules.merge(agent.permission, input.session.permission),
+                switches: toolSwitches,
+              })
+              const routineSystem = routineToolPrompt(permanentRefs, {
+                deferredToolNames: deferredRoutineToolNames({
                   harness: occurrenceGrants,
-                  visibleToolIDs: Object.keys(tools),
+                  visibleToolIDs: policyVisibleGrantIDs,
+                  permanentRefs,
                 }),
-              )
+              })
               const projectMemoryText = await projectMemoryContext({
                 projectID: Instance.project.id,
                 sessionID: stepInput.sessionID,

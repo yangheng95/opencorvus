@@ -37,8 +37,13 @@ universal executable interface.
    and secondary admin/artifact schemas (`publish_interactive_artifact`,
    `work_artifact_*`, secondary `panel_*`, `schedule`, `skill_market`,
    `continuous_goal`, `mission_state`) to on-demand monotonic reveal via
-   `capability_search` without reducing role grants. Skill/Mission Skill
-   behavior and external extensions retain their exact on-demand loading
+   `capability_search` without reducing role grants, while `routineToolPrompt`
+   appends a single static, byte-stable, name-only list of deferred authorized
+   tool names (`deferredRoutineToolNames`) inside `system[0]` so the model
+   retains 100% recall without carrying dormant JSON schemas or breaking the
+   prefix KV Cache. Exact tool-name queries receive deterministic top rank in
+   `projectCapabilityCatalogSearch` for single-step activation. Skill/Mission
+   Skill behavior and external extensions retain their exact on-demand loading
    contracts. Declared dispatch-stage interfaces also belong to their worker's
    base.
    `capability_search` discovers and activates specialist and extension
