@@ -18,6 +18,7 @@ import { Server } from "../src/server/server"
 import { SessionEventStreamTestHooks } from "../src/server/routes/session"
 import { timelineOrderKey } from "../src/timeline/order"
 import { ProjectMemory } from "../src/memory/project-memory"
+import { withTimeout } from "../src/util/await-with-timeout"
 
 afterEach(async () => {
   SessionEventStreamTestHooks.afterConversationSnapshotRead = undefined
@@ -604,6 +605,23 @@ test("a cold deletion retires a durable unanswered question exactly once across 
   expect(terminal).toMatchObject({ type: "question.abandoned", properties: { requestID: request.id } })
   expect((await remove()).status).toBe(200)
   expect(facts().terminal).toEqual(terminal)
+  expect(Bus.TestHooks.outbox().filter((row) => row.event_type === Question.Event.Abandoned.type)
+    .map((row) => row.occurrence_id)).toEqual([terminal!.occurrenceID])
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const delivered = Promise.withResolvers<string>()
+      const stop = Bus.subscribe(Question.Event.Abandoned, (event) => {
+        if (event.properties.requestID === request.id) delivered.resolve(event.occurrenceID)
+      })
+      try {
+        Bus.resumeDurablePublications()
+        expect(await withTimeout(delivered.promise, 5_000, "Resumed Question terminal")).toBe(terminal!.occurrenceID)
+      } finally {
+        stop()
+      }
+    },
+  })
 }, 30_000)
 
 test("a pending question expires under its Project after the request lease closes", async () => {

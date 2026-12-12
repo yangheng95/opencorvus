@@ -102,6 +102,47 @@ test("public Session deletion terminates a waiting permission under its register
   expect(facts.rows.map((item) => item.event_type)).toEqual(["requested", "cancelled"])
 }, 30_000)
 
+test("cold Session deletion preserves the permission terminal for the original Project's next admission", async () => {
+  await using project = await memoryProject()
+  const { root, permission } = await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const root = await Session.create({
+        kind: "assistant", title: "Cold permission", metadata: { globalChatStart: { request_id: "cold-permission" } },
+      })
+      return { root, permission: await pending(root.id, 11) }
+    },
+  })
+  await Instance.disposeAll()
+  expect(await permission.execution).toMatchObject({ kind: "rejected", error: expect.any(PermissionAuthority.PermissionPausedError) })
+  const response = await Server.App().request(`/session/${root.id}`, {
+    method: "DELETE", headers: { "x-opencorvus-directory": project.path },
+  })
+  expect(response.status).toBe(200)
+  const facts = Database.use((db) => readPermissionRequestFacts(db, permission.request.id))!
+  const terminal = Bus.TestHooks.outbox().filter((row) => row.event_type === PermissionAuthority.Event.Terminated.type)
+  expect(terminal).toMatchObject([{
+    project_id: root.projectID,
+    properties: { requestID: permission.request.id, ledgerEventID: facts.authority!.id, status: "cancelled" },
+  }])
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const delivered = Promise.withResolvers<string>()
+      const stop = Bus.subscribe(PermissionAuthority.Event.Terminated, (event) => {
+        if (event.properties.requestID === permission.request.id) delivered.resolve(event.occurrenceID)
+      })
+      try {
+        Bus.resumeDurablePublications()
+        expect(await withTimeout(delivered.promise, 5_000, "Resumed Permission terminal")).toBe(terminal[0]!.occurrence_id)
+      } finally {
+        stop()
+      }
+    },
+  })
+}, 30_000)
+
 test("Task cancellation settles all permission pages and descendants through their canonical decisions", async () => {
   await using project = await memoryProject()
   await Instance.provide({

@@ -603,6 +603,7 @@ export namespace PermissionAuthority {
     status: "cancelled" | "stale",
     extra: Partial<typeof PermissionLedgerTable.$inferInsert>,
     owner: { projectID: string; directory: string },
+    delivery: "automatic" | "caller" = "automatic",
   ) {
     const decision = settleDecisionInTransaction(db, request, status, extra)
     const publication = decision.won
@@ -612,7 +613,7 @@ export namespace PermissionAuthority {
           requestID: request.id,
           ledgerEventID: decision.settled.id,
           status,
-        }, owner)
+        }, owner, delivery)
       : undefined
     return { ...decision, publication }
   }
@@ -624,9 +625,9 @@ export namespace PermissionAuthority {
     owner = { projectID: Instance.project.id, directory: Instance.directory },
   ): Promise<{ settled: LedgerRow; won: boolean }> {
     const result = Database.immediateTransaction((db) => settlePendingTerminationInTransaction(
-      db, request, status, extra, owner,
+      db, request, status, extra, owner, "caller",
     ))
-    if (result.publication) await result.publication.retry()
+    if (result.publication) await Bus.deliverIfActive(result.publication)
     return { settled: result.settled, won: result.won }
   }
 

@@ -220,6 +220,11 @@ native committed receipt 才能解除原 owner 对继任进程的取消权。隔
 `OPENCORVUS_HOME`，避免改动生产数据。Interaction row 是 durable 可见事实，不替代
 Question/Permission 的进程内 waiter；reply 必须到达创建该 pending occurrence 的精确物理 owner。
 
+会话删除和任务停止以已核准的项目及会话树为范围。问题按原始提问的发布目录清算，
+审批按原始请求绑定的项目和会话清算。已提交的终态优先交还尚在等待的调用者。
+清理只向仍在运行的原项目投递。项目未加载时，未投递的终态保留在持久发布表中，
+由该项目下次启动并注册订阅后继续投递。清理无需重新打开已移走的项目目录。
+
 Instance context 的 `git` 是所属 Project 主工作树 `project.worktree` 的 Git 状态快照。
 构建、刷新和后续刷新判断均观察同一主工作树；注册执行子目录的 `directory` 和
 `worktree` 不替代这个事实来源。global/root 身份发现仍独立观察执行目录中新出现的

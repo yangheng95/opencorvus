@@ -1439,8 +1439,31 @@ export namespace Bus {
     def: Definition,
     properties: z.output<Definition["properties"]>,
     owner: { projectID: string; directory: string },
+    delivery: "automatic" | "caller" = "automatic",
   ): Publication {
-    return publishForProjectInTransaction(def, properties, owner, "Bus.publishProjectOwnedInTransaction")
+    return publishForProjectInTransaction(
+      def, properties, owner, "Bus.publishProjectOwnedInTransaction", undefined, delivery === "automatic",
+    )
+  }
+
+  /** A cleanup may own a durable terminal after its repository has gone
+   * offline. Deliver to an existing owner only. Without one the outbox stays
+   * unfinished until that Project registers subscribers during bootstrap. */
+  export async function deliverIfActive(publication: Publication): Promise<void> {
+    const row = durableRow(publication.occurrenceID)
+    if (!row) throw new Error(`Missing durable publication ${publication.occurrenceID}`)
+    const owner = Database.use((db) => publicationOwner(db, row))
+    if (owner.kind !== "bound") {
+      await publication.retry()
+      return
+    }
+    const deliver = () => {
+      if (Instance.project.id !== row.project_id || Instance.projectGeneration !== owner.generation)
+        throw new Error(`Durable publication ${row.occurrence_id} Project changed during delivery`)
+      return publication.retry()
+    }
+    if (Instance.current()?.project.id === row.project_id) await deliver()
+    else await Instance.tryProvideActive({ directory: owner.directory, fn: deliver })
   }
 
   function stageDurablePublication<Definition extends BusEvent.Definition>(

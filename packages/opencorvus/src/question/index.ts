@@ -783,7 +783,7 @@ export namespace Question {
       origin: "infrastructure",
       timeResolved: Date.now(),
     }, terminalOccurrenceID(id), owner)
-    await publication.retry()
+    await Bus.deliverIfActive(publication)
   }
 
   export async function list() {
