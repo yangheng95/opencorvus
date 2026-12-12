@@ -5251,6 +5251,10 @@ When an inline reply or a composer stop succeeds at the live edge, the
 original transcript controller resumes following the result. Scrolling or
 changing the selected source while the request is pending cancels that
 intent. Main and Side Chat each own their reading position.
+While Side Chat is visible, the main conversation defers its automatic
+question and permission dialogs so that both columns keep their inline
+controls available. Leaving Side Chat restores the oldest eligible pending
+dialog with its existing draft and dismissal state.
 An explicit buffer also keeps directional scroll/idle overscan changes
 from repeatedly rebuilding offscreen Markdown during streaming pauses. Focused
 controls and a pending history restoration keep their existing mounted-item

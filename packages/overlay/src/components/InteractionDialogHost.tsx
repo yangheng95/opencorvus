@@ -27,7 +27,7 @@ import { t } from "../utils/i18n"
 import { InteractionCard, type InteractionData } from "./InteractionCard"
 import { Dialog } from "./ui/Dialog"
 
-export function InteractionDialogHost() {
+export function InteractionDialogHost(props: { deferred: boolean }) {
   const [dismissed, setDismissed] = createSignal<ReadonlySet<string>>(new Set())
 
   const current = createMemo<InteractionData | null>(() => {
@@ -43,8 +43,10 @@ export function InteractionDialogHost() {
     return it.type === "permission" ? t("interaction.icon.permission") : t("interaction.icon.question")
   }
 
+  // Both inline cards remain usable while Side Chat is visible. Defer the
+  // overlay without dismissing the pending interaction or its draft.
   return (
-    <Show when={current()} keyed>
+    <Show when={!props.deferred && current()} keyed>
       {(it) => (
         <Dialog
           id="interactionDialog"

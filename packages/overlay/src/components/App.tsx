@@ -471,6 +471,7 @@ export interface AppProps {
   workLedger: JSX.Element
   mailbox: JSX.Element
   primarySurface: () => "conversation" | "mission-board"
+  sideChatVisible: boolean
   missionBoard: JSX.Element
   conversation: (container: HTMLDivElement, onFiles: () => void, filesAvailable: () => boolean) => JSX.Element
   composer: (onGoal: () => void, goalHud: () => JSX.Element) => JSX.Element
@@ -1040,7 +1041,7 @@ export function App(props: AppProps) {
         <SessionDialogHost />
       </div>
       <div id="interactionDialogHost">
-        <InteractionDialogHost />
+        <InteractionDialogHost deferred={props.sideChatVisible} />
       </div>
       <div id="goalDialogHost">
         <GoalDialogHost />

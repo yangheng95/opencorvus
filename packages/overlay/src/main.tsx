@@ -2977,6 +2977,7 @@ function OverlayRoot() {
   return (
     <App
       primarySurface={primaryWorkspaceSurface}
+      sideChatVisible={rightDockOpen() && selectedCenterWorkbenchTab()?.id === "side-chat"}
       missionBoard={
         <MissionBoard
           projectDirectories={missionBoardProjectDirectories()}
