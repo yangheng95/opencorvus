@@ -71,6 +71,32 @@ test("interruption recovery preserves the successful output and source", async (
   })
 })
 
+test("a newer input and its settled reply preserve recovery of an earlier interrupted read", async () => {
+  await readScope(async (value) => {
+    const sessionID = value.session.id
+    const { agent, providerID, modelID } = value.assistant
+    const user = await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent,
+      time: { created: Date.now() }, model: { providerID, modelID },
+    })
+    await Session.updatePart({
+      id: Identifier.ascending("part"), sessionID, messageID: user.id, type: "text", text: "Continue the next turn.",
+    })
+    const now = Date.now()
+    const successor = await Session.updateMessage({
+      ...value.assistant, id: Identifier.ascending("message"), parentID: user.id, orderKey: undefined,
+      time: { created: now, completed: now + 1 }, finish: "stop",
+    })
+    await SessionLoop.terminalizeRecoveredIncompleteAssistant(sessionID)
+    const recovered = await expectComplete(value)
+    expect(recovered.info).toMatchObject({
+      id: value.assistant.id, finish: "error", error: { name: "ProcessExecutionInterruptedError" },
+      time: { completed: expect.any(Number) },
+    })
+    expect((await MessageStore.get({ sessionID, messageID: successor.id })).info).toEqual(successor)
+  })
+})
+
 test("an accepted result settles its Source under an already completed assistant", async () => {
   await readScope(async (value) => {
     const completed = await Session.updateMessage({ ...value.assistant, finish: "stop", time: { ...value.assistant.time, completed: Date.now() } })

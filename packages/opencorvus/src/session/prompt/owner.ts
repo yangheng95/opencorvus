@@ -177,6 +177,26 @@ export namespace SessionPromptOwner {
     return Database.use((db) => currentInTransaction(db, sessionID))
   }
 
+  // The same partial index defines live work and the work a successor must
+  // settle. A later input can already be durable when ownership changes.
+  function unfinishedAssistants(db: Database.TxOrDb, sessionID: string) {
+    return db
+      .select({ id: MessageTable.id })
+      .from(MessageTable)
+      .where(
+        and(
+          eq(MessageTable.session_id, sessionID),
+          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+  }
+
+  export function unfinishedAssistantMessageIDs(sessionID: string): string[] {
+    return Database.use((db) => unfinishedAssistants(db, sessionID).all().map((row) => row.id))
+  }
+
   /**
    * Read the shared physical fact that one exact Session is currently inside
    * an unfinished assistant execution owned by a live (or conservatively
@@ -200,18 +220,7 @@ export namespace SessionPromptOwner {
     const authority = currentInTransaction(db, sessionID)
     if (!sameAuthority(authority, observed?.authority)) return { stable: false }
     if (!authority || !observed || observed.observation === "dead_or_reused") return { stable: true }
-    const assistant = db
-      .select({ id: MessageTable.id })
-      .from(MessageTable)
-      .where(
-        and(
-          eq(MessageTable.session_id, sessionID),
-          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
-          sql`json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
-        ),
-      )
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-      .get()
+    const assistant = unfinishedAssistants(db, sessionID).get()
     if (!assistant) return { stable: true }
     const observation = activeExecutionObservationForTest
       ? activeExecutionObservationForTest(authority)

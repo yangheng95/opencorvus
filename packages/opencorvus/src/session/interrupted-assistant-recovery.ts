@@ -13,6 +13,7 @@ import { recoverScheduledToolPart } from "@/scheduler/tool-recovery"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { settleAbandonedProviderActivity } from "@/session/provider-activity-facts"
 import { toolFailureCauseFromUnknown } from "@/session/tool-failure-cause"
 import { normalizeToolResult } from "@/session/tool-result-normalization"
@@ -90,23 +91,15 @@ export async function terminalizeRecoveredIncompleteAssistant(
 ): Promise<boolean> {
   signal?.throwIfAborted()
   const candidates: Array<{ message: Message.WithParts; completedAt?: number }> = []
-  if (exactMessages) {
-    const exactByID = new Map(exactMessages.map((candidate) => [candidate.messageID, candidate.completedAt]))
-    for (const [messageID, completedAt] of exactByID) {
-      signal?.throwIfAborted()
-      const message = await MessageStore.get({ sessionID, messageID })
-      if (message.info.role !== "assistant") {
-        throw new Error(`Recovered incomplete Message ${messageID} in Session ${sessionID} is not an assistant`)
-      }
-      if (message.info.time.completed === undefined) candidates.push({ message, completedAt })
+  const exactByID = exactMessages && new Map(exactMessages.map(({ messageID, completedAt }) => [messageID, completedAt]))
+  const ids = exactByID?.keys() ?? SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
+  for (const messageID of ids) {
+    signal?.throwIfAborted()
+    const message = await MessageStore.get({ sessionID, messageID })
+    if (message.info.role !== "assistant") {
+      throw new Error(`Recovered incomplete Message ${messageID} in Session ${sessionID} is not an assistant`)
     }
-  } else {
-    for await (const message of MessageStore.stream(sessionID)) {
-      signal?.throwIfAborted()
-      if (message.info.role === "user") break
-      if (message.info.role !== "assistant") continue
-      if (message.info.time.completed === undefined) candidates.push({ message })
-    }
+    if (message.info.time.completed === undefined) candidates.push({ message, completedAt: exactByID?.get(messageID) })
   }
   if (candidates.length === 0) return false
 
