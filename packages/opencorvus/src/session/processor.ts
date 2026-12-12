@@ -147,8 +147,10 @@ export namespace SessionProcessor {
     input: unknown,
     now = Date.now(),
     stepKey?: string,
+    inputMessageID?: string,
+    progressKey?: string,
   ): RepeatedToolCallObservation & { sameStepCount: number } {
-    const signature = `${toolName} :: ${JSON.stringify(input) ?? ""}`
+    const signature = JSON.stringify([inputMessageID, toolName, input, progressKey])
     const previous = repeatedCallRuns.get(sessionID)
     const entries =
       previous && previous.length > 0 && now - previous.at(-1)!.at <= REPEATED_CALL_RUN_IDLE_MS ? previous : []
@@ -234,19 +236,22 @@ export namespace SessionProcessor {
     now = Date.now(),
     stepKey?: string,
     tool?: object,
+    inputMessageID?: string,
   ): RepeatedToolCallDecision {
+    const { softThreshold, threshold: hardThreshold, liveProcessPoll, policy } = repeatedCallThreshold(
+      sessionID,
+      toolName,
+      input,
+      tool,
+    )
     const { count, cycleLength, sameStepCount } = observeRepeatedToolCallRecord(
       sessionID,
       toolName,
       input,
       now,
       stepKey,
-    )
-    const { softThreshold, threshold: hardThreshold, liveProcessPoll, policy } = repeatedCallThreshold(
-      sessionID,
-      toolName,
-      input,
-      tool,
+      inputMessageID,
+      policy?.progressKey,
     )
 
     if (count > hardThreshold) {
@@ -1349,6 +1354,7 @@ export namespace SessionProcessor {
                               Date.now(),
                               targetStep?.stepKey,
                               definition as object,
+                              streamInput.user?.id ?? input.assistantMessage.parentID,
                             )
                             if (doomLoop.action === "soft_warn") {
                               log.warn("repeated identical tool call soft warning", {
@@ -1664,6 +1670,7 @@ export namespace SessionProcessor {
                             Date.now(),
                             (currentStepState ?? activeStepState)?.stepKey,
                             streamInput.tools[value.toolName] as object | undefined,
+                            streamInput.user?.id ?? input.assistantMessage.parentID,
                           )
                           if (doomLoop.action === "hard_break") {
                             log.warn("repeated identical tool call hard circuit breaker", {

@@ -43,6 +43,8 @@ export function toolDecisionDeclarationOf(tool: object): ToolDecisionDeclaration
 export type ToolRepeatCallPolicy = Readonly<{
   softThreshold: number
   hardThreshold: number
+  /** Observable progress of the resource, independent of elapsed time. */
+  progressKey?: string
   liveProcessPoll?: boolean
   softWarningMessage?: (count: number) => string
   hardBreakerMessage?: (count: number) => string

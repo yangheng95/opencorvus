@@ -5,18 +5,23 @@ import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/she
 export const LIVE_PROCESS_POLL_SOFT_THRESHOLD = 25
 export const LIVE_PROCESS_POLL_HARD_THRESHOLD = 30
 
-function isActiveBackgroundProcessPoll(sessionID: string, args: unknown): boolean {
-  if (!args || typeof args !== "object" || Array.isArray(args)) return false
+function livePollProgress(sessionID: string, args: unknown): string | undefined {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return
   const record = args as Record<string, unknown>
   if (record.action === "output") {
     const processID = record.process_id
-    if (typeof processID !== "string" && typeof processID !== "number") return false
-    return BackgroundProcessRegistry.find(sessionID, processID)?.status === "running"
+    if (typeof processID !== "string" && typeof processID !== "number") return
+    const entry = BackgroundProcessRegistry.find(sessionID, processID)
+    if (entry?.status !== "running") return
+    // Include the absolute cursor even when the retained ring is full.
+    return JSON.stringify([entry.id, entry.startedAt, entry.bufferStartCursor + entry.buffer.length])
   }
   if (record.action === "list") {
-    return BackgroundProcessRegistry.list(sessionID).some((item) => item.status === "running")
+    const items = BackgroundProcessRegistry.list(sessionID)
+    if (items.some((item) => item.status === "running")) {
+      return JSON.stringify(items.map((item) => [item.id, item.startedAt, item.status, item.outputBytes]))
+    }
   }
-  return false
 }
 
 interface ProcessToolMetadata {
@@ -116,8 +121,10 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     "Inspect, stream incremental logs from, write interactive stdin input to, or cleanly stop background shell processes launched with bash(background: true) in the current session.",
   parameters: ProcessParams,
   repeatCallPolicy({ sessionID, toolName, args }) {
-    if (!isActiveBackgroundProcessPoll(sessionID, args)) return undefined
+    const progressKey = livePollProgress(sessionID, args)
+    if (progressKey === undefined) return
     return {
+      progressKey,
       softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
       hardThreshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
       liveProcessPoll: true,

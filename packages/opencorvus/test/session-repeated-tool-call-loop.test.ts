@@ -50,6 +50,35 @@ afterEach(async () => {
 })
 
 describe("repeated Tool call runs across assistant turns", () => {
+  test.each(["output", "list"])("process %s starts a new run on output, exit and fresh user input", async (action) => {
+    const sessionID = `ses_progress_${action}`
+    const id = `bg_${action}`
+    const handle = BackgroundProcessRegistry.register({
+      id, sessionID, pid: 42423, command: "job", description: "progress", cwd: process.cwd(), stop: async () => 0,
+    })
+    try {
+      const tool = bindToolRepeatCallPolicy({}, (await ProcessTool.init()).repeatCallPolicy!)
+      const args = action === "list" ? { action } : { action, process_id: id, cursor: 0 }
+      let step = 0
+      const poll = (user = "first") =>
+        evaluateRepeatedToolCall(sessionID, "process", args, Date.now(), String(++step), tool, user)
+      for (let i = 1; i <= 7; i++) expect(poll()).toMatchObject({ action: "allow", count: i })
+      handle.append("working")
+      expect(poll()).toMatchObject({ action: "allow", count: 1 })
+      for (let i = 2; i <= 7; i++) expect(poll()).toMatchObject({ action: "allow", count: i })
+      handle.markExited(0)
+      expect(poll()).toMatchObject({ action: "allow", count: 1, hardThreshold: 6 })
+      expect(await BackgroundProcessRegistry.readOutput({ sessionID, processID: id })).toMatchObject({
+        output: "working", snapshot: { status: "exited", exitCode: 0 },
+      })
+      expect([poll().action, poll().action, poll().action]).toEqual(["allow", "allow", "soft_warn"])
+      expect(poll("follow-up")).toMatchObject({ action: "allow", count: 1 })
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(sessionID)
+      forgetRepeatedToolCalls(sessionID)
+    }
+  })
+
   test("counts byte-identical calls that span separate assistant messages", () => {
     const sessionID = `ses_repeat_${Date.now()}`
     const input = { action: "read_task_artifact", artifact_locator_ref: "al_GIh18i81dETs6b3d", byte_offset: 0 }
