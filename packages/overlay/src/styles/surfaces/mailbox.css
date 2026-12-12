@@ -491,7 +491,7 @@
   width: var(--mailbox-progress);
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent-start) 0%, var(--accent-end) 100%);
+  background: var(--accent);
 }
 
 .mailbox-item__meta {

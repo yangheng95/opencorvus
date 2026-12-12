@@ -180,20 +180,17 @@
 }
 
 .oc-button[data-variant="solid"][data-tone="accent"] {
-  --oc-button-bg: linear-gradient(180deg, var(--accent-start) 0%, var(--accent-end) 100%);
+  --oc-button-bg: var(--accent);
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-accent);
-  --oc-button-shadow:
-    0 1px 2px color-mix(in srgb, var(--accent) 34%, transparent),
-    0 4px 12px color-mix(in srgb, var(--accent) 22%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 0.22);
+  --oc-button-shadow: none;
 }
 
 .oc-button[data-variant="solid"][data-tone="danger"] {
   --oc-button-bg: var(--bad);
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-danger);
-  --oc-button-shadow: 0 1px 2px rgb(0 0 0 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  --oc-button-shadow: none;
 }
 
 .oc-button[data-tone="danger"]:hover,
@@ -317,10 +314,7 @@
   --oc-button-bg: var(--accent-hover);
   --oc-button-border: var(--oc-border-width) solid transparent;
   --oc-button-color: var(--text-on-accent);
-  --oc-button-shadow:
-    0 2px 6px color-mix(in srgb, var(--accent) 36%, transparent),
-    0 6px 16px color-mix(in srgb, var(--accent) 24%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 0.24);
+  --oc-button-shadow: none;
 }
 
 .oc-button[data-variant="solid"][data-tone="danger"]:hover,

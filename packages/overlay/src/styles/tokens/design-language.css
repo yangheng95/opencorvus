@@ -1,17 +1,18 @@
 :root {
-  /* Corvus Satin concentric radius ladder — single source.
+  /* Architectural flat concentric radius ladder — single source.
    * Strict inner/outer optical math: R_inner = R_outer - pad
-   * (e.g. 22px composer, 20px floating wings, 18px bubbles/lanes/groups,
-   * 14px cards/popovers/menus, 10px controls/rows/tracks, 8px segmented
-   * thumb inside 10px track with 2px pad, 6px micro chips, 999px pills). */
+   * (e.g. 26px composer/command-palette, 24px floating canvas/dialogs,
+   * 20px bubbles/lanes/large surfaces, 16px cards/popovers/menus/groups,
+   * 12px buttons/inputs/rows/tracks, 10px menu items/file rows/thumbs,
+   * 8px compact chips/focus rings, 999px pills). */
   --oc-radius-none: 0;
-  --oc-radius-xs: calc(6px * var(--ui-scale, 1));
-  --oc-radius-sm: calc(8px * var(--ui-scale, 1));
-  --oc-radius-soft: calc(10px * var(--ui-scale, 1));
-  --oc-radius-medium: calc(14px * var(--ui-scale, 1));
-  --oc-radius-large: calc(18px * var(--ui-scale, 1));
-  --oc-radius-xl: calc(20px * var(--ui-scale, 1));
-  --oc-radius-2xl: calc(22px * var(--ui-scale, 1));
+  --oc-radius-xs: calc(8px * var(--ui-scale, 1));
+  --oc-radius-sm: calc(10px * var(--ui-scale, 1));
+  --oc-radius-soft: calc(12px * var(--ui-scale, 1));
+  --oc-radius-medium: calc(16px * var(--ui-scale, 1));
+  --oc-radius-large: calc(20px * var(--ui-scale, 1));
+  --oc-radius-xl: calc(24px * var(--ui-scale, 1));
+  --oc-radius-2xl: calc(26px * var(--ui-scale, 1));
   --oc-radius-pill: 999px;
 
   /* Spacing ladder — 9 rungs, the single vocabulary for padding / gap /
@@ -257,17 +258,10 @@
   --ui-right-dock-tab-min-width: calc(120px * var(--ui-scale));
 
   /* Theme swatch previews: the titlebar theme-picker shows a 12x12 chip
-     for each available theme. These previews are metadata about *other*
-     themes, not the active one, so the gradients are deliberately fixed
-     hex literals routed through tokens instead of palette tokens. */
-  --oc-theme-swatch-dark: linear-gradient(135deg, #0e1015 50%, #567bff 50%);
-  --oc-theme-swatch-light: linear-gradient(135deg, #f3f5f8 50%, #2946d3 50%);
-  --oc-theme-swatch-vscode-dark: linear-gradient(135deg, #1e1e1e 50%, #007acc 50%);
-  --oc-theme-swatch-system: linear-gradient(135deg, #0e1015 50%, #f3f5f8 50%);
-  --oc-theme-swatch-ivory: linear-gradient(135deg, #f3ece0 50%, #94602f 50%);
-  --oc-theme-swatch-sage: linear-gradient(135deg, #e9f1ea 50%, #356e52 50%);
-  --oc-theme-swatch-mist: linear-gradient(135deg, #eaf1f8 50%, #356ba1 50%);
-  --oc-theme-swatch-graphite: linear-gradient(135deg, #1a1621 50%, #b7a1e6 50%);
+     for each available monochrome theme (Light, Dark, System). */
+  --oc-theme-swatch-dark: #131315;
+  --oc-theme-swatch-light: #ffffff;
+  --oc-theme-swatch-system: linear-gradient(135deg, #131315 50%, #ffffff 50%);
 
   /* The --oc-stage-* palette (default / goal / architect / planner /
    * executor) was retired 2026-08-24. It was the last survivor of the
@@ -294,17 +288,14 @@ body {
    * to sit on --surface (menus, option lists); anything resting on the
    * rail/bg must use the wash so hover never reads brighter than its own
    * background. */
-  --hover-wash: color-mix(in srgb, var(--text-strong) 5.5%, transparent);
-  --selected-wash: color-mix(in srgb, var(--accent) 11%, transparent);
-  /* Accessible foreground accent for text, icons, and links across all themes.
-   * Raw --accent is calibrated for solid button fills (e.g. VS Code Dark #007acc
-   * with white text), which falls below WCAG AA (~3.4:1) as foreground text/icon
-   * color on dark surfaces. Blending 68% --accent with --text-strong keeps dark
-   * themes >= 6.4:1 while retaining rich deep accent contrast on light themes. */
-  --accent-fg: color-mix(in srgb, var(--accent) 68%, var(--text-strong));
-  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 6%, transparent);
-  --ui-list-selected-bg: color-mix(in srgb, var(--accent) 12%, transparent);
-  --ui-list-selected-hover-bg: color-mix(in srgb, var(--accent) 16%, transparent);
+  --hover-wash: color-mix(in srgb, var(--text-strong) 5%, transparent);
+  --selected-wash: color-mix(in srgb, var(--accent) 8%, transparent);
+  /* Monochrome ink foreground accent calibrated directly to high-contrast
+   * obsidian (Light) and chalk white (Dark). */
+  --accent-fg: var(--accent);
+  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 5.5%, transparent);
+  --ui-list-selected-bg: color-mix(in srgb, var(--accent) 8%, transparent);
+  --ui-list-selected-hover-bg: color-mix(in srgb, var(--accent) 11%, transparent);
   --ui-list-danger-hover-bg: color-mix(in srgb, var(--bad) 10%, transparent);
 
   --oc-control-bg: var(--surface-inset);
@@ -356,9 +347,11 @@ body {
    * instead of a one-off card surface. */
 }
 
-:root:is([data-theme="dark"], [data-theme="vscode-dark"], [data-theme="graphite"]) body {
-  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 8%, transparent);
-  --ui-list-selected-bg: color-mix(in srgb, var(--accent) 17%, transparent);
-  --ui-list-selected-hover-bg: color-mix(in srgb, var(--accent) 22%, transparent);
-  --ui-list-danger-hover-bg: color-mix(in srgb, var(--bad) 16%, transparent);
+:root[data-theme="dark"] body {
+  --hover-wash: color-mix(in srgb, var(--text-strong) 6.5%, transparent);
+  --selected-wash: color-mix(in srgb, var(--accent) 10%, transparent);
+  --ui-list-hover-bg: color-mix(in srgb, var(--text-strong) 7%, transparent);
+  --ui-list-selected-bg: color-mix(in srgb, var(--accent) 11%, transparent);
+  --ui-list-selected-hover-bg: color-mix(in srgb, var(--accent) 15%, transparent);
+  --ui-list-danger-hover-bg: color-mix(in srgb, var(--bad) 14%, transparent);
 }

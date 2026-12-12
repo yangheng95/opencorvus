@@ -4,7 +4,7 @@
     <script>
       // This bootstrap cannot import the module registry before first paint.
       // Keep this validation list aligned with OVERLAY_THEME_IDS.
-      const ocThemeIDs = ["dark", "vscode-dark", "light", "system", "ivory", "sage", "mist", "graphite"]
+      const ocThemeIDs = ["dark", "light", "system"]
       const ocStartupThemeQuery = matchMedia("(prefers-color-scheme: light)")
       const ocNativeStartupTheme = globalThis.__OPENCORVUS_STARTUP_THEME__ || ""
       const ocRequestedStartupTheme = ocThemeIDs.includes(ocNativeStartupTheme) ? ocNativeStartupTheme : "system"
@@ -26,13 +26,7 @@
       .oc-startup-surface {
         --oc-startup-progress-width: min(calc(760px * var(--ui-scale)), calc(100vw - calc(96px * var(--ui-scale))));
         align-items: center;
-        background:
-          radial-gradient(
-            circle at 50% 36%,
-            color-mix(in srgb, var(--accent) 5%, transparent) 0,
-            transparent min(38vw, calc(430px * var(--ui-scale)))
-          ),
-          var(--surface);
+        background: var(--chat-canvas);
         color: var(--text-strong);
         display: flex;
         flex: 1 1 auto;
@@ -48,54 +42,27 @@
 
       .oc-startup-surface__mark {
         align-items: center;
-        background:
-          radial-gradient(circle at 42% 36%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 62%),
-          color-mix(in srgb, var(--surface-strong) 80%, transparent);
-        border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
-        border-radius: var(--oc-radius-xl);
-        box-shadow:
-          0 calc(24px * var(--ui-scale)) calc(60px * var(--ui-scale)) color-mix(in srgb, black 22%, transparent),
-          inset 0 var(--oc-border-width) 0 color-mix(in srgb, white 9%, transparent);
+        background: var(--surface-inset);
+        border: var(--oc-border-width) solid var(--border);
+        border-radius: var(--oc-radius-2xl);
+        box-shadow: none;
         display: flex;
-        height: calc(150px * var(--ui-scale));
+        height: calc(132px * var(--ui-scale));
         justify-content: center;
-        margin-bottom: calc(34px * var(--ui-scale));
+        margin-bottom: calc(28px * var(--ui-scale));
         position: relative;
-        transform: rotate(-2deg);
-        width: calc(150px * var(--ui-scale));
-      }
-
-      .oc-startup-surface__mark::before,
-      .oc-startup-surface__mark::after {
-        border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 12%, transparent);
-        border-radius: var(--oc-radius-xl);
-        content: "";
-        inset: calc(-10px * var(--ui-scale));
-        position: absolute;
-        transform: rotate(5deg);
-      }
-
-      .oc-startup-surface__mark::after {
-        border-color: color-mix(in srgb, var(--text-strong) 5%, transparent);
-        inset: calc(-20px * var(--ui-scale));
-        transform: rotate(-4deg);
+        width: calc(132px * var(--ui-scale));
       }
 
       .oc-startup-surface__mark img {
-        filter: drop-shadow(
-          0 calc(12px * var(--ui-scale)) calc(18px * var(--ui-scale)) color-mix(in srgb, black 34%, transparent)
-        );
-        height: calc(98px * var(--ui-scale));
+        height: calc(84px * var(--ui-scale));
         position: relative;
-        transform: rotate(2deg);
-        width: calc(98px * var(--ui-scale));
+        width: calc(84px * var(--ui-scale));
         z-index: var(--ui-z-decoration);
       }
 
-      :is([data-theme="light"], [data-theme="ivory"], [data-theme="sage"], [data-theme="mist"])
-        .oc-startup-surface__logo-dark,
-      [data-theme="dark"] .oc-startup-surface__logo-light,
-      :is([data-theme="vscode-dark"], [data-theme="graphite"]) .oc-startup-surface__logo-light {
+      [data-theme="light"] .oc-startup-surface__logo-dark,
+      [data-theme="dark"] .oc-startup-surface__logo-light {
         display: none;
       }
 
@@ -137,13 +104,13 @@
 
       .oc-startup-surface__progress::-webkit-progress-value,
       .oc-startup-surface__progress::-moz-progress-bar {
-        background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 68%, white), var(--accent));
+        background: var(--accent);
         border-radius: inherit;
       }
 
       .oc-startup-surface__progress:not([value]) {
         background:
-          linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 68%, white), var(--accent)) 0 0 / 30%
+          linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 30%
             100% no-repeat,
           var(--subtle-2);
       }
@@ -273,12 +240,7 @@
     <link rel="stylesheet" href="styles/tokens/design-language.css" />
     <link rel="stylesheet" href="styles/cascade/base.css" />
     <link rel="stylesheet" href="styles/cascade/dark.css" />
-    <link rel="stylesheet" href="styles/cascade/vscode-dark.css" />
     <link rel="stylesheet" href="styles/cascade/light.css" />
-    <link rel="stylesheet" href="styles/cascade/ivory.css" />
-    <link rel="stylesheet" href="styles/cascade/sage.css" />
-    <link rel="stylesheet" href="styles/cascade/mist.css" />
-    <link rel="stylesheet" href="styles/cascade/graphite.css" />
     <link rel="stylesheet" href="styles/cascade/typography.css" />
     <link rel="stylesheet" href="styles/primitives/button.css" />
     <link rel="stylesheet" href="styles/primitives/icon.css" />

@@ -49,7 +49,7 @@ aliases, literal application-chrome font sizes, and size-bearing `font`
 shorthands that omit the exact canonical line-height/family tail. It also locks
 the `:root` family authority to bundled Geist/Noto and JetBrains Mono/Noto,
 rejects typography writes through direct JSX `style` objects or DOM style
-APIs, and preserves the theme-palette, motion, spacing, and VS Code Dark
+APIs, and preserves the theme-palette, motion, and spacing
 invariants in the same non-UI checker. Interactive Artifact internals remain
 outside the application design-language checks.
 
@@ -59,7 +59,7 @@ The spacing ladder retains its literal meanings. Surface owners select smaller
 rungs rather than shrinking the entire application or adding density overrides.
 Settings use 16px section gaps, 24px page insets and a 760px content column.
 The existing SettingsGroup places its title above one inset content surface
-with a quiet border, 12px radius and 12px inline inset. Untitled dataset groups
+with a quiet border, concentric medium radius and 12px inline inset. Untitled dataset groups
 remain transparent; complex lists retain their own section owners. Rows remain
 content-driven with a 40px floor and 8px vertical padding. Page/group/field titles
 use 22/15/13px with 600/600/500 weights. Group headings align with page and panel

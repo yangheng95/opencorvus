@@ -3348,9 +3348,7 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-dashboard {
   padding: var(--ui-gap-2xl);
-  background:
-    radial-gradient(circle at 94% 0, color-mix(in srgb, var(--accent) 8%, transparent), transparent 30%),
-    var(--surface-inset);
+  background: var(--surface-inset);
 }
 
 .msg-artifact-dashboard__metrics {
@@ -3761,9 +3759,7 @@ button.msg-source-chip .msg-source-chip__filename {
   display: block;
   width: 100%;
   height: 100%;
-  background:
-    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 50%),
-    var(--surface-inset);
+  background: var(--surface-inset);
   --poster-color: var(--surface-inset);
 }
 

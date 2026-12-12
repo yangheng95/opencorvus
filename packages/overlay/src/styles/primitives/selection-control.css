@@ -35,7 +35,7 @@
   align-items: center;
   justify-content: center;
   border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 28%, transparent);
-  border-radius: var(--oc-radius-xs);
+  border-radius: calc(5px * var(--ui-scale));
   background: var(--surface-inset);
   color: var(--text-on-accent);
   transition:
@@ -52,9 +52,9 @@
 
 .oc-checkbox-control[data-checked],
 .oc-checkbox-control[data-indeterminate] {
-  border-color: transparent;
-  background: linear-gradient(180deg, var(--accent-start) 0%, var(--accent-end) 100%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: none;
 }
 
 .oc-checkbox-indicator {
@@ -105,16 +105,16 @@
   flex: 0 0 auto;
   border: 0 solid transparent;
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--text-strong) 14%, var(--surface-inset));
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--ui-shadow-tone) 42%, transparent);
+  background: color-mix(in srgb, var(--text-strong) 16%, var(--surface-inset));
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
   transition:
     background var(--ui-duration-base) var(--ui-timing-standard),
     box-shadow var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .oc-switch-control[data-checked] {
-  background: linear-gradient(180deg, var(--accent-start) 0%, var(--accent-end) 100%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
+  background: var(--accent);
+  box-shadow: none;
 }
 
 .oc-switch-thumb {
@@ -124,14 +124,16 @@
   width: calc(18px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: #ffffff;
-  box-shadow:
-    0 calc(1px * var(--ui-scale)) calc(3px * var(--ui-scale)) rgb(0 0 0 / 0.2),
-    0 0 0 0.5px rgb(0 0 0 / 0.04);
-  transition: transform var(--ui-duration-base) var(--ui-timing-spring);
+  background: color-mix(in srgb, var(--surface) 24%, #ffffff);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
+  transition:
+    background var(--ui-duration-fast) var(--ui-timing-standard),
+    transform var(--ui-duration-base) var(--ui-timing-spring);
 }
 
 .oc-switch-control[data-checked] .oc-switch-thumb {
+  background: var(--text-on-accent);
+  box-shadow: none;
   transform: translateX(calc(16px * var(--ui-scale)));
 }
 

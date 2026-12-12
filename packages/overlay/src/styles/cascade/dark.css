@@ -1,81 +1,68 @@
 /* ─────────────────────────────────────────────────────────────
-   Dark theme palette.
+   Dark theme palette — Architectural Carbon Matte.
 
-   Theme-architecture Step 0 (2026-05-04): the legacy
-   `:root, body[data-theme="dark"]` selector that doubled as the
-   implicit fallback for any token light/vscode-dark forgot to
-   redeclare was retired (rule 7 — no fallback, rule 8 — no
-   double source). Follow-up Batch 4 now scopes the theme to the
-   actual theme attribute on html:
-
-   1. Selector now targets the html dark data-theme
-      attributes. The old unset-body boot safety net was a dead path
-      after index.html started with an explicit light data-theme.
-   2. Structural tokens (font families, font sizes, layout
-      dimensions, title/subhead weight + tracking) moved to
-      `tokens/design-language.css` :root — they are theme-
-      independent physical constants.
-   3. Three theme files declare the **same palette token set**; adding a
-      token requires updating all three sibling palettes together.
-
-   Palette symmetry is enforced by script/check-css-token-usage.ts.
+   Pure neutral charcoal/obsidian planes free of blue cast, with crisp
+   hairline borders, zero glossy bevels or vertical gradients, and
+   high-contrast chalk-white primary accent. Declares the exact
+   symmetric token set enforced against light.css by
+   script/check-css-token-usage.ts.
    ───────────────────────────────────────────────────────────── */
 
 :root[data-theme="dark"] {
-  --workspace-glass-bg: #0e1015;
+  --workspace-glass-bg: #0c0c0d;
   --workspace-glass-edge: rgb(255 255 255 / 0.06);
   color-scheme: dark;
-  --text-on-accent: #ffffff;
-  --text-on-strong: #0e1015;
-  --text-on-danger: #0e1015;
-  /* Corvus Satin · Anodized Obsidian — deep sapphire-tinted obsidian planes
-   * with machined 1px specular catchlight and zero realtime backdrop blur. */
-  --bg: #0e1015;
-  --surface: #1d2230;
-  --surface-hover: #262c3e;
-  --surface-inset: #191d28;
-  --surface-strong: #222838;
-  --surface-satin: linear-gradient(180deg, #212636 0%, #1a1f2c 100%);
-  --surface-pill-active: #242a3b;
-  --rail-surface: #0e1015;
-  --chat-canvas: #151821;
+  --text-on-accent: #0c0c0d;
+  --text-on-strong: #0c0c0d;
+  --text-on-danger: #ffffff;
+  --bg: #0c0c0d;
+  --surface: #19191c;
+  --surface-hover: #27272c;
+  --surface-inset: #1e1e22;
+  --surface-strong: #1f1f23;
+  --surface-satin: var(--surface);
+  --surface-pill-active: #27272c;
+  --rail-surface: #0c0c0d;
+  --chat-canvas: #131315;
   --workspace-ambient-fill: transparent;
   --body-bg: var(--bg);
-  --chrome: #0e1015;
-  --border: rgb(226 232 248 / 0.075);
-  --border-hover: rgb(226 232 248 / 0.16);
-  --border-strong: rgb(226 232 248 / 0.14);
-  --ui-focused-popup-border: var(--oc-border-width) solid rgb(226 232 248 / 0.11);
-  --ui-focused-popup-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
-  --ui-focused-popup-scrim: rgb(4 6 12 / 0.54);
-  --text: #d7dce8;
-  --text-strong: #f3f5fb;
-  --text-soft: #949db3;
-  --text-muted: #6e778e;
-  --accent: #567bff;
-  --accent-dim: rgb(86 123 255 / 0.14);
-  --accent-hover: #6e8fff;
-  --accent-start: #698aff;
-  --accent-end: #4b6ff2;
-  --accent-ring: rgb(86 123 255 / 0.28);
+  --chrome: #0c0c0d;
+  --border: rgb(255 255 255 / 0.08);
+  --border-hover: rgb(255 255 255 / 0.2);
+  --border-strong: rgb(255 255 255 / 0.14);
+  --ui-focused-popup-border: var(--oc-border-width) solid rgb(255 255 255 / 0.11);
+  --ui-focused-popup-shadow: var(--shadow-lg);
+  --ui-focused-popup-scrim: rgb(0 0 0 / 0.62);
+  --text: #dedee2;
+  --text-strong: #f4f4f5;
+  --text-soft: #a1a1aa;
+  --text-muted: #7b7b85;
+  --accent: #f4f4f5;
+  --accent-dim: rgb(244 244 245 / 0.1);
+  --accent-hover: #ffffff;
+  --accent-start: #f4f4f5;
+  --accent-end: #f4f4f5;
+  --accent-ring: rgb(244 244 245 / 0.24);
   --brand-ember: #f26d44;
-  --info: #567bff;
-  --info-dim: rgb(86 123 255 / 0.14);
-  --good: #3ecb8b;
-  --good-dim: rgb(62 203 139 / 0.13);
-  --warn: #f4b740;
-  --warn-dim: rgb(244 183 64 / 0.13);
-  --bad: #f27474;
-  --bad-dim: rgb(242 116 116 / 0.13);
-  --shadow: 0 2px 6px rgb(0 0 0 / 0.28), 0 6px 18px rgb(0 0 0 / 0.22);
-  --shadow-md: 0 4px 14px rgb(0 0 0 / 0.36), 0 12px 30px rgb(0 0 0 / 0.26);
-  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.48), 0 24px 60px rgb(0 0 0 / 0.36);
-  --shadow-canvas: 0 2px 10px rgb(0 0 0 / 0.24), 0 12px 32px rgb(0 0 0 / 0.24);
-  --shadow-composer: 0 4px 16px rgb(0 0 0 / 0.34), 0 12px 32px rgb(0 0 0 / 0.24);
-  --shadow-pill: 0 1px 3px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.085);
-  --surface-highlight-bevel: inset 0 1px 0 rgb(255 255 255 / 0.075);
-  --scrollbar-thumb: rgb(226 232 248 / 0.13);
-  --scrollbar-thumb-hover: rgb(226 232 248 / 0.24);
+  --info: #60a5fa;
+  --info-dim: rgb(96 165 250 / 0.12);
+  --good: #4ade80;
+  --good-dim: rgb(74 222 128 / 0.12);
+  --warn: #fbbf24;
+  --warn-dim: rgb(251 191 36 / 0.12);
+  --bad: #f87171;
+  --bad-dim: rgb(248 113 113 / 0.12);
+  /* Flat elevation: zero card/pill/canvas shadows and zero glossy bevels.
+   * Restrained diffused shadows apply only to true floating popovers & modals. */
+  --shadow: 0 0 0 0 transparent;
+  --shadow-md: 0 6px 20px rgb(0 0 0 / 0.38);
+  --shadow-lg: 0 16px 44px rgb(0 0 0 / 0.52);
+  --shadow-canvas: 0 0 0 0 transparent;
+  --shadow-composer: 0 0 0 0 transparent;
+  --shadow-pill: 0 0 0 0 transparent;
+  --surface-highlight-bevel: 0 0 0 0 transparent;
+  --scrollbar-thumb: rgb(255 255 255 / 0.13);
+  --scrollbar-thumb-hover: rgb(255 255 255 / 0.25);
   --session-scrollbar-track: transparent;
   --subtle-1: color-mix(in srgb, var(--text-strong) 3.5%, transparent);
   --subtle-2: color-mix(in srgb, var(--text-strong) 5.5%, transparent);
@@ -92,19 +79,19 @@
   --oc-syntax-variable: #ffa657;
   --oc-syntax-meta: #7ee787;
   --oc-syntax-addition-text: #aff5b4;
-  --oc-syntax-addition-bg: color-mix(in srgb, #3fb950 15%, transparent);
+  --oc-syntax-addition-bg: color-mix(in srgb, #3fb950 14%, transparent);
   --oc-syntax-deletion-text: #ffdcd7;
-  --oc-syntax-deletion-bg: color-mix(in srgb, #f85149 15%, transparent);
+  --oc-syntax-deletion-bg: color-mix(in srgb, #f85149 14%, transparent);
 
-  --dialog-bg: #1b202d;
-  --dialog-backdrop: rgb(4 6 12 / 0.54);
-  --ui-scrim: rgb(4 6 12 / 0.54);
+  --dialog-bg: #1f1f23;
+  --dialog-backdrop: rgb(0 0 0 / 0.62);
+  --ui-scrim: rgb(0 0 0 / 0.62);
   --ui-shadow-tone: rgb(0 0 0 / 0.36);
-  --ui-highlight-tone: rgb(255 255 255 / 0.075);
-  --ui-glass-tint: #181c27;
+  --ui-highlight-tone: rgb(255 255 255 / 0);
+  --ui-glass-tint: #161619;
   --task-bar-bg: var(--chrome);
   --task-bar-backdrop-filter: none;
   --task-bar-border-color: var(--border);
-  --menu-panel-bg: #1c212f;
-  --divider-soft: rgb(226 232 248 / 0.06);
+  --menu-panel-bg: #1f1f23;
+  --divider-soft: rgb(255 255 255 / 0.06);
 }

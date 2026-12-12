@@ -49,12 +49,9 @@
 
 .sidebar-header-actions .oc-button[data-ui="left-panel-open-project"]:hover,
 .sidebar-header-actions .oc-button[data-ui="left-panel-open-project"]:focus-visible {
-  --oc-button-bg: color-mix(in srgb, var(--accent) 12%, var(--surface-inset));
+  --oc-button-bg: var(--surface-hover);
   --oc-button-color: var(--text-strong);
-  --oc-button-shadow:
-    inset 0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 32%, var(--border)),
-    0 calc(4px * var(--ui-scale)) calc(10px * var(--ui-scale))
-      color-mix(in srgb, var(--ui-shadow-tone) 16%, transparent);
+  --oc-button-shadow: inset 0 0 0 var(--oc-border-width) var(--border-hover);
 }
 
 body .sidebar-header.oc-surface-header {
@@ -79,24 +76,24 @@ body .sidebar-header.oc-surface-header {
 
 .sidebar-codex-primary-row .sidebar-codex-action.oc-button {
   --oc-button-height: calc(34px * var(--ui-scale));
-  --oc-button-bg: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 16%, var(--border));
+  --oc-button-bg: var(--surface);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
   --oc-button-color: var(--text-strong);
-  --oc-button-shadow: var(--shadow-pill);
+  --oc-button-shadow: none;
 
   font-weight: var(--ui-font-weight-medium);
 }
 
 .sidebar-codex-primary-row .sidebar-codex-action.oc-button svg {
-  color: var(--accent-fg);
+  color: var(--text-strong);
 }
 
 .sidebar-codex-primary-row .sidebar-codex-action.oc-button:hover,
 .sidebar-codex-primary-row .sidebar-codex-action.oc-button:focus-visible {
-  --oc-button-bg: color-mix(in srgb, var(--accent) 13%, var(--surface));
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  --oc-button-bg: var(--surface-hover);
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
   --oc-button-color: var(--text-strong);
-  --oc-button-shadow: var(--shadow-md), var(--surface-highlight-bevel);
+  --oc-button-shadow: none;
 }
 
 .sidebar-codex-shortcuts {
@@ -133,10 +130,10 @@ body .sidebar-header.oc-surface-header {
 .sidebar-codex-action[data-active="true"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
-  --oc-button-shadow: var(--shadow-pill);
+  --oc-button-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
 
   background-color: var(--surface-pill-active);
-  box-shadow: var(--shadow-pill);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);
 }

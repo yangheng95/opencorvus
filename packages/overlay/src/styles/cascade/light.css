@@ -1,74 +1,67 @@
 /* ─────────────────────────────────────────────────────────────
-   Light theme palette.
+   Light theme palette — Architectural Gallery White.
 
-   Theme-architecture Step 0 (2026-05-04): aligned with dark/vscode-
-   dark to declare the **same palette token set** (rule 8 — single
-   source). Previously this file was missing `--accent-shadow`,
-   `--accent-glow`, `--dialog-backdrop` (some patched via
-   design-language.css body block, others fell through to dark's
-   :root values — that leak is now closed). The structural
-   tokens that used to live here (font sizes, layout dimensions,
-   titlebar/panel/rail widths) moved to `tokens/design-language.css`
-   :root because they are theme-independent.
+   Pure neutral monochrome planes with crisp hairline borders, zero
+   glossy bevels or vertical gradients, and obsidian ink accent.
+   Declares the exact symmetric token set enforced against dark.css
+   by script/check-css-token-usage.ts.
    ───────────────────────────────────────────────────────────── */
 
 :root[data-theme="light"] {
-  --workspace-glass-bg: #f3f5f8;
-  --workspace-glass-edge: rgb(255 255 255 / 0.85);
+  --workspace-glass-bg: #f6f6f7;
+  --workspace-glass-edge: rgb(0 0 0 / 0.06);
   color-scheme: light;
   --text-on-accent: #ffffff;
   --text-on-strong: #ffffff;
   --text-on-danger: #ffffff;
-  /* Corvus Satin · Porcelain Mist — cool architectural porcelain paired with
-   * Origami Cobalt. Zero backdrop blur; depth is carried by 4 luminance planes
-   * and a 1px specular top catchlight. */
-  --bg: #f3f5f8;
+  --bg: #f6f6f7;
   --surface: #ffffff;
-  --surface-hover: #e9edf4;
-  --surface-inset: #eef1f6;
+  --surface-hover: #e9e9ec;
+  --surface-inset: #f1f1f3;
   --surface-strong: #ffffff;
-  --surface-satin: linear-gradient(180deg, #ffffff 0%, #fafbfd 100%);
+  --surface-satin: var(--surface);
   --surface-pill-active: #ffffff;
-  --rail-surface: #f3f5f8;
+  --rail-surface: #f6f6f7;
   --chat-canvas: #ffffff;
   --workspace-ambient-fill: transparent;
   --body-bg: var(--bg);
-  --chrome: #f3f5f8;
-  --border: rgb(15 23 42 / 0.075);
-  --border-hover: rgb(15 23 42 / 0.16);
-  --border-strong: rgb(15 23 42 / 0.13);
-  --ui-focused-popup-border: var(--oc-border-width) solid rgb(15 23 42 / 0.09);
-  --ui-focused-popup-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
-  --ui-focused-popup-scrim: rgb(15 23 42 / 0.2);
-  --text: #2a3040;
-  --text-strong: #141824;
-  --text-soft: #5c6478;
-  --text-muted: #80899e;
-  --accent: #2946d3;
-  --accent-dim: rgb(41 70 211 / 0.09);
-  --accent-hover: #1f38b8;
-  --accent-start: #3755e3;
-  --accent-end: #2440c8;
-  --accent-ring: rgb(41 70 211 / 0.2);
-  --brand-ember: #d94e26;
-  --info: #2946d3;
-  --info-dim: rgb(41 70 211 / 0.1);
-  --good: #1a8251;
-  --good-dim: rgb(26 130 81 / 0.1);
-  --warn: #b2640c;
-  --warn-dim: rgb(178 100 12 / 0.1);
-  --bad: #c93b3b;
-  --bad-dim: rgb(201 59 59 / 0.1);
-  /* Single-pass porcelain ambient shadows + top specular catchlight. */
-  --shadow: 0 1px 2px rgb(15 23 42 / 0.04), 0 3px 10px rgb(15 23 42 / 0.03);
-  --shadow-md: 0 2px 6px rgb(15 23 42 / 0.05), 0 10px 24px rgb(15 23 42 / 0.06);
-  --shadow-lg: 0 6px 18px rgb(15 23 42 / 0.07), 0 22px 48px rgb(15 23 42 / 0.11);
-  --shadow-canvas: 0 1px 2px rgb(15 23 42 / 0.035), 0 8px 24px rgb(15 23 42 / 0.035);
-  --shadow-composer: 0 1px 2px rgb(15 23 42 / 0.04), 0 10px 28px rgb(15 23 42 / 0.055);
-  --shadow-pill: 0 1px 2px rgb(15 23 42 / 0.06), 0 2px 6px rgb(15 23 42 / 0.04), inset 0 1px 0 rgb(255 255 255 / 0.92);
-  --surface-highlight-bevel: inset 0 1px 0 rgb(255 255 255 / 0.92);
-  --scrollbar-thumb: rgb(20 24 36 / 0.15);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--accent) 36%, transparent);
+  --chrome: #f6f6f7;
+  --border: rgb(0 0 0 / 0.08);
+  --border-hover: rgb(0 0 0 / 0.2);
+  --border-strong: rgb(0 0 0 / 0.14);
+  --ui-focused-popup-border: var(--oc-border-width) solid rgb(0 0 0 / 0.1);
+  --ui-focused-popup-shadow: var(--shadow-lg);
+  --ui-focused-popup-scrim: rgb(0 0 0 / 0.22);
+  --text: #27272a;
+  --text-strong: #111113;
+  --text-soft: #52525b;
+  --text-muted: #71717a;
+  --accent: #18181b;
+  --accent-dim: rgb(24 24 27 / 0.07);
+  --accent-hover: #2e2e33;
+  --accent-start: #18181b;
+  --accent-end: #18181b;
+  --accent-ring: rgb(24 24 27 / 0.18);
+  --brand-ember: #c2410c;
+  --info: #2563eb;
+  --info-dim: rgb(37 99 235 / 0.09);
+  --good: #15803d;
+  --good-dim: rgb(21 128 61 / 0.09);
+  --warn: #b45309;
+  --warn-dim: rgb(180 83 9 / 0.1);
+  --bad: #dc2626;
+  --bad-dim: rgb(220 38 38 / 0.09);
+  /* Flat elevation: zero card/pill/canvas shadows and zero glossy bevels.
+   * Restrained diffused shadows apply only to true floating popovers & modals. */
+  --shadow: 0 0 0 0 transparent;
+  --shadow-md: 0 4px 16px rgb(0 0 0 / 0.08);
+  --shadow-lg: 0 12px 36px rgb(0 0 0 / 0.12);
+  --shadow-canvas: 0 0 0 0 transparent;
+  --shadow-composer: 0 0 0 0 transparent;
+  --shadow-pill: 0 0 0 0 transparent;
+  --surface-highlight-bevel: 0 0 0 0 transparent;
+  --scrollbar-thumb: rgb(0 0 0 / 0.14);
+  --scrollbar-thumb-hover: rgb(0 0 0 / 0.26);
   --session-scrollbar-track: transparent;
   --subtle-1: color-mix(in srgb, var(--text-strong) 3%, transparent);
   --subtle-2: color-mix(in srgb, var(--text-strong) 4.5%, transparent);
@@ -85,27 +78,19 @@
   --oc-syntax-variable: #953800;
   --oc-syntax-meta: #116329;
   --oc-syntax-addition-text: #116329;
-  --oc-syntax-addition-bg: color-mix(in srgb, #1a7f37 13%, transparent);
+  --oc-syntax-addition-bg: color-mix(in srgb, #1a7f37 12%, transparent);
   --oc-syntax-deletion-text: #82071e;
-  --oc-syntax-deletion-bg: color-mix(in srgb, #cf222e 11%, transparent);
+  --oc-syntax-deletion-bg: color-mix(in srgb, #cf222e 10%, transparent);
 
   --dialog-bg: #ffffff;
-  --dialog-backdrop: rgb(15 23 42 / 0.24);
-  --ui-scrim: rgb(15 23 42 / 0.24);
-  --ui-shadow-tone: rgb(15 23 42 / 0.1);
-  --ui-highlight-tone: rgb(255 255 255 / 0.8);
-  --ui-glass-tint: #f8f9fc;
+  --dialog-backdrop: rgb(0 0 0 / 0.22);
+  --ui-scrim: rgb(0 0 0 / 0.22);
+  --ui-shadow-tone: rgb(0 0 0 / 0.08);
+  --ui-highlight-tone: rgb(255 255 255 / 0);
+  --ui-glass-tint: #f6f6f7;
   --task-bar-bg: var(--ui-glass-tint);
   --task-bar-backdrop-filter: none;
   --task-bar-border-color: var(--border);
   --menu-panel-bg: #ffffff;
-  --divider-soft: rgb(15 23 42 / 0.055);
+  --divider-soft: rgb(0 0 0 / 0.055);
 }
-
-/* 2026-08-24 visual-polish: the retired gradient material tokens
- * (`--accent-gradient`, `--accent-gradient-hover`, `--accent-mid`,
- * `--accent-shadow`, `--accent-glow`, `--hover-accent-border`,
- * `--hover-accent-wash`, `--panel-fill`, `--panel-fill-hover`,
- * `--card-fill`, `--card-fill-hover`) had zero consumers outside the
- * cascade files. Removed from all three themes together so the palette
- * token sets stay symmetric. */

@@ -57,8 +57,7 @@ const LOCAL_SERVER_HOST: &str = DEFAULT_SERVER_HOST;
 const TRAY_ID: &str = "main-tray";
 const TRAY_TOOLTIP_DEFAULT: &str = "OpenCorvus";
 const OVERLAY_STARTUP_SURFACE_LIGHT: Color = Color(255, 255, 255, 255);
-const OVERLAY_STARTUP_SURFACE_DARK: Color = Color(38, 40, 44, 255);
-const OVERLAY_STARTUP_SURFACE_VSCODE_DARK: Color = Color(37, 37, 38, 255);
+const OVERLAY_STARTUP_SURFACE_DARK: Color = Color(19, 19, 21, 255);
 const STARTUP_PROGRESS_EVENT: &str = "overlay:startup-progress";
 const EXPERT_SQUAD_INSTALL_HANDOFF_EVENT: &str = "opencorvus:expert-squad-install";
 const SERVER_HEALTH_READINESS_TIMEOUT: Duration = Duration::from_secs(30);
@@ -1695,18 +1694,7 @@ fn validate_overlay_settings(settings: OverlaySettings) -> Result<OverlaySetting
             return Err(format!("overlay settings field `{name}` must not be blank"));
         }
     }
-    if ![
-        "dark",
-        "light",
-        "system",
-        "vscode-dark",
-        "ivory",
-        "sage",
-        "mist",
-        "graphite",
-    ]
-    .contains(&settings.theme.as_str())
-    {
+    if !["dark", "light", "system"].contains(&settings.theme.as_str()) {
         return Err("overlay settings theme is invalid".to_string());
     }
     if !["by-project", "one-list"].contains(&settings.work_ledger_organization.as_str()) {
@@ -5748,11 +5736,6 @@ fn build_macos_application_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result
         .text("native-menu:theme-system", "System")
         .text("native-menu:theme-light", "Light")
         .text("native-menu:theme-dark", "Dark")
-        .text("native-menu:theme-vscode-dark", "VS Code Dark")
-        .text("native-menu:theme-ivory", "Ivory")
-        .text("native-menu:theme-sage", "Sage")
-        .text("native-menu:theme-mist", "Mist Blue")
-        .text("native-menu:theme-graphite", "Graphite Violet")
         .build()?;
     let toggle_locale = MenuItem::with_id(
         app,
@@ -6015,12 +5998,7 @@ fn main() {
                 let _ = window.remove_menu();
                 let startup_surface = match startup_theme.as_str() {
                     "dark" => OVERLAY_STARTUP_SURFACE_DARK,
-                    "vscode-dark" => OVERLAY_STARTUP_SURFACE_VSCODE_DARK,
                     "light" => OVERLAY_STARTUP_SURFACE_LIGHT,
-                    "ivory" => Color(255, 253, 248, 255),
-                    "sage" => Color(251, 253, 249, 255),
-                    "mist" => Color(251, 253, 255, 255),
-                    "graphite" => Color(43, 39, 50, 255),
                     _ if window
                         .theme()
                         .is_ok_and(|theme| theme == tauri::Theme::Dark) =>
@@ -6744,7 +6722,7 @@ mod tests {
             work_ledger_organization: "by-project".to_string(),
             work_ledger_sort: "updated".to_string(),
             zoom: 1.25,
-            theme: "vscode-dark".to_string(),
+            theme: "dark".to_string(),
             locale: "zh-CN".to_string(),
             directory: Some("C:/repo".to_string()),
             project_editor: "cursor".to_string(),
@@ -6880,7 +6858,7 @@ mod tests {
         let path = directory.path().join(overlay_settings_filename());
         let mut legacy = overlay_test_settings();
         legacy.server_url = "not a url".to_string();
-        legacy.theme = "sage".to_string();
+        legacy.theme = "dark".to_string();
         legacy.project_composer_intents = Some(vec![ProjectComposerIntent {
             server_url: "historical invalid address".to_string(),
             directory: "C:/owned-legacy-project".to_string(),
@@ -6972,8 +6950,8 @@ mod tests {
     }
 
     #[test]
-    fn overlay_settings_round_trips_named_color_palettes() {
-        for theme in ["ivory", "sage", "mist", "graphite"] {
+    fn overlay_settings_round_trips_supported_themes() {
+        for theme in ["light", "dark", "system"] {
             let mut settings = overlay_test_settings();
             settings.theme = theme.to_string();
             let text = format_overlay_settings_text(&settings).expect("palette settings serialize");

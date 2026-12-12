@@ -343,7 +343,7 @@ test("an old readable invalid address can be corrected without rewriting histori
       conversationTarget: "mission" as const,
     },
   ]
-  persisted = { ...initial, serverUrl: "not a url", theme: "sage", projectComposerIntents }
+  persisted = { ...initial, serverUrl: "not a url", theme: "dark", projectComposerIntents }
   await loadSettings()
   expect({
     applied: settingsStore.serverUrl,
@@ -351,11 +351,11 @@ test("an old readable invalid address can be corrected without rewriting histori
     durable: persisted,
   }).toEqual({
     applied: "not a url",
-    confirmed: { ...initial, serverUrl: "not a url", theme: "sage", projectComposerIntents },
-    durable: { ...initial, serverUrl: "not a url", theme: "sage", projectComposerIntents },
+    confirmed: { ...initial, serverUrl: "not a url", theme: "dark", projectComposerIntents },
+    durable: { ...initial, serverUrl: "not a url", theme: "dark", projectComposerIntents },
   })
   await saveSettings({ overrides: { serverUrl: SERVER_B }, onConfirmed: publishConnection })
-  const expected: PersistedOverlaySettings = { ...initial, serverUrl: SERVER_B, theme: "sage", projectComposerIntents }
+  const expected: PersistedOverlaySettings = { ...initial, serverUrl: SERVER_B, theme: "dark", projectComposerIntents }
   expect({
     applied: settingsStore.serverUrl,
     confirmed: confirmedPersistedSettingsSnapshot(),

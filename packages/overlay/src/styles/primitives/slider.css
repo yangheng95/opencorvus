@@ -21,19 +21,17 @@
 
 .oc-slider-fill {
   inset-inline-end: auto;
-  background: linear-gradient(90deg, var(--accent-start) 0%, var(--accent-end) 100%);
+  background: var(--accent);
   box-shadow: none;
 }
 
 .oc-slider-thumb {
   width: calc(18px * var(--ui-scale));
   height: calc(18px * var(--ui-scale));
-  border: 0;
+  border: calc(2px * var(--ui-scale)) solid var(--accent);
   border-radius: var(--oc-radius-pill);
-  background: #ffffff;
-  box-shadow:
-    0 0 0 var(--oc-border-width) color-mix(in srgb, var(--accent) 32%, var(--border)),
-    0 calc(2px * var(--ui-scale)) calc(6px * var(--ui-scale)) color-mix(in srgb, var(--ui-shadow-tone) 28%, transparent);
+  background: var(--surface);
+  box-shadow: none;
   cursor: grab;
   transition: transform var(--ui-duration-fast) var(--ui-timing-spring);
 }
@@ -45,9 +43,7 @@
 
 .oc-slider-thumb:focus-visible {
   outline: none;
-  box-shadow:
-    0 0 0 calc(3px * var(--ui-scale)) var(--accent-ring),
-    0 calc(2px * var(--ui-scale)) calc(6px * var(--ui-scale)) color-mix(in srgb, var(--ui-shadow-tone) 18%, transparent);
+  box-shadow: 0 0 0 calc(3px * var(--ui-scale)) var(--accent-ring);
 }
 
 .oc-slider[data-disabled] :is(.oc-slider-track, .oc-slider-thumb) {

@@ -66,7 +66,7 @@ test("browser settings can correct a previously saved invalid base and preserve 
     serverUrl: "not a url",
     username: "",
     password: "",
-    theme: "sage",
+    theme: "dark",
     projectComposerIntents: [
       { serverUrl: "old bad address", directory: "C:/owned", productPillar: "work", conversationTarget: "mission" },
     ],

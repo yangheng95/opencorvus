@@ -751,12 +751,6 @@ if (spacingViolations.length > 0) {
   throw new Error(`Overlay rhythm spacing escapes the canonical gap ladder:\n${spacingViolations.join("\n")}`)
 }
 
-const vscodeDarkPath = path.join(SOURCE_ROOT, "styles", "cascade", "vscode-dark.css")
-const vscodeHostTokens = [...cssSource(vscodeDarkPath).matchAll(/var\((--vscode-[a-z-]+)/g)].map((match) => match[1]!)
-if (vscodeHostTokens.length > 0) {
-  throw new Error(`Overlay-owned vscode-dark palette depends on host tokens:\n${vscodeHostTokens.join("\n")}`)
-}
-
 console.log(
   `CSS token entry graphs valid: ${referenceCount} references across ${ENTRY_DOCUMENTS.length} documents; ${globalTokens.size} global tokens have an acyclic dependency graph; ${designLanguageCssFiles.length} application stylesheets and ${applicationScriptFiles.length} application TS/TSX files conform to the bounded design-language roles; ${applicationCssFiles.length - designLanguageCssFiles.length} Interactive Artifact stylesheets are content-owned and exempt. Selector inheritance is intentionally outside this static check.`,
 )

@@ -66,7 +66,7 @@
 .oc-segmented__item[data-checked] {
   background: var(--surface-pill-active);
   color: var(--text-strong);
-  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
 }
 
 .oc-segmented__item:active:not([data-disabled]) {

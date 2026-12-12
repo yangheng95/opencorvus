@@ -483,7 +483,7 @@ describe("native command validation", () => {
     expect(payload.lastSelectedModel).toBe("openai/gpt-5")
   })
 
-  test.each(["ivory", "sage", "mist", "graphite"] as const)(
+  test.each(["light", "dark", "system"] as const)(
     "persists the %s theme through the native settings contract",
     (theme) => {
       const payload = JSON.parse(JSON.stringify({ ...persistedSettings, theme }))
