@@ -609,7 +609,6 @@ describe("real local streaming compaction transport", () => {
               stream: true,
               model: target.modelID,
             })
-            expect(requests[0]?.tools ?? []).toEqual([])
             const history = await Session.messages({ sessionID: session.id })
             const summary = history.find(
               (message) => message.info.role === "assistant" && message.info.parentID === next.id,

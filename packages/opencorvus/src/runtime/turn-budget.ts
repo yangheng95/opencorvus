@@ -412,6 +412,43 @@ export function compactionThrashingOverflow(input: {
   }
 }
 
+function hasUncoveredCompactionMaterial(message: Message.WithParts, matched?: ReadonlySet<string>): boolean {
+  return message.parts.some(
+    (part) =>
+      !matched?.has(part.id) &&
+      (part.type === "text" ||
+        part.type === "reasoning" ||
+        part.type === "tool" ||
+        part.type === "patch" ||
+        part.type === "file" ||
+        part.type === "source-url" ||
+        part.type === "source-document" ||
+        part.type === "source-file" ||
+        part.type === "interactive-artifact" ||
+        part.type === "snapshot"),
+  )
+}
+
+/** Material explicitly retained by the latest checkpoint can still be compacted once. */
+export function hasUncompactedRetainedTailForSource(
+  messages: Message.WithParts[],
+  sourceUserMessageID: string,
+): boolean {
+  const summary = completedCompactionForSource(messages, sourceUserMessageID)
+  const marker = summary?.parts.find((part): part is Message.CompactionPart => part.type === "compaction")
+  if (!marker?.tail_start_id) return false
+  const start = messages.findIndex((message) => message.info.id === marker.tail_start_id)
+  if (start < 0) return false
+  const sourceIndex = messages.findIndex((message) => message.info.id === sourceUserMessageID)
+  const followingInput = messages.findIndex((message, index) => index > sourceIndex && message.info.role === "user")
+  const coverage = new Map(marker.covered_parts?.map((entry) => [entry.messageID, entry]))
+  return messages.slice(start, followingInput < 0 ? undefined : followingInput).some((message) => {
+    if (message.info.role !== "assistant" || CompactionHandoff.isValidSummaryMessage(message.info)) return false
+    const entry = coverage.get(message.info.id)
+    return hasUncoveredCompactionMaterial(message, entry ? CompactionCoverage.matchingPartIDs(entry, message) : undefined)
+  })
+}
+
 export function hasPostCompactionMaterialForSource(
   messages: Message.WithParts[],
   sourceUserMessageID: string,
@@ -438,20 +475,7 @@ export function hasPostCompactionMaterialForSource(
       return true
     }
     if (!entry && compareTimelineOrderKeys(timelineMessageOrderKey(msg), summaryOrderKey) <= 0) return false
-    return msg.parts.some(
-      (part) =>
-        !matched?.has(part.id) &&
-        (part.type === "text" ||
-          part.type === "reasoning" ||
-          part.type === "tool" ||
-          part.type === "patch" ||
-          part.type === "file" ||
-          part.type === "source-url" ||
-          part.type === "source-document" ||
-          part.type === "source-file" ||
-          part.type === "interactive-artifact" ||
-          part.type === "snapshot"),
-    )
+    return hasUncoveredCompactionMaterial(msg, matched)
   })
 }
 

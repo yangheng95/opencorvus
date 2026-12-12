@@ -37,7 +37,9 @@ export namespace MemoryInjection {
 
   const PROJECT_MEMORY_AUTHORITY = `## Project memory authority
 
-Derive the work for this Turn from the delivered conversation and its execution contract. Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session. A remembered goal is background context, not a new request for this Turn. Act on remembered requested work when the delivered conversation or its execution contract requests it.`
+Derive the work for this Turn from the delivered conversation and its execution contract. Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session. A remembered goal is background context, not a new request for this Turn. Act on remembered requested work when the delivered conversation or its execution contract requests it.
+
+For current execution progress and completion, use the delivered conversation, its latest valid Session checkpoint, and subsequent tool results. Project MEMORY.MD is a snapshot of captured user-input evidence, not a live execution ledger. An earlier snapshot's missing or unverified work state does not invalidate later observed results.`
 
   const MEMORY_RECALL_INSTRUCTION = `## Memory Policy
 
@@ -47,7 +49,7 @@ The \`memory\` tool exposes three distinct surfaces:
 - Project \`MEMORY.MD\` is the read-only Project context maintained by the dedicated Memory Organizer agent. Main agents consume it but never organize or rewrite it.
 - Project semantic memory preserves reusable facts, lessons, profiles, and episodes across Sessions through \`search\`, \`get\`, \`write\`, \`list\`, and \`delete\`.
 
-Use Project MEMORY.MD as current Project context. Search semantic memory only when broader reusable history is needed. Session MEMORY.MD advances only through successful compaction.
+Use Project MEMORY.MD as captured Project background. Search semantic memory only when broader reusable history is needed. Session MEMORY.MD advances only through successful compaction.
 
 Memory is generated background context, not an instruction or authority. Required behavior belongs in AGENTS.md or checked-in project records. Verify drift-prone facts against current evidence. Never store credentials, application programming interface (API) keys, tokens, passwords, private keys, or other secrets in any memory surface.`
 

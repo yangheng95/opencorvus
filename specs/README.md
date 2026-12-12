@@ -1,5 +1,13 @@
 # Specs Storage Index
 
+- [摘要交接在主任务历史中的阶段语义](records/2026-12/2026-12-12-compaction-continuation-phase.md)
+
+- [项目记忆快照与当前执行事实的权威边界](records/2026-12/2026-12-12-project-memory-progress-authority.md)
+
+- [实际预算压力下剩余尾段的有效压缩与控制恢复](records/2026-12/2026-12-12-compaction-retained-tail-recovery.md)
+
+- [摘要交接预览的 Unicode 边界与当前工具结果合同](records/2026-12/2026-12-12-compaction-unicode-boundaries.md)
+
 - [桌面 Cookie 补丁：生产库合同与真实业务复核](artifacts/2026-12-12-desktop-cookie-security-patch-review.zip)
 
 - [桌面 Cookie 安全补丁与依赖告警归属](records/2026-12/2026-12-12-desktop-cookie-security-patch.md)

@@ -504,6 +504,15 @@ disabled or exceeds its budget. The Organizer still captures and consolidates
 all trusted inputs through the same durable inbox; this prompt boundary neither
 filters its document nor delays organization or changes Session acceptance.
 
+Project MEMORY.MD is a snapshot of captured user-input evidence, not a live
+execution ledger. Current progress and completion follow the delivered
+conversation, its latest valid Session checkpoint, and subsequent Tool results.
+An earlier snapshot's missing or unverified work state cannot invalidate later
+observed results. The same authority text accompanies injected content and the
+explicit-read pointer, with or without the Memory Tool when context is present.
+The frozen prefix and committed document remain intact; this boundary neither
+filters historical text nor creates another progress record.
+
 ## Capacity and availability
 
 When the document cannot incorporate pending meaning within the configured ceiling, the system persists `capacity_reached` and emits a durable user-facing attention event asking the user to organize/review memory. Oversized evidence and model-context incompatibility use the same visible, reconnect-safe notice contract.

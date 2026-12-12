@@ -1337,16 +1337,20 @@ export namespace Message {
             text: `<assistant-diagnostics>${json}</assistant-diagnostics>`,
           })
         }
-        const parts = CompactionHandoff.isValidSummaryMessage(msg.info)
-          ? compactionContinuationTextParts(msg.parts)
-          : msg.parts
+        const continuation = CompactionHandoff.isValidSummaryMessage(msg.info)
+        const continuationMetadata = continuation
+          ? (await import("@/provider/transform")).ProviderTransform.compactionContinuationMetadata(model)
+          : undefined
+        const parts = continuation ? compactionContinuationTextParts(msg.parts) : msg.parts
         for (const part of parts) {
-          if (part.type === "text")
+          if (part.type === "text") {
+            const metadata = continuation ? continuationMetadata : differentModel ? undefined : part.metadata
             assistantMessage.parts.push({
               type: "text",
               text: part.text,
-              ...(differentModel ? {} : { providerMetadata: part.metadata }),
+              ...(metadata ? { providerMetadata: metadata } : {}),
             })
+          }
           if (part.type === "source-url")
             assistantMessage.parts.push({
               type: "source-url",

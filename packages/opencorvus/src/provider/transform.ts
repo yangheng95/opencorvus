@@ -250,6 +250,12 @@ export namespace ProviderTransform {
     return undefined
   }
 
+  /** A completed summary helper is an intermediate handoff in the consuming conversation. */
+  export function compactionContinuationMetadata(model: ProviderModel) {
+    if (sdkKey(model.api.npm) === "openai") return providerOptions(model, { phase: "commentary" })
+    return undefined
+  }
+
   /**
    * Apply vendor-specific message normalization. Implementation lives in
    * provider/vendor-messages.ts — see that file for the per-vendor rules

@@ -1,4 +1,5 @@
 import type { Message } from "./message"
+import { sliceUtf16 } from "@/util/utf8"
 
 /**
  * Deterministic Host-side preservation of intermediate user messages across a
@@ -12,43 +13,17 @@ export namespace CompactionRetainedUsers {
   export const OMITTED_MARKER = "\n\n[... middle omitted from compacted user message ...]\n\n"
   const MIN_SLICE_BUDGET = OMITTED_MARKER.length + 64
 
-  function isHighSurrogate(code: number) {
-    return code >= 0xd800 && code <= 0xdbff
-  }
-
-  function isLowSurrogate(code: number) {
-    return code >= 0xdc00 && code <= 0xdfff
-  }
-
-  function clampHeadEnd(text: string, index: number): number {
-    if (index <= 0) return 0
-    if (index >= text.length) return text.length
-    if (isHighSurrogate(text.charCodeAt(index - 1)) && isLowSurrogate(text.charCodeAt(index))) {
-      return index - 1
-    }
-    return index
-  }
-
-  function clampTailStart(text: string, index: number): number {
-    if (index <= 0) return 0
-    if (index >= text.length) return text.length
-    if (isLowSurrogate(text.charCodeAt(index)) && isHighSurrogate(text.charCodeAt(index - 1))) {
-      return index + 1
-    }
-    return index
-  }
-
   /** UTF-16 surrogate-safe deterministic 60% head + 40% tail bounding. */
   export function boundText(text: string, maxChars: number): string {
     if (text.length <= maxChars) return text
-    if (maxChars <= OMITTED_MARKER.length) return text.slice(0, clampHeadEnd(text, maxChars))
+    if (maxChars <= OMITTED_MARKER.length) return sliceUtf16(text, 0, maxChars)
     const budget = maxChars - OMITTED_MARKER.length
     const headBudget = Math.floor(budget * 0.6)
     const tailBudget = budget - headBudget
-    const headEnd = clampHeadEnd(text, headBudget)
-    const tailStart = clampTailStart(text, text.length - tailBudget)
-    if (headEnd >= tailStart) return text
-    return `${text.slice(0, headEnd)}${OMITTED_MARKER}${text.slice(tailStart)}`
+    const head = sliceUtf16(text, 0, headBudget)
+    const tail = sliceUtf16(text, text.length - tailBudget)
+    if (head.length + tail.length >= text.length) return text
+    return `${head}${OMITTED_MARKER}${tail}`
   }
 
   function projectUserMessage(message: Message.WithParts, budgetChars: number): {

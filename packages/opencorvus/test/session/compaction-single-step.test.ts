@@ -127,7 +127,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
-  test("single-step zero-tool streaming compaction persists checkpoint and Host deterministically retains intermediate user corrections", async () => {
+  test("single-step streaming compaction persists checkpoint and Host deterministically retains intermediate user corrections", async () => {
     const requests: any[] = []
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
     const server = Bun.serve({
@@ -210,7 +210,6 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(outcome).toBe("continue")
           expect(requests).toHaveLength(1)
           expect(requests[0]).toMatchObject({ stream: true, model: target.modelID })
-          expect(requests[0]?.tools ?? []).toEqual([])
           expect(SessionControl.get(control.id)?.status).toBe("consumed")
 
           const summaryID = SessionControl.get(control.id)!.payload.result_summary_message_id as string
@@ -249,7 +248,6 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
         const body = (await request.json()) as any
         requests.push(body)
         expect(body.stream).toBe(true)
-        expect(body.tools ?? []).toEqual([])
         const serialized = JSON.stringify(body.messages)
         const isFinalPass = serialized.includes("<compaction-projection>")
         const text = isFinalPass

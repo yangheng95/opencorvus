@@ -15,11 +15,12 @@
 
 ## Tool 完整结果与 Source 提交
 
-历史上下文压缩由独立的不可变`tool_context_pruning`回执记录，不能改写Tool request/outcome、
-Permission成功receipt或附件。每个Tool仅接受一次策略，绑定同Session真实输入与当时Prompt
-generation；reader将其派生为只读`contextPruning`，原始结果继续通过同一Tool Part读取。
-压缩记录与原Part更新outbox原子提交，Session仍存在时禁止改写或单独删除；整Session删除可级联。
-fork/import保留完整Tool事实，新Session在自身压力下形成自己的压缩事实。
+版本16已持久化的不可变`tool_context_pruning`回执继续只读回放，不能改写Tool request/outcome、
+Permission成功receipt或附件。它绑定原Tool、同Session真实输入与当时Prompt generation；
+reader将其派生为只读`contextPruning`，原始结果继续通过同一Tool Part读取。
+当前运行不再创建这种历史重写决定，压力直接进入可见流式摘要；表、既有迁移和不可变约束保留，
+Session仍存在时禁止改写或单独删除，整Session删除可级联。fork/import保留完整Tool事实，
+不复制原Session压缩回执或形成新的压力剪枝决定。
 
 `persistMessageSources` 在同一 SQLite immediate transaction 内验证真实 Session/Message
 归属、读取该消息的规范 Source Parts，并按 `(type, sourceId)` 去重写入整批来源。
@@ -851,10 +852,14 @@ checkpoint's original anchor. Repeated compaction for the same source keeps that
 not the incremental source Message. Worker descriptor/Task authority checks remain strict. Invalid
 historical markers are not rewritten or repaired by a different dispatch or a new Session.
 The relocated summary's position in model history is not a durable chronology boundary.
-Post-checkpoint material is identified by canonical Message timeline order, so an old
-retained tail cannot trigger repeated compaction merely because it follows that summary
-in the Provider projection. A repeated control with the same source binds the existing
-summary receipt until actual newer material is persisted.
+Post-checkpoint material is identified by canonical Message timeline order; moving an old
+retained tail after a summary in the Provider projection does not make it newly created material.
+When the complete current request is actually over budget, an explicit tail_start_id with
+uncovered assistant facts can support one productive full-tail compaction through the existing
+repeated-range selector. Recovery of a control created before that checkpoint reuses its summary;
+a new control created after the checkpoint can consume the retained tail. Their causal order comes
+from the same Session's immutable session_event sequence, not wall-clock timestamps or model order.
+Once a checkpoint covers that tail, concurrent or replayed controls reuse the completed receipt.
 Windows 进程对象即使在退出后仍可能因外部 query handle 而保持可查询；只有持有 `SYNCHRONIZE` 权限的
 process handle 经零时长 `WaitForSingleObject` 返回 `WAIT_TIMEOUT`，才可结合匹配的 creation FILETIME 证明
 `exact_live`。已 signaled 的 process object 必须投影为 `dead_or_reused`；`GetProcessTimes` 在未退出时的 exit

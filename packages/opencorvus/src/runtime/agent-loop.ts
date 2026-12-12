@@ -13,6 +13,7 @@ import {
   estimateTurnRequestBudget,
   hasCompletedCompactionForSource,
   hasPostCompactionMaterialForSource,
+  hasUncompactedRetainedTailForSource,
   lastRequestTokenUsage,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
@@ -30,6 +31,7 @@ export {
   estimateTurnRequestBudget,
   hasCompletedCompactionForSource,
   hasPostCompactionMaterialForSource,
+  hasUncompactedRetainedTailForSource,
   lastRequestTokenUsage,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
@@ -543,7 +545,8 @@ export namespace AgentLoop {
           })
           if (
             (hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
-              !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id)) ||
+              !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id) &&
+              !hasUncompactedRetainedTailForSource(input.msgs, input.lastUser.id)) ||
             thrashingCheck.thrashing
           ) {
             await prepared.stopWithBudgetError(
@@ -596,7 +599,8 @@ export namespace AgentLoop {
         })
         if (
           (hasCompletedCompactionForSource(currentMessages, input.lastUser.id) &&
-            !hasPostCompactionMaterialForSource(currentMessages, input.lastUser.id)) ||
+            !hasPostCompactionMaterialForSource(currentMessages, input.lastUser.id) &&
+            !hasUncompactedRetainedTailForSource(currentMessages, input.lastUser.id)) ||
           thrashingCheck.thrashing
         ) {
           const decision = alreadyCompactedPromptBudgetError({

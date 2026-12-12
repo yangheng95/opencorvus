@@ -108,6 +108,7 @@ import {
   failedAcceptedInputBatch,
   hasCompletedCompactionForSource as hasCompletedCompactionForSourceImpl,
   hasPostCompactionMaterialForSource as hasPostCompactionMaterialForSourceImpl,
+  hasUncompactedRetainedTailForSource,
   lastRequestTokenUsage as lastRequestTokenUsageImpl,
   maintenanceSummaryFailureMessage as maintenanceSummaryFailureMessageImpl,
   parseToolSchemaBudgetRatio,
@@ -598,6 +599,25 @@ export namespace SessionLoop {
       )
     }
     return summary
+  }
+
+  function completedCompactionControlDisposition(input: {
+    control: SessionControl.Record
+    summary: Message.WithParts
+    messages: Message.WithParts[]
+    sourceUserMessageID: string
+  }): "compact" | "reuse" {
+    if (hasPostCompactionMaterialForSource(input.messages, input.sourceUserMessageID)) return "compact"
+    if (!hasUncompactedRetainedTailForSource(input.messages, input.sourceUserMessageID)) return "reuse"
+    const marker = input.summary.parts.find((part) => part.type === "compaction")
+    if (input.control.sessionID !== input.summary.info.sessionID || !marker) {
+      throw new Error("Compaction control and checkpoint must belong to the same Session")
+    }
+    const events = SessionEventLog.list(input.control.sessionID, { kinds: ["session_control", "compaction_checkpoint"] })
+    const control = events.find((event) => event.kind === "session_control" && event.ref_id === input.control.id)
+    const checkpoint = events.find((event) => event.kind === "compaction_checkpoint" && event.ref_id === marker.id)
+    if (!control || !checkpoint) throw new Error("Compaction control and checkpoint require canonical event identities")
+    return control.seq > checkpoint.seq ? "compact" : "reuse"
   }
 
   function consumeCompletedCompactionControl(input: {
@@ -1463,7 +1483,15 @@ export namespace SessionLoop {
                   continue
                 }
                 const completedSummary = completedCompactionForSource(msgs, sourceUserMessageID)
-                if (completedSummary && !hasPostCompactionMaterialForSource(msgs, sourceUserMessageID)) {
+                if (
+                  completedSummary &&
+                  completedCompactionControlDisposition({
+                    control: compactionControl,
+                    summary: completedSummary,
+                    messages: msgs,
+                    sourceUserMessageID,
+                  }) === "reuse"
+                ) {
                   const disposition = consumeCompletedCompactionControl({
                     control: compactionControl,
                     summary: completedSummary,
@@ -1909,6 +1937,7 @@ export namespace SessionLoop {
     currentUnacceptedInputBatch,
     failedAcceptedInputBatch,
     consumeCompletedCompactionControl,
+    completedCompactionControlDisposition,
     executeCompactionControl,
     isSettledReplyToUserMessage,
     projectMemoryContext,

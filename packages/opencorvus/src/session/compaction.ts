@@ -35,6 +35,7 @@ import { assertToolOutputFiles } from "./tool-output-authority"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ToolContextPruning } from "./tool-context-pruning"
+import { sliceUtf16 } from "@/util/utf8"
 
 export namespace SessionCompaction {
   const log = Log.create({ service: "session.compaction" })
@@ -135,10 +136,12 @@ export namespace SessionCompaction {
     if (text.length <= maxChars) return text
     const head = Math.max(0, Math.floor(maxChars * 0.7))
     const tail = Math.max(0, maxChars - head)
+    const headText = sliceUtf16(text, 0, head)
+    const tailText = sliceUtf16(text, text.length - tail)
     return [
-      text.slice(0, head).trimEnd(),
-      `[omitted ${text.length - maxChars} chars from compaction transcript]`,
-      text.slice(text.length - tail).trimStart(),
+      headText.trimEnd(),
+      `[omitted ${text.length - headText.length - tailText.length} chars from compaction transcript]`,
+      tailText.trimStart(),
     ].join("\n")
   }
 
@@ -179,15 +182,15 @@ export namespace SessionCompaction {
       kind: "compaction_large_text",
       chars: text.length,
       sha256: sha256(text),
-      head: text.slice(0, TOOL_INPUT_STRING_HEAD_CHARS),
-      tail: text.slice(text.length - TOOL_INPUT_STRING_TAIL_CHARS),
+      head: sliceUtf16(text, 0, TOOL_INPUT_STRING_HEAD_CHARS),
+      tail: sliceUtf16(text, text.length - TOOL_INPUT_STRING_TAIL_CHARS),
     }
   }
 
   function compactObjectKeyForTranscript(key: string) {
     if (key.length <= TOOL_INPUT_OBJECT_KEY_MAX_CHARS) return key
-    const head = key.slice(0, 96)
-    const tail = key.slice(key.length - 32)
+    const head = sliceUtf16(key, 0, 96)
+    const tail = sliceUtf16(key, key.length - 32)
     return `${head}...[${key.length} chars sha256:${sha256(key).slice(0, 12)}]...${tail}`
   }
 
