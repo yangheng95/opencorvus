@@ -31,3 +31,15 @@ Chat/Work/Task/Mission及手动/自动摘要、同输入重复尾段摘要、重
 正式隔离checker初次7项为3pass/4fail，普通两个阶段和其它Provider文本本来正确，同模型/跨模型/Azure交接不正确。首次本地SDK测试默认store=true走helper item_reference；这不是真实当前stateless合同，立即在夹具显式设置与生产一致store=false重跑，原57d12c/1仍3pass/4fail，实际序列化body明确错误final_answer，不以错误测试参数当作真实接口证据。
 
 随后才改两个先存原件的生产文件：ProviderTransform在既有SDK命名空间表达交接commentary，Message模型历史仅对有效handoff使用该语义，普通真实metadata不变；未改保存/回填旧数据。修复后正式checker直接f35062/0：7项通过，包含安装SDK真正流式序列化请求和已完成流、同/跨模型/Azure、普通两个阶段、其它Provider正文及原metadata完整值。当前新空final3尚待真实GUI业务，不称循环已根治。
+
+## 真实首轮通过，后续未通过
+
+代码和四项规格已独立提交61dacbd553632ea57287908ba044a2b8366b79f6。injection.ts仅提交两提示常量，外部workspace实现逐字节保留。正式阶段回归原38319→51885e/0，与原49项及8项memory合同共64项独立后端合同；类型原67493→7bea03/0，文档98ccff直接exit0。初次错误参数和全部失败日志保留。
+
+final3成对凭据/模型预检与准确流式请求通过，原6102码元用户消息完整。模型34步自然完成首轮，没有催促；实际三次asAttachment、真实最终回复、三个下载入口均已点击。文件工作台实开Markdown及其CSV/JSON关联链接，原图本人复核状态、合计、六样本和Unicode。独立checker037976/0核对每仓1500行、north3377250/south3387750、全部样本、source与完整导出精确字节；三附件HTTP200、Content-Disposition及完整下载字节与文件相等。实际交接请求为commentary，canonical helper元数据保持。
+
+同会话随后真实发送north第7行+4更正；另一个空Work先完成只读准备再提交同一大stdout恢复任务。两项未通过：更正派生数据仍为原值，最终自行以PromptBudgetOverflowError收敛（61473>61440）；bulk持续重新导出，未恢复全结果并生成两附件，由本人可见Stop。真实WARN日志显示无新工具的交接请求估算61473、读取报告后61680，bulk约74720。旧observer绑SessionPromptState而非runtime.agent-loop，已直接读取真实生产日志补足诊断，不伪造旁路回执或改生产日志级别。密文大小假说实际多数请求为0，未据此修改。
+
+原54785→cb2c0b/0正常退出：106准确物理请求105EOF/1可见Stop导致aborted；101逻辑100done/1aborted、0failed/retry，主机预算错误不计Provider失败。成对副本退役且源字节相等；一次冻结原38753→83f964/0，102表/316文件/1237跟踪/107消息，tab104/105永久只读；原87321→5991b2/0完整验证。此前74源/3档案/3673消息原67615→d1d2e2/0核对，加入本源保护链75源/3档案/3780消息。
+
+仍缺更正后的三文件/新附件、完整大结果到bulk两文件/附件及整组端到端通过。下一条具体证据为north12、bulk27个请求把原第二用户输入排在其后创建的checkpoint之后；canonical时间和原输入字节已核对。这个顺序及预算余量仍待共享机制调查，未宣称阶段修复已根治循环。[公开复核包](../../artifacts/2026-12-12-compaction-continuity-review.zip)包含原图、输入、局部checker、首轮真产物和后续失败；不包含凭据、数据库或原始Provider提示。

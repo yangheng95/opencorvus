@@ -63,3 +63,5 @@ compaction.ts 的 largeTextProjection 用 slice(0,240)/slice(length-160)，长�
 候选实际 wire 45364-11.json 的同一锚点已精确保留原文头 2799/尾1199码元，省略数2104；实际准确 Sol 流式摘要正常 stop 并发布有效 checkpoint，证明原 HTTP400 路径已经通过。随后任务仍未交付：第一份摘要保留较大的北仓导出为 tail，当前完整普通请求估算74980>61440，同输入已压缩保护阻止再次消化该尾段。此为新的共享机制问题，已立即按全部入口/轮次/恢复/并发范围审计，根因、当前契约及唯一修复见 [剩余尾段恢复](2026-12-12-compaction-retained-tail-recovery.md)。不能用本轮 Unicode 修复通过掩盖业务失败或放宽测试阈值。
 
 tab100错误卡片及已展开摘要正文原图已人工复核。正常 stop 后原1980→7c620c/0，11个准确流全部HTTP200/EOF、9个逻辑活动done、0failed/aborted/retry；预算错误是主机生成的真实 error Message，不能计成一次Provider失败。成对副本退役、源字节相等，一次冻结102表/280文件/360跟踪/12消息，冻结原检查269b7f直接退出0。该页及其根现在永久只读，后续使用新的空源，不恢复这一失败运行。
+
+代码已独立提交61dacbd55。后续首轮盘点及三个实际下载的独立数据/字节核对通过，但数量修订与bulk结果恢复未通过；完整事实、未满足项与保护链见[阶段汇总](2026-12-12-compaction-continuation-phase.md)。[复核包](../../artifacts/2026-12-12-compaction-continuity-review.zip)保留最初HTTP400、实际边界修复、全部失败及首轮产物，不以局部通过覆盖失败。

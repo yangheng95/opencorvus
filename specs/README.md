@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [摘要连续性：原图、首轮交付与后续未通过证据](artifacts/2026-12-12-compaction-continuity-review.zip)
+
 - [摘要交接在主任务历史中的阶段语义](records/2026-12/2026-12-12-compaction-continuation-phase.md)
 
 - [项目记忆快照与当前执行事实的权威边界](records/2026-12/2026-12-12-project-memory-progress-authority.md)

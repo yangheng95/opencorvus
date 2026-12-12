@@ -56,3 +56,5 @@ runtime/agent-loop在实际decision=compact时，因hasCompletedCompactionForSou
 final已完成18有效摘要并继续实际工具调用，未再触发原预算错误，但后续73个新调用持续重复读取而未交付附件；完整失败与下一根因见[项目记忆权威](2026-12-12-project-memory-progress-authority.md)，不能用此称整业务通过。本人可见Stop后原运行器独占子进程exit0，95物理流中94EOF/1真实aborted、93逻辑92done/1aborted、无retry；源正常退役一次冻结并完整只读验证。所有旧源禁止重开。
 
 补充真实验收仍保持阈值0.24与完整工具面：新源主业务若自行将导出直接保存文件、未产生大Tool stdout，则在同一新实例另建空Work，由网页发送两个真正用户输入。先只读了解现有公开程序和来源大小并等真实回复，再请求直接运行north导出显示标准输出、从完整原件核对1500行/总量/样本并生成独立bulk报告及JSON附件。这样以真实两轮业务产生已完成的大尾段，核对规范checkpoint实际覆盖与继续，而不是注入历史、伪造控制、复用失败状态或修改预算。主三份交付和source保持；该补充本身不是三附件主业务的替代。
+
+final2实际同Session事件seq26创建原控制、29发布保留tail的checkpoint、30消费原控制、32创建新控制、35发布tail为空的checkpoint；大结果原件逐次165069字节与公开源+换行相等，证明新压力能消化旧tail并继续，原控制恢复没有被误当新执行。final3也继续摘要与调用，但bulk重新导出而未交付，不能据原预算拒绝消失称业务完成。首轮通过、后续预算/排序失败及未满足项见[阶段汇总](2026-12-12-compaction-continuation-phase.md)，[复核包](../../artifacts/2026-12-12-compaction-continuity-review.zip)保留实际字节、checkpoint及失败。

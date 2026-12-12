@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [摘要连续性：原图、首轮交付与后续未通过证据](2026-12-12-compaction-continuity-review.zip)
+
 - [桌面 Cookie 补丁：生产库合同与真实业务复核](2026-12-12-desktop-cookie-security-patch-review.zip)
 
 - [对话轮次统计一致性：真实页面与业务复核](2026-12-12-conversation-count-consistency-review.zip)
