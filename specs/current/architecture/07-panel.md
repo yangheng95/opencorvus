@@ -4205,6 +4205,9 @@ reuse that caption. Visible captions, open/copy names, tooltips and saved-excerp
 actions share this derived context; original source labels, locations, ranges,
 opening targets and copied bytes retain their published values. Reference
 numbers do not imply attachment-upload order or a conversation-wide index.
+An explicit attachment reference replaces the bare group index on that row.
+Its localized number stays visible as the filename shrinks. The path truncation
+rules apply to file locations only.
 Native Markdown tables share one intrinsic-width policy within a bounded local
 horizontal scroll surface. Headers keep Chinese, Japanese and Korean (CJK) character sequences together to
 provide their intrinsic column width, while body cells retain normal wrapping.

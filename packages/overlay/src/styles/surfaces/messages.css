@@ -1682,6 +1682,14 @@ button.msg-source-chip .msg-source-chip__content {
   gap: var(--ui-gap-xs);
 }
 
+.msg-source-chip__reference {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 button.msg-source-chip .msg-source-chip__file-location {
   display: inline-flex;
   align-self: center;

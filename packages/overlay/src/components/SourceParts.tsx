@@ -236,7 +236,7 @@ function SourceChip(props: { source: ConversationSourcePart; index: number; show
   }
   const detail = () => sourceDetail(props.source)
   const whitespacePath = () => sourceWhitespacePath(props.source)
-  const fileCaption = () => props.omitDirectoryCaption ? "" : props.attachmentCaption || sourceFileCaption(props.source).text
+  const fileCaption = () => props.omitDirectoryCaption || props.attachmentCaption ? "" : sourceFileCaption(props.source).text
   const fileCaptionParts = () => {
     const text = fileCaption()
     const normalized = pathWithForwardSeparators(text, props.source.path || sourceDirectory())
@@ -290,7 +290,7 @@ function SourceChip(props: { source: ConversationSourcePart; index: number; show
             }}
             aria-label={`${t("chat.source_open_file")}: ${[detail(), props.attachmentCaption, whitespacePath() && t("chat.source_whitespace_details", { path: whitespacePath() })].filter(Boolean).join(" · ")}`}
           >
-            <Show when={props.showIndex}>
+            <Show when={props.showIndex && !props.attachmentCaption}>
               <span class="msg-source-chip__index">{props.index + 1}</span>
             </Show>
             <Icon name={icon()} size="compact" />
@@ -302,6 +302,9 @@ function SourceChip(props: { source: ConversationSourcePart; index: number; show
                   <span class="msg-source-chip__whitespace" aria-hidden="true">{t("chat.source_whitespace_badge")}</span>
                 </Show>
               </span>
+              <Show when={props.attachmentCaption}>
+                {(caption) => <span class="msg-source-chip__reference">{caption()}</span>}
+              </Show>
               <Show when={fileCaption()}>
                 <span class="msg-source-chip__detail msg-source-chip__file-location">
                   <Show when={fileCaptionParts().prefix}>
