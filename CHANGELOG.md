@@ -31,7 +31,7 @@
 
 #### 调整
 
-- 全面应用极简圆角单色界面、精雕单色品牌徽标与对话披露：主题收敛为浅色（Light）、深色（Dark）与跟随系统（System），升级黑曜石/钛白三切面单色徽标与中西文屏显字体回退链（优先调用 PingFang SC、HarmonyOS Sans SC、MiSans），去除侧栏导航、新建对话、设置搜索、更新日志次级动作与首页固有宽度起步胶囊的冗余静止线框，并为输入区（Composer）恢复细腻悬浮微层次；正常完成轮次可展开完整过程，子代理使用紧凑单色台账，交付物面板按纯净文件名与相对目录降噪呈现。
+- 全面应用极简圆角单色界面、精雕单色品牌徽标与对话披露：主题收敛为浅色（Light）、深色（Dark）与跟随系统（System），升级黑曜石/钛白三切面单色徽标与中西文屏显字体回退链（优先调用 PingFang SC、HarmonyOS Sans SC、MiSans），去除侧栏导航、新建对话、设置搜索、更新日志次级动作与首页固有宽度起步胶囊的冗余静止线框，并为输入区（Composer）恢复细腻悬浮微层次；消除 Chat 模式与 Mission 模式之间的对话轮次智能体角色头部与多色角色图标分化，将 Mission 与专家团中的子智能体弱化为无外框的紧凑行内图标加名称（点击仍可在右侧面板查看完整子会话），正常完成轮次可展开完整过程，交付物面板按纯净文件名与相对目录降噪呈现。
 - 工具执行升级为两阶段“流式后执行”管线；权限授权升级至 v3 规范化模式匹配（`allow_task`/`allow_project`）并保留历史 v2 账本兼容；编码默认工具面收敛至14项核心通用工具并按需通过 `capability_search` 揭示扩展能力，退役重复 `planner` 工具同时保留只读 `TaskPlan` 历史与 OpenAPI 连续性；生命周期钩子与扩展服务统一经扩展宿主分派。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。切换权限模式后，存量会话的下一次调用按新设置生效，历史审计事实保留。
@@ -117,7 +117,7 @@
 
 #### Changed
 
-- Converge the interface to a refined monochrome design system and faceted monochrome brand emblem across Light, Dark and System themes: prioritize precision CJK/Latin screen fonts (`PingFang SC`, `HarmonyOS Sans SC`, `MiSans`), eliminate redundant resting wireframe borders across rail navigation, New Chat, settings search, release-notes actions and intrinsic-width home starter chips, restore subtle tactile micro-elevation on the composer, expand completed turns cleanly, and de-noise project deliverables to clean filenames and relative paths.
+- Converge the interface to a refined monochrome design system and faceted monochrome brand emblem across Light, Dark and System themes: prioritize precision CJK/Latin screen fonts (`PingFang SC`, `HarmonyOS Sans SC`, `MiSans`), eliminate redundant resting wireframe borders across rail navigation, New Chat, settings search, release-notes actions and intrinsic-width home starter chips, restore subtle tactile micro-elevation on the composer, unify Chat and Mission conversation turns without per-role headers or role-costume icons, de-emphasize Mission and Expert Squad subagents to borderless inline icon-plus-name chips (opening full transcripts in the right dock on demand), expand completed turns cleanly, and de-noise project deliverables to clean filenames and relative paths.
 - Modernize tool execution into a two-phase stream-then-execute pipeline; upgrade permission grants to normalized v3 rules (`allow_task`/`allow_project`) while preserving historical v2 ledger compatibility; slim the default coding tool surface to 14 universal tools with on-demand `capability_search` reveal, retire the duplicate `planner` tool while retaining read-only `TaskPlan` history and OpenAPI continuity, and unify lifecycle hook and service dispatch through the extension host.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state. Permission-mode changes apply to the next invocation in existing sessions while retaining historical audit facts.

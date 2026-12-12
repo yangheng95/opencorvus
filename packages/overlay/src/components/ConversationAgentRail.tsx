@@ -18,7 +18,6 @@ import {
   type AgentActivityStatus,
 } from "../utils/agent-activity"
 import { parentIDChainForCard } from "../utils/card-tree"
-import { stageAccent } from "../utils/card-color"
 import { Avatar } from "./Avatar"
 import { Button } from "./ui/Button"
 import { StatusIndicator } from "./ui/StatusIndicator"
@@ -269,7 +268,6 @@ function AgentRailRow(props: {
       data-agent={agentRailStage(record())}
       data-status={record().status}
       data-proximity={proximity()}
-      style={{ "--card-stage": stageAccent(agentRailStage(record())) }}
     >
       <Tooltip.Root openDelay={80} closeDelay={80} placement="right" gutter={8} flip={false}>
         <Tooltip.Trigger
@@ -305,12 +303,11 @@ function AgentRailRow(props: {
             class="conversation-agent-rail-tooltip"
             data-ui="conversation-agent-rail-tooltip"
             data-agent={agentRailStage(record())}
-            style={{ "--card-stage": stageAccent(agentRailStage(record())) }}
           >
             <div class="conversation-agent-rail-tooltip__header oc-section-heading">
               <div class="conversation-agent-rail-tooltip__title">
                 <Avatar
-                  role={agentRailStage(record())}
+                  role="assistant"
                   status={record().status}
                   class="conversation-agent-rail-tooltip__avatar"
                 />
@@ -408,7 +405,6 @@ export function ConversationAgentRail(props: { onOpenSubagentConversation: (sess
                 data-agent-id={stack().agentID}
                 data-count={stack().records.length}
                 role="listitem"
-                style={{ "--card-stage": stageAccent(stack().stage) }}
               >
                 <Index each={stack().records}>
                   {(record) => (

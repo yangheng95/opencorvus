@@ -14,13 +14,11 @@ import { bubbleAlign } from "../utils/chat-bubble"
 import { agentIdentityLabel, normalizeAgentRole, userMessageAuthorLabel, workerSteerTargetSessionID } from "../utils/message"
 import { cardDurationMs } from "../utils/card-timing"
 import { formatDuration } from "../utils/time"
-import { resolveTurnProcessFold } from "../utils/turn-process-fold"
-import { stageAccent } from "../utils/card-color"
 import { sendOperatorSteer, type OperatorSteerResult } from "../services/task"
 import { localeTag, t } from "../utils/i18n"
 import { OperatorSteerBox, OperatorSteerForm, createOperatorSteerController } from "./OperatorSteerBox"
 import { Avatar } from "./Avatar"
-import { CardDurationChip, CardErrorReasonIndicator } from "./CardHeaderChrome"
+import { CardErrorReasonIndicator } from "./CardHeaderChrome"
 import { Card } from "./Card"
 import { CardParts } from "./CardParts"
 import { FilePart, isImageFilePart, messageAttachmentDisplayLabel } from "./FilePart"
@@ -41,13 +39,17 @@ function messageParticipant(node: CardNode): string | undefined {
   return role === "user" && node.author !== "user" ? node.author : undefined
 }
 
-function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean; hideDuration?: boolean }) {
+function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean }) {
   const role = () => normalizeAgentRole(props.node.role || props.node.stage || "")
   const participant = () => messageParticipant(props.node)
+  const showParticipantIdentity = () => Boolean(participant())
+  const showSubagentIdentity = () => !showParticipantIdentity() && Boolean(props.compact) && role() !== "user"
   const identityLabel = () =>
-    role() === "user"
+    showParticipantIdentity()
       ? userMessageAuthorLabel(props.node.author)
-      : agentIdentityLabel(props.node.agentID, role())
+      : showSubagentIdentity()
+        ? agentIdentityLabel(props.node.agentID, role())
+        : ""
   const pendingInputCount = () => props.node.pendingInputCount ?? 0
   const pendingInputLabel = () => t("chat.pending_input_count", {
     count: new Intl.NumberFormat(localeTag()).format(pendingInputCount()),
@@ -58,10 +60,16 @@ function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean; hideDura
       data-agent-id={props.node.agentID}
       data-compact={props.compact ? "true" : "false"}
     >
-      <Avatar role={participant() ? "system" : role()} status={props.node.status} class="chat-bubble__head-avatar" />
-      <span class="chat-bubble__title" title={participant()}>
-        {identityLabel()}
-      </span>
+      <Show when={showParticipantIdentity() || showSubagentIdentity()}>
+        <Avatar
+          role={showParticipantIdentity() ? "system" : "assistant"}
+          status={props.node.status}
+          class="chat-bubble__head-avatar"
+        />
+        <span class="chat-bubble__title" title={participant()}>
+          {identityLabel()}
+        </span>
+      </Show>
       <Show when={props.node.steered}>
         <Badge tone="accent" size="sm" title={t("chat.steered_hint")}>
           {t("chat.steered_badge")}
@@ -72,9 +80,6 @@ function ChatBubbleIdentity(props: { node: CardNode; compact?: boolean; hideDura
           aria-label={`${pendingInputLabel()}. ${t("chat.pending_input_hint")}`}>
           {pendingInputLabel()}
         </Badge>
-      </Show>
-      <Show when={!props.hideDuration}>
-        <CardDurationChip node={props.node} />
       </Show>
     </div>
   )
@@ -153,12 +158,6 @@ function ChatBubbleChild(props: {
   onOperatorSteer: (sessionID: string, requestID: string, message: string) => Promise<OperatorSteerResult>
 }) {
   const child = () => storeCardNode(props.childID, props.parentID)
-  const childStyle = createMemo<Record<string, string> | undefined>(() => {
-    if (child().kind !== "agent") return undefined
-    const role = normalizeAgentRole(child().role || child().stage || "")
-    const accent = stageAccent(role)
-    return accent ? { "--card-stage": accent } : undefined
-  })
 
   return (
     <div
@@ -168,7 +167,6 @@ function ChatBubbleChild(props: {
       data-stage={child().stage || child().role || ""}
       data-status={child().status || "none"}
       data-depth={props.depth + 1}
-      style={childStyle()}
     >
       <Show when={child().kind === "agent"}>
         <div class="chat-bubble__child-identity">
@@ -273,29 +271,11 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     steerController.setOpen(nextOpen)
   }
 
-  const isPrimaryAssistantRole = () => {
-    const role = normalizedRole()
-    return role === "orchestrator" || role === "assistant"
-  }
   const settledTurnDurationText = createMemo(() => {
     if (props.node.status !== "completed") return ""
     const ms = cardDurationMs(props.node, props.node.timeCompleted ?? props.node.time)
     return ms === null ? "" : formatDuration(ms)
   })
-  const hasTurnProcessFold = createMemo(() =>
-    resolveTurnProcessFold({
-      cardID: props.node.id,
-      status: props.node.status,
-      terminalReason: props.node.terminalReason,
-      isUser: isUser(),
-      parts: userPartPartition().body,
-      collapsedContextMessageIDs: props.node.collapsedContextMessageIDs,
-      turnArtifacts: props.node.turnArtifacts,
-      messageFailures: props.node.messageFailures,
-      structuredResponses: props.node.structuredResponses,
-      collapseWorkDetails: true,
-    }).foldable,
-  )
 
   const renderBodyParts = () => (
     <CardParts
@@ -322,35 +302,11 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     />
   )
 
-  const articleStyle = createMemo<Record<string, string> | undefined>(() => {
-    const style: Record<string, string> = {}
-    const accent = stageAccent(normalizedRole())
-    if (accent) style["--card-stage"] = accent
-    return Object.keys(style).length > 0 ? style : undefined
-  })
-
-  const showIdentityRow = () => {
-    if (
-      isUser() &&
-      !messageParticipant(props.node) &&
-      !errorReason() &&
-      !(props.node.pendingInputCount ?? 0) &&
-      !props.node.steered
-    ) {
-      return false
-    }
-    if (
-      isPrimaryAssistantRole() &&
-      !collapsible() &&
-      hasTurnProcessFold() &&
-      !errorReason() &&
-      !(props.node.pendingInputCount ?? 0) &&
-      !props.node.steered
-    ) {
-      return false
-    }
-    return true
-  }
+  const showIdentityRow = () =>
+    collapsible() ||
+    Boolean(errorReason()) ||
+    (props.node.pendingInputCount ?? 0) > 0 ||
+    Boolean(props.node.steered)
 
   return (
     <article
@@ -363,7 +319,6 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
       data-align={align()}
       data-status={props.node.status || "none"}
       data-depth={props.depth}
-      style={articleStyle()}
     >
       <div class="chat-bubble-shell" data-align={align()}>
         <div
@@ -380,7 +335,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                 fallback={
                   <div class="chat-bubble__head-static" data-ui="chat-bubble-head-static">
                     <span class="chat-bubble__head-content">
-                      <ChatBubbleIdentity node={props.node} hideDuration={!!errorReason()} />
+                      <ChatBubbleIdentity node={props.node} />
                     </span>
                   </div>
                 }
@@ -400,7 +355,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                     <Icon name={expanded() ? "chevron-down" : "chevron"} size="compact" />
                   </span>
                   <span class="chat-bubble__head-content">
-                    <ChatBubbleIdentity node={props.node} hideDuration={!!errorReason()} />
+                    <ChatBubbleIdentity node={props.node} />
                     <Show when={collapsedPreview()}>
                       {(preview) => <span class="chat-bubble__collapsed-preview">{preview()}</span>}
                     </Show>
@@ -415,9 +370,6 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                     cancelled={props.node.terminalReason === "aborted"}
                   />
                 )}
-              </Show>
-              <Show when={errorReason()}>
-                <CardDurationChip node={props.node} />
               </Show>
             </div>
           </Show>

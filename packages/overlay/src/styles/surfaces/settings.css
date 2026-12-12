@@ -3706,23 +3706,15 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-agent-icon {
-  --agent-icon-accent: var(--text-soft);
-
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(32px * var(--ui-scale));
-  height: calc(32px * var(--ui-scale));
-  border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid var(--border);
-  background: var(--settings-surface-muted);
-  color: var(--text-soft);
-}
-
-.expert-squad-agent-icon[data-accented="true"] {
-  border-color: color-mix(in srgb, var(--agent-icon-accent) 26%, var(--border));
-  background: color-mix(in srgb, var(--agent-icon-accent) 13%, var(--surface));
-  color: color-mix(in srgb, var(--agent-icon-accent) 84%, var(--text-strong));
+  width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .expert-squad-agent-identity > div {

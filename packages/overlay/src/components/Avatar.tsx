@@ -1,27 +1,29 @@
 import { Icon, type IconName } from "./ui/Icon"
 import { normalizeAgentRole, type AgentRole } from "../utils/message"
 
+const UNIFIED_AGENT_ICON: IconName = "config-agent-models"
+
 export const AVATAR_ICON_BY_ROLE: Record<AgentRole, IconName> = {
   user: "avatar-user",
-  assistant: "avatar-assistant",
+  assistant: UNIFIED_AGENT_ICON,
   system: "avatar-system",
-  orchestrator: "avatar-orchestrator",
-  mission: "mission",
-  "intent-analysis": "avatar-intent-analysis",
-  spec: "avatar-spec",
-  requirements: "avatar-requirements",
-  "frontend-design": "avatar-frontend-design",
-  "frontend-research": "avatar-frontend-research",
-  "visual-qa": "avatar-visual-qa",
-  architect: "avatar-architect",
-  "goal-workload-analyst": "avatar-goal-workload-analyst",
-  planner: "avatar-planner",
-  executor: "executor",
-  build: "avatar-build",
-  explore: "avatar-explore",
-  "deep-research": "avatar-deep-research",
-  integrity: "avatar-integrity",
-  "fact-check": "avatar-fact-check",
+  orchestrator: UNIFIED_AGENT_ICON,
+  mission: UNIFIED_AGENT_ICON,
+  "intent-analysis": UNIFIED_AGENT_ICON,
+  spec: UNIFIED_AGENT_ICON,
+  requirements: UNIFIED_AGENT_ICON,
+  "frontend-design": UNIFIED_AGENT_ICON,
+  "frontend-research": UNIFIED_AGENT_ICON,
+  "visual-qa": UNIFIED_AGENT_ICON,
+  architect: UNIFIED_AGENT_ICON,
+  "goal-workload-analyst": UNIFIED_AGENT_ICON,
+  planner: UNIFIED_AGENT_ICON,
+  executor: UNIFIED_AGENT_ICON,
+  build: UNIFIED_AGENT_ICON,
+  explore: UNIFIED_AGENT_ICON,
+  "deep-research": UNIFIED_AGENT_ICON,
+  integrity: UNIFIED_AGENT_ICON,
+  "fact-check": UNIFIED_AGENT_ICON,
 }
 
 export function avatarRole(role: string): AgentRole {

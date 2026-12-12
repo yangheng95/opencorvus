@@ -78,8 +78,7 @@ import {
 import { loadConfigInfo } from "../services/config-load"
 import { subscribeWorkLedgerChanges } from "../services/sse"
 import { conversationAgentRecordsForSource } from "../store/conversation-agents"
-import { isSubagentActivityRecord, subagentDisplayRole } from "../utils/subagent-presentation"
-import { stageAccent } from "../utils/card-color"
+import { isSubagentActivityRecord } from "../utils/subagent-presentation"
 import { isAgentActivityTerminalStatus } from "../utils/agent-activity"
 import { closeCommandMenuSurface, openCommandMenuSurface } from "../services/command-menu-surface"
 import { occludeNativeSurfaces, revealNativeSurfaces } from "../services/native-surface-occlusion"
@@ -1793,14 +1792,11 @@ export function ProjectRuntimeStatusPanel(props: ProjectRuntimeStatusPanelProps)
               >
                 <span class="project-runtime-subagent-avatars" aria-hidden="true">
                   <For each={subagentRecords()}>
-                    {(record) => {
-                      const role = subagentDisplayRole(record)
-                      return (
-                        <span class="project-runtime-subagent-avatar" style={{ "--card-stage": stageAccent(role) }}>
-                          <Avatar role={role} status={record.status} />
-                        </span>
-                      )
-                    }}
+                    {(record) => (
+                      <span class="project-runtime-subagent-avatar">
+                        <Avatar role="assistant" status={record.status} />
+                      </span>
+                    )}
                   </For>
                 </span>
                 <span class="project-runtime-subagent-counts">

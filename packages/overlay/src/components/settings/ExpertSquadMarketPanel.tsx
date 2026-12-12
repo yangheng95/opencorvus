@@ -892,8 +892,6 @@ export default function ExpertSquadMarketPanel() {
                                   <div class="expert-squad-market-preview__agent-row">
                                     <span
                                       class="expert-squad-agent-icon"
-                                      data-accented="true"
-                                      style={{ "--agent-icon-accent": visual.accent }}
                                       aria-hidden="true"
                                     >
                                       <Icon name={visual.icon} size="compact" />
@@ -901,7 +899,6 @@ export default function ExpertSquadMarketPanel() {
                                     <div class="expert-squad-market-preview__agent-copy">
                                       <div class="expert-squad-market-preview__agent-title">
                                         <strong>{agent.label || agent.id}</strong>
-                                        <Badge tone="neutral">{agent.base_role}</Badge>
                                       </div>
                                       <Show when={agent.description}>
                                         <p>{agent.description}</p>

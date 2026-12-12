@@ -3697,158 +3697,74 @@
   overflow: hidden;
 }
 
-/* Sub-agent calls render as a flat, monochrome Operate-mode Delegation Ledger.
-   Follows Impeccable craft-floor + Vercel Web Interface Guidelines + Emil craft:
-   zero outer shadows or bevels, zero monospace costume pills, zero one-sided
-   accent bars on rounded boxes, semantic full-row buttons, crisp two-line
-   vertical alignment, and color restricted strictly to status marks/text. */
+/* Sub-agents render as whisper-quiet borderless inline chips showing only the
+   unified agent glyph and sub-agent identity, without an enclosing sub-session
+   card box, group header, objective preview, or inline progress footer. */
 .subagent-progress-grid {
   width: var(--conversation-card-inline-size);
   max-width: 100%;
   display: flex;
-  flex-direction: column;
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-medium);
-  background: var(--surface);
-  box-shadow: none;
-  overflow: hidden;
-  box-sizing: border-box;
-}
-
-.subagent-progress-grid__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-gap-md);
-  width: 100%;
-  min-height: calc(32px * var(--ui-scale));
-  padding: var(--ui-gap-xs) var(--ui-gap-lg);
-  border: 0;
-  border-bottom: var(--oc-border-width) solid var(--divider-soft);
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font);
-  font-size: var(--ui-font-secondary);
-  line-height: var(--ui-line-height-tight);
-  text-align: left;
-  box-sizing: border-box;
-}
-
-.subagent-progress-grid[data-collapsed="true"] .subagent-progress-grid__head {
-  border-bottom: 0;
-}
-
-.subagent-progress-grid__head--toggle {
-  cursor: pointer;
-  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    color var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.subagent-progress-grid__head--toggle:hover,
-.subagent-progress-grid__head--toggle:focus-visible {
-  background: var(--hover-wash);
-  color: var(--text-strong);
-}
-
-.subagent-progress-grid__head--toggle:focus-visible {
-  outline: var(--oc-border-width) solid var(--border-strong);
-  outline-offset: calc(-1px * var(--ui-scale));
-}
-
-.subagent-progress-grid__title-group {
-  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-gap-xs);
-  min-width: 0;
-}
-
-.subagent-progress-grid__toggle-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-}
-
-.subagent-progress-grid__title {
-  color: var(--text-soft);
-  font-weight: var(--ui-font-weight-medium);
-}
-
-.subagent-progress-grid__summary {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--ui-gap-md);
-  font-variant-numeric: tabular-nums;
-}
-
-.subagent-progress-grid__summary [data-status="running"] {
-  color: var(--accent-fg);
-  font-weight: var(--ui-font-weight-medium);
-}
-
-.subagent-progress-grid__summary [data-status="pending"] {
-  color: var(--warn);
-}
-
-.subagent-progress-grid__summary [data-status="error"] {
-  color: var(--bad);
-  font-weight: var(--ui-font-weight-medium);
-}
-
-.subagent-progress-grid__rows {
-  display: flex;
-  flex-direction: column;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  box-sizing: border-box;
 }
 
 .subagent-progress-card {
   position: relative;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
+  max-width: 100%;
+  display: inline-flex;
   border: 0;
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--border) 78%, transparent);
-  border-radius: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--text);
-  transition: background-color var(--ui-duration-fast) var(--ui-timing-standard);
-}
-
-.subagent-progress-card:last-child {
-  border-bottom: 0;
-}
-
-.subagent-progress-card:hover {
-  background: var(--hover-wash);
-}
-
-.subagent-progress-card[data-active="true"] {
-  background: var(--surface-pill-active);
 }
 
 .subagent-progress-card__trigger {
   appearance: none;
-  width: 100%;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
+  max-width: 100%;
+  min-height: calc(24px * var(--ui-scale));
+  display: inline-flex;
+  align-items: center;
   gap: var(--ui-gap-xs);
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border: 0;
+  border-radius: var(--oc-radius-soft);
   background: transparent;
-  color: inherit;
+  color: var(--text-muted);
   font-family: var(--font);
+  font-size: var(--ui-font-secondary);
+  font-weight: var(--ui-font-weight-body);
+  line-height: var(--ui-line-height-tight);
   text-align: left;
   cursor: pointer;
   box-sizing: border-box;
-  transition: transform var(--ui-duration-base) var(--ui-timing-spring);
+  transition:
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
-.subagent-progress-card__trigger:active {
-  transform: scale(0.994);
+.subagent-progress-card__trigger:hover {
+  background: var(--hover-wash);
+  color: var(--text-soft);
+}
+
+.subagent-progress-card[data-active="true"] .subagent-progress-card__trigger {
+  background: var(--surface-pill-active);
+  color: var(--text-strong);
+}
+
+.subagent-progress-card[data-status="running"] .subagent-progress-card__trigger {
+  color: var(--text-soft);
+}
+
+.subagent-progress-card[data-status="error"] .subagent-progress-card__trigger {
+  color: var(--bad);
 }
 
 .subagent-progress-card__trigger:focus-visible {
@@ -3856,206 +3772,32 @@
   outline-offset: calc(-1px * var(--ui-scale));
 }
 
-.subagent-progress-card__header,
-.subagent-progress-card__identity,
-.subagent-progress-card__actions {
-  display: flex;
-  align-items: center;
-}
-
-.subagent-progress-card__header {
-  width: 100%;
-  min-width: 0;
-  min-height: calc(20px * var(--ui-scale));
-  justify-content: space-between;
-  gap: var(--ui-gap-md);
-}
-
-.subagent-progress-card__identity {
-  flex: 1 1 auto;
-  min-width: 0;
-  gap: var(--ui-gap-sm);
-}
-
 .subagent-progress-card__glyph {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(16px * var(--ui-scale));
-  height: calc(16px * var(--ui-scale));
+  width: calc(14px * var(--ui-scale));
+  height: calc(14px * var(--ui-scale));
   flex: none;
-  color: var(--text-muted);
-}
-
-.subagent-progress-card__glyph[data-status="completed"] {
-  color: color-mix(in srgb, var(--good) 80%, var(--text-muted));
-}
-
-.subagent-progress-card__glyph[data-status="error"] {
-  color: var(--bad);
-}
-
-.subagent-progress-card__glyph[data-status="skipped"] {
-  color: var(--text-muted);
-}
-
-.subagent-progress-card__glyph .oc-status-indicator__dot {
-  width: calc(6px * var(--ui-scale));
-  height: calc(6px * var(--ui-scale));
+  color: currentColor;
 }
 
 .subagent-progress-card__role {
-  flex: 1 1 auto;
   min-width: 0;
   display: inline-flex;
   align-items: baseline;
-  color: var(--text-strong);
+  color: inherit;
   font-family: var(--font);
-  font-size: var(--ui-font-body);
-  font-weight: var(--ui-font-weight-medium);
-  line-height: var(--ui-line-height-tight);
-}
-
-.subagent-progress-card__actions {
-  flex-shrink: 0;
-  gap: var(--ui-gap-xs);
-}
-
-.subagent-progress-card__dot {
-  flex: none;
-  width: calc(2px * var(--ui-scale));
-  height: calc(2px * var(--ui-scale));
-  margin: 0 var(--ui-gap-xs);
-  border-radius: var(--oc-radius-pill);
-  background: var(--border-strong);
-}
-
-/* DSH SubagentCatalog high-density single-line mode for settled large batches (>= 4). */
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__trigger {
-  display: grid;
-  grid-template-columns: minmax(calc(172px * var(--ui-scale)), max-content) minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--ui-gap-md);
-  row-gap: var(--ui-gap-3xs);
-  min-height: calc(34px * var(--ui-scale));
-  padding: var(--ui-gap-sm) var(--ui-gap-lg);
-}
-
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__header {
-  display: contents;
-}
-
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__identity {
-  grid-column: 1;
-  grid-row: 1;
-  flex: none;
-  max-width: calc(210px * var(--ui-scale));
-}
-
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__headline {
-  grid-column: 2;
-  grid-row: 1;
-  padding-inline-start: 0;
-  color: var(--text-muted);
-  font-size: var(--ui-font-secondary);
-}
-
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__actions {
-  grid-column: 3;
-  grid-row: 1;
-}
-
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__dot,
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__status {
-  display: none;
-}
-
-.subagent-progress-grid[data-density="compact"] .subagent-progress-card__events {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-
-.subagent-progress-card__duration {
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  font-variant-numeric: tabular-nums;
-  line-height: var(--ui-line-height-tight);
-  white-space: nowrap;
-}
-
-.subagent-progress-card__status {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  font-weight: var(--ui-font-weight-medium);
-  line-height: var(--ui-line-height-tight);
-  white-space: nowrap;
-}
-
-.subagent-progress-card__status[data-status="running"] {
-  color: var(--accent-fg);
-}
-
-.subagent-progress-card__status[data-status="completed"] {
-  color: var(--text-muted);
-  font-weight: var(--ui-font-weight-body);
-}
-
-.subagent-progress-card__status[data-status="error"] {
-  color: var(--bad);
-}
-
-.subagent-progress-card__status:is([data-status="pending"], [data-status="idle"]) {
-  color: var(--warn);
-}
-
-.subagent-progress-card__chevron {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-  opacity: 0.34;
-  transition: opacity var(--ui-duration-base) var(--ui-timing-spring),
-    transform var(--ui-duration-base) var(--ui-timing-spring),
-    color var(--ui-duration-base) var(--ui-timing-spring);
-}
-
-.subagent-progress-card:hover .subagent-progress-card__chevron,
-.subagent-progress-card[data-active="true"] .subagent-progress-card__chevron,
-.subagent-progress-card__trigger:focus-visible .subagent-progress-card__chevron {
-  opacity: 0.92;
-  color: var(--text-strong);
-  transform: translateX(calc(1.5px * var(--ui-scale)));
-}
-
-.subagent-progress-card__headline {
-  display: block;
-  min-width: 0;
-  padding-inline-start: calc(16px * var(--ui-scale) + var(--ui-gap-sm));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-soft);
   font-size: var(--ui-font-secondary);
   font-weight: var(--ui-font-weight-body);
-  line-height: var(--ui-line-height-normal);
-}
-
-.subagent-progress-card__headline[data-mono="true"] {
-  font-family: var(--mono);
-  font-size: var(--ui-font-caption);
-}
-
-.subagent-progress-card__headline[data-tone="error"] {
-  color: var(--bad);
+  line-height: var(--ui-line-height-tight);
 }
 
 .subagent-session-identity {
   display: inline-flex;
   align-items: baseline;
   min-width: 0;
-  max-width: 100%;
+  max-width: calc(260px * var(--ui-scale));
 }
 
 .subagent-session-identity__name {
@@ -4072,60 +3814,6 @@
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-body);
   white-space: pre;
-}
-
-.subagent-progress-card__events {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-gap-xs);
-  min-width: 0;
-  padding-inline-start: calc(16px * var(--ui-scale) + var(--ui-gap-sm));
-}
-
-.subagent-progress-event__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  color: var(--text-muted);
-}
-
-.subagent-progress-event {
-  display: block;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-muted);
-  font-size: var(--ui-font-caption);
-  line-height: var(--ui-line-height-normal);
-}
-
-.subagent-progress-event[data-mono="true"] {
-  font-family: var(--mono);
-}
-
-.subagent-progress-event[data-tone="error"] {
-  color: var(--bad);
-}
-
-.subagent-progress-card__footer {
-  flex: 0 0 auto;
-  min-width: 0;
-  padding: 0 var(--ui-gap-lg) var(--ui-gap-md) calc(var(--ui-gap-lg) + 16px * var(--ui-scale) + var(--ui-gap-sm));
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .subagent-progress-card__trigger:active {
-    transform: none;
-  }
-
-  .subagent-progress-card:hover .subagent-progress-card__chevron,
-  .subagent-progress-card[data-active="true"] .subagent-progress-card__chevron,
-  .subagent-progress-card__trigger:focus-visible .subagent-progress-card__chevron {
-    transform: none;
-  }
 }
 
 .todo-progress--subagent {

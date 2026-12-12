@@ -1365,12 +1365,14 @@ rejection. Refresh and both pagination paths publish data, errors and loading
 completion only under their existing current sequence and scope; API authority
 retirement remains a control outcome.
 
-Each subagent progress card exposes one visible header Open button with the
-same real Session callback used by article/header clicks. Pointer and keyboard
-activation share that control; nested Handoff disclosure and content actions
-retain their own propagation guards. The existing main subagent selection and
+Subagent entries in the conversation stream render as minimal borderless inline
+chips showing only the unified agent glyph and the child Session's display
+identity (`SubagentSessionIdentity`), without an enclosing sub-session box,
+group header, objective preview, or inline progress footer. Each chip exposes
+one visible button with the real Session callback; pointer and keyboard
+activation share that control, and the existing main subagent selection and
 Dock tab remain the sole navigation owners.
-The Dock list, selector and progress cards use identity and latest activity
+The Dock list, selector and inline subagent chips use identity and latest activity
 from their owning child Session row. The selected conversation's projection
 supplies these rows by Session identity and retires them together on a source
 change. Live activity updates replace the row's activity for the same Session.
@@ -5531,8 +5533,11 @@ feedback; a completed read from a retired action cannot affect a later selection
 The header's existing title tooltip displays the complete original title when
 the heading is clipped. The heading keeps its full accessible name, and the
 tooltip continues to present usage and diagnostic information.
-Transcript actor avatars use neutral chrome with the role glyph; elapsed times
-are caption metadata and activity disclosures use the shared compact row height.
+Assistant turns across Chat, Work, Mission, and Expert Squad modes render
+directly without per-role header rows or differentiated role avatars; non-user,
+non-system agent avatars share one unified neutral agent glyph, elapsed times on
+settled multi-step turns surface through the turn-process disclosure, and
+activity disclosures use the shared compact row height.
 The existing pane layout effect observes settings hydration and zoom so resolved
 widths follow the scale that the theme owner has applied.
 
@@ -5751,8 +5756,8 @@ rewritten to manufacture execution completion.
 
 The conditional Subagents menu region reads the selected conversation's
 canonical child-session records through the same conversation-Agent projection
-used by the main progress grid, Agent Rail, and aggregate `Squad agents` Right
-Dock. It shows real role avatars with active and terminal counts in one compact
+used by the inline subagent chips, Agent Rail, and aggregate `Squad agents` Right
+Dock. It shows unified neutral agent avatars with active and terminal counts in one compact
 row. The decorative avatar strip is clipped to available width; the complete
 counts and existing Dock remain authoritative. Activating that
 row selects an exact real child `sessionID` before opening the existing Dock;

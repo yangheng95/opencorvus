@@ -2160,8 +2160,6 @@ export default function ExpertSquadPanel() {
                                                 return (
                                                   <span
                                                     class="expert-squad-agent-icon"
-                                                    data-accented="true"
-                                                    style={{ "--agent-icon-accent": visual.accent }}
                                                     aria-hidden="true"
                                                   >
                                                     <Icon name={visual.icon} size="compact" />

@@ -217,8 +217,7 @@
   overflow: visible;
 }
 
-/* Primary assistant/orchestrator unfolded headers stay whisper-quiet without icon clutter. */
-.chat-bubble-row:is([data-role="orchestrator"], [data-role="assistant"]) .chat-bubble__identity-meta > .chat-avatar {
+.chat-bubble__identity-meta:empty {
   display: none;
 }
 
