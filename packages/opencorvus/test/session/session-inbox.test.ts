@@ -11,7 +11,6 @@ import { SessionLoop } from "@/session/loop"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
-import { SessionPromptOwner } from "@/session/prompt/owner"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { goalContinuationFrontier } from "@/continuous-goal/controller"
 import { resolveGoalOwner } from "@/continuous-goal/store"
@@ -240,13 +239,15 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
 
         try {
           // 1. Enqueue Turn 1 into idle Session -> starts draining immediately.
-          SessionInboxRunner.enqueueAndWake({
+          const firstInput: Parameters<typeof SessionInboxRunner.enqueueAndWake>[0] = {
             sessionID: session.id,
             directory: session.directory,
+            requestID: "turn-1",
             lane: "next_turn",
             model: testModel,
             parts: [{ type: "text", text: "Turn 1 prompt" }],
-          })
+          }
+          const first = SessionInboxRunner.enqueueAndWake(firstInput)
           await waitTurn1Started
 
           // 2. While Turn 1 is active: enqueue Turn 2 (next_turn) AND a mid-turn steer (next_step).
@@ -286,13 +287,15 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           })
           await waitTurn3Started
 
-          const turn4 = SessionInboxRunner.enqueueAndWake({
+          const parkedInput: Parameters<typeof SessionInboxRunner.enqueueAndWake>[0] = {
             sessionID: session.id,
             directory: session.directory,
+            requestID: "turn-4",
             lane: "next_turn",
             model: testModel,
             parts: [{ type: "text", text: "Turn 4 parked after stop" }],
-          })
+          }
+          const turn4 = SessionInboxRunner.enqueueAndWake(parkedInput)
 
           const abortResult = await SessionInboxRunner.abortSession({
             session,
@@ -311,7 +314,13 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
           expect(abortResult.view.parked).toBe(true)
           expect(abortResult.view.nextTurn.map((item) => item.id)).toEqual([turn4.item.id])
           expect(observedTurns).toHaveLength(4)
-          expect(SessionPromptOwner.activeExecution(session.id)).toBeUndefined()
+          // Retrying either receipt must preserve the operator's parked queue.
+          for (const [input, item, position] of [[firstInput, first.item, -1], [parkedInput, turn4.item, 0]] as const) {
+            const receipt = SessionInboxRunner.enqueueAndWake(input)
+            expect(receipt).toMatchObject({ deduplicated: true, position, item: { id: item.id } })
+            await SessionInboxRunner.waitForDrainForTest(session.id)
+            expect(SessionInbox.view(session.id)).toEqual(abortResult.view)
+          }
 
           // 4. Explicitly resume parked queue -> Turn 4 runs and completes cleanly!
           const resumed = SessionInboxRunner.resumeParked({ sessionID: session.id, directory: session.directory })

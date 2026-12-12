@@ -120,7 +120,9 @@ export namespace SessionInboxRunner {
       metadata: input.metadata,
     })
 
-    if (!wakeup) return result
+    // A transport replay acknowledges the original submission. A later Stop
+    // still owns the queue, including while its prompt is being released.
+    if (!wakeup || result.deduplicated) return result
 
     if (wakingAfterAbort) {
       SessionInbox.latchPostCancelWake(input.sessionID)

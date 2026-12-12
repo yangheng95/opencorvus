@@ -2456,10 +2456,7 @@ export const SessionRoutes = lazy(() =>
         if (session.kind !== "assistant" && session.kind !== "mission") {
           return c.json(badRequestBody(`Session kind ${session.kind} does not accept direct inbox prompts`), 400)
         }
-        const literalText = body.parts
-          .filter((part): part is Extract<(typeof body.parts)[number], { type: "text" }> => part.type === "text")
-          .map((part) => part.text)
-          .join("\n\n")
+        const literalText = SessionInbox.literalText(body.parts)
         if (session.kind === "mission") {
           const closure = currentMissionExecutionClosure(sessionID)
           if (closure?.state !== "opened") {

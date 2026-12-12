@@ -486,6 +486,8 @@ code point. Project scope is checked against the same stored Entry. Existing old
 pending entries may have no publication ID. No separate archive or processed
 state exists, and generic semantic-memory writes cannot adopt these inputs.
 
+For an edited SessionInbox submission, the latest accepted edit determines both the message text and the literal user input captured for project memory. Editing preserves the existing source and other metadata. The original immutable submission still identifies transport retries. This also applies when replaying queued edits after a restart.
+
 Pending occurrence IDs are deterministic and replay must match the full canonical payload. Secrets, private-key blocks, inline payloads, and unsafe attachment references are redacted or omitted before persistence. `user_message` is an inbox, not a permanent archive: an accepted Organizer commit atomically consumes its exact ordered prefix. The Session transcript remains authoritative raw history.
 
 ## Dedicated Memory Organizer

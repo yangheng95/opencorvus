@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Hono } from "hono"
 import { Identifier } from "@/id/id"
+import { ProjectMemory } from "@/memory/project-memory"
 import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
@@ -148,10 +149,11 @@ describe("Session inbox HTTP and SSE routes", () => {
           const itemB = ((await enq2.json()) as any).item.id as string
 
           // 3. Edit item B and move it ahead of item A.
+          const revisedText = "Queued item B\n(edited)"
           const editRes = await app.request(`/session/${session.id}/inbox/${itemB}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ kind: "edit", text: "Queued item B (edited)" }),
+            body: JSON.stringify({ kind: "edit", text: revisedText }),
           })
           expect(editRes.status).toBe(200)
 
@@ -213,6 +215,11 @@ describe("Session inbox HTTP and SSE routes", () => {
             expect(finalView.nextTurn).toEqual([])
             expect(finalView.parked).toBe(false)
             const transcript = await Session.messages({ sessionID: session.id })
+            const admitted = transcript.find((m) => m.info.role === "user")!
+            expect(admitted.parts).toMatchObject([{ type: "text", text: revisedText }])
+            expect(ProjectMemory.pending(session.projectID)).toMatchObject([
+              { occurrenceID: admitted.info.id, surface: "session.inbox", text: revisedText },
+            ])
             expect(transcript.some((m) => m.info.role === "assistant" && m.info.finish === "stop")).toBe(true)
           } finally {
             modelSpy.mockRestore()

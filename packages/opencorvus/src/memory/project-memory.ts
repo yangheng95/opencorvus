@@ -3,6 +3,7 @@ import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, and, asc, desc, eq, inArray, lt, or } from "@/storage/db"
 import { MemoryChunkTable, MemoryFileTable } from "./memory.sql"
+import { UserInputProvenance } from "./user-input-provenance"
 import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { Message } from "@/session/message"
@@ -30,7 +31,6 @@ import {
   insertEntry,
 } from "./project-memory-entry"
 
-const EXTRA_KEY = "project_memory_user_input"
 const SEMANTIC_VERSION = 1 as const
 const DOCUMENT_VERSION = 1 as const
 const DEFAULT_DOCUMENT_TOKEN_LIMIT = 10_000
@@ -60,14 +60,6 @@ const NoticeChanged = BusEvent.define(
     acknowledged: z.boolean(),
   }),
 )
-
-const Provenance = z
-  .object({
-    version: z.literal(SEMANTIC_VERSION),
-    surface: z.string().min(1),
-    literalText: z.string(),
-  })
-  .strict()
 
 const OrganizerStatus = z.enum([
   "idle",
@@ -461,11 +453,6 @@ function insert(db: Database.TxOrDb, entry: Entry) {
   return result
 }
 
-function provenance(info: Message.Info) {
-  if (info.role !== "user") return
-  return Provenance.safeParse(info.extra?.[EXTRA_KEY]).success ? Provenance.parse(info.extra?.[EXTRA_KEY]) : undefined
-}
-
 export namespace ProjectMemory {
   export const Event = { OrganizationRequested, NoticeChanged }
   export const filename = "MEMORY.MD" as const
@@ -479,15 +466,13 @@ export namespace ProjectMemory {
     documentChunk: documentChunkID,
   }
 
-  export function userInputExtra(input: { surface: string; literalText: string }) {
-    return { [EXTRA_KEY]: Provenance.parse({ version: SEMANTIC_VERSION, ...input }) }
-  }
+  export const userInputExtra = UserInputProvenance.create
 
   export function captureMessageInTransaction(
     db: Database.TxOrDb,
     input: { info: Message.Info; parts: Message.Part[] },
   ) {
-    const marker = provenance(input.info)
+    const marker = input.info.role === "user" ? UserInputProvenance.read(input.info.extra) : undefined
     if (!marker) return { classification: "runtime_internal" as const, messageID: input.info.id }
     if (input.info.copySources !== undefined)
       return { classification: "copied_context" as const, messageID: input.info.id }

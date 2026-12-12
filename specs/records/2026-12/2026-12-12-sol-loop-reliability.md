@@ -39,3 +39,25 @@
 - 编辑验证在 labels.txt 两行重复词中只修改第二行，保留两个空格和字面量 `[$&]`，页面代码块与磁盘一致。后台边界用一次真实进程、一个独立只读观察器在第六次查询完成后释放。数据库中七次 process 请求只有一组参数，前六次 running，第七次 exited、退出码 0，界面显示 DONE 975。与改动前相同参数的第七次熔断形成直接对照。
 - 聚焦后端验证使用 bun run --cwd packages/opencorvus test 指定文件。session-repeated-tool-call-loop、harness-parity-defects-remediation、file-formatting、runtime/agent-loop、kv-cache-prefix-architecture、prepared-request-budget、question-answer-format、panel-creation-occurrence-recovery、session-loop-tool-authority-integration、capability/native-skill-base、session/session-loop-execution-occurrence、session/session-inbox、session/inbox-activity、session-pending-delivery、conversation-projector-ownership 和 session/message-store-conversation-activity 的最近成功运行共 107 项。新增的引导用例最初在 Windows 释放项目时遇到目录占用，改用会等待所有者结束的 memoryProject 夹具后重跑通过。文档检查、架构索引、前端构建和前端类型检查通过。
 - 范围限制为桌面 Work 对话与共享执行组件。Task 和 Mission 的受理、权限恢复及问答由聚焦契约覆盖，未穷举各专家团、每个模型和所有平台。没有更改默认安全策略、版本或历史数据。并行工作区的主题与工具管线改造单独交付。
+
+## 第二轮 Recall 与实施方案
+
+- 用户追加「不要停留在这里，继续迭代，这是一个open-ended的问题，不要停下来」。持续用 6.2 Sol 在可见开发界面实测，优先保障执行循环和用户体验。保留当前工作区，等待并行修改完成再推送。未委托。沿用第一轮边界、工具、语言、验证约束。已重读本记录、03-control 的队列契约、12 月 11 日 session-inbox-message-queue 方案。目标是已接收请求重试时保留真实队列状态，新提交、显式继续仍可唤醒，终态按项目和输入独立结算。
+- 本轮单独的开发服务与数据目录使用同一个已验证的模型目录与配置。提供方已连接，模型标识和实际接口映射均为 openai/gpt-6.2-sol，上下文 500000。两个不同项目内同名 report.txt 的标记为 NORTH-9421、SOUTH-3617。通过可见页面先后启动两个命令，各自排队。北侧停止、立即发送、再停止并重发，N3、N4 顺序完成，南侧命令正常退出并交付 S2 3617。数据库中停止的两轮均为 MessageAbortedError，后续两轮均为 stop。实测切换会话会清除当前本地请求投影，尚无跨项目误停证据。
+- 已在仓库内检索 enqueueAndWake、SessionInbox.enqueue、scheduleDrain、postCancelWake、resumeParked、sendNow、队列路由、调用方、归属与恢复逻辑、测试和文档。普通会话、侧栏和已打开的 Mission 经 session 路由走相同的收件箱。Task 根输入、调度器预物化唤醒不走此入口，仍需检查其共享的 SessionLoop 轮次和取消结算。检查了消息状态、持久归属、独立项目、claim/admit、回退认领、取消收尾、前端请求与队列投影。并行任务正在修改 loop、status 和部分界面文件，本批独立操作。
+- 真实故障为在第五轮停止后，界面 N6 显示 Paused，版本 10，尚有一条待处理，已有 10 条消息。向同一会话重发已完成 N4 的原始请求，响应 accepted 和 deduplicated 都为真、位置 -1，版本立即前进到 11，界面自动开始 N6。存储层只对新项发布和通知，但驱动层仍会对重复请求恢复认领、启动独立执行或设置取消后重放标记。旧路由测试只重试了 wakeup 为假的输入，未覆盖真实主动重试。该风险同样适用于仍排队的重试和重启后的历史重试。
+- 先在真实驱动回归中保留原始请求标识，分别重试已完成和仍排队输入，断言稳定的驻留队列及显式恢复后的真实回复。再让重复接收直接交还原回执和当前投影，保留冲突校验及新输入的唤醒语义。同步当前契约，重跑聚焦测试、文档检查并用隔离服务重启和可见页面复核。独立追查取消收尾时车道重定向、执行释放时的唤醒交接，以及队列编辑后的来源原文。尚未取得实证的情况保持待查。首项不改数据库、协议结构、模型策略、Task 调度器或发布配置。
+
+### 编辑原文与项目记忆
+
+- 实测队列版本 13 提交 COPPER-106，14 编辑为含换行的 JADE-582，15 认领，16 准入。消息尾号 vUdMGT 的正文为 JADE-582，界面回答 JADE-582，但同一消息的 project_memory_user_input.literalText 仍是 COPPER-106。项目记忆第 8 版已把旧值写进当前任务。后续会话可以另外检索历史，单看回答不足以判断记忆一致性。
+- 复核 project-memory 架构、server/routes/session、inbox 事件投影与准入、Session.persistMessage、ProjectMemory.captureMessageInTransaction 与记忆、服务路由测试。全仓检索 userInputExtra、literalText、用户输入来源键、原文捕获调用。普通、侧栏和 Mission 在入队时记录来源，编辑事件只改正文及预览，导致准入时从 metadata 复制的证据仍是旧正文。其他 Task、命令、直接会话的原文来源各自独立，不能把所有记忆来源一律改成消息渲染文本。
+- 在编辑事件投影时仅对既有有效用户来源更新原文，保留 surface 和其余元数据，使用真实编辑正文且保留换行。原始不可变入队行继续负责请求去重，旧编辑事件按相同规则重放，已生成的历史记忆不推断或重写。聚焦路由用例覆盖编辑、移动、立即发送、消息原文和记忆待整理证据。重新启动开发服务后复核保留的暂停条目、重复请求和实际新项目记忆，核对原始项目隔离。未涉及数据库格式、生成器、认证或发布。
+
+- 首版实现通过路由与类型检查，但 docs:check 在 engine/model.ts 构造连接快照时访问尚未初始化的 SessionInbox.View。直接在收件箱导入完整 ProjectMemory 会带入引擎依赖。将现有来源键、校验、构造和编辑收敛到只依赖 zod 的 user-input-provenance 模块，收件箱仅调用来源编辑，记忆服务和其他原文入口共用该实现。移除旧的内联校验和重复解析，重跑原检查和启动验证。
+
+### 第二轮验证结果
+
+- 改前驱动回归稳定复现版本 13 驻留变为 15 且已执行，路由回归重现记忆证据缺少编辑后的第二行。两项修复后，session-inbox-routes、project-memory-input-provenance、session-inbox、inbox-activity、single-agent-and-squad-recovery-stress、session-prompt-idempotency 共 25 项通过。提取来源模块后再跑前四个文件共 10 项通过。后端类型检查、docs:check（362 操作）、check:architecture-index（20 文档）通过。
+- 修前的同项目新会话回答 COPPER-106。重启前把北区另一条排队消息从 ALMOND-730 改为 IRIS-824，保留暂停。重启后向已完成和暂停条目分别重发原始请求，返回去重位置 -1 和 0，均维持版本 18、暂停一项、会话 20 条消息。在线页面保持 Paused，主动点击 Resume all 后只认领一次，消息正文和记忆来源保留相同的换行及 IRIS-824。项目记忆第 11 版和另开新会话的相同问题均得到 IRIS-824。
+- 来源模块提取后再次重启并核实模型，命令执行时排入 32 毫米并更正为 48 毫米，经立即发送转入下一步。实际事件依次为入队、编辑、提升、认领、准入，消息正文和来源原文含相同换行，最终回复包含命令正常退出的输出及 48 毫米，绑定两条输入，项目记忆第 14 版记录了 48。该时点 23 条助手记录均来自 openai/gpt-6.2-sol。待查界面仍将用户输入中的单换行压成空格，另有取消窗口的投递顺序待验证。

@@ -4,6 +4,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
+import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { Database, and, asc, eq } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import {
@@ -208,6 +209,10 @@ export namespace SessionInbox {
     return parts.some((part) => part.type !== "text" || part.text.trim().length > 0)
   }
 
+  export function literalText(parts: readonly PartInput[]): string {
+    return parts.filter((part) => part.type === "text").map((part) => part.text).join("\n\n")
+  }
+
   function summarizeParts(parts: readonly PartInput[]): {
     textPreview: string
     editable: boolean
@@ -334,12 +339,14 @@ export namespace SessionInbox {
           const parts = z.array(PartInput).safeParse(payload.parts)
           if (!parts.success) continue
           const { textPreview, editable, attachmentCount } = summarizeParts(parts.data)
+          const text = literalText(parts.data)
           const applyEdit = (list: Entry[]) =>
             list.map((entry) =>
               entry.id === itemID
                 ? {
                     ...entry,
                     parts: parts.data,
+                    metadata: UserInputProvenance.edit(entry.metadata, text),
                     textPreview,
                     editable,
                     attachmentCount,
