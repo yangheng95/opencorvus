@@ -822,6 +822,7 @@ export namespace EventService {
                 s.discoveryRetry = undefined
                 runRecoveryOperation(s, recoverProjectFires)
               }, FIRE_RECOVERY_MIN_DELAY_MS)
+              s.discoveryRetry.unref?.()
             }
             throw error
           } finally {
@@ -971,7 +972,9 @@ export namespace EventService {
       configurationOwner: "project",
     })
     const signal = inactivityFence.signal
-    const renewTimer = setInterval(() => leaseFence.renewOrAbort(), FIRE_LEASE_RENEW_MS)
+    const renewTimer = setInterval(() => {
+      if (!leaseFence.renewOrAbort()) clearInterval(renewTimer)
+    }, FIRE_LEASE_RENEW_MS)
     renewTimer.unref()
     let job: EventJob | undefined
     try {
@@ -1204,8 +1207,9 @@ export namespace EventService {
       // a poll for the whole of that other attempt, so every refused claim
       // backs off. The head-of-queue handoff inside this runtime does not come
       // through here; completion requests durable head discovery directly.
-      Math.max(FIRE_RECOVERY_MIN_DELAY_MS, row.lease - Date.now() + 1),
+      Math.min(2_147_483_647, Math.max(FIRE_RECOVERY_MIN_DELAY_MS, row.lease - Date.now() + 1)),
     )
+    timer.unref?.()
     s.recoveryTimers.set(fireID, timer)
   }
 
@@ -1215,6 +1219,7 @@ export namespace EventService {
       s.recoveryTimers.delete(fireID)
       runRecoveryOperation(s, () => scheduleLeaseRecovery(fireID))
     }, 250)
+    timer.unref?.()
     s.recoveryTimers.set(fireID, timer)
   }
 

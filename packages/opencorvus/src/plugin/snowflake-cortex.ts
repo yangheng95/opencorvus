@@ -4,7 +4,12 @@ import { OAUTH_DUMMY_KEY } from "../auth"
 import { Installation } from "../installation"
 import { createServer } from "http"
 import open from "open"
-import { ManagedOAuthCallbackOwner, ManagedOAuthListenerOwner, type OAuthCallbackLease } from "./oauth-lifecycle"
+import {
+  ManagedOAuthCallbackOwner,
+  ManagedOAuthListenerOwner,
+  OAUTH_HTTP_REQUEST_TIMEOUT_MS,
+  type OAuthCallbackLease,
+} from "./oauth-lifecycle"
 
 const OAUTH_CLIENT_ID = "LOCAL_APPLICATION"
 const OAUTH_CALLBACK_HOST = "127.0.0.1"
@@ -129,6 +134,7 @@ async function exchangeCodeForToken(account: string, code: string, pkce: PkceCod
 
 async function refreshAccessToken(account: string, refreshToken: string) {
   const response = await fetch(`https://${account}.snowflakecomputing.com/oauth/token-request`, {
+    signal: AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
     method: "POST",
     headers: {
       ...authHeaders(),

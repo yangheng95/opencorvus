@@ -49,9 +49,9 @@ const MAX_METADATA_LENGTH = 30_000
 export const BASH_LIVE_PREVIEW_LENGTH = 4_096
 export const BASH_LIVE_PROGRESS_MIN_INTERVAL_MS = 5_000
 export const BASH_LIVE_PROGRESS_MIN_BYTES = 64 * 1_024
-export const DEFAULT_TIMEOUT = Flag.OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS || DEFAULT_BASH_TIMEOUT_MS
+const DEFAULT_TIMEOUT = Flag.OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS || DEFAULT_BASH_TIMEOUT_MS
 
-export const log = Log.create({ service: "bash-tool" })
+const log = Log.create({ service: "bash-tool" })
 const DYNAMIC_PATH_PATTERN = /[*?[\]{}$`~]/
 type BashOutputObserver = (input: { stream: "stdout" | "stderr"; chunk: string; output: string }) => void
 
@@ -143,7 +143,7 @@ const HOST_KILLING_PATTERNS = [
   /\bkill\b.*`/i, // kill `pgrep bun`
 ]
 
-export function isHostKillingCommand(command: string): boolean {
+function isHostKillingCommand(command: string): boolean {
   return HOST_KILLING_PATTERNS.some((pattern) => pattern.test(command))
 }
 
@@ -203,7 +203,7 @@ async function resolveStaticPathArg(arg: string, cwd: string) {
   return process.platform === "win32" ? Filesystem.windowsPath(real).replace(/\//g, "\\") : real
 }
 
-export function createBashSpawnDiagnostics(input: {
+function createBashSpawnDiagnostics(input: {
   shell: string
   cwd: string
   shellEnv: Record<string, string>
@@ -872,7 +872,7 @@ export const BashTool = Tool.define("bash", async () => {
   }
 })
 
-export function disposeSyntaxTree(tree: unknown): void {
+function disposeSyntaxTree(tree: unknown): void {
   const disposable = tree as { delete?: () => void }
   disposable.delete?.()
 }

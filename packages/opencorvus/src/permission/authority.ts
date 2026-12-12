@@ -346,6 +346,10 @@ export namespace PermissionAuthority {
   async function executeUnderEffectLease<T>(lease: EffectLease, execute: () => Promise<T>): Promise<T> {
     let renewalFailure: unknown
     const heartbeat = setInterval(() => {
+      if (renewalFailure) {
+        clearInterval(heartbeat)
+        return
+      }
       try {
         const now = Date.now()
         renewControlLease({
@@ -358,6 +362,7 @@ export namespace PermissionAuthority {
         })
       } catch (error) {
         renewalFailure ??= error
+        clearInterval(heartbeat)
       }
     }, 30_000)
     heartbeat.unref?.()

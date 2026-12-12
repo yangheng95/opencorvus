@@ -386,8 +386,11 @@ export namespace Config {
       if (value.type === "wellknown") {
         process.env[value.key] = value.token
         log.debug("fetching remote config", { url: `${key}/.well-known/opencorvus` })
-        const response = await fetch(`${key}/.well-known/opencorvus`)
+        const response = await fetch(`${key}/.well-known/opencorvus`, {
+          signal: AbortSignal.timeout(10_000),
+        })
         if (!response.ok) {
+          await response.body?.cancel?.().catch(() => undefined)
           throw new Error(`failed to fetch remote config from ${key}: ${response.status}`)
         }
         const wellknown = (await response.json()) as any

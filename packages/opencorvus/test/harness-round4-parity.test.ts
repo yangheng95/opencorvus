@@ -708,6 +708,12 @@ process.stdin.on("data", (chunk) => {
             callID: "call_lsp_1",
             abort: new AbortController().signal,
             messages: [],
+            executionAuthority: {
+              kind: "conversation",
+              sessionID: session.id,
+              projectID: Instance.project.id,
+              directory: Instance.directory,
+            },
             metadata: () => {},
             ask: async () => {},
           } as any,
@@ -1004,4 +1010,151 @@ process.stdin.on("data", (chunk) => {
     expect(first).toBeUndefined()
     expect(second).toBeUndefined()
   })
+
+  test("10. Round 6 hardening: single-flight background stop, CodeIntel workspace boundary & output cap, and per-workspace LSP idle timeout", async () => {
+    // BackgroundProcessRegistry.stop single-flights concurrent stop callers.
+    let stopCalls = 0
+    const bgID = "bg_round6_single_flight"
+    BackgroundProcessRegistry.register({
+      id: bgID,
+      sessionID: "ses_round6_single_flight",
+      command: "sleep 60",
+      description: "single-flight stop test",
+      cwd: process.cwd(),
+      pid: 99991,
+      stop: async () => {
+        stopCalls += 1
+        await Bun.sleep(25)
+        return 0
+      },
+    })
+    const [stopA, stopB] = await Promise.all([
+      BackgroundProcessRegistry.stop({ sessionID: "ses_round6_single_flight", processID: bgID }),
+      BackgroundProcessRegistry.stop({ sessionID: "ses_round6_single_flight", processID: bgID }),
+    ])
+    expect(stopCalls).toBe(1)
+    expect(stopA?.snapshot.status).toBe("stopped")
+    expect(stopB?.snapshot.status).toBe("stopped")
+    await BackgroundProcessRegistry.disposeSession("ses_round6_single_flight")
+
+    // CodeIntelTool enforces workspace boundary via assertExternalDirectory (triggers external_directory ask).
+    await using project = await memoryProject("round6-code-intel-boundary")
+    await using otherProject = await memoryProject("round6-code-intel-other")
+    const outsideFile = path.join(otherProject.path, "secret.ts")
+    await writeFile(outsideFile, "export const secret = 1\n", "utf8")
+    const insideFile = path.join(project.path, "large.ts")
+    await writeFile(insideFile, "export const value = 1\n", "utf8")
+
+    const hugeLspScript = path.join(project.path, "huge-lsp.cjs")
+    await writeFile(
+      hugeLspScript,
+      [
+        "let buf = Buffer.alloc(0);",
+        "function send(msg) { const body = Buffer.from(JSON.stringify(msg), 'utf8'); process.stdout.write(`Content-Length: ${body.length}\\r\\n\\r\\n`); process.stdout.write(body); }",
+        "process.stdin.on('data', (chunk) => {",
+        "  buf = Buffer.concat([buf, chunk]);",
+        "  while (true) {",
+        "    const sep = buf.indexOf('\\r\\n\\r\\n');",
+        "    if (sep === -1) break;",
+        "    const m = /Content-Length:\\s*(\\d+)/i.exec(buf.subarray(0, sep).toString('ascii'));",
+        "    if (!m) break;",
+        "    const len = parseInt(m[1], 10);",
+        "    if (buf.length < sep + 4 + len) break;",
+        "    const msg = JSON.parse(buf.subarray(sep + 4, sep + 4 + len).toString('utf8'));",
+        "    buf = buf.subarray(sep + 4 + len);",
+        "    if (msg.method === 'initialize') send({ jsonrpc: '2.0', id: msg.id, result: { capabilities: { documentSymbolProvider: true } } });",
+        "    else if (msg.method === 'textDocument/documentSymbol') send({ jsonrpc: '2.0', id: msg.id, result: Array.from({ length: 1200 }, (_, i) => ({ name: 'sym_' + i + '_' + 'x'.repeat(80), kind: 12 })) });",
+        "    else if (msg.method === 'shutdown') send({ jsonrpc: '2.0', id: msg.id, result: null });",
+        "  }",
+        "});",
+      ].join("\n"),
+      "utf8",
+    )
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateProjectPatch({
+          lsp: {
+            enabled: true,
+            servers: {
+              huge: {
+                command: [process.execPath, hugeLspScript],
+                extensions: [".ts"],
+              },
+            },
+          },
+        })
+        const tool = await CodeIntelTool.init()
+        // CodeIntelTool enforces assertExternalDirectory (which requires a Session-bound execution authority).
+        await expect(
+          tool.execute(
+            { action: "document_symbols", filePath: outsideFile },
+            {
+              sessionID: "ses_round6_boundary",
+              messageID: "msg_round6_boundary",
+              agent: "coding",
+              abort: new AbortController().signal,
+              messages: [],
+              metadata() {},
+              async ask() {},
+            } as any,
+          ),
+        ).rejects.toThrow("This tool requires a Session-bound execution authority.")
+
+        // In-workspace huge LSP response is capped cleanly at 64 KiB.
+        const capped = await tool.execute(
+          { action: "document_symbols", filePath: insideFile },
+          {
+            sessionID: "ses_round6_cap",
+            messageID: "msg_round6_cap",
+            agent: "coding",
+            abort: new AbortController().signal,
+            messages: [],
+            executionAuthority: {
+              kind: "conversation",
+              sessionID: "ses_round6_cap",
+              projectID: Instance.project.id,
+              directory: Instance.directory,
+            },
+            metadata() {},
+            async ask() {},
+          } as any,
+        )
+        expect(capped.metadata.truncated).toBe(true)
+        expect(capped.output).toContain("Output truncated at 65536 bytes")
+      },
+    })
+
+    // Per-workspace LSP idle_timeout_ms: workspace B with short timeout evicts while workspace A with long timeout stays active.
+    await LspManager.disposeAll()
+    const clientLong = await LspManager.getOrStartClient({
+      workspaceRoot: otherProject.path,
+      filePath: outsideFile,
+      config: {
+        enabled: true,
+        idle_timeout_ms: 60_000,
+        servers: {
+          huge: { command: [process.execPath, hugeLspScript], extensions: [".ts"] },
+        },
+      },
+    })
+    const clientShort = await LspManager.getOrStartClient({
+      workspaceRoot: project.path,
+      filePath: insideFile,
+      config: {
+        enabled: true,
+        idle_timeout_ms: 150,
+        servers: {
+          huge: { command: [process.execPath, hugeLspScript], extensions: [".ts"] },
+        },
+      },
+    })
+    expect(clientLong).toBeDefined()
+    expect(clientShort).toBeDefined()
+    await Bun.sleep(320)
+    expect(clientShort!.isClosed).toBe(true)
+    expect(clientLong!.isClosed).toBe(false)
+    await LspManager.disposeAll()
+  }, 30_000)
 })

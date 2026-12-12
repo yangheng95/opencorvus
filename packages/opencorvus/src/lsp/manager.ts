@@ -63,8 +63,9 @@ const BUILTIN_LSP_SERVERS: readonly LspServerSpec[] = [
 const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 400
 
-const activeClients = new Map<string, LspClient>()
+const activeClients = new Map<string, { client: LspClient; idleTimeoutMs: number }>()
 let sweepTimer: ReturnType<typeof setInterval> | undefined
+let sweepIntervalMs: number | undefined
 
 const workspaceCleanupState = createInstanceState(
   () => ({ workspaces: new Set<string>() }),
@@ -138,20 +139,44 @@ function findServerForFile(
   return undefined
 }
 
-function ensureIdleSweep(idleTimeoutMs: number) {
-  if (sweepTimer) return
+function stopIdleSweep() {
+  if (sweepTimer) {
+    clearInterval(sweepTimer)
+    sweepTimer = undefined
+  }
+  sweepIntervalMs = undefined
+}
+
+function desiredSweepIntervalMs(): number {
+  let minIdle = DEFAULT_IDLE_TIMEOUT_MS
+  for (const entry of activeClients.values()) {
+    if (entry.idleTimeoutMs > 0 && entry.idleTimeoutMs < minIdle) {
+      minIdle = entry.idleTimeoutMs
+    }
+  }
+  return Math.max(50, Math.min(60_000, Math.floor(minIdle / 2)))
+}
+
+function ensureIdleSweep() {
+  if (activeClients.size === 0) {
+    stopIdleSweep()
+    return
+  }
+  const targetInterval = desiredSweepIntervalMs()
+  if (sweepTimer && sweepIntervalMs !== undefined && sweepIntervalMs <= targetInterval) return
+  stopIdleSweep()
+  sweepIntervalMs = targetInterval
   sweepTimer = setInterval(() => {
-    for (const [key, client] of activeClients.entries()) {
-      if (client.isClosed || client.idleMs >= idleTimeoutMs) {
+    for (const [key, entry] of activeClients.entries()) {
+      if (entry.client.isClosed || entry.client.idleMs >= entry.idleTimeoutMs) {
         activeClients.delete(key)
-        void client.dispose()
+        void entry.client.dispose().catch(() => undefined)
       }
     }
-    if (activeClients.size === 0 && sweepTimer) {
-      clearInterval(sweepTimer)
-      sweepTimer = undefined
+    if (activeClients.size === 0) {
+      stopIdleSweep()
     }
-  }, 60_000)
+  }, targetInterval)
   sweepTimer.unref?.()
 }
 
@@ -164,19 +189,21 @@ async function getOrStartClient(input: {
   const spec = findServerForFile(input.filePath, input.config, input.whichFn)
   if (!spec) return undefined
   const key = clientKey(input.workspaceRoot, spec.id)
-  const existing = activeClients.get(key)
-  if (existing && !existing.isClosed) {
-    try {
-      await existing.ready()
-      return existing
-    } catch {
-      return undefined
-    }
-  }
   const idleTimeoutMs =
     input.config && typeof input.config === "object" && input.config.idle_timeout_ms
       ? input.config.idle_timeout_ms
       : DEFAULT_IDLE_TIMEOUT_MS
+  const existing = activeClients.get(key)
+  if (existing && !existing.client.isClosed) {
+    existing.idleTimeoutMs = idleTimeoutMs
+    ensureIdleSweep()
+    try {
+      await existing.client.ready()
+      return existing.client
+    } catch {
+      return undefined
+    }
+  }
   const client = new LspClient({
     id: spec.id,
     command: spec.command,
@@ -184,14 +211,15 @@ async function getOrStartClient(input: {
     env: spec.env,
     initializationOptions: spec.initializationOptions,
   })
-  activeClients.set(key, client)
+  activeClients.set(key, { client, idleTimeoutMs })
   registerWorkspaceForInstanceCleanup(input.workspaceRoot)
-  ensureIdleSweep(idleTimeoutMs)
+  ensureIdleSweep()
   try {
     await client.ready()
     return client
   } catch (error) {
     activeClients.delete(key)
+    if (activeClients.size === 0) stopIdleSweep()
     await client.dispose().catch(() => undefined)
     log.warn("failed to initialize LSP server", {
       serverID: spec.id,
@@ -279,8 +307,8 @@ async function queryCodeIntelligence(input: {
 }): Promise<{ serverID: string; result: unknown }> {
   if (input.action === "workspace_symbols") {
     const existing = [...activeClients.entries()].find(
-      ([key, client]) => key.startsWith(`${path.resolve(input.workspaceRoot)}\0`) && !client.isClosed,
-    )?.[1]
+      ([key, entry]) => key.startsWith(`${path.resolve(input.workspaceRoot)}\0`) && !entry.client.isClosed,
+    )?.[1].client
     const client =
       existing ??
       (input.filePath
@@ -352,20 +380,18 @@ async function queryCodeIntelligence(input: {
 async function disposeWorkspace(workspaceRoot: string): Promise<void> {
   const prefix = `${path.resolve(workspaceRoot)}\0`
   const matching = [...activeClients.entries()].filter(([key]) => key.startsWith(prefix))
-  for (const [key, client] of matching) {
+  for (const [key, entry] of matching) {
     activeClients.delete(key)
-    await client.dispose().catch(() => undefined)
+    await entry.client.dispose().catch(() => undefined)
   }
+  if (activeClients.size === 0) stopIdleSweep()
 }
 
 async function disposeAll(): Promise<void> {
-  if (sweepTimer) {
-    clearInterval(sweepTimer)
-    sweepTimer = undefined
-  }
+  stopIdleSweep()
   const all = [...activeClients.values()]
   activeClients.clear()
-  await Promise.all(all.map((client) => client.dispose().catch(() => undefined)))
+  await Promise.all(all.map((entry) => entry.client.dispose().catch(() => undefined)))
 }
 
 export const LspManager = {

@@ -20,15 +20,6 @@ export function inlineBase64DataUrlSnippet(text: string, match: RegExpExecArray)
   return `inline_binary_omitted(kind=data_url offset=${match.index} media=${media} payload_chars=${payload.length})`
 }
 
-export function assertNoInlineBase64DataUrl(text: string, context: string): void {
-  const match = inlineBase64DataUrlMatch(text)
-  if (!match) return
-  throw new Error(
-    `${context}: refusing inline base64 data URL; projected prompts and persisted parts must reference stored attachments. ` +
-      `Offending snippet: ${inlineBase64DataUrlSnippet(text, match)}`,
-  )
-}
-
 export type InlineRawBase64PayloadMatch = {
   token: string
   index: number

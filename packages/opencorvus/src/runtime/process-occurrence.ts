@@ -158,6 +158,7 @@ function readProcessInstanceID(pid: number): string | undefined {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 4096,
+    timeout: 2_000,
   }).trim()
   return posixProcessInstanceIDFromStart(os.platform(), value)
 }

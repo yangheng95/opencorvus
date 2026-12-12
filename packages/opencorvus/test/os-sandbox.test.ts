@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { mkdtemp, rm, symlink } from "node:fs/promises"
+import http from "node:http"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import { Capability } from "../src/platform/capability"
@@ -233,6 +235,65 @@ describe("OS Sandbox policy, backend detection, and fail-closed wrapping (B1)", 
     const script = Sandbox.toPosixShellCommand(wrapped)
     expect(script.startsWith("exec '/usr/bin/bwrap' ")).toBe(true)
     expect(script).toContain("'--unshare-net'")
+  })
+
+  test("network proxy blocks DNS-rebinding SSRF to loopback/private/IPv6 link-local addresses on both HTTP and CONNECT", async () => {
+    expect(Sandbox.isPrivateOrLoopbackHost("fe80::1")).toBe(true)
+    expect(Sandbox.isPrivateOrLoopbackHost("fe90::1")).toBe(true)
+    expect(Sandbox.isPrivateOrLoopbackHost("febf::abcd")).toBe(true)
+    expect(Sandbox.isPrivateOrLoopbackHost("fec0::1")).toBe(false)
+
+    const proxy = await Sandbox.startSandboxNetworkProxy({
+      allowedDomains: ["rebind.example.com", "ipv6rebind.example.com"],
+      lookup: async (hostname) => {
+        if (hostname === "rebind.example.com") return [{ address: "127.0.0.1", family: 4 }]
+        if (hostname === "ipv6rebind.example.com") return [{ address: "fe90::1", family: 6 }]
+        return [{ address: "93.184.216.34", family: 4 }]
+      },
+    })
+    try {
+      // HTTP proxy request to domain resolving to 127.0.0.1 must be denied with 403.
+      const httpStatus = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = http.request(
+          {
+            host: "127.0.0.1",
+            port: proxy.port,
+            method: "GET",
+            path: "http://rebind.example.com/secret",
+            headers: { host: "rebind.example.com" },
+          },
+          (res) => {
+            let body = ""
+            res.setEncoding("utf8")
+            res.on("data", (chunk) => (body += chunk))
+            res.on("end", () => resolve({ status: res.statusCode ?? 0, body }))
+          },
+        )
+        req.on("error", reject)
+        req.end()
+      })
+      expect(httpStatus.status).toBe(403)
+      expect(httpStatus.body).toContain("private address")
+
+      // CONNECT tunnel to domain resolving to IPv6 link-local fe90::1 must be denied with 403.
+      const connectResp = await new Promise<string>((resolve, reject) => {
+        const sock = net.connect(proxy.port, "127.0.0.1", () => {
+          sock.write("CONNECT ipv6rebind.example.com:443 HTTP/1.1\r\nHost: ipv6rebind.example.com:443\r\n\r\n")
+        })
+        let data = ""
+        sock.setEncoding("utf8")
+        sock.on("data", (chunk) => (data += chunk))
+        sock.on("end", () => resolve(data))
+        sock.on("close", () => resolve(data))
+        sock.on("error", reject)
+      })
+      expect(connectResp).toContain("403 Forbidden")
+      expect(proxy.stats().blockedHosts).toContain("rebind.example.com")
+      expect(proxy.stats().blockedHosts).toContain("ipv6rebind.example.com")
+      expect(proxy.stats().allowedRequests).toBe(0)
+    } finally {
+      await proxy.close()
+    }
   })
 
   test("Capability.collect reports os_sandbox diagnostic item for opencorvus doctor", async () => {

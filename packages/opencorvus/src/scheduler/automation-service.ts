@@ -3143,7 +3143,9 @@ export namespace AutomationService {
 
   function startLeaseRenewTimer(renew: () => boolean): Disposable {
     if (leaseRenewTimerFactoryForTest) return leaseRenewTimerFactoryForTest(renew)
-    const timer = setInterval(renew, LEASE_RENEW_MS)
+    const timer = setInterval(() => {
+      if (!renew()) clearInterval(timer)
+    }, LEASE_RENEW_MS)
     timer.unref()
     return {
       [Symbol.dispose]() {

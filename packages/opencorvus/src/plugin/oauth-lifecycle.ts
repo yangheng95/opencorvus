@@ -1,4 +1,5 @@
 export const OAUTH_AUTHORIZATION_TIMEOUT_MS = 5 * 60 * 1000
+export const OAUTH_HTTP_REQUEST_TIMEOUT_MS = 30_000
 
 /** One device grant owns its requests and waits through expiry or disposal. */
 export class ManagedOAuthDeviceAuthorization {

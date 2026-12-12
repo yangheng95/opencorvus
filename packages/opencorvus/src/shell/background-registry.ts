@@ -17,14 +17,14 @@ export interface BackgroundProcessSnapshot {
   canAcceptInput: boolean
 }
 
-export interface BackgroundProcessReadResult {
+interface BackgroundProcessReadResult {
   snapshot: BackgroundProcessSnapshot
   output: string
   nextCursor: number
   truncated: boolean
 }
 
-export interface RegisterBackgroundProcessInput {
+interface RegisterBackgroundProcessInput {
   id: string
   sessionID: string
   pid: number | null
@@ -55,6 +55,7 @@ interface ManagedBackgroundProcess {
   stopFn: (reason: string) => Promise<number | null>
   writeInputFn?: (data: string, options?: { eof?: boolean }) => Promise<void>
   stdinClosed: boolean
+  stopping?: Promise<number | null>
   waiters: Set<() => void>
 }
 
@@ -117,7 +118,7 @@ function pruneSessionOverflow(sessionID: string) {
   }
 }
 
-export function register(input: RegisterBackgroundProcessInput) {
+function register(input: RegisterBackgroundProcessInput) {
   const entry: ManagedBackgroundProcess = {
     id: input.id,
     sessionID: input.sessionID,
@@ -169,7 +170,7 @@ export function register(input: RegisterBackgroundProcessInput) {
   }
 }
 
-export function list(sessionID: string): BackgroundProcessSnapshot[] {
+function list(sessionID: string): BackgroundProcessSnapshot[] {
   const ids = bySession.get(sessionID)
   if (!ids) return []
   return [...ids]
@@ -179,7 +180,7 @@ export function list(sessionID: string): BackgroundProcessSnapshot[] {
     .map(toSnapshot)
 }
 
-export function find(sessionID: string, identifier: string | number): ManagedBackgroundProcess | undefined {
+function find(sessionID: string, identifier: string | number): ManagedBackgroundProcess | undefined {
   const ids = bySession.get(sessionID)
   if (!ids) return undefined
   if (typeof identifier === "string") {
@@ -204,7 +205,7 @@ export function find(sessionID: string, identifier: string | number): ManagedBac
   return undefined
 }
 
-export async function readOutput(input: {
+async function readOutput(input: {
   sessionID: string
   processID: string | number
   cursor?: number
@@ -231,6 +232,7 @@ export async function readOutput(input: {
         resolve()
       }
       const timer = setTimeout(done, waitMs)
+      timer.unref?.()
       entry.waiters.add(done)
       input.abort?.addEventListener("abort", done, { once: true })
     })
@@ -253,7 +255,27 @@ export async function readOutput(input: {
   }
 }
 
-export async function writeInput(input: {
+function stopEntry(entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
+  if (!entry.stopping) {
+    entry.stopping = Promise.resolve()
+      .then(() => entry.stopFn(reason))
+      .then((exitCode) => {
+        if (entry.status === "running") {
+          entry.status = "stopped"
+          entry.exitCode = exitCode
+          entry.endedAt = Date.now()
+          notifyWaiters(entry)
+        }
+        return exitCode
+      })
+      .finally(() => {
+        entry.stopping = undefined
+      })
+  }
+  return entry.stopping
+}
+
+async function writeInput(input: {
   sessionID: string
   processID: string | number
   data: string
@@ -285,7 +307,7 @@ export async function writeInput(input: {
   })
 }
 
-export async function stop(input: {
+async function stop(input: {
   sessionID: string
   processID: string | number
   reason?: string
@@ -293,13 +315,7 @@ export async function stop(input: {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
   if (entry.status === "running") {
-    const exitCode = await entry.stopFn(input.reason ?? "process tool stop")
-    if (entry.status === "running") {
-      entry.status = "stopped"
-      entry.exitCode = exitCode
-      entry.endedAt = Date.now()
-      notifyWaiters(entry)
-    }
+    await stopEntry(entry, input.reason ?? "process tool stop")
   }
   let sliceStart = Math.max(0, entry.buffer.length - 8_192)
   if (splitsSurrogatePair(entry.buffer, sliceStart)) sliceStart++
@@ -311,7 +327,7 @@ export async function stop(input: {
   }
 }
 
-export async function disposeSession(sessionID: string): Promise<void> {
+async function disposeSession(sessionID: string): Promise<void> {
   const ids = bySession.get(sessionID)
   if (!ids) return
   const entries = [...ids]
@@ -324,10 +340,13 @@ export async function disposeSession(sessionID: string): Promise<void> {
   await Promise.allSettled(
     entries.map(async (entry) => {
       if (entry.status !== "running") return
-      await entry.stopFn("session disposed").catch(() => undefined)
-      entry.status = "stopped"
-      entry.endedAt = Date.now()
-      notifyWaiters(entry)
+      await stopEntry(entry, "session disposed").catch(() => {
+        if (entry.status === "running") {
+          entry.status = "stopped"
+          entry.endedAt = Date.now()
+          notifyWaiters(entry)
+        }
+      })
     }),
   )
 }

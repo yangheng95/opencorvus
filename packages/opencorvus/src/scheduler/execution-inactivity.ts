@@ -33,27 +33,34 @@ export async function createSchedulerExecutionInactivityFence(input: {
     throw new Error(`Invalid scheduler execution inactivity timeout ${configured}`)
   }
   const controller = new AbortController()
+  const signal = AbortSignal.any([...input.signals, controller.signal])
   let phase = input.initialPhase
   let timer: ReturnType<typeof setTimeout> | undefined
   let delegatedOwners = 0
-  const arm = () => {
+  let disposed = false
+  const clearTimer = () => {
     if (timer) clearTimeout(timer)
     timer = undefined
-    if (delegatedOwners > 0 || controller.signal.aborted) return
+  }
+  const arm = () => {
+    clearTimer()
+    if (disposed || delegatedOwners > 0 || signal.aborted) return
     timer = setTimeout(() => {
       controller.abort(new SchedulerExecutionInactivityError(input.occurrence, phase, configured))
     }, configured)
+    timer.unref?.()
   }
+  signal.addEventListener("abort", clearTimer, { once: true })
   arm()
   return {
-    signal: AbortSignal.any([...input.signals, controller.signal]),
+    signal,
     touch(nextPhase: string) {
-      if (controller.signal.aborted) return
+      if (disposed || signal.aborted) return
       phase = nextPhase
       arm()
     },
     async runDelegated<T>(nextPhase: string, run: () => Promise<T>): Promise<T> {
-      if (controller.signal.aborted) controller.signal.throwIfAborted()
+      if (signal.aborted) signal.throwIfAborted()
       phase = nextPhase
       delegatedOwners += 1
       arm()
@@ -65,8 +72,10 @@ export async function createSchedulerExecutionInactivityFence(input: {
       }
     },
     [Symbol.dispose]() {
-      if (timer) clearTimeout(timer)
-      timer = undefined
+      if (disposed) return
+      disposed = true
+      signal.removeEventListener("abort", clearTimer)
+      clearTimer()
     },
   }
 }

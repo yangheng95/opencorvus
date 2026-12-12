@@ -170,7 +170,10 @@ export async function recoverMissionProcessSession(
   const releaseLeaseOnAbort = () => releaseLease()
   deadline.signal.addEventListener("abort", releaseLeaseOnAbort, { once: true })
   const renewal = setInterval(() => {
-    if (deadline.signal.aborted) return
+    if (deadline.signal.aborted) {
+      clearInterval(renewal)
+      return
+    }
     try {
       const now = Date.now()
       renewControlLease({
@@ -182,6 +185,7 @@ export async function recoverMissionProcessSession(
         expiresAt: now + RECOVERY_LEASE_MS,
       })
     } catch (error) {
+      clearInterval(renewal)
       ownerAbort.abort(error)
     }
   }, RECOVERY_LEASE_MS / 3)

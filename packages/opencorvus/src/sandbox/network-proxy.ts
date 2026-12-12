@@ -1,17 +1,23 @@
+import type dns from "node:dns"
+import { lookup as dnsLookup } from "node:dns/promises"
 import http from "node:http"
 import net from "node:net"
 import type { AddressInfo } from "node:net"
 
-export interface SandboxNetworkProxyOptions {
+type ResolvedHostAddress = Readonly<{ address: string; family: 4 | 6 }>
+
+interface SandboxNetworkProxyOptions {
   /** Allowed hostnames: exact ('github.com') or wildcard subdomain ('*.github.com'). */
   allowedDomains: readonly string[]
   /** Optional override to permit loopback/private IP destinations (default false to prevent SSRF). */
   allowPrivateTargets?: boolean
   /** Upstream connection timeout in milliseconds (default 15_000). */
   connectTimeoutMs?: number
+  /** Optional DNS lookup override (for deterministic testing without external DNS). */
+  lookup?: (hostname: string) => Promise<readonly ResolvedHostAddress[]>
 }
 
-export interface SandboxNetworkProxyStats {
+interface SandboxNetworkProxyStats {
   allowedRequests: number
   blockedRequests: number
   blockedHosts: string[]
@@ -66,7 +72,7 @@ export function isPrivateOrLoopbackHost(hostname: string): boolean {
     if (
       lower === "::" ||
       lower === "::1" ||
-      lower.startsWith("fe80:") ||
+      /^fe[89ab][0-9a-f]:/.test(lower) ||
       lower.startsWith("fc") ||
       lower.startsWith("fd")
     ) {
@@ -119,10 +125,37 @@ function parseAuthority(authority: string, defaultPort: number): { host: string;
   }
 }
 
+function createPinnedLookup(pinned: ResolvedHostAddress): net.LookupFunction {
+  return ((
+    _hostname: string,
+    options: dns.LookupOptions | ((err: NodeJS.ErrnoException | null, address: string, family: number) => void),
+    callback?: (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void,
+  ) => {
+    const cb = typeof options === "function" ? options : callback!
+    if (typeof options === "object" && options !== null && options.all) {
+      ;(cb as unknown as (err: NodeJS.ErrnoException | null, addresses: dns.LookupAddress[]) => void)(null, [
+        { address: pinned.address, family: pinned.family },
+      ])
+      return
+    }
+    ;(cb as (err: NodeJS.ErrnoException | null, address: string, family: number) => void)(
+      null,
+      pinned.address,
+      pinned.family,
+    )
+  }) as net.LookupFunction
+}
+
 export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptions): Promise<SandboxNetworkProxy> {
   const allowedDomains = [...options.allowedDomains].map((item) => item.trim()).filter(Boolean)
   const connectTimeoutMs = options.connectTimeoutMs ?? 15_000
   const allowPrivateTargets = options.allowPrivateTargets === true
+  const lookupFn =
+    options.lookup ??
+    (async (hostname: string): Promise<readonly ResolvedHostAddress[]> => {
+      const results = await dnsLookup(hostname, { all: true })
+      return results.map((entry) => ({ address: entry.address, family: entry.family === 6 ? 6 : 4 }))
+    })
   const activeSockets = new Set<net.Socket>()
   let allowedRequests = 0
   let blockedRequests = 0
@@ -137,6 +170,36 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
   const recordBlocked = (host: string) => {
     blockedRequests += 1
     if (blockedHosts.size < 64) blockedHosts.add(host || "<invalid>")
+  }
+
+  const resolvePinnedTarget = async (
+    rawHost: string,
+  ): Promise<{ ok: true; pinned?: ResolvedHostAddress } | { ok: false; status: 403 | 502; message: string }> => {
+    const host = normalizeHostname(rawHost)
+    if (allowPrivateTargets || net.isIP(host) !== 0) {
+      return { ok: true }
+    }
+    let resolved: readonly ResolvedHostAddress[]
+    try {
+      resolved = await lookupFn(host)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      return { ok: false, status: 502, message: `Sandbox proxy DNS lookup failed for ${host}: ${message}` }
+    }
+    if (resolved.length === 0) {
+      return { ok: false, status: 502, message: `Sandbox proxy DNS lookup returned no addresses for ${host}` }
+    }
+    for (const candidate of resolved) {
+      if (isPrivateOrLoopbackHost(candidate.address)) {
+        recordBlocked(host)
+        return {
+          ok: false,
+          status: 403,
+          message: `Sandbox network policy denied host resolving to private address: ${host}`,
+        }
+      }
+    }
+    return { ok: true, pinned: resolved[0] }
   }
 
   const server = http.createServer((clientReq, clientRes) => {
@@ -162,39 +225,50 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
       clientRes.end(`Sandbox network policy denied host: ${target.hostname}`)
       return
     }
-    allowedRequests += 1
-    const headers: http.OutgoingHttpHeaders = { ...clientReq.headers }
-    delete headers["proxy-authorization"]
-    delete headers["proxy-connection"]
-    const upstream = http.request(
-      {
-        hostname: target.hostname,
-        port: target.port ? Number(target.port) : 80,
-        path: `${target.pathname}${target.search}`,
-        method: clientReq.method,
-        headers,
-        timeout: connectTimeoutMs,
-      },
-      (upstreamRes) => {
-        clientRes.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers)
-        upstreamRes.pipe(clientRes)
-      },
-    )
-    upstream.on("timeout", () => {
-      upstream.destroy(new Error("Upstream request timed out"))
-    })
-    upstream.on("error", (err) => {
-      if (!clientRes.headersSent) {
-        clientRes.writeHead(502, { "content-type": "text/plain" })
-        clientRes.end(`Sandbox proxy upstream error: ${err.message}`)
+    clientReq.pause()
+    void resolvePinnedTarget(target.hostname).then((resolution) => {
+      if (clientRes.destroyed || clientReq.destroyed) return
+      if (!resolution.ok) {
+        clientRes.writeHead(resolution.status, { "content-type": "text/plain" })
+        clientRes.end(resolution.message)
         return
       }
-      clientRes.destroy(err)
+      allowedRequests += 1
+      const headers: http.OutgoingHttpHeaders = { ...clientReq.headers }
+      delete headers["proxy-authorization"]
+      delete headers["proxy-connection"]
+      const upstream = http.request(
+        {
+          hostname: target.hostname,
+          port: target.port ? Number(target.port) : 80,
+          path: `${target.pathname}${target.search}`,
+          method: clientReq.method,
+          headers,
+          timeout: connectTimeoutMs,
+          ...(resolution.pinned ? { lookup: createPinnedLookup(resolution.pinned) } : {}),
+        },
+        (upstreamRes) => {
+          clientRes.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers)
+          upstreamRes.pipe(clientRes)
+        },
+      )
+      upstream.on("timeout", () => {
+        upstream.destroy(new Error("Upstream request timed out"))
+      })
+      upstream.on("error", (err) => {
+        if (!clientRes.headersSent) {
+          clientRes.writeHead(502, { "content-type": "text/plain" })
+          clientRes.end(`Sandbox proxy upstream error: ${err.message}`)
+          return
+        }
+        clientRes.destroy(err)
+      })
+      clientReq.on("error", () => {
+        if (!upstream.destroyed) upstream.destroy()
+      })
+      clientReq.pipe(upstream)
+      clientReq.resume()
     })
-    clientReq.on("error", () => {
-      if (!upstream.destroyed) upstream.destroy()
-    })
-    clientReq.pipe(upstream)
   })
 
   server.on("connection", trackSocket)
@@ -208,28 +282,48 @@ export async function startSandboxNetworkProxy(options: SandboxNetworkProxyOptio
       clientSocket.destroy()
       return
     }
-    allowedRequests += 1
-    const upstream = net.connect(authority.port, authority.host)
-    trackSocket(upstream)
-    upstream.setTimeout(connectTimeoutMs)
-    upstream.once("connect", () => {
-      upstream.setTimeout(0)
-      clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n")
-      if (head && head.length > 0) upstream.write(head)
-      upstream.pipe(clientSocket)
-      clientSocket.pipe(upstream)
-    })
-    const fail = (message: string) => {
-      if (!clientSocket.destroyed) {
-        clientSocket.write(`HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${message}\r\n`)
+    void resolvePinnedTarget(authority.host).then((resolution) => {
+      if (clientSocket.destroyed) return
+      if (!resolution.ok) {
+        const statusLine = resolution.status === 403 ? "403 Forbidden" : "502 Bad Gateway"
+        clientSocket.write(`HTTP/1.1 ${statusLine}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${resolution.message}\r\n`)
         clientSocket.destroy()
+        return
       }
-      if (!upstream.destroyed) upstream.destroy()
-    }
-    upstream.once("timeout", () => fail("Sandbox proxy CONNECT timed out"))
-    upstream.once("error", (err) => fail(`Sandbox proxy CONNECT failed: ${err.message}`))
-    clientSocket.once("error", () => {
-      if (!upstream.destroyed) upstream.destroy()
+      allowedRequests += 1
+      const upstream = net.connect(
+        resolution.pinned
+          ? {
+              host: authority.host,
+              port: authority.port,
+              lookup: createPinnedLookup(resolution.pinned),
+            }
+          : {
+              host: authority.host,
+              port: authority.port,
+            },
+      )
+      trackSocket(upstream)
+      upstream.setTimeout(connectTimeoutMs)
+      upstream.once("connect", () => {
+        upstream.setTimeout(0)
+        clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+        if (head && head.length > 0) upstream.write(head)
+        upstream.pipe(clientSocket)
+        clientSocket.pipe(upstream)
+      })
+      const fail = (message: string) => {
+        if (!clientSocket.destroyed) {
+          clientSocket.write(`HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${message}\r\n`)
+          clientSocket.destroy()
+        }
+        if (!upstream.destroyed) upstream.destroy()
+      }
+      upstream.once("timeout", () => fail("Sandbox proxy CONNECT timed out"))
+      upstream.once("error", (err) => fail(`Sandbox proxy CONNECT failed: ${err.message}`))
+      clientSocket.once("error", () => {
+        if (!upstream.destroyed) upstream.destroy()
+      })
     })
   })
 

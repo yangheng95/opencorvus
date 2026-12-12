@@ -110,6 +110,50 @@ describe("Harness Round 3: full closure verification", () => {
     expect(rendered).toContain("## Lesson")
     expect(rendered).toContain("Always run bun run check:module-topology")
     expect(rendered).toContain("Authorization: <redacted>")
+
+    // Exact section heading match (must not inject "## Bugs" under "## Bugs and Fixes")
+    // and serialized concurrent appends without losing any entry.
+    await MemoryInjection.appendWorkspaceMemoryEntry({
+      entry: "Existing detailed bug note",
+      section: "Bugs and Fixes",
+      workspaceRoot: project.path,
+    })
+    await Promise.all([
+      MemoryInjection.appendWorkspaceMemoryEntry({
+        entry: "Concise bug A",
+        section: "Bugs",
+        workspaceRoot: project.path,
+      }),
+      MemoryInjection.appendWorkspaceMemoryEntry({
+        entry: "Concise bug B",
+        section: "Bugs",
+        workspaceRoot: project.path,
+      }),
+      MemoryInjection.appendWorkspaceMemoryEntry({
+        entry: "Concise bug C",
+        section: "Bugs",
+        workspaceRoot: project.path,
+      }),
+    ])
+    const afterConcurrent = await MemoryInjection.readWorkspaceMemoryMarkdown(project.path)
+    expect(afterConcurrent).toContain("## Bugs and Fixes\n- Existing detailed bug note")
+    expect(afterConcurrent).toContain("## Bugs\n")
+    expect(afterConcurrent).toContain("- Concise bug A")
+    expect(afterConcurrent).toContain("- Concise bug B")
+    expect(afterConcurrent).toContain("- Concise bug C")
+
+    // Multi-byte UTF-8 CJK truncation stays strictly within the 25 KiB byte budget.
+    const memoryFile = path.join(project.path, ".opencorvus", "MEMORY.md")
+    const cjkLine = "中文测试记忆条目".repeat(100)
+    await writeFile(memoryFile, `${cjkLine}\n`.repeat(12), "utf8")
+    const bounded = await MemoryInjection.readWorkspaceMemoryMarkdown(project.path)
+    expect(bounded).toBeDefined()
+    expect(bounded).toContain("[Truncated to first 200 lines / 25600 bytes; read .opencorvus/MEMORY.md for full notes.]")
+    const bodyOnly = bounded!
+      .replace(/^## Workspace \.opencorvus\/MEMORY\.md\n\n/, "")
+      .split("\n\n[Truncated to first")[0]!
+    expect(Buffer.byteLength(bodyOnly, "utf8")).toBeLessThanOrEqual(25 * 1024)
+    expect(bodyOnly.includes("\uFFFD")).toBe(false)
   })
 
   test("SessionRewind.rewindAndFork reverts workspace files and forks a clean conversation at targetMessageID", async () => {

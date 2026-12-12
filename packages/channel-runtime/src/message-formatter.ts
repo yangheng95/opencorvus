@@ -3,7 +3,7 @@ export const BOT_MESSAGE_LIMIT = 3900
 
 type Env = Record<string, string | undefined>
 
-export type ToolInput = {
+type ToolInput = {
   command?: string
   filePath?: string
   name?: string

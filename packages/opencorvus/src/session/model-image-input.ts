@@ -25,13 +25,13 @@ const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution
 
 const BLANK_MARGIN_CROP_THRESHOLD = 10
 
-export interface ImageDimensions {
+interface ImageDimensions {
   width: number
   height: number
   format: "png" | "jpeg" | "webp"
 }
 
-export interface ModelImageBlankMarginCrop {
+interface ModelImageBlankMarginCrop {
   originalWidth: number
   originalHeight: number
   width: number
@@ -40,7 +40,7 @@ export interface ModelImageBlankMarginCrop {
   trimOffsetTop?: number
 }
 
-export interface ModelImageResize {
+interface ModelImageResize {
   inputWidth: number
   inputHeight: number
   width: number
@@ -50,7 +50,7 @@ export interface ModelImageResize {
   maxPixels: number
 }
 
-export interface PreparedModelImageInput {
+interface PreparedModelImageInput {
   mime: string
   bytes: Buffer
   dimensions?: ImageDimensions
@@ -91,7 +91,7 @@ export function readModelImageDimensions(bytes: Buffer): ImageDimensions | undef
   return readPngDimensions(bytes) ?? readJpegDimensions(bytes) ?? readWebpDimensions(bytes)
 }
 
-export function assertModelImageInputWithinLimits(input: {
+function assertModelImageInputWithinLimits(input: {
   mime: string
   bytes: Buffer
   source: string

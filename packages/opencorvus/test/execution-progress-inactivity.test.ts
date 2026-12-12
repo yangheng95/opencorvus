@@ -178,4 +178,55 @@ describe("execution progress inactivity configuration ownership", () => {
       getGlobal.mockRestore()
     }
   })
+
+  test("rejects runDelegated immediately on an already-aborted external signal and never rearms after disposal", async () => {
+    const getGlobal = spyOn(EngineConfig, "getGlobal").mockResolvedValue({
+      ...EngineConfig.defaults,
+      activity: { ...EngineConfig.defaults.activity, execution_progress_idle_ms: 25 },
+    })
+    try {
+      const upstream = new AbortController()
+      const upstreamError = new Error("lease fence lost")
+      upstream.abort(upstreamError)
+      using abortedFence = await createSchedulerExecutionInactivityFence({
+        occurrence: "Automation fire external-abort-contract",
+        signals: [upstream.signal],
+        initialPhase: "claimed",
+        configurationOwner: "global",
+      })
+      let ran = false
+      const caught = await abortedFence
+        .runDelegated("should-not-run", async () => {
+          ran = true
+          return "unreachable"
+        })
+        .catch((error) => error)
+      expect(caught).toBe(upstreamError)
+      expect(ran).toBe(false)
+
+      // Post-dispose touch() and late runDelegated finally must not re-arm the inactivity timer.
+      const disposedFence = await createSchedulerExecutionInactivityFence({
+        occurrence: "Automation fire post-dispose-contract",
+        signals: [],
+        initialPhase: "claimed",
+        configurationOwner: "global",
+      })
+      let releaseDelegated!: () => void
+      const delegated = disposedFence.runDelegated(
+        "in-flight",
+        () =>
+          new Promise<string>((resolve) => {
+            releaseDelegated = () => resolve("done")
+          }),
+      )
+      disposedFence[Symbol.dispose]()
+      disposedFence.touch("late-touch")
+      releaseDelegated()
+      expect(await delegated).toBe("done")
+      await Bun.sleep(60)
+      expect(disposedFence.signal.aborted).toBe(false)
+    } finally {
+      getGlobal.mockRestore()
+    }
+  })
 })

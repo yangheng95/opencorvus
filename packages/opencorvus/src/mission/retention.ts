@@ -246,7 +246,10 @@ export async function resumeMissionDeleteRetention(input: {
   const deadline = abortAfterAny(120_000, owner.signal, ...(input.signal ? [input.signal] : []))
   let renewalFailure: unknown
   const renewal = setInterval(() => {
-    if (renewalFailure) return
+    if (renewalFailure || deadline.signal.aborted) {
+      clearInterval(renewal)
+      return
+    }
     try {
       const now = Date.now()
       renewControlLease({
@@ -259,6 +262,7 @@ export async function resumeMissionDeleteRetention(input: {
       })
     } catch (error) {
       renewalFailure = error
+      clearInterval(renewal)
       owner.abort(error)
     }
   }, renewalMilliseconds)

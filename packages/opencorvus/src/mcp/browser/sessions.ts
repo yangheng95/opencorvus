@@ -6,7 +6,7 @@ type Browser = any
 type BrowserContext = any
 type Page = any
 
-export type ToolCallEntry = {
+type ToolCallEntry = {
   tool: string
   at: number
   ms: number
@@ -14,9 +14,9 @@ export type ToolCallEntry = {
   args: Record<string, unknown>
 }
 
-export type PerfMode = "close" | "silent" | "per_tool"
+type PerfMode = "close" | "silent" | "per_tool"
 
-export type PerfSnap = {
+type PerfSnap = {
   failListLen: number
   slowListLen: number
   longListLen: number
@@ -29,9 +29,9 @@ export type BrowserDiagnostics = {
   httpErrors: Array<{ url: string; status: number; statusText: string; resourceType: string }>
 }
 
-export type DialogPolicy = { action: "dismiss" | "accept"; promptText?: string }
+type DialogPolicy = { action: "dismiss" | "accept"; promptText?: string }
 
-export type DialogEntry = {
+type DialogEntry = {
   at: number
   type: string
   message: string
@@ -40,14 +40,14 @@ export type DialogEntry = {
   url: string
 }
 
-export type DownloadEntry = {
+type DownloadEntry = {
   at: number
   suggestedFilename: string
   path: string
   url: string
 }
 
-export type SessionTermination = {
+type SessionTermination = {
   sessionId: string
   profileId: string
   reason: "page_closed" | "context_closed" | "browser_disconnected" | "destroyed"
@@ -56,7 +56,7 @@ export type SessionTermination = {
   message: string
 }
 
-export type PreserveProfile = "30s" | "30min" | "2h" | "1d" | undefined
+type PreserveProfile = "30s" | "30min" | "2h" | "1d" | undefined
 
 type Profile = {
   context: BrowserContext
@@ -96,7 +96,7 @@ type PageSessionOpts = {
   perfMode: PerfMode
 }
 
-export type TabInfo = {
+type TabInfo = {
   index: number
   sessionId: string
   profileId: string
@@ -243,9 +243,9 @@ export const resolveBrowserMcpHeadless = (
   return platform === "linux" && !env.DISPLAY?.trim() && !env.WAYLAND_DISPLAY?.trim()
 }
 
-export type BrowserMcpConnectionMode = "cdp" | "isolated"
+type BrowserMcpConnectionMode = "cdp" | "isolated"
 
-export type BrowserMcpConnectionConfig =
+type BrowserMcpConnectionConfig =
   | { mode: "cdp"; endpointURL: string }
   | { mode: "cdp"; channel: "chrome" }
   | { mode: "isolated"; headless: boolean }
@@ -394,7 +394,7 @@ const acquireBrowser = async (): Promise<BrowserMcpConnection> => {
   return browserLaunch
 }
 
-export type SessionCreateOpts = {
+type SessionCreateOpts = {
   profileId?: string
   viewport?: { width: number; height: number }
   userAgent?: string
@@ -1165,10 +1165,17 @@ export const diffPerfText = (sessionId: string, snap: PerfSnap, toolName: string
   return parts.length > 0 ? `[perf/${toolName}] ${parts.join("; ")}` : null
 }
 
+let cleanupSweepRunning = false
+let browserShuttingDown = false
+
 setInterval(() => {
+  if (cleanupSweepRunning || browserShuttingDown) return
+  cleanupSweepRunning = true
+  const generation = browserShutdownGeneration
   void (async () => {
     const cutoff = Date.now() - SESSION_TIMEOUT_MS
-    for (const [id, session] of sessions) {
+    for (const [id, session] of [...sessions.entries()]) {
+      if (browserShuttingDown || generation !== browserShutdownGeneration) return
       if (session.lastActive < cutoff) {
         try {
           await destroySession(id)
@@ -1178,18 +1185,24 @@ setInterval(() => {
         }
       }
     }
-    for (const [id, profile] of profiles) {
+    for (const [id, profile] of [...profiles.entries()]) {
+      if (browserShuttingDown || generation !== browserShutdownGeneration) return
       if (profile.sessionIds.size === 0 && profile.expiresAt && profile.expiresAt <= Date.now()) {
         await closeExpiredProfile(id, profile, Date.now())
         log(`profile expired  ${id}`)
       }
     }
-  })().catch((error) => {
-    log(`session cleanup failed  ${error instanceof Error ? error.message : String(error)}`)
-  })
+  })()
+    .catch((error) => {
+      log(`session cleanup failed  ${error instanceof Error ? error.message : String(error)}`)
+    })
+    .finally(() => {
+      cleanupSweepRunning = false
+    })
 }, 60_000).unref()
 
 export const shutdownBrowserSessions = async () => {
+  browserShuttingDown = true
   browserShutdownGeneration++
   const pendingLaunch = browserLaunch
   try {
@@ -1236,6 +1249,7 @@ export const shutdownBrowserSessions = async () => {
     browser = null
     browserConnection = null
     browserLaunch = null
+    browserShuttingDown = false
   }
 }
 // This module owns Browser resources, never process termination. Its

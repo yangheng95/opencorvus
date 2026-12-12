@@ -92,6 +92,7 @@ function waitForRetry(signal: AbortSignal): Promise<void> {
       signal.removeEventListener("abort", onAbort)
       resolve()
     }, SATURATED_RETRY_MS)
+    timer.unref?.()
     const onAbort = () => {
       if (settled) return
       settled = true
@@ -152,6 +153,7 @@ export namespace DurableExecutionCapacity {
         if (!renewed) throw new Error(`Physical capacity slot ${row!.slot} lost its lease fence`)
         row = { ...row!, expires_at: renewed.expiresAt }
       } catch (error) {
+        clearInterval(renewTimer)
         controller.abort(error)
       }
     }, RENEW_MS)

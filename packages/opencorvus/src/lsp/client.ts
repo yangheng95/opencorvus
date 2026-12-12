@@ -463,13 +463,10 @@ export class LspClient {
     this.disposePromise = (async () => {
       if (!this.closed && !this.exited && this.proc?.stdin) {
         try {
-          await Promise.race([
-            this.sendRequest("shutdown", null, 800).catch(() => undefined),
-            new Promise((resolve) => setTimeout(resolve, 800)),
-          ])
+          await raceWithTimeout(this.sendRequest("shutdown", null, 800).catch(() => undefined), 800)
           if (!this.closed && !this.exited && this.proc?.stdin) {
             this.sendNotification("exit", null)
-            await Promise.race([this.writeQueue, new Promise((resolve) => setTimeout(resolve, 200))])
+            await raceWithTimeout(this.writeQueue, 200)
           }
         } catch {}
       }
@@ -478,13 +475,28 @@ export class LspClient {
       if (!proc) return
       await proc.stdin?.close().catch(() => undefined)
       if (!this.exited) {
-        await Promise.race([proc.exited.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 400))])
+        await raceWithTimeout(proc.exited.catch(() => undefined), 400)
       }
       if (!this.exited) {
         await proc.terminate().catch(() => undefined)
-        await Promise.race([proc.exited.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 1_500))])
+        await raceWithTimeout(proc.exited.catch(() => undefined), 1_500)
       }
     })()
     return this.disposePromise
+  }
+}
+
+async function raceWithTimeout(promise: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms)
+        timer.unref?.()
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }

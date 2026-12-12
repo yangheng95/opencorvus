@@ -38,7 +38,11 @@ export async function handlePluginAuth(
       ],
     })
     if (promptRuntime.isCancel(method)) throw new UI.CancelledError()
-    index = parseInt(method)
+    const parsedIndex = Number.parseInt(method, 10)
+    if (!Number.isInteger(parsedIndex) || parsedIndex < 0 || parsedIndex >= plugin.auth.methods.length) {
+      throw new Error(`Invalid login method selection: ${method}`)
+    }
+    index = parsedIndex
   }
   const method = plugin.auth.methods[index]
 
@@ -235,10 +239,6 @@ export const AuthLoginCommand = cmd({
         UI.empty()
         prompts.intro("Add credential")
         if (args.url) {
-          const wellknown = await fetch(`${args.url}/.well-known/opencorvus`).then((x) => x.json() as any)
-          if (wellknown?.auth?.command) {
-            throw new Error("Remote well-known auth commands are disabled; configure provider credentials locally.")
-          }
           throw new Error("Remote well-known auth is unsupported; configure provider credentials locally.")
         }
         const config = await Config.get()

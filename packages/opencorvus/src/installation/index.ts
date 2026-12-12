@@ -292,11 +292,17 @@ export namespace Installation {
   export const USER_AGENT = `opencorvus/${VERSION} (${CHANNEL}; ${Flag.OPENCORVUS_CLIENT})`
 
   export async function latest() {
-    return fetch("https://api.github.com/repos/yangheng95/opencorvus/releases/latest")
-      .then((res) => {
-        if (!res.ok) throw new Error(res.statusText)
-        return res.json()
-      })
-      .then((data: any) => data.tag_name.replace(/^v/, ""))
+    const res = await fetch("https://api.github.com/repos/yangheng95/opencorvus/releases/latest", {
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!res.ok) {
+      await res.body?.cancel?.().catch(() => undefined)
+      throw new Error(res.statusText || `HTTP ${res.status}`)
+    }
+    const data = (await res.json()) as { tag_name?: unknown }
+    if (typeof data?.tag_name !== "string" || !data.tag_name.trim()) {
+      throw new Error("Latest release response did not include a valid tag_name")
+    }
+    return data.tag_name.replace(/^v/, "")
   }
 }

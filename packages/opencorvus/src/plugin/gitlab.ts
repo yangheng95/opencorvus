@@ -5,7 +5,12 @@ import { createServer } from "node:http"
 import crypto from "node:crypto"
 import open from "open"
 import z from "zod"
-import { ManagedOAuthCallbackOwner, ManagedOAuthListenerOwner, type OAuthCallbackLease } from "./oauth-lifecycle"
+import {
+  ManagedOAuthCallbackOwner,
+  ManagedOAuthListenerOwner,
+  OAUTH_HTTP_REQUEST_TIMEOUT_MS,
+  type OAuthCallbackLease,
+} from "./oauth-lifecycle"
 
 const CLIENT_ID =
   process.env.GITLAB_OAUTH_CLIENT_ID ?? "1d89f9fdb23ee96d4e603201f6861dab6e143c5c3c00469a018a2d94bdc03d4e"
@@ -249,8 +254,11 @@ export async function GitlabAuthPlugin(input: PluginInput): Promise<Hooks> {
             if (!key) return { type: "failed" as const }
             const instanceUrl = normalizeInstanceUrl(inputs.instanceUrl)
             const response = await fetch(`${instanceUrl}/api/v4/user`, {
+              signal: AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
               headers: { Authorization: `Bearer ${key}` },
-            })
+            }).catch(() => undefined)
+            if (!response) return { type: "failed" as const }
+            await response.body?.cancel?.().catch(() => undefined)
             if (!response.ok) return { type: "failed" as const }
             return { type: "success" as const, key, metadata: { instanceUrl } }
           },

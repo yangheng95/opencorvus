@@ -11,6 +11,7 @@ import { escapeHtml } from "@/util/html"
 import {
   ManagedOAuthDeviceAuthorization,
   OAUTH_AUTHORIZATION_TIMEOUT_MS,
+  OAUTH_HTTP_REQUEST_TIMEOUT_MS,
   ManagedOAuthCallbackOwner,
   ManagedOAuthListenerOwner,
   type OAuthCallbackLease,
@@ -145,6 +146,7 @@ async function exchangeCodeForTokens(
     }).toString(),
   })
   if (!response.ok) {
+    await response.body?.cancel?.().catch(() => undefined)
     throw new Error(`Token exchange failed: ${response.status}`)
   }
   return response.json()
@@ -152,6 +154,7 @@ async function exchangeCodeForTokens(
 
 async function refreshAccessToken(refreshToken: string, issuer = ISSUER): Promise<TokenResponse> {
   const response = await fetch(`${issuer}/oauth/token`, {
+    signal: AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -161,6 +164,7 @@ async function refreshAccessToken(refreshToken: string, issuer = ISSUER): Promis
     }).toString(),
   })
   if (!response.ok) {
+    await response.body?.cancel?.().catch(() => undefined)
     throw new Error(`Token refresh failed: ${response.status}`)
   }
   return response.json()
@@ -609,14 +613,17 @@ export async function CodexAuthPlugin(
               body: JSON.stringify({ client_id: CLIENT_ID }),
             })
 
-            if (!deviceResponse.ok) throw new Error("Failed to initiate device authorization")
+            if (!deviceResponse.ok) {
+              await deviceResponse.body?.cancel?.().catch(() => undefined)
+              throw new Error("Failed to initiate device authorization")
+            }
 
             const deviceData = (await deviceResponse.json()) as {
               device_auth_id: string
               user_code: string
               interval: string
             }
-            const interval = Math.max(parseInt(deviceData.interval) || 5, 1) * 1000
+            const interval = Math.max(Number.parseInt(deviceData.interval, 10) || 5, 1) * 1000
 
             const lifetime = new ManagedOAuthDeviceAuthorization()
             return {

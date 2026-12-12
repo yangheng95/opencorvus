@@ -7,6 +7,7 @@ import { escapeHtml } from "@/util/html"
 import {
   ManagedOAuthDeviceAuthorization,
   OAUTH_AUTHORIZATION_TIMEOUT_MS,
+  OAUTH_HTTP_REQUEST_TIMEOUT_MS,
   ManagedOAuthCallbackOwner,
   ManagedOAuthListenerOwner,
   type OAuthCallbackLease,
@@ -175,6 +176,7 @@ async function exchangeCodeForTokens(
 
 async function refreshAccessToken(refreshToken: string, options: XaiAuthPluginOptions = {}): Promise<TokenResponse> {
   const response = await fetch(options.tokenUrl ?? TOKEN_URL, {
+    signal: AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
     method: "POST",
     headers: authHeaders(),
     body: new URLSearchParams({

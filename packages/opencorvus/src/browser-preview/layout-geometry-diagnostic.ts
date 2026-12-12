@@ -17,16 +17,16 @@ import { throwAfterBrowserPreviewPublicationCleanup } from "./publication-cleanu
 import { BrowserPreviewRegionBox, BrowserPreviewRegionLocator } from "./region-schema"
 import { browserPreviewViewportByID, BrowserPreviewViewportID } from "./viewport"
 
-export const BrowserPreviewLayoutGeometryWidthSample = z
+const BrowserPreviewLayoutGeometryWidthSample = z
   .object({
     id: z.string().min(1),
     width: z.number().int().positive(),
     height: z.number().int().positive().optional(),
   })
   .strict()
-export type BrowserPreviewLayoutGeometryWidthSample = z.infer<typeof BrowserPreviewLayoutGeometryWidthSample>
+type BrowserPreviewLayoutGeometryWidthSample = z.infer<typeof BrowserPreviewLayoutGeometryWidthSample>
 
-export const BrowserPreviewLayoutGeometryRegion = z
+const BrowserPreviewLayoutGeometryRegion = z
   .object({
     regionID: z.string().min(1),
     locator: BrowserPreviewRegionLocator,
@@ -34,9 +34,9 @@ export const BrowserPreviewLayoutGeometryRegion = z
     sourceRefs: z.array(z.string().min(1)).default([]),
   })
   .strict()
-export type BrowserPreviewLayoutGeometryRegion = z.infer<typeof BrowserPreviewLayoutGeometryRegion>
+type BrowserPreviewLayoutGeometryRegion = z.infer<typeof BrowserPreviewLayoutGeometryRegion>
 
-export const BrowserPreviewLayoutGeometryAlignmentEdge = z.enum([
+const BrowserPreviewLayoutGeometryAlignmentEdge = z.enum([
   "left",
   "right",
   "top",
@@ -46,16 +46,16 @@ export const BrowserPreviewLayoutGeometryAlignmentEdge = z.enum([
   "width",
   "height",
 ])
-export type BrowserPreviewLayoutGeometryAlignmentEdge = z.infer<typeof BrowserPreviewLayoutGeometryAlignmentEdge>
+type BrowserPreviewLayoutGeometryAlignmentEdge = z.infer<typeof BrowserPreviewLayoutGeometryAlignmentEdge>
 
-export const BrowserPreviewLayoutGeometryAlignmentGroup = z
+const BrowserPreviewLayoutGeometryAlignmentGroup = z
   .object({
     id: z.string().min(1),
     regionIDs: z.array(z.string().min(1)).min(2),
     edges: z.array(BrowserPreviewLayoutGeometryAlignmentEdge).min(1),
   })
   .strict()
-export type BrowserPreviewLayoutGeometryAlignmentGroup = z.infer<typeof BrowserPreviewLayoutGeometryAlignmentGroup>
+type BrowserPreviewLayoutGeometryAlignmentGroup = z.infer<typeof BrowserPreviewLayoutGeometryAlignmentGroup>
 
 export const BrowserPreviewLayoutGeometryDiagnosticRequest = z
   .object({
@@ -123,7 +123,7 @@ type BrowserPreviewLayoutGeometryRegionDescriptor = {
   sourceRefs: string[]
 }
 
-export type BrowserPreviewLayoutGeometryRegionSample = BrowserPreviewLayoutGeometryRegionDescriptor &
+type BrowserPreviewLayoutGeometryRegionSample = BrowserPreviewLayoutGeometryRegionDescriptor &
   (
     | {
         status: "failed"
@@ -171,14 +171,14 @@ export type BrowserPreviewLayoutGeometryRegionSample = BrowserPreviewLayoutGeome
       }
   ) & { sourceDelta?: BrowserPreviewLayoutGeometrySourceDelta }
 
-export type BrowserPreviewLayoutGeometrySourceDelta = {
+type BrowserPreviewLayoutGeometrySourceDelta = {
   sizeDelta: { width: number; height: number }
   edgeDelta: { left: number; right: number; top: number; bottom: number }
   scale: { x: number; y: number; uniformDelta: number }
   centerDelta: { x: number; y: number }
 }
 
-export type BrowserPreviewLayoutGeometryWidthBehavior = {
+type BrowserPreviewLayoutGeometryWidthBehavior = {
   regionID: string
   fromSampleID: string
   toSampleID: string
@@ -190,7 +190,7 @@ export type BrowserPreviewLayoutGeometryWidthBehavior = {
   rightEdgeDelta?: number
 }
 
-export type BrowserPreviewLayoutGeometryAlignmentSummary = {
+type BrowserPreviewLayoutGeometryAlignmentSummary = {
   sampleID: string
   groupID: string
   edge: BrowserPreviewLayoutGeometryAlignmentEdge
@@ -203,7 +203,7 @@ export type BrowserPreviewLayoutGeometryAlignmentSummary = {
   spread?: number
 }
 
-export type BrowserPreviewLayoutGeometrySample = {
+type BrowserPreviewLayoutGeometrySample = {
   sampleID: string
   primary: boolean
   viewport: { width: number; height: number }
@@ -453,7 +453,7 @@ function requireUniqueBrowserPreviewLayoutRequest(input: CaptureLayoutGeometryIn
   }
 }
 
-export function attachSourceDelta(
+function attachSourceDelta(
   region: BrowserPreviewLayoutGeometryRegionSample,
 ): BrowserPreviewLayoutGeometryRegionSample {
   if (region.status !== "captured" || !region.borderBox || !region.sourceBBox) return region
@@ -463,7 +463,7 @@ export function attachSourceDelta(
   }
 }
 
-export function computeSourceDelta(
+function computeSourceDelta(
   source: BrowserPreviewRegionBox,
   implementation: BrowserPreviewRegionBox,
 ): BrowserPreviewLayoutGeometrySourceDelta {
@@ -496,7 +496,7 @@ export function computeSourceDelta(
   }
 }
 
-export function summarizeWidthBehavior(
+function summarizeWidthBehavior(
   samples: BrowserPreviewLayoutGeometrySample[],
 ): BrowserPreviewLayoutGeometryWidthBehavior[] {
   const primary = samples.find((sample) => sample.primary)
@@ -524,7 +524,7 @@ export function summarizeWidthBehavior(
   return out
 }
 
-export function summarizeAlignmentGroups(
+function summarizeAlignmentGroups(
   samples: BrowserPreviewLayoutGeometrySample[],
   groups: readonly BrowserPreviewLayoutGeometryAlignmentGroup[],
 ): BrowserPreviewLayoutGeometryAlignmentSummary[] {

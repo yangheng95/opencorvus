@@ -239,7 +239,10 @@ export async function settleBuildObservationCleanup(input: {
   const owner = new AbortController()
   let renewalFailure: unknown
   const renewal = setInterval(() => {
-    if (renewalFailure) return
+    if (renewalFailure) {
+      clearInterval(renewal)
+      return
+    }
     try {
       const now = Date.now()
       ;(options?.renewLease ?? renewControlLease)({
@@ -252,6 +255,7 @@ export async function settleBuildObservationCleanup(input: {
       })
     } catch (error) {
       renewalFailure = error
+      clearInterval(renewal)
       owner.abort(error)
     }
   }, options?.renewalMilliseconds ?? 40_000)

@@ -82,12 +82,16 @@ export function taskContainerRuntimeStateError(input: {
   )
 }
 
+const DEFAULT_CONTROL_COMMAND_TIMEOUT_MS = 30_000
+
 async function controlCommand(input: {
   executable: string
   args: string[]
   cwd: string
   env: NodeJS.ProcessEnv
+  timeoutMs?: number
 }): Promise<OciTaskContainerControlResult> {
+  const timeoutMs = input.timeoutMs ?? DEFAULT_CONTROL_COMMAND_TIMEOUT_MS
   const child = spawn(input.executable, input.args, {
     cwd: input.cwd,
     env: input.env,
@@ -97,14 +101,35 @@ async function controlCommand(input: {
   })
   let stdout = ""
   let stderr = ""
+  let timedOut = false
   child.stdout.setEncoding("utf8")
   child.stderr.setEncoding("utf8")
   child.stdout.on("data", (chunk) => (stdout += String(chunk)))
   child.stderr.on("data", (chunk) => (stderr += String(chunk)))
-  const result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
-    child.once("error", reject)
-    child.once("exit", (code, signal) => resolve({ code, signal }))
-  })
+  const timer = setTimeout(() => {
+    timedOut = true
+    try {
+      child.kill("SIGKILL")
+    } catch {
+      // Child already exited.
+    }
+  }, timeoutMs)
+  timer.unref?.()
+  let result: { code: number | null; signal: NodeJS.Signals | null }
+  try {
+    result = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+      child.once("error", reject)
+      // Wait for "close" rather than "exit" so stdout/stderr pipe buffers flush completely.
+      child.once("close", (code, signal) => resolve({ code, signal }))
+    })
+  } finally {
+    clearTimeout(timer)
+  }
+  if (timedOut) {
+    throw new OciTaskContainerUnavailableError(
+      `Execution Capsule control command ${input.executable} timed out after ${timeoutMs}ms: ${stderr.trim()}`,
+    )
+  }
   if (result.signal) {
     throw new OciTaskContainerUnavailableError(
       `Execution Capsule control command ${input.executable} exited by ${result.signal}: ${stderr.trim()}`,

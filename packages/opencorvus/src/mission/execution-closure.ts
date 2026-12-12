@@ -1169,7 +1169,10 @@ async function settleMissionClosing(
   const deadline = abortAfterAny(120_000, owner.signal, ...(signal ? [signal] : []))
   let renewalFailure: unknown
   const renewal = setInterval(() => {
-    if (renewalFailure) return
+    if (renewalFailure || deadline.signal.aborted) {
+      clearInterval(renewal)
+      return
+    }
     try {
       const now = Date.now()
       renewControlLease({
@@ -1182,6 +1185,7 @@ async function settleMissionClosing(
       })
     } catch (error) {
       renewalFailure = error
+      clearInterval(renewal)
       owner.abort(error)
     }
   }, 40_000)
