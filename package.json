@@ -118,7 +118,7 @@
     "@opencorvus-ai/script": "workspace:*",
     "@opencorvus-ai/sdk": "workspace:*",
     "luxon": "catalog:",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "typescript": "catalog:"
   },
   "repository": {
@@ -186,7 +186,7 @@
     "proxy-addr": "2.0.8",
     "qs": "6.16.1",
     "seroval": "1.6.11",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "smol-toml": "1.9.0",
     "socket.io-parser": "4.2.7",
     "source-map-js": "1.2.2",

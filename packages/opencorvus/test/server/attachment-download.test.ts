@@ -126,6 +126,36 @@ test("image generation reports its named HTTP failure while original bytes and s
   })
 })
 
+test("concurrent thumbnail decodes preserve both error identities and the next healthy image", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const projectID = Instance.project.id
+    const png = await sharp({ create: { width: 96, height: 48, channels: 3, background: "#208040" } }).png().toBuffer()
+    const broken = await Promise.all([
+      AttachmentStore.write(projectID, png.subarray(0, 42), "image/png", "truncated.png"),
+      AttachmentStore.write(projectID, Buffer.from("plain text"), "image/png", "label.png"),
+    ])
+    const variant = AttachmentStore.SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
+    const render = (file: AttachmentStore.Reference) => AttachmentStore.imageRendition(projectID, path.basename(file.url), variant)
+    const expected = broken.map(({ url }) => ({
+      name: "AttachmentImageRenditionError",
+      data: { url, variant, message: "Unable to generate an image rendition from this attachment." },
+    }))
+    // Reuse the native worker pool across overlapping, different decoder errors.
+    for (let round = 0; round < 128; round++) {
+      const results = await Promise.allSettled(broken.map(render))
+      expect(results.map((result) => {
+        if (result.status === "fulfilled") return result.value
+        if (!(result.reason instanceof AttachmentStore.ImageRenditionError)) throw result.reason
+        return result.reason.toObject()
+      })).toEqual(expected)
+    }
+    const healthy = await render(await AttachmentStore.write(projectID, png, "image/png", "healthy.png"))
+    const { width, height, format } = await sharp(await fs.readFile(healthy.abs)).metadata()
+    expect({ width, height, format }).toEqual({ width: 96, height: 48, format: "webp" })
+  } })
+})
+
 test("image preview and thumbnail serve their raster profiles while preserving the canonical SVG", async () => {
   await using project = await memoryProject()
   await Instance.provide({
