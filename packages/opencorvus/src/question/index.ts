@@ -122,31 +122,55 @@ export namespace Question {
     return publishedQuestions(input).map(({ facts }) => facts)
   }
 
+  const terminalTypes = [Event.Replied.type, Event.Rejected.type, Event.Expired.type, Event.Abandoned.type]
+
+  function parseTerminal(row: typeof BusPublicationOutboxTable.$inferSelect): TerminalPublication {
+    const occurrenceID = row.occurrence_id
+    switch (row.event_type) {
+      case Event.Replied.type:
+        return { type: Event.Replied.type, occurrenceID, properties: Event.Replied.properties.parse(row.properties) }
+      case Event.Rejected.type:
+        return { type: Event.Rejected.type, occurrenceID, properties: Event.Rejected.properties.parse(row.properties) }
+      case Event.Expired.type:
+        return { type: Event.Expired.type, occurrenceID, properties: Event.Expired.properties.parse(row.properties) }
+      case Event.Abandoned.type:
+        return { type: Event.Abandoned.type, occurrenceID, properties: Event.Abandoned.properties.parse(row.properties) }
+      default:
+        throw new Error(`Unsupported Question terminal event ${row.event_type}`)
+    }
+  }
+
   function publishedQuestions(input: { projectID: string; sessionIDs: readonly string[] }) {
     if (input.sessionIDs.length === 0) return []
-    return Database.use((db) =>
-      db
-        .select()
-        .from(BusPublicationOutboxTable)
-        .where(
-          and(
-            eq(BusPublicationOutboxTable.project_id, input.projectID),
-            eq(BusPublicationOutboxTable.event_type, Event.Asked.type),
-            sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') IN (SELECT value FROM json_each(${JSON.stringify(input.sessionIDs)}))`,
-          ),
-        )
-        .all()
-        .map((row) => {
-          const request = Request.parse(row.properties)
-          const facts = publicationFacts({
-            projectID: input.projectID,
-            sessionID: request.sessionID,
-            requestID: request.id,
-            askedOccurrenceID: row.occurrence_id,
-          })
-          return { facts, directory: row.directory }
-        }),
+    // One statement gives every request and terminal the same read boundary,
+    // independent of event delivery order or the size of the Session tree.
+    const rows = Database.use((db) =>
+      db.select().from(BusPublicationOutboxTable).where(and(
+        eq(BusPublicationOutboxTable.project_id, input.projectID),
+        inArray(BusPublicationOutboxTable.event_type, [Event.Asked.type, ...terminalTypes]),
+        sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') IN (SELECT value FROM json_each(${JSON.stringify(input.sessionIDs)}))`,
+      )).all(),
     )
+    const asked: { facts: PublicationFacts; directory: string }[] = []
+    const terminals = new Map<string, TerminalPublication>()
+    const key = (sessionID: string, requestID: string) => JSON.stringify([sessionID, requestID])
+    for (const row of rows) {
+      if (row.event_type === Event.Asked.type) {
+        const request = Request.parse(row.properties)
+        asked.push({ facts: { request, askedOccurrenceID: row.occurrence_id }, directory: row.directory })
+        continue
+      }
+      const terminal = parseTerminal(row)
+      const { sessionID, requestID } = terminal.properties
+      const id = key(sessionID, requestID)
+      if (terminals.has(id)) throw new Error(`Question ${requestID} has conflicting terminal publication identities`)
+      terminals.set(id, terminal)
+    }
+    for (const { facts } of asked) {
+      const terminal = terminals.get(key(facts.request.sessionID, facts.request.id))
+      if (terminal) facts.terminal = terminal
+    }
+    return asked
   }
 
   /** Read the original publication facts, including terminal-first delivery.
@@ -190,12 +214,7 @@ export namespace Question {
         .where(
           and(
             eq(BusPublicationOutboxTable.project_id, input.projectID),
-            inArray(BusPublicationOutboxTable.event_type, [
-              Event.Replied.type,
-              Event.Rejected.type,
-              Event.Expired.type,
-              Event.Abandoned.type,
-            ]),
+            inArray(BusPublicationOutboxTable.event_type, terminalTypes),
             sql`json_extract(${BusPublicationOutboxTable.properties}, '$.requestID') = ${input.requestID}`,
             sql`json_extract(${BusPublicationOutboxTable.properties}, '$.sessionID') = ${input.sessionID}`,
           ),
@@ -213,37 +232,7 @@ export namespace Question {
       if (input.terminalOccurrenceID && row.occurrence_id !== input.terminalOccurrenceID) {
         throw new Error(`Question ${input.requestID} terminal publication differs from its actual occurrence`)
       }
-      const terminal = (() => {
-        switch (row.event_type) {
-          case Event.Replied.type:
-            return {
-              type: Event.Replied.type,
-              occurrenceID: row.occurrence_id,
-              properties: Event.Replied.properties.parse(row.properties),
-            }
-          case Event.Rejected.type:
-            return {
-              type: Event.Rejected.type,
-              occurrenceID: row.occurrence_id,
-              properties: Event.Rejected.properties.parse(row.properties),
-            }
-          case Event.Expired.type:
-            return {
-              type: Event.Expired.type,
-              occurrenceID: row.occurrence_id,
-              properties: Event.Expired.properties.parse(row.properties),
-            }
-          case Event.Abandoned.type:
-            return {
-              type: Event.Abandoned.type,
-              occurrenceID: row.occurrence_id,
-              properties: Event.Abandoned.properties.parse(row.properties),
-            }
-          default:
-            throw new Error(`Question ${input.requestID} has an unsupported terminal event ${row.event_type}`)
-        }
-      })()
-      return { request, askedOccurrenceID: source.occurrence_id, terminal }
+      return { request, askedOccurrenceID: source.occurrence_id, terminal: parseTerminal(row) }
     })
   }
 
@@ -719,27 +708,42 @@ export namespace Question {
     reason: string
     projectDeletionAdmission?: ProjectDeletionAdmission
   }): Promise<void> {
-    for (const { facts, directory } of publishedQuestions(input)) {
-      const { request } = facts
+    const byDirectory = Map.groupBy(publishedQuestions(input), (item) => item.directory)
+    for (const [directory, questions] of byDirectory) {
       const active = await Instance.tryProvideActive({
         directory,
         admission: "identity",
         projectDeletionAdmission: input.projectDeletionAdmission,
         fn: async () => {
-          if (Instance.project.id !== input.projectID) throw new Error(`Question ${request.id} Project changed`)
-          // A committed answer may still own a live waiter after an interrupted reply.
-          await abandon({ request, error: new Error(input.reason) })
+          if (Instance.project.id !== input.projectID) throw new Error(`Question owner changed for ${directory}`)
+          const { pending } = await state()
+          for (const { facts: { request, terminal } } of questions) {
+            if (!terminal) {
+              await abandon({ request, error: new Error(input.reason) })
+              continue
+            }
+            // An interrupted reply can leave a waiter for an immutable result.
+            const entry = pending[request.id]
+            if (!entry) continue
+            assertSameQuestionRequest(entry.info, request)
+            takePending(pending, request.id)
+            settlePublishedTerminal(entry, terminal)
+          }
           return true
         },
       })
-      if (active || facts.terminal) continue
-      // No local lease survived restart. Recheck the original slot after admission
-      // yielded, then commit under the Asked owner without manufacturing a waiter.
-      const latest = publicationFacts({
-        projectID: input.projectID, sessionID: request.sessionID,
-        requestID: request.id, askedOccurrenceID: facts.askedOccurrenceID,
-      })
-      if (!latest.terminal) await publishAbandoned(request, { projectID: input.projectID, directory })
+      if (active) continue
+      // No local lease survived restart. Recheck each open slot after admission
+      // yielded, then commit under its Asked owner without manufacturing a waiter.
+      for (const { facts } of questions) {
+        if (facts.terminal) continue
+        const { request } = facts
+        const latest = publicationFacts({
+          projectID: input.projectID, sessionID: request.sessionID,
+          requestID: request.id, askedOccurrenceID: facts.askedOccurrenceID,
+        })
+        if (!latest.terminal) await publishAbandoned(request, { projectID: input.projectID, directory })
+      }
     }
   }
 

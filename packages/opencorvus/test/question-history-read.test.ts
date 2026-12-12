@@ -15,6 +15,38 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+test("a tree snapshot binds out-of-order replies to the exact admitted Sessions", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const root = await Session.create({ kind: "root", title: "Tree history" })
+      const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Child" })
+      const peer = await Session.create({ kind: "assistant", title: "Separate tree" })
+      const requests = [root, child, peer, child].map((session, index) => ({
+        id: Identifier.ascending("question"),
+        sessionID: session.id,
+        timeCreated: Date.now(),
+        questions: [{ header: "Segment", question: `Which segment ${index}?`, options: [] }],
+      }))
+      for (const request of requests) await Bus.publishOwned(Question.Event.Asked, request).retry()
+      for (const index of [2, 1, 0]) {
+        const request = requests[index]!
+        await Bus.publishOwned(Question.Event.Replied, {
+          sessionID: request.sessionID, requestID: request.id, answers: [[String(index)]], timeResolved: Date.now(),
+        }).retry()
+      }
+      const history = Question.publicationHistory({ projectID: root.projectID, sessionIDs: [root.id, child.id] })
+      const expected = [0, 1, 3].map((index) => {
+        const request = requests[index]!
+        return Question.publicationFacts({ projectID: root.projectID, sessionID: request.sessionID, requestID: request.id })
+      })
+      const byRequest = (a: Question.PublicationFacts, b: Question.PublicationFacts) => a.request.id.localeCompare(b.request.id)
+      expect(history.sort(byRequest)).toEqual(expected.sort(byRequest))
+    },
+  })
+}, 30_000)
+
 test("canonical resolved Question snapshots preserve all terminal provenance and original Requests without a physical waiter", async () => {
   await using project = await memoryProject()
   await Instance.provide({

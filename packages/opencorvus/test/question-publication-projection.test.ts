@@ -795,6 +795,9 @@ test("the publication reader preserves a historical accepted terminal occurrence
       expect(() => Question.publicationFacts(query)).toThrow(
         `Question ${pending.request.id} has conflicting terminal publication identities`,
       )
+      expect(() => Question.publicationHistory({ projectID: query.projectID, sessionIDs: [session.id] })).toThrow(
+        `Question ${pending.request.id} has conflicting terminal publication identities`,
+      )
       expect(
         Database.use((db) =>
           db
