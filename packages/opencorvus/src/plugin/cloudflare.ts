@@ -17,6 +17,15 @@ export async function CloudflareWorkersAuthPlugin(_input: PluginInput): Promise<
   return {
     auth: {
       provider: "cloudflare-workers-ai",
+      async loader(getAuth) {
+        const auth = await getAuth()
+        if (!auth || auth.type !== "api") return {}
+        const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || auth.metadata?.accountId
+        return {
+          apiKey: auth.key,
+          ...(accountId ? { accountId } : {}),
+        }
+      },
       methods: [
         {
           type: "api",
@@ -55,6 +64,18 @@ export async function CloudflareAIGatewayAuthPlugin(_input: PluginInput): Promis
   return {
     auth: {
       provider: "cloudflare-ai-gateway",
+      async loader(getAuth) {
+        const auth = await getAuth()
+        if (!auth || auth.type !== "api") return {}
+        const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || auth.metadata?.accountId
+        const gatewayId = process.env.CLOUDFLARE_GATEWAY_ID || auth.metadata?.gatewayId
+        return {
+          apiKey: auth.key,
+          ...(accountId && gatewayId
+            ? { baseURL: `https://gateway.ai.cloudflare.com/v1/${accountId}/${gatewayId}/compat` }
+            : {}),
+        }
+      },
       methods: [
         {
           type: "api",

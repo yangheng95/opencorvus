@@ -6813,6 +6813,7 @@ export class Discover extends HeyApiClient {
     parameters: {
       api: string
       apiKey?: string
+      npm?: string
       providerID?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -6824,6 +6825,7 @@ export class Discover extends HeyApiClient {
           args: [
             { in: "body", key: "api" },
             { in: "body", key: "apiKey" },
+            { in: "body", key: "npm" },
             { in: "body", key: "providerID" },
           ],
         },
@@ -6888,9 +6890,9 @@ export class Account extends HeyApiClient {
 
 export class Auth2 extends HeyApiClient {
   /**
-   * Execute global Provider API auth
+   * Execute global Provider credential auth
    *
-   * Execute a built-in Provider API credential method without a project.
+   * Execute a built-in Provider API or external credential method without a project.
    */
   public execute<ThrowOnError extends boolean = false>(
     parameters: {
@@ -11535,6 +11537,7 @@ export class Discover2 extends HeyApiClient {
       directory?: string
       api: string
       apiKey?: string
+      npm?: string
       providerID?: string
     },
     options?: Options<never, ThrowOnError>,
@@ -11547,6 +11550,7 @@ export class Discover2 extends HeyApiClient {
             { in: "query", key: "directory" },
             { in: "body", key: "api" },
             { in: "body", key: "apiKey" },
+            { in: "body", key: "npm" },
             { in: "body", key: "providerID" },
           ],
         },
@@ -11632,9 +11636,9 @@ export class Account2 extends HeyApiClient {
 
 export class Auth4 extends HeyApiClient {
   /**
-   * Execute Provider API auth method
+   * Execute Provider credential auth method
    *
-   * Execute an API credential method with collected inputs.
+   * Execute an API or external credential method with collected inputs.
    */
   public execute<ThrowOnError extends boolean = false>(
     parameters: {

@@ -267,12 +267,16 @@ export const ProviderRoutes = lazy(() =>
       validator(
         "json",
         z.object({
-          api: z.string().min(1).meta({ description: "OpenAI-compatible base URL, usually ending in /v1" }),
-          apiKey: z.string().optional().meta({ description: "Optional API key used as a Bearer token" }),
+          api: z.string().min(1).meta({ description: "Provider API base URL, usually ending in /v1" }),
+          apiKey: z.string().optional().meta({ description: "Optional API key used for model discovery" }),
           providerID: z
             .string()
             .optional()
             .meta({ description: "Optional provider ID whose saved auth key may be used" }),
+          npm: z
+            .string()
+            .optional()
+            .meta({ description: "Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)" }),
         }),
       ),
       async (c) => {
@@ -372,8 +376,8 @@ export const ProviderRoutes = lazy(() =>
     .post(
       "/:providerID/auth/execute",
       describeRoute({
-        summary: "Execute Provider API auth method",
-        description: "Execute an API credential method with collected inputs.",
+        summary: "Execute Provider credential auth method",
+        description: "Execute an API or external credential method with collected inputs.",
         operationId: "provider.auth.execute",
         responses: {
           200: {

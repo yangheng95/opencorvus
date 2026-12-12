@@ -9,7 +9,8 @@ import { ManagedOAuthDeviceAuthorization, OAUTH_AUTHORIZATION_TIMEOUT_MS } from 
 import { CopilotModels } from "./models"
 
 const CLIENT_ID = "Ov23li8tweQw6odWQebz"
-const API_VERSION = "2026-06-01"
+const API_VERSION = "2026-08-01"
+const USER_API_VERSION = "2025-04-01"
 // Add a small safety buffer when polling to avoid hitting the server
 // slightly too early due to clock skew / timer drift.
 const OAUTH_POLLING_SAFETY_MARGIN_MS = 3000 // 3 seconds
@@ -24,7 +25,24 @@ function getUrls(domain: string) {
   }
 }
 
-function base(enterpriseUrl?: string) {
+function userUrl(enterpriseUrl?: string) {
+  return `${enterpriseUrl ? `https://api.${normalizeDomain(enterpriseUrl)}` : "https://api.github.com"}/copilot_internal/user`
+}
+
+export function copilotEntitlementError(user: {
+  chat_enabled?: boolean
+  can_signup_for_limited?: boolean
+}): string | undefined {
+  if (user.chat_enabled !== false) return undefined
+  if (user.can_signup_for_limited) {
+    return "This GitHub account is not signed up for GitHub Copilot. Sign up for Copilot Free at https://github.com/features/copilot/plans and connect again."
+  }
+  return "This GitHub account does not have GitHub Copilot access. It needs an active Copilot subscription or a seat assigned by an organization."
+}
+
+function base(enterpriseUrl?: string, metadata?: Record<string, unknown>) {
+  const endpoint = metadata?.apiEndpoint
+  if (typeof endpoint === "string" && endpoint.trim()) return endpoint.replace(/\/+$/, "")
   return enterpriseUrl ? `https://copilot-api.${normalizeDomain(enterpriseUrl)}` : "https://api.githubcopilot.com"
 }
 
@@ -64,11 +82,11 @@ export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & Phy
           return Object.fromEntries(Object.entries(provider.models).map(([id, model]) => [id, fix(model, base())]))
         }
 
-        const auth = ctx.auth
-        const enterpriseUrl = (auth as typeof auth & { enterpriseUrl?: string }).enterpriseUrl
+        const auth = ctx.auth as typeof ctx.auth & { enterpriseUrl?: string; metadata?: Record<string, unknown> }
+        const enterpriseUrl = auth.enterpriseUrl
 
         return CopilotModels.get(
-          base(enterpriseUrl),
+          base(enterpriseUrl, auth.metadata),
           {
             ...(provider.options?.headers as Record<string, string> | undefined),
             Authorization: `Bearer ${auth.refresh}`,
@@ -87,13 +105,32 @@ export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & Phy
       provider: "github-copilot",
       async loader(getAuth) {
         const info = await getAuth()
-        if (!info || info.type !== "oauth") return {}
+        const token =
+          info?.type === "oauth"
+            ? info.refresh
+            : info?.type === "api"
+              ? info.key
+              : process.env.COPILOT_GITHUB_TOKEN?.trim()
+        if (!token) return {}
+
+        const meta =
+          info?.type === "oauth"
+            ? (info as typeof info & { enterpriseUrl?: string; metadata?: Record<string, unknown> })
+            : undefined
+        const resolvedBaseURL = base(meta?.enterpriseUrl, meta?.metadata)
 
         return {
           apiKey: "",
+          baseURL: resolvedBaseURL,
           async fetch(request: RequestInfo | URL, init?: RequestInit) {
-            const info = await getAuth()
-            if (info.type !== "oauth") throw new Error("GitHub Copilot OAuth credential was removed during a request")
+            const latest = await getAuth()
+            const activeToken =
+              latest?.type === "oauth"
+                ? latest.refresh
+                : latest?.type === "api"
+                  ? latest.key
+                  : process.env.COPILOT_GITHUB_TOKEN?.trim()
+            if (!activeToken) throw new Error("GitHub Copilot OAuth credential was removed during a request")
 
             const url = request instanceof URL ? request.href : typeof request === "string" ? request : request.url
             const { isVision, isAgent } = iife(() => {
@@ -151,8 +188,9 @@ export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & Phy
               "x-initiator": isAgent ? "agent" : "user",
               ...(init?.headers as Record<string, string>),
               "User-Agent": `opencorvus/${Installation.VERSION}`,
-              Authorization: `Bearer ${info.refresh}`,
+              Authorization: `Bearer ${activeToken}`,
               "Openai-Intent": "conversation-edits",
+              "X-GitHub-Api-Version": API_VERSION,
             }
 
             if (isVision) {
@@ -284,24 +322,49 @@ export async function CopilotAuthPlugin(input: PluginInput): Promise<Hooks & Phy
                     }
 
                     if (data.access_token) {
-                      const result: {
-                        type: "success"
-                        refresh: string
-                        access: string
-                        expires: number
-                        enterpriseUrl?: string
-                      } = {
-                        type: "success",
+                      let apiEndpoint: string | undefined
+                      try {
+                        const userResponse = await fetch(
+                          userUrl(deploymentType === "enterprise" ? domain : undefined),
+                          {
+                            signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]),
+                            headers: {
+                              Accept: "application/json",
+                              Authorization: `Bearer ${data.access_token}`,
+                              "User-Agent": `opencorvus/${Installation.VERSION}`,
+                              "X-GitHub-Api-Version": USER_API_VERSION,
+                            },
+                          },
+                        )
+                        if (userResponse.ok) {
+                          const user = (await userResponse.json()) as {
+                            chat_enabled?: boolean
+                            can_signup_for_limited?: boolean
+                            endpoints?: { api?: string }
+                          }
+                          const denied = copilotEntitlementError(user)
+                          if (denied) throw new Error(denied)
+                          apiEndpoint = user.endpoints?.api?.replace(/\/+$/, "") || undefined
+                        }
+                      } catch (error) {
+                        if (error instanceof Error && error.message.includes("GitHub Copilot")) throw error
+                      }
+                      return {
+                        type: "success" as const,
+                        methodID: "device",
                         refresh: data.access_token,
                         access: data.access_token,
                         expires: 0,
+                        ...(deploymentType === "enterprise" ? { enterpriseUrl: domain } : {}),
+                        ...(deploymentType === "enterprise" || apiEndpoint
+                          ? {
+                              metadata: {
+                                ...(deploymentType === "enterprise" ? { enterpriseUrl: domain } : {}),
+                                ...(apiEndpoint ? { apiEndpoint } : {}),
+                              },
+                            }
+                          : {}),
                       }
-
-                      if (deploymentType === "enterprise") {
-                        result.enterpriseUrl = domain
-                      }
-
-                      return result
                     }
 
                     if (data.error === "authorization_pending") {

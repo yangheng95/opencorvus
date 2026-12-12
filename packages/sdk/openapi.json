@@ -653,6 +653,9 @@
             "$ref": "#/components/schemas/ApiAuth"
           },
           {
+            "$ref": "#/components/schemas/ExternalAuth"
+          },
+          {
             "$ref": "#/components/schemas/WellKnownAuth"
           }
         ]
@@ -8759,6 +8762,31 @@
         ],
         "type": "object"
       },
+      "ExternalAuth": {
+        "properties": {
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "methodID": {
+            "type": "string"
+          },
+          "type": {
+            "const": "external",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "methodID"
+        ],
+        "type": "object"
+      },
       "FeishuChannelConfig": {
         "additionalProperties": false,
         "properties": {
@@ -14771,6 +14799,16 @@
           "expires": {
             "type": "number"
           },
+          "metadata": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "methodID": {
+            "type": "string"
+          },
           "refresh": {
             "type": "string"
           },
@@ -16407,6 +16445,12 @@
               }
             ]
           },
+          "notice": {
+            "type": "string"
+          },
+          "supportsPaste": {
+            "type": "boolean"
+          },
           "url": {
             "type": "string"
           }
@@ -16461,6 +16505,9 @@
       },
       "ProviderAuthMethod": {
         "properties": {
+          "id": {
+            "type": "string"
+          },
           "label": {
             "type": "string"
           },
@@ -16475,6 +16522,10 @@
               },
               {
                 "const": "api",
+                "type": "string"
+              },
+              {
+                "const": "external",
                 "type": "string"
               }
             ]
@@ -84377,6 +84428,9 @@
                   "apiKey": {
                     "type": "string"
                   },
+                  "npm": {
+                    "type": "string"
+                  },
                   "providerID": {
                     "type": "string"
                   }
@@ -84720,7 +84774,7 @@
     },
     "/global/providers/{providerID}/auth/execute": {
       "post": {
-        "description": "Execute a built-in Provider API credential method without a project.",
+        "description": "Execute a built-in Provider API or external credential method without a project.",
         "operationId": "global.providers.auth.execute",
         "parameters": [
           {
@@ -84827,7 +84881,7 @@
             "description": "Saved Provider credentials could not be observed safely"
           }
         },
-        "summary": "Execute global Provider API auth",
+        "summary": "Execute global Provider credential auth",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -100213,12 +100267,16 @@
               "schema": {
                 "properties": {
                   "api": {
-                    "description": "OpenAI-compatible base URL, usually ending in /v1",
+                    "description": "Provider API base URL, usually ending in /v1",
                     "minLength": 1,
                     "type": "string"
                   },
                   "apiKey": {
-                    "description": "Optional API key used as a Bearer token",
+                    "description": "Optional API key used for model discovery",
+                    "type": "string"
+                  },
+                  "npm": {
+                    "description": "Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)",
                     "type": "string"
                   },
                   "providerID": {
@@ -100605,7 +100663,7 @@
     },
     "/provider/{providerID}/auth/execute": {
       "post": {
-        "description": "Execute an API credential method with collected inputs.",
+        "description": "Execute an API or external credential method with collected inputs.",
         "operationId": "provider.auth.execute",
         "parameters": [
           {
@@ -100724,7 +100782,7 @@
             "description": "Saved Provider credentials could not be observed safely"
           }
         },
-        "summary": "Execute Provider API auth method",
+        "summary": "Execute Provider credential auth method",
         "x-codeSamples": [
           {
             "lang": "js",

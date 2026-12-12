@@ -19,6 +19,8 @@ import { settleProviderSaveFollowups, type ProviderSaveFollowup, type ProviderSa
 import { onProviderMutation, providerMutationScope, publishProviderMutation } from "../../services/provider-mutation"
 import {
   applyProviderForm,
+  CUSTOM_PROVIDER_PROTOCOLS,
+  DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
   ProviderFormApiError,
   providerFormID,
   providerFormValues,
@@ -30,9 +32,11 @@ import { activeDirectory } from "../../services/workspace"
 import { workLedgerProject } from "../../services/work-ledger"
 import {
   authenticateSelectedProvider,
+  disconnectProviderAuth,
   modelsForProvider,
   providerAuthMethods,
   providerApiKeyConfigured,
+  providerConnected,
   providerEntry,
   providerState,
   readProviderTestResult,
@@ -50,6 +54,7 @@ import { ArmedConfirmButton } from "../ui/ArmedConfirmButton"
 import { DropdownMenu } from "../ui/DropdownMenu"
 import { Disclosure } from "../ui/Disclosure"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
+import { SelectField, type SelectFieldOption } from "../ui/SelectField"
 import { TextField } from "../ui/TextField"
 import { Tooltip } from "../ui/Tooltip"
 import { getHostTransport } from "../../services/host-transport-runtime"
@@ -122,12 +127,22 @@ interface ProviderModel {
 interface CustomProvider extends Record<string, unknown> {
   name: string
   api: string
+  npm?: string
   env: string[]
   options?: {
     apiKey?: string
     [key: string]: unknown
   }
   models: Record<string, ProviderModel>
+}
+
+function protocolDisplayLabel(npm: string | undefined): string {
+  const value = typeof npm === "string" ? npm.trim() : ""
+  if (!value || value === "@ai-sdk/openai-compatible") return t("provider.form.protocol.openai_compatible")
+  if (value === "@ai-sdk/anthropic") return t("provider.form.protocol.anthropic")
+  if (value === "@ai-sdk/openai") return t("provider.form.protocol.openai")
+  if (value === "@ai-sdk/google") return t("provider.form.protocol.google")
+  return value
 }
 
 interface AuthMutationResult {
@@ -175,6 +190,7 @@ export default function ProvidersPanel() {
   const [testing, setTesting] = createSignal<Set<string>>(new Set())
   const [testResults, setTestResults] = createSignal<Map<string, ProviderTestObservation>>(new Map())
   const [authing, setAuthing] = createSignal<Set<string>>(new Set())
+  const [disconnecting, setDisconnecting] = createSignal<Set<string>>(new Set())
   const [savingKey, setSavingKey] = createSignal<Set<string>>(new Set())
   const [deletingProviders, setDeletingProviders] = createSignal<Set<string>>(new Set())
   const [apiKeyInputs, setApiKeyInputs] = createSignal<Map<string, string>>(new Map())
@@ -407,6 +423,7 @@ export default function ProvidersPanel() {
         setRefreshingProviders(false)
         setRefreshingModels(false)
         setAuthing(new Set<string>())
+        setDisconnecting(new Set<string>())
         setSavingKey(new Set<string>())
         setDeletingProviders(new Set<string>())
         setFormError(null)
@@ -535,10 +552,46 @@ export default function ProvidersPanel() {
     }
   }
 
+  async function handleDisconnect(providerId: string) {
+    if (disconnecting().has(providerId)) return
+    const directory = activeDirectory().trim()
+    const options = providerLoadOptions(directory)
+    const owns = () => options.isCurrentDirectory(directory)
+    setFormError(null)
+    setDisconnecting((prev) => new Set(prev).add(providerId))
+    try {
+      await disconnectProviderAuth(providerId, options)
+      publishProviderMutation({ authority: options.authority, scope: { kind: "global" }, providerIDs: [providerId] })
+      if (!owns()) return
+      clearApiKeyInput(providerId)
+      try {
+        await refreshProviderDetails(options)
+        if (!owns()) return
+        await nativeMessage(t("llm.auth_disconnected"), {
+          title: t("llm.title"),
+          kind: "success",
+        })
+      } catch (error) {
+        if (owns()) setFormError(feedback("provider.form.error.reload_failed", formatErrorDetails(error)))
+      }
+    } catch (e) {
+      if (!owns()) return
+      setFormError(feedback("llm.auth_disconnect_failed", formatErrorDetails(e)))
+    } finally {
+      if (!owns()) return
+      setDisconnecting((prev) => {
+        const next = new Set(prev)
+        next.delete(providerId)
+        return next
+      })
+    }
+  }
+
   // Form state for add/edit
   const [formId, setFormId] = createSignal("")
   const [formName, setFormName] = createSignal("")
   const [formApi, setFormApi] = createSignal("")
+  const [formNpm, setFormNpm] = createSignal<string>(DEFAULT_CUSTOM_PROVIDER_PROTOCOL)
   const [formEnvKey, setFormEnvKey] = createSignal("")
   const [formApiKey, setFormApiKey] = createSignal("")
   const [formModels, setFormModels] = createSignal("")
@@ -546,6 +599,18 @@ export default function ProvidersPanel() {
   const [formInitialValues, setFormInitialValues] = createSignal<ProviderFormValues | null>(null)
   const formApiValidation = createMemo(() => validateProviderFormApi(formApi(), formInitialValues()?.api))
   const apiInvalid = () => Boolean(formApi().trim()) && !formApiValidation().ok
+  const protocolOptions = createMemo<SelectFieldOption[]>(() => {
+    const options: SelectFieldOption[] = CUSTOM_PROVIDER_PROTOCOLS.map((value) => ({
+      value,
+      label: protocolDisplayLabel(value),
+      description: value,
+    }))
+    const current = formNpm().trim()
+    if (current && !options.some((option) => option.value === current)) {
+      options.push({ value: current, label: current })
+    }
+    return options
+  })
   let providerForm: HTMLDivElement | undefined
   let providerFormApiInput: HTMLInputElement | undefined
   let providerFormTrigger: HTMLButtonElement | undefined
@@ -559,7 +624,7 @@ export default function ProvidersPanel() {
   }
 
   function currentFormValues(): ProviderFormValues {
-    return { name: formName(), api: formApi(), env: formEnvKey(), models: formModels() }
+    return { name: formName(), api: formApi(), npm: formNpm(), env: formEnvKey(), models: formModels() }
   }
 
   onCleanup(() => {
@@ -627,6 +692,7 @@ export default function ProvidersPanel() {
     setFormId("")
     setFormName("")
     setFormApi("")
+    setFormNpm(DEFAULT_CUSTOM_PROVIDER_PROTOCOL)
     setFormEnvKey("")
     setFormApiKey("")
     setFormModels("")
@@ -667,6 +733,7 @@ export default function ProvidersPanel() {
     setFormId(id)
     setFormName(values.name)
     setFormApi(values.api)
+    setFormNpm(values.npm ?? "")
     setFormEnvKey(values.env)
     setFormModels(values.models)
     setEditing(id)
@@ -716,6 +783,7 @@ export default function ProvidersPanel() {
           api,
           apiKey: formApiKey().trim() || undefined,
           providerID: formProviderId() || undefined,
+          npm: formNpm().trim() || DEFAULT_CUSTOM_PROVIDER_PROTOCOL,
         }),
       })) as { ok: boolean; models: string[]; count: number; error?: string }
       if (!ownsResponse()) return
@@ -1086,12 +1154,14 @@ export default function ProvidersPanel() {
       const modelsKnown = Boolean(providerEntry(id)) && !modelIssue
       const modelIds = modelsKnown ? modelsForProvider(id) : []
       const canAuthenticate = providerAuthMethods(id).length > 0
-      const status = canAuthenticate ? providerState(id) : null
+      const canDisconnect = canAuthenticate && (providerConnected(id) || providerApiKeyConfigured(id) === true)
+      const status = providerState(id)
       const statusText = status
         ? status.label === status.detail
           ? status.label
           : `${status.label}: ${status.detail}`
         : ""
+      const protocolLabel = protocolDisplayLabel(typeof provider.npm === "string" ? provider.npm : undefined)
       const modelOverflowText = hasMoreModels(modelIds)
         ? t("provider.models.more", { count: modelIds.length - VISIBLE_MODEL_SUMMARY_LIMIT })
         : ""
@@ -1099,6 +1169,7 @@ export default function ProvidersPanel() {
         id,
         provider,
         name: provider.name || id,
+        protocolLabel,
         envText: provider.env?.join(", ") || "",
         modelIds,
         modelCountText: modelsKnown ? tc("provider.models.count", modelIds.length) : "—",
@@ -1109,6 +1180,7 @@ export default function ProvidersPanel() {
         modelOverflowText,
         configurationText: configuredProviderIDs().has(id) ? t("llm.status.configured") : "",
         canAuthenticate,
+        canDisconnect,
         status,
         statusText,
       }
@@ -1120,6 +1192,8 @@ export default function ProvidersPanel() {
         row.id,
         row.name,
         row.provider.api,
+        row.provider.npm,
+        row.protocolLabel,
         row.envText,
         row.modelCountText,
         row.modelSummaryText,
@@ -1429,6 +1503,9 @@ export default function ProvidersPanel() {
                               <span>
                                 {t("provider.label.api")}: {row().provider.api}
                               </span>
+                              <span>
+                                {t("provider.label.protocol")}: {row().protocolLabel}
+                              </span>
                               <Show when={row().envText}>
                                 <span>
                                   {t("provider.label.env")}: {row().envText}
@@ -1461,6 +1538,22 @@ export default function ProvidersPanel() {
                             >
                               {authing().has(providerID) ? t("common.loading") : t("llm.auth_connect")}
                             </Button>
+                          </Show>
+                          <Show when={row().canDisconnect}>
+                            <ArmedConfirmButton
+                              type="button"
+                              variant="outline"
+                              size="md"
+                              tone="danger"
+                              label={t("llm.auth_disconnect_title")}
+                              armedDescription={t("llm.auth_disconnect_armed", { name: row().name })}
+                              onConfirm={() => void handleDisconnect(providerID)}
+                              disabled={disconnecting().has(providerID)}
+                              data-testid={`provider-disconnect-${providerID}`}
+                              confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
+                            >
+                              {disconnecting().has(providerID) ? t("common.loading") : t("llm.auth_disconnect")}
+                            </ArmedConfirmButton>
                           </Show>
                           <Button
                             type="button"
@@ -1562,6 +1655,21 @@ export default function ProvidersPanel() {
               <Show when={apiInvalid()}>
                 <TextField.ErrorMessage>{t("provider.form.api_invalid")}</TextField.ErrorMessage>
               </Show>
+            </TextField.Root>
+
+            <TextField.Root>
+              <TextField.Label>{t("provider.form.protocol_label")}</TextField.Label>
+              <SelectField
+                value={formNpm() || DEFAULT_CUSTOM_PROVIDER_PROTOCOL}
+                options={protocolOptions()}
+                ariaLabel={t("provider.form.protocol_label")}
+                testid="provider-form-protocol"
+                onChange={(value) => {
+                  invalidateDiscovery()
+                  setFormNpm(value)
+                }}
+                optionData={(option) => ({ "data-value": option.value })}
+              />
             </TextField.Root>
 
             <TextField.Root as="label">
@@ -1758,20 +1866,50 @@ export default function ProvidersPanel() {
                         </div>
                         <Show when={expandedCatalogProviderID() === providerID}>
                           <div class="provider-row-key">
-                            <Show when={provider().authMethods > 0}>
-                              <Button
-                                type="button"
-                                class="provider-catalog-connect"
-                                variant="outline"
-                                size="md"
-                                tone="neutral"
-                                onClick={() => void handleAuth(providerID)}
-                                disabled={authing().has(providerID)}
-                                title={t("llm.auth_connect_title")}
-                                data-testid={`provider-auth-${providerID}`}
-                              >
-                                {authing().has(providerID) ? t("common.loading") : t("llm.auth_connect")}
-                              </Button>
+                            <Show
+                              when={
+                                provider().authMethods > 0 ||
+                                providerConnected(providerID) ||
+                                providerApiKeyConfigured(providerID) === true
+                              }
+                            >
+                              <div class="provider-catalog-auth-actions">
+                                <Show when={provider().authMethods > 0}>
+                                  <Button
+                                    type="button"
+                                    class="provider-catalog-connect"
+                                    variant="outline"
+                                    size="md"
+                                    tone="neutral"
+                                    onClick={() => void handleAuth(providerID)}
+                                    disabled={authing().has(providerID)}
+                                    title={t("llm.auth_connect_title")}
+                                    data-testid={`provider-auth-${providerID}`}
+                                  >
+                                    {authing().has(providerID) ? t("common.loading") : t("llm.auth_connect")}
+                                  </Button>
+                                </Show>
+                                <Show
+                                  when={
+                                    providerConnected(providerID) || providerApiKeyConfigured(providerID) === true
+                                  }
+                                >
+                                  <ArmedConfirmButton
+                                    type="button"
+                                    variant="outline"
+                                    size="md"
+                                    tone="danger"
+                                    label={t("llm.auth_disconnect_title")}
+                                    armedDescription={t("llm.auth_disconnect_armed", { name: provider().name })}
+                                    onConfirm={() => void handleDisconnect(providerID)}
+                                    disabled={disconnecting().has(providerID)}
+                                    data-testid={`provider-disconnect-${providerID}`}
+                                    confirmChildren={<span>{t("llm.auth_disconnect")}</span>}
+                                  >
+                                    {disconnecting().has(providerID) ? t("common.loading") : t("llm.auth_disconnect")}
+                                  </ArmedConfirmButton>
+                                </Show>
+                              </div>
                             </Show>
                             <ApiKeyEditor providerId={providerID} />
                           </div>

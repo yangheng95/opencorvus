@@ -52,9 +52,11 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     const auth = await Auth.get(provider.id)
     const resourceName = [
       provider.options?.resourceName,
-      auth?.type === "api" ? auth.metadata?.resourceName : undefined,
+      auth?.type === "api" || auth?.type === "external" ? auth.metadata?.resourceName : undefined,
       Env.get("AZURE_RESOURCE_NAME"),
+      Env.get("AZURE_COGNITIVE_SERVICES_RESOURCE_NAME"),
     ].find((value) => typeof value === "string" && value.trim() !== "")
+    const fallbackEnvKey = !auth && !provider.key ? Env.get("AZURE_COGNITIVE_SERVICES_API_KEY") : undefined
     if (!resourceName && !provider.options?.baseURL) {
       return {
         autoload: false,
@@ -66,7 +68,7 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       }
     }
     return {
-      autoload: false,
+      autoload: Boolean(fallbackEnvKey),
       async getModel(sdk: any, modelID: string, options?: Record<string, any>) {
         if (options?.["useCompletionUrls"]) {
           return sdk.chat(modelID)
@@ -74,7 +76,10 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
           return sdk.responses(modelID)
         }
       },
-      options: { resourceName },
+      options: {
+        resourceName,
+        ...(fallbackEnvKey ? { apiKey: fallbackEnvKey } : {}),
+      },
     }
   },
   "azure-cognitive-services": async () => {
@@ -100,12 +105,14 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     const auth = await Auth.get("amazon-bedrock")
 
     const configRegion = providerConfig?.options?.region
-    const envRegion = Env.get("AWS_REGION")
-    const defaultRegion = configRegion ?? envRegion ?? "us-east-1"
+    const authRegion = auth?.type === "external" || auth?.type === "api" ? auth.metadata?.region : undefined
+    const envRegion = Env.get("AWS_REGION") ?? Env.get("AWS_DEFAULT_REGION")
+    const defaultRegion = configRegion ?? authRegion ?? envRegion ?? "us-east-1"
 
     const configProfile = providerConfig?.options?.profile
+    const authProfile = auth?.type === "external" ? auth.metadata?.profile : undefined
     const envProfile = Env.get("AWS_PROFILE")
-    const profile = configProfile ?? envProfile
+    const profile = configProfile ?? authProfile ?? envProfile
 
     const awsAccessKeyId = Env.get("AWS_ACCESS_KEY_ID")
 
@@ -273,8 +280,14 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     }
   },
   "google-vertex": async (provider) => {
+    const auth = await Auth.get(provider.id)
+    const authMeta = auth?.type === "external" ? auth.metadata : undefined
+    const expressApiKey =
+      (auth?.type === "api" ? auth.key : undefined) ?? Env.get("GOOGLE_VERTEX_API_KEY")
+
     const project =
       provider.options?.project ??
+      authMeta?.project ??
       Env.get("GOOGLE_VERTEX_PROJECT") ??
       Env.get("GOOGLE_CLOUD_PROJECT") ??
       Env.get("GCP_PROJECT") ??
@@ -282,10 +295,26 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
 
     const location =
       provider.options?.location ??
+      authMeta?.location ??
       Env.get("GOOGLE_VERTEX_LOCATION") ??
       Env.get("GOOGLE_CLOUD_LOCATION") ??
       Env.get("VERTEX_LOCATION") ??
-      "us-central1"
+      "global"
+
+    if (expressApiKey) {
+      return {
+        autoload: true,
+        options: {
+          apiKey: expressApiKey,
+          ...(project ? { project } : {}),
+          location,
+        },
+        async getModel(sdk: any, modelID: string) {
+          const id = String(modelID).trim()
+          return sdk.languageModel(id)
+        },
+      }
+    }
 
     const autoload = Boolean(project)
     if (!autoload) return { autoload: false }
@@ -311,14 +340,23 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
       },
     }
   },
-  "google-vertex-anthropic": async () => {
+  "google-vertex-anthropic": async (provider) => {
+    const auth = (await Auth.get(provider.id)) ?? (await Auth.get("google-vertex"))
+    const authMeta = auth?.type === "external" ? auth.metadata : undefined
     const project =
+      provider.options?.project ??
+      authMeta?.project ??
       Env.get("GOOGLE_VERTEX_PROJECT") ??
       Env.get("GOOGLE_CLOUD_PROJECT") ??
       Env.get("GCP_PROJECT") ??
       Env.get("GCLOUD_PROJECT")
     const location =
-      Env.get("GOOGLE_VERTEX_LOCATION") ?? Env.get("GOOGLE_CLOUD_LOCATION") ?? Env.get("VERTEX_LOCATION") ?? "global"
+      provider.options?.location ??
+      authMeta?.location ??
+      Env.get("GOOGLE_VERTEX_LOCATION") ??
+      Env.get("GOOGLE_CLOUD_LOCATION") ??
+      Env.get("VERTEX_LOCATION") ??
+      "global"
     const autoload = Boolean(project)
     if (!autoload) return { autoload: false }
     return {
@@ -425,7 +463,8 @@ export const CUSTOM_LOADERS: Record<string, CustomLoader> = {
     }
 
     const apiKey = iife(() => {
-      const envToken = Env.get("CLOUDFLARE_API_KEY")
+      const envToken =
+        Env.get("CLOUDFLARE_API_KEY") || Env.get("CLOUDFLARE_WORKERS_AI_TOKEN") || Env.get("CLOUDFLARE_API_TOKEN")
       if (envToken) return envToken
       if (auth?.type === "api") return auth.key
       return undefined

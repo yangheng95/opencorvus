@@ -174,7 +174,7 @@ export type AttachmentMediaTypeConflictError = {
   name: "AttachmentMediaTypeConflictError"
 }
 
-export type Auth = OAuth | ApiAuth | WellKnownAuth
+export type Auth = OAuth | ApiAuth | ExternalAuth | WellKnownAuth
 
 export type AuthReadError = {
   data: {
@@ -2478,6 +2478,14 @@ export type ExpertSquadSettingsDetail = {
   }
 }
 
+export type ExternalAuth = {
+  metadata?: {
+    [key: string]: string
+  }
+  methodID: string
+  type: "external"
+}
+
 export type FeishuChannelConfig = {
   /**
    * Feishu or Lark app ID
@@ -4273,6 +4281,10 @@ export type OAuth = {
   accountId?: string
   enterpriseUrl?: string
   expires: number
+  metadata?: {
+    [key: string]: unknown
+  }
+  methodID?: string
   refresh: string
   type: "oauth"
 }
@@ -4686,6 +4698,8 @@ export type ProviderAuthAuthorization = {
   flowID: string
   instructions: string
   method: "auto" | "code"
+  notice?: string
+  supportsPaste?: boolean
   url: string
 }
 
@@ -4702,9 +4716,10 @@ export type ProviderAuthError = {
 }
 
 export type ProviderAuthMethod = {
+  id?: string
   label: string
   preferred?: boolean
-  type: "oauth" | "api"
+  type: "oauth" | "api" | "external"
 }
 
 export type ProviderAuthPrompt =
@@ -22865,6 +22880,7 @@ export type GlobalProvidersDiscoverModelsData = {
   body: {
     api: string
     apiKey?: string
+    npm?: string
     providerID?: string
   }
   path?: never
@@ -28351,13 +28367,17 @@ export type ProviderAuthResponse = ProviderAuthResponses[keyof ProviderAuthRespo
 export type ProviderDiscoverModelsData = {
   body: {
     /**
-     * OpenAI-compatible base URL, usually ending in /v1
+     * Provider API base URL, usually ending in /v1
      */
     api: string
     /**
-     * Optional API key used as a Bearer token
+     * Optional API key used for model discovery
      */
     apiKey?: string
+    /**
+     * Optional AI SDK package selector (e.g. @ai-sdk/openai-compatible, @ai-sdk/anthropic)
+     */
+    npm?: string
     /**
      * Optional provider ID whose saved auth key may be used
      */

@@ -1,6 +1,18 @@
+export const DEFAULT_CUSTOM_PROVIDER_PROTOCOL = "@ai-sdk/openai-compatible"
+
+export const CUSTOM_PROVIDER_PROTOCOLS = [
+  "@ai-sdk/openai-compatible",
+  "@ai-sdk/anthropic",
+  "@ai-sdk/openai",
+  "@ai-sdk/google",
+] as const
+
+export type CustomProviderProtocol = (typeof CUSTOM_PROVIDER_PROTOCOLS)[number]
+
 export interface ProviderFormValues {
   name: string
   api: string
+  npm?: string
   env: string
   models: string
 }
@@ -103,6 +115,7 @@ export function providerFormValues(config: ProviderDefinition): ProviderFormValu
   return {
     name: typeof config.name === "string" ? config.name : "",
     api: typeof config.api === "string" ? config.api : "",
+    npm: typeof config.npm === "string" ? config.npm : "",
     env: Array.isArray(config.env) ? config.env.filter((value) => typeof value === "string").join(", ") : "",
     models: record(config.models) ? Object.keys(config.models).join("\n") : "",
   }
@@ -136,6 +149,14 @@ export function applyProviderForm(input: {
   const api = validateProviderFormApi(values.api, initial?.api)
   if (api.ok === false) throw new ProviderFormApiError(api.code)
   if (api.changed) next.api = api.value
+  const npm = (values.npm ?? "").trim()
+  const initialNpm = (initial?.npm ?? "").trim()
+  if (!initial) {
+    if (npm) next.npm = npm
+  } else if (npm !== initialNpm) {
+    if (npm) next.npm = npm
+    else delete next.npm
+  }
   const env = environmentNames(values.env)
   if (!initial || JSON.stringify(env) !== JSON.stringify(environmentNames(initial.env))) next.env = env
 

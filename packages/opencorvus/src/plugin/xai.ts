@@ -3,7 +3,8 @@ import type { Hooks, PluginInput } from "@opencorvus-ai/plugin"
 import { OAUTH_DUMMY_KEY } from "../auth"
 import { createServer } from "http"
 import { Installation } from "../installation"
-import { escapeHtml } from "@/util/html"
+import { OauthCallbackPage } from "@/auth/oauth-page"
+import { parsePastedOAuthRedirect } from "@/auth/oauth-redirect"
 import {
   ManagedOAuthDeviceAuthorization,
   OAUTH_AUTHORIZATION_TIMEOUT_MS,
@@ -19,6 +20,7 @@ import {
 const CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
 const AUTHORIZE_URL = "https://auth.x.ai/oauth2/authorize"
 const TOKEN_URL = "https://auth.x.ai/oauth2/token"
+const REVOKE_URL = "https://auth.x.ai/oauth2/revoke"
 // RFC 8628 device authorization grant. Confirmed exposed by xAI's
 // /.well-known/openid-configuration as `device_authorization_endpoint`
 // with the matching `urn:ietf:params:oauth:grant-type:device_code` grant
@@ -53,6 +55,7 @@ const ACCESS_TOKEN_REFRESH_SKEW_MS = 120_000
 interface XaiAuthPluginOptions {
   authorizeUrl?: string
   tokenUrl?: string
+  revokeUrl?: string
   deviceAuthorizationUrl?: string
 }
 
@@ -214,6 +217,7 @@ export async function requestDeviceCode(options: XaiAuthPluginOptions = {}): Pro
     body: new URLSearchParams({
       client_id: CLIENT_ID,
       scope: SCOPE,
+      referrer: "opencode",
     }).toString(),
   })
   if (!response.ok) {
@@ -288,95 +292,8 @@ async function pollDeviceCodeToken(
   }
 }
 
-const HTML_SUCCESS = `<!doctype html>
-<html>
-  <head>
-    <title>OpenCode - xAI Authorization Successful</title>
-    <style>
-      body {
-        font-family:
-          system-ui,
-          -apple-system,
-          sans-serif;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        height: 100vh;
-        margin: 0;
-        background: #131010;
-        color: #f1ecec;
-      }
-      .container {
-        text-align: center;
-        padding: 2rem;
-      }
-      h1 {
-        color: #f1ecec;
-        margin-bottom: 1rem;
-      }
-      p {
-        color: #b7b1b1;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <h1>Authorization Successful</h1>
-      <p>You can close this window and return to OpenCode.</p>
-    </div>
-    <script>
-      setTimeout(() => window.close(), 2000)
-    </script>
-  </body>
-</html>`
-
-const HTML_ERROR = (error: string) => `<!doctype html>
-<html>
-  <head>
-    <title>OpenCode - xAI Authorization Failed</title>
-    <style>
-      body {
-        font-family:
-          system-ui,
-          -apple-system,
-          sans-serif;
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        height: 100vh;
-        margin: 0;
-        background: #131010;
-        color: #f1ecec;
-      }
-      .container {
-        text-align: center;
-        padding: 2rem;
-      }
-      h1 {
-        color: #fc533a;
-        margin-bottom: 1rem;
-      }
-      p {
-        color: #b7b1b1;
-      }
-      .error {
-        color: #ff917b;
-        font-family: monospace;
-        margin-top: 1rem;
-        padding: 1rem;
-        background: #3c140d;
-        border-radius: 0.5rem;
-      }
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <h1>Authorization Failed</h1>
-      <p>An error occurred during authorization.</p>
-      <div class="error">${escapeHtml(error)}</div>
-    </div>
-  </body>
-</html>`
+const HTML_SUCCESS = OauthCallbackPage.success({ provider: "xAI" })
+const HTML_ERROR = (error: string) => OauthCallbackPage.error(error, { provider: "xAI" })
 
 // CORS allowlist for the loopback callback. The redirect_uri itself is
 // already bound to 127.0.0.1 and gated by PKCE+state, so we only accept
@@ -502,6 +419,20 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
   return {
     auth: {
       provider: "xai",
+      async revoke(auth) {
+        if (auth.type !== "oauth" || !auth.refresh) return
+        const response = await fetch(options.revokeUrl ?? REVOKE_URL, {
+          method: "POST",
+          signal: AbortSignal.timeout(5_000),
+          headers: authHeaders(),
+          body: new URLSearchParams({
+            token: auth.refresh,
+            token_type_hint: "refresh_token",
+            client_id: CLIENT_ID,
+          }).toString(),
+        })
+        if (!response.ok) throw new Error(`xAI token revocation failed (${response.status})`)
+      },
       async loader(getAuth) {
         const auth = await getAuth()
         if (auth.type !== "oauth") return {}
@@ -602,6 +533,18 @@ export async function XaiAuthPlugin(input: PluginInput, options: XaiAuthPluginOp
               url: authUrl,
               instructions: "Complete authorization in your browser. This window will close automatically.",
               method: "auto" as const,
+              submit: (pastedUrl: string) => {
+                const parsed = parsePastedOAuthRedirect(pastedUrl, state)
+                if ("error" in parsed) {
+                  pendingOAuth.reject(new Error(parsed.error))
+                  return
+                }
+                const current = pendingOAuth.claim()
+                if (!current) return
+                exchangeCodeForTokens(parsed.code, current.context.pkce, current.signal, options)
+                  .then((tokens) => current.resolve(tokens))
+                  .catch((err) => current.reject(err instanceof Error ? err : new Error(String(err))))
+              },
               async dispose() {
                 callbackPromise.reject(new Error("xAI OAuth authorization occurrence ended"))
                 await callbackPromise.promise.catch(() => undefined)

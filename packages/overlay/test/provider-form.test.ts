@@ -292,10 +292,11 @@ describe("provider declaration edits", () => {
     })
   })
 
-  test("projects all environment names and exact model identities", () => {
+  test("projects all environment names, protocol, and exact model identities", () => {
     expect(providerFormValues(original)).toEqual({
       name: "Local catalog",
       api: "http://127.0.0.1:17879/v1",
+      npm: "@ai-sdk/openai-compatible",
       env: "LOCAL_MODEL_KEY, ALTERNATE_MODEL_KEY",
       models: "qwen3-next:80b",
     })
@@ -303,6 +304,54 @@ describe("provider declaration edits", () => {
       "qwen3-next:80b",
       "org/model:tag",
     ])
+  })
+
+  test("applies explicit API protocol on creation and update while preserving untouched protocol edits", () => {
+    expect(
+      applyProviderForm({
+        id: "anthropic-proxy",
+        current: undefined,
+        initial: null,
+        values: {
+          name: "Anthropic Proxy",
+          api: "https://proxy.example/v1",
+          npm: "@ai-sdk/anthropic",
+          env: "",
+          models: "claude-sonnet-4-5",
+        },
+      }),
+    ).toEqual({
+      name: "Anthropic Proxy",
+      api: "https://proxy.example/v1",
+      npm: "@ai-sdk/anthropic",
+      env: [],
+      models: { "claude-sonnet-4-5": { name: "claude-sonnet-4-5", tool_call: true } },
+    })
+
+    const initial = providerFormValues(original)
+    const currentWithPeerProtocol = { ...original, npm: "@ai-sdk/google" }
+    expect(
+      applyProviderForm({
+        id: "local",
+        current: currentWithPeerProtocol,
+        initial,
+        values: { ...initial, name: "Renamed" },
+      }),
+    ).toEqual({
+      ...currentWithPeerProtocol,
+      name: "Renamed",
+    })
+    expect(
+      applyProviderForm({
+        id: "local",
+        current: currentWithPeerProtocol,
+        initial,
+        values: { ...initial, npm: "@ai-sdk/anthropic" },
+      }),
+    ).toEqual({
+      ...currentWithPeerProtocol,
+      npm: "@ai-sdk/anthropic",
+    })
   })
 
   test("changes the submitted name while preserving current runtime metadata", () => {

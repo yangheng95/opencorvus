@@ -8,6 +8,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { Auth } from "@/auth"
 import { ProviderOAuthFlowStore } from "@/provider/oauth-flow-store"
 import { lazy } from "@/util/lazy"
+import { Log } from "@/util/log"
 import { ProviderCredentialExchange } from "@/provider/credential-exchange"
 import crypto from "node:crypto"
 
@@ -156,9 +157,12 @@ export namespace ProviderAuth {
     },
   }
 
+  const log = Log.create({ service: "provider.auth" })
+
   export const Method = z
     .object({
-      type: z.union([z.literal("oauth"), z.literal("api")]),
+      id: z.string().optional(),
+      type: z.union([z.literal("oauth"), z.literal("api"), z.literal("external")]),
       label: z.string(),
       preferred: z.boolean().optional(),
     })
@@ -172,6 +176,7 @@ export namespace ProviderAuth {
     return mapValues(s, (x) =>
       x.methods.map(
         (y): Method => ({
+          ...(y.id ? { id: y.id } : {}),
           type: y.type,
           label: y.label,
           preferred: y.preferred === true ? true : undefined,
@@ -185,6 +190,8 @@ export namespace ProviderAuth {
       url: z.string(),
       method: z.union([z.literal("auto"), z.literal("code")]),
       instructions: z.string(),
+      notice: z.string().optional(),
+      supportsPaste: z.boolean().optional(),
       /** The durable flow occurrence this authorization opened. */
       flowID: ProviderOAuthFlowStore.FlowID,
     })
@@ -264,6 +271,10 @@ export namespace ProviderAuth {
           url: executor.result.url,
           method: executor.result.method,
           instructions: executor.result.instructions,
+          ...(executor.result.notice ? { notice: executor.result.notice } : {}),
+          ...(executor.result.method === "auto" && typeof executor.result.submit === "function"
+            ? { supportsPaste: true }
+            : {}),
           flowID: active.id,
         }
       }
@@ -339,6 +350,8 @@ export namespace ProviderAuth {
         url: result.url,
         method: result.method,
         instructions: result.instructions,
+        ...(result.notice ? { notice: result.notice } : {}),
+        ...(result.method === "auto" && typeof result.submit === "function" ? { supportsPaste: true } : {}),
         flowID: flow.id,
       }
     },
@@ -372,6 +385,10 @@ export namespace ProviderAuth {
       // same occurrence finds it gone.
       const executors = await state(scope).then((s) => s.executors)
       const match = executors.get(flow.id)
+      const pasted = typeof input.code === "string" ? input.code.trim() : ""
+      if (match?.result.method === "auto" && pasted && typeof match.result.submit === "function") {
+        await match.result.submit(pasted)
+      }
       if (
         match?.result.method === "auto" &&
         match.completion &&
@@ -424,8 +441,10 @@ export namespace ProviderAuth {
                   access: result.access,
                   refresh: result.refresh,
                   expires: result.expires,
+                  ...(result.methodID ? { methodID: result.methodID } : {}),
                   ...(result.accountId ? { accountId: result.accountId } : {}),
                   ...(result.enterpriseUrl ? { enterpriseUrl: result.enterpriseUrl } : {}),
+                  ...(result.metadata ? { metadata: result.metadata } : {}),
                 }
               }
               return credential
@@ -607,13 +626,38 @@ export namespace ProviderAuth {
       const method = auth.methods[input.method]
       if (!method) throw new MethodNotFound({ providerID: input.providerID, method: input.method })
 
-      if (method.type !== "api") {
+      if (method.type !== "api" && method.type !== "external") {
         throw new MethodExecutionTypeMismatch({
           providerID: input.providerID,
           method: input.method,
           expected: "api",
           actual: method.type,
         })
+      }
+
+      if (method.type === "external") {
+        if (method.authorize) {
+          const result = await method.authorize(input.inputs)
+          if (result.type === "success") {
+            const metadata = { ...(input.inputs ?? {}), ...(result.metadata ?? {}) }
+            await Auth.set(result.provider ?? input.providerID, {
+              type: "external",
+              methodID: result.methodID ?? method.id,
+              metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+            })
+            return
+          }
+          throw new AuthExecuteFailed({})
+        }
+        const metadata = Object.fromEntries(
+          Object.entries(input.inputs ?? {}).filter(([, value]) => typeof value === "string" && value.trim() !== ""),
+        )
+        await Auth.set(input.providerID, {
+          type: "external",
+          methodID: method.id,
+          metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+        })
+        return
       }
 
       if (method.authorize) {
@@ -644,6 +688,33 @@ export namespace ProviderAuth {
     },
   )
 
+  /** Best-effort remote token revocation before local credential removal. */
+  export async function revoke(providerID: string, scope: Scope = "global"): Promise<void> {
+    const current = await Auth.get(providerID)
+    if (!current) return
+    const auth = await state(scope)
+      .then((s) => s.methods[providerID])
+      .catch(() => undefined)
+    if (!auth?.revoke) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        auth.revoke(current as any),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Credential revocation timed out")), 5_000)
+          timer.unref?.()
+        }),
+      ])
+    } catch (error) {
+      log.warn("provider credential revocation failed; continuing local logout", {
+        providerID,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
   export const api = fn(
     z.object({
       providerID: z.string(),
@@ -670,8 +741,8 @@ export namespace ProviderAuth {
     z.object({
       providerID: z.string(),
       method: z.number(),
-      expected: z.literal("api"),
-      actual: z.literal("oauth"),
+      expected: z.enum(["api", "external"]),
+      actual: z.enum(["oauth", "api", "external"]),
     }),
   )
   export const MethodAuthorizationTypeMismatch = NamedError.create(
@@ -680,7 +751,7 @@ export namespace ProviderAuth {
       providerID: z.string(),
       method: z.number(),
       expected: z.literal("oauth"),
-      actual: z.literal("api"),
+      actual: z.enum(["api", "external"]),
     }),
   )
   export const AuthExecuteFailed = NamedError.create("ProviderAuthExecuteFailed", z.object({}))

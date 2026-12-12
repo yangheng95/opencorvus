@@ -11,9 +11,12 @@ import {
   OAUTH_HTTP_REQUEST_TIMEOUT_MS,
   type OAuthCallbackLease,
 } from "./oauth-lifecycle"
+import { OauthCallbackPage } from "@/auth/oauth-page"
+import { parsePastedOAuthRedirect } from "@/auth/oauth-redirect"
 
-const CLIENT_ID =
-  process.env.GITLAB_OAUTH_CLIENT_ID ?? "1d89f9fdb23ee96d4e603201f6861dab6e143c5c3c00469a018a2d94bdc03d4e"
+const BUNDLED_CLIENT_ID = "fd180758b7699a017b09d49424b4fd1622a40e7403106c4213191947c7b03d85"
+const LEGACY_CLIENT_ID = "1d89f9fdb23ee96d4e603201f6861dab6e143c5c3c00469a018a2d94bdc03d4e"
+const CLIENT_ID = process.env.GITLAB_OAUTH_CLIENT_ID ?? BUNDLED_CLIENT_ID
 const DEFAULT_INSTANCE_URL = "https://gitlab.com"
 const OAUTH_SCOPES = "api"
 const OAUTH_CALLBACK_PATH = "/callback"
@@ -41,11 +44,16 @@ export const GitlabAuthTestHooks = {
     | undefined,
 }
 
-function normalizeInstanceUrl(value?: string): string {
+export function normalizeGitLabInstanceUrl(value?: string): string {
   const raw = value?.trim() || process.env.GITLAB_INSTANCE_URL || DEFAULT_INSTANCE_URL
   const url = new URL(raw)
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("GitLab instance URL must use HTTP(S)")
-  return `${url.protocol}//${url.host}`
+  const pathname = url.pathname.replace(/\/+$/, "")
+  return `${url.origin}${pathname}`
+}
+
+function normalizeInstanceUrl(value?: string): string {
+  return normalizeGitLabInstanceUrl(value)
 }
 
 function validateInstanceUrl(value: string): string | undefined {
@@ -67,13 +75,18 @@ function randomState(): string {
   return crypto.randomBytes(32).toString("base64url")
 }
 
-async function exchangeToken(instanceUrl: string, input: Record<string, string>, signal?: AbortSignal) {
+async function exchangeToken(
+  instanceUrl: string,
+  input: Record<string, string>,
+  signal?: AbortSignal,
+  clientId = CLIENT_ID,
+) {
   if (GitlabAuthTestHooks.exchangeToken) return GitlabAuthTestHooks.exchangeToken(instanceUrl, input)
   const response = await fetch(`${instanceUrl}/oauth/token`, {
     signal,
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: new URLSearchParams({ client_id: CLIENT_ID, ...input }).toString(),
+    body: new URLSearchParams({ client_id: clientId, ...input }).toString(),
   })
   if (!response.ok) throw new Error(`GitLab token exchange failed with HTTP ${response.status}`)
   return TokenResponse.parse(await response.json())
@@ -100,7 +113,7 @@ async function startCallbackServer(): Promise<{ lease: object; redirectUri: stri
         const state = url.searchParams.get("state")
         if (!current || !code || !state || state !== current.context.state) {
           response.writeHead(400, { "Content-Type": "text/html; charset=utf-8" })
-          response.end("<!doctype html><title>Authorization failed</title><h1>Authorization failed</h1>")
+          response.end(OauthCallbackPage.error("Invalid OAuth state or missing code", { provider: "GitLab" }))
           return
         }
         const owner = pendingOAuth.claim()
@@ -111,7 +124,7 @@ async function startCallbackServer(): Promise<{ lease: object; redirectUri: stri
         }
         owner.resolve({ code, state })
         response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
-        response.end("<!doctype html><title>Authorization complete</title><h1>Authorization complete</h1>")
+        response.end(OauthCallbackPage.success({ provider: "GitLab" }))
       }),
     (server, ready) => server.listen(GitlabAuthTestHooks.oauthPort ?? 8080, "127.0.0.1", ready),
   )
@@ -139,11 +152,36 @@ export async function GitlabAuthPlugin(input: PluginInput): Promise<Hooks> {
   return {
     auth: {
       provider: "gitlab",
+      async revoke(auth) {
+        if (auth.type !== "oauth" || !auth.refresh) return
+        const typed = auth as typeof auth & { enterpriseUrl?: string; metadata?: Record<string, unknown> }
+        const instanceUrl = normalizeInstanceUrl(typed.enterpriseUrl)
+        const storedClientId =
+          typeof typed.metadata?.clientID === "string" && typed.metadata.clientID.trim()
+            ? typed.metadata.clientID
+            : LEGACY_CLIENT_ID
+        const response = await fetch(`${instanceUrl}/oauth/revoke`, {
+          method: "POST",
+          signal: AbortSignal.timeout(5_000),
+          headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+          body: new URLSearchParams({
+            client_id: storedClientId,
+            token: auth.refresh,
+            token_type_hint: "refresh_token",
+          }).toString(),
+        })
+        if (!response.ok) throw new Error(`GitLab token revocation failed with HTTP ${response.status}`)
+      },
       async loader(getAuth) {
         const current = await getAuth()
         if (!current) return {}
         if (current.type === "oauth") {
-          const instanceUrl = normalizeInstanceUrl(current.enterpriseUrl)
+          const typed = current as typeof current & { enterpriseUrl?: string; metadata?: Record<string, unknown> }
+          const instanceUrl = normalizeInstanceUrl(typed.enterpriseUrl)
+          const refreshClientId =
+            typeof typed.metadata?.clientID === "string" && typed.metadata.clientID.trim()
+              ? typed.metadata.clientID
+              : (process.env.GITLAB_OAUTH_CLIENT_ID ?? LEGACY_CLIENT_ID)
           const credential =
             current.expires > Date.now() + OAUTH_EXPIRY_BUFFER_MS
               ? current
@@ -151,20 +189,26 @@ export async function GitlabAuthPlugin(input: PluginInput): Promise<Hooks> {
                   providerID: "gitlab",
                   current,
                   exchange: async () => {
-                    const tokens = await exchangeToken(instanceUrl, {
-                      refresh_token: current.refresh,
-                      grant_type: "refresh_token",
-                    })
+                    const tokens = await exchangeToken(
+                      instanceUrl,
+                      {
+                        refresh_token: current.refresh,
+                        grant_type: "refresh_token",
+                      },
+                      AbortSignal.timeout(OAUTH_HTTP_REQUEST_TIMEOUT_MS),
+                      refreshClientId,
+                    )
                     return {
                       type: "oauth",
                       access: tokens.access_token,
                       refresh: tokens.refresh_token,
                       expires: Date.now() + tokens.expires_in * 1000,
                       enterpriseUrl: instanceUrl,
+                      ...(typed.metadata ? { metadata: typed.metadata } : {}),
                     }
                   },
                 })
-          return { apiKey: credential.access, instanceUrl, clientId: CLIENT_ID }
+          return { apiKey: credential.access, instanceUrl, clientId: refreshClientId }
         }
         if (current.type !== "api") return {}
         const instanceUrl = normalizeInstanceUrl(current.metadata?.instanceUrl)
@@ -203,6 +247,15 @@ export async function GitlabAuthPlugin(input: PluginInput): Promise<Hooks> {
               method: "auto" as const,
               url,
               instructions: "Complete authorization in your browser.",
+              submit: (pastedUrl: string) => {
+                const parsed = parsePastedOAuthRedirect(pastedUrl, state)
+                if ("error" in parsed) {
+                  pendingOAuth.reject(new Error(parsed.error))
+                  return
+                }
+                const owner = pendingOAuth.claim()
+                owner?.resolve({ code: parsed.code, state })
+              },
               dispose: async () => {
                 callback.reject(new Error("GitLab OAuth authorization disposed"))
                 await callback.promise.catch(() => undefined)
@@ -221,14 +274,17 @@ export async function GitlabAuthPlugin(input: PluginInput): Promise<Hooks> {
                       code_verifier: codes.verifier,
                     },
                     callback.signal,
+                    CLIENT_ID,
                   )
                   callback.signal.throwIfAborted()
                   return {
                     type: "success" as const,
+                    methodID: "oauth",
                     access: tokens.access_token,
                     refresh: tokens.refresh_token,
                     expires: Date.now() + tokens.expires_in * 1000,
                     enterpriseUrl: instanceUrl,
+                    metadata: { clientID: CLIENT_ID },
                   }
                 } finally {
                   callback.complete()

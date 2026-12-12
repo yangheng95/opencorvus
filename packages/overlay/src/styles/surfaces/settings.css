@@ -4592,9 +4592,16 @@ button.release-notes-row:focus-visible {
   border-color: var(--border);
   background: var(--surface-satin);
 }
-.provider-catalog-connect {
+.provider-catalog-auth-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm);
   justify-self: start;
   margin-inline-start: var(--ui-gap-sm);
+}
+.provider-catalog-connect {
+  justify-self: start;
 }
 
 .provider-connection-feedback {

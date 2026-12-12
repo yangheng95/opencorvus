@@ -109,66 +109,50 @@ export type AuthPromptRule = {
   value: string
 }
 
+export type AuthPromptDescriptor =
+  | {
+      type: "text"
+      key: string
+      message: string
+      placeholder?: string
+      validate?: (value: string) => string | undefined
+      when?: AuthPromptRule
+    }
+  | {
+      type: "select"
+      key: string
+      message: string
+      selectValue: string
+      options: Array<{
+        label: string
+        value: string
+        hint?: string
+      }>
+      when?: AuthPromptRule
+    }
+
 export type AuthHook = {
   provider: string
   loader?: (auth: () => Promise<Auth>, provider: Provider) => Promise<Record<string, any>>
+  /** Best-effort remote token revocation invoked on disconnect/logout. */
+  revoke?: (auth: Auth) => Promise<void>
   methods: (
     | {
+        id?: string
         type: "oauth"
         label: string
         preferred?: boolean
         /** Canonical credential key when it differs from auth.provider. */
         credentialProvider?: string
-        prompts?: Array<
-          | {
-              type: "text"
-              key: string
-              message: string
-              placeholder?: string
-              validate?: (value: string) => string | undefined
-              when?: AuthPromptRule
-            }
-          | {
-              type: "select"
-              key: string
-              message: string
-              selectValue: string
-              options: Array<{
-                label: string
-                value: string
-                hint?: string
-              }>
-              when?: AuthPromptRule
-            }
-        >
+        prompts?: AuthPromptDescriptor[]
         authorize(inputs?: Record<string, string>): Promise<AuthOAuthResult>
       }
     | {
+        id?: string
         type: "api"
         label: string
         preferred?: boolean
-        prompts?: Array<
-          | {
-              type: "text"
-              key: string
-              message: string
-              placeholder?: string
-              validate?: (value: string) => string | undefined
-              when?: AuthPromptRule
-            }
-          | {
-              type: "select"
-              key: string
-              message: string
-              selectValue: string
-              options: Array<{
-                label: string
-                value: string
-                hint?: string
-              }>
-              when?: AuthPromptRule
-            }
-        >
+        prompts?: AuthPromptDescriptor[]
         authorize?(inputs?: Record<string, string>): Promise<
           | {
               type: "success"
@@ -181,49 +165,59 @@ export type AuthHook = {
             }
         >
       }
+    | {
+        id: string
+        type: "external"
+        label: string
+        preferred?: boolean
+        prompts?: AuthPromptDescriptor[]
+        authorize?(inputs?: Record<string, string>): Promise<
+          | {
+              type: "success"
+              methodID?: string
+              provider?: string
+              metadata?: Record<string, string>
+            }
+          | {
+              type: "failed"
+            }
+        >
+      }
   )[]
 }
 
-export type AuthOAuthResult = { url: string; instructions: string; dispose?: () => Promise<void> } & (
+export type AuthOAuthSuccess =
+  | {
+      type: "success"
+      refresh: string
+      access: string
+      expires: number
+      methodID?: string
+      accountId?: string
+      enterpriseUrl?: string
+      metadata?: Record<string, unknown>
+    }
+  | {
+      type: "success"
+      key: string
+      metadata?: Record<string, string>
+    }
+
+export type AuthOAuthResult = {
+  url: string
+  instructions: string
+  notice?: string
+  dispose?: () => Promise<void>
+} & (
   | {
       method: "auto"
-      callback(): Promise<
-        | ({
-            type: "success"
-          } & (
-            | {
-                refresh: string
-                access: string
-                expires: number
-                accountId?: string
-                enterpriseUrl?: string
-              }
-            | { key: string; metadata?: Record<string, string> }
-          ))
-        | {
-            type: "failed"
-          }
-      >
+      /** Optional redirect URL paste handler for remote/headless sessions when browser cannot reach localhost. */
+      submit?: (redirectInput: string) => void | Promise<void>
+      callback(): Promise<AuthOAuthSuccess | { type: "failed" }>
     }
   | {
       method: "code"
-      callback(code: string): Promise<
-        | ({
-            type: "success"
-          } & (
-            | {
-                refresh: string
-                access: string
-                expires: number
-                accountId?: string
-                enterpriseUrl?: string
-              }
-            | { key: string; metadata?: Record<string, string> }
-          ))
-        | {
-            type: "failed"
-          }
-      >
+      callback(code: string): Promise<AuthOAuthSuccess | { type: "failed" }>
     }
 )
 
@@ -233,6 +227,8 @@ export type ProviderHookContext = {
 
 export type ProviderHook = {
   id: string
+  /** Optional base Provider declaration when the provider is not present in the bundled catalog snapshot. */
+  register?: () => Omit<Provider, "models"> & { models?: Record<string, Model> }
   models?: (provider: Provider, context: ProviderHookContext) => Promise<Record<string, Model>>
 }
 

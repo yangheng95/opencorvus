@@ -57,7 +57,8 @@ export interface ProviderEntry {
 }
 
 export interface AuthMethodItem {
-  type: "oauth" | "api"
+  id?: string
+  type: "oauth" | "api" | "external"
   label: string
   index: number
   preferred?: boolean
@@ -214,14 +215,31 @@ export function providerAuthMethods(providerID: string): AuthMethodItem[] {
   let index = 0
   for (const item of items) {
     if (record(item)) {
-      const type: "oauth" | "api" = item.type === "oauth" ? "oauth" : "api"
+      const type: "oauth" | "api" | "external" =
+        item.type === "oauth" ? "oauth" : item.type === "external" ? "external" : "api"
       const label =
-        typeof item.label === "string" && item.label.trim() ? item.label.trim() : type === "oauth" ? "OAuth" : "API key"
-      result.push({ type, label, index, ...(item.preferred === true ? { preferred: true } : {}) })
+        typeof item.label === "string" && item.label.trim()
+          ? item.label.trim()
+          : type === "oauth"
+            ? "OAuth"
+            : type === "external"
+              ? "External credentials"
+              : "API key"
+      result.push({
+        ...(typeof item.id === "string" && item.id.trim() ? { id: item.id.trim() } : {}),
+        type,
+        label,
+        index,
+        ...(item.preferred === true ? { preferred: true } : {}),
+      })
     } else if (typeof item === "string") {
       const value = item.trim()
       if (value) {
-        const type: "oauth" | "api" = /oauth/i.test(value) ? "oauth" : "api"
+        const type: "oauth" | "api" | "external" = /oauth/i.test(value)
+          ? "oauth"
+          : /external/i.test(value)
+            ? "external"
+            : "api"
         const label = value === "api_key" ? "API key" : value
         result.push({ type, label, index })
       }
@@ -610,6 +628,22 @@ export async function executeProviderAuth(
   return true
 }
 
+/**
+ * Revoke (best-effort) and remove saved credentials for a provider.
+ */
+export async function disconnectProviderAuth(
+  providerID: string,
+  options: ProviderRequestOptions = {},
+): Promise<true> {
+  const authority = options.authority ?? captureApiAuthority()
+  assertApiAuthorityCurrent(authority)
+  await apiJson(`auth/${encodeURIComponent(providerID)}`, {
+    authority,
+    method: "DELETE",
+  })
+  return true
+}
+
 // ── OAuth authorization flow ──
 
 /**
@@ -707,13 +741,17 @@ export async function authorizeProvider(
     }
   }
 
+  const noticeLines = [authorization.notice, authorization.instructions].filter(
+    (item): item is string => typeof item === "string" && item.trim().length > 0,
+  )
+
   if (authorization.method === "code") {
     const code = await callbacks.nativePrompt(
-      [authorization.instructions, authorization.url].filter(Boolean).join("\n\n"),
+      [...noticeLines, authorization.url].filter(Boolean).join("\n\n"),
       {
         title: t("llm.title"),
         inputLabel: match.label,
-        inputPlaceholder: "Redirect URL or authorization code (leave blank if it auto-completes)",
+        inputPlaceholder: t("llm.auth_code_placeholder"),
         okLabel: t("common.submit"),
         cancelLabel: t("common.cancel"),
         link: authLink,
@@ -735,8 +773,8 @@ export async function authorizeProvider(
     return true
   }
 
-  // Implicit / device-code flow: show instructions and wait for server callback
-  callbacks.showLlmNotice(authorization.instructions || authorization.url, "warn", 0, authLink)
+  // Implicit / device-code flow: show instructions (plus any legal/terms notice) and wait for server callback
+  callbacks.showLlmNotice(noticeLines.join("\n\n") || authorization.url, "warn", 0, authLink)
   await apiJson(providerAuthPath(providerID, "oauth/callback", options), {
     authority,
     method: "POST",
@@ -750,9 +788,10 @@ export async function authorizeProvider(
 // ── Run a single auth method ──
 
 /**
- * Dispatch to the correct auth flow (OAuth vs API-key prompt) for one method.
+ * Dispatch to the correct auth flow (OAuth, external CLI/cloud credentials, or API-key prompt) for one method.
  * Mirrors the upstream CLI: provider-specific prompts are collected first,
- * then every API method asks for the API key before one execute request.
+ * external methods execute directly without asking for a key, and every API
+ * method asks for the API key before one execute request.
  */
 export async function runProviderAuthMethod(
   providerID: string,
@@ -771,6 +810,10 @@ export async function runProviderAuthMethod(
   if (inputs == null) {
     callbacks.onAuthCancelled(providerID)
     return false
+  }
+  if (method.type === "external") {
+    await executeProviderAuth(providerID, method.index, inputs, options)
+    return true
   }
   const key = await callbacks.nativePrompt(t("provider.api_key.label"), {
     title: providerLabel(providerID),
@@ -824,7 +867,12 @@ export async function authenticateSelectedProvider(
     options: methods.map((m) => ({
       label: m.label,
       value: String(m.index),
-      hint: m.type === "oauth" ? t("llm.auth_type_oauth") : t("llm.auth_type_api"),
+      hint:
+        m.type === "oauth"
+          ? t("llm.auth_type_oauth")
+          : m.type === "external"
+            ? t("llm.auth_type_external")
+            : t("llm.auth_type_api"),
     })),
     selectValue: String(initialAuthMethod(providerID, methods).index),
   })

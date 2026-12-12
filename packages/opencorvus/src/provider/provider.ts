@@ -334,7 +334,25 @@ export namespace Provider {
 
     for (const hook of plugins) {
       const projection = hook.provider
-      if (!projection?.models || disabled.has(projection.id)) continue
+      if (!projection || disabled.has(projection.id)) continue
+      if (projection.register && !database[projection.id]) {
+        try {
+          const registered = projection.register()
+          database[projection.id] = {
+            id: registered.id,
+            name: registered.name,
+            source: registered.source,
+            env: [...(registered.env ?? [])],
+            options: { ...(registered.options ?? {}) },
+            models: { ...((registered.models as Info["models"] | undefined) ?? {}) },
+          }
+        } catch (error) {
+          failedProviderIDs.add(projection.id)
+          if (!Auth.findReadError(error)) issues.push(loadIssue("plugin.models", error, projection.id))
+          continue
+        }
+      }
+      if (!projection.models) continue
       const provider = database[projection.id]
       if (!provider) continue
       try {
@@ -661,7 +679,8 @@ export namespace Provider {
           issue.providerID === providerID &&
           ["provider.credential", "provider.loader", "plugin.auth"].includes(issue.phase),
       )
-      const opaqueKey = auth?.type !== "oauth" && nonemptyKey(configured?.options.apiKey)
+      const opaqueKey =
+        auth?.type !== "oauth" && auth?.type !== "external" && nonemptyKey(configured?.options.apiKey)
       const unknown =
         !authAvailable ||
         options.configAvailable === false ||

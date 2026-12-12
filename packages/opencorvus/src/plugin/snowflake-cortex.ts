@@ -10,6 +10,8 @@ import {
   OAUTH_HTTP_REQUEST_TIMEOUT_MS,
   type OAuthCallbackLease,
 } from "./oauth-lifecycle"
+import { OauthCallbackPage } from "@/auth/oauth-page"
+import { parsePastedOAuthRedirect } from "@/auth/oauth-redirect"
 
 const OAUTH_CLIENT_ID = "LOCAL_APPLICATION"
 const OAUTH_CALLBACK_HOST = "127.0.0.1"
@@ -157,28 +159,8 @@ async function refreshAccessToken(account: string, refreshToken: string) {
   return token
 }
 
-const HTML_SUCCESS = `<!doctype html>
-<html>
-  <head><title>OpenCode - Snowflake Authorization Successful</title></head>
-  <body style="font-family: system-ui; display:flex; align-items:center; justify-content:center; height:100vh; margin:0; background:#111; color:#eee;">
-    <div style="text-align:center; max-width:36rem; padding:2rem;">
-      <h1 style="color:#7ee787;">Authorization Successful</h1>
-      <p>You can close this window and return to OpenCode.</p>
-    </div>
-    <script>setTimeout(() => window.close(), 1500)</script>
-  </body>
-</html>`
-
-const htmlError = (message: string) => `<!doctype html>
-<html>
-  <head><title>OpenCode - Snowflake Authorization Failed</title></head>
-  <body style="font-family: system-ui; display:flex; align-items:center; justify-content:center; height:100vh; margin:0; background:#111; color:#eee;">
-    <div style="text-align:center; max-width:48rem; padding:2rem;">
-      <h1 style="color:#ff7b72;">Authorization Failed</h1>
-      <pre style="white-space:pre-wrap; color:#ffb3ad; background:#2a1210; padding:1rem; border-radius:.5rem;">${message}</pre>
-    </div>
-  </body>
-</html>`
+const HTML_SUCCESS = OauthCallbackPage.success({ provider: "Snowflake" })
+const htmlError = (message: string) => OauthCallbackPage.error(message, { provider: "Snowflake" })
 
 async function startOAuthServer(): Promise<object> {
   if (!oauthServer.current) {
@@ -475,8 +457,20 @@ export async function SnowflakeCortexAuthPlugin(_input: PluginInput): Promise<Ho
             return {
               url,
               instructions:
-                "Complete Snowflake sign-in in your browser. OpenCode will capture the OAuth callback and store the bearer token automatically.",
+                "Complete Snowflake sign-in in your browser. OpenCorvus will capture the OAuth callback and store the bearer token automatically.",
               method: "auto" as const,
+              submit: (pastedUrl: string) => {
+                const parsed = parsePastedOAuthRedirect(pastedUrl, state)
+                if ("error" in parsed) {
+                  pendingOAuth.reject(new Error(parsed.error))
+                  return
+                }
+                const current = pendingOAuth.claim()
+                if (!current) return
+                exchangeCodeForToken(current.context.account, parsed.code, current.context.pkce, current.signal)
+                  .then((tokens) => current.resolve(tokens))
+                  .catch((err) => current.reject(err instanceof Error ? err : new Error(String(err))))
+              },
               async dispose() {
                 callback.reject(new Error("Snowflake OAuth authorization occurrence ended"))
                 await callback.promise.catch(() => undefined)

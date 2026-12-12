@@ -134,7 +134,6 @@
     "minimatch": "11.0.10",
     "node-screenshots": "0.2.8",
     "open": "10.1.2",
-    "opencode-poe-auth": "0.0.1",
     "parse5": "7.3.0",
     "pagedjs": "0.4.3",
     "pino": "^10.3.1",

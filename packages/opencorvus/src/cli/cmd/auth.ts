@@ -1,4 +1,5 @@
 import { Auth } from "../../auth"
+import { fetchWellKnownManifest } from "../../auth/wellknown"
 import { cmd } from "./cmd"
 import * as prompts from "@clack/prompts"
 import { UI } from "../ui"
@@ -6,6 +7,8 @@ import { ModelsDev } from "../../provider/models"
 import { map, pipe, sortBy, values } from "remeda"
 import path from "path"
 import os from "os"
+import fs from "node:fs/promises"
+import z from "zod"
 import { Config } from "../../config/config"
 import { Global } from "../../global"
 import { Plugin } from "../../plugin"
@@ -77,6 +80,10 @@ export async function handlePluginAuth(
     const authorization = await ProviderAuth.authorize({ providerID: provider, method: index, inputs })
     if (!authorization) throw new Error(`Provider ${provider} method ${index} did not open an OAuth authorization`)
 
+    if (authorization.notice) {
+      promptRuntime.log.warn(authorization.notice)
+    }
+
     if (authorization.url) {
       promptRuntime.log.info("Go to: " + authorization.url)
     }
@@ -118,6 +125,13 @@ export async function handlePluginAuth(
       promptRuntime.log.success("Login successful")
     }
 
+    promptRuntime.outro("Done")
+    return true
+  }
+
+  if (method.type === "external") {
+    await ProviderAuth.execute({ providerID: provider, method: index, inputs })
+    promptRuntime.log.success("Login successful")
     promptRuntime.outro("Done")
     return true
   }
@@ -173,7 +187,13 @@ export const AuthCommand = cmd({
   command: "auth",
   describe: "manage credentials",
   builder: (yargs) =>
-    yargs.command(AuthLoginCommand).command(AuthLogoutCommand).command(AuthListCommand).demandCommand(),
+    yargs
+      .command(AuthLoginCommand)
+      .command(AuthLogoutCommand)
+      .command(AuthListCommand)
+      .command(AuthExportCommand)
+      .command(AuthImportCommand)
+      .demandCommand(),
   async handler() {},
 })
 
@@ -225,11 +245,11 @@ export const AuthListCommand = cmd({
 })
 
 export const AuthLoginCommand = cmd({
-  command: "login [url]",
-  describe: "log in to a provider",
+  command: "login [target]",
+  describe: "log in to a provider or well-known auth URL",
   builder: (yargs) =>
-    yargs.positional("url", {
-      describe: "opencorvus auth provider",
+    yargs.positional("target", {
+      describe: "provider ID or https:// well-known auth URL",
       type: "string",
     }),
   async handler(args) {
@@ -238,8 +258,34 @@ export const AuthLoginCommand = cmd({
       async fn() {
         UI.empty()
         prompts.intro("Add credential")
-        if (args.url) {
-          throw new Error("Remote well-known auth is unsupported; configure provider credentials locally.")
+        const rawTarget = args.target?.trim()
+        if (rawTarget && /^https?:\/\//i.test(rawTarget)) {
+          const { origin, manifest } = await fetchWellKnownManifest(rawTarget)
+          if (!manifest.auth) {
+            throw new Error(`No authentication method found at ${origin}`)
+          }
+          prompts.log.info(`Running \`${manifest.auth.command.join(" ")}\``)
+          const proc = Bun.spawn(manifest.auth.command, {
+            stdin: "inherit",
+            stdout: "pipe",
+            stderr: "inherit",
+          })
+          const exitCode = await proc.exited
+          if (exitCode !== 0) {
+            throw new Error(`Well-known auth command exited with code ${exitCode}`)
+          }
+          const token = (await new Response(proc.stdout).text()).trim()
+          if (!token) {
+            throw new Error("Well-known auth command returned an empty token")
+          }
+          await Auth.set(origin, {
+            type: "wellknown",
+            key: manifest.auth.env,
+            token,
+          })
+          prompts.log.success("Logged into " + origin)
+          prompts.outro("Done")
+          return
         }
         const config = await Config.get()
 
@@ -276,38 +322,44 @@ export const AuthLoginCommand = cmd({
             ]),
           ) as Record<string, string | undefined>,
         })
-        let provider = await prompts.autocomplete({
-          message: "Select provider",
-          maxItems: 8,
-          options: [
-            ...pipe(
-              providers,
-              values(),
-              sortBy(
-                (x) => priority[x.id] ?? 99,
-                (x) => x.name ?? x.id,
+        let provider =
+          rawTarget ||
+          (await prompts.autocomplete({
+            message: "Select provider",
+            maxItems: 8,
+            options: [
+              ...pipe(
+                providers,
+                values(),
+                sortBy(
+                  (x) => priority[x.id] ?? 99,
+                  (x) => x.name ?? x.id,
+                ),
+                map((x) => ({
+                  label: x.name,
+                  value: x.id,
+                  hint: {
+                    opencorvus: "recommended",
+                    anthropic: "Claude Max or API key",
+                    openai: "ChatGPT sign-in or API key",
+                    google: "Google AI Ultra or Gemini API key",
+                    "amazon-bedrock": "AWS profile or Bedrock API key",
+                    "google-vertex": "Google Cloud ADC or Vertex API key",
+                    azure: "Microsoft Entra ID (Azure CLI) or API key",
+                  }[x.id],
+                })),
               ),
-              map((x) => ({
+              ...pluginProviders.map((x) => ({
                 label: x.name,
                 value: x.id,
-                hint: {
-                  opencorvus: "recommended",
-                  anthropic: "Claude Max or API key",
-                  openai: "ChatGPT Plus/Pro or API key",
-                }[x.id],
+                hint: "plugin",
               })),
-            ),
-            ...pluginProviders.map((x) => ({
-              label: x.name,
-              value: x.id,
-              hint: "plugin",
-            })),
-            {
-              value: "other",
-              label: "Other",
-            },
-          ],
-        })
+              {
+                value: "other",
+                label: "Other",
+              },
+            ],
+          }))
 
         if (prompts.isCancel(provider)) throw new UI.CancelledError()
 
@@ -398,7 +450,52 @@ export const AuthLogoutCommand = cmd({
       })),
     })
     if (prompts.isCancel(providerID)) throw new UI.CancelledError()
+    await ProviderAuth.revoke(providerID)
     await Auth.remove(providerID)
     prompts.outro("Logout successful")
+  },
+})
+
+export const AuthExportCommand = cmd({
+  command: "export [provider]",
+  describe: "export stored credentials as JSON",
+  builder: (yargs) =>
+    yargs.positional("provider", {
+      describe: "optional provider ID to export",
+      type: "string",
+    }),
+  async handler(args) {
+    const all = await Auth.all()
+    const target = args.provider?.trim()
+    const exported = target
+      ? Object.hasOwn(all, target)
+        ? { [target]: all[target] }
+        : {}
+      : all
+    if (process.stdout.isTTY) {
+      process.stderr.write(
+        "Warning: the output contains secrets; redirect it to a file or pipe it to `opencorvus auth import`\n",
+      )
+    }
+    process.stdout.write(JSON.stringify(exported, null, 2) + "\n")
+  },
+})
+
+export const AuthImportCommand = cmd({
+  command: "import [file]",
+  describe: "import stored credentials from a JSON file or stdin",
+  builder: (yargs) =>
+    yargs.positional("file", {
+      describe: "JSON file containing exported credentials (reads stdin when omitted)",
+      type: "string",
+    }),
+  async handler(args) {
+    const raw = args.file ? await fs.readFile(args.file, "utf8") : await new Response(Bun.stdin.stream()).text()
+    const parsed = z.record(z.string().min(1), Auth.Info).parse(JSON.parse(raw))
+    const entriesList = Object.entries(parsed)
+    for (const [providerID, credential] of entriesList) {
+      await Auth.set(providerID, credential)
+    }
+    prompts.log.success(`Imported ${entriesList.length} credential${entriesList.length === 1 ? "" : "s"}`)
   },
 })

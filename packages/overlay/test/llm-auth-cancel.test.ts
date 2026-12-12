@@ -56,7 +56,11 @@ for (const failure of ["cancel-code", "browser-blocked"] as const) {
   test(`${failure} releases the exact pending OAuth occurrence through the service`, async () => {
     setLocaleData("en-US", {
       common: { submit: "Submit", cancel: "Cancel" },
-      llm: { title: "Providers", auth_open_failed: "Could not open authorization" },
+      llm: {
+        title: "Providers",
+        auth_open_failed: "Could not open authorization",
+        auth_code_placeholder: "Redirect URL or authorization code",
+      },
     })
     const requests: TransportRequest[] = []
     configure({ directory: "" })

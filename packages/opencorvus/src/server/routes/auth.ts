@@ -5,6 +5,7 @@ import z from "zod"
 import { NativeAgentRegistryLifecycle } from "@/agent/native-agent-registry-lifecycle"
 import { Auth } from "@/auth"
 import { Provider } from "@/provider/provider"
+import { ProviderAuth } from "@/provider/auth"
 import { AuthReadUnavailableResponse, errors } from "../error"
 import { lazy } from "../../util/lazy"
 import { settleProviderRefreshInvalidation } from "../provider-refresh"
@@ -82,6 +83,7 @@ export const AuthRoutes = lazy(() =>
       ),
       async (c) => {
         const providerID = c.req.valid("param").providerID
+        await ProviderAuth.revoke(providerID)
         await Auth.remove(providerID)
         const issues = await settleProviderRefreshInvalidation([
           { phase: "cache.provider", run: Provider.resetAll },

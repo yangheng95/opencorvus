@@ -5,6 +5,7 @@ import { ProviderLLM } from "./llm"
 import { Provider } from "./provider"
 import { ProviderError } from "./error"
 import { ModelsDev } from "./models"
+import { isChatGptTokenSharingCredential } from "@/plugin/openai/codex"
 import z from "zod"
 
 export type ProviderOperationScope = {
@@ -16,6 +17,7 @@ export type DiscoverProviderModelsInput = {
   api: string
   apiKey?: string
   providerID?: string
+  npm?: string
 }
 
 export type ProviderOperationResult<T> = {
@@ -115,10 +117,20 @@ export async function discoverProviderModels(
   }
   const modelsURL = `${requestedApi.replace(/\/+$/, "")}/models`
   const apiKey = explicitKey || savedKey
+  const protocol = input.npm?.trim()
+  const requestHeaders: Record<string, string> = {}
+  if (protocol === "@ai-sdk/anthropic") {
+    requestHeaders["anthropic-version"] = "2023-06-01"
+    if (apiKey) requestHeaders["x-api-key"] = apiKey
+  } else if (protocol === "@ai-sdk/google") {
+    if (apiKey) requestHeaders["x-goog-api-key"] = apiKey
+  } else if (apiKey) {
+    requestHeaders["Authorization"] = `Bearer ${apiKey}`
+  }
 
   try {
     const response = await fetch(modelsURL, {
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
+      headers: Object.keys(requestHeaders).length > 0 ? requestHeaders : undefined,
       signal: AbortSignal.timeout(15_000),
     })
     const text = await response.text()
@@ -142,19 +154,39 @@ export async function discoverProviderModels(
         body: { ok: false, models: [], count: 0, error: `GET ${modelsURL} did not return JSON.` },
       }
     }
-    const data = (json as { data?: unknown }).data
-    if (!Array.isArray(data)) {
+    const payload = json as { data?: unknown; models?: unknown }
+    const rawItems = Array.isArray(payload.data)
+      ? payload.data
+      : protocol === "@ai-sdk/google" && Array.isArray(payload.models)
+        ? payload.models
+        : undefined
+    if (!rawItems) {
       return {
         status: 200,
-        body: { ok: false, models: [], count: 0, error: `GET ${modelsURL} response must contain a data array.` },
+        body: {
+          ok: false,
+          models: [],
+          count: 0,
+          error:
+            protocol === "@ai-sdk/google"
+              ? `GET ${modelsURL} response must contain a models or data array.`
+              : `GET ${modelsURL} response must contain a data array.`,
+        },
       }
     }
     const models = Array.from(
       new Set(
-        data
-          .map((item) => (item && typeof item === "object" ? (item as { id?: unknown }).id : undefined))
-          .filter((id): id is string => typeof id === "string" && id.trim().length > 0)
-          .map((id) => id.trim()),
+        rawItems
+          .map((item) => {
+            if (!item || typeof item !== "object") return undefined
+            const record = item as { id?: unknown; name?: unknown }
+            if (typeof record.id === "string" && record.id.trim()) return record.id.trim()
+            if (protocol === "@ai-sdk/google" && typeof record.name === "string" && record.name.trim()) {
+              return record.name.trim().replace(/^models\//, "")
+            }
+            return undefined
+          })
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
       ),
     ).sort((a, b) => a.localeCompare(b))
     if (models.length === 0) {
@@ -215,7 +247,7 @@ export async function testProviderConnection(
     const model = await scopedModel(providerID, selectedModelID, scope, config)
     const language = ProviderLLM.wrapModel(await scopedLanguage(model, scope, config), model, {})
     const auth = await Auth.get(providerID)
-    const isCodexOauth = providerID === "openai" && auth?.type === "oauth"
+    const isCodexOauth = providerID === "openai" && auth?.type === "oauth" && !isChatGptTokenSharingCredential(auth)
     const stream = streamText({
       model: language,
       usagePurpose: "provider-connectivity",

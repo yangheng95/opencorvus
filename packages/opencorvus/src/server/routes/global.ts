@@ -803,8 +803,8 @@ export const GlobalRoutes = lazy(() =>
     .post(
       "/providers/:providerID/auth/execute",
       describeRoute({
-        summary: "Execute global Provider API auth",
-        description: "Execute a built-in Provider API credential method without a project.",
+        summary: "Execute global Provider credential auth",
+        description: "Execute a built-in Provider API or external credential method without a project.",
         operationId: "global.providers.auth.execute",
         responses: {
           200: {
@@ -973,6 +973,7 @@ export const GlobalRoutes = lazy(() =>
           api: z.string().min(1),
           apiKey: z.string().optional(),
           providerID: z.string().optional(),
+          npm: z.string().optional(),
         }),
       ),
       async (c) => {

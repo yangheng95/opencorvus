@@ -47,8 +47,10 @@ export namespace Auth {
       refresh: z.string(),
       access: z.string(),
       expires: z.number(),
+      methodID: z.string().optional(),
       accountId: z.string().optional(),
       enterpriseUrl: z.string().optional(),
+      metadata: z.record(z.string(), z.unknown()).optional(),
     })
     .meta({ ref: "OAuth" })
 
@@ -60,6 +62,14 @@ export namespace Auth {
     })
     .meta({ ref: "ApiAuth" })
 
+  export const External = z
+    .object({
+      type: z.literal("external"),
+      methodID: z.string(),
+      metadata: z.record(z.string(), z.string()).optional(),
+    })
+    .meta({ ref: "ExternalAuth" })
+
   export const WellKnown = z
     .object({
       type: z.literal("wellknown"),
@@ -68,7 +78,7 @@ export namespace Auth {
     })
     .meta({ ref: "WellKnownAuth" })
 
-  export const Info = z.discriminatedUnion("type", [Oauth, Api, WellKnown]).meta({ ref: "Auth" })
+  export const Info = z.discriminatedUnion("type", [Oauth, Api, External, WellKnown]).meta({ ref: "Auth" })
   export type Info = z.infer<typeof Info>
 
   const File = z.record(z.string(), z.unknown())

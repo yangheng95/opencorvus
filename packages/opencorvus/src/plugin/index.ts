@@ -15,15 +15,21 @@ import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { supervisedHostProcessFacade } from "@/util/process-facade"
-import { PoeAuthPlugin } from "opencode-poe-auth"
+import { AmazonBedrockAuthPlugin } from "./amazon-bedrock"
 import { AzureAuthPlugin } from "./azure"
 import { CloudflareAIGatewayAuthPlugin, CloudflareWorkersAuthPlugin } from "./cloudflare"
 import { CodexAuthPlugin } from "./openai/codex"
 import { CopilotAuthPlugin } from "./github-copilot/copilot"
 import { DigitalOceanAuthPlugin } from "./digitalocean"
+import { GitlabAuthPlugin } from "./gitlab"
+import { GoogleAIPlanAuthPlugin } from "./google-ai-plan"
+import { GoogleVertexAnthropicAuthPlugin, GoogleVertexAuthPlugin } from "./google-vertex"
+import { KongAuthPlugin } from "./kong"
+import { LiteLLMAuthPlugin } from "./litellm"
+import { PoeAuthPlugin } from "./poe"
+import { PortkeyAuthPlugin } from "./portkey"
 import { SnowflakeCortexAuthPlugin } from "./snowflake-cortex"
 import { XaiAuthPlugin } from "./xai"
-import { GitlabAuthPlugin } from "./gitlab"
 import { IN_PROCESS_BASE_URL } from "@/server/in-process-client"
 import { chmod, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -138,9 +144,16 @@ export namespace Plugin {
   // Built-in plugins that are directly imported (not installed from npm).
   const INTERNAL_PLUGINS: PluginInstance[] = [
     CodexAuthPlugin,
+    GoogleAIPlanAuthPlugin,
+    AmazonBedrockAuthPlugin,
+    GoogleVertexAuthPlugin,
+    GoogleVertexAnthropicAuthPlugin,
     CopilotAuthPlugin,
     GitlabAuthPlugin,
-    PoeAuthPlugin as unknown as PluginInstance,
+    PoeAuthPlugin,
+    LiteLLMAuthPlugin,
+    KongAuthPlugin,
+    PortkeyAuthPlugin,
     CloudflareWorkersAuthPlugin,
     CloudflareAIGatewayAuthPlugin,
     AzureAuthPlugin,

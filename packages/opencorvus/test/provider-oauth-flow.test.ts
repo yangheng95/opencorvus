@@ -896,10 +896,12 @@ describe.serial("Provider OAuth flow occurrence", () => {
       ],
       credential: {
         type: "oauth",
+        methodID: "oauth",
         access: "gitlab-access",
         refresh: "gitlab-refresh",
         expires: expect.any(Number),
         enterpriseUrl: "https://gitlab.example.test",
+        metadata: { clientID: "fd180758b7699a017b09d49424b4fd1622a40e7403106c4213191947c7b03d85" },
       },
       occurrence: expect.objectContaining({ operation: "authorization", state: "consumed" }),
     })
@@ -968,10 +970,12 @@ describe.serial("Provider OAuth flow occurrence", () => {
     }).toEqual({
       credential: {
         type: "oauth",
+        methodID: "oauth",
         access: "cleanup-safe-access",
         refresh: "cleanup-safe-refresh",
         expires: expect.any(Number),
         enterpriseUrl: "https://gitlab.com",
+        metadata: { clientID: "fd180758b7699a017b09d49424b4fd1622a40e7403106c4213191947c7b03d85" },
       },
       occurrence: expect.objectContaining({ state: "consumed" }),
       stopAttempts: 1,

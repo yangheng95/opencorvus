@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test"
 import { ApiAuthorityChangedError, captureApiAuthority, configure, renewApiAuthority } from "../src/services/api"
 import { HOST_CAPABILITIES, type HostTransport, type TransportRequest } from "../src/services/host-transport"
 import { __setHostTransportForTest } from "../src/services/host-transport-runtime"
-import { authenticateSelectedProvider, authorizeProvider, executeProviderAuth, providerAuthInputs, type AuthDialogCallbacks } from "../src/services/llm"
+import { authenticateSelectedProvider, authorizeProvider, disconnectProviderAuth, executeProviderAuth, providerAuthInputs, type AuthDialogCallbacks } from "../src/services/llm"
 import { requestProviderCatalogRefresh } from "../src/services/provider-refresh"
 import { setAppStore } from "../src/store/app"
 import { setLocaleData } from "../src/utils/i18n"
@@ -107,4 +107,92 @@ test("provider refresh accepts an explicit current entry token", async () => {
   __setHostTransportForTest(localTransport(() => ({ ok: true, fetchedAt: 123 })))
   expect(await requestProviderCatalogRefresh("", authority)).toEqual({ ok: true, fetchedAt: 123 })
   expect(requests[0]).toMatchObject({ authority, path: "global/providers/refresh", method: "POST" })
+})
+
+test("external auth method executes collected prompts directly with the captured authority", async () => {
+  setAppStore({
+    providerAuth: {
+      "amazon-bedrock": [{ id: "aws-profile", type: "external", label: "AWS profile" }],
+    },
+  })
+  const authority = captureApiAuthority()
+  __setHostTransportForTest(
+    localTransport((r) =>
+      r.path.endsWith("prompts")
+        ? [
+            {
+              type: "select",
+              key: "profile",
+              message: "Select AWS profile",
+              options: [{ label: "dev", value: "dev" }],
+              selectValue: "dev",
+            },
+          ]
+        : { ok: true },
+    ),
+  )
+  expect(
+    await authenticateSelectedProvider(
+      "amazon-bedrock",
+      dialogs({ nativeSelect: async () => "dev" }),
+      { authority },
+    ),
+  ).toBe(true)
+  expect(requests.map((r) => ({ path: r.path, authority: r.authority, body: r.body }))).toEqual([
+    {
+      path: "global/providers/amazon-bedrock/auth/prompts",
+      authority,
+      body: { kind: "json", value: { method: 0, inputs: {} } },
+    },
+    {
+      path: "global/providers/amazon-bedrock/auth/prompts",
+      authority,
+      body: { kind: "json", value: { method: 0, inputs: { profile: "dev" } } },
+    },
+    {
+      path: "global/providers/amazon-bedrock/auth/execute",
+      authority,
+      body: { kind: "json", value: { method: 0, inputs: { profile: "dev" } } },
+    },
+  ])
+})
+
+test("OAuth notice is delivered alongside instructions and disconnect calls DELETE auth", async () => {
+  setAppStore({ providerAuth: { google: [{ type: "oauth", label: "Sign in with Google (AI Ultra)" }] } })
+  const authority = captureApiAuthority()
+  const notices: string[] = []
+  __setHostTransportForTest(
+    localTransport((r) =>
+      r.path.endsWith("prompts")
+        ? []
+        : r.path.endsWith("authorize")
+          ? {
+              url: "https://accounts.google.com/o/oauth2/v2/auth",
+              method: "auto",
+              instructions: "Complete sign-in in your browser.",
+              notice: "Subject to Google terms.",
+              flowID: "google-flow-1",
+            }
+          : { ok: true },
+    ),
+  )
+  expect(
+    await authorizeProvider(
+      "google",
+      0,
+      dialogs({ showLlmNotice: (message) => notices.push(message) }),
+      { authority },
+    ),
+  ).toBe(true)
+  expect(notices).toEqual(["Subject to Google terms.\n\nComplete sign-in in your browser."])
+
+  requests.length = 0
+  expect(await disconnectProviderAuth("google", { authority })).toBe(true)
+  expect(requests).toEqual([
+    expect.objectContaining({
+      path: "auth/google",
+      method: "DELETE",
+      authority,
+    }),
+  ])
 })

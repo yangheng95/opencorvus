@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [接入最新 OpenCode Auth 模块、扩展多方式认证体系与自定义 API 端点可用性审计修复方案](2026-12-13-opencode-auth-and-custom-endpoints.md)
+
 - [AutomationBench 10-Case Mission 探针评测（`openai/gpt-6.2-sol`）](2026-12-12-automationbench-sol62-mission-probe.md)
 
 - [基于市场对标的官网“可验收成品交付工作台”定位重构与网页内嵌交互式 Web UI 方案](2026-12-12-verified-delivery-positioning-and-embedded-webui.md)
