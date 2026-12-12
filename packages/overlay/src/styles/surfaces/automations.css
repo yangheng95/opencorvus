@@ -410,6 +410,7 @@
 }
 
 .automation-metadata-grid .automation-detail-next-run,
+.automation-metadata-grid .automation-detail-last-run,
 .automation-metadata-grid .automation-detail-model {
   overflow-wrap: anywhere;
   white-space: normal;

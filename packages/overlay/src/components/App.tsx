@@ -962,6 +962,9 @@ export function App(props: AppProps) {
                       >
                         <div class="center-workbench-activity mission-board-activity">{props.missionBoard}</div>
                       </div>
+                      <Show when={props.primarySurface() !== "conversation" && !dialogStore.config.open}>
+                        <FloatingStatusHud variant="floating" />
+                      </Show>
                     </div>
                   </section>
                 </div>
@@ -991,9 +994,6 @@ export function App(props: AppProps) {
               onOpenAutomationSession={props.onOpenAutomationSession}
               onOpenArchivedItem={props.onOpenArchivedItem}
             />
-            <Show when={props.primarySurface() !== "conversation" && !dialogStore.config.open}>
-              <FloatingStatusHud variant="floating" />
-            </Show>
           </div>
         </div>
       </main>

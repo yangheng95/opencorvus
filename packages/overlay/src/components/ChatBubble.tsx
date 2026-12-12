@@ -173,8 +173,14 @@ function ChatBubbleChild(props: {
       <Show when={child().kind === "agent"}>
         <div class="chat-bubble__child-identity">
           <ChatBubbleIdentity node={child()} compact />
-          <Show when={child().status === "error" && String(child().errorReason || "").trim()}>
-            {(reason) => <CardErrorReasonIndicator reason={reason()} details={child().errorDetails} />}
+          <Show when={(child().status === "error" || child().terminalReason === "aborted") && String(child().errorReason || "").trim()}>
+            {(reason) => (
+              <CardErrorReasonIndicator
+                reason={reason()}
+                details={child().errorDetails}
+                cancelled={child().terminalReason === "aborted"}
+              />
+            )}
           </Show>
         </div>
       </Show>
@@ -401,7 +407,15 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
                   </span>
                 </Button>
               </Show>
-              <Show when={errorReason()}>{(reason) => <CardErrorReasonIndicator reason={reason()} details={props.node.errorDetails} />}</Show>
+              <Show when={errorReason()}>
+                {(reason) => (
+                  <CardErrorReasonIndicator
+                    reason={reason()}
+                    details={props.node.errorDetails}
+                    cancelled={props.node.terminalReason === "aborted"}
+                  />
+                )}
+              </Show>
               <Show when={errorReason()}>
                 <CardDurationChip node={props.node} />
               </Show>

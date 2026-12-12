@@ -10,9 +10,11 @@ import { SessionProcessor } from "../../src/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionStatus } from "../../src/session/status"
 import { SessionPromptState } from "../../src/session/prompt/state"
+import { createExecutionCancellationOrigin } from "../../src/session/prompt/cancellation"
 import { SessionInbox } from "../../src/session/inbox"
 import { completedReplyToUserMessage } from "../../src/session/completed-reply"
 import { SessionLoop } from "../../src/session/loop"
+import { ToolRegistry } from "../../src/tool/registry"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
 import { timelineMessageOrderKey } from "../../src/timeline/order"
@@ -439,4 +441,142 @@ test("a queued mid-Turn input receives its own reply after the prior multi-step 
   } finally {
     await Instance.disposeAll()
   }
+}, 30_000)
+
+test("SessionStatus.set settles an aborted prompt owner without emitting late executing or duplicate idle events", async () => {
+  await using project = await memoryProject("status-aborted-owner-dedupe")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Status abort dedupe" })
+      const input = await Session.updateMessage({
+        id: Identifier.ascending("message"),
+        sessionID: session.id,
+        role: "user",
+        author: "user",
+        agent: "chat",
+        time: { created: Date.now() },
+        model,
+      })
+      const published: SessionStatus.Info["type"][] = []
+      const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, ({ properties }) => {
+        if (properties.sessionID === session.id && properties.inputMessageID === input.id) {
+          published.push(properties.status.type)
+        }
+      })
+      const owner = new AbortController()
+      try {
+        SessionStatus.beginPromptGeneration(session.id, owner.signal)
+        SessionStatus.beginExecutionOccurrence(session.id, input.id, owner.signal)
+        await SessionStatus.set(session.id, { type: "streaming" }, { promptGenerationOwner: owner.signal })
+        owner.abort(new DOMException("Operator stopped", "AbortError"))
+
+        // Late executing updates from the aborted owner are ignored; settlement publishes once.
+        await SessionStatus.set(session.id, { type: "streaming" }, { promptGenerationOwner: owner.signal })
+        await SessionStatus.set(
+          session.id,
+          { type: "retry", attempt: 1, message: "late retry", next: Date.now() + 1000 },
+          { promptGenerationOwner: owner.signal },
+        )
+        await SessionStatus.set(session.id, { type: "idle" }, { promptGenerationOwner: owner.signal })
+        await SessionStatus.set(session.id, { type: "idle" }, { promptGenerationOwner: owner.signal })
+        await SessionStatus.set(
+          session.id,
+          { type: "terminal", reason: "aborted", error: "Operator stopped" },
+          { promptGenerationOwner: owner.signal },
+        )
+
+        expect(published).toEqual(["streaming", "idle", "terminal"])
+        expect(SessionStatus.get(session.id)).toEqual({
+          type: "terminal",
+          reason: "aborted",
+          error: "Operator stopped",
+        })
+        expect(SessionStatus.isActive(session.id)).toBe(false)
+      } finally {
+        unsubscribe()
+        SessionStatus.finishPromptGeneration(session.id, owner.signal)
+      }
+    },
+  })
+})
+
+test("aborting during beforeTurn tool resolution terminalizes the assistant without emitting post-abort streaming", async () => {
+  await using project = await memoryProject("abort-during-before-turn")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Abort during resolveTools" })
+      const inputID = Identifier.ascending("message")
+      const published: SessionStatus.Info["type"][] = []
+      const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, ({ properties }) => {
+        if (properties.sessionID === session.id) published.push(properties.status.type)
+      })
+      let resolveToolsEntered!: () => void
+      const entered = new Promise<void>((resolve) => {
+        resolveToolsEntered = resolve
+      })
+      let releaseTools!: () => void
+      const gate = new Promise<void>((resolve) => {
+        releaseTools = resolve
+      })
+      const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
+      const originalExactTools = ToolRegistry.exactRuntimeTools.bind(ToolRegistry)
+      const exactToolsSpy = spyOn(ToolRegistry, "exactRuntimeTools").mockImplementation(async (...args) => {
+        resolveToolsEntered()
+        await gate
+        return originalExactTools(...args)
+      })
+      try {
+        const pending = SessionPrompt.prompt({
+          sessionID: session.id,
+          messageID: inputID,
+          author: "user",
+          agent: "chat",
+          model,
+          parts: [{ type: "text", text: "stop while tools resolve" }],
+        })
+        await Promise.race([
+          entered,
+          pending.then(() => {
+            throw new Error("Prompt resolved before entering tool resolution")
+          }),
+        ])
+        void pending.catch(() => undefined)
+        const owner = SessionStatus.executionOccurrence(session.id)?.owner
+        if (!owner) throw new Error("Expected active execution occurrence owner during tool resolution")
+        owner.addEventListener("abort", () => releaseTools(), { once: true })
+        SessionPrompt.cancel(
+          session.id,
+          project.path,
+          createExecutionCancellationOrigin({
+            actor: "user",
+            source: "session.abort",
+            surface: "test",
+            reason: "Stopped during tool resolution",
+            targetSessionID: session.id,
+          }),
+        )
+        await expect(pending).rejects.toThrow()
+        await SessionPrompt.waitForFinish(session.id, project.path)
+
+        const messages = await Session.messages({ sessionID: session.id })
+        const assistant = messages.find((m) => m.info.role === "assistant")
+        expect(assistant?.info.role).toBe("assistant")
+        if (assistant?.info.role === "assistant") {
+          expect(assistant.info.finish).toBe("error")
+          expect(assistant.info.time.completed).toBeGreaterThan(0)
+          expect(assistant.info.error?.name).toBe("MessageAbortedError")
+        }
+        expect(published).toEqual([])
+        expect(SessionStatus.isActive(session.id)).toBe(false)
+      } finally {
+        releaseTools()
+        unsubscribe()
+        exactToolsSpy.mockRestore()
+        provider.mockRestore()
+        await SessionPromptState.release(session.id, project.path)
+      }
+    },
+  })
 }, 30_000)

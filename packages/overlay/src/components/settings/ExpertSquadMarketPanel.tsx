@@ -554,7 +554,9 @@ export default function ExpertSquadMarketPanel() {
                       <div class="expert-squad-market-card__tags">
                         <For each={entry.product_pillars}>
                           {(pillar) => (
-                            <Badge tone="neutral">{pillar === "code" ? "Code" : "Work"}</Badge>
+                            <Badge tone="neutral">
+                              {pillar === "code" ? t("expert_squad.market_filter_code") : t("expert_squad.market_filter_work")}
+                            </Badge>
                           )}
                         </For>
                       </div>

@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [可视化端到端深度审计（第二轮）与调度 / 投影 / UI 缺陷根因修复方案](2026-12-12-visual-e2e-audit-round2.md)
+
 - [全仓 UI 设计违规深度审计与根因治理方案](2026-12-12-ui-design-violations-remediation.md)
 
 - [极简扁平圆角与黑白双色主题体系重构方案](2026-12-12-flat-rounded-monochrome-themes.md)

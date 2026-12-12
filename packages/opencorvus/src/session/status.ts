@@ -359,6 +359,13 @@ export namespace SessionStatus {
       return Promise.resolve()
     }
     const parsedStatus = Info.parse(status)
+    if (
+      !options?.settledOccurrence &&
+      isExecuting(parsedStatus) &&
+      options?.promptGenerationOwner?.aborted
+    ) {
+      return Promise.resolve()
+    }
     const inputMessageID = options?.inputMessageID ?? executionOccurrences[sessionID]?.inputMessageID
     if (!inputMessageID) {
       if (parsedStatus.type === "idle") delete activityMonitors[sessionID]
@@ -394,6 +401,9 @@ export namespace SessionStatus {
       const activePublication = publications[key]
       if (activePublication && JSON.stringify(activePublication.status) === serializedStatus) {
         return activePublication.completion
+      }
+      if (parsedStatus.type === "idle") {
+        return Promise.resolve()
       }
     }
     if (parsedStatus.type === "idle") {

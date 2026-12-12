@@ -1211,11 +1211,13 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
   const stage = deriveSessionStage(origin)
   const displayRole = displayRoleForResolvedRole(rawResolvedRole)
   const qualification = actualMessageQualificationFacts(info)
+  const settlement = assistantMessageSettlement(info)
+  const hasInfoDisplay = qualification.structuredResponse !== undefined || Boolean(settlement?.errorReason)
   const nextMessageInfo: MessageInfo = {
     ...qualification,
     stepParts: (existingMessage ?? pendingPartFirstMessage)?.stepParts,
     toolParts: (existingMessage ?? pendingPartFirstMessage)?.toolParts,
-    metadataOnly: qualification.structuredResponse !== undefined ? false : options.metadataOnly ?? (existingMessage ?? pendingPartFirstMessage)?.metadataOnly,
+    metadataOnly: hasInfoDisplay ? false : options.metadataOnly ?? (existingMessage ?? pendingPartFirstMessage)?.metadataOnly,
     id,
     sessionID,
     sessionAgentID,
@@ -1232,7 +1234,7 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
     orderKey,
     time: timeCreated,
     serverTimeConfirmed: true,
-    settlement: assistantMessageSettlement(info),
+    settlement,
     delegatedContext: isCollapsedContextMessage(origin),
     compactionContext: isCompactionContextMessage(origin),
   }
@@ -1715,7 +1717,11 @@ function sessionHasExecutableLifecycle(session: SessionInfo): boolean {
 }
 
 function sessionLifecycleHasVisiblePreOutput(projected: ProjectedSessionStatus): boolean {
-  return projected.cardStatus === "running" || projected.cardStatus === "error"
+  return (
+    projected.cardStatus === "running" ||
+    projected.cardStatus === "error" ||
+    (projected.terminalReason === "aborted" && Boolean(projected.errorReason?.trim()))
+  )
 }
 
 function holdSessionLifecycleForExecutableCard(
@@ -1922,7 +1928,10 @@ function projectSessionStatus(event: any): ProjectedSessionStatus {
   if (status?.type === "terminal") {
     projected.terminalReason = terminalCardProjection(status).terminalReason
     projected.timeCompleted = eventEmittedAt(event, "agent.execution.lifecycle terminal")
-    if (cardStatus === "error") {
+    if (
+      cardStatus === "error" ||
+      (projected.terminalReason === "aborted" && typeof status.error === "string" && status.error.trim().length > 0)
+    ) {
       const failure = messageFailurePresentation(typeof status.error === "string" ? status.error : "")
       projected.errorReason = failure.reason
       projected.errorDetails = failure.details
@@ -1932,10 +1941,11 @@ function projectSessionStatus(event: any): ProjectedSessionStatus {
 }
 
 function applyProjectedSessionStatus(cardID: string, projected: ProjectedSessionStatus): void {
+  const currentCard = cardTreeStore.cards[cardID]
   if (
     projected.cardStatus === "idle" &&
-    cardTreeStore.cards[cardID]?.status === "error" &&
-    cardTreeStore.cards[cardID]?.errorReason
+    (currentCard?.status === "error" || currentCard?.terminalReason === "aborted") &&
+    currentCard?.errorReason
   ) {
     return
   }
@@ -4058,6 +4068,8 @@ function shouldHideSessionCard(card: CardNode | undefined): boolean {
   if (!card || cardHasDisplayPart(card)) return false
   if (card.status === "running") return false
   if (card.status === "error") return false
+  if (card.terminalReason === "aborted" && Boolean(card.errorReason?.trim())) return false
+  if (card.messageFailures?.length || card.structuredResponses?.length) return false
   return true
 }
 

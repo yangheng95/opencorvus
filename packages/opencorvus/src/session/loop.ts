@@ -875,6 +875,7 @@ export namespace SessionLoop {
               `Session ${stepInput.sessionID} Harness does not expose the required capability_search Tool.`,
             )
           }
+          stepInput.abort.throwIfAborted()
           await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
             settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
               sessionID: assistantMessage.sessionID,
@@ -900,10 +901,12 @@ export namespace SessionLoop {
             occurrenceID: stepInput.lastUser.id,
             reservedProviderTools: structuredOutput ? [structuredOutput] : undefined,
           })
+          stepInput.abort.throwIfAborted()
           const skillSurface = await finalizeResolvedToolSkillSurface(
             tools,
             structuredOutputTool ? [...Object.keys(tools), "StructuredOutput"] : Object.keys(tools),
           )
+          stepInput.abort.throwIfAborted()
           coordinateResolvedToolExecutionSurface(tools)
           await SessionStatus.set(
             stepInput.sessionID,

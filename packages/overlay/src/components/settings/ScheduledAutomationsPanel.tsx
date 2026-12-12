@@ -1709,7 +1709,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                         </div>
                         <div>
                           <span>{t("automations.last")}</span>
-                          <strong>{!automation().lastRun && hasUnconfirmedRun(automation().id)
+                          <strong class="automation-detail-last-run">{!automation().lastRun && hasUnconfirmedRun(automation().id)
                             ? t("automations.last_run_unconfirmed") : formatTimestamp(automation().lastRun)}</strong>
                         </div>
                         <div>

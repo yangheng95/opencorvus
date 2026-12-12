@@ -21,16 +21,15 @@
 }
 
 /* Global dock (rendered ONLY on non-composer workspace surfaces like Mission Board,
-   never overlapping Settings): centered cleanly at the bottom. */
+   never overlapping Settings): centered cleanly inside the active workbench pane. */
 .oc-global-dock-layer {
-  grid-area: 1 / 1;
-  align-self: end;
-  justify-self: center;
-  position: relative;
+  position: absolute;
+  inset-inline: var(--ui-gap-xl);
+  bottom: var(--ui-gap-lg);
+  display: flex;
+  justify-content: center;
   z-index: var(--ui-z-overlay);
-  margin-bottom: var(--ui-gap-md);
   pointer-events: none;
-  max-width: calc(100% - var(--ui-gap-3xl));
 }
 
 .oc-global-dock {
