@@ -8,6 +8,7 @@ import { Config } from "../../src/config/config"
 import { Bus } from "../../src/bus"
 import { PermissionAuthority } from "../../src/permission/authority"
 import { Session } from "../../src/session"
+import { SessionPrompt } from "../../src/session/prompt"
 import { SessionPromptState } from "../../src/session/prompt/state"
 import { SessionPromptOwner } from "../../src/session/prompt/owner"
 import { SessionLoop } from "../../src/session/loop"
@@ -298,6 +299,52 @@ test("an approval arriving during owner release is recovered through a new physi
     }
   })
 }, 120_000)
+
+test("a caller attaching during a resumed reply receives its own next turn", async () => {
+  await using project = await memoryProject()
+  await withSource(async (_scope, filePath) => {
+    const provider = startControlledStreamingProvider()
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await configureProvider(provider.apiURL)
+          const first = await permissionMessageResult(filePath)
+          const sessionID = first.session.id
+          const recovery = SessionLoop.resumePermissionContinuation(first.request)
+          const queuedID = Identifier.ascending("message")
+          async function waitFor(ready: () => boolean, label: string) {
+            const deadline = Date.now() + 20_000
+            while (!ready()) {
+              if (Date.now() > deadline) throw new Error(`Timed out waiting for ${label}`)
+              await pause(10)
+            }
+          }
+          await waitFor(() => provider.promptRequests().length > 0, "recovered reply")
+          const next = SessionPrompt.prompt({
+            sessionID, messageID: queuedID, agent: "coding", author: "user",
+            model: { providerID: resultRecoveryModel.providerID, modelID: resultRecoveryModel.id },
+            parts: [{ type: "text", text: "Verify the next shipping receipt" }],
+          })
+          await waitFor(() => MessageStore.hasPendingInput(sessionID), "queued input")
+          provider.promptRequests()[0]!.release()
+          expect(await recovery).toBe("resumed")
+          await Promise.race([waitFor(() => provider.promptRequests().length > 1, "next reply"), next])
+          provider.promptRequests()[1]!.release()
+          const answer = await next
+          expect(answer.info).toMatchObject({ parentID: queuedID, acceptedInputMessageIDs: [queuedID], finish: "stop" })
+          expect(answer.parts.filter(part => part.type === "text").map(part => part.text)).toEqual(["provider reply 2"])
+          const replies = (await Session.messages({ sessionID })).flatMap(({ info }) =>
+            info.role === "assistant" && info.finish === "stop" ? [info.parentID] : [])
+          expect(replies).toEqual([first.assistant.parentID, queuedID])
+        },
+      })
+    } finally {
+      for (const request of provider.requests) request.release()
+      await provider.server.stop(true)
+    }
+  })
+}, 90_000)
 
 test("concurrent continuations converge one complete Message before one streaming reply", async () => {
   await using project = await memoryProject()

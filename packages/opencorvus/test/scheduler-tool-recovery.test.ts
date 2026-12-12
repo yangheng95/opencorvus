@@ -306,7 +306,8 @@ describe("schedule Tool exact lost-response recovery", () => {
           completion: Promise.resolve({ ok: true as const }),
         }))
         const run = await persistedScheduleRequest(session.id, { action: "run", automationId: automationID })
-        await executeAndRecover(session.id, run)
+        const completed = await executeAndRecover(session.id, run)
+        expect(completed.title).toBe("Automation run · succeeded")
 
         const deletion = await persistedScheduleRequest(session.id, {
           action: "delete",
@@ -314,6 +315,39 @@ describe("schedule Tool exact lost-response recovery", () => {
           expectedRevisionId: AutomationService.list().find((row) => row.id === automationID)!.revisionId,
         })
         await executeAndRecover(session.id, deletion)
+      },
+    })
+  }, 60_000)
+
+  test("manual Tool reports the persisted target retry and its next attempt", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const target = await Session.create({ kind: "assistant", title: "Retry target" })
+        const caller = await Session.create({ kind: "root", title: "Retry caller" })
+        const automation = await AutomationService.create({
+          name: "Retry manual wake", target: { scope: "session", sessionId: target.id },
+          recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY", prompt: "Review open items",
+        })
+        const { input, part } = await persistedScheduleRequest(caller.id, { action: "run", automationId: automation.id })
+        using wake = AutomationService.TestHooks.installWakeExecutor(async () => {
+          throw new Error("Temporary target admission failure")
+        })
+        const receipt = await executeScheduleToolInput(input, {
+          sessionID: caller.id,
+          projectID: Instance.project.id,
+          occurrence: {
+            sessionID: caller.id, messageID: part.messageID, toolPartID: part.id, toolCallID: part.callID, toolName: "schedule",
+          },
+        })
+        const fire = AutomationService.listFireHistory(automation.id).find(item => item.origin === "manual_tool")
+        expect(fire).toMatchObject({
+          state: "retry_wait", retryAt: expect.any(Number), attemptCount: 1,
+          runs: [{ outcome: "retry_wait", error: "Temporary target admission failure" }],
+        })
+        expect(receipt.title).toBe("Automation run · retry_wait")
+        expect(JSON.parse(receipt.output)).toEqual(fire)
       },
     })
   }, 60_000)
@@ -561,6 +595,7 @@ describe("schedule Tool exact lost-response recovery", () => {
         })
         const fire = AutomationService.listFireHistory(automationID).find((entry) => entry.origin === "manual_tool")
         expect(fire).toMatchObject({ state: "failed", attemptCount: 5, runs: [], error: "target resolution refused before reservation" })
+        expect(terminal.title).toBe("Automation run · failed")
         expect(JSON.parse(terminal.output)).toEqual(fire)
         expect(await recoverScheduledToolPart(run.part)).toEqual(terminal)
       },

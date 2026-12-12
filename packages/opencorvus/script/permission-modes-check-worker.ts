@@ -16,6 +16,7 @@ import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { Server } from "@/server/server"
 import { Database } from "@/storage/db"
 import { PermissionAuthority } from "@/permission/authority"
+import { SessionConnectedEvent } from "@/engine/model"
 import { handleMcpAppHostRequest } from "@/interactive-artifact/mcp-app-host"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
@@ -90,25 +91,26 @@ function acpByteStreamPair() {
   }
 }
 
-async function nextStreamItem<T>(stream: AsyncIterable<T>, predicate: (value: T) => boolean): Promise<T> {
-  const deadline = Date.now() + INACTIVITY_MS
-  for await (const item of stream) {
-    if (predicate(item)) return item
-    if (Date.now() >= deadline) break
+async function readConnectedPermission(
+  stream: AsyncIterable<unknown>,
+  input: { sessionID: string; requestID: string; toolCallID: string },
+) {
+  for await (const event of stream) {
+    const { payload } = SessionConnectedEvent.parse(event)
+    const request = payload.conversationSnapshot.pendingPermissions.find(item => item.id === input.requestID)
+    if (payload.sessionID !== input.sessionID || request?.sessionID !== input.sessionID || request.toolCallID !== input.toolCallID)
+      throw new Error(`Connection snapshot did not hydrate the exact permission for ${input.toolCallID}`)
+    return request.id
   }
-  throw new Error("Permission checker stream closed before the expected hydration event")
+  throw new Error("Permission checker stream closed before the connection snapshot")
 }
 
-async function readLineUntil(
-  stream: ReadableStream<Uint8Array>,
-  predicate: (line: string) => boolean,
-): Promise<string> {
+async function* readCliLines(stream: ReadableStream<Uint8Array>) {
   const reader = stream.getReader()
   const decoder = new TextDecoder()
   let buffered = ""
   try {
-    const deadline = Date.now() + INACTIVITY_MS
-    while (Date.now() < deadline) {
+    while (true) {
       const { value, done } = await reader.read()
       if (done) break
       buffered += decoder.decode(value, { stream: true })
@@ -117,13 +119,14 @@ async function readLineUntil(
         if (newline < 0) break
         const line = buffered.slice(0, newline).trim()
         buffered = buffered.slice(newline + 1)
-        if (predicate(line)) return line
+        if (line) yield line
       }
     }
+    buffered += decoder.decode()
+    if (buffered.trim()) yield buffered.trim()
   } finally {
     reader.releaseLock()
   }
-  throw new Error(`CLI closed before projecting its durable permission request: ${buffered}`)
 }
 
 async function waitForValue<T>(read: () => T | undefined | Promise<T | undefined>, label: string): Promise<T> {
@@ -202,9 +205,7 @@ async function exerciseTransportClients(input: {
       { sessionID: input.sessionID, directory: input.projectDirectory },
       { signal: sseAbort.signal },
     )
-    const sseEvent = await nextStreamItem(sse.stream, (event: any) => {
-      return event?.type === "permission.asked" && event?.payload?.id === input.requestID
-    })
+    const sseRequestID = await readConnectedPermission(sse.stream, input)
     markActivity("transport:sse")
 
     const cliEntry = path.resolve(import.meta.dir, "../src/index.ts")
@@ -231,22 +232,26 @@ async function exerciseTransportClients(input: {
         stderr: "pipe",
       },
     )
-    let cliLine: string
-    try {
-      cliLine = await readLineUntil(cli.stdout, (line) => {
-        try {
-          const event = JSON.parse(line)
-          return event.type === "permission_requested" && event.permission?.requestID === input.requestID
-        } catch {
-          return false
-        }
-      })
-    } catch (error) {
-      const stderr = await new Response(cli.stderr).text().catch(() => "")
-      throw new Error(`${error instanceof Error ? error.message : String(error)}; CLI stderr: ${stderr.trim()}`, {
-        cause: error,
-      })
-    }
+    const cliNotice = Promise.withResolvers<string>()
+    const cliOutput = readCliLines(cli.stdout)
+    const cliError = new Response(cli.stderr).text()
+    const cliReply = (async () => {
+      let replied = false
+      for await (const line of cliOutput) {
+        const event = JSON.parse(line)
+        if (event.sessionID !== input.sessionID) continue
+        if (event.type === "permission_requested" && event.permission?.requestID === input.requestID)
+          cliNotice.resolve(event.permission.requestID)
+        if (event.type === "text" && event.part?.text === "permission transport checked") replied = true
+      }
+      return replied
+    })()
+    const cliRequestID = await Promise.race([
+      cliNotice.promise,
+      cliReply.then(async () => {
+        throw new Error(`CLI closed before projecting its durable permission request: ${(await cliError).trim()}`)
+      }),
+    ])
     markActivity("transport:cli")
 
     let acpRequest: RequestPermissionRequest | undefined
@@ -302,21 +307,15 @@ async function exerciseTransportClients(input: {
     const file = await fs.readFile(input.target, "utf8")
     markActivity("transport:continued")
 
-    // The attached CLI owns the prompt HTTP request that produced the hydrated
-    // permission event. End that session through the public protocol before
-    // closing the checker-owned transports so the request and Instance lease
-    // settle in their normal lifecycle.
+    // The hydrated request predates this CLI prompt. Wait for the new reply
+    // before closing standby, or abort can race the permission continuation.
+    const [exitCode, replied, stderr] = await Promise.all([cli.exited, cliReply, cliError])
+    cliExited = true
+    if (exitCode !== 0) throw new Error(`Attached CLI exited with ${exitCode}: ${stderr.trim()}`)
+    if (!replied) throw new Error("Attached CLI did not return the expected streamed reply")
+    markActivity("transport:cli-exited")
     await sdk.session.abort({ sessionID: input.sessionID }, { throwOnError: true })
     markActivity("transport:session-aborted")
-    await Promise.race([
-      cli.exited.then(() => {
-        cliExited = true
-      }),
-      Bun.sleep(10_000).then(() => {
-        throw new Error("Attached CLI did not exit after the transport session was aborted")
-      }),
-    ])
-    markActivity("transport:cli-exited")
     await SessionPrompt.waitForFinish(input.sessionID, input.projectDirectory)
     await Instance.provide({
       directory: input.projectDirectory,
@@ -325,8 +324,8 @@ async function exerciseTransportClients(input: {
     markActivity("transport:runtime-disposed")
 
     return {
-      sse: (sseEvent as any).payload.id,
-      cli: JSON.parse(cliLine).permission.requestID as string,
+      sse: sseRequestID,
+      cli: cliRequestID,
       acp: hydratedAcpRequest.toolCall.toolCallId,
       file: await file,
     }
@@ -348,7 +347,6 @@ async function exerciseTransportClients(input: {
         await Promise.all([
           MCP.disconnect("permission_check_mcp"),
           MCP.disconnect("permission_task_check_mcp"),
-          MCP.disconnect(ComputerMCPBuiltin.ServerName),
         ])
       },
     })
@@ -794,10 +792,15 @@ async function main() {
         )
         const scheduleTool = mcpRun.tools.schedule
         if (!scheduleTool) throw new Error("SessionLoop did not project the schedule Tool")
+        // The target must be idle before another session asks the scheduler to
+        // wake it. Otherwise it attempts to recover its own in-flight run tool.
+        const target = await resolveSessionTools("Permission checker scheduled target", ["schedule"])
+        const targetSchedule = target.tools.schedule
+        if (!targetSchedule) throw new Error("SessionLoop did not project schedule on the target")
         const scheduled = await allowPendingExecution(
-          mcpRun.session.id,
+          target.session.id,
           executeTool(
-            scheduleTool,
+            targetSchedule,
             {
               action: "create",
               name: "Permission checker future schedule",
@@ -807,11 +810,12 @@ async function main() {
               executionMode: "local",
             },
             "call_permission_check_schedule_create",
-            mcpRun.abort,
-            mcpRun.processor,
+            target.abort,
+            target.processor,
           ),
           "schedule create",
         )
+        await completeSyntheticAssistant(target.assistant)
         const scheduledReceipt = JSON.parse(String((scheduled as any)?.output ?? "{}"))
         const automationId = scheduledReceipt?.automationId
         if (typeof automationId !== "string" || typeof scheduledReceipt.revisionId !== "string") {
@@ -828,6 +832,12 @@ async function main() {
           ),
           "schedule run",
         )
+        const fire = JSON.parse(scheduleRun.output)
+        if (
+          fire.automationId !== automationId || fire.automationRevisionId !== scheduledReceipt.revisionId ||
+          fire.origin !== "manual_tool" || fire.state !== "succeeded" || fire.attemptCount !== 1 ||
+          fire.runs?.length !== 1 || fire.runs[0].sessionId !== target.session.id || fire.runs[0].outcome !== "succeeded"
+        ) throw new Error(`Expected one successful wake of the scheduled session, got ${scheduleRun.output}`)
         markActivity("matrix:scheduler-run-complete")
         const unscheduled = await allowPendingExecution(
           mcpRun.session.id,

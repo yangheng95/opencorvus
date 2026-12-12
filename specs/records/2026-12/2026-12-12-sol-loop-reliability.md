@@ -804,3 +804,36 @@
 - 已查 Message.filterCompacted 生产调用、会话控制收敛、实际检查器/worker、CompactionPolicyCase、压力和运行时恢复、用户保留函数、06-provider 及 12 日 compaction-user-chronology。该检查显式 tail_turns=0，已覆盖用户均在交接前，未覆盖后续输入仍在其后。脚本另有从未使用的 expectedRetained，只截取一句修正，无法对照完整保留正文。删除此局部变量不影响输入或原始事件。对短修正使用整条持久消息核对，固定本例顺序，保留进程终止、重启、续答、记忆、落盘和二次新进程重读要求。运行全部四切点、自动和手动两类，横向核查任务及会话恢复。未观察到需要变更生产路径或调度终态的证据。
 
 - 物理进程回归已完成。首次命令缺失必填的绝对报告路径，补齐后稳定复现上述两例。修复后运行完整 check:compaction-crash，streaming、summary_saved、checkpoint_transaction、checkpoint_saved 各自的手动和自动合计 8/8 通过，包含二次独立读回。此前实测的高用量、共享循环和并行重构三组 18 项合跑通过。并行推送先送达同一 dbb61de04，首次写引用收到同值冲突，重新拉取合并后完整集合为空，重跑正常检查及推送成功。
+
+## 第七十轮 Recall 与实施方案
+
+- 用户要求优先框架和算法稳定，Office 后续回计划任务。原样运行 check:permission-modes，临时隔离服务先创建未来的 session 计划，调用 run 后立即 delete。日志先在 21:07:55.989 UTC 写入唤醒，21:07:56.072 回到本次 manual_tool 已有触发记录分支（automation-service.ts:1072），报目标会话忙，然后输出 run 成功和 delete 冲突。只读失败库表明一次触发和一次 run 的真实结果均在 retry_wait，下一次时间为 21:07:58.073，而工具回执标题是 Automation run completed。创建、运行与删除属于同一个未完成的 coding 助手，会话随后只有 orchestrator 的唤醒输入。
+- 已检索 schedule 定义/重放、权限检查器、交互和服务手动入口、automation-service 的工具与接口认领、轮询、重试、前沿与租约、投影和撤销、SessionPromptOwner、SessionWake、interrupted-assistant-recovery、Task 等待、Mission 准入、项目身份、共享测试、task-control-plane、8 月忙占用及 11 月手动重放记录。实际有活跃所有者的会话会在预约前由统一事务返回忙冲突，空闲所有者允许接收；检查器用未绑定会话所有者的直接工具驱动，故准入时可用，唤醒继而恢复未结束的原始工具。重入同一触发轮次时会话已有活动所有者。后续删除按真实未决记录被拒，删除保护正确。多项目、Mission、Task delay、接口手动和定时轮询共用执行与恢复机制，但此次只发现 schedule 工具回执标题对所有状态固定宣称完成，工具恢复也共用此格式。
+- 保留公共执行与所有者语义，工具标题从同一触发记录投影真实状态，保留完整结构化结果，复核成功、失败和等待重试。检查器保持原 session 目标、真实权限请求和运行后删除，先用独立会话完成创建，再由原调用会话执行 run/delete；删除前明确核对成功状态、目标、触发身份和回执，不能把重试或忙状态当成功。用原检查器、调度恢复、并发认领和多目标测试交叉验证。禁止改数据库、隐藏失败、强制释放或轮询绕开冲突。
+
+- 调度三步已通过，原检查器继续到 transport:start。会话事件流返回 200 后停止推进。检查器只在收到未来的 permission.asked 时才结束等待，这笔请求早在重连之前就已创建。已核对 security-permission、路由、客户端生成契约、命令行、Agent Client Protocol（代理客户端协议，ACP）及 session-permission-projection 的冷启动和增量测试。生产明确以 session.connected 的 conversationSnapshot.pendingPermissions 为重连事实。替换只在此处使用的逐帧查找器，用生产连接事件定义核对首帧、会话、请求和工具调用身份。仍需通过后续真实客户端回填和文件继续执行，保持超时与进程结算。
+
+## 第七十一轮 Recall 与实施方案
+
+- 调度后重连的第一处修正已实测首帧与命令行（Command Line Interface，CLI）可读同一请求，实际客户端随后取不到请求。隔离运行的持久事实为 CLI 旁观者先输出 permission_requested，再在未决定时通过 run 发送一条新用户输入。原工具随即以 ProcessExecutionInterruptedError 结算并在 permission_ledger 产生 stale 决定，客户端冷加载在其后。清理还从项目级断开已改由执行范围管理的内置 computer，报 MCPExecutionConnectionRequiredError 遮盖首个错误。
+- 已查 run 的事件订阅、冷加载与重复通知、服务连接、命令和输入、超时和中断，SessionLoop 对无主未完成消息的处理、Message 终态回收、批准继续、Task/Mission 会话所有权、消息和工具终态事件、ACP、SDK（Software Development Kit，软件开发工具包）、安全架构、内置连接所有权与现有 CLI 和权限测试。新会话、执行时新增请求仍走原输入路径。已挂起且可继续的请求在 CLI 重连时属于上一条真实工具调用，批准事件发布早于工具继续执行，不能把批准等同于写入已完成。
+- 保留既有订阅与逐项持久重查，CLI 只在重连原请求结算后再提交新输入。拒绝和撤销按请求身份结束等待，批准后按会话、消息和调用定位终态工具或已结算助手，原有断线、超时仍能退出。多请求逐个收敛，其他会话或错误工具的事件不能代替目标。无新授权、工具选择、持久状态或模型输入。删除检查器内错误的项目级 computer 断开调用，已有运行时结算负责。通过真实传输检查器及 CLI 进程合同覆盖批准、拒绝、撤销与无响应。
+
+- 首次实际重试的事件、命令行、ACP 三端均通过，文件内容正确。日志揭示清理先于新输入，21:21:07.830 UTC 调用 abort、.875 原批准响应因中止报 500、.903 新输入才进入，最后正常待命而 waitForFinish 永久等待。原因是原检查器假设输出权限事件前已发送新输入。改为先读取命令行真实流式正文并核对正常退出，再用同一会话公开接口结束待命和释放连接。已有超时及失败结算保留，检查原批准请求是否完整返回。
+
+- 12 条 CLI 正向传输合同通过。检查器读过通知后再用 Response 包装同一已消费标准输出，运行器拒绝 disturbed body。改为一个持续的行读取器，通知到来时通知 ACP 驱动，继续排空到子进程退出并核对最终答复。命令行输入、真实输出与结算不变。
+
+## 第七十二轮 Recall 与实施方案
+
+- 上一轮真实检查进一步揭示共享轮次错误。批准写入和实际工具执行均成功，原助手以 tool-calls 完成，恢复循环无原输入回调。21:24:46.394 UTC 恢复 step 0，.655 新命令行请求到达，库中其用户输入 .686 已标 pendingDelivery，原答复 .687 创建、21:24:47.017 正常结束，父身份和已接收输入均只有原用户。step 1 随后选择了后到的用户作为 parentID，却沿用恢复轮次的 acceptedInputMessageIDs，同一助手校验引发两个 500。未放宽助手父身份必须为批次末项的合同。
+- 横向核对所有 partitionPendingDelivery、currentUnacceptedInputBatch、AgentLoop 各步、SessionLoop beforeStep/afterStep 和待命、MessageStore、写入时的 Prompt owner、用户可见 inbox、普通/恢复/重试、工具多步、手动和自动压缩、Hook、任务根、Mission 绑定和多项目执行实例、02-data、session-pending-delivery 与实际回执。旧分区只从等待答复的调用方判定是否已有消费中的输入，正常用户调用恰有回调，但权限重启、无特定调用方的后台唤醒也有正在执行的输入。运行中的 batch 已有单一事实，继续重用它。实际接收时才从持久输入删除 pendingDelivery；纠正和控制仍走现有显式边界，切换新轮次时沿原逻辑清空 batch 与工具面。
+- 将本轮 active batch 纳入待投递分区，仅已交付的真实输入可阻止并入下一批。保持重试依据和调用方集合语义分离，空闲时投递完整队列。新增回调已脱离、单步和多步、新轮接收的正向覆盖，重跑原完整传输检查及共享循环、任务恢复、多项目检查。无额外路由、队列、数据格式或新消息。
+
+- 第二组现场 21:28:27.834 UTC 进入 step 1 后已正确保留原批次，.881 进入新一轮 step 0，却在 .884 从 permission-continuation.ts:334 的 finally 拒绝新回调，报 SessionPromptLoopFinishedError。查 SessionPromptState.enterLoop/finish、恢复执行入口、所有 resume_existing:true 调用（Shell 和权限恢复）、普通恢复与 Mission 分流、投影工作器重建、错误及授权待决分支。成功交回 SessionLoop 后返回的是首个答复，资源所有权已交给实际运行的循环；再次 finish 会提前终止后续输入和待命。仅成功交接后保留循环自身的 finally，未交接的所有路径维持原清理。用可控流式服务在第一条恢复答复前持久化第二条输入，核对两条独立父身份、回执及后续正常停止。
+
+- 真实 check:permission-modes 已成功，首帧、命令行、ACP 批准、写入、独立新答复、待命清理与调度全部通过。隔离流式回归也已拿到第二条独立答复。共享执行测试另有旧取消断言，在解析工具期间中止却要求存在已结算助手。核对运行循环的预算、resolveTools、ensureTurnAdmitted、Session.beginAssistantReplyWithCommit 与取消回执，工具解析后先检查中止信号，通过最终预算才提交助手和接纳批次。删除旧的空事件和假定存在助手的断言，核对输入原文、实际取消源及同会话后续可获得新所有权。保留已接纳后的执行与取消合同。
+
+### 第七十至七十二轮验证
+
+- 调度恢复、跨目标、认领和重试 42 项通过，权限事件投影 8 项通过，命令行传输 12 项通过。会话待投递、执行轮次、共享循环、收件箱、独立项目重试与压缩时序六组重跑 50 项通过。权限消息、并发结算及进程恢复 18 项通过。文档、索引、类型及模块图通过。
+- 同一 check:permission-modes 从干净隔离进程连续两次通过，包括同一权限身份的首帧、命令行通知、ACP 批准与原始写入、新输入答复和正常退出，两次均公开中止空闲态并完成服务释放。第二次在模拟进程边界的 Instance.disposeAll 期间另有一条任务控制心跳 tryProvideActive 与全局销毁相撞的日志，任务与传输结果已完成，需单独追踪关闭边界，不视为所有后台工作均正常。

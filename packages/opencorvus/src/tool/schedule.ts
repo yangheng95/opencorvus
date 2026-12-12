@@ -244,7 +244,7 @@ export async function executeScheduleToolInput(
       }
       case "run": {
         const run = await AutomationService.runNowFromTool(params.automationId, causation)
-        return result("Automation run completed", run)
+        return result(`Automation run · ${run.state}`, run)
       }
       case "history": {
         const fires = AutomationService.listFireHistory(params.automationId)

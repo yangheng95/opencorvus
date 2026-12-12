@@ -1606,7 +1606,7 @@ export namespace SessionLoop {
                 if (abort.aborted) return { kind: "break", result: { type: "stop", finalized: false } }
                 const durableMessages = await Message.filterCompacted(MessageStore.stream(sessionID))
                 const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
-                const { visible, deliver } = partitionPendingDelivery(durableMessages, attachedTargets)
+                const { visible, deliver } = partitionPendingDelivery(durableMessages, attachedTargets, acceptedInputMessageIDs)
                 const msgs = visible
                 const ownerGeneration = state(directory)[sessionID]?.durableOwner.generation
                 activeOwnerGeneration = ownerGeneration

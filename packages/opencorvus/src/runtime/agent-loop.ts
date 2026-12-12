@@ -89,12 +89,18 @@ export function isPendingDeliveryUserMessage(message: Message.WithParts): boolea
 export function partitionPendingDelivery(
   msgs: Message.WithParts[],
   attachedTargets: ReadonlySet<string>,
+  acceptedInputMessageIDs?: readonly string[],
 ): { visible: Message.WithParts[]; deliver: Message.WithParts[] } {
   const pending = msgs.filter(isPendingDeliveryUserMessage)
   if (pending.length === 0) return { visible: msgs, deliver: [] }
+  // A resumed turn can still own its inputs after its original caller
+  // disconnected. Only the next turn may consume arrivals queued during it.
+  const inFlight = acceptedInputMessageIDs?.length
+    ? new Set([...attachedTargets, ...acceptedInputMessageIDs])
+    : attachedTargets
   const answeringDeliveredTarget = msgs.some(
     (message) =>
-      message.info.role === "user" && !isPendingDeliveryUserMessage(message) && attachedTargets.has(message.info.id),
+      message.info.role === "user" && !isPendingDeliveryUserMessage(message) && inFlight.has(message.info.id),
   )
   if (answeringDeliveredTarget) {
     return { visible: msgs.filter((message) => !isPendingDeliveryUserMessage(message)), deliver: [] }

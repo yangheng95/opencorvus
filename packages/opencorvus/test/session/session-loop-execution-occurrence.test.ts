@@ -501,17 +501,13 @@ test("SessionStatus.set settles an aborted prompt owner without emitting late ex
   })
 })
 
-test("aborting during beforeTurn tool resolution terminalizes the assistant without emitting post-abort streaming", async () => {
+test("cancellation during tool resolution preserves the user input and releases the owner before admission", async () => {
   await using project = await memoryProject("abort-during-before-turn")
   await Instance.provide({
     directory: project.path,
     fn: async () => {
       const session = await Session.create({ kind: "assistant", title: "Abort during resolveTools" })
       const inputID = Identifier.ascending("message")
-      const published: SessionStatus.Info["type"][] = []
-      const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, ({ properties }) => {
-        if (properties.sessionID === session.id) published.push(properties.status.type)
-      })
       let resolveToolsEntered!: () => void
       const entered = new Promise<void>((resolve) => {
         resolveToolsEntered = resolve
@@ -557,22 +553,21 @@ test("aborting during beforeTurn tool resolution terminalizes the assistant with
             targetSessionID: session.id,
           }),
         )
-        await expect(pending).rejects.toThrow()
+        await expect(pending).rejects.toMatchObject({
+          name: "ExecutionCancellationError",
+          sessionID: session.id,
+          origin: { actor: "user", source: "session.abort", reason: "Stopped during tool resolution" },
+        })
         await SessionPrompt.waitForFinish(session.id, project.path)
 
-        const messages = await Session.messages({ sessionID: session.id })
-        const assistant = messages.find((m) => m.info.role === "assistant")
-        expect(assistant?.info.role).toBe("assistant")
-        if (assistant?.info.role === "assistant") {
-          expect(assistant.info.finish).toBe("error")
-          expect(assistant.info.time.completed).toBeGreaterThan(0)
-          expect(assistant.info.error?.name).toBe("MessageAbortedError")
-        }
-        expect(published).toEqual([])
-        expect(SessionStatus.isActive(session.id)).toBe(false)
+        const original = await MessageStore.get({ sessionID: session.id, messageID: inputID })
+        expect(original.info).toMatchObject({ role: "user", id: inputID })
+        expect(original.parts.filter(part => part.type === "text").map(part => part.text)).toEqual(["stop while tools resolve"])
+        const next = SessionPromptState.start(session.id, project.path)
+        expect(next).toBeInstanceOf(AbortSignal)
+        await SessionPromptState.finish(session.id, next, project.path)
       } finally {
         releaseTools()
-        unsubscribe()
         exactToolsSpy.mockRestore()
         provider.mockRestore()
         await SessionPromptState.release(session.id, project.path)

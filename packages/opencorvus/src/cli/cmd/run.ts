@@ -459,17 +459,19 @@ export const RunCommand = cmd({
           )
           const toggles = new Map<string, boolean>()
           const projectedPermissions = new Set<string>()
+          const pendingAtAttach = new Map<string, { messageID: string; toolCallID: string }>()
           const permissionRequested = async (permission: {
             id: string
             sessionID: string
             toolName: string
             summary: string
-          }) => {
+          }, attaching = false) => {
             if (permission.sessionID !== sessionID || projectedPermissions.has(permission.id)) return
             const current = (await durablePendingPermissionsForSession({ sdk, sessionID: sessionID!, directory,
               signal: eventAbort.signal })).find(request => request.id === permission.id)
             if (!current) return
             projectedPermissions.add(permission.id)
+            if (attaching) pendingAtAttach.set(current.id, current)
             if (
               emit("permission_requested", {
                 permission: {
@@ -493,14 +495,16 @@ export const RunCommand = cmd({
             directory,
             signal: eventAbort.signal,
           })) {
-            await permissionRequested(permission)
+            await permissionRequested(permission, true)
           }
           // Track reasoning part IDs so their deltas are not emitted as text_delta.
           const reasoningPartIDs = new Set<string>()
 
+          let subscribed = false
           for await (const event of events.stream) {
             if (event.type === "server.connected") {
-              connected.resolve()
+              subscribed = true
+              if (!pendingAtAttach.size) connected.resolve()
               continue
             }
             const eventSessionID =
@@ -512,6 +516,29 @@ export const RunCommand = cmd({
                     ? event.properties.part.sessionID
                     : undefined
             if (eventSessionID === sessionID) last = Date.now()
+            // A new prompt can retire an ownerless tool before its operator
+            // replies. An approval precedes execution, so await the exact result.
+            if (pendingAtAttach.size && eventSessionID === sessionID) {
+              if (event.type === "permission.terminated" ||
+                  (event.type === "permission.replied" && event.properties.decision === "deny")) {
+                pendingAtAttach.delete(event.properties.requestID)
+              } else if (event.type === "message.part.updated") {
+                const part = event.properties.part
+                if (part.type === "tool" && (part.state.status === "completed" || part.state.status === "error")) {
+                  for (const [id, request] of pendingAtAttach) {
+                    if (request.messageID === part.messageID && request.toolCallID === part.callID) pendingAtAttach.delete(id)
+                  }
+                }
+              } else if (event.type === "message.updated") {
+                const info = event.properties.info
+                if (info.role === "assistant" && info.time.completed !== undefined) {
+                  for (const [id, request] of pendingAtAttach) {
+                    if (request.messageID === info.id) pendingAtAttach.delete(id)
+                  }
+                }
+              }
+              if (subscribed && !pendingAtAttach.size) connected.resolve()
+            }
             if (
               event.type === "message.updated" &&
               event.properties.info.role === "assistant" &&

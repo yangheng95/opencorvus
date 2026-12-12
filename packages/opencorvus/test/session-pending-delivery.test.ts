@@ -35,6 +35,18 @@ function assistant(id: string, parentID: string): Message.WithParts {
 const ids = (messages: Message.WithParts[]) => messages.map((message) => message.info.id)
 
 describe("partitionPendingDelivery", () => {
+  test("a resumed turn owns its delivered batch through the last step without an attached caller", () => {
+    const history = [user("source"), assistant("tool", "source"), user("queued", true)]
+    const callbacks = new Set(["queued"])
+    const active = ["source"]
+    expect(ids(partitionPendingDelivery(history, callbacks, active).visible)).toEqual(["source", "tool"])
+    history.push(assistant("final", "source"))
+    expect(ids(partitionPendingDelivery(history, callbacks, active).visible)).toEqual(["source", "tool", "final"])
+    const next = partitionPendingDelivery(history, callbacks)
+    expect(ids(next.deliver)).toEqual(["queued"])
+    expect(currentUnacceptedInputBatch(next.visible, history[2]!.info as Message.User, next.deliver)).toEqual(["queued"])
+  })
+
   test("a queued arrival stays out of the prompt while a delivered target is being answered", () => {
     const history = [
       user("u1"),

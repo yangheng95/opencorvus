@@ -176,6 +176,11 @@ non-Task children; Task requests retain their existing Board interaction owner. 
 keep the original Request fields, including its summary, before entering the same adapter.
 Live and queued pending projections re-read the exact canonical request at emission. This
 includes Session late Asked, ACP queue head, command-line notices and Channel SDK lookups.
+The run command subscribes before hydrating outstanding decisions. It submits the next
+prompt or command after the requests already pending at attachment settle. Denial or
+termination settles its own request. For approval, the matching tool outcome or completed
+assistant is the execution boundary. Live requests during the new turn retain their
+normal delivery path. The same disconnect and inactivity handling applies during attachment.
 Settled disappearance does not imply an approval. Channel reply confirmation uses the actual
 returned Task interaction decision and status rather than the attempted command. Task Asked
 materialization and Replied delivery may each invalidate a projection; both reference one

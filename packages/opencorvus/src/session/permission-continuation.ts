@@ -287,6 +287,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
         if (primaryFailure) throw primaryFailure.error
         return primary ?? "live"
       }
+      let handedOff = false
       try {
         const owner = SessionPromptOwner.current(session.id)
         if (!owner) throw new Error(`Session ${session.id} recovered Prompt has no durable owner`)
@@ -326,12 +327,17 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
             ? undefined
             : await deps.reconstructProjectedRuntime({ session, request, assistant: settled.info, config })
           await using _recoveredRuntime = recoveredRuntime
-          if (!recoveredRuntime) await deps.resumeLoop({ sessionID: session.id, resume_existing: true })
+          if (!recoveredRuntime) {
+            // The first reply can resolve while the loop is delivering a
+            // queued turn. Its own finalizer now owns the prompt generation.
+            await deps.resumeLoop({ sessionID: session.id, resume_existing: true })
+            handedOff = true
+          }
         }
       } catch (error) {
         primaryFailure ??= { error }
       } finally {
-        await SessionPromptState.finish(session.id, abort, session.directory)
+        if (!handedOff) await SessionPromptState.finish(session.id, abort, session.directory)
       }
       next = nextReady()
     }

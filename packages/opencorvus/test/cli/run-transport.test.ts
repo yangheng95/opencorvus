@@ -12,11 +12,23 @@ for (const scenario of [
   "old-occurrence",
   "human-error",
   "permission-current",
+  "attach-approved",
+  "attach-denied",
+  "attach-cancelled",
+  "attach-stall",
 ] as const) {
   test(`run transport: ${scenario}`, async () => {
     let controller: ReadableStreamDefaultController<Uint8Array> | undefined
     const sessionID = "ses_check"
+    const attaching = scenario.startsWith("attach-")
+    const order: string[] = []
     let currentPermission: Record<string, unknown> | undefined
+    if (attaching) {
+      currentPermission = {
+        id: "per_old", sessionID, messageID: "msg_old", toolCallID: "call_old",
+        toolName: "write", summary: "Finish editing the old draft",
+      }
+    }
     const permissionReads: string[] = []
     const emit = (type: string, properties: unknown) =>
       controller?.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type, properties })}\n\n`))
@@ -32,6 +44,27 @@ for (const scenario of [
         if (url.pathname === "/permission") {
           permissionReads.push(url.searchParams.get("directory") ?? request.headers.get("x-opencorvus-directory") ?? "")
           if (scenario === "permission-stall") await Bun.sleep(2500)
+          if (attaching && permissionReads.length === 2 && scenario !== "attach-stall") {
+            setTimeout(() => {
+              const identity = { sessionID, requestID: "per_old" }
+              currentPermission = undefined
+              if (scenario === "attach-cancelled") {
+                order.push("cancelled")
+                emit("permission.terminated", { ...identity, status: "cancelled" })
+              } else if (scenario === "attach-denied") {
+                order.push("denied")
+                emit("permission.replied", { ...identity, decision: "deny" })
+              } else {
+                order.push("allowed")
+                emit("permission.replied", { ...identity, decision: "allow_once" })
+                emit("message.updated", { info: { sessionID, id: "msg_peer", role: "assistant", time: { completed: 2 } } })
+                setTimeout(() => {
+                  order.push("settled")
+                  emit("message.updated", { info: { sessionID, id: "msg_old", role: "assistant", time: { completed: 3 } } })
+                }, 100)
+              }
+            }, 100)
+          }
           return Response.json(currentPermission ? [currentPermission] : [])
         }
         if (url.pathname === "/event")
@@ -48,6 +81,7 @@ for (const scenario of [
             { headers: { "content-type": "text/event-stream" } },
           )
         if (url.pathname === `/session/${sessionID}/message`) {
+          order.push("submitted")
           const body = (await request.json()) as { messageID: string }
           if (scenario === "permission-current") {
             currentPermission = { id: "per_current", projectID: "project-contract", sessionID, messageID: body.messageID,
@@ -106,6 +140,7 @@ for (const scenario of [
         "hello",
         "--attach",
         server.url.origin,
+        ...(attaching ? ["--session", sessionID] : []),
         ...(scenario === "permission-current" ? ["--dir", process.cwd()] : []),
         "--agent",
         "chat",
@@ -138,7 +173,7 @@ for (const scenario of [
         .map((line) => JSON.parse(line))
       if (
         scenario === "session-stall" ||
-        scenario === "permission-stall" ||
+        scenario === "permission-stall" || scenario === "attach-stall" ||
         scenario === "stream-closed" ||
         scenario === "reply-stall"
       ) {
@@ -146,9 +181,18 @@ for (const scenario of [
         const errors = events.filter((event) => event.type === "error")
         expect(errors.length).toBe(1)
         if (scenario === "session-stall") expect(errors[0].error.name).toBe("TimeoutError")
-        else if (scenario === "permission-stall" || scenario === "reply-stall")
+        else if (scenario === "permission-stall" || scenario === "attach-stall" || scenario === "reply-stall")
           expect(errors[0].error.name).toBe("event_stream_stalled")
         else expect(errors[0].error.data.message).toBe("Event stream ended before the run settled")
+      } else if (attaching) {
+        expect(exit, stderr).toBe(0)
+        expect(order).toEqual(scenario === "attach-approved"
+          ? ["allowed", "settled", "submitted"]
+          : [scenario === "attach-denied" ? "denied" : "cancelled", "submitted"])
+        expect(events).toMatchObject([
+          { type: "permission_requested", permission: { requestID: "per_old" } },
+          { type: "text", part: { text: "current reply" } },
+        ])
       } else if (scenario === "permission-current") {
         expect(exit, stderr).toBe(0)
         expect(events.map(event => event.type === "permission_requested" ? { type: event.type, permission: event.permission }
