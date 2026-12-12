@@ -41,9 +41,9 @@
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-pill);
-  border: var(--oc-border-width) solid var(--border);
-  background: var(--surface-elevated);
-  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
+  border: var(--oc-border-width) solid var(--border-strong);
+  background: var(--surface);
+  box-shadow: none;
 }
 
 /* Whisper-quiet transparent resting pills (exact dsh StatsPills / ContextMeter trigger). */

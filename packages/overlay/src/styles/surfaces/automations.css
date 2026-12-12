@@ -212,7 +212,7 @@
 .automations-list > .s-empty {
   margin-top: var(--ui-gap-lg);
   padding: var(--ui-gap-2xl) var(--ui-gap-xl);
-  border: var(--oc-border-width) dashed var(--border);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
@@ -249,19 +249,17 @@
   white-space: normal;
   text-align: start;
   line-height: var(--ui-line-height-normal);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  box-shadow: none;
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    transform var(--ui-duration-fast) var(--ui-timing-spring);
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .automation-suggestion.oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 32%, var(--border-hover));
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
 
-  box-shadow: var(--shadow-composer);
-  transform: translateY(-1px);
+  box-shadow: none;
 }
 
 .automation-suggestion > .oc-icon {

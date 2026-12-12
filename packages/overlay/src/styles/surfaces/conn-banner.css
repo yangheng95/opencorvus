@@ -19,17 +19,17 @@
   gap: var(--ui-gap-md);
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--bad) 18%, var(--surface-strong));
+  background: var(--dialog-bg);
   color: var(--text-strong);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 36%, var(--border));
-  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
+  border: var(--oc-border-width) solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
   font-size: var(--ui-font-body);
   pointer-events: auto;
 }
 
 .conn-banner[data-status="connecting"] {
-  background: color-mix(in srgb, var(--warn) 18%, var(--surface-strong));
-  border-color: color-mix(in srgb, var(--warn) 56%, transparent);
+  background: var(--dialog-bg);
+  border-color: var(--border-strong);
 }
 
 .conn-banner__dot {
@@ -70,10 +70,10 @@
   width: min(calc(760px * var(--ui-scale)), calc(100vw - calc(40px * var(--ui-scale))));
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-medium);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--warn) 36%, var(--border));
-  background: color-mix(in srgb, var(--warn) 12%, var(--surface-strong));
+  border: var(--oc-border-width) solid var(--border-strong);
+  background: var(--dialog-bg);
   color: var(--text-strong);
-  box-shadow: var(--shadow-lg), var(--surface-highlight-bevel);
+  box-shadow: var(--shadow-lg);
 }
 
 .memory-banner__dot {

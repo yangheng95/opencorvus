@@ -35,10 +35,10 @@
   grid-row: span 2;
   width: calc(38px * var(--ui-scale));
   height: calc(38px * var(--ui-scale));
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 18%, var(--border));
-  border-radius: var(--oc-radius-medium);
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  box-shadow: var(--shadow-pill);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+  background: var(--surface-inset);
+  box-shadow: none;
 }
 
 .usage-profile-mark .brand-logo {
@@ -467,14 +467,14 @@
   display: block;
   min-width: calc(8px * var(--ui-scale));
   min-height: calc(18px * var(--ui-scale));
-  border-radius: calc(3px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
   background: var(--usage-cell-fill);
 }
 
 .usage-activity__cell.oc-listbox-item {
   min-height: calc(18px * var(--ui-scale));
   padding: 0;
-  border-radius: calc(3px * var(--ui-scale));
+  border-radius: calc(4px * var(--ui-scale));
 }
 
 .usage-activity__cell.oc-listbox-item:is(:hover, [data-selected], [data-highlighted], :focus-visible) {
@@ -529,7 +529,7 @@
 }
 
 .usage-activity__cell--4 {
-  --usage-cell-fill: color-mix(in srgb, var(--accent) 90%, white 10%);
+  --usage-cell-fill: var(--accent);
 }
 
 .usage-activity__detail {
@@ -662,7 +662,7 @@
 .usage-dot {
   width: calc(8px * var(--ui-scale));
   height: calc(8px * var(--ui-scale));
-  border-radius: calc(2px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
 }
 
 .usage-provider-list {

@@ -233,11 +233,11 @@
   justify-content: center;
   min-width: calc(22px * var(--ui-scale));
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 18%, transparent);
+  border: var(--oc-border-width) solid var(--border-strong);
   border-radius: var(--oc-radius-xs);
   background: var(--surface);
   color: var(--text-strong);
-  box-shadow: 0 calc(1px * var(--ui-scale)) 0 color-mix(in srgb, var(--text-strong) 14%, transparent), var(--surface-highlight-bevel);
+  box-shadow: none;
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
@@ -423,11 +423,11 @@
 }
 
 .cmdk-item-shortcut {
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-strong) 18%, transparent);
+  border: var(--oc-border-width) solid var(--border-strong);
   border-radius: var(--oc-radius-xs);
   background: var(--surface);
   color: var(--text-soft);
-  box-shadow: 0 calc(1px * var(--ui-scale)) 0 color-mix(in srgb, var(--text-strong) 12%, transparent), var(--surface-highlight-bevel);
+  box-shadow: none;
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);

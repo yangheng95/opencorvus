@@ -221,10 +221,10 @@
 
 .chat-home-action.oc-button:hover,
 .chat-home-action.oc-button:focus-visible {
-  --oc-button-bg: var(--surface-strong);
+  --oc-button-bg: var(--surface-hover);
   --oc-button-border: var(--oc-border-width) solid var(--border-hover);
   --oc-button-color: var(--text-strong);
-  --oc-button-shadow: var(--shadow-md), var(--surface-highlight-bevel);
+  --oc-button-shadow: none;
 }
 
 .chat-home-after {
@@ -2993,7 +2993,7 @@
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-xl) var(--oc-radius-xl) 0 0;
   background: var(--chat-canvas);
-  box-shadow: var(--shadow-md);
+  box-shadow: none;
   backdrop-filter: none;
   overflow: hidden;
 }

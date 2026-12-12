@@ -81,9 +81,9 @@
 
 .permission-records-body .s-empty {
   padding: var(--ui-gap-xl) var(--ui-gap-lg);
-  border: var(--oc-border-width) dashed var(--border-strong);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: color-mix(in srgb, var(--surface-inset) 65%, transparent);
+  background: var(--surface-inset);
 }
 
 .permission-records-toolbar {
@@ -904,10 +904,11 @@ button.mission-skill-item:focus-visible {
 }
 
 .memory-panel .knowledge-list > .s-empty {
-  margin-top: var(--ui-gap-md);
-  border: var(--oc-border-width) dashed var(--border-strong);
+  margin-top: var(--ui-gap-sm);
+  padding: var(--ui-gap-2xl) var(--ui-gap-lg);
+  border: 0;
   border-radius: var(--oc-radius-medium);
-  background: color-mix(in srgb, var(--surface-inset) 65%, transparent);
+  background: transparent;
 }
 
 .memory-panel[data-compact="true"] .knowledge-list {
@@ -1320,8 +1321,8 @@ button.mission-skill-item:focus-visible {
 }
 .skill-load-issue.oc-feedback[data-tone="warning"] {
   padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-color: color-mix(in srgb, var(--warn) 26%, var(--border));
-  background: color-mix(in srgb, var(--warn) 7%, var(--surface-satin));
+  border-color: var(--border);
+  background: var(--surface-inset);
 }
 .skill-load-issue .oc-feedback__copy {
   grid-template-columns: minmax(0, 1fr);
@@ -2188,7 +2189,7 @@ button.mission-skill-item:focus-visible {
 }
 
 .config-tab-panel[data-config-panel="mcp"] .s-detail-section > .s-surface:has(> #mcpList > .empty-hint:only-child) {
-  border-style: dashed;
+  border-style: solid;
   background: var(--surface-inset);
   box-shadow: none;
 }
@@ -2573,7 +2574,7 @@ button.release-notes-row:focus-visible {
   border-radius: var(--oc-radius-xs);
   background: var(--surface);
   color: var(--text-strong);
-  box-shadow: 0 calc(1px * var(--ui-scale)) 0 var(--border-strong);
+  box-shadow: none;
   font-family: var(--mono);
   font-size: var(--ui-font-caption);
   font-weight: var(--ui-font-weight-medium);
@@ -2829,18 +2830,18 @@ button.release-notes-row:focus-visible {
   padding: var(--ui-gap-xl);
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--surface);
+  box-shadow: none;
   transition:
-    border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    transform var(--ui-duration-fast) var(--ui-timing-spring);
+    background-color var(--ui-duration-fast) var(--ui-timing-standard),
+    border-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .expert-squad-market-card:hover,
 .expert-squad-market-card:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-hover));
-  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
-  transform: translateY(-1px);
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+  box-shadow: none;
 }
 
 .expert-squad-market-card__head {
@@ -2868,9 +2869,9 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-market-card[data-installed="true"] .expert-squad-market-card__mark {
-  border-color: color-mix(in srgb, var(--good) 28%, var(--border));
-  background: color-mix(in srgb, var(--good) 12%, var(--surface));
-  color: var(--good);
+  border-color: var(--border-strong);
+  background: var(--surface-inset);
+  color: var(--text-strong);
 }
 
 .expert-squad-market-card__identity {
@@ -2999,8 +3000,9 @@ button.release-notes-row:focus-visible {
 }
 
 #configDialog .expert-squad-installed-row.s-row[data-active="true"] .s-row-leading {
-  background: color-mix(in srgb, var(--good) 12%, var(--surface));
-  color: var(--good);
+  border: var(--oc-border-width) solid var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text-strong);
 }
 
 #configDialog .expert-squad-installed-row.s-row .s-row-title {
@@ -3595,7 +3597,7 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-configuration-page > .s-empty {
-  border: var(--oc-border-width) dashed var(--border);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-large);
   background: var(--surface-inset);
 }
@@ -3769,9 +3771,9 @@ button.release-notes-row:focus-visible {
 }
 
 .expert-squad-capability-group[data-empty="true"] {
-  border-style: dashed;
+  border-style: solid;
   border-color: var(--border);
-  background: color-mix(in srgb, var(--surface-inset) 62%, transparent);
+  background: var(--surface-inset);
 }
 
 .expert-squad-capability-head {
@@ -4340,18 +4342,18 @@ button.release-notes-row:focus-visible {
   line-height: var(--ui-line-height-flat);
 }
 .provider-row-mark[data-tone="ok"] {
-  border-color: color-mix(in srgb, var(--good) 28%, var(--border));
-  background: color-mix(in srgb, var(--good) 12%, var(--surface));
-  color: var(--good);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text-strong);
 }
 .provider-row-mark[data-tone="warn"] {
-  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  color: var(--accent-fg);
+  border-color: var(--border-strong);
+  background: var(--surface-inset);
+  color: var(--text-strong);
 }
 .provider-row-mark[data-tone="bad"] {
-  border-color: color-mix(in srgb, var(--bad) 28%, var(--border));
-  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--bad) 32%, var(--border));
+  background: var(--surface-inset);
   color: var(--bad);
 }
 .provider-row-copy {
@@ -4806,20 +4808,20 @@ button.release-notes-row:focus-visible {
 
 .log-source[data-source="server"] {
   border-color: color-mix(in srgb, var(--good) 28%, var(--border));
-  background: color-mix(in srgb, var(--good) 8%, var(--surface));
+  background: var(--surface);
   color: var(--good);
 }
 
 .log-source[data-source="overlay"] {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-  color: var(--accent-fg);
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text-strong);
 }
 
 .log-source[data-source="pipeline"] {
-  border-color: color-mix(in srgb, var(--accent) 22%, color-mix(in srgb, var(--bad) 22%, var(--border)));
-  background: color-mix(in srgb, var(--accent) 6%, color-mix(in srgb, var(--bad) 5%, var(--surface)));
-  color: color-mix(in srgb, var(--accent) 60%, var(--bad));
+  border-color: color-mix(in srgb, var(--info) 30%, var(--border));
+  background: var(--surface);
+  color: var(--info);
 }
 .expert-squad-hosted-handoff {
   display: grid;
@@ -4939,9 +4941,9 @@ button.release-notes-row:focus-visible {
   :has(> .s-surface:only-child > .s-empty:only-child),
   :has(> :only-child > .empty-hint:only-child)
 ) {
-  border-style: dashed;
-  border-color: var(--border-strong);
-  background: color-mix(in srgb, var(--surface-inset) 65%, transparent);
+  border-style: solid;
+  border-color: var(--border);
+  background: var(--surface-inset);
   box-shadow: none;
 }
 

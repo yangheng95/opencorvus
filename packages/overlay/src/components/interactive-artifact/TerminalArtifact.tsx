@@ -72,9 +72,9 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
   const searchOptions = (incremental = false) => {
     if (!host) return { incremental }
     const style = getComputedStyle(host)
-    const accent = opaqueHexColor(host, style.getPropertyValue("--accent").trim(), "#2f7ed8")
-    const textMuted = opaqueHexColor(host, style.getPropertyValue("--text-muted").trim(), "#6f7782")
-    const matchBackground = opaqueHexColor(host, style.getPropertyValue("--subtle-3").trim(), "#d7e3f8")
+    const accent = opaqueHexColor(host, style.getPropertyValue("--accent").trim(), "#18181b")
+    const textMuted = opaqueHexColor(host, style.getPropertyValue("--text-muted").trim(), "#71717a")
+    const matchBackground = opaqueHexColor(host, style.getPropertyValue("--subtle-3").trim(), "#e9e9ec")
     return {
       incremental,
       decorations: {
@@ -129,8 +129,9 @@ export function TerminalArtifact(props: { payload: TerminalPayload; stateKey: st
     terminal.options.fontFamily = style.getPropertyValue("--mono").trim()
     terminal.options.theme = {
       background: style.getPropertyValue("--surface").trim() || "#ffffff",
-      foreground: style.getPropertyValue("--text").trim() || "#242424",
-      selectionBackground: style.getPropertyValue("--accent").trim() || "#2f7ed8",
+      foreground: style.getPropertyValue("--text").trim() || "#27272a",
+      selectionBackground: style.getPropertyValue("--accent").trim() || "#18181b",
+      selectionForeground: style.getPropertyValue("--text-on-accent").trim() || "#ffffff",
     }
     refreshSearch()
   }

@@ -88,10 +88,10 @@ function hostStyleContext(): McpUiHostContext["styles"] {
     "--color-text-primary": token("--text", "#f5f5f5"),
     "--color-text-secondary": token("--text-soft", "#a3a3a3"),
     "--color-border-primary": token("--border", "#333333"),
-    "--color-ring-primary": token("--accent", "#7c9cff"),
+    "--color-ring-primary": token("--accent", "#f4f4f5"),
     "--font-sans": token("--font", "sans-serif"),
     "--font-mono": token("--mono", "monospace"),
-    "--border-radius-md": token("--oc-radius-soft", "6px"),
+    "--border-radius-md": token("--oc-radius-soft", "12px"),
   }
   return {
     // ext-apps models the finite key record as required keys whose values may

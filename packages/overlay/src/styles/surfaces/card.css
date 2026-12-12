@@ -1089,14 +1089,14 @@ body {
   min-width: var(--card-min-inline-size);
   max-width: 100%;
   border-radius: var(--oc-radius-large);
-  background: var(--surface-satin);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--card-stage, var(--accent)) 28%, var(--border));
+  background: var(--surface);
+  border: var(--oc-border-width) solid var(--border-strong);
   padding: var(--ui-gap-xl) var(--ui-gap-xl);
   margin: var(--card-gap) 0;
   font-size: var(--ui-font-body);
   color: var(--text);
   box-sizing: border-box;
-  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
+  box-shadow: none;
 }
 .interaction-card__content {
   display: contents;
@@ -1677,8 +1677,7 @@ body {
   --oc-button-gap: calc(5px * var(--ui-scale));
 
   font-size: var(--ui-font-body);
-  box-shadow: 0 calc(2px * var(--ui-scale)) calc(8px * var(--ui-scale))
-    color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow: none;
 }
 
 .card__agent-reply .oc-button[data-ui="agent-reply-send"]:disabled {

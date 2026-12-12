@@ -973,8 +973,7 @@
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-tight);
   overflow-wrap: anywhere;
-  box-shadow: 0 calc(8px * var(--ui-scale)) calc(24px * var(--ui-scale))
-    color-mix(in srgb, var(--ui-shadow-tone) 44%, transparent);
+  box-shadow: var(--shadow-md);
   pointer-events: none;
 }
 
@@ -1044,8 +1043,7 @@
   overflow: clip;
   outline: var(--oc-border-width) solid color-mix(in srgb, var(--border-strong) 40%, transparent);
   background: var(--surface);
-  box-shadow: 0 calc(18px * var(--ui-scale)) calc(46px * var(--ui-scale))
-    color-mix(in srgb, var(--ui-shadow-tone) 52%, transparent);
+  box-shadow: var(--shadow-lg);
 }
 
 .image-preview-dialog__image {
@@ -1098,8 +1096,7 @@
   border: var(--oc-border-width) solid color-mix(in srgb, var(--border-strong) 44%, transparent);
   border-radius: var(--oc-radius-pill);
   background: var(--surface-strong);
-  box-shadow: 0 calc(8px * var(--ui-scale)) calc(24px * var(--ui-scale))
-    color-mix(in srgb, var(--ui-shadow-tone) 44%, transparent);
+  box-shadow: var(--shadow-md);
 }
 
 .image-preview-dialog__zoom .oc-button[data-size="icon"][data-variant="ghost"][data-chrome="icon-action"] {

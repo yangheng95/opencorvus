@@ -1,12 +1,8 @@
-/* The review lane's violet. Derived from the palette instead of a fixed hex
- * so it tracks the theme the way the board's other three lanes already do
- * (--accent / --warn / --good). The retired --oc-stage-goal was a hardcoded
- * #8c6edc that measured 3.4-3.9 against every theme's surfaces, and read as
- * the one lane that ignored the palette. Declared on `body`, not `:root`, so
- * the var() substitution resolves against the active theme — see the scope
- * note in surfaces/card.css. */
+/* The review lane indicator uses the restrained semantic info tone so the
+ * four board lanes remain distinct under monochrome black/white accents
+ * (--accent / --warn / --info / --good) without muddy or pink mixes. */
 body {
-  --mission-board-review-accent: color-mix(in oklch, var(--accent) 55%, var(--bad) 45%);
+  --mission-board-review-accent: var(--info);
 }
 
 .mission-board {
@@ -325,20 +321,18 @@ body {
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--surface);
+  box-shadow: none;
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    transform var(--ui-duration-fast) var(--ui-timing-spring);
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .mission-board-card:hover,
 .mission-board-card:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--border-hover));
-  background: var(--surface-strong);
-  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
-  transform: translateY(-1px);
+  border-color: var(--border-hover);
+  background: var(--surface-hover);
+  box-shadow: none;
 }
 
 .mission-board-card[data-deleting="true"] {

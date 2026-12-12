@@ -225,17 +225,17 @@
   overflow: hidden;
   border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow), var(--surface-highlight-bevel);
+  background: var(--surface);
+  box-shadow: none;
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    transform var(--ui-duration-fast) var(--ui-timing-spring);
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 
 .screenshot-browser-card:is(:hover, :focus-within) {
   border-color: var(--border-hover);
-  box-shadow: var(--shadow-md), var(--surface-highlight-bevel);
-  transform: translateY(calc(-1px * var(--ui-scale)));
+  background: var(--surface-hover);
+  box-shadow: none;
 }
 
 .screenshot-browser__thumb-slot {

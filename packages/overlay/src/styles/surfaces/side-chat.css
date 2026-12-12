@@ -162,19 +162,17 @@
   justify-content: space-between;
   padding: var(--ui-gap-sm) var(--ui-gap-lg);
   border-radius: var(--oc-radius-medium);
-  box-shadow: var(--shadow-pill);
+  box-shadow: none;
   text-align: start;
   transition:
     border-color var(--ui-duration-fast) var(--ui-timing-standard),
-    background-color var(--ui-duration-fast) var(--ui-timing-standard),
-    transform var(--ui-duration-fast) var(--ui-timing-spring);
+    background-color var(--ui-duration-fast) var(--ui-timing-standard);
 }
 .side-chat-suggestions > .side-chat-suggestion.oc-button:is(:hover, :focus-visible) {
   --oc-button-bg: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--accent) 34%, var(--border-hover));
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
 
-  box-shadow: var(--shadow-composer);
-  transform: translateY(-1px);
+  box-shadow: none;
 }
 .side-chat-suggestions > .side-chat-suggestion.oc-button .oc-icon {
   color: var(--text-muted);

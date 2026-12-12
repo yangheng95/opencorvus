@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [全仓 UI 设计违规深度审计与根因治理方案](2026-12-12-ui-design-violations-remediation.md)
+
 - [极简扁平圆角与黑白双色主题体系重构方案](2026-12-12-flat-rounded-monochrome-themes.md)
 
 - [6.2 Sol 执行循环与桌面交互实测](2026-12-12-sol-loop-reliability.md)

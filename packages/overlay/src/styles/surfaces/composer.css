@@ -1223,7 +1223,7 @@
 .composer-reference-empty {
   margin: var(--ui-gap-md);
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) dashed color-mix(in srgb, var(--border-strong) 85%, transparent);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-medium);
   background: var(--surface-inset);
   color: var(--text-muted);
