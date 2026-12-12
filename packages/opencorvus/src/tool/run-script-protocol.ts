@@ -1,5 +1,5 @@
 export const MAX_RPC_CALLS = 100
-export const PTC_TOOL_NAMES = ["read", "glob", "search_code", "list", "code_intel"] as const
+export const PTC_TOOL_NAMES = ["read", "glob", "search_code", "list", "code_intel", "todo", "memory"] as const
 export type PtcToolName = (typeof PTC_TOOL_NAMES)[number]
 
 export type SandboxOutcome =

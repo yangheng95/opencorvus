@@ -43,7 +43,8 @@ function utcOffset(now: Date): string {
 }
 
 export namespace SystemPrompt {
-  // Cache the environment separately from the calendar, which changes across days.
+  // Cache the environment and session-start calendar snapshots per session so
+  // multi-step turns and cross-midnight sessions preserve a single static system[0] prefix.
   const MAX_SESSION_ENV_SNAPSHOTS = 256
   const sessionEnvironmentState = createInstanceState(
     () => new Map<string, string>(),
@@ -52,6 +53,13 @@ export namespace SystemPrompt {
     },
     "session-system-environment",
   )
+  const sessionCalendarState = createInstanceState(
+    () => new Map<string, string>(),
+    async (snapshots) => {
+      snapshots.clear()
+    },
+    "session-system-calendar",
+  )
 
   export function clearSession(sessionID: string) {
     const prefix = `${sessionID}\0`
@@ -59,6 +67,9 @@ export namespace SystemPrompt {
       for (const key of Array.from(snapshots.keys())) {
         if (key.startsWith(prefix)) snapshots.delete(key)
       }
+    }
+    for (const { state: calendars } of sessionCalendarState.inspectAll()) {
+      calendars.delete(sessionID)
     }
     MemoryInjection.clearSession(sessionID)
     InstructionPrompt.clearSession(sessionID)
@@ -88,6 +99,25 @@ export namespace SystemPrompt {
   export function calendar(now = new Date()): string {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown"
     return `Today's date: ${now.toDateString()}\nLocal timezone: ${zone} (UTC${utcOffset(now)})`
+  }
+
+  /**
+   * Session-frozen calendar snapshot so ordinary multi-step and cross-midnight
+   * turns keep a single byte-identical `system[0]` KV Cache prefix across all
+   * providers (refreshed on `SystemPrompt.clearSession` / compaction checkpoint).
+   */
+  export function sessionCalendar(sessionID?: string, now = new Date()): string {
+    if (!sessionID) return calendar(now)
+    const snapshots = sessionCalendarState()
+    const existing = snapshots.get(sessionID)
+    if (existing) return existing
+    const rendered = calendar(now)
+    snapshots.set(sessionID, rendered)
+    if (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
+      const oldest = snapshots.keys().next().value
+      if (oldest !== undefined) snapshots.delete(oldest)
+    }
+    return rendered
   }
 
   export async function environment(model: Provider.Model, opts?: { sessionID?: string }) {

@@ -4,6 +4,7 @@ import z from "zod"
 import { harnessGrantedRefs } from "@/capability/harness-projection"
 import { CapabilityRules } from "@/capability/rules"
 import { PermissionAuthority } from "@/permission/authority"
+import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -11,7 +12,9 @@ import { CodeIntelTool } from "./code-intel"
 import { GlobTool } from "./glob"
 import { SearchCodeTool } from "./grep"
 import { ListTool } from "./ls"
+import { MemoryTool } from "./memory"
 import { ReadTool } from "./read"
+import { TodoTool } from "./todo"
 import { Tool } from "./tool"
 
 import {
@@ -42,6 +45,8 @@ const PTC_ALLOWED_TOOLS = {
   search_code: SearchCodeTool,
   list: ListTool,
   code_intel: CodeIntelTool,
+  todo: TodoTool,
+  memory: MemoryTool,
 } as const satisfies Record<PtcToolName, unknown>
 
 const RunScriptParams = z.object({
@@ -49,7 +54,7 @@ const RunScriptParams = z.object({
     .string()
     .min(1)
     .describe(
-      "Async JavaScript/TypeScript body executed inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access). Access host read-only tools via `await tools.read(...)`, `await tools.glob(...)`, `await tools.search_code(...)`, `await tools.list(...)`, `await tools.code_intel(...)`, and return a JSON-serializable value or log via console.log().",
+      "Async JavaScript/TypeScript body executed inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access). Access host read-only tools via `await tools.read(...)`, `await tools.glob(...)`, `await tools.search_code(...)`, `await tools.list(...)`, `await tools.code_intel(...)`, `await tools.todo({ action: 'read' })`, `await tools.memory({ action: 'project_read' | 'session_read' | 'search' | 'get' | 'list' | 'history_search' | 'history_context', ... })`, and return a JSON-serializable value or log via console.log().",
     ),
   timeout_ms: z
     .number()
@@ -82,6 +87,15 @@ async function invokeBridgedTool(
   const toolInfo = PTC_ALLOWED_TOOLS[toolName]
   const initialized = await toolInfo.init({ agentID: ctx.agent })
   const bridgedCallID = `${ctx.callID ?? "ptc"}:ptc:${rpcIndex}`
+  const assertReadOnlyPtcAction = (candidateArgs: unknown) => {
+    if (
+      !isWorkspaceReadOnlyBuiltin(toolName, candidateArgs) ||
+      (toolName === "todo" && (candidateArgs as { action?: unknown })?.action !== "read")
+    ) {
+      throw new Error(`Tool '${toolName}' only permits read-only observation actions inside run_script`)
+    }
+  }
+  assertReadOnlyPtcAction(rawArgs)
   const parsedArgs = initialized.parameters.parse(rawArgs)
   const beforeHookOutput = await Plugin.trigger(
     "tool.execute.before",
@@ -94,6 +108,7 @@ async function invokeBridgedTool(
     },
   )
   const effectiveArgs = initialized.parameters.parse(beforeHookOutput.args)
+  assertReadOnlyPtcAction(effectiveArgs)
   const bridgedCtx: Tool.Context = {
     ...ctx,
     callID: bridgedCallID,
@@ -121,7 +136,7 @@ async function invokeBridgedTool(
 }
 
 export const RunScriptTool = Tool.define("run_script", {
-  description: `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access) that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`), filtering and aggregating results before returning one compact summary. Binary attachments from successful reads accompany the result in call order, even when the script returns only a summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
+  description: `Programmatic Tool Calling (PTC) runner: execute an async JS/TS script inside an in-memory QuickJS WebAssembly sandbox (no filesystem, shell, environment, or network access) that orchestrates batch calls to host read-only tools (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`, \`tools.todo({ action: "read" })\`, \`tools.memory\`), filtering and aggregating results before returning one compact summary. Binary attachments from successful reads accompany the result in call order, even when the script returns only a summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)

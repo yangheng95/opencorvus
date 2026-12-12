@@ -2,6 +2,8 @@
 
 - [对标 SOTA Harness 深度补齐重构方案（批量多文件 `read`/`glob`、动态能力 64 槽位预算治理、沙箱网络与权限模式对齐、Shell `unset`/`trap` 状态保真及 `cli-minimal`/`ExtensionHost` 恢复闭环）](records/2026-12/2026-12-13-sota-harness-alignment-refactor.md)
 
+- [SOTA Harness 深度对齐重构方案（全步长 KV Cache 静态前缀闭环、预准入压缩门禁、多轮/异步子代理生命周期、统一 `yield_time_ms` 终端移交、多块原子编辑与自包含 Rollout 投影）](records/2026-12/2026-12-13-sota-harness-alignment-refactoring.md)
+
 - [项目记忆维护模型归属调查与提示横幅会话区定位修复方案](records/2026-12/2026-12-13-project-memory-banner-conversation-placement.md)
 
 - [侧边栏每轮对话完成未读圆点提醒方案](records/2026-12/2026-12-13-work-ledger-turn-unread-dot.md)

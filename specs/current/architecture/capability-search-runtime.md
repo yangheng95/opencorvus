@@ -217,7 +217,10 @@ and stale contenders receive a typed conflict.
 ## Provider budgets
 
 - Revision zero's permanent surface contains the authorized routine tools,
-  `capability_search`, and its authorized Skill-family loader. Search itself is at most 4,000 normalized characters and
+  `capability_search` (whenever active on the role/message surface; explicitly
+  disabling `capability_search` via switches or capability rules cleanly
+  materializes a fixed permanent base surface with dynamic reveal omitted), and
+  its authorized Skill-family loader. Search itself is at most 4,000 normalized characters and
   1,000 estimated tokens. The conditional
   response encoder remains outside the Harness but is counted in the immutable
   Provider base and total payload budget.

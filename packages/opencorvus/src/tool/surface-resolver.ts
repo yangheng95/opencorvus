@@ -1365,20 +1365,20 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   )
   const baseRegistryToolsByID = new Map(baseRegistryTools.map((item) => [item.id, item]))
   const searchRegistryTool = baseRegistryToolsByID.get(CAPABILITY_SEARCH_TOOL_ID)
-  if (!searchRegistryTool) {
-    throw new Error(`Session ${input.session.id} is missing required ${CAPABILITY_SEARCH_TOOL_ID} tool.`)
-  }
-  const preparedSearchTool = bindRegistryTool(searchRegistryTool)
-  const searchDefinition = normalizedProviderToolDefinition(CAPABILITY_SEARCH_TOOL_ID, preparedSearchTool)
-  const searchPayloadChars = providerToolDefinitionChars(searchDefinition)
-  const searchPayloadTokens = providerToolDefinitionTokens(searchDefinition)
-  if (
-    searchPayloadChars > CAPABILITY_SEARCH_INITIAL_MAX_CHARS ||
-    searchPayloadTokens > CAPABILITY_SEARCH_INITIAL_MAX_TOKENS
-  ) {
-    throw new Error(
-      `Initial capability_search payload is ${searchPayloadChars} chars/${searchPayloadTokens} estimated tokens; maximum is ${CAPABILITY_SEARCH_INITIAL_MAX_CHARS}/${CAPABILITY_SEARCH_INITIAL_MAX_TOKENS}.`,
-    )
+  let searchDefinition: ReturnType<typeof normalizedProviderToolDefinition> | undefined
+  if (searchRegistryTool) {
+    const preparedSearchTool = bindRegistryTool(searchRegistryTool)
+    searchDefinition = normalizedProviderToolDefinition(CAPABILITY_SEARCH_TOOL_ID, preparedSearchTool)
+    const searchPayloadChars = providerToolDefinitionChars(searchDefinition)
+    const searchPayloadTokens = providerToolDefinitionTokens(searchDefinition)
+    if (
+      searchPayloadChars > CAPABILITY_SEARCH_INITIAL_MAX_CHARS ||
+      searchPayloadTokens > CAPABILITY_SEARCH_INITIAL_MAX_TOKENS
+    ) {
+      throw new Error(
+        `Initial capability_search payload is ${searchPayloadChars} chars/${searchPayloadTokens} estimated tokens; maximum is ${CAPABILITY_SEARCH_INITIAL_MAX_CHARS}/${CAPABILITY_SEARCH_INITIAL_MAX_TOKENS}.`,
+      )
+    }
   }
 
   const routineRegistryTools = baseRegistryToolIDs
@@ -1481,7 +1481,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       : undefined
 
   const searchBaseDefinition = capabilityRevealBaseDefinitions([
-    searchDefinition,
+    ...(searchDefinition ? [searchDefinition] : []),
     ...routineRegistryTools.map(({ toolID, tool: prepared }) => normalizedProviderToolDefinition(toolID, prepared)),
     ...routineProjectedDefinitions,
     ...(permanentSkillNormalizedDefinition ? [permanentSkillNormalizedDefinition] : []),
@@ -1490,11 +1490,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     ),
   ])
 
-  // Phase B: Fold monotonic reveal receipts and append active extensions in exact activation order.
-  const occurrenceRevealParts = await capabilityRevealOccurrenceParts({
-    sessionID: input.session.id,
-    occurrenceID: input.occurrenceID,
-  })
+  // Phase B: Fold monotonic reveal receipts (when capability_search is active on the surface)
+  // and append active extensions in exact activation order.
+  const occurrenceRevealParts = searchDefinition
+    ? await capabilityRevealOccurrenceParts({
+        sessionID: input.session.id,
+        occurrenceID: input.occurrenceID,
+      })
+    : []
   const revealState = foldCapabilityRevealReceipts({
     occurrenceID: input.occurrenceID,
     parts: occurrenceRevealParts,

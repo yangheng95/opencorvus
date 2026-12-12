@@ -23,25 +23,22 @@ import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Instance } from "../project/instance"
 import { InstanceLifecycleContext } from "../project/instance-lifecycle-context"
 import { Bus } from "../bus"
-import type { ProviderTransform } from "../provider/transform"
+import { ProviderTransform } from "../provider/transform"
 import { ProviderSchema } from "../provider/schema"
 import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
-import { assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
-import { ToolRegistry } from "../tool/registry"
+import { applyToolCallInstructions, assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { fn } from "@/util/fn"
 import { SessionProcessor } from "./processor"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
-import { CapabilityRules } from "@/capability/rules"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
 import {
   applyToolExecutionPolicy,
-  visibleExecutionToolIDs,
   toolSwitchAllows as executionToolSwitchAllows,
 } from "@/tool/execution-surface"
 import { MemoryInjection } from "@/memory/injection"
@@ -68,7 +65,7 @@ import {
   sessionKindRequiresRuntimeContract as sessionKindRequiresRuntimeContractImpl,
   validateSessionRuntimeContractForContinuation as validateSessionRuntimeContractForContinuationImpl,
 } from "./runtime-contract-validation"
-import { harnessGrantedRefs, type HarnessGrantSet } from "@/capability/harness-projection"
+import type { HarnessGrantSet } from "@/capability/harness-projection"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
 import { routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
 import {
@@ -851,42 +848,7 @@ export namespace SessionLoop {
             config,
             includeMcpTools: occurrenceIncludeMcpTools,
           })
-          const executableGrantRefs = harnessGrantedRefs(occurrenceGrants, "execute")
-          const registryGrantIDs = executableGrantRefs
-            .filter((ref) => ref.kind === "tool" && ref.owner_ref === "tool-registry")
-            .map((ref) => ref.local_ref)
-          const projectableRegistryIDs = await ToolRegistry.projectableRuntimeToolIDs(
-            { modelID: input.model.api.id, providerID: input.model.providerID },
-            agent,
-            config,
-            registryGrantIDs,
-          )
-          const grantedProviderToolIDs = [
-            ...projectableRegistryIDs,
-            ...executableGrantRefs
-              .filter((ref) => ref.kind === "mcp_tool" || (ref.kind === "tool" && ref.owner_ref !== "tool-registry"))
-              .map((ref) => ref.local_ref),
-          ]
-          const policyProviderToolIDs = visibleExecutionToolIDs({
-            toolIDs: [...new Set(grantedProviderToolIDs)],
-            permission: CapabilityRules.merge(agent.permission, input.session.permission),
-            switches: toolSwitches,
-          })
-          if (!policyProviderToolIDs.includes("capability_search")) {
-            throw new Error(
-              `Session ${stepInput.sessionID} Harness does not expose the required capability_search Tool.`,
-            )
-          }
           stepInput.abort.throwIfAborted()
-          await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
-            settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
-              sessionID: assistantMessage.sessionID,
-              assistantMessageID: assistantMessage.id,
-              acceptedInputMessageIDs: assistantMessage.acceptedInputMessageIDs ?? [],
-              now: Date.now(),
-            })
-          })
-          SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
           const structuredOutputTool = structuredOutput?.tool
           const tools = await resolveTools({
             agent,
@@ -910,33 +872,56 @@ export namespace SessionLoop {
           )
           stepInput.abort.throwIfAborted()
           coordinateResolvedToolExecutionSurface(tools)
-          await SessionStatus.set(
-            stepInput.sessionID,
-            { type: "streaming" },
-            { promptGenerationOwner: stepInput.abort },
-          )
           if (structuredOutput) {
             bindReservedProviderTool(tools, structuredOutput.name, structuredOutput.owner, structuredOutput.tool)
           }
-          if (stepInput.step === 1) {
-            await SessionSummary.summarize({
-              sessionID: stepInput.sessionID,
-              messageID: stepInput.lastUser.id,
+          const declaredToolCount = Object.keys(tools).length
+          const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
+          let cachedAssembledSystem: string[] | undefined
+          let turnAdmitted = false
+          const ensureTurnAdmitted = async () => {
+            if (turnAdmitted) return
+            stepInput.abort.throwIfAborted()
+            await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
+              settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
+                sessionID: assistantMessage.sessionID,
+                assistantMessageID: assistantMessage.id,
+                acceptedInputMessageIDs: assistantMessage.acceptedInputMessageIDs ?? [],
+                now: Date.now(),
+              })
             })
+            SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
+            turnAdmitted = true
+            await SessionStatus.set(
+              stepInput.sessionID,
+              { type: "streaming" },
+              { promptGenerationOwner: stepInput.abort },
+            )
+            if (stepInput.step === 1) {
+              await SessionSummary.summarize({
+                sessionID: stepInput.sessionID,
+                messageID: stepInput.lastUser.id,
+              })
+            }
           }
 
           return {
             assistantMessageID: processor.message.id,
             tools,
-            async buildPrompt({ isLastStep, maxStepsPrompt, continuedUserSystem, extraSystemBlocks }) {
+            admitTurn: ensureTurnAdmitted,
+            async buildPrompt({ maxStepsPrompt, continuedUserSystem, extraSystemBlocks }) {
               await Plugin.trigger("experimental.chat.messages.transform", {}, { messages: stepInput.msgs })
 
-              const skillsSection = !isLastStep && skillSurface
+              // Keep `system[0]` sections invariant across all steps (including `isLastStep` max-steps
+              // synthesis) so the final synthesis request hits the exact cached conversation prefix;
+              // `AgentLoop` already strips `tools` and appends `MAX_STEPS` in volatile `system[1]`.
+              const skillsSection = skillSurface
                 ? await SystemPrompt.skills(agent, { surface: skillSurface })
                 : undefined
               const environmentSystem = await SystemPrompt.environment(input.model, {
                 sessionID: stepInput.sessionID,
               })
+              const calendarSystem = SystemPrompt.sessionCalendar(stepInput.sessionID)
               const instructionSystem = await InstructionPrompt.sessionSystem(stepInput.sessionID)
               const runtimeSystemResolution =
                 typeof runtimeContract?.system === "function" ? await runtimeContract.system() : runtimeContract?.system
@@ -956,17 +941,17 @@ export namespace SessionLoop {
               const routineSystem = routineToolPrompt(
                 routineToolRefs({
                   harness: occurrenceGrants,
-                  visibleToolIDs: isLastStep ? [] : Object.keys(tools),
+                  visibleToolIDs: Object.keys(tools),
                 }),
               )
               const projectMemoryText = await projectMemoryContext({
                 projectID: Instance.project.id,
                 sessionID: stepInput.sessionID,
-                memoryToolAvailable: !isLastStep && Object.prototype.hasOwnProperty.call(tools, "memory"),
+                memoryToolAvailable: Object.prototype.hasOwnProperty.call(tools, "memory"),
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
-                { label: "runtime:calendar", text: SystemPrompt.calendar() },
+                { label: "environment:calendar", text: calendarSystem },
                 ...(routineSystem ? [{ label: "routine-capabilities", text: routineSystem }] : []),
                 ...(skillsSection ? [{ label: "skills", text: skillsSection }] : []),
                 ...instructionSystem.map((text, index) => ({ label: `instructions[${index}]`, text })),
@@ -999,11 +984,7 @@ export namespace SessionLoop {
                 msgs: stepInput.msgs,
                 model: input.model,
               })
-              return { system, systemLabels, modelMessages }
-            },
-            async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools, beforeRequest }) {
-              const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
-              const assembledSystem = await assembleRequestSystemPrompt({
+              cachedAssembledSystem = await assembleRequestSystemPrompt({
                 agentID,
                 agent,
                 model: input.model,
@@ -1013,6 +994,30 @@ export namespace SessionLoop {
                 sessionID: stepInput.sessionID,
                 runtimeSystemMode,
               })
+              const budgetSystem = [...cachedAssembledSystem]
+              applyToolCallInstructions(budgetSystem, input.model, declaredToolCount)
+              return {
+                system,
+                systemLabels,
+                modelMessages,
+                budgetSystem,
+                maxOutputTokens: ProviderTransform.maxOutputTokens(input.model),
+              }
+            },
+            async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools, beforeRequest }) {
+              await ensureTurnAdmitted()
+              const assembledSystem =
+                cachedAssembledSystem ??
+                (await assembleRequestSystemPrompt({
+                  agentID,
+                  agent,
+                  model: input.model,
+                  system,
+                  systemLabels,
+                  user: stepInput.lastUser,
+                  sessionID: stepInput.sessionID,
+                  runtimeSystemMode,
+                }))
               const disposition = await processor.process(
                 {
                   config: turnConfig.config,
@@ -1023,6 +1028,7 @@ export namespace SessionLoop {
                   sessionID: stepInput.sessionID,
                   system: assembledSystem,
                   systemPrecomposed: true,
+                  declaredToolCount,
                   diagnosticSystem: runtimeSystemMode === "complete" ? system : undefined,
                   systemLabels,
                   messages: modelMessages,
@@ -1044,6 +1050,7 @@ export namespace SessionLoop {
               return Message.filterCompacted(MessageStore.stream(stepInput.sessionID))
             },
             async stopWithBudgetError(error) {
+              await ensureTurnAdmitted()
               await stopTurnWithPredictiveBudgetError({
                 processor,
                 sessionID: stepInput.sessionID,
@@ -1051,7 +1058,7 @@ export namespace SessionLoop {
               })
             },
             async onPredictiveCompaction({ assistantMessageID }) {
-              if (!taskRootPrepared.taskRootActivation) {
+              if (turnAdmitted && !openTaskRootAssistant && !taskRootPrepared.taskRootActivation) {
                 await Session.removeMessage({
                   sessionID: stepInput.sessionID,
                   messageID: assistantMessageID,

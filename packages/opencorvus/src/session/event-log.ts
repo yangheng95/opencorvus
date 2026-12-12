@@ -52,6 +52,38 @@ export interface SessionEventSummary {
   readonly lastCompactionSeq?: number
 }
 
+export interface SessionEventTimelineEntry {
+  readonly seq: number
+  readonly kind: SessionEventKind
+  readonly refID: string
+  readonly timeCreated: number
+  readonly label: string
+  readonly tool?: string
+  readonly outcome?: string
+  readonly durationMs?: number
+  readonly finish?: string
+  readonly model?: string
+  readonly totalTokens?: number
+  readonly cacheReadTokens?: number
+  readonly error?: string
+}
+
+export interface SessionEventTimeline {
+  readonly summary: SessionEventSummary
+  readonly totals: {
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly reasoningTokens: number
+    readonly cacheReadTokens: number
+    readonly cacheWriteTokens: number
+    readonly cost: number
+    readonly toolDurationMs: number
+    readonly toolErrorCount: number
+    readonly assistantErrorCount: number
+  }
+  readonly entries: readonly SessionEventTimelineEntry[]
+}
+
 export interface AppendSessionEventInput {
   readonly sessionID: string
   readonly kind: SessionEventKind
@@ -267,6 +299,140 @@ export namespace SessionEventLog {
       counts,
       toolCallCounts,
       ...(lastCompactionSeq !== undefined ? { lastCompactionSeq } : {}),
+    }
+  }
+
+  /**
+   * Pure-function chronological Rollout projection deriving token/cache/cost
+   * totals, tool latency/error metrics, and human-readable trajectory steps
+   * directly from the append-only session event log.
+   */
+  export function projectTimeline(events: readonly SessionEventRecord[]): SessionEventTimeline {
+    const summary = projectSummary(events)
+    let inputTokens = 0
+    let outputTokens = 0
+    let reasoningTokens = 0
+    let cacheReadTokens = 0
+    let cacheWriteTokens = 0
+    let cost = 0
+    let toolDurationMs = 0
+    let toolErrorCount = 0
+    let assistantErrorCount = 0
+    const toolByPartID = new Map<string, string>()
+
+    const entries: SessionEventTimelineEntry[] = events.map((event) => {
+      const p = event.payload
+      if (event.kind === "tool_call" && typeof p.tool === "string") {
+        toolByPartID.set(event.ref_id, p.tool)
+      }
+      const tool =
+        typeof p.tool === "string"
+          ? p.tool
+          : event.kind === "tool_result"
+            ? toolByPartID.get(event.ref_id)
+            : undefined
+      const finish = typeof p.finish === "string" ? p.finish : undefined
+      const outcome = typeof p.outcome === "string" ? p.outcome : undefined
+      const durationMs =
+        typeof p.duration_ms === "number" && Number.isFinite(p.duration_ms) ? p.duration_ms : undefined
+      const model =
+        typeof p.provider_id === "string" && typeof p.model_id === "string"
+          ? `${p.provider_id}/${p.model_id}`
+          : typeof p.model_id === "string"
+            ? p.model_id
+            : undefined
+      const error =
+        typeof p.error_name === "string"
+          ? p.error_name
+          : typeof p.error_kind === "string"
+            ? p.error_kind
+            : undefined
+
+      let totalTokens: number | undefined
+      let turnCacheRead: number | undefined
+      if (event.kind === "assistant_turn") {
+        if (error || finish === "error") assistantErrorCount += 1
+        if (typeof p.cost === "number" && Number.isFinite(p.cost)) {
+          cost += p.cost
+        }
+        if (p.tokens && typeof p.tokens === "object" && !Array.isArray(p.tokens)) {
+          const tok = p.tokens as {
+            total?: unknown
+            input?: unknown
+            output?: unknown
+            reasoning?: unknown
+            cache?: { read?: unknown; write?: unknown }
+          }
+          const inp = typeof tok.input === "number" ? tok.input : 0
+          const out = typeof tok.output === "number" ? tok.output : 0
+          const reas = typeof tok.reasoning === "number" ? tok.reasoning : 0
+          const cRead = typeof tok.cache?.read === "number" ? tok.cache.read : 0
+          const cWrite = typeof tok.cache?.write === "number" ? tok.cache.write : 0
+          inputTokens += inp
+          outputTokens += out
+          reasoningTokens += reas
+          cacheReadTokens += cRead
+          cacheWriteTokens += cWrite
+          turnCacheRead = cRead
+          totalTokens =
+            typeof tok.total === "number" && tok.total > 0 ? tok.total : inp + out + reas + cRead + cWrite
+        }
+      }
+      if (event.kind === "tool_result") {
+        if (durationMs !== undefined) toolDurationMs += durationMs
+        if (outcome === "failed" || outcome === "error") toolErrorCount += 1
+      }
+
+      const label = (() => {
+        switch (event.kind) {
+          case "user_input":
+            return `user_input (${typeof p.agent === "string" ? p.agent : "user"})`
+          case "assistant_turn":
+            return `assistant_turn${model ? ` [${model}]` : ""}${finish ? ` finish=${finish}` : " started"}${error ? ` error=${error}` : ""}`
+          case "tool_call":
+            return `tool_call ${tool ?? event.ref_id}`
+          case "tool_result":
+            return `tool_result ${tool ?? event.ref_id} -> ${outcome ?? "unknown"}${durationMs !== undefined ? ` (${durationMs}ms)` : ""}${typeof p.title === "string" && p.title ? `: ${p.title}` : ""}`
+          case "compaction_checkpoint":
+            return `compaction_checkpoint (auto=${Boolean(p.auto)}${p.overflow ? ", overflow=true" : ""})`
+          case "permission_decision":
+            return `permission_decision (${typeof p.decision === "string" ? p.decision : event.ref_id})`
+          case "session_control":
+            return `session_control (${typeof p.control_kind === "string" ? p.control_kind : typeof p.action === "string" ? p.action : event.ref_id})`
+        }
+      })()
+
+      return {
+        seq: event.seq,
+        kind: event.kind,
+        refID: event.ref_id,
+        timeCreated: event.time_created,
+        label,
+        ...(tool ? { tool } : {}),
+        ...(outcome ? { outcome } : {}),
+        ...(durationMs !== undefined ? { durationMs } : {}),
+        ...(finish ? { finish } : {}),
+        ...(model ? { model } : {}),
+        ...(totalTokens !== undefined ? { totalTokens } : {}),
+        ...(turnCacheRead !== undefined ? { cacheReadTokens: turnCacheRead } : {}),
+        ...(error ? { error } : {}),
+      }
+    })
+
+    return {
+      summary,
+      totals: {
+        inputTokens,
+        outputTokens,
+        reasoningTokens,
+        cacheReadTokens,
+        cacheWriteTokens,
+        cost: Number(cost.toFixed(8)),
+        toolDurationMs,
+        toolErrorCount,
+        assistantErrorCount,
+      },
+      entries,
     }
   }
 

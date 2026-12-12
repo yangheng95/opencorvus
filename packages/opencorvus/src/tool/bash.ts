@@ -283,7 +283,16 @@ export const BashTool = Tool.define("bash", async () => {
       leaseTimeout: z
         .number()
         .describe(
-          "Optional background process lease in milliseconds. Only applies with background: true. Defaults to 3600000ms (1 hour). Use this only when you intentionally need a shorter or longer lease; timeout controls the tool/readiness wait, not the background process lifetime.",
+          "Optional background process lease in milliseconds. Only applies with background: true or when yield_time_ms hands a still-running command to the background. Defaults to 3600000ms (1 hour). Use this only when you intentionally need a shorter or longer lease; timeout controls the tool/readiness wait, not the background process lifetime.",
+        )
+        .optional(),
+      yield_time_ms: z
+        .number()
+        .int()
+        .min(100)
+        .max(300_000)
+        .describe(
+          "Optional foreground yield window in milliseconds (100–300000). Runs inline up to yield_time_ms: if the command finishes in time, returns its complete output and exit code immediately; if still running when yield_time_ms elapses, keeps the process alive (with open stdin) in BackgroundProcessRegistry and returns its process_id for follow-up via the `process` tool (`output`, `input`, `stop`).",
         )
         .optional(),
       persist_env: z
@@ -329,6 +338,7 @@ export const BashTool = Tool.define("bash", async () => {
             pid: null as number | null,
             process_id: null as string | null,
             background: false,
+            yielded: false,
             description: params.description,
           },
         }
@@ -497,12 +507,14 @@ export const BashTool = Tool.define("bash", async () => {
         ...(sandboxProxy ? { sandboxProxyPort: sandboxProxy.port } : {}),
         ...(bwrapProxyBridge ? { sandboxProxyBridge: true } : {}),
       })
+      const canYieldToBackground = !params.background && params.yield_time_ms !== undefined
+      const keepStdinAndDescendantsAlive = params.background === true || canYieldToBackground
       const processOptions = {
         command: effectiveCommand,
         shell,
         env: childEnv,
-        stdin: params.background ? ("pipe" as const) : ("ignore" as const),
-        terminateChildrenOnRootExit: !params.background,
+        stdin: keepStdinAndDescendantsAlive ? ("pipe" as const) : ("ignore" as const),
+        terminateChildrenOnRootExit: !keepStdinAndDescendantsAlive,
       }
       const supervisor = await (executionAuthority.kind === "task"
         ? ProcessSupervisor.spawnTaskShell({ taskID: executionAuthority.taskID, cwd }, processOptions)
@@ -588,59 +600,59 @@ export const BashTool = Tool.define("bash", async () => {
         return backgroundDisposePromise
       }
 
-      if (params.background) {
-        backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
-        const writeBackgroundStdin = async (data: string, options?: { eof?: boolean }) => {
-          const stdin = supervisor.stdin
-          if (!stdin || !stdin.writable || (stdin as { destroyed?: boolean }).destroyed) {
-            throw new Error(`Background process '${backgroundProcessID}' stdin is closed or unavailable.`)
-          }
-          if (data.length > 0) {
-            await new Promise<void>((resolve, reject) => {
-              let settled = false
-              const onError = (err: Error) => {
-                if (settled) return
-                settled = true
-                stdin.off("error", onError)
-                reject(err)
-              }
-              stdin.once("error", onError)
-              stdin.write(data, "utf8", (err) => {
-                if (settled) return
-                settled = true
-                stdin.off("error", onError)
-                if (err) reject(err)
-                else resolve()
-              })
-            })
-          }
-          if (options?.eof) {
-            await new Promise<void>((resolve, reject) => {
-              let settled = false
-              const onError = (err: Error) => {
-                if (settled) return
-                settled = true
-                stdin.off("error", onError)
-                reject(err)
-              }
-              stdin.once("error", onError)
-              stdin.end(() => {
-                if (settled) return
-                settled = true
-                stdin.off("error", onError)
-                resolve()
-              })
-            })
-          }
+      const createBackgroundStdinWriter = (targetID: string) => async (data: string, options?: { eof?: boolean }) => {
+        const stdin = supervisor.stdin
+        if (!stdin || !stdin.writable || (stdin as { destroyed?: boolean }).destroyed) {
+          throw new Error(`Background process '${targetID}' stdin is closed or unavailable.`)
         }
+        if (data.length > 0) {
+          await new Promise<void>((resolve, reject) => {
+            let settled = false
+            const onError = (err: Error) => {
+              if (settled) return
+              settled = true
+              stdin.off("error", onError)
+              reject(err)
+            }
+            stdin.once("error", onError)
+            stdin.write(data, "utf8", (err) => {
+              if (settled) return
+              settled = true
+              stdin.off("error", onError)
+              if (err) reject(err)
+              else resolve()
+            })
+          })
+        }
+        if (options?.eof) {
+          await new Promise<void>((resolve, reject) => {
+            let settled = false
+            const onError = (err: Error) => {
+              if (settled) return
+              settled = true
+              stdin.off("error", onError)
+              reject(err)
+            }
+            stdin.once("error", onError)
+            stdin.end(() => {
+              if (settled) return
+              settled = true
+              stdin.off("error", onError)
+              resolve()
+            })
+          })
+        }
+      }
+
+      const attachManagedBackgroundLifecycle = (targetID: string) => {
         const registration = BackgroundProcessRegistry.register({
-          id: backgroundProcessID,
+          id: targetID,
           sessionID: ctx.sessionID,
           pid: supervisor.pid ?? null,
           command: params.command,
           description: params.description,
           cwd,
-          writeInput: supervisor.stdin ? writeBackgroundStdin : undefined,
+          writeInput: supervisor.stdin ? createBackgroundStdinWriter(targetID) : undefined,
           stop: requestBackgroundDispose,
         })
         backgroundHandle = registration
@@ -648,15 +660,6 @@ export const BashTool = Tool.define("bash", async () => {
         const backgroundLease = params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
         let backgroundLeaseTimer: ReturnType<typeof setTimeout> | undefined
         let backgroundExitError: unknown
-        const backgroundAbortHandler = () => {
-          aborted = true
-          void registration.stop("abort").catch((error) => {
-            log.error("bash background abort cleanup failed", {
-              command: params.command,
-              error: error instanceof Error ? error.message : String(error),
-            })
-          })
-        }
         supervisor.exited.then(
           (code) => {
             exited = true
@@ -685,11 +688,6 @@ export const BashTool = Tool.define("bash", async () => {
             })
           },
         )
-        if (ctx.abort.aborted) {
-          aborted = true
-          await registration.stop("abort")
-        }
-        ctx.abort.addEventListener("abort", backgroundAbortHandler, { once: true })
         if (!backgroundDisposePromise) {
           backgroundLeaseTimer = setTimeout(() => {
             timedOut = true
@@ -703,6 +701,30 @@ export const BashTool = Tool.define("bash", async () => {
           backgroundLeaseTimer.unref?.()
         }
         supervisor.unref()
+        return {
+          registration,
+          backgroundLease,
+          getExitError: () => backgroundExitError,
+        }
+      }
+
+      if (params.background) {
+        backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
+        const { registration, backgroundLease, getExitError } = attachManagedBackgroundLifecycle(backgroundProcessID)
+        const backgroundAbortHandler = () => {
+          aborted = true
+          void registration.stop("abort").catch((error) => {
+            log.error("bash background abort cleanup failed", {
+              command: params.command,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          })
+        }
+        if (ctx.abort.aborted) {
+          aborted = true
+          await registration.stop("abort")
+        }
+        ctx.abort.addEventListener("abort", backgroundAbortHandler, { once: true })
         const readinessMs = Math.min(timeout, BASH_BACKGROUND_READINESS_MAX_MS)
         try {
           await new Promise<void>((resolve) => {
@@ -723,6 +745,7 @@ export const BashTool = Tool.define("bash", async () => {
                 cleanupError = error
               }
             }
+            const backgroundExitError = getExitError()
             if (backgroundExitError && cleanupError) {
               throw ProcessSupervisor.combineFailures("Bash background process and cleanup failed", [
                 backgroundExitError,
@@ -747,7 +770,7 @@ export const BashTool = Tool.define("bash", async () => {
               `bash tool returned while command continues running in background (pid=${supervisor.pid ?? "unknown"})`,
               `background process lease timeout: ${backgroundLease} ms`,
               `OpenCorvus will terminate this process tree when the lease expires unless you stop it first`,
-              `use the 'process' tool with action='output' or action='stop' and process_id='${backgroundProcessID}' to monitor or stop this service`,
+              `use the 'process' tool with action='output', 'input', or 'stop' and process_id='${backgroundProcessID}' to interact with or stop this process`,
             ]
         if (timedOut) resultMetadata.push(`background process exceeded lease before readiness window`)
         if (aborted) resultMetadata.push(`background process aborted before readiness window`)
@@ -764,6 +787,130 @@ export const BashTool = Tool.define("bash", async () => {
             pid: supervisor.pid ?? null,
             process_id: backgroundProcessID as string | null,
             background: true,
+            yielded: false,
+            description: params.description,
+          },
+          output,
+        }
+      }
+
+      if (canYieldToBackground) {
+        const yieldMs = params.yield_time_ms!
+        let yieldDeadline: ToolExecutionDeadline | undefined
+        let yieldObservation: AsyncDisposable | undefined
+        let yieldAbortListener: (() => void) | undefined
+        let yieldedToBackground = false
+        try {
+          yieldDeadline = createToolExecutionDeadline({
+            timeoutMs: Math.ceil(yieldMs + 2_000),
+            settlementMs: ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS,
+            signal: ctx.abort,
+          })
+          foregroundDeadline = yieldDeadline
+          yieldObservation = await observeToolExecutionDeadline(ctx.extra, yieldDeadline)
+          yieldAbortListener = () => {
+            aborted = true
+            requestTermination("abort")
+          }
+          ctx.abort.addEventListener("abort", yieldAbortListener, { once: true })
+          if (ctx.abort.aborted) yieldAbortListener()
+
+          let yieldTimer: ReturnType<typeof setTimeout> | undefined
+          const raceOutcome = await Promise.race([
+            supervisor.exited.then((code) => ({ kind: "exited" as const, code })),
+            terminationRequested.then((cleanup) => cleanup.then((code) => ({ kind: "terminated" as const, code }))),
+            new Promise<{ kind: "yield" }>((resolve) => {
+              yieldTimer = setTimeout(() => resolve({ kind: "yield" }), yieldMs)
+              yieldTimer.unref?.()
+            }),
+          ]).finally(() => {
+            if (yieldTimer !== undefined) clearTimeout(yieldTimer)
+          })
+
+          if (raceOutcome.kind === "yield" && !ctx.abort.aborted) {
+            yieldedToBackground = true
+          } else {
+            exited = true
+            exitCode = raceOutcome.kind === "yield" ? await requestTermination("abort") : raceOutcome.code
+            if (terminationPromise) {
+              exitCode = await terminationPromise
+            }
+          }
+        } finally {
+          if (yieldAbortListener) ctx.abort.removeEventListener("abort", yieldAbortListener)
+          yieldDeadline?.[Symbol.dispose]()
+          await yieldObservation?.[Symbol.asyncDispose]()
+        }
+
+        if (yieldedToBackground) {
+          backgroundProcessID = `bg_${Date.now().toString(36)}_${randomUUID().slice(0, 6)}`
+          const { backgroundLease } = attachManagedBackgroundLifecycle(backgroundProcessID)
+          const yieldMetadata = [
+            `background process_id: ${backgroundProcessID}`,
+            `command yielded to background after ${yieldMs} ms and continues running (pid=${supervisor.pid ?? "unknown"}, stdin_open=true)`,
+            `background process lease timeout: ${backgroundLease} ms`,
+            `use the 'process' tool with action='output' (wait_ms), action='input' (stdin), or action='stop' and process_id='${backgroundProcessID}'`,
+          ]
+          output = shellResultOutput(liveOutput.result, null, yieldMetadata)
+          return {
+            title: params.description,
+            metadata: {
+              refused: false as boolean,
+              command: params.command,
+              output: bashMetadataOutput(output),
+              output_bytes: liveOutput.outputBytes,
+              exit: null as number | null,
+              pid: supervisor.pid ?? null,
+              process_id: backgroundProcessID as string | null,
+              background: true,
+              yielded: true,
+              description: params.description,
+            },
+            output,
+          }
+        }
+
+        const cleanupErrors: unknown[] = []
+        try {
+          await ProcessSupervisor.disposeAndWaitForExit(supervisor, "bash yield-settled", {
+            deadlineAt: foregroundCleanupDeadline(),
+          })
+        } catch (error) {
+          cleanupErrors.push(error)
+        }
+        try {
+          await closeSandboxNetwork()
+        } catch (error) {
+          cleanupErrors.push(error)
+        }
+        if (cleanupErrors.length) {
+          throw ProcessSupervisor.combineFailures("Bash yield-settled disposal failed", cleanupErrors)
+        }
+        output += liveOutput.end()
+        const resultMetadata: string[] = []
+        if (aborted) resultMetadata.push("User aborted the command")
+        const finalResult = captureMarker
+          ? ShellSessionState.extractAndApply({
+              sessionID: ctx.sessionID,
+              stdout: liveOutput.result,
+              marker: captureMarker,
+              baselineEnv: childEnv,
+              projectRoot: Instance.directory,
+            }).cleanStdout
+          : liveOutput.result
+        output = shellResultOutput(finalResult, exitCode, resultMetadata)
+        return {
+          title: params.description,
+          metadata: {
+            refused: false as boolean,
+            command: params.command,
+            output: bashMetadataOutput(output),
+            output_bytes: liveOutput.outputBytes,
+            exit: exitCode,
+            pid: null as number | null,
+            process_id: null as string | null,
+            background: false,
+            yielded: false,
             description: params.description,
           },
           output,
@@ -869,6 +1016,7 @@ export const BashTool = Tool.define("bash", async () => {
           pid: null as number | null,
           process_id: null as string | null,
           background: false,
+          yielded: false,
           description: params.description,
         },
         output,

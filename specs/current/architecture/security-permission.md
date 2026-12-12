@@ -33,8 +33,15 @@ and `CapabilityRules` remain enforced. External non-builtin Tools named `skill` 
 
 The built-in `run_script` Tool is likewise classified as an observation-only built-in
 matching its isolated QuickJS WebAssembly read-only sandbox; every bridged host call
-inside `invokeBridgedTool` enforces active `executionSurface` visibility, passes through
-`PermissionAuthority`, and fires `tool.execute.before` / `tool.execute.after` hooks.
+inside `invokeBridgedTool` enforces active `executionSurface` visibility, verifies
+read-only observation action eligibility (`isWorkspaceReadOnlyBuiltin` and `todo.read`),
+passes through `PermissionAuthority`, and fires `tool.execute.before` / `tool.execute.after` hooks.
+
+The built-in `delegate_agent` Tool classifies its read-only lifecycle inspection and
+await operations (`action: "list"` and `action: "wait"`) as local observations of
+session-owned child runs, while child creation/fork (`"spawn"`), follow-up execution
+(`"resume"`), and termination (`"cancel"`) retain `external_effect` authorization and
+strict `child.parentID === ctx.sessionID` parent-child ownership checks.
 
 ## Exact scope and decisions
 

@@ -262,6 +262,10 @@ export type TurnStepPrompt = {
   system: string[]
   systemLabels: string[]
   modelMessages: ModelMessage[]
+  /** Optional fully-assembled system blocks used for pre-admission predictive budget evaluation. */
+  budgetSystem?: string[]
+  /** Optional model max output tokens used for pre-admission predictive budget evaluation. */
+  maxOutputTokens?: number
 }
 
 export type TurnStepExecutionResult = {
@@ -280,6 +284,13 @@ export type PreparedTurnStep = {
     continuedUserSystem: string | undefined
     extraSystemBlocks: readonly { label: string; text: string }[] | undefined
   }) => Promise<TurnStepPrompt>
+  /**
+   * Optional persistence admission hook invoked only after pre-admission
+   * predictive prompt-budget evaluation succeeds, preventing phantom blank
+   * `assistantMessage` DB inserts/deletes and orphan `SessionEventLog` rows
+   * when predictive compaction triggers.
+   */
+  admitTurn?: () => Promise<void>
   executeProviderStep: (input: {
     system: string[]
     systemLabels: string[]
@@ -391,12 +402,21 @@ export namespace AgentLoop {
         msgs: input.msgs,
       })
 
-      const { system, systemLabels, modelMessages } = await prepared.buildPrompt({
+      const prompt = await prepared.buildPrompt({
         isLastStep,
         maxStepsPrompt: isLastStep ? MAX_STEPS : undefined,
         continuedUserSystem,
         extraSystemBlocks: turnConfig.extraSystemBlocks,
       })
+      const { system, systemLabels, modelMessages } = prompt
+
+      // The final step can encode a requested structured answer, but cannot
+      // perform more work. Budgeting and execution receive the same surface.
+      const tools = isLastStep
+        ? responseEncoder
+          ? { [responseEncoder.name]: responseEncoder.tool }
+          : {}
+        : prepared.tools
 
       const requestState: {
         budget?: ReturnType<typeof estimateTurnRequestBudget>
@@ -406,7 +426,10 @@ export namespace AgentLoop {
         requestState.decision = { kind: "stop", error }
         return false
       }
-      const beforeRequest = async (request: LLM.PreparedRequest) => {
+      const evaluateRequestBudget = (
+        request: Pick<LLM.PreparedRequest, "system" | "messages" | "tools" | "maxOutputTokens">,
+        phase: "pre-admission" | "final",
+      ): boolean => {
         const budget = estimateTurnRequestBudget({
           system: request.system,
           modelMessages: request.messages,
@@ -415,32 +438,34 @@ export namespace AgentLoop {
         })
         requestState.budget = budget
 
-        log.info("context-diagnostics", {
-          step: input.step,
-          providerID: turnConfig.model.providerID,
-          modelID: turnConfig.model.id,
-          contextLimit: turnConfig.model.limit.context,
-          catalogInputLimit: turnConfig.model.limit.input,
-          catalogOutputLimit: turnConfig.model.limit.output,
-          effectiveOutputLimit: budget.effectiveOutputLimit,
-          systemPromptParts: request.system.length,
-          systemChars: budget.systemChars,
-          systemTokensEst: budget.systemTokensEst,
-          toolCount: budget.toolCount,
-          toolNames: budget.toolNames,
-          messageCount: request.messages.length,
-          userMsgCount: budget.userMsgCount,
-          assistantMsgCount: budget.assistantMsgCount,
-          messagePayloadChars: budget.messagePayloadChars,
-          toolSchemaChars: budget.toolSchemaChars,
-          totalContentChars: budget.totalContentChars,
-          contentTokensEst: budget.contentTokensEst,
-          mediaCount: budget.mediaCount,
-          mediaCounts: budget.mediaCounts,
-          mediaTokensEst: budget.mediaTokensEst,
-          toolCallCount: budget.toolCallCount,
-          totalTokensEst: budget.totalTokensEst,
-        })
+        if (phase === "final") {
+          log.info("context-diagnostics", {
+            step: input.step,
+            providerID: turnConfig.model.providerID,
+            modelID: turnConfig.model.id,
+            contextLimit: turnConfig.model.limit.context,
+            catalogInputLimit: turnConfig.model.limit.input,
+            catalogOutputLimit: turnConfig.model.limit.output,
+            effectiveOutputLimit: budget.effectiveOutputLimit,
+            systemPromptParts: request.system.length,
+            systemChars: budget.systemChars,
+            systemTokensEst: budget.systemTokensEst,
+            toolCount: budget.toolCount,
+            toolNames: budget.toolNames,
+            messageCount: request.messages.length,
+            userMsgCount: budget.userMsgCount,
+            assistantMsgCount: budget.assistantMsgCount,
+            messagePayloadChars: budget.messagePayloadChars,
+            toolSchemaChars: budget.toolSchemaChars,
+            totalContentChars: budget.totalContentChars,
+            contentTokensEst: budget.contentTokensEst,
+            mediaCount: budget.mediaCount,
+            mediaCounts: budget.mediaCounts,
+            mediaTokensEst: budget.mediaTokensEst,
+            toolCallCount: budget.toolCallCount,
+            totalTokensEst: budget.totalTokensEst,
+          })
+        }
 
         const predictiveBudget = ContextBudget.predictiveLimit({
           config: turnConfig.config,
@@ -458,11 +483,13 @@ export namespace AgentLoop {
           })
 
         if (!predictiveBudget) {
-          log.warn("predictive-compaction-skipped-no-budget", {
-            step: input.step,
-            providerID: turnConfig.model.providerID,
-            modelID: turnConfig.model.id,
-          })
+          if (phase === "final") {
+            log.warn("predictive-compaction-skipped-no-budget", {
+              step: input.step,
+              providerID: turnConfig.model.providerID,
+              modelID: turnConfig.model.id,
+            })
+          }
         } else {
           const ratio = turnConfig.toolSchemaBudgetRatio ?? parseToolSchemaBudgetRatio()
           let decision = predictiveCompactionDecision({
@@ -487,6 +514,7 @@ export namespace AgentLoop {
           if (decision.kind === "fail-tool-schema") {
             log.error("predictive-compaction-fail-tool-schema", {
               step: input.step,
+              phase,
               toolSchemaChars: budget.toolSchemaChars,
               toolSchemaTokensEst: budget.toolSchemaTokensEst,
               usableBudget: predictiveBudget.usableBudget,
@@ -514,6 +542,7 @@ export namespace AgentLoop {
             const topPayloadParts = summarizeModelMessagePayloads(request.messages)
             log.error("predictive-compaction-fail-prompt-budget", {
               step: input.step,
+              phase,
               reason: decision.reason,
               totalTokensEst: budget.totalTokensEst,
               limit: predictiveBudget.limit,
@@ -549,6 +578,7 @@ export namespace AgentLoop {
             const topPayloadParts = summarizeModelMessagePayloads(request.messages)
             log.warn("predictive-compaction-triggered", {
               step: input.step,
+              phase,
               totalTokensEst: budget.totalTokensEst,
               limit: predictiveBudget.limit,
               threshold: predictiveBudget.threshold,
@@ -586,13 +616,32 @@ export namespace AgentLoop {
         return true
       }
 
-      // The final step can encode a requested structured answer, but cannot
-      // perform more work. Budgeting and execution receive the same surface.
-      const tools = isLastStep
-        ? responseEncoder
-          ? { [responseEncoder.name]: responseEncoder.tool }
-          : {}
-        : prepared.tools
+      if (prepared.admitTurn) {
+        const preAdmissionAllowed = evaluateRequestBudget(
+          {
+            system: prompt.budgetSystem ?? system,
+            messages: modelMessages,
+            tools,
+            maxOutputTokens: prompt.maxOutputTokens ?? turnConfig.model.limit.output,
+          },
+          "pre-admission",
+        )
+        if (!preAdmissionAllowed) {
+          input.abort.throwIfAborted()
+          const decision = requestState.decision
+          if (!decision) throw new Error("A pre-admission deferred step must carry its owned budget decision")
+          if (decision.kind === "stop") {
+            await prepared.stopWithBudgetError(decision.error)
+            return "stop"
+          }
+          await prepared.onPredictiveCompaction({ assistantMessageID: prepared.assistantMessageID })
+          return "continue"
+        }
+        await prepared.admitTurn()
+      }
+
+      const beforeRequest = async (request: LLM.PreparedRequest) => evaluateRequestBudget(request, "final")
+
       const result = await prepared.executeProviderStep({
         system,
         systemLabels,

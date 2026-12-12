@@ -55,6 +55,7 @@ const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
   ["memory", new Set(["session_read", "project_read", "search", "get", "list", "history_search", "history_context"])],
   ["schedule", new Set(["list", "history", "list_event"])],
   ["process", new Set(["list", "output"])],
+  ["delegate_agent", new Set(["list", "wait"])],
 ])
 
 const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([

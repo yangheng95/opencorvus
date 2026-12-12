@@ -43,7 +43,6 @@ import { assertPublicSessionOperationAuthority } from "@/mission/public-session-
 import { SessionEvents } from "./events"
 import { ShellSessionState } from "@/shell/session-env"
 import { SystemPrompt } from "./system"
-import { InstructionPrompt } from "./instruction"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
@@ -71,7 +70,6 @@ import {
   requireTaskResolvedPackageRevision,
 } from "@/engine/task-package-revision-binding"
 import { ProjectMemory } from "@/memory/project-memory"
-import { MemoryInjection } from "@/memory/injection"
 import { ConversationHistory } from "@/memory/conversation-history"
 // Part-write invariant violations are deterministic Host faults: they are
 // raised while the processor persists a streamed chunk, so the LLM activity
@@ -1644,8 +1642,19 @@ export namespace Session {
             role: "assistant",
             parent_id: persistedMessage.parentID,
             agent: persistedMessage.agent,
+            provider_id: persistedMessage.providerID,
+            model_id: persistedMessage.modelID,
             ...(persistedMessage.finish ? { finish: persistedMessage.finish } : {}),
-            ...(persistedMessage.time.completed !== undefined ? { completed_at: persistedMessage.time.completed } : {}),
+            ...(persistedMessage.time.completed !== undefined
+              ? {
+                  completed_at: persistedMessage.time.completed,
+                  tokens: persistedMessage.tokens,
+                  cost: persistedMessage.cost,
+                }
+              : {}),
+            ...(persistedMessage.error && typeof persistedMessage.error.name === "string"
+              ? { error_name: persistedMessage.error.name }
+              : {}),
           },
           timeCreated: persistedMessage.time.completed ?? time_created,
         })
@@ -1834,11 +1843,10 @@ export namespace Session {
         .outputPart as Message.CompactionPart
     })
     if (!info || !part) throw new Error(`Compaction checkpoint ${input.info.id} was not persisted`)
-    // Refresh the session-frozen project memory and instruction
-    // baseline snapshots after a compaction boundary so post-compaction
+    // Refresh the session-frozen calendar, environment, project memory, and
+    // instruction baseline snapshots after a compaction boundary so post-compaction
     // history picks up recent edits cleanly.
-    MemoryInjection.clearSession(input.info.sessionID)
-    InstructionPrompt.clearSession(input.info.sessionID)
+    SystemPrompt.clearSession(input.info.sessionID)
     return { info, part }
   })
 
@@ -2536,6 +2544,14 @@ export namespace Session {
               data: outcome,
               time_created: time,
             }).run()
+            const startMs = existingToolRequest?.data.time?.start ?? request.time.start
+            const endMs = outcome.time?.end
+            const toolDurationMs =
+              typeof startMs === "number" &&
+              typeof endMs === "number" &&
+              Number.isFinite(endMs - startMs)
+                ? Math.max(0, endMs - startMs)
+                : undefined
             SessionEventLog.appendInTransaction(db, {
               sessionID,
               kind: "tool_result",
@@ -2544,7 +2560,11 @@ export namespace Session {
                 outcome_id: outcomeID,
                 part_id: id,
                 message_id: messageID,
+                tool: part.tool,
                 outcome: outcome.outcome,
+                ...(outcome.outcome === "completed" && outcome.title ? { title: outcome.title } : {}),
+                ...(outcome.outcome === "failed" && outcome.failure?.kind ? { error_kind: outcome.failure.kind } : {}),
+                ...(toolDurationMs !== undefined ? { duration_ms: toolDurationMs } : {}),
               },
               timeCreated: time,
             })
@@ -2620,6 +2640,9 @@ export namespace Session {
             part_id: id,
             message_id: messageID,
             auto: part.auto,
+            ...(part.overflow !== undefined ? { overflow: part.overflow } : {}),
+            ...(part.anchor_id ? { anchor_id: part.anchor_id } : {}),
+            ...(part.tail_start_id ? { tail_start_id: part.tail_start_id } : {}),
           },
           timeCreated: time,
         })

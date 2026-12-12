@@ -1,6 +1,7 @@
 import { Bus } from "@/bus"
 import { CapabilityRules } from "@/capability/rules"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
+import { createInstanceState } from "@/project/instance-state"
 import { Session } from "@/session"
 import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { Message } from "@/session/message"
@@ -126,6 +127,55 @@ export interface SubagentForkInput extends SubagentTurnExecutionInput {
   readonly messageID?: string
   readonly purpose?: "fork" | "side-chat"
 }
+
+export type ManagedSubagentRunStatus = "running" | "completed" | "error" | "aborted"
+
+export interface ManagedSubagentRunSnapshot {
+  readonly sessionID: string
+  readonly parentSessionID: string
+  readonly title: string
+  readonly agent: string
+  readonly model: { readonly providerID: string; readonly modelID: string }
+  readonly readOnly: boolean
+  readonly forked: boolean
+  readonly status: ManagedSubagentRunStatus
+  readonly startedAt: number
+  readonly endedAt?: number
+  readonly finalMessageID?: string
+  readonly handoff?: string
+  readonly error?: string
+}
+
+export interface RegisterManagedSubagentRunInput {
+  readonly parentSessionID: string
+  readonly handle: SubagentRunHandle
+  readonly agent: string
+  readonly model: { readonly providerID: string; readonly modelID: string }
+  readonly readOnly?: boolean
+  readonly forked?: boolean
+  readonly controller?: AbortController
+}
+
+interface ManagedSubagentEntry {
+  readonly sessionID: string
+  readonly parentSessionID: string
+  title: string
+  agent: string
+  model: { readonly providerID: string; readonly modelID: string }
+  readOnly: boolean
+  forked: boolean
+  status: ManagedSubagentRunStatus
+  readonly startedAt: number
+  endedAt?: number
+  finalMessageID?: string
+  handoff?: string
+  error?: string
+  handle: SubagentRunHandle
+  controller?: AbortController
+  settledPromise: Promise<void>
+}
+
+const MAX_MANAGED_RUNS_PER_PARENT = 32
 
 function defaultAbortError(signal: AbortSignal, fallbackMessage = "subagent aborted"): Error {
   return signal.reason instanceof Error ? signal.reason : new DOMException(fallbackMessage, "AbortError")
@@ -536,5 +586,279 @@ export namespace SubagentRuntime {
   /** Awaits the settled outcome of a spawned, resumed, or forked subagent run. */
   export async function awaitResult(handle: SubagentRunHandle): Promise<SubagentTurnOutcome> {
     return handle.completion
+  }
+
+  interface ManagedSubagentStore {
+    readonly bySessionID: Map<string, ManagedSubagentEntry>
+    readonly byParentID: Map<string, Set<string>>
+    unsubscribeDeleted?: () => void
+  }
+
+  function toManagedSnapshot(entry: ManagedSubagentEntry): ManagedSubagentRunSnapshot {
+    return {
+      sessionID: entry.sessionID,
+      parentSessionID: entry.parentSessionID,
+      title: entry.title,
+      agent: entry.agent,
+      model: entry.model,
+      readOnly: entry.readOnly,
+      forked: entry.forked,
+      status: entry.status,
+      startedAt: entry.startedAt,
+      ...(entry.endedAt !== undefined ? { endedAt: entry.endedAt } : {}),
+      ...(entry.finalMessageID !== undefined ? { finalMessageID: entry.finalMessageID } : {}),
+      ...(entry.handoff !== undefined ? { handoff: entry.handoff } : {}),
+      ...(entry.error !== undefined ? { error: entry.error } : {}),
+    }
+  }
+
+  function pruneSettledManagedRuns(store: ManagedSubagentStore, parentSessionID: string): void {
+    const ids = store.byParentID.get(parentSessionID)
+    if (!ids || ids.size <= MAX_MANAGED_RUNS_PER_PARENT) return
+    const entries = [...ids]
+      .map((id) => store.bySessionID.get(id))
+      .filter((item): item is ManagedSubagentEntry => Boolean(item))
+      .sort((left, right) => {
+        const leftActive = left.status === "running" ? 1 : 0
+        const rightActive = right.status === "running" ? 1 : 0
+        return leftActive - rightActive || left.startedAt - right.startedAt
+      })
+    while (ids.size > MAX_MANAGED_RUNS_PER_PARENT && entries.length > 0) {
+      const candidate = entries.shift()!
+      if (candidate.status === "running") break
+      ids.delete(candidate.sessionID)
+      store.bySessionID.delete(candidate.sessionID)
+    }
+  }
+
+  function cancelEntryInBackground(entry: ManagedSubagentEntry, reason: string): void {
+    if (entry.status !== "running") return
+    entry.controller?.abort(new Error(reason))
+    void entry.handle.cancel({ reason }).catch(() => undefined)
+  }
+
+  const managedSubagentStore = createInstanceState<ManagedSubagentStore>(
+    () => {
+      const store: ManagedSubagentStore = {
+        bySessionID: new Map(),
+        byParentID: new Map(),
+      }
+      store.unsubscribeDeleted = Bus.subscribe(Session.Event.Deleted, (evt) => {
+        const deletedID = evt.properties.info.id
+        const childIDs = store.byParentID.get(deletedID)
+        if (childIDs) {
+          for (const childID of [...childIDs]) {
+            const entry = store.bySessionID.get(childID)
+            if (entry) cancelEntryInBackground(entry, `Parent session ${deletedID} deleted`)
+            store.bySessionID.delete(childID)
+          }
+          store.byParentID.delete(deletedID)
+        }
+        const direct = store.bySessionID.get(deletedID)
+        if (direct) {
+          cancelEntryInBackground(direct, `Subagent session ${deletedID} deleted`)
+          store.bySessionID.delete(deletedID)
+          store.byParentID.get(direct.parentSessionID)?.delete(deletedID)
+        }
+      })
+      return store
+    },
+    async (store) => {
+      store.unsubscribeDeleted?.()
+      store.unsubscribeDeleted = undefined
+      const running = [...store.bySessionID.values()].filter((entry) => entry.status === "running")
+      for (const entry of running) {
+        cancelEntryInBackground(entry, "Project instance disposed")
+      }
+      await Promise.allSettled(running.map((entry) => entry.settledPromise))
+      store.bySessionID.clear()
+      store.byParentID.clear()
+    },
+    "runtime-managed-subagents",
+  )
+
+  /**
+   * Registers an active spawned, forked, or resumed subagent handle under its
+   * owning `parentSessionID`, attaching a safe completion observer so background
+   * runs settle deterministically without unhandled promise rejections.
+   */
+  export function registerManagedRun(input: RegisterManagedSubagentRunInput): ManagedSubagentRunSnapshot {
+    const store = managedSubagentStore()
+    const sessionID = input.handle.session.id
+    const existing = store.bySessionID.get(sessionID)
+    if (existing && existing.status === "running") {
+      throw new Error(`Subagent session ${sessionID} already has an active run in progress`)
+    }
+    const entry: ManagedSubagentEntry = {
+      sessionID,
+      parentSessionID: input.parentSessionID,
+      title: input.handle.session.title,
+      agent: input.agent,
+      model: input.model,
+      readOnly: input.readOnly === true,
+      forked: input.forked === true || existing?.forked === true,
+      status: "running",
+      startedAt: Date.now(),
+      handle: input.handle,
+      controller: input.controller,
+      settledPromise: Promise.resolve(),
+    }
+    entry.settledPromise = input.handle.completion.then(
+      (outcome) => {
+        entry.title = outcome.session.title
+        entry.status = "completed"
+        entry.endedAt = Date.now()
+        entry.finalMessageID = outcome.finalMessageID
+        entry.handoff = outcome.handoff
+        entry.error = undefined
+      },
+      (error) => {
+        const isAbort =
+          Boolean(input.controller?.signal.aborted) ||
+          isExecutionCancellationError(error) ||
+          (error != null && Message.AbortedError.isInstance(error)) ||
+          (error instanceof DOMException && error.name === "AbortError")
+        entry.status = isAbort ? "aborted" : "error"
+        entry.endedAt = Date.now()
+        entry.error = error instanceof Error ? error.message : String(error)
+      },
+    )
+    store.bySessionID.set(sessionID, entry)
+    let children = store.byParentID.get(input.parentSessionID)
+    if (!children) {
+      children = new Set()
+      store.byParentID.set(input.parentSessionID, children)
+    }
+    children.add(sessionID)
+    pruneSettledManagedRuns(store, input.parentSessionID)
+    return toManagedSnapshot(entry)
+  }
+
+  export function getManagedRun(parentSessionID: string, sessionID: string): ManagedSubagentRunSnapshot | undefined {
+    const entry = managedSubagentStore().bySessionID.get(sessionID)
+    if (!entry || entry.parentSessionID !== parentSessionID) return undefined
+    return toManagedSnapshot(entry)
+  }
+
+  export function listManagedRuns(parentSessionID: string): ManagedSubagentRunSnapshot[] {
+    const store = managedSubagentStore()
+    const ids = store.byParentID.get(parentSessionID)
+    if (!ids || ids.size === 0) return []
+    return [...ids]
+      .map((id) => store.bySessionID.get(id))
+      .filter((entry): entry is ManagedSubagentEntry => Boolean(entry && entry.parentSessionID === parentSessionID))
+      .sort((left, right) => right.startedAt - left.startedAt)
+      .map(toManagedSnapshot)
+  }
+
+  export async function waitManagedRuns(input: {
+    readonly parentSessionID: string
+    readonly sessionIDs: readonly string[]
+    readonly waitMs?: number
+    readonly signal?: AbortSignal
+  }): Promise<{
+    readonly snapshots: ManagedSubagentRunSnapshot[]
+    readonly allSettled: boolean
+    readonly timedOut: boolean
+  }> {
+    const store = managedSubagentStore()
+    const uniqueIDs = [...new Set(input.sessionIDs)]
+    const entries = uniqueIDs.map((id) => {
+      const entry = store.bySessionID.get(id)
+      if (!entry || entry.parentSessionID !== input.parentSessionID) {
+        throw new Error(`Managed subagent '${id}' was not found under parent session ${input.parentSessionID}`)
+      }
+      return entry
+    })
+    const active = entries.filter((entry) => entry.status === "running")
+    let timedOut = false
+    if (active.length > 0) {
+      input.signal?.throwIfAborted()
+      const waitMs = Math.max(0, Math.min(input.waitMs ?? 30_000, 120_000))
+      if (waitMs === 0) {
+        timedOut = active.some((entry) => entry.status === "running")
+      } else {
+        const allDone = Promise.allSettled(active.map((entry) => entry.settledPromise)).then(() => "settled" as const)
+        let timer: ReturnType<typeof setTimeout> | undefined
+        let onAbort: (() => void) | undefined
+        try {
+          const outcome = await Promise.race([
+            allDone,
+            new Promise<"timeout">((resolve) => {
+              timer = setTimeout(() => resolve("timeout"), waitMs)
+              timer.unref?.()
+            }),
+            ...(input.signal
+              ? [
+                  new Promise<never>((_, reject) => {
+                    onAbort = () => reject(defaultAbortError(input.signal!, "Subagent wait aborted"))
+                    if (input.signal!.aborted) {
+                      onAbort()
+                      return
+                    }
+                    input.signal!.addEventListener("abort", onAbort, { once: true })
+                  }),
+                ]
+              : []),
+          ])
+          timedOut = outcome === "timeout" && entries.some((entry) => entry.status === "running")
+        } finally {
+          if (timer !== undefined) clearTimeout(timer)
+          if (onAbort && input.signal) input.signal.removeEventListener("abort", onAbort)
+        }
+      }
+    }
+    const snapshots = entries.map(toManagedSnapshot)
+    const allSettled = snapshots.every((item) => item.status !== "running")
+    return { snapshots, allSettled, timedOut }
+  }
+
+  export async function cancelManagedRun(input: {
+    readonly parentSessionID: string
+    readonly sessionID: string
+    readonly reason?: string
+  }): Promise<ManagedSubagentRunSnapshot> {
+    const store = managedSubagentStore()
+    const entry = store.bySessionID.get(input.sessionID)
+    if (!entry || entry.parentSessionID !== input.parentSessionID) {
+      throw new Error(`Managed subagent '${input.sessionID}' was not found under parent session ${input.parentSessionID}`)
+    }
+    if (entry.status === "running") {
+      const reason = input.reason ?? `Cancelled by parent session ${input.parentSessionID}`
+      entry.controller?.abort(new Error(reason))
+      await entry.handle.cancel({ reason })
+      await Promise.race([
+        entry.settledPromise,
+        new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, 2_000)
+          t.unref?.()
+        }),
+      ])
+      if (entry.status === "running") {
+        entry.status = "aborted"
+        entry.endedAt = Date.now()
+        entry.error = reason
+      }
+    }
+    return toManagedSnapshot(entry)
+  }
+
+  export async function cancelManagedRunsForParent(parentSessionID: string, reason?: string): Promise<number> {
+    const store = managedSubagentStore()
+    const ids = store.byParentID.get(parentSessionID)
+    if (!ids || ids.size === 0) return 0
+    const running = [...ids]
+      .map((id) => store.bySessionID.get(id))
+      .filter((entry): entry is ManagedSubagentEntry => Boolean(entry && entry.status === "running"))
+    await Promise.allSettled(
+      running.map((entry) =>
+        cancelManagedRun({
+          parentSessionID,
+          sessionID: entry.sessionID,
+          reason,
+        }),
+      ),
+    )
+    return running.length
   }
 }

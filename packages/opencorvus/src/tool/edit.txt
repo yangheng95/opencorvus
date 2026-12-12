@@ -8,4 +8,5 @@ Usage:
 - ALWAYS prefer editing existing files in the codebase. NEVER write new files unless explicitly required.
 - Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.
 - Match the exact text, including whitespace. If the text is missing, read the file again. For multiple matches, include enough surrounding text to identify one match or set `replaceAll` to update all occurrences. Replacement text is always literal.
+- When modifying several separate places in the same file, pass `edits: [{ oldString, newString, replaceAll? }, ...]` to apply all hunks atomically in one call (all hunks succeed together with one formatter/LSP pass, or zero changes are written if any hunk fails).
 - Use `replaceAll` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable for instance.

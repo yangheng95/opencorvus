@@ -31,13 +31,35 @@ function convertToLineEnding(text: string, ending: "\n" | "\r\n") {
   return text.replaceAll("\n", "\r\n")
 }
 
+const EditHunkSchema = z
+  .object({
+    oldString: z.string().describe("The exact text to replace in this hunk"),
+    newString: z.string().describe("The text to replace it with (must be different from oldString)"),
+    replaceAll: z.boolean().optional().describe("Replace all occurrences of oldString in this hunk (default false)"),
+  })
+  .strict()
+
 export const EditTool = Tool.define("edit", {
   description: DESCRIPTION,
   parameters: z.object({
     filePath: z.string().describe("The absolute path to the file to modify"),
-    oldString: z.string().describe("The text to replace"),
-    newString: z.string().describe("The text to replace it with (must be different from oldString)"),
+    oldString: z
+      .string()
+      .optional()
+      .describe("The text to replace (provide oldString + newString for a single edit, or edits for atomic multi-hunk edits)"),
+    newString: z
+      .string()
+      .optional()
+      .describe("The text to replace it with (must be different from oldString)"),
     replaceAll: z.boolean().optional().describe("Replace all occurrences of oldString (default false)"),
+    edits: z
+      .array(EditHunkSchema)
+      .min(1)
+      .max(100)
+      .optional()
+      .describe(
+        "Ordered batch of replacements applied atomically in a single file lock, format, and LSP check (if any hunk fails to match, zero changes are written to disk).",
+      ),
   }),
   async execute(params, ctx) {
     const processAuthority = executionProcessAuthority(ctx)
@@ -45,8 +67,31 @@ export const EditTool = Tool.define("edit", {
       throw new Error("filePath is required")
     }
 
-    if (params.oldString === params.newString) {
-      throw new Error("No changes to apply: oldString and newString are identical.")
+    const hasBatchEdits = Array.isArray(params.edits) && params.edits.length > 0
+    if (hasBatchEdits && (params.oldString !== undefined || params.newString !== undefined)) {
+      throw new Error("Ambiguous edit input: provide either oldString/newString or edits, not both.")
+    }
+    if (!hasBatchEdits && (typeof params.oldString !== "string" || typeof params.newString !== "string")) {
+      throw new Error("oldString and newString are required when edits is not provided.")
+    }
+    const hunks: ReadonlyArray<{ oldString: string; newString: string; replaceAll?: boolean }> = hasBatchEdits
+      ? params.edits!
+      : [{ oldString: params.oldString!, newString: params.newString!, replaceAll: params.replaceAll }]
+
+    for (let index = 0; index < hunks.length; index += 1) {
+      const hunk = hunks[index]!
+      if (hunk.oldString === hunk.newString) {
+        throw new Error(
+          hasBatchEdits
+            ? `No changes to apply in edit hunk ${index + 1}/${hunks.length}: oldString and newString are identical.`
+            : "No changes to apply: oldString and newString are identical.",
+        )
+      }
+      if (hasBatchEdits && hunks.length > 1 && hunk.oldString === "") {
+        throw new Error(
+          `Edit hunk ${index + 1}/${hunks.length} has an empty oldString; empty oldString is only valid as a single new-file creation edit.`,
+        )
+      }
     }
 
     const filePath = path.isAbsolute(params.filePath) ? params.filePath : path.join(Instance.directory, params.filePath)
@@ -60,7 +105,8 @@ export const EditTool = Tool.define("edit", {
     let formatting = ""
     let status: "added" | "modified" = "modified"
     await FileTime.withLock(filePath, async () => {
-      if (params.oldString === "") {
+      if (hunks.length === 1 && hunks[0]!.oldString === "") {
+        const creationContent = hunks[0]!.newString
         status = "added"
         const existing = await files.lstat(filePath).catch((error: NodeJS.ErrnoException) => {
           if (error.code === "ENOENT") return undefined
@@ -72,11 +118,11 @@ export const EditTool = Tool.define("edit", {
           )
         }
         await files.mkdir(path.dirname(filePath), { recursive: true })
-        await files.writeFile(filePath, params.newString, { encoding: "utf-8", flag: "wx" })
+        await files.writeFile(filePath, creationContent, { encoding: "utf-8", flag: "wx" })
         await Format.file(filePath, processAuthority)
         const afterBytes = await files.readFile(filePath)
         contentNew = afterBytes.toString("utf8")
-        formatting = formattingFeedback(filePath, params.newString, contentNew)
+        formatting = formattingFeedback(filePath, creationContent, contentNew)
         diff = trimDiff(createTwoFilesPatch(filePath, filePath, contentOld, contentNew))
         await Bus.publish(File.Event.Edited, {
           file: filePath,
@@ -103,9 +149,22 @@ export const EditTool = Tool.define("edit", {
       FileTime.assert(ctx.sessionID, filePath, beforeBytes)
       contentOld = decodeUtf8Text(beforeBytes)
       const ending = detectLineEnding(contentOld)
-      const old = convertToLineEnding(normalizeLineEndings(params.oldString), ending)
-      const next = convertToLineEnding(normalizeLineEndings(params.newString), ending)
-      contentNew = replace(contentOld, old, next, params.replaceAll)
+      let working = contentOld
+      for (let index = 0; index < hunks.length; index += 1) {
+        const hunk = hunks[index]!
+        const old = convertToLineEnding(normalizeLineEndings(hunk.oldString), ending)
+        const next = convertToLineEnding(normalizeLineEndings(hunk.newString), ending)
+        try {
+          working = replace(working, old, next, hunk.replaceAll)
+        } catch (error) {
+          if (hasBatchEdits) {
+            const detail = error instanceof Error ? error.message : String(error)
+            throw new Error(`Edit hunk ${index + 1}/${hunks.length} failed (no changes written): ${detail}`)
+          }
+          throw error
+        }
+      }
+      contentNew = working
       const submitted = contentNew
 
       await files.writeFile(filePath, contentNew)

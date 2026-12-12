@@ -86,7 +86,7 @@ Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、�
 在每次调用独占的 `node:worker_threads` 线程内运行纯内存 QuickJS WebAssembly 沙箱（`quickjs-emscripten-core` +
 `@jitl/quickjs-singlefile-cjs-release-sync`）中执行，在 Windows、macOS 与 Linux 上保持
 一致的最小能力隔离：沙箱内不暴露文件系统、子进程、环境变量、网络或模块加载器，仅注入
-冻结的 `tools`（5 个经 `PermissionAuthority` 校验的只读宿主工具）、冻结的 `console` 与
+冻结的 `tools`（7 个经 `PermissionAuthority` 与 `isWorkspaceReadOnlyBuiltin` 双重校验的只读宿主工具：`read`、`glob`、`search_code`、`list`、`code_intel`、仅限 `action: "read"` 的 `todo` 与仅限只读观察动作的 `memory`）、冻结的 `console` 与
 有界 `setTimeout`/`clearTimeout`，并受 64 MiB 内存上限、1 MiB 栈上限与 `setInterruptHandler`
 CPU 中断保护。调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
 正常路径先释放虚拟机并交付完整结果，再等待线程退出。已发起的宿主调用也必须结算后才释放工具所有者。

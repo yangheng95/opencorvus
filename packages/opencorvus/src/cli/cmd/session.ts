@@ -75,9 +75,14 @@ const SessionRolloutCommand = cmd({
         describe: "display projected event summary instead of raw JSONL lines",
         default: false,
       })
+      .option("timeline", {
+        type: "boolean",
+        describe: "display chronological rollout trajectory with token/cache/tool latency metrics",
+        default: false,
+      })
       .option("json", {
         type: "boolean",
-        describe: "output summary as JSON (when paired with --summary)",
+        describe: "output summary or timeline as JSON (when paired with --summary or --timeline)",
         default: false,
       })
       .option("output", {
@@ -88,7 +93,21 @@ const SessionRolloutCommand = cmd({
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {
       let rendered: string
-      if (args.summary) {
+      if (args.timeline) {
+        const events = SessionEventLog.list(args.sessionID)
+        const timeline = SessionEventLog.projectTimeline(events)
+        if (args.json) {
+          rendered = JSON.stringify({ sessionID: args.sessionID, ...timeline }, null, 2) + EOL
+        } else {
+          const lines = timeline.entries.map((entry) => `  #${entry.seq} ${entry.label}`)
+          rendered =
+            [
+              `Session Rollout Timeline: ${args.sessionID}`,
+              `Events: ${timeline.summary.totalEvents} | Input: ${timeline.totals.inputTokens} | Cache read: ${timeline.totals.cacheReadTokens} | Output: ${timeline.totals.outputTokens} | Tool time: ${timeline.totals.toolDurationMs}ms`,
+              ...(lines.length > 0 ? ["Trajectory:", ...lines] : []),
+            ].join(EOL) + EOL
+        }
+      } else if (args.summary) {
         const events = SessionEventLog.list(args.sessionID)
         const summary = SessionEventLog.projectSummary(events)
         if (args.json) {
