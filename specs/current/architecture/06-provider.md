@@ -168,6 +168,9 @@ Assistant、受影响 Tool 与 `session.error` 共用一个
 抛错，也必须从数据库读回后再报告真实未收敛 Part；写入/发布错误、物理未收敛 ID 与读回失败是
 不同字段。Snapshot patch 等次生 observation 只能附着于该 occurrence，不能替换主 Provider 错误。
 所有合法持久化 Session kind 走同一自动压缩路径，不存在按 kind 禁用的 policy gate。
+压缩请求的实际用量按原样记账。摘要读取的是即将被替换的历史，其完成用量不用于
+触发再次压缩。已正常结束并通过正文和缩减校验的摘要发布检查点，真实请求错误仍由
+同一助手错误回执结算。后续普通请求按重建后的消息和自身用量重新评估容量。
 
 `session/request-budget.ts` 是普通请求、压缩请求与最终流式请求的共同估算器；system、实际 Tool
 schema、messages 与独立媒体估算采用同一口径。`session/llm.ts` 在 system/parameter hooks 后和每个

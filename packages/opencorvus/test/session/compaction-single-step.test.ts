@@ -172,7 +172,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
-  test("single-step streaming compaction persists checkpoint and Host deterministically retains intermediate user corrections", async () => {
+  test("accepted high-usage compaction publishes its checkpoint with intermediate user corrections", async () => {
     const requests: any[] = []
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
     const server = Bun.serve({
@@ -188,6 +188,8 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             created: 1,
             model: target.modelID,
             choices: [{ index: 0, delta, finish_reason: finish }],
+            // Above the automatic compaction threshold, inside the model context.
+            ...(finish ? { usage: { prompt_tokens: 232_000, completion_tokens: 25, total_tokens: 232_025 } } : {}),
           })}\n\n`
         return new Response(
           event({ role: "assistant", content: summaryText }, null) + event({}, "stop") + "data: [DONE]\n\n",
@@ -267,6 +269,10 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           expect(SessionControl.get(control.id)?.status).toBe("consumed")
 
           const summaryID = SessionControl.get(control.id)!.payload.result_summary_message_id as string
+          expect(await MessageStore.parts(summaryID)).toEqual(expect.arrayContaining([
+            expect.objectContaining({ type: "step-finish", reason: "stop", tokens: expect.objectContaining({ total: 232_025 }) }),
+            expect.objectContaining({ type: "compaction", auto: true }),
+          ]))
           expect(await SessionMemory.read(session.id)).toMatchObject({
             sourceMessageID: summaryID,
             content: summaryText,

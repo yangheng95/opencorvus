@@ -1462,20 +1462,6 @@ export namespace SessionCompaction {
         error: new Error("Compaction request was deferred without an owning preparation check"),
       } satisfies ProcessFailure
     }
-    if (result === "compact") {
-      log.warn("compaction provider rejected the reduced request", {
-        sessionID: input.sessionID,
-        assistantMessageID: processor.message.id,
-        error: processor.message.error?.name,
-      })
-      return {
-        status: "failed",
-        error: processFailureError(
-          processor.message.error ?? new Error("Compaction provider rejected the reduced request"),
-        ),
-      } satisfies ProcessFailure
-    }
-
     if (processor.message.error) {
       return { status: "failed", error: processFailureError(processor.message.error) } satisfies ProcessFailure
     }

@@ -1766,7 +1766,10 @@ export namespace SessionProcessor {
                             activeStepState = undefined
                           }
                           currentStepState = undefined
+                          // A compactor's input is the history it just replaced.
+                          // Its usage cannot predict the next conversation step.
                           if (
+                            input.assistantMessage.author !== "compaction" &&
                             await CompactionOverflow.isOverflow({
                               tokens: usage.tokens,
                               model: input.model,
