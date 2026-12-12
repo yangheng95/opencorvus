@@ -21,6 +21,8 @@ import {
   type SessionInboxEntry,
 } from "../store/session-inbox"
 import { sizeChat } from "../utils/dom-utils"
+import { isStoredAttachmentUrl } from "../utils/attachment-resource"
+import { FilePart, isImageFilePart, type MessageFilePart } from "./FilePart"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { localeTag, t, tc } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
@@ -194,6 +196,12 @@ export function QueueDock(props: QueueDockProps) {
     const showSendNowAction = () => parked()
     const showMoveActions = () => lane === "next_turn" && nextTurn().length > 1
     const isSingleStrip = () => !showHeader()
+    const files = createMemo(() => entry.parts.filter((part): part is MessageFilePart => part.type === "file"))
+    const fileNames = createMemo(() => files().map((file) => file.filename).filter(Boolean).join(t("card.meta_separator")))
+    const preview = () => entry.textPreview || fileNames() || t("queue.attachment_only_preview")
+    const images = createMemo(() => files().filter((part) =>
+      isImageFilePart(part) && typeof part.url === "string" && isStoredAttachmentUrl(part.url),
+    ))
 
     return (
       <li
@@ -227,8 +235,21 @@ export function QueueDock(props: QueueDockProps) {
                   </span>
                 </Badge>
               </Show>
-              <span class="oc-queue-dock__preview" title={entryEditableText(entry)}>
-                {entry.textPreview || t("queue.attachment_only_preview")}
+              <Show when={listVisible() && images().length}>
+                <div class="oc-queue-dock__images">
+                  <For each={images()}>
+                    {(part) => (
+                      <FilePart
+                        part={part}
+                        presentation="composer-thumbnail"
+                        displayLabel={part.filename || t("queue.attachment_only_preview")}
+                      />
+                    )}
+                  </For>
+                </div>
+              </Show>
+              <span class="oc-queue-dock__preview" title={[entryEditableText(entry), fileNames()].filter(Boolean).join("\n")}>
+                {preview()}
               </span>
             </div>
           }

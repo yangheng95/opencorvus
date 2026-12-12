@@ -2208,6 +2208,9 @@ and the indexing indicator. Composer and message image thumbnails preserve
 the entire frame, including document edges. Adjacent user Messages can
 share a bubble. Each image strip belongs to exactly one Message and stays
 with its text. Mixed file types keep their submitted attachment order.
+Visible queued entries use the stored image thumbnails from their own
+ordered file parts. File-only entries show file names in the preview.
+Opening an image uses the same original reader as the Composer.
 Batch capacity feedback is presented when the input is accepted, before awaiting
 its parallel uploads. The already-known file limit belongs to that input rather
 than to the workspace selected when its final upload happens to complete.
