@@ -136,7 +136,7 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
         const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
         const reqID = `single-${normalStep}-${compactionCalls}`
         const isCompactionRequest =
-          tools.length === 0 &&
+          (tools.length === 0 || body.tool_choice === "none") &&
           Array.isArray(body.messages) &&
           body.messages.some((msg: any) =>
             (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
@@ -420,7 +420,7 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
         const tools = (body.tools ?? []).map((tool: any) => tool.function.name) as string[]
         const reqID = `squad-${orchestratorStep}-${workerCallCount}-${compactionCalls}`
         const isCompactionRequest =
-          tools.length === 0 &&
+          (tools.length === 0 || body.tool_choice === "none") &&
           Array.isArray(body.messages) &&
           body.messages.some((msg: any) =>
             (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(

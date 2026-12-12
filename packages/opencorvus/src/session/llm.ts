@@ -44,6 +44,14 @@ export namespace LLM {
     tools: Record<string, Tool>
     capacityTokens: number
     maxOutputTokens: number
+    /** Record a pre-validated total token estimate computed over this exact prepared request so step-0 `prepareStep` avoids a redundant full scan. */
+    recordValidatedBudget?: (estimate: {
+      totalTokensEst: number
+      systemTokensEst: number
+      toolSchemaTokensEst: number
+      messagePayloadTokensEst: number
+      mediaTokensEst: number
+    }) => void
   }
 
   export type StreamInput = {
@@ -290,13 +298,31 @@ export namespace LLM {
           maxOutputTokens: params.maxOutputTokens ?? maxOutputTokens,
         })
       : input.messages
-    const checkCapacity = (messages: ModelMessage[], activeTools = tools, stepSystem = system) => {
-      const estimate = RequestBudget.estimate({ system: stepSystem, messages, tools: activeTools })
+    let prevalidatedBudget:
+      | {
+          totalTokensEst: number
+          systemTokensEst: number
+          toolSchemaTokensEst: number
+          messagePayloadTokensEst: number
+          mediaTokensEst: number
+        }
+      | undefined
+    const assertWithinCapacity = (estimate: {
+      totalTokensEst: number
+      systemTokensEst: number
+      toolSchemaTokensEst: number
+      messagePayloadTokensEst: number
+      mediaTokensEst: number
+    }) => {
       if (estimate.totalTokensEst > capacity.tokens) {
         throw new Message.ContextOverflowError({
           message: `Final request exceeds configured prompt capacity: estimated ${estimate.totalTokensEst} tokens, capacity ${capacity.tokens}; system=${estimate.systemTokensEst}, tools=${estimate.toolSchemaTokensEst}, messages=${estimate.messagePayloadTokensEst}, media=${estimate.mediaTokensEst}.`,
         })
       }
+    }
+    const checkCapacity = (messages: ModelMessage[], activeTools = tools, stepSystem = system) => {
+      const estimate = RequestBudget.estimate({ system: stepSystem, messages, tools: activeTools })
+      assertWithinCapacity(estimate)
     }
 
     return {
@@ -305,6 +331,9 @@ export namespace LLM {
       tools,
       capacityTokens: capacity.tokens,
       maxOutputTokens: params.maxOutputTokens ?? maxOutputTokens,
+      recordValidatedBudget(estimate) {
+        prevalidatedBudget = estimate
+      },
       async start() {
         l.info("stream", {
           modelID: input.model.id,
@@ -352,6 +381,15 @@ export namespace LLM {
         const result = streamText({
           prepareStep: async (step) => {
             const prepared = await input.prepareStep?.(step)
+            if (
+              step.stepNumber === 0 &&
+              prepared === undefined &&
+              prevalidatedBudget !== undefined &&
+              step.messages.length === requestMessages.length
+            ) {
+              assertWithinCapacity(prevalidatedBudget)
+              return prepared
+            }
             const activeTools = prepared?.activeTools
               ? Object.fromEntries(prepared.activeTools.map((name) => [name, tools[name]!]))
               : tools

@@ -12,6 +12,7 @@ import type { Config } from "@/config/config"
 import PROMPT_SYSTEM from "./prompt/system.txt"
 import type { Provider } from "@/provider/provider"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
+import type { Tool as AITool } from "ai"
 
 function platformName(): string {
   switch (process.platform) {
@@ -53,6 +54,14 @@ export namespace SystemPrompt {
     },
     "session-system-environment",
   )
+  export interface ActivePrefixSnapshot {
+    readonly providerID: string
+    readonly modelID: string
+    readonly system0: string
+    /** Wire-only tool definitions (without `.execute` closures) matching the live turn Byte-0 prefix. */
+    readonly tools: Record<string, AITool>
+  }
+
   const sessionCalendarState = createInstanceState(
     () => new Map<string, string>(),
     async (snapshots) => {
@@ -60,6 +69,28 @@ export namespace SystemPrompt {
     },
     "session-system-calendar",
   )
+  const sessionActivePrefixState = createInstanceState(
+    () => new Map<string, ActivePrefixSnapshot>(),
+    async (snapshots) => {
+      snapshots.clear()
+    },
+    "session-active-prefix-snapshot",
+  )
+
+  export function recordActivePrefix(sessionID: string, snapshot: ActivePrefixSnapshot): void {
+    const snapshots = sessionActivePrefixState()
+    snapshots.delete(sessionID)
+    snapshots.set(sessionID, snapshot)
+    while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
+      const oldest = snapshots.keys().next().value
+      if (!oldest) break
+      snapshots.delete(oldest)
+    }
+  }
+
+  export function activePrefix(sessionID: string): ActivePrefixSnapshot | undefined {
+    return sessionActivePrefixState().get(sessionID)
+  }
 
   export function clearSession(sessionID: string) {
     const prefix = `${sessionID}\0`
@@ -70,6 +101,9 @@ export namespace SystemPrompt {
     }
     for (const { state: calendars } of sessionCalendarState.inspectAll()) {
       calendars.delete(sessionID)
+    }
+    for (const { state: prefixes } of sessionActivePrefixState.inspectAll()) {
+      prefixes.delete(sessionID)
     }
     MemoryInjection.clearSession(sessionID)
     InstructionPrompt.clearSession(sessionID)

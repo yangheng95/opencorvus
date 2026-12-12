@@ -600,6 +600,12 @@ interface ParsedJsonHookDecision {
   updatedInput?: Record<string, unknown>
 }
 
+export interface StopHookControlOutput {
+  blocked: boolean
+  hookName?: string
+  reason?: string
+}
+
 const UNSAFE_OBJECT_KEYS = new Set(["__proto__", "constructor", "prototype"])
 
 function sanitizeUpdatedInput(raw: unknown): Record<string, unknown> | undefined {
@@ -618,11 +624,38 @@ function parseJsonHookDecision(stdout: string): ParsedJsonHookDecision | undefin
     const parsed = JSON.parse(stdout)
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
     const record = parsed as Record<string, unknown>
-    const updatedInput = sanitizeUpdatedInput(record.updatedInput)
+    const specific =
+      record.hookSpecificOutput &&
+      typeof record.hookSpecificOutput === "object" &&
+      !Array.isArray(record.hookSpecificOutput)
+        ? (record.hookSpecificOutput as Record<string, unknown>)
+        : undefined
+    const updatedInput = sanitizeUpdatedInput(record.updatedInput ?? specific?.updatedInput)
+    const decision =
+      typeof record.decision === "string"
+        ? record.decision
+        : typeof specific?.decision === "string"
+          ? specific.decision
+          : undefined
+    const additionalContext =
+      typeof specific?.additionalContext === "string"
+        ? specific.additionalContext
+        : typeof record.additionalContext === "string"
+          ? record.additionalContext
+          : typeof record.systemMessage === "string"
+            ? record.systemMessage
+            : undefined
+    const reason =
+      typeof record.reason === "string"
+        ? record.reason
+        : typeof specific?.reason === "string"
+          ? specific.reason
+          : additionalContext
+    const feedback = typeof record.feedback === "string" ? record.feedback : additionalContext
     return {
-      decision: typeof record.decision === "string" ? record.decision : undefined,
-      reason: typeof record.reason === "string" ? record.reason : undefined,
-      feedback: typeof record.feedback === "string" ? record.feedback : undefined,
+      decision,
+      reason,
+      feedback,
       updatedInput,
     }
   } catch {
@@ -744,6 +777,27 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         : {}),
       ...(event === "Stop" && typeof meta.messageID === "string" ? { message_id: meta.messageID } : {}),
       ...(event === "Stop" && typeof meta.finish === "string" ? { finish: meta.finish } : {}),
+      ...(event === "Stop" ? { stop_hook_active: meta.stopHookActive === true } : {}),
+      ...(event === "Stop" && typeof meta.stopHookBlockCount === "number"
+        ? { stop_hook_block_count: meta.stopHookBlockCount }
+        : {}),
+    }
+
+    const stopControl =
+      event === "Stop" &&
+      out.stopControl &&
+      typeof out.stopControl === "object" &&
+      !Array.isArray(out.stopControl)
+        ? (out.stopControl as StopHookControlOutput)
+        : undefined
+    const handleHookBlock = (reason: string): "recorded" | "throw" => {
+      if (stopControl) {
+        stopControl.blocked = true
+        stopControl.hookName = hookName
+        stopControl.reason = reason
+        return "recorded"
+      }
+      throw new DeclarativeHookBlockedError(event, hookName, reason)
     }
 
     if (entry.async === true) {
@@ -780,18 +834,18 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         timeoutMs: entry.timeout_ms ?? DEFAULT_TIMEOUT_MS,
       })
       if (entry.fail_closed) {
-        throw new DeclarativeHookBlockedError(
-          event,
-          hookName,
-          `Hook timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`,
-        )
+        if (handleHookBlock(`Hook timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`) === "recorded") {
+          break
+        }
       }
       continue
     }
 
     if (result.exitCode === 2) {
       const reason = result.stderr || result.stdout || "Blocked by declarative hook (exit code 2)"
-      throw new DeclarativeHookBlockedError(event, hookName, reason)
+      if (handleHookBlock(reason) === "recorded") {
+        break
+      }
     }
 
     if (result.exitCode !== 0) {
@@ -803,22 +857,20 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         stderr: result.stderr.slice(0, 500),
       })
       if (entry.fail_closed) {
-        throw new DeclarativeHookBlockedError(
-          event,
-          hookName,
-          result.stderr || result.stdout || `Hook exited with code ${result.exitCode}`,
-        )
+        const reason = result.stderr || result.stdout || `Hook exited with code ${result.exitCode}`
+        if (handleHookBlock(reason) === "recorded") {
+          break
+        }
       }
       continue
     }
 
     const parsed = parseJsonHookDecision(result.stdout)
     if (parsed?.decision === "block" || parsed?.decision === "deny") {
-      throw new DeclarativeHookBlockedError(
-        event,
-        hookName,
-        parsed.reason ?? `Blocked by declarative hook JSON decision (${parsed.decision})`,
-      )
+      const reason = parsed.reason ?? `Blocked by declarative hook JSON decision (${parsed.decision})`
+      if (handleHookBlock(reason) === "recorded") {
+        break
+      }
     }
 
     if (event === "PreToolUse" && parsed?.updatedInput) {

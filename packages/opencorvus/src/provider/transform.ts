@@ -290,17 +290,89 @@ export namespace ProviderTransform {
     return false
   }
 
+  function foldVolatileSystemIntoTailMessage(lastMsg: ModelMessage, volatileText: string): ModelMessage | undefined {
+    const reminder = `<system-reminder>\n${volatileText}\n</system-reminder>`
+    if (lastMsg.role === "user") {
+      if (typeof lastMsg.content === "string") {
+        return {
+          ...lastMsg,
+          content: lastMsg.content.length > 0 ? `${lastMsg.content}\n\n${reminder}` : reminder,
+        }
+      }
+      if (Array.isArray(lastMsg.content)) {
+        return {
+          ...lastMsg,
+          content: [...lastMsg.content, { type: "text", text: `\n\n${reminder}` }],
+        }
+      }
+      return undefined
+    }
+    if (lastMsg.role === "tool" && Array.isArray(lastMsg.content)) {
+      for (let index = lastMsg.content.length - 1; index >= 0; index -= 1) {
+        const part = lastMsg.content[index]
+        if (!part || part.type !== "tool-result") continue
+        const output = part.output
+        if (output.type === "text" || output.type === "error-text") {
+          const updatedPart = {
+            ...part,
+            output: {
+              ...output,
+              value: output.value.length > 0 ? `${output.value}\n\n${reminder}` : reminder,
+            },
+          }
+          return {
+            ...lastMsg,
+            content: lastMsg.content.map((entry, idx) => (idx === index ? updatedPart : entry)),
+          }
+        }
+        if (output.type === "content") {
+          const updatedPart = {
+            ...part,
+            output: {
+              ...output,
+              value: [...output.value, { type: "text" as const, text: `\n\n${reminder}` }],
+            },
+          }
+          return {
+            ...lastMsg,
+            content: lastMsg.content.map((entry, idx) => (idx === index ? updatedPart : entry)),
+          }
+        }
+      }
+    }
+    return undefined
+  }
+
   function relocateVolatileSystemToTail(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
-    if (!supportsTrailingSystemMessage(model)) return msgs
     let leadingSystemCount = 0
     while (leadingSystemCount < msgs.length && msgs[leadingSystemCount]?.role === "system") {
       leadingSystemCount++
     }
     if (leadingSystemCount < 2 || leadingSystemCount >= msgs.length) return msgs
     const conversation = msgs.slice(leadingSystemCount)
-    const lastConversationRole = conversation[conversation.length - 1]?.role
-    if (lastConversationRole !== "user" && lastConversationRole !== "tool") return msgs
-    return [msgs[0]!, ...conversation, ...msgs.slice(1, leadingSystemCount)]
+    const lastConversation = conversation[conversation.length - 1]
+    if (!lastConversation || (lastConversation.role !== "user" && lastConversation.role !== "tool")) return msgs
+    if (supportsTrailingSystemMessage(model)) {
+      return [msgs[0]!, ...conversation, ...msgs.slice(1, leadingSystemCount)]
+    }
+    // Providers that reject non-leading `role: "system"` messages (DeepSeek,
+    // Google Gemini, Amazon Bedrock, OpenRouter, custom Anthropic proxies, and
+    // generic OpenAI-compatible endpoints) still get full conversation prefix
+    // KV caching by projecting volatile runtime blocks as a wire-only
+    // `<system-reminder>` on the tail `user` or text-bearing `tool-result`
+    // message without mutating persisted history or breaking `deepseek-reasoner`
+    // thinking-mode turn boundaries.
+    const volatileText = msgs
+      .slice(1, leadingSystemCount)
+      .map((entry) => (typeof entry.content === "string" ? entry.content.trim() : ""))
+      .filter(Boolean)
+      .join("\n\n")
+    if (!volatileText) {
+      return [msgs[0]!, ...conversation]
+    }
+    const foldedTail = foldVolatileSystemIntoTailMessage(lastConversation, volatileText)
+    if (!foldedTail) return msgs
+    return [msgs[0]!, ...conversation.slice(0, -1), foldedTail]
   }
 
   function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {

@@ -12,6 +12,7 @@ import {
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { Bus } from "@/bus"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
 import { SessionEventLog } from "./event-log"
@@ -19,6 +20,7 @@ import { SessionInbox } from "./inbox"
 import type { Message } from "./message"
 import { SessionPrompt } from "./prompt"
 import { createExecutionCancellationOrigin } from "./prompt/cancellation"
+import { SessionStatus } from "./status"
 
 /**
  * Transport-agnostic bidirectional Harness Session Driver implementing
@@ -225,9 +227,18 @@ export namespace SessionHarnessDriver {
                 afterSeq,
                 ...(kinds && kinds.length > 0 ? { kinds } : {}),
               }),
-            subscribeWake: (listener) => SessionEventLog.subscribeWake(sessionID, listener),
+            subscribeWake: (listener) => {
+              const unsubLog = SessionEventLog.subscribeWake(sessionID, listener)
+              const unsubStatus = Bus.subscribe(SessionStatus.Event.Status, (event) => {
+                if (event.properties.sessionID === sessionID) listener()
+              })
+              return () => {
+                unsubLog()
+                unsubStatus()
+              }
+            },
             subscribeExternalWake: (listener) => SessionEventLog.subscribeExternalDatabaseWake(listener),
-            isBusy: () => SessionPrompt.hasOwnedPromptInAnyDirectory(sessionID),
+            isBusy: () => SessionInbox.isSessionActive(sessionID),
           },
           options,
         )
@@ -246,7 +257,7 @@ export namespace SessionHarnessDriver {
           title: session.title,
           directory: session.directory,
           latestSeq: SessionEventLog.latestSeq(sessionID),
-          busy: SessionPrompt.hasOwnedPromptInAnyDirectory(sessionID),
+          busy: SessionInbox.isSessionActive(sessionID),
           pendingInboxCount: inbox.nextStep.length + inbox.nextTurn.length,
           activeBackgroundProcesses,
           activePersistentShells,

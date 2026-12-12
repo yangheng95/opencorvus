@@ -63,7 +63,7 @@ const server = Bun.serve({
     const messages = body.messages as any[]
     const tools = (body.tools ?? []).map((tool: any) => tool.function.name)
     const isCompaction =
-      tools.length === 0 &&
+      (tools.length === 0 || body.tool_choice === "none") &&
       messages.some((msg: any) =>
         (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(
           "You write a concise, self-contained natural-language continuation summary",

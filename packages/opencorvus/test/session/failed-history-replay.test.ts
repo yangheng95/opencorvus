@@ -40,7 +40,7 @@ test("real streamed Session replay and compaction retain a failed attempt's evid
       requests.push({ key, body })
       console.log(JSON.stringify({ scenario: "failed-history-wire", key, request: requests.length, model: body.model }))
       const isCompactionRequest =
-        !(body.tools?.length) &&
+        (!(body.tools?.length) || body.tool_choice === "none") &&
         Array.isArray(body.messages) &&
         body.messages.some((msg: any) =>
           (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(

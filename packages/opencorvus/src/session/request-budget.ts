@@ -3,6 +3,16 @@ import { Token } from "@/util/token"
 
 /** One deterministic estimate for ordinary, compaction and final transformed requests. */
 export namespace RequestBudget {
+  interface CachedToolPayloadEstimate {
+    readonly name: string
+    readonly description: string
+    readonly inputSchema: unknown
+    readonly chars: number
+    readonly tokensEst: number
+  }
+
+  const toolPayloadEstimateCache = new WeakMap<object, CachedToolPayloadEstimate>()
+
   export function estimateToolPayload(tools: Record<string, AITool>): { chars: number; tokensEst: number } {
     let chars = 0
     let tokensEst = 0
@@ -11,14 +21,33 @@ export namespace RequestBudget {
         typeof (item as { description?: unknown }).description === "string"
           ? (item as { description: string }).description
           : ""
-      let schemaText = ""
       const inputSchema = (item as { inputSchema?: unknown }).inputSchema
+      if (item && typeof item === "object") {
+        const cached = toolPayloadEstimateCache.get(item as object)
+        if (cached && cached.name === name && cached.description === description && cached.inputSchema === inputSchema) {
+          chars += cached.chars
+          tokensEst += cached.tokensEst
+          continue
+        }
+      }
+      let schemaText = ""
       if (inputSchema !== undefined && inputSchema !== null) {
         const jsonSchemaPayload = asSchema(inputSchema as never).jsonSchema
         schemaText = JSON.stringify(jsonSchemaPayload ?? {})
       }
-      chars += name.length + description.length + schemaText.length
-      tokensEst += Token.estimate(name) + Token.estimate(description) + Token.estimate(schemaText)
+      const itemChars = name.length + description.length + schemaText.length
+      const itemTokens = Token.estimate(name) + Token.estimate(description) + Token.estimate(schemaText)
+      if (item && typeof item === "object") {
+        toolPayloadEstimateCache.set(item as object, {
+          name,
+          description,
+          inputSchema,
+          chars: itemChars,
+          tokensEst: itemTokens,
+        })
+      }
+      chars += itemChars
+      tokensEst += itemTokens
     }
     return { chars, tokensEst }
   }

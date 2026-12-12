@@ -257,7 +257,7 @@ const provider = Bun.serve({
       Object.assign(item, { ownerID: owned.ownerID, rootSessionID: owned.rootSessionID, sessionID })
       const names = (body.tools ?? []).map((tool: Row) => tool.function.name)
       const compaction =
-        names.length === 0 &&
+        (names.length === 0 || body.tool_choice === "none") &&
         Array.isArray(body.messages) &&
         body.messages.some((msg: Row) =>
           (typeof msg?.content === "string" ? msg.content : JSON.stringify(msg?.content ?? "")).includes(

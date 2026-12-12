@@ -29,6 +29,8 @@ import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
+import { DeclarativeHooks, type StopHookControlOutput } from "@/hooks"
+import { projectWireToolsForStream } from "@/runtime/tool-pipeline"
 import { assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -74,9 +76,11 @@ import {
   bindReservedProviderTool,
   capabilityProjectionForResolvedTools as capabilityProjectionForResolvedToolsImpl,
   coordinateResolvedToolExecutionSurface as coordinateResolvedToolExecutionSurfaceImpl,
+  createTurnToolSurfaceCache,
   executionCoordinatorForResolvedTools as executionCoordinatorForResolvedToolsImpl,
   finalizeResolvedToolSkillSurface as finalizeResolvedToolSkillSurfaceImpl,
   materializeToolResultAttachments as materializeToolResultAttachmentsImpl,
+  permanentToolRefsForResolvedTools,
   prepareProviderTool as prepareProviderToolImpl,
   providerBoundInputSchema as providerBoundInputSchemaImpl,
   resolveToolSurface,
@@ -85,6 +89,7 @@ import {
   ToolInputSchemaError as ToolInputSchemaErrorImpl,
   visibleChatSkillNames,
   type ProviderToolSource as SurfaceProviderToolSource,
+  type TurnToolSurfaceCache,
 } from "@/tool/surface-resolver"
 import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
 import type { PermissionAuthority } from "@/permission/authority"
@@ -725,25 +730,48 @@ export namespace SessionLoop {
     model: Provider.Model
     config: Config.Info
     taskRootAssistant?: TaskRootActivationAssistant
+    validatedRuntimeContract?: RuntimeContract
+    hasValidatedRuntimeContract?: boolean
+    surfaceCache?: TurnToolSurfaceCache
     abort: AbortSignal
   }): Promise<"continue" | "stop"> {
     const { config } = input
-    const installedRuntimeContract = SessionRuntimeContractStore.get(input.sessionID)
-    const requiresRuntimeContract = sessionKindRequiresRuntimeContract(input.session.kind)
-    const requiresWorkerTurnDescriptor = installedRuntimeContract?.identity.identityKind === "projected-worker"
-    const runtimeContract = validateSessionRuntimeContractForContinuation({
-      sessionID: input.sessionID,
-      expectedSessionKind: input.session.kind,
-      expectedAgentID: input.lastUser.agent,
-      expectedModel: {
-        providerID: input.model.providerID,
-        modelID: input.model.id,
-      },
-      expectedResultMode: "reply",
-      requireWorkerTurnDescriptor: requiresWorkerTurnDescriptor,
-      requireRuntimeContract: requiresRuntimeContract,
-    })
-    assertSessionLoopRuntimeContract(runtimeContract, `SessionLoop turn ${input.sessionID}`)
+    let runtimeContract: RuntimeContract | undefined
+    if (input.hasValidatedRuntimeContract) {
+      runtimeContract = input.validatedRuntimeContract
+      if (runtimeContract?.identity.identityKind === "projected-worker") {
+        runtimeContract = validateSessionRuntimeContractForContinuation({
+          sessionID: input.sessionID,
+          expectedSessionKind: input.session.kind,
+          expectedAgentID: input.lastUser.agent,
+          expectedModel: {
+            providerID: input.model.providerID,
+            modelID: input.model.id,
+          },
+          expectedResultMode: "reply",
+          requireWorkerTurnDescriptor: true,
+          requireRuntimeContract: sessionKindRequiresRuntimeContract(input.session.kind),
+        })
+        assertSessionLoopRuntimeContract(runtimeContract, `SessionLoop turn ${input.sessionID}`)
+      }
+    } else {
+      const installedRuntimeContract = SessionRuntimeContractStore.get(input.sessionID)
+      const requiresRuntimeContract = sessionKindRequiresRuntimeContract(input.session.kind)
+      const requiresWorkerTurnDescriptor = installedRuntimeContract?.identity.identityKind === "projected-worker"
+      runtimeContract = validateSessionRuntimeContractForContinuation({
+        sessionID: input.sessionID,
+        expectedSessionKind: input.session.kind,
+        expectedAgentID: input.lastUser.agent,
+        expectedModel: {
+          providerID: input.model.providerID,
+          modelID: input.model.id,
+        },
+        expectedResultMode: "reply",
+        requireWorkerTurnDescriptor: requiresWorkerTurnDescriptor,
+        requireRuntimeContract: requiresRuntimeContract,
+      })
+      assertSessionLoopRuntimeContract(runtimeContract, `SessionLoop turn ${input.sessionID}`)
+    }
     const messageIdentity = await resolveSessionMessageIdentity({
       session: input.session,
       requestedAgentID: input.lastUser.agent,
@@ -866,6 +894,7 @@ export namespace SessionLoop {
             harnessGrants: occurrenceGrants,
             occurrenceID: stepInput.lastUser.id,
             reservedProviderTools: structuredOutput ? [structuredOutput] : undefined,
+            surfaceCache: input.surfaceCache,
           })
           stepInput.abort.throwIfAborted()
           const skillSurface = await finalizeResolvedToolSkillSurface(
@@ -939,10 +968,6 @@ export namespace SessionLoop {
                 )
               }
               const messageProjectionSystem = messagePromptProjection?.system ?? []
-              const permanentRefs = routineToolRefs({
-                harness: occurrenceGrants,
-                visibleToolIDs: Object.keys(tools),
-              })
               const policyVisibleGrantIDs = visibleExecutionToolIDs({
                 toolIDs: harnessGrantedRefs(occurrenceGrants, "execute")
                   .filter(
@@ -954,6 +979,12 @@ export namespace SessionLoop {
                 permission: CapabilityRules.merge(agent.permission, input.session.permission),
                 switches: toolSwitches,
               })
+              const permanentRefs =
+                permanentToolRefsForResolvedTools(tools) ??
+                routineToolRefs({
+                  harness: occurrenceGrants,
+                  visibleToolIDs: policyVisibleGrantIDs,
+                })
               const routineSystem = routineToolPrompt(permanentRefs, {
                 deferredToolNames: deferredRoutineToolNames({
                   harness: occurrenceGrants,
@@ -964,7 +995,8 @@ export namespace SessionLoop {
               const projectMemoryText = await projectMemoryContext({
                 projectID: Instance.project.id,
                 sessionID: stepInput.sessionID,
-                memoryToolAvailable: Object.prototype.hasOwnProperty.call(tools, "memory"),
+                memoryToolAvailable:
+                  policyVisibleGrantIDs.includes("memory") || Object.prototype.hasOwnProperty.call(tools, "memory"),
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
@@ -1011,6 +1043,14 @@ export namespace SessionLoop {
                 sessionID: stepInput.sessionID,
                 runtimeSystemMode,
               })
+              if (cachedAssembledSystem[0]?.trim()) {
+                SystemPrompt.recordActivePrefix(stepInput.sessionID, {
+                  providerID: input.model.providerID,
+                  modelID: input.model.id,
+                  system0: cachedAssembledSystem[0],
+                  tools: projectWireToolsForStream(tools),
+                })
+              }
               return {
                 system,
                 systemLabels,
@@ -1359,32 +1399,108 @@ export namespace SessionLoop {
       return active.value
     }
 
+    const MAX_CONSECUTIVE_STOP_HOOK_BLOCKS = 8
     let lastStopHookMessageID: string | undefined
-    const emitTurnStopHook = async (message: Message.WithParts | undefined): Promise<void> => {
-      if (!message || message.info.role !== "assistant" || message.info.summary === true) return
-      if (lastStopHookMessageID === message.info.id) return
+    let stopHookBlockCount = 0
+    const evaluateTurnStopHook = async (
+      message: Message.WithParts | undefined,
+      sourceUser: Message.User | undefined,
+    ): Promise<boolean> => {
+      if (!message || message.info.role !== "assistant" || message.info.summary === true) return false
+      if (message.info.finish === "error" || message.info.error !== undefined || abort.aborted) return false
+      if (lastStopHookMessageID === message.info.id) return false
       lastStopHookMessageID = message.info.id
       const text = message.parts
         .filter((part): part is Message.TextPart => part.type === "text")
         .map((part) => part.text)
         .join("\n")
         .trim()
-      await Plugin.dispatchLifecycleHook({
-        name: "session.stop",
-        projectDir: directory,
-        input: {
+      const stopControl: StopHookControlOutput = { blocked: false }
+      const feedback: string[] = []
+      try {
+        await Plugin.dispatchLifecycleHook({
+          name: "session.stop",
+          projectDir: directory,
+          input: {
+            sessionID,
+            messageID: message.info.id,
+            finish: message.info.finish,
+            stopHookActive: stopHookBlockCount > 0,
+            stopHookBlockCount,
+          },
+          output: { text, feedback, stopControl },
+        })
+      } catch (error) {
+        if (error instanceof DeclarativeHooks.DeclarativeHookBlockedError) {
+          stopControl.blocked = true
+          stopControl.hookName = error.hookName
+          stopControl.reason = error.reason
+        } else {
+          throw error
+        }
+      }
+      if (!stopControl.blocked) {
+        stopHookBlockCount = 0
+        return false
+      }
+      if (stopHookBlockCount >= MAX_CONSECUTIVE_STOP_HOOK_BLOCKS || !sourceUser) {
+        log.warn("stop hook consecutive block cap reached; allowing turn completion", {
           sessionID,
           messageID: message.info.id,
-          finish: message.info.finish,
+          hookName: stopControl.hookName,
+          stopHookBlockCount,
+          maxBlocks: MAX_CONSECUTIVE_STOP_HOOK_BLOCKS,
+        })
+        stopHookBlockCount = 0
+        return false
+      }
+      stopHookBlockCount += 1
+      const hookLabel = stopControl.hookName ?? "Stop"
+      const reasonText = (stopControl.reason ?? "Stop hook requested continuation before finishing.").trim()
+      const extraFeedback = feedback.length > 0 ? `\n\n${feedback.join("\n\n")}` : ""
+      const continuationText = `[Stop hook "${hookLabel}" blocked completion]\n${reasonText}${extraFeedback}`
+      const hookMessageID = Identifier.ascending("message")
+      const hookUserInfo = Message.User.parse({
+        id: hookMessageID,
+        sessionID,
+        role: "user",
+        author: "hook",
+        time: { created: Date.now() },
+        agent: sourceUser.agent,
+        model: sourceUser.model,
+        variant: sourceUser.variant,
+        tools: sourceUser.tools,
+        includeMcpTools: sourceUser.includeMcpTools,
+        extra: {
+          stop_hook: {
+            hook: hookLabel,
+            block_count: stopHookBlockCount,
+            blocked_message_id: message.info.id,
+            origin_user_message_id: sourceUser.id,
+          },
         },
-        output: { text },
       })
+      const hookTextPart: Message.TextPart = {
+        id: Identifier.ascending("part"),
+        sessionID,
+        messageID: hookMessageID,
+        type: "text",
+        text: continuationText,
+      }
+      await Session.persistMessageWithCommit({ info: hookUserInfo, parts: [hookTextPart] }, () => undefined)
+      SessionPromptState.retargetReplyCallbacks(
+        sessionID,
+        [sourceUser.id, ...Message.acceptedInputMessageIDs(message.info)],
+        hookMessageID,
+        directory,
+      )
+      SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+      return true
     }
 
     const finalizePrompt = async (
       replyToMessageID?: string,
       summary?: { message: Message.WithParts; controlID: string },
-      emitStopHook = false,
     ): Promise<boolean> => {
       const updateContinuingBeforeSettlement = (
         result?: Message.WithParts,
@@ -1412,7 +1528,6 @@ export namespace SessionLoop {
         }
         updateContinuingBeforeSettlement(reply, "reply")
         await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
-        if (emitStopHook) await emitTurnStopHook(reply)
         return publishTerminalResult(reply, "reply")
       }
       const selected = await resolvePromptFinalMessage({ sessionID, abort, resultMode })
@@ -1464,368 +1579,441 @@ export namespace SessionLoop {
       let needsReentry = false
       const taskRootCoordinator = createTaskRootTurnCoordinator()
       try {
-        let step = 0
         while (true) {
-          const runActiveTurn = async () => {
+          type ActiveTurnOutcome =
+            | { type: "standby"; waitForWake: Promise<void> }
+            | { type: "stop"; finalized: boolean }
+
+          const runActiveTurn = async (): Promise<ActiveTurnOutcome> => {
             const toolLoop = SessionProcessor.createToolLoopState(sessionID)
-            let finalizedTerminalTurn = false
+            const surfaceCache = createTurnToolSurfaceCache()
             let acceptedInputMessageIDs: readonly string[] | undefined
-            while (true) {
-              touch(sessionID, directory)
-              log.info("loop", { step, sessionID })
-              if (abort.aborted) break
-              const durableMessages = await Message.filterCompacted(MessageStore.stream(sessionID))
-              const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
-              const { visible, deliver } = partitionPendingDelivery(durableMessages, attachedTargets)
-              const msgs = visible
-              const ownerGeneration = state(directory)[sessionID]?.durableOwner.generation
-              const pendingControls = SessionControl.pending(sessionID)
-              for (const control of pendingControls) {
-                if (isActionableSessionControl(control)) continue
-                SessionControl.fail({
-                  id: control.id,
+            let activeOwnerGeneration: string | undefined
+            let activeRunRuntimeContractTurn = false
+            let activeValidatedRuntimeContract: RuntimeContract | undefined
+            let titleEnsuredForOccurrenceID: string | undefined
+
+            const cycleAdapter: TurnLifecycleAdapter<ActiveTurnOutcome> = {
+              async resolveTurnConfig() {
+                throw new Error("SessionLoop delegates step execution via cycleAdapter.executeStep")
+              },
+              async beforeTurn() {
+                throw new Error("SessionLoop delegates step execution via cycleAdapter.executeStep")
+              },
+              async beforeStep({ step: currentStep }) {
+                touch(sessionID, directory)
+                log.info("loop", { step: currentStep, sessionID })
+                if (abort.aborted) return { kind: "break", result: { type: "stop", finalized: false } }
+                const durableMessages = await Message.filterCompacted(MessageStore.stream(sessionID))
+                const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
+                const { visible, deliver } = partitionPendingDelivery(durableMessages, attachedTargets)
+                const msgs = visible
+                const ownerGeneration = state(directory)[sessionID]?.durableOwner.generation
+                activeOwnerGeneration = ownerGeneration
+                const pendingControls = SessionControl.pending(sessionID)
+                for (const control of pendingControls) {
+                  if (isActionableSessionControl(control)) continue
+                  SessionControl.fail({
+                    id: control.id,
+                    sessionID,
+                    error: `Unsupported pending session control kind: ${control.kind}`,
+                  })
+                }
+                const controls = pendingControls.filter(isActionableSessionControl)
+                const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
+                activeRunRuntimeContractTurn = runRuntimeContractTurn
+                const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
+                if (!msgs.some((message) => message.info.role === "user")) {
+                  if (
+                    await tryAdmitNextTurnInbox({
+                      session,
+                      resumeMissionFrom: input.resume_mission_from,
+                      ownerGeneration,
+                      abort,
+                      hasPendingControls: controls.length > 0,
+                      runRuntimeContractTurn,
+                    })
+                  ) {
+                    acceptedInputMessageIDs = undefined
+                    surfaceCache.clear()
+                    return { kind: "continue", resetStep: true }
+                  }
+                  return { kind: "break", result: { type: "stop", finalized: false } }
+                }
+                const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = collectLoopState(msgs)
+                assertOrchestratorWakeInputBinding({
                   sessionID,
-                  error: `Unsupported pending session control kind: ${control.kind}`,
+                  runRuntimeContractTurn,
+                  runtimeContract: currentRuntimeContract,
+                  lastUserID: lastUser.id,
                 })
-              }
-              const controls = pendingControls.filter(isActionableSessionControl)
-              const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
-              const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
-              if (!msgs.some((message) => message.info.role === "user")) {
+                const lastAssistantWithParts = lastAssistant
+                  ? msgs.find((message) => message.info.id === lastAssistant.id)
+                  : undefined
+                const lastUserAlreadySettled =
+                  lastAssistantWithParts !== undefined &&
+                  isSettledReplyToUserMessage(lastAssistantWithParts, lastUser.id)
                 if (
-                  await tryAdmitNextTurnInbox({
-                    session,
-                    resumeMissionFrom: input.resume_mission_from,
-                    ownerGeneration,
-                    abort,
-                    hasPendingControls: controls.length > 0,
-                    runRuntimeContractTurn,
-                  })
+                  lastUserAlreadySettled &&
+                  input.retry_failed_reply !== true &&
+                  !Message.acceptedInputMessageIDs(lastAssistantWithParts.info).some((id) => attachedTargets.has(id)) &&
+                  !runRuntimeContractTurn &&
+                  controls.length === 0 &&
+                  hasPendingConversationInbox(session)
                 ) {
-                  acceptedInputMessageIDs = undefined
-                  step = 0
-                  continue
-                }
-                break
-              }
-              const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = collectLoopState(msgs)
-              assertOrchestratorWakeInputBinding({
-                sessionID,
-                runRuntimeContractTurn,
-                runtimeContract: currentRuntimeContract,
-                lastUserID: lastUser.id,
-              })
-              const lastAssistantWithParts = lastAssistant
-                ? msgs.find((message) => message.info.id === lastAssistant.id)
-                : undefined
-              const lastUserAlreadySettled =
-                lastAssistantWithParts !== undefined && isSettledReplyToUserMessage(lastAssistantWithParts, lastUser.id)
-              if (
-                lastUserAlreadySettled &&
-                input.retry_failed_reply !== true &&
-                !Message.acceptedInputMessageIDs(lastAssistantWithParts.info).some((id) => attachedTargets.has(id)) &&
-                !runRuntimeContractTurn &&
-                controls.length === 0 &&
-                hasPendingConversationInbox(session)
-              ) {
-                SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-                if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
-                  await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
-                }
-                if (step > 0 && lastAssistantWithParts) await emitTurnStopHook(lastAssistantWithParts)
-                if (
-                  await tryAdmitNextTurnInbox({
-                    session,
-                    resumeMissionFrom: input.resume_mission_from,
-                    ownerGeneration,
-                    abort,
-                    hasPendingControls: false,
-                    runRuntimeContractTurn: false,
-                  })
-                ) {
-                  acceptedInputMessageIDs = undefined
-                  step = 0
-                  continue
-                }
-              }
-              if (!runRuntimeContractTurn && controls.length === 0 && shouldEnterStandby({ lastUser, lastAssistant })) {
-                if (!lastAssistant) break
-                const lastResult = msgs.find((m) => m.info.id === lastAssistant.id)
-                const hasQueuedFollowUp =
-                  !abort.aborted &&
-                  (MessageStore.hasPendingInput(sessionID) ||
-                    (input.retry_failed_reply !== true && hasPendingConversationInbox(session)))
-                if (hasQueuedFollowUp) {
                   SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+                  if (
+                    currentStep > 0 &&
+                    lastAssistantWithParts &&
+                    (await evaluateTurnStopHook(lastAssistantWithParts, lastUser))
+                  ) {
+                    acceptedInputMessageIDs = undefined
+                    surfaceCache.clear()
+                    return { kind: "continue", resetStep: true }
+                  }
                   if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
                     await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
                   }
-                }
-                if (lastResult) {
-                  if (step > 0) await emitTurnStopHook(lastResult)
-                  flushCallbacks(sessionID, lastResult, directory, "reply")
-                }
-                if (hasQueuedFollowUp) {
-                  if (MessageStore.hasPendingInput(sessionID)) {
-                    acceptedInputMessageIDs = undefined
-                    step = 0
-                    continue
-                  }
                   if (
-                    input.retry_failed_reply !== true &&
-                    (await tryAdmitNextTurnInbox({
+                    await tryAdmitNextTurnInbox({
                       session,
                       resumeMissionFrom: input.resume_mission_from,
                       ownerGeneration,
                       abort,
                       hasPendingControls: false,
                       runRuntimeContractTurn: false,
-                    }))
+                    })
                   ) {
                     acceptedInputMessageIDs = undefined
-                    step = 0
-                    continue
+                    surfaceCache.clear()
+                    return { kind: "continue", resetStep: true }
                   }
                 }
-                const { waitForWake } = await beginStandby({
-                  sessionID,
-                  abort,
-                  afterOrderKey: timelineMessageOrderKey({ info: lastAssistant }),
-                })
-                return { type: "standby" as const, waitForWake }
-              }
-
-              const previousOccurrence = SessionStatus.executionOccurrence(sessionID)
-              if (
-                previousOccurrence?.owner === abort &&
-                previousOccurrence.inputMessageID !== lastUser.id &&
-                previousOccurrence.status &&
-                SessionStatus.isExecuting(previousOccurrence.status)
-              ) {
-                // A steered input owns the next step. Close the previous
-                // occurrence before replacing it so live observers retire it.
-                SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-                await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
-                abort.throwIfAborted()
-              }
-              SessionStatus.beginExecutionOccurrence(sessionID, lastUser.id, abort)
-              // Keep process-local activity continuous while preparing the turn
-              // without writing a durable execution lifecycle event before
-              // Session.beginAssistantReplyWithCommit clears pendingDelivery.
-              SessionStatus.markContinuingPromptGeneration(sessionID, abort)
-
-              step++
-              if (step === 1) {
-                await ensureTitle({
-                  session,
-                  history: msgs,
-                  abort,
-                }).catch((err) => log.error("failed to ensure session title", { error: String(err) }))
-              }
-
-              const compactionControl = controls[0]
-              if (compactionControl) {
-                const sourceUserMessageID = compactionControl.payload.source_user_message_id
-                if (typeof sourceUserMessageID !== "string") {
-                  SessionControl.fail({
-                    id: compactionControl.id,
-                    sessionID,
-                    error: "compaction control missing source_user_message_id",
-                  })
-                  continue
-                }
-                const sourceUserMessage = msgs.find((message) => message.info.id === sourceUserMessageID)?.info
-                if (!sourceUserMessage || sourceUserMessage.role !== "user") {
-                  SessionControl.fail({
-                    id: compactionControl.id,
-                    sessionID,
-                    error: `compaction control source_user_message_id ${sourceUserMessageID} is not a user message`,
-                  })
-                  continue
-                }
-                const completedSummary = completedCompactionForSource(msgs, sourceUserMessageID)
                 if (
-                  completedSummary &&
-                  completedCompactionControlDisposition({
-                    control: compactionControl,
-                    summary: completedSummary,
-                    messages: msgs,
-                    sourceUserMessageID,
-                  }) === "reuse"
+                  !runRuntimeContractTurn &&
+                  controls.length === 0 &&
+                  shouldEnterStandby({ lastUser, lastAssistant })
                 ) {
-                  const disposition = consumeCompletedCompactionControl({
-                    control: compactionControl,
-                    summary: completedSummary,
-                    sessionID,
-                    directory,
-                  })
-                  if (disposition === "stop") {
-                    if (await finalizePrompt(undefined, { message: completedSummary, controlID: compactionControl.id }))
-                      continue
-                    finalizedTerminalTurn = true
-                    break
-                  }
-                  if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
+                  if (!lastAssistant) return { kind: "break", result: { type: "stop", finalized: false } }
+                  const lastResult = msgs.find((m) => m.info.id === lastAssistant.id)
+                  if (lastResult && currentStep > 0 && (await evaluateTurnStopHook(lastResult, lastUser))) {
                     acceptedInputMessageIDs = undefined
+                    surfaceCache.clear()
+                    return { kind: "continue", resetStep: true }
                   }
-                  continue
-                }
-                const result = await executeCompactionControl({
-                  control: compactionControl,
-                  sessionID,
-                  run: async (leaseSignal) =>
-                    SessionCompaction.process({
-                      messages: await Message.filterCompacted(MessageStore.stream(sessionID)),
-                      parentID: sourceUserMessageID,
-                      abort: AbortSignal.any([abort, leaseSignal]),
-                      sessionID,
-                      auto: compactionControl.kind === "compaction_request",
-                      overflow: compactionControl.payload.overflow === true,
-                      focus:
-                        typeof compactionControl.payload.focus === "string"
-                          ? compactionControl.payload.focus
-                          : undefined,
-                      model:
-                        compactionControl.payload.model &&
-                        typeof compactionControl.payload.model === "object" &&
-                        !Array.isArray(compactionControl.payload.model) &&
-                        typeof (compactionControl.payload.model as { providerID?: unknown }).providerID === "string" &&
-                        typeof (compactionControl.payload.model as { modelID?: unknown }).modelID === "string"
-                          ? {
-                              providerID: (compactionControl.payload.model as { providerID: string }).providerID,
-                              modelID: (compactionControl.payload.model as { modelID: string }).modelID,
-                            }
-                          : undefined,
-                    }),
-                })
-                if (typeof result === "object") {
-                  const observedOrderKey = msgs.reduce((latest, message) => {
-                    const key = timelineMessageOrderKey(message)
-                    return compareTimelineOrderKeys(key, latest) > 0 ? key : latest
-                  }, timelineMessageOrderKey({ info: lastUser }))
+                  const hasQueuedFollowUp =
+                    !abort.aborted &&
+                    (MessageStore.hasPendingInput(sessionID) ||
+                      (input.retry_failed_reply !== true && hasPendingConversationInbox(session)))
+                  if (hasQueuedFollowUp) {
+                    SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+                    if (SessionStatus.isExecuting(SessionStatus.get(sessionID))) {
+                      await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+                    }
+                  }
+                  if (lastResult) {
+                    flushCallbacks(sessionID, lastResult, directory, "reply")
+                  }
+                  if (hasQueuedFollowUp) {
+                    if (MessageStore.hasPendingInput(sessionID)) {
+                      acceptedInputMessageIDs = undefined
+                      surfaceCache.clear()
+                      return { kind: "continue", resetStep: true }
+                    }
+                    if (
+                      input.retry_failed_reply !== true &&
+                      (await tryAdmitNextTurnInbox({
+                        session,
+                        resumeMissionFrom: input.resume_mission_from,
+                        ownerGeneration,
+                        abort,
+                        hasPendingControls: false,
+                        runRuntimeContractTurn: false,
+                      }))
+                    ) {
+                      acceptedInputMessageIDs = undefined
+                      surfaceCache.clear()
+                      return { kind: "continue", resetStep: true }
+                    }
+                  }
                   const { waitForWake } = await beginStandby({
                     sessionID,
                     abort,
-                    afterOrderKey: observedOrderKey,
-                    ignoredActionableControlID: compactionControl.id,
-                    observedRuntimeContract: runRuntimeContractTurn ? currentRuntimeContract : undefined,
-                    wakeAt: result.expiresAt,
+                    afterOrderKey: timelineMessageOrderKey({ info: lastAssistant }),
                   })
-                  return { type: "standby" as const, waitForWake }
+                  return { kind: "break", result: { type: "standby", waitForWake } }
                 }
-                if (result === "stop") {
-                  const completedSummary = await settledSummaryForControl({
+
+                const previousOccurrence = SessionStatus.executionOccurrence(sessionID)
+                if (
+                  previousOccurrence?.owner === abort &&
+                  previousOccurrence.inputMessageID !== lastUser.id &&
+                  previousOccurrence.status &&
+                  SessionStatus.isExecuting(previousOccurrence.status)
+                ) {
+                  // A steered input owns the next step. Close the previous
+                  // occurrence before replacing it so live observers retire it.
+                  SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+                  await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+                  abort.throwIfAborted()
+                }
+                SessionStatus.beginExecutionOccurrence(sessionID, lastUser.id, abort)
+                // Keep process-local activity continuous while preparing the turn
+                // without writing a durable execution lifecycle event before
+                // Session.beginAssistantReplyWithCommit clears pendingDelivery.
+                SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+
+                if (titleEnsuredForOccurrenceID !== lastUser.id) {
+                  titleEnsuredForOccurrenceID = lastUser.id
+                  await ensureTitle({
+                    session,
+                    history: msgs,
+                    abort,
+                  }).catch((err) => log.error("failed to ensure session title", { error: String(err) }))
+                }
+
+                const compactionControl = controls[0]
+                if (compactionControl) {
+                  const sourceUserMessageID = compactionControl.payload.source_user_message_id
+                  if (typeof sourceUserMessageID !== "string") {
+                    SessionControl.fail({
+                      id: compactionControl.id,
+                      sessionID,
+                      error: "compaction control missing source_user_message_id",
+                    })
+                    return { kind: "continue" }
+                  }
+                  const sourceUserMessage = msgs.find((message) => message.info.id === sourceUserMessageID)?.info
+                  if (!sourceUserMessage || sourceUserMessage.role !== "user") {
+                    SessionControl.fail({
+                      id: compactionControl.id,
+                      sessionID,
+                      error: `compaction control source_user_message_id ${sourceUserMessageID} is not a user message`,
+                    })
+                    return { kind: "continue" }
+                  }
+                  const completedSummary = completedCompactionForSource(msgs, sourceUserMessageID)
+                  if (
+                    completedSummary &&
+                    completedCompactionControlDisposition({
+                      control: compactionControl,
+                      summary: completedSummary,
+                      messages: msgs,
+                      sourceUserMessageID,
+                    }) === "reuse"
+                  ) {
+                    const disposition = consumeCompletedCompactionControl({
+                      control: compactionControl,
+                      summary: completedSummary,
+                      sessionID,
+                      directory,
+                    })
+                    if (disposition === "stop") {
+                      if (await finalizePrompt(undefined, { message: completedSummary, controlID: compactionControl.id }))
+                        return { kind: "continue" }
+                      return { kind: "break", result: { type: "stop", finalized: true } }
+                    }
+                    if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
+                      acceptedInputMessageIDs = undefined
+                    }
+                    return { kind: "continue" }
+                  }
+                  const result = await executeCompactionControl({
+                    control: compactionControl,
+                    sessionID,
+                    run: async (leaseSignal) =>
+                      SessionCompaction.process({
+                        messages: await Message.filterCompacted(MessageStore.stream(sessionID)),
+                        parentID: sourceUserMessageID,
+                        abort: AbortSignal.any([abort, leaseSignal]),
+                        sessionID,
+                        auto: compactionControl.kind === "compaction_request",
+                        overflow: compactionControl.payload.overflow === true,
+                        focus:
+                          typeof compactionControl.payload.focus === "string"
+                            ? compactionControl.payload.focus
+                            : undefined,
+                        model:
+                          compactionControl.payload.model &&
+                          typeof compactionControl.payload.model === "object" &&
+                          !Array.isArray(compactionControl.payload.model) &&
+                          typeof (compactionControl.payload.model as { providerID?: unknown }).providerID ===
+                            "string" &&
+                          typeof (compactionControl.payload.model as { modelID?: unknown }).modelID === "string"
+                            ? {
+                                providerID: (compactionControl.payload.model as { providerID: string }).providerID,
+                                modelID: (compactionControl.payload.model as { modelID: string }).modelID,
+                              }
+                            : undefined,
+                        prefixContext: SystemPrompt.activePrefix(sessionID),
+                      }),
+                  })
+                  if (typeof result === "object") {
+                    const observedOrderKey = msgs.reduce((latest, message) => {
+                      const key = timelineMessageOrderKey(message)
+                      return compareTimelineOrderKeys(key, latest) > 0 ? key : latest
+                    }, timelineMessageOrderKey({ info: lastUser }))
+                    const { waitForWake } = await beginStandby({
+                      sessionID,
+                      abort,
+                      afterOrderKey: observedOrderKey,
+                      ignoredActionableControlID: compactionControl.id,
+                      observedRuntimeContract: runRuntimeContractTurn ? currentRuntimeContract : undefined,
+                      wakeAt: result.expiresAt,
+                    })
+                    return { kind: "break", result: { type: "standby", waitForWake } }
+                  }
+                  if (result === "stop") {
+                    const completedSummary = await settledSummaryForControl({
+                      sessionID,
+                      sourceMessageID: sourceUserMessageID,
+                      controlID: compactionControl.id,
+                    })
+                    if (!completedSummary) {
+                      throw new Error(
+                        `Manual summary for source ${sourceUserMessageID} completed without a durable summary message`,
+                      )
+                    }
+                    if (await finalizePrompt(undefined, { message: completedSummary, controlID: compactionControl.id }))
+                      return { kind: "continue" }
+                    return { kind: "break", result: { type: "stop", finalized: true } }
+                  }
+                  const publishedSummary = await settledSummaryForControl({
                     sessionID,
                     sourceMessageID: sourceUserMessageID,
                     controlID: compactionControl.id,
                   })
-                  if (!completedSummary) {
+                  if (!publishedSummary) {
                     throw new Error(
-                      `Manual summary for source ${sourceUserMessageID} completed without a durable summary message`,
+                      `Session ${sessionID} completed compaction without a durable summary for ${sourceUserMessageID}`,
                     )
                   }
-                  if (await finalizePrompt(undefined, { message: completedSummary, controlID: compactionControl.id }))
-                    continue
-                  finalizedTerminalTurn = true
-                  break
+                  flushCallbacks(sessionID, publishedSummary, directory, "summary", compactionControl.id)
+                  if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
+                    acceptedInputMessageIDs = undefined
+                  }
+                  return { kind: "continue" }
                 }
-                const publishedSummary = await settledSummaryForControl({
-                  sessionID,
-                  sourceMessageID: sourceUserMessageID,
-                  controlID: compactionControl.id,
-                })
-                if (!publishedSummary) {
-                  throw new Error(
-                    `Session ${sessionID} completed compaction without a durable summary for ${sourceUserMessageID}`,
-                  )
-                }
-                flushCallbacks(sessionID, publishedSummary, directory, "summary", compactionControl.id)
-                if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort })) {
-                  acceptedInputMessageIDs = undefined
-                }
-                continue
-              }
 
-              const installedRuntimeContract = SessionRuntimeContractStore.get(sessionID)
-              const validatedRuntimeContract = validateSessionRuntimeContractForContinuation({
-                sessionID,
-                expectedSessionKind: session.kind,
-                expectedAgentID: lastUser.agent,
-                requireWorkerTurnDescriptor: installedRuntimeContract?.identity.identityKind === "projected-worker",
-                requireRuntimeContract: sessionKindRequiresRuntimeContract(session.kind),
-              })
-              assertSessionLoopRuntimeContract(validatedRuntimeContract, `SessionLoop session ${sessionID}`)
-              let turn: "continue" | "stop"
-              {
-                using _runtimeTurnOwnership = SessionRuntimeContractStore.claimOperation(
+                const installedRuntimeContract = SessionRuntimeContractStore.get(sessionID)
+                const validatedRuntimeContract = validateSessionRuntimeContractForContinuation({
                   sessionID,
-                  validatedRuntimeContract,
-                  "session model turn",
-                )
-                const { scheduler, activationID, taskRootAssistant, openAssistant } =
-                  await taskRootCoordinator.resolveActivation({
-                    sessionID,
-                    lastUser,
-                    runtimeContract: validatedRuntimeContract,
-                  })
-                const model = await resolveSessionTurnModel({
-                  sessionID,
-                  lastUser,
-                  runtimeContract: validatedRuntimeContract,
-                  schedulerBaseRole: scheduler?.baseRole,
-                  openAssistant,
+                  expectedSessionKind: session.kind,
+                  expectedAgentID: lastUser.agent,
+                  requireWorkerTurnDescriptor: installedRuntimeContract?.identity.identityKind === "projected-worker",
+                  requireRuntimeContract: sessionKindRequiresRuntimeContract(session.kind),
                 })
+                assertSessionLoopRuntimeContract(validatedRuntimeContract, `SessionLoop session ${sessionID}`)
+                activeValidatedRuntimeContract = validatedRuntimeContract
 
                 acceptedInputMessageIDs ??=
                   deliver.length > 0
                     ? currentUnacceptedInputBatch(msgs, lastUser, deliver)
                     : (failedAcceptedInputBatch(msgs, attachedTargets, lastUser.id) ??
                       currentUnacceptedInputBatch(msgs, lastUser, deliver))
+
+                return {
+                  kind: "execute",
+                  msgs,
+                  lastUser,
+                  lastFinished,
+                  lastFinishedRequestTokens,
+                  acceptedInputMessageIDs,
+                }
+              },
+              async executeStep(stepInput) {
+                using _runtimeTurnOwnership = SessionRuntimeContractStore.claimOperation(
+                  sessionID,
+                  activeValidatedRuntimeContract,
+                  "session model turn",
+                )
+                const { scheduler, activationID, taskRootAssistant, openAssistant } =
+                  await taskRootCoordinator.resolveActivation({
+                    sessionID,
+                    lastUser: stepInput.lastUser,
+                    runtimeContract: activeValidatedRuntimeContract,
+                  })
+                const model = await resolveSessionTurnModel({
+                  sessionID,
+                  lastUser: stepInput.lastUser,
+                  runtimeContract: activeValidatedRuntimeContract,
+                  schedulerBaseRole: scheduler?.baseRole,
+                  openAssistant,
+                })
                 const currentConfig = await EffectiveConfig.effective({ sessionID })
                 const config = taskRootCoordinator.bindTurnConfig({
                   activationID,
                   openAssistant,
                   currentConfig,
                 })
-                turn = await processTurn({
-                  step,
+                return processTurn({
+                  step: stepInput.step,
                   toolLoop,
                   sessionID,
                   session,
-                  msgs,
-                  lastUser,
-                  lastFinished,
-                  lastFinishedRequestTokens,
-                  acceptedInputMessageIDs,
+                  msgs: stepInput.msgs,
+                  lastUser: stepInput.lastUser,
+                  lastFinished: stepInput.lastFinished,
+                  lastFinishedRequestTokens: stepInput.lastFinishedRequestTokens,
+                  acceptedInputMessageIDs: stepInput.acceptedInputMessageIDs,
                   model,
                   config,
                   taskRootAssistant,
-                  abort,
+                  validatedRuntimeContract: activeValidatedRuntimeContract,
+                  hasValidatedRuntimeContract: true,
+                  surfaceCache,
+                  abort: stepInput.abort,
                 })
-              }
-              const pendingCompaction = turn === "continue" && hasPendingAutomaticCompactionControl(sessionID)
-              if (runRuntimeContractTurn && !pendingCompaction) consumeRuntimeContractTurn(sessionID)
-              await fireStepHook(sessionID, { step, turn })
-              if (await tryAdmitNextStepInbox({ session, ownerGeneration, abort, pendingCompaction })) {
-                // A correction can arrive as the final answer streams. Settle
-                // that answer's callers before beginning the newly admitted input.
-                const reply = await completedReplyToUserMessage(sessionID, lastUser.id, true)
-                if (reply) flushCallbacks(sessionID, reply, directory, "reply")
-                acceptedInputMessageIDs = undefined
-                continue
-              }
-              if (turn === "stop") {
-                if (await finalizePrompt(lastUser.id, undefined, step > 0)) {
+              },
+              async afterStep({ step: completedStep, turn, lastUser }) {
+                const pendingCompaction = turn === "continue" && hasPendingAutomaticCompactionControl(sessionID)
+                if (activeRunRuntimeContractTurn && !pendingCompaction) consumeRuntimeContractTurn(sessionID)
+                await fireStepHook(sessionID, { step: completedStep, turn })
+                if (
+                  await tryAdmitNextStepInbox({
+                    session,
+                    ownerGeneration: activeOwnerGeneration,
+                    abort,
+                    pendingCompaction,
+                  })
+                ) {
+                  // A correction can arrive as the final answer streams. Settle
+                  // that answer's callers before beginning the newly admitted input.
+                  const reply = await completedReplyToUserMessage(sessionID, lastUser.id, true)
+                  if (reply) flushCallbacks(sessionID, reply, directory, "reply")
                   acceptedInputMessageIDs = undefined
-                  step = 0
-                  continue
+                  surfaceCache.clear()
+                  return { steered: true }
                 }
-                finalizedTerminalTurn = true
-                break
-              }
-              continue
+              },
+              async onTurnComplete({ step: completedStep, lastUser }) {
+                if (completedStep > 0) {
+                  const settledReply = await completedReplyToUserMessage(sessionID, lastUser.id, true)
+                  if (settledReply && (await evaluateTurnStopHook(settledReply, lastUser))) {
+                    acceptedInputMessageIDs = undefined
+                    surfaceCache.clear()
+                    return { continueLoop: true, resetStep: true }
+                  }
+                }
+                if (await finalizePrompt(lastUser.id, undefined)) {
+                  acceptedInputMessageIDs = undefined
+                  surfaceCache.clear()
+                  return { continueLoop: true, resetStep: true }
+                }
+                return { continueLoop: false, result: { type: "stop", finalized: true } }
+              },
             }
-            return { type: "stop" as const, finalized: finalizedTerminalTurn }
+
+            try {
+              const cycle = await AgentLoop.runTurnCycle<ActiveTurnOutcome>({
+                sessionID,
+                abort,
+                adapter: cycleAdapter,
+              })
+              return cycle.result ?? { type: "stop", finalized: false }
+            } finally {
+              surfaceCache.clear()
+            }
           }
           const runAcceptedTurn = async () => {
             try {
@@ -1860,7 +2048,6 @@ export namespace SessionLoop {
             await runInActiveInstance(finalizePrompt)
             break
           }
-          step = 0
         }
       } catch (e) {
         SessionPromptState.beginTermination(sessionID, abort, directory)
@@ -2048,6 +2235,7 @@ export namespace SessionLoop {
       owner: ProviderToolNameOwner
       tool: AITool
     }[]
+    surfaceCache?: TurnToolSurfaceCache
   }) {
     const retainedAssistant = input.messages.find((message) => message.info.id === input.processor.message.id)
     return resolveToolSurface({

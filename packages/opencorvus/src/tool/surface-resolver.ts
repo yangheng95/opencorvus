@@ -127,6 +127,7 @@ import {
 } from "@/tool/execution-mode"
 import { internalStageToolBindingOf, stageToolMaterializerBindingOf } from "@/agent/stage-tool-materializer"
 import { Log } from "@/util/log"
+import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 
 const log = Log.create({ service: "tool.surface-resolver" })
 
@@ -146,6 +147,7 @@ const resolvedToolSkillFinalizers = new WeakMap<
 >()
 const resolvedProviderToolNameOwners = new WeakMap<Record<string, AITool>, Map<string, ProviderToolNameOwner>>()
 const resolvedTurnCapabilityProjections = new WeakMap<Record<string, AITool>, TurnCapabilityProjectionV3>()
+const resolvedPermanentToolRefs = new WeakMap<Record<string, AITool>, readonly CapabilityRef[]>()
 const resolvedToolExecutionSurfaces = new WeakMap<
   Record<string, AITool>,
   {
@@ -190,6 +192,10 @@ export function skillSurfaceForResolvedTools(tools: Record<string, AITool>) {
 
 export function capabilityProjectionForResolvedTools(tools: Record<string, AITool>) {
   return resolvedTurnCapabilityProjections.get(tools)
+}
+
+export function permanentToolRefsForResolvedTools(tools: Record<string, AITool>) {
+  return resolvedPermanentToolRefs.get(tools)
 }
 
 export function executionCoordinatorForResolvedTools(tools: Record<string, AITool>) {
@@ -297,6 +303,34 @@ async function materializeProviderToolExecutionInput(input: {
   throw invalidProviderToolInput(input.name, args, result.error)
 }
 
+const providerBoundSchemaCache = new WeakMap<
+  object,
+  Map<string, ReturnType<typeof ProviderSchema.input>>
+>()
+const MAX_MODEL_VARIANTS_PER_SCHEMA = 32
+
+export interface TurnToolSurfaceCache {
+  baseToolsKey?: string
+  baseTools?: Awaited<ReturnType<typeof ToolRegistry.exactRuntimeTools>>
+  skillSurfaceKey?: string
+  skillSurface?: {
+    surface: ResolvedSkillSurface
+    tool: Awaited<ReturnType<typeof resolveSkillTool>>["tool"]
+  }
+  clear(): void
+}
+
+export function createTurnToolSurfaceCache(): TurnToolSurfaceCache {
+  return {
+    clear() {
+      this.baseToolsKey = undefined
+      this.baseTools = undefined
+      this.skillSurfaceKey = undefined
+      this.skillSurface = undefined
+    },
+  }
+}
+
 export function providerBoundInputSchema(input: {
   name: string
   source: ProviderToolSource
@@ -306,8 +340,28 @@ export function providerBoundInputSchema(input: {
   if (input.inputSchema === undefined || input.inputSchema === null) {
     throw new ToolInputSchemaError(`tool ${input.name} from ${input.source} is missing inputSchema`)
   }
+  const cacheKey = `${input.model.providerID}\0${input.model.api.id}\0${input.model.api.npm}`
+  const schemaObj = typeof input.inputSchema === "object" ? (input.inputSchema as object) : undefined
+  if (schemaObj) {
+    const existing = providerBoundSchemaCache.get(schemaObj)?.get(cacheKey)
+    if (existing !== undefined) return existing
+  }
   try {
-    return ProviderSchema.input(input.model, input.inputSchema)
+    const resolved = ProviderSchema.input(input.model, input.inputSchema)
+    if (schemaObj) {
+      let byModel = providerBoundSchemaCache.get(schemaObj)
+      if (!byModel) {
+        byModel = new Map()
+        providerBoundSchemaCache.set(schemaObj, byModel)
+      }
+      byModel.set(cacheKey, resolved)
+      while (byModel.size > MAX_MODEL_VARIANTS_PER_SCHEMA) {
+        const oldest = byModel.keys().next().value
+        if (!oldest) break
+        byModel.delete(oldest)
+      }
+    }
+    return resolved
   } catch (err) {
     throw new ToolInputSchemaError(
       `tool ${input.name} from ${input.source} has invalid inputSchema: ${
@@ -702,20 +756,97 @@ function wrapExtraTool(
           ...(normalized.display !== undefined ? { display: stampParts(normalized.display) } : {}),
         }
       } catch (error) {
+        const signal = (options as { abortSignal?: AbortSignal } | undefined)?.abortSignal
         if (ctx.mcpAppLifecycle) {
-          const signal = (options as { abortSignal?: AbortSignal } | undefined)?.abortSignal
           if (signal?.aborted) {
             await ctx.mcpAppLifecycle.cancel(toolCallID, toolInput, "Tool execution cancelled")
           } else {
             await ctx.mcpAppLifecycle.fail(toolCallID, toolInput, error)
           }
         }
-        throw error
+        throw await dispatchPostToolFailureHook({
+          tool: name,
+          sessionID: ctx.sessionID,
+          callID: toolCallID,
+          args: toolInput,
+          error,
+          abortSignal: signal,
+        })
       }
     },
   } as AITool
   copyToolCoordinationBindings(raw as object, wrappedTool as object)
   return wrappedTool
+}
+
+const NON_ENRICHABLE_TOOL_ERROR_NAMES = new Set([
+  "AbortError",
+  "ExecutionCancellationError",
+  "McpCatalogBindingStaleError",
+  "PermissionRejectedError",
+  "PermissionDeniedError",
+  "PermissionApprovalRequiredError",
+  "CapabilityRevealAuthorizationError",
+])
+
+async function dispatchPostToolFailureHook(input: {
+  tool: string
+  sessionID: string
+  callID: string
+  args: unknown
+  error: unknown
+  abortSignal?: AbortSignal
+}): Promise<unknown> {
+  if (input.abortSignal?.aborted || isExecutionCancellationError(input.error)) {
+    return input.error
+  }
+  const errorName =
+    input.error && typeof input.error === "object" && "name" in input.error
+      ? String((input.error as { name?: unknown }).name)
+      : ""
+  const primaryMessage = input.error instanceof Error ? input.error.message : String(input.error)
+  const failureOutput: { output: string; feedback: string[] } = {
+    output: primaryMessage,
+    feedback: [],
+  }
+  try {
+    await Plugin.dispatchLifecycleHook({
+      name: "tool.execute.failure",
+      projectDir: Instance.directory,
+      input: {
+        tool: input.tool,
+        sessionID: input.sessionID,
+        callID: input.callID,
+        args: input.args,
+        error: primaryMessage,
+      },
+      output: failureOutput,
+    })
+  } catch (hookError) {
+    log.warn("PostToolUseFailure hook failed; preserving original tool error", {
+      tool: input.tool,
+      sessionID: input.sessionID,
+      callID: input.callID,
+      error: hookError instanceof Error ? hookError.message : String(hookError),
+    })
+    return input.error
+  }
+
+  let enrichedMessage = failureOutput.output
+  if (enrichedMessage === primaryMessage && failureOutput.feedback.length > 0) {
+    enrichedMessage = `${primaryMessage}\n\n${failureOutput.feedback.join("\n\n")}`
+  }
+  if (enrichedMessage === primaryMessage || NON_ENRICHABLE_TOOL_ERROR_NAMES.has(errorName)) {
+    return input.error
+  }
+
+  if (input.error instanceof Error) {
+    const wrapped = new Error(enrichedMessage, { cause: input.error })
+    wrapped.name = input.error.name
+    if (input.error.stack) wrapped.stack = input.error.stack
+    return wrapped
+  }
+  return new Error(enrichedMessage, { cause: input.error })
 }
 
 export type ResolveToolSurfaceInput = {
@@ -737,6 +868,8 @@ export type ResolveToolSurfaceInput = {
   prompt: Tool.Context["prompt"]
   resolveLiveGrants?: () => Promise<{ grants: HarnessGrantSet; config: Config.Info }>
   resolveMissionSearchAuthority?: (sessionID: string) => Promise<MissionCapabilitySearchAuthority>
+  /** Optional occurrence-scoped, revision-keyed cache avoiding redundant ToolRegistry/Skill re-init on unchanged consecutive steps. */
+  surfaceCache?: TurnToolSurfaceCache
 }
 
 export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promise<Record<string, AITool>> {
@@ -1007,29 +1140,25 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             rawResult = await item.execute(effectiveArgs, ctx)
             await liveMetadataSink?.close()
           } catch (primaryError) {
-            if (!integrityOwnedReveal) {
-              void Plugin.dispatchLifecycleHook({
-                name: "tool.execute.failure",
-                projectDir: Instance.directory,
-                input: {
+            const finalError = integrityOwnedReveal
+              ? primaryError
+              : await dispatchPostToolFailureHook({
                   tool: item.id,
                   sessionID: ctx.sessionID,
-                  callID: ctx.callID,
+                  callID: ctx.callID ?? toolCallID,
                   args: effectiveArgs,
-                  error: primaryError instanceof Error ? primaryError.message : String(primaryError),
-                },
-                output: {},
-              }).catch(() => undefined)
-            }
+                  error: primaryError,
+                  abortSignal: ctx.abort,
+                })
             try {
               await liveMetadataSink?.close()
             } catch (metadataError) {
               throw new AggregateError(
-                [primaryError, metadataError],
+                [finalError, metadataError],
                 `${item.id}: tool execution and live metadata persistence both failed`,
               )
             }
-            throw primaryError
+            throw finalError
           }
           const result = await materializeToolResultInlineAttachments({ projectID, value: rawResult })
           const hostControl = toolResultControl(result.metadata)
@@ -1311,7 +1440,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
                 await mcpAppLifecycle.fail(opts.toolCallId, effectiveArgs, error)
               }
             }
-            throw error
+            throw await dispatchPostToolFailureHook({
+              tool: key,
+              sessionID: ctx.sessionID,
+              callID: opts.toolCallId,
+              args: effectiveArgs,
+              error,
+              abortSignal: opts.abortSignal,
+            })
           }
         })
       },
@@ -1443,14 +1579,34 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const baseRegistryToolIDs = permanentRefs
     .filter((ref) => ref.owner_ref === "tool-registry" && !isSkillLoader(ref.local_ref))
     .map((ref) => ref.local_ref)
-  const baseRegistryTools = await ToolRegistry.exactRuntimeTools(
-    { modelID: input.model.api.id, providerID: input.model.providerID },
-    input.agent,
-    input.agentID,
-    input.config,
-    baseRegistryToolIDs,
-    { artifactSnapshotSource },
-  )
+  const baseToolsCacheKey = input.surfaceCache
+    ? JSON.stringify([
+        input.occurrenceID,
+        currentCatalog.snapshot.catalog_revision,
+        executionHarnessProjection.projection_hash,
+        input.model.providerID,
+        input.model.api.id,
+        input.model.api.npm,
+        input.agentID,
+        artifactSnapshotSource,
+        baseRegistryToolIDs,
+      ])
+    : undefined
+  const baseRegistryTools =
+    input.surfaceCache && baseToolsCacheKey && input.surfaceCache.baseToolsKey === baseToolsCacheKey && input.surfaceCache.baseTools
+      ? input.surfaceCache.baseTools
+      : await ToolRegistry.exactRuntimeTools(
+          { modelID: input.model.api.id, providerID: input.model.providerID },
+          input.agent,
+          input.agentID,
+          input.config,
+          baseRegistryToolIDs,
+          { artifactSnapshotSource },
+        )
+  if (input.surfaceCache && baseToolsCacheKey && input.surfaceCache.baseToolsKey !== baseToolsCacheKey) {
+    input.surfaceCache.baseToolsKey = baseToolsCacheKey
+    input.surfaceCache.baseTools = baseRegistryTools
+  }
   const baseRegistryToolsByID = new Map(baseRegistryTools.map((item) => [item.id, item]))
   const searchRegistryTool = baseRegistryToolsByID.get(CAPABILITY_SEARCH_TOOL_ID)
   let searchDefinition: ReturnType<typeof normalizedProviderToolDefinition> | undefined
@@ -1535,16 +1691,39 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const skillRuntime = { ...input.agent, permission: executionPermission }
     const nativeMissionSurface = !runtimeContract?.identity && input.agentID === "mission"
     const permitted = permittedSkillNamesFromCatalog(currentCatalog, executionHarnessProjection)
-    const resolved = await resolveSkillTool({
-      agent: skillRuntime,
-      agentID: input.agentID,
-      sessionKind: input.session.kind,
-      config: input.config,
-      runtimeContract,
-      availableToolNames: eligibilityToolNameSet,
-      explicitSkillNames: explicitProductionSkillNames,
-      activeSkillNames: nativeMissionSurface ? permitted.mission : permitted.production,
-    })
+    const activeSkillNames = nativeMissionSurface ? permitted.mission : permitted.production
+    const skillSurfaceCacheKey = input.surfaceCache
+      ? JSON.stringify([
+          input.occurrenceID,
+          currentCatalog.snapshot.catalog_revision,
+          executionHarnessProjection.projection_hash,
+          input.agentID,
+          input.session.kind,
+          [...eligibilityToolNameSet].sort(),
+          explicitProductionSkillNames,
+          activeSkillNames,
+        ])
+      : undefined
+    const resolved =
+      input.surfaceCache &&
+      skillSurfaceCacheKey &&
+      input.surfaceCache.skillSurfaceKey === skillSurfaceCacheKey &&
+      input.surfaceCache.skillSurface
+        ? input.surfaceCache.skillSurface
+        : await resolveSkillTool({
+            agent: skillRuntime,
+            agentID: input.agentID,
+            sessionKind: input.session.kind,
+            config: input.config,
+            runtimeContract,
+            availableToolNames: eligibilityToolNameSet,
+            explicitSkillNames: explicitProductionSkillNames,
+            activeSkillNames,
+          })
+    if (input.surfaceCache && skillSurfaceCacheKey && input.surfaceCache.skillSurfaceKey !== skillSurfaceCacheKey) {
+      input.surfaceCache.skillSurfaceKey = skillSurfaceCacheKey
+      input.surfaceCache.skillSurface = resolved
+    }
     const { surface, tool: resolvedSkillTool } = resolved
     resolvedToolSkillSurfaces.set(tools, surface)
     const loaderID = resolvedSkillTool.id
@@ -1599,6 +1778,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     permanentRefs,
   })
   resolvedTurnCapabilityProjections.set(tools, turnCapabilityProjection)
+  resolvedPermanentToolRefs.set(tools, permanentRefs)
 
   const activeRegistryIDs = revealState.definitions
     .filter(

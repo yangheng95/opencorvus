@@ -27,7 +27,7 @@ import { InstructionPrompt } from "./instruction"
 import { TaskPlan } from "@/memory/task-plan"
 import { SessionMemory } from "@/memory/session-memory"
 import { Snapshot } from "@/snapshot"
-import { isStepCount, type ModelMessage } from "ai"
+import { isStepCount, type ModelMessage, type Tool as AITool } from "ai"
 import { TodoStore } from "./todo-store"
 import { SessionControl } from "./control"
 import { createHash } from "node:crypto"
@@ -569,8 +569,8 @@ export namespace SessionCompaction {
     }
   }
 
-  /** Deterministically partition an oversized history into chronological chunks fitting maxTokens. */
-  function partitionCompactionChunks(input: {
+  /** Deterministically partition an oversized history into chronological chunks fitting maxTokens in O(N). */
+  export function partitionCompactionChunks(input: {
     messages: Message.WithParts[]
     prunedToolText: ReadonlyMap<string, string>
     system: string[]
@@ -578,23 +578,31 @@ export namespace SessionCompaction {
     maxTokens: number
   }): Message.WithParts[][] {
     if (input.messages.length <= 1) return [input.messages]
+    const overheadTokens = RequestBudget.estimate({
+      system: input.system,
+      messages: [{ role: "user", content: [{ type: "text", text: input.promptText }] }],
+    }).totalTokensEst
     const chunks: Message.WithParts[][] = []
     let current: Message.WithParts[] = []
+    let currentTokens = 0
 
     for (const msg of input.messages) {
-      const candidate = [...current, msg]
-      const probe = createCompactionTranscript(candidate, input.prunedToolText).render({
-        system: input.system,
-        promptText: input.promptText,
-        maxTokens: input.maxTokens,
+      const singleRendered = createCompactionTranscript([msg], input.prunedToolText).render({
+        system: [],
+        promptText: "",
+        maxTokens: 0,
         expandFields: false,
       })
-      if (probe.fits || current.length === 0) {
-        current = candidate
+      // Subtract the empty trailing prompt wrapper (~6 tokens) so per-message costs accumulate linearly.
+      const msgTokens = Math.max(1, singleRendered.totalTokens - 6)
+      if (current.length > 0 && overheadTokens + currentTokens + msgTokens > input.maxTokens) {
+        chunks.push(current)
+        current = [msg]
+        currentTokens = msgTokens
         continue
       }
-      chunks.push(current)
-      current = [msg]
+      current.push(msg)
+      currentTokens += msgTokens
     }
     if (current.length > 0) chunks.push(current)
     return chunks
@@ -839,11 +847,50 @@ export namespace SessionCompaction {
     readonly managedSubagents: ReadonlyArray<{ sessionID: string; agentID: string; status: string }>
   }
 
+  function extractApplyPatchPaths(rawInput: unknown, metadata?: unknown): string[] {
+    const paths = new Set<string>()
+    if (rawInput && typeof rawInput === "object" && !Array.isArray(rawInput)) {
+      const patchText = (rawInput as Record<string, unknown>).patchText
+      if (typeof patchText === "string" && patchText.length > 0) {
+        for (const line of patchText.split(/\r?\n/)) {
+          const match = /^\*\*\*\s+(?:(?:Add|Update|Delete)\s+File|Move to):\s*(.+?)\s*$/.exec(line)
+          if (match?.[1]) paths.add(match[1])
+        }
+      }
+    }
+    if (metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
+      const files = (metadata as Record<string, unknown>).files
+      if (Array.isArray(files)) {
+        for (const entry of files) {
+          if (typeof entry === "string" && entry) {
+            paths.add(entry)
+          } else if (entry && typeof entry === "object") {
+            const record = entry as Record<string, unknown>
+            const candidate =
+              typeof record.relativePath === "string"
+                ? record.relativePath
+                : typeof record.filePath === "string"
+                  ? record.filePath
+                  : typeof record.path === "string"
+                    ? record.path
+                    : undefined
+            if (candidate) paths.add(candidate)
+          }
+        }
+      }
+    }
+    return [...paths]
+  }
+
   function extractToolPrimaryTarget(toolName: string, rawInput: unknown): string {
     if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return toolName
     const rec = rawInput as Record<string, unknown>
     if (typeof rec.filePath === "string" && rec.filePath) return rec.filePath
     if (typeof rec.path === "string" && rec.path) return rec.path
+    if (toolName === "apply_patch") {
+      const patched = extractApplyPatchPaths(rec)
+      if (patched[0]) return patched[0]
+    }
     if (typeof rec.command === "string" && rec.command) return sliceUtf16(rec.command.trim(), 0, 120)
     if (typeof rec.pattern === "string" && rec.pattern) return rec.pattern
     if (typeof rec.url === "string" && rec.url) return rec.url
@@ -902,6 +949,10 @@ export namespace SessionCompaction {
           } else if (part.tool === "edit" || part.tool === "write") {
             if (typeof toolInput.filePath === "string" && toolInput.filePath) {
               mutatedSet.add(toolInput.filePath)
+            }
+          } else if (part.tool === "apply_patch") {
+            for (const patchedPath of extractApplyPatchPaths(toolInput, part.state.metadata)) {
+              mutatedSet.add(patchedPath)
             }
           } else if (part.tool === "bash") {
             const cmdText = typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : ""
@@ -1171,6 +1222,13 @@ export namespace SessionCompaction {
       : { head: [] }
   }
 
+  export interface CompactionPrefixContext {
+    readonly providerID: string
+    readonly modelID: string
+    readonly system0: string
+    readonly tools: Record<string, AITool>
+  }
+
   export async function process(input: {
     parentID: string
     messages: Message.WithParts[]
@@ -1183,6 +1241,7 @@ export namespace SessionCompaction {
       providerID: string
       modelID: string
     }
+    prefixContext?: CompactionPrefixContext
   }) {
     const parent = input.messages.findLast((m) => m.info.id === input.parentID)
     if (!parent || parent.info.role !== "user") {
@@ -1375,72 +1434,125 @@ export namespace SessionCompaction {
       ),
     )
 
-    const systemPrompt = await LLM.composeSystem({
-      agentID: agent.name,
-      agent: runtimeAgent,
-      model,
-      sessionID: input.sessionID,
-      system: [],
-    })
     const usableBudget = ContextBudget.usable({ config, model })
     const inputBudget = Math.max(
       MIN_COMPACTION_INPUT_TOKENS,
       Math.floor(usableBudget * COMPACTION_BUDGET_SAFETY_FACTOR),
     )
 
-    const singlePass = createCompactionTranscript(selected.head, prunedToolText).render({
-      system: systemPrompt,
-      promptText: staticPromptText,
-      maxTokens: inputBudget,
-    })
-
-    let finalMessages = singlePass.messages
-    if (!singlePass.fits) {
-      const chunkFoldPrompt =
-        "Summarize this chronological segment of conversation history concisely for progressive folding into a final continuation checkpoint. Preserve exact requirements, user corrections, identifiers, file paths, errors, and unresolved items."
-      const chunks = partitionCompactionChunks({
-        messages: selected.head,
-        prunedToolText,
-        system: systemPrompt,
-        promptText: chunkFoldPrompt,
-        maxTokens: inputBudget,
-      })
-
-      let runningDigest: string | undefined
-      try {
-        runningDigest = await foldCompactionChunksBounded({
-          chunks: chunks.slice(0, -1),
-          prunedToolText,
-          system: systemPrompt,
-          chunkFoldPrompt,
-          maxTokens: inputBudget,
-          user: userMessage,
-          agentID: agent.name,
-          agent: runtimeAgent,
-          abort: input.abort,
-          sessionID: input.sessionID,
-          model,
+    // SOTA Same-Prefix Continuation Compaction:
+    // When compacting on the same model as the live conversation turn and the
+    // active `tools + system[0] + conversation history + compaction request`
+    // fits within `inputBudget`, reuse the exact Byte-0 tool schemas, frozen
+    // `system[0]`, and raw projected messages with `toolChoice: "none"` so the
+    // provider serves the compaction pass from the warm KV prefix cache (~95-99%
+    // cache hit) instead of re-prefilling an XML-rewritten transcript from scratch.
+    let useSamePrefixRequest = false
+    let samePrefixMessages: ModelMessage[] | undefined
+    const prefixContext = input.prefixContext
+    if (
+      prefixContext &&
+      prefixContext.providerID === model.providerID &&
+      prefixContext.modelID === model.id &&
+      prefixContext.system0.trim().length > 0 &&
+      selected.head.length > 0
+    ) {
+      const prefixSourceMessages =
+        dispatchAnchorMessage && selected.head[0]?.info.id !== dispatchAnchorMessage.info.id
+          ? [dispatchAnchorMessage, ...selected.head]
+          : selected.head
+      const prefixProjected =
+        prefixSourceMessages === selected.head
+          ? projectedHead
+          : await Message.toModelProjection(prefixSourceMessages, model)
+      if (prefixProjected.messages.length > 0 && prefixProjected.messages[0]?.role === "user") {
+        const samePrefixPrompt = [
+          ...(agent.prompt ? [agent.prompt.trim(), ""] : []),
+          staticPromptText,
+          "",
+          "Respond directly with the structured plain-text continuation checkpoint only. Do not call any tools.",
+        ].join("\n")
+        const candidateMessages: ModelMessage[] = [
+          ...prefixProjected.messages,
+          { role: "user", content: [{ type: "text", text: samePrefixPrompt }] },
+        ]
+        const candidateBudget = RequestBudget.estimate({
+          system: [prefixContext.system0],
+          tools: prefixContext.tools,
+          messages: candidateMessages,
         })
-      } catch (error) {
-        const failedError = Message.fromError(error, { providerID: model.providerID })
-        await Session.updateMessage({
-          ...msg,
-          summary: false,
-          finish: "error",
-          error: failedError,
-          time: { ...msg.time, completed: Date.now() },
-        })
-        return { status: "failed", error: processFailureError(error) } satisfies ProcessFailure
+        if (candidateBudget.totalTokensEst <= inputBudget) {
+          useSamePrefixRequest = true
+          samePrefixMessages = candidateMessages
+        }
       }
+    }
 
-      const finalChunk = chunks[chunks.length - 1] ?? selected.head
-      const finalRendered = createCompactionTranscript(finalChunk, prunedToolText).render({
+    let finalMessages: ModelMessage[]
+    if (useSamePrefixRequest && samePrefixMessages) {
+      finalMessages = samePrefixMessages
+    } else {
+      const systemPrompt = await LLM.composeSystem({
+        agentID: agent.name,
+        agent: runtimeAgent,
+        model,
+        sessionID: input.sessionID,
+        system: [],
+      })
+      const singlePass = createCompactionTranscript(selected.head, prunedToolText).render({
         system: systemPrompt,
         promptText: staticPromptText,
         maxTokens: inputBudget,
-        priorDigest: runningDigest,
       })
-      finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget)
+
+      finalMessages = singlePass.messages
+      if (!singlePass.fits) {
+        const chunkFoldPrompt =
+          "Summarize this chronological segment of conversation history concisely for progressive folding into a final continuation checkpoint. Preserve exact requirements, user corrections, identifiers, file paths, errors, and unresolved items."
+        const chunks = partitionCompactionChunks({
+          messages: selected.head,
+          prunedToolText,
+          system: systemPrompt,
+          promptText: chunkFoldPrompt,
+          maxTokens: inputBudget,
+        })
+
+        let runningDigest: string | undefined
+        try {
+          runningDigest = await foldCompactionChunksBounded({
+            chunks: chunks.slice(0, -1),
+            prunedToolText,
+            system: systemPrompt,
+            chunkFoldPrompt,
+            maxTokens: inputBudget,
+            user: userMessage,
+            agentID: agent.name,
+            agent: runtimeAgent,
+            abort: input.abort,
+            sessionID: input.sessionID,
+            model,
+          })
+        } catch (error) {
+          const failedError = Message.fromError(error, { providerID: model.providerID })
+          await Session.updateMessage({
+            ...msg,
+            summary: false,
+            finish: "error",
+            error: failedError,
+            time: { ...msg.time, completed: Date.now() },
+          })
+          return { status: "failed", error: processFailureError(error) } satisfies ProcessFailure
+        }
+
+        const finalChunk = chunks[chunks.length - 1] ?? selected.head
+        const finalRendered = createCompactionTranscript(finalChunk, prunedToolText).render({
+          system: systemPrompt,
+          promptText: staticPromptText,
+          maxTokens: inputBudget,
+          priorDigest: runningDigest,
+        })
+        finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget)
+      }
     }
 
     const result = await processor.process({
@@ -1449,8 +1561,12 @@ export namespace SessionCompaction {
       agent: runtimeAgent,
       abort: input.abort,
       sessionID: input.sessionID,
-      tools: {},
-      system: [],
+      tools: useSamePrefixRequest && prefixContext ? prefixContext.tools : {},
+      ...(useSamePrefixRequest && prefixContext && Object.keys(prefixContext.tools).length > 0
+        ? { toolChoice: "none" as const }
+        : {}),
+      system: useSamePrefixRequest && prefixContext ? [prefixContext.system0] : [],
+      ...(useSamePrefixRequest ? { systemPrecomposed: true } : {}),
       messages: finalMessages,
       model,
       stopWhen: isStepCount(1),

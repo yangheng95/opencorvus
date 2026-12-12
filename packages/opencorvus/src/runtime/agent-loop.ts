@@ -318,12 +318,32 @@ export type ExecuteTurnStepInput = {
   abort: AbortSignal
 }
 
+export type BeforeTurnStepDecision<TResult = void> =
+  | {
+      kind: "execute"
+      msgs: Message.WithParts[]
+      lastUser: Message.User
+      lastFinished: Message.Assistant | undefined
+      lastFinishedRequestTokens?: Message.Assistant["tokens"]
+      acceptedInputMessageIDs: readonly string[]
+    }
+  | { kind: "continue"; resetStep?: boolean }
+  | { kind: "break"; result?: TResult }
+
 /**
  * Minimal, single-purpose lifecycle seam decoupling the core `AgentLoop`
  * microkernel from business domains (Conversation/Inbox, Orchestrator
  * Task-root activation, and Expert-Squad Workers).
  */
-export interface TurnLifecycleAdapter {
+export interface TurnLifecycleAdapter<TResult = void> {
+  beforeStep?(input: {
+    sessionID: string
+    step: number
+    abort: AbortSignal
+  }): Promise<BeforeTurnStepDecision<TResult>>
+
+  executeStep?(stepInput: ExecuteTurnStepInput): Promise<TurnStepOutcome>
+
   resolveTurnConfig(input: ExecuteTurnStepInput): Promise<TurnStepConfig | "stop">
 
   beforeTurn(input: {
@@ -340,8 +360,9 @@ export interface TurnLifecycleAdapter {
     sessionID: string
     step: number
     turn: TurnStepOutcome
+    lastUser: Message.User
     abort: AbortSignal
-  }): Promise<{ steered?: boolean } | void>
+  }): Promise<{ steered?: boolean; resetStep?: boolean } | void>
 
   shouldContinueAfterStep?(input: {
     sessionID: string
@@ -355,7 +376,7 @@ export interface TurnLifecycleAdapter {
     sessionID: string
     step: number
     lastUser: Message.User
-  }): Promise<{ continueLoop: boolean }>
+  }): Promise<{ continueLoop: boolean; resetStep?: boolean; result?: TResult }>
 }
 
 export namespace AgentLoop {
@@ -368,9 +389,9 @@ export namespace AgentLoop {
    *   5. Stream LLM + execute tools
    *   6. Run reactive compaction / request-budget validation and return `"continue"` or `"stop"`
    */
-  export async function executeStep(
+  export async function executeStep<TResult = void>(
     input: ExecuteTurnStepInput,
-    adapter: TurnLifecycleAdapter,
+    adapter: TurnLifecycleAdapter<TResult>,
   ): Promise<TurnStepOutcome> {
     let structured: unknown | undefined
     const turnConfig = await adapter.resolveTurnConfig(input)
@@ -424,8 +445,36 @@ export namespace AgentLoop {
           ? "none"
           : undefined
 
+      type BudgetRequestShape = Pick<
+        LLM.PreparedRequest,
+        "system" | "messages" | "tools" | "maxOutputTokens" | "recordValidatedBudget"
+      >
+      const sameBudgetRequest = (a: BudgetRequestShape, b: BudgetRequestShape): boolean => {
+        if (a.maxOutputTokens !== b.maxOutputTokens) return false
+        if (a.system.length !== b.system.length) return false
+        for (let i = 0; i < a.system.length; i += 1) {
+          if (a.system[i] !== b.system[i]) return false
+        }
+        if (a.messages.length !== b.messages.length) return false
+        for (let i = 0; i < a.messages.length; i += 1) {
+          if (a.messages[i] !== b.messages[i]) return false
+        }
+        const aKeys = Object.keys(a.tools)
+        const bKeys = Object.keys(b.tools)
+        if (aKeys.length !== bKeys.length) return false
+        for (let i = 0; i < aKeys.length; i += 1) {
+          const key = aKeys[i]!
+          if (bKeys[i] !== key || a.tools[key] !== b.tools[key]) return false
+        }
+        return true
+      }
+
       const requestState: {
         budget?: ReturnType<typeof estimateTurnRequestBudget>
+        preAdmissionSnapshot?: {
+          request: BudgetRequestShape
+          budget: ReturnType<typeof estimateTurnRequestBudget>
+        }
         decision?: { kind: "compact" } | { kind: "stop"; error: NonNullable<Message.Assistant["error"]> }
       } = {}
       const deferWithError = (error: NonNullable<Message.Assistant["error"]>) => {
@@ -433,16 +482,32 @@ export namespace AgentLoop {
         return false
       }
       const evaluateRequestBudget = (
-        request: Pick<LLM.PreparedRequest, "system" | "messages" | "tools" | "maxOutputTokens">,
+        request: BudgetRequestShape,
         phase: "pre-admission" | "final",
       ): boolean => {
-        const budget = estimateTurnRequestBudget({
-          system: request.system,
-          modelMessages: request.messages,
-          tools: request.tools,
-          maxOutputTokens: request.maxOutputTokens,
-        })
+        const budget =
+          phase === "final" &&
+          requestState.preAdmissionSnapshot &&
+          sameBudgetRequest(requestState.preAdmissionSnapshot.request, request)
+            ? requestState.preAdmissionSnapshot.budget
+            : estimateTurnRequestBudget({
+                system: request.system,
+                modelMessages: request.messages,
+                tools: request.tools,
+                maxOutputTokens: request.maxOutputTokens,
+              })
         requestState.budget = budget
+        if (phase === "pre-admission") {
+          requestState.preAdmissionSnapshot = {
+            request: {
+              system: [...request.system],
+              messages: [...request.messages],
+              tools: { ...request.tools },
+              maxOutputTokens: request.maxOutputTokens,
+            },
+            budget,
+          }
+        }
 
         if (phase === "final") {
           log.info("context-diagnostics", {
@@ -619,6 +684,16 @@ export namespace AgentLoop {
           }
         }
 
+        if (phase === "final") {
+          request.recordValidatedBudget?.({
+            totalTokensEst: budget.totalTokensEst,
+            systemTokensEst: budget.systemTokensEst,
+            toolSchemaTokensEst: budget.toolSchemaTokensEst,
+            messagePayloadTokensEst: budget.messagePayloadTokensEst,
+            mediaTokensEst: budget.mediaTokensEst,
+          })
+        }
+
         return true
       }
 
@@ -726,42 +801,75 @@ export namespace AgentLoop {
 
   /**
    * Run a multi-step ReAct turn loop directly on top of a `TurnLifecycleAdapter`.
-   * Standalone callers (and unit tests) can drive the full step cycle without
-   * any session host, SQLite store, or domain orchestrator.
+   * Serves as the single authoritative turn-cycle microkernel for both `SessionLoop`
+   * and standalone/unit callers without introducing any domain dependencies.
    */
-  export async function runTurnCycle(input: {
+  export async function runTurnCycle<TResult = void>(input: {
     sessionID: string
     abort: AbortSignal
-    loadMessages: () => Promise<Message.WithParts[]>
-    adapter: TurnLifecycleAdapter
+    loadMessages?: () => Promise<Message.WithParts[]>
+    adapter: TurnLifecycleAdapter<TResult>
     initialStep?: number
-  }): Promise<{ steps: number; outcome: "stop" | "aborted" }> {
+  }): Promise<{ steps: number; outcome: "stop" | "aborted"; result?: TResult }> {
     let step = input.initialStep ?? 0
     while (true) {
       if (input.abort.aborted) return { steps: step, outcome: "aborted" }
-      const msgs = await input.loadMessages()
-      const { lastUser, lastFinished, lastFinishedRequestTokens } = collectLoopState(msgs)
-      const acceptedInputMessageIDs = currentUnacceptedInputBatch(msgs, lastUser, [])
-      step++
-      const turn = await executeStep(
-        {
-          step,
+      let stepMsgs: Message.WithParts[]
+      let lastUser: Message.User
+      let lastFinished: Message.Assistant | undefined
+      let lastFinishedRequestTokens: Message.Assistant["tokens"] | undefined
+      let acceptedInputMessageIDs: readonly string[]
+      if (input.adapter.beforeStep) {
+        const decision = await input.adapter.beforeStep({
           sessionID: input.sessionID,
-          msgs,
-          lastUser,
-          lastFinished,
-          lastFinishedRequestTokens,
-          acceptedInputMessageIDs,
+          step,
           abort: input.abort,
-        },
-        input.adapter,
-      )
+        })
+        if (decision.kind === "continue") {
+          if (decision.resetStep) step = 0
+          continue
+        }
+        if (decision.kind === "break") {
+          return { steps: step, outcome: input.abort.aborted ? "aborted" : "stop", result: decision.result }
+        }
+        stepMsgs = decision.msgs
+        lastUser = decision.lastUser
+        lastFinished = decision.lastFinished
+        lastFinishedRequestTokens = decision.lastFinishedRequestTokens
+        acceptedInputMessageIDs = decision.acceptedInputMessageIDs
+      } else {
+        if (!input.loadMessages) {
+          throw new Error("AgentLoop.runTurnCycle requires either adapter.beforeStep or loadMessages")
+        }
+        stepMsgs = await input.loadMessages()
+        const state = collectLoopState(stepMsgs)
+        lastUser = state.lastUser
+        lastFinished = state.lastFinished
+        lastFinishedRequestTokens = state.lastFinishedRequestTokens
+        acceptedInputMessageIDs = currentUnacceptedInputBatch(stepMsgs, lastUser, [])
+      }
+      step++
+      const stepInput: ExecuteTurnStepInput = {
+        step,
+        sessionID: input.sessionID,
+        msgs: stepMsgs,
+        lastUser,
+        lastFinished,
+        lastFinishedRequestTokens,
+        acceptedInputMessageIDs,
+        abort: input.abort,
+      }
+      const turn = input.adapter.executeStep
+        ? await input.adapter.executeStep(stepInput)
+        : await executeStep(stepInput, input.adapter)
       const after = await input.adapter.afterStep?.({
         sessionID: input.sessionID,
         step,
         turn,
+        lastUser,
         abort: input.abort,
       })
+      if (after?.resetStep) step = 0
       const steered = after?.steered === true
       if (input.adapter.shouldContinueAfterStep) {
         const shouldContinue = await input.adapter.shouldContinueAfterStep({
@@ -781,10 +889,10 @@ export namespace AgentLoop {
         lastUser,
       })
       if (completed?.continueLoop) {
-        step = 0
+        if (completed.resetStep !== false) step = 0
         continue
       }
-      return { steps: step, outcome: "stop" }
+      return { steps: step, outcome: "stop", result: completed?.result }
     }
   }
 }

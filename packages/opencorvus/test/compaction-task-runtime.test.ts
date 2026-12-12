@@ -74,7 +74,7 @@ for (const trigger of [
           )
           .join("\n")
         const isCompactionRequest =
-          tools.length === 0 &&
+          (tools.length === 0 || body.tool_choice === "none") &&
           messageText.includes("You write a concise, self-contained natural-language continuation summary")
         const event = (delta: unknown, finish: string | null) =>
           `data: ${JSON.stringify({
