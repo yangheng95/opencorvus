@@ -557,6 +557,10 @@
   gap: var(--ui-gap-md);
 }
 
+.chat-bubble__image-strip:not(:last-child) {
+  margin-bottom: var(--ui-gap-md);
+}
+
 .msg-image-attachment {
   display: flex;
   flex: 0 0 auto;

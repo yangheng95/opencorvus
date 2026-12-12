@@ -21,7 +21,6 @@ import { Avatar } from "./Avatar"
 import { CardErrorReasonIndicator } from "./CardHeaderChrome"
 import { Card } from "./Card"
 import { CardParts } from "./CardParts"
-import { FilePart, isImageFilePart, messageAttachmentDisplayLabel } from "./FilePart"
 import { ReviewStreamSection } from "./ReviewStreamSection"
 import { storeCardNode } from "./StoreCardNode"
 import { Button } from "./ui/Button"
@@ -225,20 +224,6 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     const text = collectLatestActivityText(props.node)
     return collapsedActivityPreviewText(text, props.node.title)
   })
-  const userPartPartition = createMemo(() => {
-    // Mixed attachments need the original order. CardParts renders each file
-    // in place, with the same user thumbnails as the image-only strip.
-    if (!isUser() || props.node.parts.some((part) => part.type === "file" && !isImageFilePart(part))) {
-      return { images: [], body: props.node.parts }
-    }
-    const images = []
-    const body = []
-    for (const part of props.node.parts) {
-      if (isImageFilePart(part)) images.push(part)
-      else body.push(part)
-    }
-    return { images, body }
-  })
   const visibleChildIDs = createMemo(() => visibleChildIDsForCard(props.node))
   const answerText = createMemo(() => collectCardAnswerText(props.node))
   const hasFinalTurnOutput = createMemo(() => {
@@ -283,8 +268,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
 
   const renderBodyParts = () => (
     <CardParts
-      parts={userPartPartition().body}
-      attachmentParts={props.node.parts}
+      parts={props.node.parts}
       filePresentation={isUser() ? "thumbnail" : "content"}
       fileMessageRole={isUser() ? "user" : "assistant"}
       collapsedContextMessageIDs={props.node.collapsedContextMessageIDs}
@@ -380,14 +364,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
           <Show when={expanded()}>
             <div class="chat-bubble__body">
               <div class="chat-bubble__body-inner">
-                <Show when={userPartPartition().images.length > 0}>
-                  <div class="chat-bubble__image-strip" data-ui="message-image-attachment-strip">
-                    <For each={userPartPartition().images}>
-                      {(part) => <FilePart part={part} presentation="thumbnail" messageRole="user" displayLabel={messageAttachmentDisplayLabel(part, props.node.parts)} />}
-                    </For>
-                  </div>
-                </Show>
-                <Show when={userPartPartition().body.length > 0 || props.node.structuredResponses?.length}>{renderBodyParts()}</Show>
+                <Show when={props.node.parts.length > 0 || props.node.structuredResponses?.length}>{renderBodyParts()}</Show>
                 <Show when={props.node.reviewStream}>
                   <ReviewStreamSection reviewStream={props.node.reviewStream!} />
                 </Show>

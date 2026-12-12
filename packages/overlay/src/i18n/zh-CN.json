@@ -3826,7 +3826,7 @@
   "queue.parked_badge": "已暂停",
   "queue.lane_steer": "引导",
   "queue.steer_lane_hint": "将在当前轮次最近的步边界中途注入",
-  "queue.steer_count": "{{count}} 条引导",
+  "queue.steer_count": { "one": "其中 {{count}} 条引导", "other": "其中 {{count}} 条引导" },
   "queue.sending": "正在加入队列…",
   "queue.resume_all": "全部继续",
   "queue.clear_all": "清空",

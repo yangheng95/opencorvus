@@ -2205,7 +2205,9 @@ Parallel uploads publish accepted references in registration order within the
 current selection. A failed or discarded predecessor releases its position.
 The same live token collection owns ordering, capacity checks at publication
 and the indexing indicator. Composer and message image thumbnails preserve
-the entire frame, including document edges.
+the entire frame, including document edges. Adjacent user Messages can
+share a bubble. Each image strip belongs to exactly one Message and stays
+with its text. Mixed file types keep their submitted attachment order.
 Batch capacity feedback is presented when the input is accepted, before awaiting
 its parallel uploads. The already-known file limit belongs to that input rather
 than to the workspace selected when its final upload happens to complete.

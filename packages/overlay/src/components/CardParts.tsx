@@ -1,4 +1,4 @@
-import { Index, Switch, Match, Show, createMemo, type JSX } from "solid-js"
+import { For, Index, Switch, Match, Show, createMemo, type JSX } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import {
   LOCAL_FILE_CONTEXT_METADATA_KEY,
@@ -12,6 +12,7 @@ import { PermissionRequestContent } from "./PermissionRequestContent"
 import { QuestionRequestContent } from "./QuestionRequestContent"
 import {
   FilePart,
+  isImageFilePart,
   messageAttachmentDisplayLabel,
   type FilePartMessageRole,
   type FilePartPresentation,
@@ -507,12 +508,29 @@ function ChronologicalCollapsedParts(props: PartCollectionProps & { runs: Messag
 }
 
 function PartCollection(props: PartCollectionProps) {
-  const runs = createMemo(() => partitionMessagePartRenderRuns(props.parts, Boolean(props.collapseWorkDetails)))
+  // A bubble can contain several user messages. Group images only within
+  // their own message, keeping mixed attachments in the submitted order.
+  const images = createMemo(() => {
+    if (props.fileMessageRole !== "user") return []
+    const files = props.parts.filter((part) => part.type === "file")
+    return files.every(isImageFilePart) ? files : []
+  })
+  const body = createMemo(() => images().length ? props.parts.filter((part) => part.type !== "file") : props.parts)
+  const runs = createMemo(() => partitionMessagePartRenderRuns(body(), Boolean(props.collapseWorkDetails)))
 
   return (
-    <Show when={Boolean(props.collapseWorkDetails)} fallback={<BodyParts {...props} />}>
-      <ChronologicalCollapsedParts {...props} runs={runs()} />
-    </Show>
+    <>
+      <Show when={images().length}>
+        <div class="chat-bubble__image-strip" data-ui="message-image-attachment-strip">
+          <For each={images()}>
+            {(part) => <FilePart part={part} presentation="thumbnail" messageRole="user" displayLabel={props.attachmentLabel(part)} />}
+          </For>
+        </div>
+      </Show>
+      <Show when={Boolean(props.collapseWorkDetails)} fallback={<BodyParts {...props} parts={body()} />}>
+        <ChronologicalCollapsedParts {...props} parts={body()} runs={runs()} />
+      </Show>
+    </>
   )
 }
 
@@ -616,7 +634,6 @@ function RenderDisplayGroupList(props: PartCollectionProps & {
 /** Render a card without splitting transcript ownership. Context delegation
  * changes only the default disclosure state of the matching message runs. */
 export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "attachmentLabel"> & {
-  attachmentParts?: CardNode["parts"]
   collapsedContextMessageIDs?: string[]
   compactionContextMessageIDs?: string[]
   messageFailures?: CardNode["messageFailures"]
@@ -625,7 +642,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
 }) {
   const displayParts = createMemo(() => props.parts)
   const contextSources = createMemo(() => sourceParts(displayParts()))
-  const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, props.attachmentParts ?? props.parts)
+  const attachmentLabel = (part: MessageFilePart) => messageAttachmentDisplayLabel(part, props.parts)
   const streamingTextPart = createMemo(() => trailingLiveTextPart(displayParts(), props.streaming))
   const turnFold = createMemo(() =>
     resolveTurnProcessFold({

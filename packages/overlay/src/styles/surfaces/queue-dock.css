@@ -38,7 +38,8 @@
   display: flex;
   align-items: center;
   gap: var(--ui-gap-sm);
-  flex: 1 1 auto;
+  /* The list opens upwards. Keep this target clear of the last row's actions. */
+  flex: 0 1 auto;
   min-width: 0;
   min-height: calc(28px * var(--ui-scale));
   padding: 0;
@@ -66,7 +67,8 @@
   cursor: default;
 }
 
-.oc-queue-dock__lead {
+.oc-queue-dock__lead,
+.oc-queue-dock__chevron {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -77,19 +79,6 @@
 .oc-queue-dock__count {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-
-.oc-queue-dock__chevron {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  margin-left: auto;
-  color: var(--text-muted);
-}
-
-.oc-queue-dock[data-parked="true"] .oc-queue-dock__chevron {
-  margin-left: 0;
 }
 
 .oc-queue-dock__parked-actions {

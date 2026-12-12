@@ -3827,7 +3827,7 @@
   "queue.parked_badge": "Paused",
   "queue.lane_steer": "Steer",
   "queue.steer_lane_hint": "Queued to steer the current turn at the next step boundary",
-  "queue.steer_count": "{{count}} steer",
+  "queue.steer_count": { "one": "{{count}} steering message", "other": "{{count}} steering messages" },
   "queue.sending": "Queueing…",
   "queue.resume_all": "Resume all",
   "queue.clear_all": "Clear",

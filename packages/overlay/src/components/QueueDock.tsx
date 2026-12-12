@@ -552,7 +552,7 @@ export function QueueDock(props: QueueDockProps) {
                 </Show>
                 <Show when={!parked() && nextStep().length > 0}>
                   <Badge tone="accent" size="sm" class="oc-queue-dock__lane-badge">
-                    {t("queue.steer_count", {
+                    {tc("queue.steer_count", nextStep().length, {
                       count: new Intl.NumberFormat(localeTag()).format(nextStep().length),
                     })}
                   </Badge>
