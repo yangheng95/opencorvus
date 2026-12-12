@@ -1035,13 +1035,15 @@ response issues。唯一 problems 数组按数据源记录 request failure 与 c
 固定 profile Task 协调面；它不声明领域 workflow、Expert Squad 偏好、自动选择、隐藏状态、alias 或
 fallback。项目与 user-global Mission Skill 继续通过同一严格 catalog 添加更具体的显式编排合同。
 
-## Language Server Protocol removal
+## Language Server Protocol
 
-Language Server Protocol（LSP）子系统已删除：生产代码没有 LSP client、server supervisor、language catalog、
-tool、permission、feature flag、Project state、Execution Capsule descriptor field 或公开 HTTP route。严格配置会拒绝
-`lsp` 键，旧的 disable/experimental 环境变量不再存在。Session Message 继续拥有通用 `Range` 数据结构；该结构位于
-`session/range.ts`，不代表或启动语言服务。保留的 VS Code protocol package 只允许作为其他产品依赖的传递依赖，
-不得重新投影为 OpenCorvus LSP 能力。
+Language Server Protocol（LSP，语言服务器协议）由 `src/lsp/` 管理。代码智能工具按目标文件查询定义、引用、
+悬浮信息、符号或诊断，Write/Edit 可在写入后读取诊断。应用通过 `lsp` 配置解析匹配扩展名且可用的本机服务命令，
+按工作区和服务器标识共享进程。编辑后诊断复用活跃服务，或按项目显式配置启动对应服务。
+
+同一工作区的并发首次调用共享一次进程启动和协议握手。空闲回收使用该工作区配置的期限，客户端完成初始化且
+协议请求与诊断等待均已结算后才开始计算空闲时间。进程退出结算当前调用，下次查询可重新按需启动；工作区
+实例释放会处置其客户端并回收物理进程。
 
 ## MCP —— Model Context Protocol
 

@@ -168,7 +168,8 @@ function ensureIdleSweep() {
   sweepIntervalMs = targetInterval
   sweepTimer = setInterval(() => {
     for (const [key, entry] of activeClients.entries()) {
-      if (entry.client.isClosed || entry.client.idleMs >= entry.idleTimeoutMs) {
+      const idleMs = entry.client.idleMs
+      if (entry.client.isClosed || (idleMs !== undefined && idleMs >= entry.idleTimeoutMs)) {
         activeClients.delete(key)
         void entry.client.dispose().catch(() => undefined)
       }
@@ -199,7 +200,8 @@ async function getOrStartClient(input: {
     ensureIdleSweep()
     try {
       await existing.client.ready()
-      return existing.client
+      if (activeClients.get(key) === existing && !existing.client.isClosed) return existing.client
+      return undefined
     } catch {
       return undefined
     }
@@ -211,14 +213,16 @@ async function getOrStartClient(input: {
     env: spec.env,
     initializationOptions: spec.initializationOptions,
   })
-  activeClients.set(key, { client, idleTimeoutMs })
+  const entry = { client, idleTimeoutMs }
+  activeClients.set(key, entry)
   registerWorkspaceForInstanceCleanup(input.workspaceRoot)
   ensureIdleSweep()
   try {
     await client.ready()
-    return client
+    if (activeClients.get(key) === entry && !client.isClosed) return client
+    return undefined
   } catch (error) {
-    activeClients.delete(key)
+    if (activeClients.get(key) === entry) activeClients.delete(key)
     if (activeClients.size === 0) stopIdleSweep()
     await client.dispose().catch(() => undefined)
     log.warn("failed to initialize LSP server", {

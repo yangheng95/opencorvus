@@ -108,6 +108,7 @@ export class LspClient {
   private exited = false
   private disposePromise?: Promise<void>
   private lastActivityAt = Date.now()
+  private initialized = false
   private initializedPromise: Promise<void>
 
   constructor(options: LspClientOptions) {
@@ -208,13 +209,15 @@ export class LspClient {
     }
 
     await this.initialize(initializationOptions)
+    this.initialized = true
   }
 
   get isClosed(): boolean {
     return this.closed
   }
 
-  get idleMs(): number {
+  get idleMs(): number | undefined {
+    if (!this.initialized || this.pending.size > 0 || this.diagnosticWaiters.size > 0) return undefined
     return Date.now() - this.lastActivityAt
   }
 
@@ -282,6 +285,7 @@ export class LspClient {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        this.lastActivityAt = Date.now()
         reject(new Error(`LSP request '${method}' timed out after ${timeoutMs}ms`))
       }, timeoutMs)
       this.pending.set(id, {
@@ -353,11 +357,7 @@ export class LspClient {
         const params = message.params as { uri?: string; diagnostics?: LspDiagnostic[] }
         if (typeof params.uri === "string" && Array.isArray(params.diagnostics)) {
           this.diagnosticsByUri.set(params.uri, params.diagnostics)
-          const waiters = this.diagnosticWaiters.get(params.uri)
-          if (waiters) {
-            for (const notify of waiters) notify()
-            waiters.clear()
-          }
+          for (const notify of this.diagnosticWaiters.get(params.uri) ?? []) notify()
         }
       }
     }
@@ -371,9 +371,8 @@ export class LspClient {
       pending.reject(reason)
     }
     this.pending.clear()
-    for (const [, waiters] of this.diagnosticWaiters) {
+    for (const waiters of this.diagnosticWaiters.values()) {
       for (const notify of waiters) notify()
-      waiters.clear()
     }
   }
 
@@ -409,14 +408,13 @@ export class LspClient {
   async waitForDiagnostics(uri: string, timeoutMs = 400): Promise<LspDiagnostic[]> {
     if (this.closed) return []
     await new Promise<void>((resolve) => {
-      let waiters = this.diagnosticWaiters.get(uri)
-      if (!waiters) {
-        waiters = new Set()
-        this.diagnosticWaiters.set(uri, waiters)
-      }
+      const waiters = this.diagnosticWaiters.get(uri) ?? new Set<() => void>()
+      this.diagnosticWaiters.set(uri, waiters)
       const done = () => {
         clearTimeout(timer)
-        waiters?.delete(done)
+        waiters.delete(done)
+        if (waiters.size === 0) this.diagnosticWaiters.delete(uri)
+        this.lastActivityAt = Date.now()
         resolve()
       }
       const timer = setTimeout(done, timeoutMs)

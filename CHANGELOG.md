@@ -53,7 +53,7 @@
 - 工作台和归档搜索使用统一的任务更新时间排序，分页可以继续读取其余项目。
 - 全权模式下，浏览器、电脑及专家团提供的 MCP（Model Context Protocol，模型上下文协议）工具通过统一的执行权限路径保留回执，支持既有的中断恢复。
 - Linux RPM 安装包使用原生预发布版本顺序，支持从 Beta 升级到同版本正式包。桌面运行时的 Cookie 库升级到 0.18.3。
-- 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
+- 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期和事件流结束后的监听清理。语言服务器共享并发启动，并在握手、查询或诊断完成后才按空闲期限回收。
 - 表格生成合并同表列宽回查，减少原生进程反复冷启动；Office 渲染记录真实完成阶段。原生验收保留失败输入并覆盖完整四阶段生命周期，生产资源限制保持。
 - 项目记忆中的待送达请求或其他会话目标只作为背景；本轮执行以实际送达对话和执行合同为准。
 - 定时触发历史区分不可变创建时间 createdAt 与实际首次执行 startedAt；尚未执行时 startedAt 为 null，重试保留首次尝试时间，多个目标保留各自运行时间。
@@ -133,7 +133,7 @@
 - Use the same task update time for sorting and pagination across Work Ledger and Archive search.
 - Preserve execution receipts and interruption recovery for browser, computer and Expert Squad Model Context Protocol (MCP) tools in Full access mode.
 - Encode prerelease versions in Linux RPM metadata so the matching stable package sorts after the Beta. Update the desktop runtime's cookie library to 0.18.3.
-- Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.
+- Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes and event-stream listener cleanup. Language servers share concurrent startup and become eligible for idle shutdown after handshakes, queries and diagnostic waits settle.
 - Batch column-width readback per worksheet to reduce repeated native cold starts, and report actual completed Office-rendering stages. Native qualification retains failure inputs and budgets the complete four-stage lifecycle while keeping production resource limits.
 - Treat remembered pending inputs and other sessions' goals as background. The delivered conversation and execution contract establish the current turn's work.
 - Separate immutable Fire creation time, createdAt, from its first actual execution, startedAt. Unstarted fires return null; retries retain the first attempt, and target runs retain their own timestamps.
