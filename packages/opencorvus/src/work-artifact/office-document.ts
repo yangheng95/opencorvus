@@ -5,6 +5,7 @@ import path from "node:path"
 import z from "zod"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
+import { CanonicalUrl, OfficeSourceInput } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as HexColor, OfficeMergeRow } from "./office-table"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import {
@@ -47,8 +48,7 @@ function sheetHeaderRow(sheet: { title?: string; subtitle?: string }): number {
   return 1 + (sheet.title ? 1 : 0) + (sheet.subtitle ? 1 : 0)
 }
 
-const Profile = z.enum(["office.document@1", "office.spreadsheet@1"])
-const CanonicalUrl = z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
+const Profile = OfficeSourceInput.shape.profile.extract(["office.document@1", "office.spreadsheet@1"])
 const Digest = z.string().regex(/^[a-f0-9]{64}$/)
 const Text = officeXmlText().max(8_000)
 const OfficeNumberFormat = z.enum([
@@ -1391,7 +1391,7 @@ export const AuthorOfficeInput = z.discriminatedUnion("profile", [
   AuthorOfficeDocumentInput,
   AuthorOfficeSpreadsheetInput,
 ])
-export const InspectOfficeInput = z.object({ profile: Profile, source_url: CanonicalUrl }).strict()
+const InspectOfficeInput = OfficeSourceInput.extend({ profile: Profile })
 export const DeliverOfficeInput = z
   .object({
     profile: Profile,

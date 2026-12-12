@@ -5,7 +5,7 @@ import { asSchema, jsonSchema } from "ai"
 import { materializeToolExecutionInput } from "../src/provider/tool-execution-input"
 import { ProviderSchema } from "../src/provider/schema"
 import type { Provider } from "../src/provider/provider"
-import { WorkArtifactAuthorTool } from "../src/tool/work-artifact"
+import { WorkArtifactAuthorTool, WorkArtifactInspectTool, WorkArtifactValidateTool } from "../src/tool/work-artifact"
 
 const target = z
   .object({
@@ -66,6 +66,28 @@ test("preserves a real nullable value in a nested discriminated object branch", 
       }),
     ),
   ).toEqual({ kind: "data", options: { value: null } })
+})
+
+test("Office source tools expose the same flat input to strict models and canonical execution", async () => {
+  const model = {
+    id: "gpt-6.2-sol",
+    providerID: "openai",
+    api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
+  } as Provider.Model
+  for (const tool of [WorkArtifactInspectTool, WorkArtifactValidateTool]) {
+    const { parameters } = await tool.init()
+    const prepared = asSchema(ProviderSchema.input(model, parameters))
+    const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+    for (const value of [
+      { profile: "office.document@1", source_url: "/attachment/project/report.docx" },
+      { profile: "office.spreadsheet@1", source_url: "/attachment/project/records.xlsx" },
+      { profile: "office.presentation@1", source_url: "/attachment/project/briefing.pptx" },
+    ]) {
+      expect(validate(value), JSON.stringify(validate.errors)).toBe(true)
+      expect(await prepared.validate!(value)).toEqual({ success: true, value })
+      expect(parameters.parse(value)).toEqual(value)
+    }
+  }
 })
 
 test("materializes the production Office author default locale and literal blank cells", async () => {

@@ -828,7 +828,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX沿用实际HTML标题语义和完成分页，通过同一tagged/outline浏览器PDF出口保留标题目录及实际目的页，
   renderer收据为layout@4；同一renderer的PPTX结果版本追加pptx-layout@1，PPTX收据仍以原source/runtime/完整render引用绑定。
   历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@29。paragraphs 的文字条目可选page_break_before。
+  当前组合工具声明修订为 work-artifact-office@30。检查和验证在三类档案上共用平铺的
+  `profile` 和 `source_url`，模型直接检查与脚本只读检查的参数一致。
+  paragraphs 的文字条目可选 page_break_before。
   三类 Office 计划中，cell_styles 的行号从数据首行 1 起算，列号从 1 起算。
   文档及演示文稿的 merges 从表头 1 起算。越界样式注明字段位置、实际输入与可用行列数。
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），

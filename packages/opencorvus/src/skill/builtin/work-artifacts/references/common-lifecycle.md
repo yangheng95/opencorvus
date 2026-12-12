@@ -16,10 +16,11 @@
     inspect its `children` for native objects and `report.notes[i]` for notes.
     For a table, follow its `children` to the rows and each row's `children`
     to the cells. Compare each cell's `text` and `path` against the source.
-  - Word has `data.paragraphs` and `data.tables`. Each table has `rows` with
-    `cells` in reading order.
-  - Excel has `data.dateSystem` and `data.sheets`. Read each sheet's `cells`
-    by `address` for values and formulas, and `charts` for series and ranges.
+  - Word table cells are strings in reading order. Read the text directly as
+    `data.tables[t].rows[r].cells[c]`. Paragraphs use `data.paragraphs[i].text`.
+  - Excel has `data.dateSystem` and `data.sheets`. Match each sheet's `cells`
+    by `address`, then read `value` and any `formula`. Use `charts` for series
+    and ranges.
 - Validate the exact authored attachment. Preserve the returned validation
   receipt with its source, runtime, and render digests.
 - Review the actual fresh renders. A successful command, zero issue count,

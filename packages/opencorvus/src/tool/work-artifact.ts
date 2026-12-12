@@ -3,7 +3,6 @@ import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "@/prompt/fragments
 import {
   AuthorWorkArtifactInput as AuthorPresentationInput,
   DeliverWorkArtifactInput as DeliverPresentationInput,
-  InspectWorkArtifactInput as InspectPresentationInput,
   authorWorkArtifactPresentation,
   defaultWorkArtifactPresentationDependencies,
   inspectWorkArtifactPresentation,
@@ -16,10 +15,10 @@ import {
   prepareAuthorizedWorkArtifactPresentationDeliverable,
 } from "@/work-artifact/validation-authority"
 import { WorkArtifactProfileRegistry } from "@/work-artifact/profile-registry"
+import { OfficeSourceInput } from "@/work-artifact/office-source"
 import {
   AuthorOfficeInput,
   DeliverOfficeInput,
-  InspectOfficeInput,
   authorOfficeArtifact,
   inspectOfficeArtifact,
   validateOfficeArtifact,
@@ -27,17 +26,15 @@ import {
 import z from "zod"
 
 const AuthorWorkArtifactInput = z.union([AuthorPresentationInput, AuthorOfficeInput])
-const InspectWorkArtifactInput = z.union([InspectPresentationInput, InspectOfficeInput])
 const DeliverWorkArtifactInput = z.union([DeliverPresentationInput, DeliverOfficeInput])
-const ValidateWorkArtifactInput = InspectWorkArtifactInput
 
 export function createWorkArtifactTools(
   dependencies: WorkArtifactPresentationDependencies = defaultWorkArtifactPresentationDependencies,
 ) {
-  const inspect = Tool.define<typeof InspectWorkArtifactInput, Record<string, unknown>>("work_artifact_inspect", {
+  const inspect = Tool.define<typeof OfficeSourceInput, Record<string, unknown>>("work_artifact_inspect", {
     description:
-      "Inspect one canonical Work Artifact without mutation. Qualified profiles accept PPTX, DOCX or XLSX canonical attachments and return package safety facts plus actual native content. PPTX content includes the presentation, slides and elements with native paths, text and format (including geometry and typography); use these paths to locate validation findings in the actual source. PPTX notes is a plain-text array in slide order, read from the actual source; a page without notes has an empty string. DOCX includes paragraphs and tables; XLSX content.data.dateSystem is 1900 or 1904; interpret numeric date cells using that original workbook date system alongside cell values, types and number formats. XLSX also includes actual native charts with geometry, series values and source-cell references. Raw commands, XML, shell text, filesystem paths, and remote URLs are not accepted.",
-    parameters: InspectWorkArtifactInput,
+      "Inspect one canonical Work Artifact without mutation. Qualified profiles accept PPTX, DOCX or XLSX canonical attachments and return package safety facts plus actual native content. PPTX content includes the presentation, slides and elements with native paths, text and format (including geometry and typography); use these paths to locate validation findings in the actual source. PPTX notes is a plain-text array in slide order, read from the actual source; a page without notes has an empty string. DOCX has content.data.paragraphs and content.data.tables[].rows[].cells (each cell is a string). XLSX content.data.sheets[].cells use address, value and optional formula. XLSX content.data.dateSystem is 1900 or 1904; interpret numeric date cells using that original workbook date system alongside cell values, types and number formats. XLSX also includes actual native charts with geometry, series values and source-cell references. Raw commands, XML, shell text, filesystem paths, and remote URLs are not accepted.",
+    parameters: OfficeSourceInput,
     async execute(args, ctx) {
       if (args.profile !== "office.presentation@1") {
         const inspected = await inspectOfficeArtifact({
@@ -141,10 +138,10 @@ export function createWorkArtifactTools(
     },
   })
 
-  const validate = Tool.define<typeof ValidateWorkArtifactInput, Record<string, unknown>>("work_artifact_validate", {
+  const validate = Tool.define<typeof OfficeSourceInput, Record<string, unknown>>("work_artifact_validate", {
     description:
       "Validate one canonical Work Artifact and return a digest-bound receipt. Inspects the Office package, runs OfficeCLI validation and issue inspection, and freshly renders every slide, document page or worksheet to PNG. DOCX/XLSX also return a derived PDF preview. XLSX preview validation supports the 1900 date system; a 1904 source returns unsupported_preview_date_system while inspect retains its original cells and dateSystem. Inspect every render; command success is not visual acceptance.",
-    parameters: ValidateWorkArtifactInput,
+    parameters: OfficeSourceInput,
     async execute(args, ctx) {
       if (args.profile !== "office.presentation@1") {
         const validated = await validateOfficeArtifact({

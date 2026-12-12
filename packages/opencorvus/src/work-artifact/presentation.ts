@@ -27,6 +27,7 @@ import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manif
 import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
+import { CanonicalUrl, OfficeSourceInput } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as Color, OfficeMergeRow } from "./office-table"
 import { PRESENTATION_NOTES_MAX_CHARACTERS } from "@/interactive-artifact/schema"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
@@ -246,7 +247,7 @@ const TableElement = BaseElement.extend({
 
 const PictureElement = BaseElement.extend({
   kind: z.literal("picture"),
-  source_url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
+  source_url: CanonicalUrl,
   alt: officeXmlText().trim().min(1).max(500),
   crop: z
     .string()
@@ -489,20 +490,13 @@ export const AuthorWorkArtifactInput = z
   .strict()
 export type AuthorWorkArtifactInput = z.output<typeof AuthorWorkArtifactInput>
 
-export const InspectWorkArtifactInput = z
-  .object({
-    profile: z.literal("office.presentation@1"),
-    source_url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
-  })
-  .strict()
-
-export const ValidateWorkArtifactInput = InspectWorkArtifactInput
+const PresentationSourceInput = OfficeSourceInput.extend({ profile: z.literal("office.presentation@1") })
 
 const RenderReference = z
   .object({
     slide: z.number().int().positive(),
     sha: z.string().regex(/^[a-f0-9]{64}$/),
-    url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
+    url: CanonicalUrl,
     mime: z.literal("image/png"),
     size: z.number().int().positive(),
     filename: z.string().trim().min(1),
@@ -522,7 +516,7 @@ const ValidationReceiptPayload = z
   .object({
     schema_version: z.literal(1),
     profile: z.literal("office.presentation@1"),
-    source_url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
+    source_url: CanonicalUrl,
     source_sha: z.string().regex(/^[a-f0-9]{64}$/),
     runtime: RuntimeReceiptIdentity,
     resource_usage: z
@@ -539,7 +533,7 @@ const ValidationReceiptPayload = z
           .object({
             slide: z.number().int().positive(),
             sha: z.string().regex(/^[a-f0-9]{64}$/),
-            url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
+            url: CanonicalUrl,
           })
           .strict(),
       )
@@ -559,8 +553,8 @@ export const DeliverWorkArtifactInput = z
   .object({
     profile: z.literal("office.presentation@1"),
     title: z.string().trim().min(1).max(160),
-    source_url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
-    validation_receipt_url: z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/),
+    source_url: CanonicalUrl,
+    validation_receipt_url: CanonicalUrl,
     validation_receipt_sha: z.string().regex(/^[a-f0-9]{64}$/),
     slides: z
       .array(
@@ -1926,7 +1920,7 @@ export async function inspectWorkArtifactPresentation(input: {
   dependencies?: WorkArtifactPresentationDependencies
 }): Promise<{ source: AttachmentStore.Reference; inspection: PptxInspection; content: Record<string, unknown>; notes: string[] }> {
   const startedAt = performance.now()
-  const parsed = InspectWorkArtifactInput.parse(input.raw)
+  const parsed = PresentationSourceInput.parse(input.raw)
   const limits = WorkArtifactProfileRegistry.require(parsed.profile).limits
   const deadline = startedAt + limits.wallClockMs
   const currentProjectID = projectID(input.extra)
@@ -2012,7 +2006,7 @@ export async function validateWorkArtifactPresentation(input: {
   receipt: WorkArtifactValidationReceipt
 }> {
   const operationStartedAt = performance.now()
-  const parsed = ValidateWorkArtifactInput.parse(input.raw)
+  const parsed = PresentationSourceInput.parse(input.raw)
   const dependencies = input.dependencies ?? defaultWorkArtifactPresentationDependencies
   const operationLimits = WorkArtifactProfileRegistry.require(parsed.profile).limits
   const operationDeadline = input.deadline ?? operationStartedAt + operationLimits.wallClockMs
