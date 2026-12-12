@@ -384,6 +384,10 @@ describe("durable cross-process Session prompt ownership", () => {
     const runtime = await createManagedTemporaryDirectory(processRoot, "session-prompt-summary-runtime-")
     const barrier = await createManagedTemporaryDirectory(processRoot, "session-prompt-summary-barrier-")
     const provider = startStreamingProvider()
+    const compactionProviderRequests = () =>
+      provider.promptRequests().filter((request) =>
+        JSON.stringify(request.body).includes("natural-language continuation summary as an ordinary assistant message."),
+      )
     const worker = path.join(import.meta.dir, "..", "fixture", "session-prompt-owner-process-worker.ts")
     const environment = { ...process.env, OPENCORVUS_HOME: runtime }
     const children: ReturnType<typeof Bun.spawn>[] = []
@@ -515,6 +519,11 @@ describe("durable cross-process Session prompt ownership", () => {
       )
       await fs.writeFile(path.join(barrier, "summary-manual-repeat.start"), "start")
       await waitFor(
+        () => compactionProviderRequests().length === 2,
+        "The new manual control did not start compacting the first checkpoint's retained tail",
+      )
+      compactionProviderRequests()[1]!.release()
+      await waitFor(
         async () =>
           Boolean(await fs.stat(path.join(barrier, "summary-manual-repeat.response.json")).catch(() => undefined)),
         "Repeated manual summary did not settle from its exact durable control receipt",
@@ -541,16 +550,17 @@ describe("durable cross-process Session prompt ownership", () => {
         async () => Boolean(await fs.stat(path.join(barrier, "summary-auto-repeat.ready")).catch(() => undefined)),
         "Repeated automatic summary worker did not initialize",
       )
+      const autoPromptStart = provider.promptRequests().length
       await fs.writeFile(path.join(barrier, "summary-auto-repeat.start"), "start")
       await waitFor(
         async () =>
           Boolean(await fs.stat(path.join(barrier, "summary-auto-repeat.response.json")).catch(() => undefined)),
         "Repeated auto summary did not settle from its exact durable control receipt",
       )
-      while (autoRepeat.exitCode === null) {
-        for (const request of provider.promptRequests().slice(2)) request.release()
-        await Bun.sleep(10)
-      }
+      await waitFor(() => {
+        for (const request of provider.promptRequests().slice(autoPromptStart)) request.release()
+        return autoRepeat.exitCode !== null
+      }, "Repeated automatic summary worker did not finish its continuation")
       const repeatedAuto = await read(autoRepeat)
 
       const nextMessageID = Identifier.ascending("message")
@@ -569,14 +579,6 @@ describe("durable cross-process Session prompt ownership", () => {
       const nextReply = await read(nextInput)
       expect(nextReply).toMatchObject({ status: 200, parentID: nextMessageID, accepted: [nextMessageID], finish: "stop" })
 
-      const compactionProviderRequests = () =>
-        provider
-          .promptRequests()
-          .filter((request) =>
-            JSON.stringify(request.body).includes(
-              "natural-language continuation summary as an ordinary assistant message.",
-            ),
-          )
       const secondManual = spawn("summarize", sessionID, "-", "summary-second-manual", "summarize new material")
       await waitFor(
         async () => Boolean(await fs.stat(path.join(barrier, "summary-second-manual.ready")).catch(() => undefined)),
@@ -584,10 +586,10 @@ describe("durable cross-process Session prompt ownership", () => {
       )
       await fs.writeFile(path.join(barrier, "summary-second-manual.start"), "start")
       await waitFor(
-        () => compactionProviderRequests().length === 2,
-        "Second real compaction did not reach the Provider for its new post-summary material",
+        () => compactionProviderRequests().length === 3,
+        "Compaction did not reach the Provider for the new post-summary material",
       )
-      compactionProviderRequests()[1]!.release()
+      compactionProviderRequests()[2]!.release()
       await waitFor(
         async () =>
           Boolean(await fs.stat(path.join(barrier, "summary-second-manual.response.json")).catch(() => undefined)),
@@ -613,7 +615,8 @@ describe("durable cross-process Session prompt ownership", () => {
         .map((row: any) => ({ id: row.id, kind: row.kind, ...JSON.parse(row.payload) }))
       sqlite.close()
       const firstSummaryID = String(summaryControlReceipts[0]?.result_summary_message_id)
-      const secondSummaryID = String(summaryControlReceipts[3]?.result_summary_message_id)
+      const retainedTailSummaryID = String(summaryControlReceipts[1]?.result_summary_message_id)
+      const newMaterialSummaryID = String(summaryControlReceipts[3]?.result_summary_message_id)
       expect({
         compactionProviderRequests: compactionProviderRequests().length,
         summarized,
@@ -623,23 +626,32 @@ describe("durable cross-process Session prompt ownership", () => {
         summaryIDs: summaries.map((message: any) => message.id).sort(),
         summaryControlReceipts,
       }).toEqual({
-        compactionProviderRequests: 2,
+        compactionProviderRequests: 3,
         summarized: { status: 200, summarized: true },
         repeatedAuto: { status: 200, summarized: true },
         repeatedManual: { status: 200, summarized: true },
         secondManualResult: { status: 200, summarized: true },
-        summaryIDs: [firstSummaryID, secondSummaryID].sort(),
+        summaryIDs: [firstSummaryID, retainedTailSummaryID, newMaterialSummaryID].sort(),
         summaryControlReceipts: [
-          expect.objectContaining({ kind: "manual_summarize", result_summary_message_id: firstSummaryID }),
-          expect.objectContaining({ kind: "manual_summarize", result_summary_message_id: firstSummaryID }),
-          expect.objectContaining({ kind: "compaction_request", result_summary_message_id: firstSummaryID }),
-          expect.objectContaining({ kind: "manual_summarize", result_summary_message_id: secondSummaryID }),
+          expect.objectContaining({
+            kind: "manual_summarize", source_user_message_id: messageID, result_summary_message_id: firstSummaryID,
+          }),
+          expect.objectContaining({
+            kind: "manual_summarize", source_user_message_id: messageID, result_summary_message_id: retainedTailSummaryID,
+          }),
+          expect.objectContaining({
+            kind: "compaction_request", source_user_message_id: messageID, result_summary_message_id: retainedTailSummaryID,
+          }),
+          expect.objectContaining({
+            kind: "manual_summarize", source_user_message_id: nextMessageID, result_summary_message_id: newMaterialSummaryID,
+          }),
         ],
       })
-      expect(new Set([firstSummaryID, secondSummaryID]).size).toBe(2)
+      expect(new Set([firstSummaryID, retainedTailSummaryID, newMaterialSummaryID]).size).toBe(3)
       expect(summaries).toEqual([
-        expect.objectContaining({ parentID: messageID, finish: "stop", summary: true }),
-        expect.objectContaining({ parentID: nextMessageID, finish: "stop", summary: true }),
+        expect.objectContaining({ id: firstSummaryID, parentID: messageID, finish: "stop", summary: true }),
+        expect.objectContaining({ id: retainedTailSummaryID, parentID: messageID, finish: "stop", summary: true }),
+        expect.objectContaining({ id: newMaterialSummaryID, parentID: nextMessageID, finish: "stop", summary: true }),
       ])
 
       await fs.writeFile(path.join(barrier, "summary-owner.exit"), "exit")
