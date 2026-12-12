@@ -730,7 +730,7 @@
 }
 
 .composer-toolbar-options[data-presentation="icons"]
-  :is(.composer-intent-select, .composer-reference-selector, .composer-model-selector) {
+  :is(.composer-intent-select, .composer-reference-selector) {
   flex: 0 0 auto;
 }
 

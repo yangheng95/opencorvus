@@ -277,13 +277,18 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
 
   const locale = createMemo(() => localeTag())
   const liveRunning = createMemo(() => snapshot().activeAgentCount > 0)
+  const runningCountText = createMemo(() => liveRunning()
+    ? tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
+        count: snapshot().activeAgentCount.toLocaleString(locale()),
+      })
+    : "")
 
   const activityCountsText = createMemo(() => {
     const diag = sessionContext()
     if (!diag) return ""
     return t("floating_hud.stats_counts", {
-      turns: tc("floating_hud.turns_count", diag.userMessages, { count: diag.userMessages }),
-      steps: tc("floating_hud.steps_count", diag.assistantMessages, { count: diag.assistantMessages }),
+      turns: tc("floating_hud.turns_count", diag.userMessages, { count: diag.userMessages.toLocaleString(locale()) }),
+      steps: tc("floating_hud.steps_count", diag.assistantMessages, { count: diag.assistantMessages.toLocaleString(locale()) }),
     })
   })
 
@@ -372,20 +377,18 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
             class="oc-stat-pill"
             data-ui="floating-status-hud-activity"
             data-running={String(liveRunning())}
-            aria-label={activityCountsText()}
+            aria-label={[activityCountsText(), runningCountText()].filter(Boolean).join(" · ")}
           >
             <Icon name="gauge" size="standard" />
             <span class="oc-stat-pill__label">
-              {activityCountsText()}
-              <Show when={liveRunning()}>
-                <span class="oc-stat-pill__sep" aria-hidden="true">
-                  ·
-                </span>
-                <span class="oc-stat-pill__live">
-                  {tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
-                    count: snapshot().activeAgentCount,
-                  })}
-                </span>
+              <span class="oc-stat-pill__counts">
+                {activityCountsText()}
+                <Show when={liveRunning()}>
+                  <span class="oc-stat-pill__sep" aria-hidden="true">·</span>
+                </Show>
+              </span>
+              <Show when={runningCountText()}>
+                {(running) => <span class="oc-stat-pill__live">{running()}</span>}
               </Show>
             </span>
           </Popover.Trigger>
@@ -405,18 +408,14 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   <Show when={liveRunning()}>
                     <StatusIndicator
                       status="running"
-                      label={tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
-                        count: snapshot().activeAgentCount,
-                      })}
+                      label={runningCountText()}
                       appearance="dot"
                       aria-hidden="true"
                     />
                   </Show>
                   <span>
                     {liveRunning()
-                      ? tc("floating_hud.meta.agents_running", snapshot().activeAgentCount, {
-                          count: snapshot().activeAgentCount,
-                        })
+                      ? runningCountText()
                       : snapshot().totalAgentCount > 0
                         ? tc("floating_hud.meta.agents_idle", snapshot().totalAgentCount, {
                             count: snapshot().totalAgentCount,
@@ -497,12 +496,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
               <span>{usageTotalCompact()}</span>
               <Show when={cacheHitPillText()}>
                 {(hitText) => (
-                  <>
+                  <span class="oc-stat-pill__cache">
                     <span class="oc-stat-pill__sep" aria-hidden="true">
                       ·
                     </span>
                     <span>{hitText()}</span>
-                  </>
+                  </span>
                 )}
               </Show>
             </span>

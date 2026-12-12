@@ -35,6 +35,7 @@ import { ArchiveStateUnconfirmedError } from "../services/archive-state"
 import { ApiAuthorityChangedError, captureApiAuthority, getServerUrl, isApiAuthorityCurrent } from "../services/api"
 import { showAppDialog } from "../services/app-dialog"
 import { activeDirectory } from "../services/workspace"
+import { hasOlderConversationHistory } from "../services/conversation"
 import { downloadBlob } from "../services/file-download"
 import { DropdownMenu } from "./ui/DropdownMenu"
 import { Popover } from "./ui/Popover"
@@ -321,7 +322,9 @@ function ChatViewTitle(props: {
               <strong class="chat-title-usage-tooltip__title" aria-hidden="true">{props.title()}</strong>
             </Show>
             <Show when={usageText()}>
-              <span class="chat-title-usage-tooltip__label">{t("chat.usage_aria")}</span>
+              <span class="chat-title-usage-tooltip__label">
+                {t(hasOlderConversationHistory() ? "floating_hud.usage_title_loaded" : "chat.usage_aria")}
+              </span>
               <strong class="chat-title-usage-tooltip__value" id="chatTitleUsage">
                 {usageText()}
               </strong>

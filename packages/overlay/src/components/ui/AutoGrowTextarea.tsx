@@ -68,8 +68,10 @@ export function AutoGrowTextarea(props: AutoGrowTextareaProps) {
   // into the DOM, so scrollHeight is read against the updated content.
   createEffect(() => {
     const value = local.value
+    // With an empty field the placeholder determines natural wrapping.
+    if (!value) void rest.placeholder
     if (el && el.value !== value) el.value = value
-    queueMicrotask(() => resize(true))
+    queueMicrotask(() => resize(Boolean(value)))
   })
 
   onMount(() => {

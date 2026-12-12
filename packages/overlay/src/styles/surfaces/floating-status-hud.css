@@ -9,7 +9,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
+  /* A live count must not move the input above this row. */
+  flex-wrap: nowrap;
   gap: var(--ui-gap-lg);
   max-width: 100%;
   min-height: calc(22px * var(--ui-scale));
@@ -18,6 +19,15 @@
 
 .oc-composer-dock:empty {
   display: none;
+}
+
+.oc-composer-dock .oc-stat-pill {
+  min-width: 0;
+}
+
+.oc-composer-dock .oc-ctx-pill,
+.oc-composer-dock .oc-stat-pill > .oc-icon {
+  flex: none;
 }
 
 /* Global dock (rendered ONLY on non-composer workspace surfaces like Mission Board,
@@ -94,6 +104,30 @@
 
 .oc-stat-pill__live {
   color: var(--accent-fg);
+}
+
+@container (width < 760px) {
+  /* breakpoint: --ui-breakpoint-md */
+  .oc-composer-dock {
+    gap: var(--ui-gap-sm);
+  }
+
+  .oc-composer-dock .oc-stat-pill {
+    gap: var(--ui-gap-xs);
+    padding-inline: var(--ui-gap-xs);
+  }
+
+  .oc-composer-dock .oc-stat-pill__sep {
+    margin-inline: var(--ui-gap-xs);
+  }
+}
+
+@container (width < 520px) {
+  /* breakpoint: --ui-breakpoint-sm */
+  .oc-composer-dock .oc-stat-pill__cache,
+  .oc-composer-dock [data-running="true"] .oc-stat-pill__counts {
+    display: none;
+  }
 }
 
 /* 14×14px SVG circular context ring (exact dsh ContextMeter.module.css geometry). */

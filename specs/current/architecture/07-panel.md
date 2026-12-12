@@ -3508,8 +3508,9 @@ This request-owned cleanup survives Side panel disposal; component status and
 error updates retain their current view ownership.
 
 The shared AutoGrowTextarea owns content height for all writing surfaces. Value
-changes and observed content-width changes use the same measurement and line cap;
-connected, nonzero geometry is required. Its observer ignores height-only updates
+changes, placeholder changes in empty fields and observed content-width changes
+use the same measurement and line cap.
+Measurement requires connected, nonzero geometry. Its observer ignores height-only updates
 and disconnects on disposal. Caller rows and CSS minimum heights keep their
 existing floors, including the main Composer's manual resize floor. Opening or
 resizing a Dock therefore remeasures wrapping without requiring another keystroke.
