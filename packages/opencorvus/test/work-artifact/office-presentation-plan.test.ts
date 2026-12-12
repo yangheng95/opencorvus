@@ -95,6 +95,18 @@ test("presentation authoring accepts native tables and rich typography options o
   })
 })
 
+test("table styles count data rows independently from the physical header used by merges", () => {
+  const result = PresentationElement.safeParse({
+    kind: "table", x: 2, y: 3, width: 20, height: 10,
+    columns: ["站点", "金额"], rows: [["山南", "4332"], ["赣北", "3527"]],
+    cell_styles: [{ row: 3, col: 1, bold: true }],
+  })
+  expect(result.error?.issues).toMatchObject([{
+    code: "custom", path: ["cell_styles", 0, "row"],
+    message: "Style row 3 exceeds 2 data rows. Count from 1, excluding the header.",
+  }])
+})
+
 test("presentation table validates row width, col_widths_cm, and column_alignments lengths", () => {
   const result = PresentationElement.safeParse({
     kind: "table",

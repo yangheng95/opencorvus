@@ -821,11 +821,15 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX沿用实际HTML标题语义和完成分页，通过同一tagged/outline浏览器PDF出口保留标题目录及实际目的页，
   renderer收据为layout@4；同一renderer的PPTX结果版本追加pptx-layout@1，PPTX收据仍以原source/runtime/完整render引用绑定。
   历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@21；paragraphs 的文字条目可选page_break_before；
+  当前组合工具声明修订为 work-artifact-office@28。paragraphs 的文字条目可选page_break_before。
+  三类 Office 计划中，cell_styles 的行号从数据首行 1 起算，列号从 1 起算。
+  文档及演示文稿的 merges 从表头 1 起算。越界样式注明字段位置、实际输入与可用行列数。
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
   限制唯一归profile registry。表格整体100%适应可用页面，原生网格分配列间宽度；省略仍由原生等分。
   唯一add table传colWidths，原生get解析同一列网格为inspect的columnWidthsTwips，
-  核对维度及非负安全整数；author对显式网格逐项保真核对。旧源不改写，新版仍走完整计划另名制作，
+  新建 A4 文档左右页边距各 2.25 厘米，纵向版心宽 9354 缇，横向 14286 缇。
+  显式列宽在版心内保留，超宽时等比缩至版心，按累计边界取整，每列至少一缇。
+  核对维度及非负安全整数，author 对适配后的网格逐项核对。旧源不改写，新版仍走完整计划另名制作，
   没有第二个计划入口、数据库结构修改或历史消息改写；已有待授权调用沿同一当前实现恢复。
   DOCX profile的唯一作者指导同时考虑当前语言的完整表头字词与值的宽度；翻译后重新分配
   网格或采用简短明确的表头，保留原值/技术标识/精度。作者在可读比例审阅实际表格，

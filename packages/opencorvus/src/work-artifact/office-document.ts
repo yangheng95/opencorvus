@@ -5,6 +5,7 @@ import path from "node:path"
 import z from "zod"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
+import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as HexColor, OfficeMergeRow } from "./office-table"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import {
   OFFICE_DOCUMENT_PLAN_LIMITS,
@@ -49,7 +50,6 @@ function sheetHeaderRow(sheet: { title?: string; subtitle?: string }): number {
 const Profile = z.enum(["office.document@1", "office.spreadsheet@1"])
 const CanonicalUrl = z.string().regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
 const Digest = z.string().regex(/^[a-f0-9]{64}$/)
-const HexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/)
 const Text = officeXmlText().max(8_000)
 const OfficeNumberFormat = z.enum([
   "0",
@@ -332,18 +332,9 @@ const DocumentList = z
     items: z.array(Text.min(1)).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.blocks),
   })
   .strict()
-const DocumentTableCellStyle = z
-  .object({
-    row: z.number().int().min(1),
-    col: z.number().int().min(1),
-    color: HexColor.optional(),
-    fill: HexColor.optional(),
-    bold: z.boolean().optional(),
-  })
-  .strict()
 const DocumentTableMerge = z
   .object({
-    row: z.number().int().min(1),
+    row: OfficeMergeRow,
     col: z.number().int().min(1),
     col_span: z.number().int().min(2).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns),
   })
@@ -358,13 +349,13 @@ const DocumentTable = z
       .max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns)
       .optional()
       .describe(
-        "One positive integer per column in native twips (1/20 point, 1440 per inch), up to 31680 each. The table fits the available page width; its grid distributes that width between columns. Omit for native equal columns. Inspect columnWidthsTwips and review the rendered pages before delivery.",
+        "One positive integer per column in twips (1440 per inch), up to 31680 each. Grids wider than the A4 text area shrink proportionally. Omit for equal columns. Inspect columnWidthsTwips and review rendered pages.",
       ),
     column_alignments: z.array(Align).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns).optional(),
     summary_row: z.boolean().optional(),
     zebra: z.boolean().optional(),
     caption: Text.min(1).max(300).optional(),
-    cell_styles: z.array(DocumentTableCellStyle).max(120).optional(),
+    cell_styles: z.array(OfficeCellStyle).max(120).optional(),
     merges: z.array(DocumentTableMerge).max(60).optional(),
     rows: z
       .array(z.array(DocumentCellText).min(1).max(OFFICE_DOCUMENT_PLAN_LIMITS.tableColumns))
@@ -389,15 +380,7 @@ const DocumentTable = z
       if (row.length !== table.columns.length)
         ctx.addIssue({ code: "custom", path: ["rows", index], message: "each table row must match the column count" })
     })
-    table.cell_styles?.forEach((style, index) => {
-      if (style.row > table.rows.length || style.col > table.columns.length) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["cell_styles", index],
-          message: "cell_styles row and col must be within the table data dimensions",
-        })
-      }
-    })
+    checkOfficeCellStyles(table, ctx)
     const totalRows = table.rows.length + 1
     const occupied = new Set<string>()
     table.merges?.forEach((merge, index) => {
@@ -508,11 +491,11 @@ export const AuthorOfficeDocumentInput = z
       })
     if (plan.orientation !== "landscape") {
       plan.paragraphs.forEach((block, index) => {
-        if (block.kind === "chart" && block.width_cm !== undefined && block.width_cm > 16.5) {
+        if (block.kind === "chart" && block.width_cm !== undefined && block.width_cm > OFFICE_DOCUMENT_PLAN_LIMITS.portraitChartWidthCm) {
           ctx.addIssue({
             code: "custom",
             path: ["paragraphs", index, "width_cm"],
-            message: "portrait document chart width_cm must not exceed 16.5; set orientation: 'landscape' for wider charts",
+            message: `portrait document chart width_cm must not exceed ${OFFICE_DOCUMENT_PLAN_LIMITS.portraitChartWidthCm}; set orientation: 'landscape' for wider charts`,
           })
         }
         if (block.kind === "picture" && block.width_cm !== undefined && block.width_cm > 16) {
@@ -593,11 +576,32 @@ type DocumentNativeBlock =
       column_alignments?: readonly z.output<typeof Align>[]
       summary_row?: boolean
       zebra?: boolean
-      cell_styles?: readonly z.output<typeof DocumentTableCellStyle>[]
+      cell_styles?: readonly z.output<typeof OfficeCellStyle>[]
       merges?: readonly z.output<typeof DocumentTableMerge>[]
       kpi_notes?: readonly (string | undefined)[]
       kpi_tones?: readonly ("positive" | "negative" | "neutral" | "accent" | undefined)[]
     }
+
+const { pageWidthCm, pageHeightCm, portraitChartWidthCm } = OFFICE_DOCUMENT_PLAN_LIMITS
+const sideMarginCm = (pageWidthCm - portraitChartWidthCm) / 2
+const twips = (cm: number) => Math.round(cm * 1440 / 2.54)
+
+export function fitDocumentColumnWidths(widths: readonly number[], orientation: "portrait" | "landscape" = "portrait") {
+  // Word stores page size and each margin as individually rounded twips.
+  const available = twips(orientation === "landscape" ? pageHeightCm : pageWidthCm) - 2 * twips(sideMarginCm)
+  const requested = widths.reduce((sum, width) => sum + width, 0)
+  if (requested <= available) return widths
+  // Round cumulative boundaries and reserve one twip per remaining column.
+  let source = 0
+  let edge = 0
+  return widths.map((width, index) => {
+    source += width
+    const end = Math.min(available - (widths.length - index - 1), Math.max(edge + 1, Math.round(source * available / requested)))
+    const fitted = end - edge
+    edge = end
+    return fitted
+  })
+}
 
 function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>): DocumentNativeBlock[] {
   return plan.paragraphs.flatMap<DocumentNativeBlock>((block, group) => {
@@ -743,7 +747,7 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
         variant: "data",
         columns: block.columns,
         rows: block.rows,
-        column_widths_twips: block.column_widths_twips,
+        column_widths_twips: block.column_widths_twips && fitDocumentColumnWidths(block.column_widths_twips, plan.orientation),
         column_alignments: block.column_alignments,
         summary_row: block.summary_row,
         zebra: block.zebra,
@@ -1021,15 +1025,6 @@ const SpreadsheetChartAnchor = z.string().regex(/^([A-Z])([1-9][0-9]*):([A-Z])([
   if (fromColumn >= toColumn || fromRow >= toRow || toColumn > OFFICE_SPREADSHEET_PLAN_LIMITS.columns || toRow > OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3)
     ctx.addIssue({ code: "custom", message: "chart anchor must be a forward rectangle within the worksheet plan grid" })
 })
-const SpreadsheetCellStyle = z
-  .object({
-    row: z.number().int().min(1),
-    col: z.number().int().min(1),
-    color: HexColor.optional(),
-    fill: HexColor.optional(),
-    bold: z.boolean().optional(),
-  })
-  .strict()
 
 const SpreadsheetValidationOption = officeXmlText()
   .trim()
@@ -1192,7 +1187,7 @@ export const AuthorOfficeSpreadsheetInput = z
             auto_filter: z.boolean().optional(),
             summary_rows: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)).max(20).optional(),
             section_rows: z.array(z.number().int().min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)).max(30).optional(),
-            cell_styles: z.array(SpreadsheetCellStyle).max(200).optional(),
+            cell_styles: z.array(OfficeCellStyle).max(200).optional(),
             validations: z.array(SpreadsheetValidation).max(16).optional(),
             zebra: z.boolean().optional(),
             wrap_text: z.boolean().optional(),
@@ -1245,15 +1240,7 @@ export const AuthorOfficeSpreadsheetInput = z
                 path: ["section_rows"],
                 message: "section_rows indices must be within the sheet data rows",
               })
-            sheet.cell_styles?.forEach((style, index) => {
-              if (style.row > sheet.rows.length || style.col > sheet.columns.length) {
-                ctx.addIssue({
-                  code: "custom",
-                  path: ["cell_styles", index],
-                  message: "cell_styles row and col must be within the sheet data dimensions",
-                })
-              }
-            })
+            checkOfficeCellStyles(sheet, ctx)
             sheet.rows.forEach((row, index) => {
               if (row.length !== sheet.columns.length) {
                 ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
@@ -1742,12 +1729,12 @@ export async function authorOfficeArtifact(input: Operation) {
           else if (block.semantic === "divider") neededStyles.add("Divider")
         }
         const rootSectionProps: Record<string, string> = {
+          marginLeft: `${sideMarginCm}cm`,
+          marginRight: `${sideMarginCm}cm`,
           ...(plan.first_page_different ? { titlePage: "true" } : {}),
           ...(plan.orientation === "landscape" ? { orientation: "landscape" } : {}),
         }
-        if (Object.keys(rootSectionProps).length > 0) {
-          commands.push({ command: "set", path: "/", props: rootSectionProps })
-        }
+        commands.push({ command: "set", path: "/", props: rootSectionProps })
         for (const style of neededStyles) {
           commands.push({
             command: "add",

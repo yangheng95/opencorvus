@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test"
-import { AuthorOfficeDocumentInput } from "../../src/work-artifact/office-document"
+import { AuthorOfficeDocumentInput, fitDocumentColumnWidths } from "../../src/work-artifact/office-document"
 import { OFFICE_DOCUMENT_PLAN_LIMITS } from "../../src/work-artifact/profile-registry"
+
+test("A4 fixed table grids fit the text area while preserving positive native columns", () => {
+  const manifest = [1150, 1550, 1650, 1650, 1400, 1600]
+  expect(fitDocumentColumnWidths(manifest)).toEqual(manifest)
+  expect(fitDocumentColumnWidths([4000, 8000])).toEqual([3118, 6236])
+  expect(fitDocumentColumnWidths([4000, 8000], "landscape")).toEqual([4000, 8000])
+  expect(fitDocumentColumnWidths([1, 31680, 1], "landscape")).toEqual([1, 14284, 1])
+})
 
 test("native list groups preserve ordered literal items alongside text and tables", () => {
   const paragraphs = [

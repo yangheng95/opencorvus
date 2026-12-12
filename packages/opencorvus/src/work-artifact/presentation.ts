@@ -27,6 +27,7 @@ import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manif
 import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
+import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as Color, OfficeMergeRow } from "./office-table"
 import { PRESENTATION_NOTES_MAX_CHARACTERS } from "@/interactive-artifact/schema"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import { renderOfficeHtml } from "./office-html-render"
@@ -95,7 +96,6 @@ export async function secureWorkArtifactPrivateDirectory(directory: string): Pro
   )
 }
 
-const Color = z.string().regex(/^#[0-9A-Fa-f]{6}$/)
 const SafeText = officeXmlText({ allowSoftBreak: true }).max(8_000)
 const NonEmptySafeText = officeXmlText({ allowSoftBreak: true })
   .trim()
@@ -208,19 +208,10 @@ const ShapeElement = BaseElement.extend({
   shadow: z.boolean().optional(),
 }).strict()
 
-const TableCellStyle = z
-  .object({
-    row: z.number().int().min(1),
-    col: z.number().int().min(1),
-    color: Color.optional(),
-    fill: Color.optional(),
-    bold: z.boolean().optional(),
-  })
-  .strict()
 
 const TableCellMerge = z
   .object({
-    row: z.number().int().min(1),
+    row: OfficeMergeRow,
     col: z.number().int().min(1),
     col_span: z.number().int().min(2).max(12).optional(),
     row_span: z.number().int().min(2).max(21).optional(),
@@ -249,7 +240,7 @@ const TableElement = BaseElement.extend({
   banded_rows: z.boolean().optional(),
   summary_row: z.boolean().optional(),
   padding_cm: z.number().finite().min(0.05).max(1).optional(),
-  cell_styles: z.array(TableCellStyle).max(120).optional(),
+  cell_styles: z.array(OfficeCellStyle).max(120).optional(),
   merges: z.array(TableCellMerge).max(40).optional(),
 }).strict()
 
@@ -393,15 +384,7 @@ export const PresentationElement = z
           })
         }
       })
-      element.cell_styles?.forEach((style, index) => {
-        if (style.row > element.rows.length || style.col > element.columns.length) {
-          ctx.addIssue({
-            code: "custom",
-            path: ["cell_styles", index],
-            message: "table cell_styles row and col must be within the table data dimensions",
-          })
-        }
-      })
+      checkOfficeCellStyles(element, ctx)
       element.merges?.forEach((merge, index) => {
         const totalRows = element.rows.length + 1
         if (
