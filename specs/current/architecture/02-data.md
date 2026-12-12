@@ -1189,6 +1189,11 @@ filename、MIME 和 URL（Uniform Resource Locator，统一资源定位符）索
 猜测。没有该标记的 programmatic typed evidence 保留既有 multimodal 行为，避免把 Build、
 tool result 或其他显式证据输入误降级为索引。
 
+压缩后重放中间用户消息时，手动上传索引与原文共享单条及总字符预算。按原顺序保留
+可以完整放入的索引前缀，同名附件分别保留原部件身份。只有附件的输入也可保留。
+带正文时预留安全裁切正文的空间，文件名及定位地址始终完整。预算核算与实际重放使用
+同一索引文本，原件仍经原项目的附件读取路径获取。
+
 `frontend_design` 通过 typed adapter 显式声明本次调用的资源及 intent：
 
 - 已上传文件使用 `attachment_bindings[{ attachment_url, intent }]`，URL 必须属于当前

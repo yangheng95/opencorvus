@@ -4,7 +4,6 @@ import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
 import z from "zod"
 import {
-  DIRECTORY_REFERENCE_MIME,
   LOCAL_DIRECTORY_REFERENCE_MIME,
   MCP_TOOL_RESULT_METADATA_FIELD,
   mcpToolResultMetadata,
@@ -23,6 +22,7 @@ import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
 import { CompactionHandoff } from "./compaction-handoff"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
+import { attachmentIndexText } from "./attachment-index"
 import { sideChatIdentity } from "@/chat/side-chat-identity"
 import { MessageCopyEvidence } from "./copy-evidence"
 import { AssistantDiagnostics } from "./assistant-diagnostics"
@@ -1264,18 +1264,9 @@ export namespace Message {
           // only the stable name/MIME/URL and can inspect it through a visible
           // tool. Programmatic evidence without this marker retains its typed
           // multimodal behavior.
-          if (
-            part.type === "file" &&
-            part.presentation === "attachment-index" &&
-            attachmentNameFromUrl(part.url)
-          ) {
-            userMessage.parts.push({
-              type: "text",
-              text:
-                part.mime === DIRECTORY_REFERENCE_MIME
-                  ? `[Attached folder index: ${part.filename ?? "folder"} — ${part.url}]`
-                  : `[Attached file index: ${part.filename ?? "file"} — ${part.mime} — ${part.url}]`,
-            })
+          const index = attachmentIndexText(part)
+          if (index !== undefined) {
+            userMessage.parts.push({ type: "text", text: index })
             continue
           }
           // Canonical text attachments remain concise refs for the historical

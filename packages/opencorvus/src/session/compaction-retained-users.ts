@@ -1,4 +1,5 @@
 import type { Message } from "./message"
+import { attachmentIndexText } from "./attachment-index"
 import { sliceUtf16 } from "@/util/utf8"
 
 /**
@@ -33,33 +34,28 @@ export namespace CompactionRetainedUsers {
     const textParts = message.parts.filter(
       (part): part is Message.TextPart => part.type === "text" && part.text.trim().length > 0,
     )
-    if (textParts.length === 0) return undefined
-
     const totalLen = textParts.reduce((sum, part) => sum + part.text.length, 0)
-    if (totalLen <= budgetChars) {
-      return {
-        projected: { info: message.info, parts: textParts },
-        chars: totalLen,
-      }
+    const fileBudget = budgetChars - Math.min(totalLen, MIN_SLICE_BUDGET)
+    const retained = new Set<Message.Part>(textParts)
+    let fileChars = 0
+    for (const part of message.parts) {
+      const index = attachmentIndexText(part)
+      if (index === undefined) continue
+      // Never cut a locator in half or shift a later same-name file to an earlier position.
+      if (fileChars + index.length > fileBudget) break
+      retained.add(part)
+      fileChars += index.length
     }
-
-    if (textParts.length === 1) {
-      const only = textParts[0]!
-      const bounded = boundText(only.text, budgetChars)
-      return {
-        projected: { info: message.info, parts: [{ ...only, text: bounded }] },
-        chars: bounded.length,
-      }
+    if (!retained.size) return undefined
+    const parts = message.parts.filter((part) => retained.has(part))
+    if (totalLen + fileChars <= budgetChars) {
+      return { projected: { info: message.info, parts }, chars: totalLen + fileChars }
     }
-
-    // Multiple text parts on one user message: combine bounded view onto the first part's identity
-    // only when total length exceeds budget, preserving original role, message ID, and part ID.
-    const combined = textParts.map((part) => part.text).join("\n\n")
-    const bounded = boundText(combined, budgetChars)
-    return {
-      projected: { info: message.info, parts: [{ ...textParts[0]!, text: bounded }] },
-      chars: bounded.length,
-    }
+    // Keep the first text part's identity and the original positions of the file parts.
+    const bounded = boundText(textParts.map((part) => part.text).join("\n\n"), budgetChars - fileChars)
+    const projected = parts.filter((part) => part.type !== "text" || part === textParts[0])
+      .map((part) => part.type === "text" ? { ...part, text: bounded } : part)
+    return { projected: { info: message.info, parts: projected }, chars: bounded.length + fileChars }
   }
 
   export function select(input: {

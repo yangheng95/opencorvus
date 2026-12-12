@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import sharp from "sharp"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { SessionMemory } from "@/memory/session-memory"
@@ -127,6 +129,23 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
+  test("retains complete attachment-only inputs and bounds mixed inputs by rendered index length", () => {
+    const info = { id: "msg_files", sessionID: "ses_images", role: "user" as const, author: "user" as const,
+      agent: "chat", model: target, time: { created: 10 } }
+    const file: Message.FilePart = { type: "file", id: "prt_image", sessionID: info.sessionID, messageID: info.id,
+      filename: "核对.png", mime: "image/png", url: "/attachment/prj_images/ticket.png", presentation: "attachment-index" }
+    const text: Message.TextPart = { type: "text", id: "prt_text", sessionID: info.sessionID, messageID: info.id,
+      text: "核对首尾🙂".repeat(200) }
+    const select = (parts: Message.Part[]) => CompactionRetainedUsers.select({
+      chronological: [{ info, parts }], cutoffMessageID: info.id, alreadyIncludedIDs: new Set(), maxMessageChars: 420,
+    })[0]!
+    expect(select([file])).toEqual({ info, parts: [file] })
+    const index = "[Attached file index: 核对.png — image/png — /attachment/prj_images/ticket.png]"
+    expect(select([file, text]).parts).toEqual([
+      file, { ...text, text: CompactionRetainedUsers.boundText(text.text, 420 - index.length) },
+    ])
+  })
+
   test("single-step streaming compaction persists checkpoint and Host deterministically retains intermediate user corrections", async () => {
     const requests: any[] = []
     const summaryText = "Verified single-step summary: region switched to eu-west; continue read-only checks."
@@ -184,6 +203,15 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
             session.id,
             "User correction: switch target to eu-west and keep permissions strictly read-only.",
           )
+          const uploads = []
+          for (const background of ["#248aca", "#a21076"]) {
+            const bytes = await sharp({ create: { width: 12, height: 8, channels: 3, background } }).png().toBuffer()
+            const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "receipt.png")
+            uploads.push(await Session.updatePart({
+              id: Identifier.ascending("part"), sessionID: session.id, messageID: correction.info.id,
+              type: "file", filename: "receipt.png", mime: ref.mime, url: ref.url, presentation: "attachment-index",
+            }))
+          }
           await persistAssistant(session.id, correction.info.id, project.path, "Expanded audit rows. ".repeat(1_500))
           const latest = await persistUser(session.id, "Proceed with the remaining audit checks.")
 
@@ -231,6 +259,7 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
               type: "text",
               text: "User correction: switch target to eu-west and keep permissions strictly read-only.",
             }),
+            ...uploads,
           ])
         },
       })
