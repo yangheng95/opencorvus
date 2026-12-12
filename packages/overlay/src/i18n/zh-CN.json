@@ -1181,6 +1181,7 @@
   "automations.outcome.running": "运行中",
   "automations.outcome.retry_wait": "等待重试",
   "automations.outcome.disposition": "已结束，未完成",
+  "automations.outcome.stopped": "已停止",
   "automations.outcome.succeeded": "已成功",
   "automations.outcome.failed": "失败",
   "automations.error.session_required": "请先选择一个会话，再创建会话级自动化。",

@@ -3153,6 +3153,8 @@ diagnostic stays available during retry. Only a current read replaces the
 accepted rows. Stable Run IDs keep unchanged Session controls in place.
 Project Run rows identify their own target using the existing project label and
 directory disambiguation, or the stored Project ID when metadata is unavailable.
+The history of a recurring task displays a superseded target as stopped.
+This comes from the Run disposition even when another project finishes successfully.
 The visible Session link names both the original Session and its target project.
 Rows without a Session still identify their project. Definition edits do not
 change the project identity used by earlier Run rows.

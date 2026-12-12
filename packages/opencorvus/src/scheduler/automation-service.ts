@@ -48,6 +48,7 @@ import { Recurrence } from "./recurrence"
 import { Scheduler } from "./index"
 import { Session } from "@/session"
 import { SessionWake } from "@/session/wake"
+import { ExecutionCancellationError, isExecutionCancellationError, isOperatorSessionStop } from "@/session/prompt/cancellation"
 import { createSchedulerExecutionInactivityFence } from "./execution-inactivity"
 import type { SchedulerExecutionInactivityFence } from "./execution-inactivity"
 import { Log } from "@/util/log"
@@ -1762,13 +1763,12 @@ export namespace AutomationService {
     })
   }
 
-  function settleAutomationMissionClosed(
+  function settleDelayedDisposition(
     job: AutomationRow,
     runID: string,
     owner: string,
     closureEventID: string | null,
-    consumeDefinition: boolean,
-    disposition: "mission_closed" | "owner_unresolved" | "target_deleted" = "mission_closed",
+    disposition: NonNullable<AutomationRunRow["disposition"]> = "mission_closed",
   ): void {
     const now = Date.now()
     Database.immediateTransaction((db) => {
@@ -1784,27 +1784,25 @@ export namespace AutomationService {
           existing.disposition !== disposition ||
           existing.closure_event_id !== closureEventID
         ) {
-          throw new Error(`Automation run ${runID} conflicts with its terminal Mission disposition`)
+          throw new Error(`Automation run ${runID} conflicts with its terminal disposition`)
         }
         return
       }
       const lease = currentControlLeaseInTransaction(db, "automation", job.id)
       if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= now) {
         throw new AutomationRunningConflictError({
-          message: `Automation ${job.id} lost its lease before Mission closure settlement`,
+          message: `Automation ${job.id} lost its lease before terminal disposition`,
           automationID: job.id,
         })
       }
-      if (consumeDefinition) {
-        const latest = latestAutomationDefinitionInTransaction(db, job.id)
-        if (!latest || latest.id !== job.revision_id) {
-          throw new AutomationRunningConflictError({
-            message: `Automation ${job.id} definition changed before Mission closure settlement`,
-            automationID: job.id,
-          })
-        }
-        appendAutomationTombstoneInTransaction(db, latest, now)
+      const latest = latestAutomationDefinitionInTransaction(db, job.id)
+      if (!latest || latest.id !== job.revision_id) {
+        throw new AutomationRunningConflictError({
+          message: `Automation ${job.id} definition changed before terminal disposition`,
+          automationID: job.id,
+        })
       }
+      appendAutomationTombstoneInTransaction(db, latest, now)
       db.insert(AutomationRunReceiptTable)
         .values({
           id: Identifier.ascending("automation"),
@@ -1989,7 +1987,7 @@ export namespace AutomationService {
         if (!reserved) throw new Error(`Automation delay run ${runID} was not reserved`)
         const missionDisposition = missionDispositionForAutomationRun(reserved)
         if (missionDisposition?.kind === "mission_closed") {
-          settleAutomationMissionClosed(job, runID, owner, missionDisposition.closureEventID, true)
+          settleDelayedDisposition(job, runID, owner, missionDisposition.closureEventID)
           return fireID
         }
         const run = Database.use((db) => projectAutomationRunInTransaction(db, reserved))
@@ -2000,7 +1998,7 @@ export namespace AutomationService {
           }),
         )
         if (ownerDisposition) {
-          settleAutomationMissionClosed(job, runID, owner, null, true, ownerDisposition)
+          settleDelayedDisposition(job, runID, owner, null, ownerDisposition)
           return fireID
         }
         inactivityFence.touch("delayed wake dispatch")
@@ -2015,7 +2013,11 @@ export namespace AutomationService {
             }),
           )
           if (ownerDisposition) {
-            settleAutomationMissionClosed(job, runID, owner, null, true, ownerDisposition)
+            settleDelayedDisposition(job, runID, owner, null, ownerDisposition)
+            return fireID
+          }
+          if (operatorStoppedTarget(error, job.session_id)) {
+            settleDelayedDisposition(job, runID, owner, null, "superseded")
             return fireID
           }
           const missionAdmissionRejected =
@@ -2024,7 +2026,7 @@ export namespace AutomationService {
             MissionSchedulerOccurrenceClosedError.isInstance(error)
           const disposition = missionAdmissionRejected ? missionDispositionForAutomationRun(reserved) : undefined
           if (disposition?.kind !== "mission_closed") throw error
-          settleAutomationMissionClosed(job, runID, owner, disposition.closureEventID, true)
+          settleDelayedDisposition(job, runID, owner, disposition.closureEventID)
           return fireID
         }
         const completedAt = Date.now()
@@ -2229,6 +2231,7 @@ export namespace AutomationService {
         | { kind: "succeeded"; sessionID: string }
         | { kind: "target_deleted" }
         | { kind: "owner_unresolved" }
+        | { kind: "superseded" }
         | Extract<MissionSchedulerOccurrenceDisposition, { kind: "mission_closed" }>
       >[] = []
       results = await settledWork({
@@ -2251,7 +2254,8 @@ export namespace AutomationService {
               return { kind: "succeeded" as const, sessionID: reserved.session_id }
             }
             if (reserved?.outcome === "disposition") {
-              if (reserved.disposition === "target_deleted" || reserved.disposition === "owner_unresolved")
+              if (reserved.disposition === "target_deleted" || reserved.disposition === "owner_unresolved" ||
+                  reserved.disposition === "superseded")
                 return { kind: reserved.disposition }
               if (reserved.disposition !== "mission_closed" || !reserved.closure_event_id) {
                 throw new Error(`Automation run ${reserved.id} has an invalid terminal disposition`)
@@ -2309,6 +2313,7 @@ export namespace AutomationService {
               const disposition = missionDispositionForAutomationRun(reserved)
               if (disposition?.kind === "mission_closed") return disposition
             }
+            if (reserved && operatorStoppedTarget(error, reserved.session_id)) return { kind: "superseded" as const }
             throw error
           } finally {
             inactivityFence.touch(`target ${index + 1}/${targets.length} settled`)
@@ -2376,24 +2381,10 @@ export namespace AutomationService {
             .values({
               id: Identifier.ascending("automation"),
               run_id: prior.id,
-              outcome:
-                result.status === "fulfilled" && result.value.kind === "mission_closed"
-                  ? "disposition"
-                  : result.status === "fulfilled" &&
-                      (result.value.kind === "target_deleted" || result.value.kind === "owner_unresolved")
-                    ? "disposition"
-                    : result.status === "fulfilled"
-                      ? "succeeded"
-                      : exhausted
-                        ? "failed"
-                        : "retry_wait",
-              disposition:
-                result.status === "fulfilled" && result.value.kind === "mission_closed"
-                  ? "mission_closed"
-                  : result.status === "fulfilled" &&
-                      (result.value.kind === "target_deleted" || result.value.kind === "owner_unresolved")
-                    ? result.value.kind
-                    : null,
+              outcome: result.status === "fulfilled"
+                ? result.value.kind === "succeeded" ? "succeeded" : "disposition"
+                : exhausted ? "failed" : "retry_wait",
+              disposition: result.status === "fulfilled" && result.value.kind !== "succeeded" ? result.value.kind : null,
               closure_event_id:
                 result.status === "fulfilled" && result.value.kind === "mission_closed"
                   ? result.value.closureEventID
@@ -2693,8 +2684,19 @@ export namespace AutomationService {
     return existing.sessionID
   }
 
+  function operatorStoppedTarget(error: unknown, sessionID: string | null): boolean {
+    return !!sessionID && isExecutionCancellationError(error) && isOperatorSessionStop(error.origin, sessionID)
+  }
+
   function assertWakeCompleted(completion: SessionWake.WakeCompletion): void {
-    if (!completion.ok) throw new Error(`Scheduled Automation Session wake failed: ${completion.error}`)
+    if (completion.ok) return
+    if (completion.cancellation) {
+      throw new ExecutionCancellationError({
+        source: "session_prompt", sessionID: completion.cancellation.targetSessionID,
+        message: completion.error, origin: completion.cancellation,
+      })
+    }
+    throw new Error(`Scheduled Automation Session wake failed: ${completion.error}`)
   }
 
   function findExactAutomationWake(input: {

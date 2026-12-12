@@ -82686,10 +82686,32 @@
                       "automationId": {
                         "type": "string"
                       },
+                      "closureEventID": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "completedAt": {
                         "type": [
                           "number",
                           "null"
+                        ]
+                      },
+                      "disposition": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "mission_closed",
+                              "target_deleted",
+                              "superseded",
+                              "owner_unresolved"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "error": {
@@ -82800,6 +82822,8 @@
                       "targetProjectId",
                       "session",
                       "outcome",
+                      "disposition",
+                      "closureEventID",
                       "startedAt",
                       "completedAt",
                       "error"
@@ -82927,10 +82951,32 @@
                       "automationId": {
                         "type": "string"
                       },
+                      "closureEventID": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "completedAt": {
                         "type": [
                           "number",
                           "null"
+                        ]
+                      },
+                      "disposition": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "mission_closed",
+                              "target_deleted",
+                              "superseded",
+                              "owner_unresolved"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
                         ]
                       },
                       "error": {
@@ -83041,6 +83087,8 @@
                       "targetProjectId",
                       "session",
                       "outcome",
+                      "disposition",
+                      "closureEventID",
                       "startedAt",
                       "completedAt",
                       "error"

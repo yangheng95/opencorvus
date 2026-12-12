@@ -460,6 +460,16 @@ instant of that Fire. This also applies to a manual run of a paused definition.
 After settlement, pendingState is null and nextRun follows calendar eligibility.
 Creation receipts describe first eligibility independently of later execution.
 
+A direct operator stop on the target Session supersedes its current Automation
+Run. The typed cancellation retains the exact Session and source through wake
+completion. A retry of that persisted wake checks the settled reply accepting
+its input Message, so an owner replacement can settle the same stop before
+entering the model loop. Only the stopped target receives the terminal
+superseded disposition. Remaining targets settle independently, transient
+failures retain their retry schedule and a later Fire has its own identity.
+Project retirement, Mission closure, Task waits and process interruptions
+keep their distinct ownership and recovery contracts.
+
 Recurring Automation public views and creation receipts expose the current
 physical revisionId. Configuration update, pause/resume and deletion require
 the caller-observed expectedRevisionId through HTTP and the Schedule Tool.

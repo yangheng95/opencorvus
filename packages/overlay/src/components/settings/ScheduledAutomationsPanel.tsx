@@ -249,6 +249,7 @@ function statusTone(status: AutomationView["status"]): BadgeTone {
 function outcomeTone(outcome: AutomationRunView["outcome"]): BadgeTone {
   if (outcome === "succeeded") return "ok"
   if (outcome === "failed") return "bad"
+  if (outcome === "disposition") return "neutral"
   return "accent"
 }
 
@@ -1843,7 +1844,9 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                                     {(run) => (
                                       <div class="automation-run-row">
                                         <Badge tone={outcomeTone(run().outcome)} size="sm">
-                                          {t(`automations.outcome.${run().outcome}`)}
+                                          {run().disposition === "superseded"
+                                            ? t("automations.outcome.stopped")
+                                            : t(`automations.outcome.${run().outcome}`)}
                                         </Badge>
                                         <span>{formatTimestamp(run().startedAt)}</span>
                                         <Show

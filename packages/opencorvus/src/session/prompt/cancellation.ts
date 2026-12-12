@@ -110,6 +110,16 @@ export function isExecutionCancellationError(value: unknown): value is Execution
   )
 }
 
+/** A direct stop supersedes the addressed Session's current automatic wake.
+ * Owner turnover, process shutdown and parent cancellation retain their own recovery policy. */
+export function isOperatorSessionStop(origin: ExecutionCancellationOrigin, sessionID: string): boolean {
+  return origin.targetSessionID === sessionID && (
+    (origin.actor === "user" && origin.source === "session.abort") ||
+    (origin.actor === "right_sidebar_conversation" &&
+      (origin.source === "right_sidebar.abort" || origin.source === "right_sidebar.archive"))
+  )
+}
+
 const TASK_WIDE_CANCELLATION_SOURCES = new Set<ExecutionCancellationOrigin["source"]>([
   "mission.abort",
   "mission.archive",

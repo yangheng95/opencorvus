@@ -1,5 +1,9 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Instance } from "../src/project/instance"
+import { createExecutionCancellationOrigin, ExecutionCancellationError } from "../src/session/prompt/cancellation"
+import { SessionWake } from "../src/session/wake"
+import { Session } from "../src/session"
+import { Identifier } from "../src/id/id"
 import { AutomationService } from "../src/scheduler/automation-service"
 import { AutomationFireFrontierTable } from "../src/scheduler/automation.sql"
 import {
@@ -26,6 +30,86 @@ function completedWake() {
     completion: Promise.resolve({ ok: true as const }),
   }))
 }
+
+test("a stopped target stays superseded while a peer retries an ordinary failure with the same text", async () => {
+  await using first = await memoryProject()
+  await using second = await memoryProject()
+  const peer = await Instance.provide({ directory: second.path, fn: async () => Instance.project.id })
+  await Instance.provide({ directory: first.path, fn: async () => {
+    const target = Instance.project.id
+    const definition = await AutomationService.create({
+      name: "independent cancellation", target: { scope: "project", projectIds: [target, peer] },
+      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY",
+      prompt: "inspect this project",
+    })
+    const calls = { stopped: 0, peer: 0 }
+    using _wake = AutomationService.TestHooks.installWakeExecutor(async (input) => {
+      const sessionID = input.sessionID!
+      const stopped = Instance.project.id === target
+      if (stopped) calls.stopped++
+      else calls.peer++
+      const cancellation = createExecutionCancellationOrigin({
+        actor: "right_sidebar_conversation", source: "right_sidebar.abort", surface: "right_sidebar",
+        reason: "stop this inspection", targetSessionID: sessionID,
+      })
+      return {
+        sessionID, messageID: input.messageID!,
+        activation: Promise.resolve({ owner: new AbortController().signal }),
+        completion: Promise.resolve(stopped || calls.peer === 1
+          ? { ok: false as const, error: cancellation.reason, ...(stopped ? { cancellation } : {}) }
+          : { ok: true as const }),
+      }
+    })
+    const runs = await AutomationService.runNow(definition.id)
+    expect(runs.find((run) => run.targetProjectId === target)).toMatchObject({
+      outcome: "disposition", disposition: "superseded",
+    })
+    expect(runs.find((run) => run.targetProjectId === peer)?.outcome).toBe("retry_wait")
+    const fire = AutomationService.listFireHistory(definition.id).find((row) => row.origin === "manual_api")!
+    const owner = "remaining-target"
+    const job = AutomationService.TestHooks.claim(definition.id, owner, fire.retryAt!, false, fire.fireId)!
+    await AutomationService.TestHooks.executeClaimedOccurrence({ job, owner, now: fire.retryAt! })
+    expect(calls).toEqual({ stopped: 1, peer: 2 })
+    expect(AutomationService.listRuns(definition.id).find((run) => run.targetProjectId === peer)?.outcome).toBe("succeeded")
+    expect(AutomationService.list().find((entry) => entry.id === definition.id)).toMatchObject({
+      nextRun: definition.nextRun, pendingState: null, failureCount: 0,
+    })
+  } })
+}, 60_000)
+
+test("a wake retains typed operator cancellation through live failure and exact persisted recovery", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "operator stop" })
+    const target = { sessionID: session.id, messageID: Identifier.ascending("message"), directory: session.directory }
+    const cancellation = createExecutionCancellationOrigin({
+      actor: "user", source: "session.abort", surface: "session",
+      reason: "finish this occurrence", targetSessionID: session.id,
+    })
+    const expected = { ok: false, error: cancellation.reason, cancellation }
+    {
+      using _executor = SessionWake.TestHooks.installWakeLoopExecutor(async () => {
+        throw new ExecutionCancellationError({
+          sessionID: session.id, source: "session_prompt", message: cancellation.reason, origin: cancellation,
+        })
+      })
+      expect(await SessionWake.resumePersistedWake(target)).toEqual(expected)
+    }
+    const model = { providerID: "test", modelID: "wake" }
+    await Session.updateMessage({
+      id: target.messageID, sessionID: session.id, role: "user", author: "orchestrator", agent: "work",
+      time: { created: Date.now() }, model,
+    })
+    await Session.updateMessage({
+      id: Identifier.ascending("message"), sessionID: session.id, parentID: target.messageID,
+      acceptedInputMessageIDs: [target.messageID], role: "assistant", author: "work", agent: "work", ...model,
+      path: { cwd: session.directory, root: session.directory }, time: { created: Date.now(), completed: Date.now() },
+      cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      finish: "error", error: { name: "MessageAbortedError", data: { message: cancellation.reason, cancellation } },
+    })
+    expect(await SessionWake.resumePersistedWake({ ...target, retryFailedReply: true })).toEqual(expected)
+  } })
+}, 30_000)
 
 test("one manual API request observes its exact Fire while active and replays the original run after a revision", async () => {
   await using project = await memoryProject()

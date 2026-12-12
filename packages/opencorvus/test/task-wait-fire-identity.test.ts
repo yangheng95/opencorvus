@@ -34,6 +34,7 @@ import {
 } from "../src/scheduler/automation.sql"
 import { AutomationService } from "../src/scheduler/automation-service"
 import { createDelayedSessionWake } from "../src/scheduler/delayed-wake-schedule"
+import { createExecutionCancellationOrigin } from "../src/session/prompt/cancellation"
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "../src/scheduler/session-delay-admission"
 import { recoverScheduledToolPart } from "../src/scheduler/tool-recovery"
 import { ScheduledToolOccurrenceConflictError } from "../src/scheduler/tool-occurrence"
@@ -911,6 +912,41 @@ describe("Session one-shot delay admission", () => {
       },
     })
   }, 60_000)
+
+  test("an explicit operator stop consumes the exact due Session delay with a superseded receipt", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "root", title: "Stopped Session delay" })
+      const occurrence = await persistedToolOccurrence({
+        sessionID: session.id, tool: "wait", toolInput: { duration_ms: 1, reason: "prepare delayed stop" },
+      })
+      const delay = await createDelayedSessionWake({
+        name: "operator stop", projectId: Instance.project.id, sessionId: session.id,
+        durationMs: 1, prompt: "resume delayed work", occurrence,
+      })
+      const cancellation = createExecutionCancellationOrigin({
+        actor: "user", source: "session.abort", surface: "session",
+        targetSessionID: session.id, reason: "stop delayed work",
+      })
+      using _wake = AutomationService.TestHooks.installWakeExecutor(async (input) => ({
+        sessionID: session.id, messageID: input.messageID!,
+        activation: Promise.resolve({ owner: new AbortController().signal }),
+        completion: Promise.resolve({ ok: false as const, error: cancellation.reason, cancellation }),
+      }))
+      const owner = "stop-session-delay"
+      const now = delay.nextRun + 1
+      const job = AutomationService.TestHooks.claim(delay.id, owner, now)!
+      await AutomationService.TestHooks.executeClaimedOccurrence({ job, owner, now })
+      const facts = Database.use((db) => ({
+        receipt: db.select({ outcome: AutomationRunReceiptTable.outcome, disposition: AutomationRunReceiptTable.disposition })
+          .from(AutomationRunTable).innerJoin(AutomationRunReceiptTable, eq(AutomationRunTable.id, AutomationRunReceiptTable.run_id))
+          .where(eq(AutomationRunTable.automation_revision_id, job.revision_id)).all(),
+        retired: db.select().from(AutomationDefinitionTombstoneTable)
+          .where(eq(AutomationDefinitionTombstoneTable.definition_id, delay.id)).get()?.revision,
+      }))
+      expect(facts).toEqual({ receipt: [{ outcome: "disposition", disposition: "superseded" }], retired: 2 })
+    } })
+  }, 30_000)
 
   test("ordinary accepted input consumes the exact Session delay in the assistant acceptance transaction", async () => {
     await using project = await memoryProject()

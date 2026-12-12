@@ -106,6 +106,8 @@ const AutomationView = z
   })
   .strict()
 
+const AutomationDisposition = z.enum(["mission_closed", "target_deleted", "superseded", "owner_unresolved"]).nullable()
+
 const AutomationRunViewSchema = z
   .object({
     id: z.string(),
@@ -124,6 +126,8 @@ const AutomationRunViewSchema = z
       })
       .nullable(),
     outcome: z.enum(AutomationRunOutcomes),
+    disposition: AutomationDisposition,
+    closureEventID: z.string().nullable(),
     startedAt: z.number(),
     completedAt: z.number().nullable(),
     error: z.string().nullable(),
@@ -152,7 +156,7 @@ const AutomationFireHistoryViewSchema = z
           targetProjectId: z.string().nullable(),
           sessionId: z.string().nullable(),
           outcome: z.enum(AutomationRunOutcomes),
-          disposition: z.enum(["mission_closed", "target_deleted", "superseded", "owner_unresolved"]).nullable(),
+          disposition: AutomationDisposition,
           closureEventID: z.string().nullable(),
           startedAt: z.number(),
           completedAt: z.number().nullable(),

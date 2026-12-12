@@ -22256,7 +22256,9 @@ export type GlobalAutomationsRunResponses = {
    */
   200: Array<{
     automationId: string
+    closureEventID: string | null
     completedAt: number | null
+    disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
     error: string | null
     fireId: string
     id: string
@@ -22317,7 +22319,9 @@ export type GlobalAutomationsRunsResponses = {
    */
   200: Array<{
     automationId: string
+    closureEventID: string | null
     completedAt: number | null
+    disposition: "mission_closed" | "target_deleted" | "superseded" | "owner_unresolved" | null
     error: string | null
     fireId: string
     id: string

@@ -1181,6 +1181,7 @@
   "automations.outcome.running": "Running",
   "automations.outcome.retry_wait": "Waiting to retry",
   "automations.outcome.disposition": "Closed without completion",
+  "automations.outcome.stopped": "Stopped",
   "automations.outcome.succeeded": "Succeeded",
   "automations.outcome.failed": "Failed",
   "automations.error.session_required": "Select a Session before creating a conversation-scoped automation.",

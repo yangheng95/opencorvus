@@ -24,8 +24,12 @@ import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import {
   createExecutionCancellationOrigin,
   ExecutionCancellationError,
+  type ExecutionCancellationOrigin,
   isExecutionCancellationError,
+  isOperatorSessionStop,
 } from "./prompt/cancellation"
+import { completedReplyToUserMessage } from "./completed-reply"
+import { Message } from "./message"
 import { ProjectMemory } from "@/memory/project-memory"
 import type { Database } from "@/storage/db"
 import { MessageStore } from "./message-store"
@@ -112,7 +116,7 @@ export namespace SessionWake {
     userAuthored?: boolean
   }
 
-  export type WakeCompletion = { ok: true } | { ok: false; error: string }
+  export type WakeCompletion = { ok: true } | { ok: false; error: string; cancellation?: ExecutionCancellationOrigin }
   export type WakeActivation = { owner: AbortSignal }
   export type WakeReceipt = {
     sessionID: string
@@ -441,7 +445,11 @@ export namespace SessionWake {
         } else {
           log.error("wake loop failed", { sessionID: input.sessionID, messageID: input.messageID, err })
         }
-        settleReply({ ok: false, error: err instanceof Error ? err.message : String(err) })
+        settleReply({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          ...(isExecutionCancellationError(err) ? { cancellation: err.origin } : {}),
+        })
       },
     )
     return { activation, completion: reply }
@@ -463,6 +471,20 @@ export namespace SessionWake {
       signal: input.signal,
       fn: async () => {
         input.signal.throwIfAborted()
+        // A process can exit after the stopped reply was persisted and before
+        // the scheduler committed the target receipt. Check this exact input.
+        if (input.retryFailedReply) {
+          const prior = await completedReplyToUserMessage(input.sessionID, input.messageID, true)
+          if (prior?.info.role === "assistant" && Message.AbortedError.isInstance(prior.info.error)) {
+            const cancellation = prior.info.error.data.cancellation
+            if (cancellation && isOperatorSessionStop(cancellation, input.sessionID)) {
+              throw new ExecutionCancellationError({
+                sessionID: input.sessionID, source: "session_prompt", origin: cancellation, message: cancellation.reason,
+              })
+            }
+          }
+          input.signal.throwIfAborted()
+        }
         await SessionPrompt.withPromptOwnerCapture(
           input.sessionID,
           input.activated,
