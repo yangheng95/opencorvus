@@ -164,7 +164,7 @@ async function invokeBridgedTool(
   }
   const builtinName = toolName as PtcToolName
   const toolInfo = PTC_ALLOWED_TOOLS[builtinName]
-  const initialized = await toolInfo.init({ agentID: ctx.agent })
+  const initialized = await toolInfo.init({ agentID: ctx.agent, resultConsumer: "script" })
   const assertReadOnlyPtcAction = (candidateArgs: unknown) => {
     if (
       !isWorkspaceReadOnlyBuiltin(builtinName, candidateArgs) ||

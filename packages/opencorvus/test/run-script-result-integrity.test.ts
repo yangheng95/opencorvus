@@ -8,6 +8,7 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { RunScriptTool } from "@/tool/run-script"
+import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -28,6 +29,27 @@ async function inProject(check: (tool: Awaited<ReturnType<typeof RunScriptTool.i
     } as Tool.Context)
   } })
 }
+
+test("scripts aggregate a full structured tool result while the direct preview retains its readable original", async () => {
+  await inProject(async (tool, ctx) => {
+    const todos = Array.from({ length: 480 }, (_, index) => ({
+      content: `核对第 ${index + 1} 单的发货、退回和包装金额`,
+      status: index % 3 === 0 ? "completed" as const : "pending" as const,
+      priority: "medium" as const,
+    }))
+    const scope = { ...ctx, executionSurface: Tool.executionSurface(["read", "todo", "run_script"], []) }
+    const direct = await (await TodoTool.init()).execute({ action: "write", todos }, scope)
+    const metadata = direct.metadata as Record<string, unknown>
+    expect(metadata.truncated).toBe(true)
+    expect(JSON.parse(await fs.readFile(String(metadata.outputPath), "utf8"))).toEqual(todos)
+    const result = await tool.execute({
+      code: `const rows = JSON.parse((await tools.todo({action:"read"})).output)
+        return [rows[0].content, rows.filter(row => row.status === "completed").length, rows[479].content]`,
+    }, scope)
+    expect(result.metadata).toMatchObject({ rpcCalls: 1, hasResult: true, truncated: false })
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([todos[0]!.content, 160, todos[479]!.content])
+  })
+})
 
 test("concurrent script reads retain same-name image originals and sources in invocation order", async () => {
   await inProject(async (tool, ctx) => {
@@ -114,7 +136,7 @@ test("provides the frozen read-only bridge and maps forbidden host APIs to expli
           };
         `,
       },
-      ctx,
+      { ...ctx, executionSurface: Tool.executionSurface(["run_script", "code_intel", "glob", "list", "read", "search_code"], []) },
     )
     const parsed = JSON.parse(probes.output.slice("Result:\n".length))
     expect(parsed).toEqual({

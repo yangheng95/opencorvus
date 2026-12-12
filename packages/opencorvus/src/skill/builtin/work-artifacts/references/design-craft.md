@@ -2,6 +2,10 @@
 
 Never produce bare, monochrome, unstyled "data dumps". Treat every DOCX, XLSX, and PPTX as an executive-ready publication that could go straight to leadership or clients.
 
+Write titles, headers, speaker notes, and source lines for the intended reader.
+Preserve business identifiers and required citations. Keep working labels, test
+run numbers, and local storage paths out of the publication unless requested.
+
 ## 1. Word Document (`.docx`) Editorial & Executive Craft
 
 - **Select a Cohesive Theme**: Match `theme` to the document genre:
@@ -26,6 +30,9 @@ Never produce bare, monochrome, unstyled "data dumps". Treat every DOCX, XLSX, a
 ## 2. Excel Workbook (`.xlsx`) Financial & Business Modeling Craft
 
 - **Always Use Live Native Formulas — Never Hardcode Derived Values**:
+  - Match each calculation to its scope. Put a summary-only ratio with the totals.
+    When comparing rows, show each row's ratio beside its inputs. Calculate an
+    overall share from the summed numerator and denominator and label both.
   - Use `{ expr: "..." }` for row-level math, variances, margins, YoY/MoM growth, weighted averages, ratios, and lookups (e.g., `"C2-B2"`, `"IFERROR((C2-B2)/B2,0)"`, `"B2*C2"`, `"SUM(D2:D12)"`, `"SUMIFS('明细'!D2:D50,'明细'!B2:B50,A2)"`).
   - Use `{ formula: { ... } }` or `{ expr: "..." }` consistently and verify zero `#DIV/0!`, `#VALUE!`, `#REF!`, `#NAME?` errors.
 - **Apply Institutional Visual Standards**:

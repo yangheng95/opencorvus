@@ -6,6 +6,18 @@
 - Keep authoring input complete, ordered, bounded, and tied to the intended
   audience, purpose, format, sources, and acceptance criteria.
 - Use canonical attachments instead of local filesystem paths or remote URLs.
+- Inspect and validate with exactly `{profile, source_url: source.url}` from the
+  same read or author result. For calculations in an available `run_script`,
+  `const {output} = await tools.work_artifact_inspect({profile, source_url})`
+  gives the inspection as JSON text. Parse it once and return the relevant
+  values and discrepancies, including the source rows or slides they came from.
+  With `const report = JSON.parse(output), data = report.content.data`:
+  - PowerPoint slides are `data.results[0].children`. For slide index `i`,
+    inspect its `children` for native objects and `report.notes[i]` for notes.
+  - Word has `data.paragraphs` and `data.tables`. Each table has `rows` with
+    `cells` in reading order.
+  - Excel has `data.dateSystem` and `data.sheets`. Read each sheet's `cells`
+    by `address` for values and formulas, and `charts` for series and ranges.
 - Validate the exact authored attachment. Preserve the returned validation
   receipt with its source, runtime, and render digests.
 - Review the actual fresh renders. A successful command, zero issue count,

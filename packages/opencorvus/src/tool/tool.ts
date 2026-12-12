@@ -28,6 +28,7 @@ export namespace Tool {
     config?: Config.Info
     skillSurface?: ResolvedSkillSurface
     artifactSnapshotSource?: "current_task_project" | "merged_primary_commit"
+    resultConsumer?: "model" | "script"
   }
 
   export type Context<M extends Metadata = Metadata> = {
@@ -120,9 +121,13 @@ export namespace Tool {
             if (e instanceof Error) throw e
             throw new Error(`Tool ${id} failed: ${asError(e).message}`)
           }
-          // skip truncation for tools that handle it themselves
+          // Producer-owned pages keep their own cursor. A script consumes the
+          // actual payload, and its final result gets the model preview once.
           if (result.metadata.truncated !== undefined) {
             return result
+          }
+          if (initCtx?.resultConsumer === "script") {
+            return { ...result, metadata: { ...result.metadata, truncated: false } }
           }
           const truncated = await Truncate.output(
             result.output,
