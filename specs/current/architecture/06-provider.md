@@ -709,6 +709,12 @@ use the existing image codec, crop and pixel-budget pipeline. A declared local S
 link follows byte materialization. Existing model capabilities and verified provider
 adapter sets still determine actual transport support; audio/video support is not expanded.
 
+Model image preparation applies the same EXIF (Exchangeable image file format)
+orientation as attachment previews, including mirror transforms. Panel order,
+dimensions and pixel limits refer to the upright image. Orientation alone is
+not a crop. Margin trimming treats only pure white as blank and preserves
+thin rules and colored edge bands. Originals retain their exact bytes and metadata.
+
 Tool-result replay reads the verified canonical bytes and metadata together on
 each projection. Only after verification can a prepared tool image be reused.
 The process-local least-recently-used cache keys by project-scoped content

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import sharp from "sharp"
-import { prepareModelImageInput, readModelImageDimensions } from "../src/session/model-image-input"
+import { prepareModelImageInput, prepareModelToolImage, readModelImageDimensions } from "../src/session/model-image-input"
 
 const transparentTrackingPixelGif = Buffer.from(
   "R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICSAEAOw==",
@@ -8,6 +8,64 @@ const transparentTrackingPixelGif = Buffer.from(
 )
 
 describe("model image input preparation", () => {
+  test.each([
+    [1, [40, 90, 140, 190]],
+    [2, [90, 40, 190, 140]],
+    [3, [190, 140, 90, 40]],
+    [4, [140, 190, 40, 90]],
+    [5, [40, 140, 90, 190]],
+    [6, [140, 40, 190, 90]],
+    [7, [190, 90, 140, 40]],
+    [8, [90, 190, 40, 140]],
+  ] as const)("projects the visible corners of a JPEG with EXIF orientation %i", async (orientation, expected) => {
+    const width = orientation === 6 ? 64 : 96
+    const pixels = Buffer.alloc(width * 64 * 3)
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < width; x++) {
+        const red = 40 + (x >= width / 2 ? 50 : 0) + (y >= 32 ? 100 : 0)
+        const offset = (y * width + x) * 3
+        pixels.fill(red, offset, offset + 3)
+      }
+    }
+    const bytes = await sharp(pixels, { raw: { width, height: 64, channels: 3 } })
+      .jpeg({ quality: 100 }).withMetadata({ orientation }).toBuffer()
+    const image = await prepareModelImageInput({ mime: "image/jpeg", bytes, source: "corners.jpg" })
+    const { data, info } = await sharp(image.bytes).raw().toBuffer({ resolveWithObject: true })
+    expect([info.width, info.height]).toEqual(orientation >= 5 ? [64, width] : [width, 64])
+    const sample = (x: number, y: number) => data[(y * info.width + x) * info.channels]
+    expect([sample(8, 8), sample(info.width - 8, 8), sample(8, info.height - 8), sample(info.width - 8, info.height - 8)]).toEqual(expected)
+  })
+
+  test("retains a one-pixel rule at the edge of a white page", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="120"><rect width="80" height="120" fill="white"/><rect x="4" y="10" width="1" height="100" fill="black"/><rect x="45" y="20" width="28" height="80" fill="red"/></svg>'
+    const bytes = await sharp(Buffer.from(svg)).png().toBuffer()
+    const image = await prepareModelImageInput({ mime: "image/png", bytes, source: "ledger.png" })
+    const { data, info } = await sharp(image.bytes).raw().toBuffer({ resolveWithObject: true })
+    expect([info.width, info.height, ...data.subarray(0, 3)]).toEqual([69, 100, 0, 0, 0])
+  })
+
+  test("applies orientation even when a tiny image cannot be trimmed", async () => {
+    const bytes = await sharp(Buffer.from([255, 0, 0, 0, 0, 255]), { raw: { width: 2, height: 1, channels: 3 } })
+      .png().withMetadata({ orientation: 2 }).toBuffer()
+    const image = await prepareModelImageInput({ mime: "image/png", bytes, source: "pair.png" })
+    expect([...await sharp(image.bytes).removeAlpha().raw().toBuffer()]).toEqual([0, 0, 255, 255, 0, 0])
+  })
+
+  test("keeps the visible order of a rotated long image from the first panel to the last", async () => {
+    const bars = [40, 90, 140, 190].map((red, index) =>
+      `<rect x="${index * 256}" width="256" height="128" fill="rgb(${red},30,20)"/>`,
+    )
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="128">${bars.join("")}</svg>`
+    const bytes = await sharp(Buffer.from(svg)).png().withMetadata({ orientation: 6 }).toBuffer()
+    const parts = await prepareModelToolImage({ mime: "image/png", bytes, source: "long.png", maxPixels: 30_000 })
+    expect(parts[0]?.note).toContain("top to bottom")
+    const centers = await Promise.all(parts.map(async (part) => {
+      const { data, info } = await sharp(part.bytes).raw().toBuffer({ resolveWithObject: true })
+      return data[(Math.floor(info.height / 2) * info.width + Math.floor(info.width / 2)) * info.channels]
+    }))
+    expect(centers).toEqual([40, 90, 140, 190])
+  })
+
   test.each(["IMAGE/PNG", "image/png; profile=srgb", "image/svg+xml", "Image/SVG+XML; charset=utf-8"])(
     "prepares the declared %s as actual provider PNG pixels",
     async (mime) => {

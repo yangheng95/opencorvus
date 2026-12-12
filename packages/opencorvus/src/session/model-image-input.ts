@@ -24,8 +24,6 @@ export {
 
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
 
-const BLANK_MARGIN_CROP_THRESHOLD = 10
-
 interface ImageDimensions {
   width: number
   height: number
@@ -175,14 +173,14 @@ async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): 
     }]
   }
 
-  const cropped = await cropBlankMargins({
+  const processed = await orientAndTrim({
     mime: normalized.mime,
     bytes: normalized.bytes,
     originalDimensions,
   })
-  const bytes = cropped?.bytes ?? normalized.bytes
+  const bytes = processed?.bytes ?? normalized.bytes
   const dimensions = readModelImageDimensions(bytes) ?? originalDimensions
-  const crop = cropped?.crop
+  const crop = processed?.crop
   const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
   const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
   const limits = { maxDimension, maxPixels }
@@ -239,6 +237,7 @@ async function normalizeModelImageFormat(input: {
   if (mime === "image/jpg") return { mime: "image/jpeg", bytes: input.bytes }
 
   const { data, info } = await sharp(input.bytes, { failOn: "error", pages: 1 })
+    .autoOrient()
     .png()
     .toBuffer({ resolveWithObject: true })
   return {
@@ -250,28 +249,36 @@ async function normalizeModelImageFormat(input: {
   }
 }
 
-async function cropBlankMargins(input: {
+async function orientAndTrim(input: {
   mime: string
   bytes: Buffer
   originalDimensions: ImageDimensions
-}): Promise<{ bytes: Buffer; crop: ModelImageBlankMarginCrop } | undefined> {
-  if (input.originalDimensions.width < 3 || input.originalDimensions.height < 3) return undefined
+}): Promise<{ bytes: Buffer; crop?: ModelImageBlankMarginCrop } | undefined> {
   const encoder = encoderForMime(input.mime)
   if (!encoder) return undefined
-  const { data, info } = await encoder(
-    sharp(input.bytes, { failOn: "error" }).trim({ threshold: BLANK_MARGIN_CROP_THRESHOLD }),
-  ).toBuffer({ resolveWithObject: true })
+  const pipeline = sharp(input.bytes, { failOn: "error" })
+  const metadata = await pipeline.metadata()
+  const orient = metadata.orientation !== undefined && metadata.orientation > 1 && metadata.orientation <= 8
+  const { width, height } = orient ? metadata.autoOrient : input.originalDimensions
+  const trim = width >= 3 && height >= 3
+  if (!orient && !trim) return undefined
+  if (orient) pipeline.autoOrient()
+  // A solid first row or column can be data. Keep thin marks and trim only pure white.
+  if (trim) pipeline.trim({ background: "white", threshold: 0, lineArt: true })
+  const { data, info } = await encoder(pipeline).toBuffer({ resolveWithObject: true })
   if (info.width <= 0 || info.height <= 0) return undefined
-  if (info.width === input.originalDimensions.width && info.height === input.originalDimensions.height) return undefined
+  // Mirroring and 180-degree turns change the pixels even when both dimensions stay the same.
+  if (info.width === width && info.height === height) return orient ? { bytes: data } : undefined
   return {
     bytes: data,
     crop: {
-      originalWidth: input.originalDimensions.width,
-      originalHeight: input.originalDimensions.height,
+      originalWidth: width,
+      originalHeight: height,
       width: info.width,
       height: info.height,
-      ...(typeof info.trimOffsetLeft === "number" ? { trimOffsetLeft: info.trimOffsetLeft } : {}),
-      ...(typeof info.trimOffsetTop === "number" ? { trimOffsetTop: info.trimOffsetTop } : {}),
+      // Sharp's trim offsets are in the stored pixel coordinates.
+      ...(!orient && typeof info.trimOffsetLeft === "number" ? { trimOffsetLeft: info.trimOffsetLeft } : {}),
+      ...(!orient && typeof info.trimOffsetTop === "number" ? { trimOffsetTop: info.trimOffsetTop } : {}),
     },
   }
 }
