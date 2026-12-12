@@ -478,9 +478,9 @@
   margin: var(--ui-gap-sm) 0 var(--ui-gap-md) 0;
   padding: var(--ui-gap-md) var(--ui-gap-lg);
   border-radius: var(--oc-radius-medium);
-  background: color-mix(in srgb, var(--bad) 7%, var(--surface));
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 26%, var(--border));
-  box-shadow: var(--surface-highlight-bevel);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
   font-size: var(--ui-font-body);
   line-height: var(--ui-line-height-reading);
   font-family: var(--mono);
@@ -3777,7 +3777,8 @@ button.msg-source-chip .msg-source-chip__filename {
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
   border-bottom: var(--oc-border-width) solid var(--border);
   color: var(--text);
-  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--warn);
 }
 
 .msg-artifact-app__confirmation p {
@@ -3791,9 +3792,10 @@ button.msg-source-chip .msg-source-chip__filename {
   display: flex;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-md) var(--ui-gap-xl);
-  border-bottom: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 42%, var(--border));
+  border-bottom: var(--oc-border-width) solid var(--border);
   color: var(--bad);
-  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
   font-size: var(--ui-font-body);
 }
 
@@ -4101,8 +4103,9 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-work-details__event[data-status="error"] {
-  border-color: color-mix(in srgb, var(--bad) 28%, var(--border));
-  background: color-mix(in srgb, var(--bad) 4%, var(--surface-inset));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
 }
 
 .msg-work-details__event-content {
@@ -4162,10 +4165,11 @@ button.msg-source-chip .msg-source-chip__filename {
   align-items: center;
   gap: var(--ui-gap-sm);
   padding: var(--ui-gap-xs) var(--ui-input-padding-x);
+  border: var(--oc-border-width) solid var(--border);
   border-radius: var(--oc-radius-soft);
-  background: var(--good-dim);
+  background: var(--surface-inset);
   font-size: var(--ui-font-body);
-  color: var(--good);
+  color: var(--text);
   font-family: var(--mono);
 }
 
@@ -4173,6 +4177,7 @@ button.msg-source-chip .msg-source-chip__filename {
   width: calc(13px * var(--ui-scale));
   height: calc(13px * var(--ui-scale));
   flex: none;
+  color: var(--good);
 }
 
 .msg-patch__text {

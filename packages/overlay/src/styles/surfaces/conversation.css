@@ -1251,8 +1251,9 @@
 
 .conversation-artifact-inspector__status[role="alert"] {
   color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 36%, var(--border));
-  background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
 }
 
 .conversation-artifact-inspector__snapshot {
@@ -1882,9 +1883,9 @@
   height: calc(44px * var(--ui-scale));
   border-radius: var(--oc-radius-medium);
   color: var(--bad);
-  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--bad) 32%, var(--border));
-  box-shadow: var(--shadow-pill), var(--surface-highlight-bevel);
+  background: var(--surface-inset);
+  border-color: var(--border);
+  box-shadow: none;
 }
 
 .chat-empty--task-error {

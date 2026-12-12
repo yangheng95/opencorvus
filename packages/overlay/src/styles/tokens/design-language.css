@@ -236,8 +236,6 @@
     var(--ui-left-rail-body-inline-inset) + var(--ui-left-rail-section-inline-inset) +
       var(--ui-left-rail-scrollbar-gutter-x) + var(--ui-left-rail-project-action-half-size)
   );
-  --oc-brand-claude-code: #d97757;
-  --oc-brand-gemini: #8e75b2;
 
   --ui-navigation-width: calc(64px * var(--ui-scale));
   --ui-rail-width: calc(256px * var(--ui-scale));

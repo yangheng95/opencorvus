@@ -1,9 +1,10 @@
 .oc-feedback {
   --oc-feedback-tone: var(--text-muted);
   --oc-feedback-fill: var(--surface-inset);
+  position: relative;
   display: flex;
-  align-items: stretch;
-  gap: var(--ui-gap-md);
+  align-items: flex-start;
+  gap: var(--ui-gap-lg);
   min-width: 0;
   padding: var(--ui-gap-lg);
   border: var(--oc-border-width) solid var(--border);
@@ -15,10 +16,16 @@
   line-height: var(--ui-line-height-normal);
 }
 
+.oc-feedback[data-tone]:not([data-tone="neutral"]) {
+  padding-inline-start: calc(var(--ui-gap-lg) + var(--ui-gap-md));
+}
+
 .oc-feedback[data-tone]:not([data-tone="neutral"])::before {
   content: "";
+  position: absolute;
+  inset-block: var(--ui-gap-md);
+  inset-inline-start: var(--ui-gap-md);
   width: calc(3px * var(--ui-scale));
-  flex: 0 0 auto;
   border-radius: var(--oc-radius-pill);
   background: var(--oc-feedback-tone);
 }

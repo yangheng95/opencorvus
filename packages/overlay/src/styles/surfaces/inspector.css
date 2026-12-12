@@ -1663,15 +1663,15 @@
 }
 
 .integrity__reviewer[data-verdict="pass"] {
-  border-color: color-mix(in srgb, var(--good) 32%, var(--border));
+  border-color: var(--border);
 }
 
 .integrity__reviewer[data-verdict="concerns"] {
-  border-color: color-mix(in srgb, var(--warn) 36%, var(--border));
+  border-color: var(--border);
 }
 
 .integrity__reviewer[data-verdict="needs_correction"] {
-  border-color: color-mix(in srgb, var(--bad) 36%, var(--border));
+  border-color: var(--border);
 }
 
 .integrity__reviewer-head {
@@ -1782,18 +1782,21 @@
 }
 
 .integrity__evidence-row[data-status="passed"] {
-  border-color: color-mix(in srgb, var(--good) 28%, var(--border));
-  background: color-mix(in srgb, var(--good) 6%, var(--surface-inset));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--good);
 }
 
 .integrity__evidence-row[data-status="failed"] {
-  border-color: color-mix(in srgb, var(--bad) 32%, var(--border));
-  background: color-mix(in srgb, var(--bad) 6%, var(--surface-inset));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
 }
 
 .integrity__evidence-row[data-status="inconclusive"] {
-  border-color: color-mix(in srgb, var(--warn) 32%, var(--border));
-  background: color-mix(in srgb, var(--warn) 6%, var(--surface-inset));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--warn);
 }
 
 .integrity__manifest-meta {
@@ -1861,13 +1864,15 @@
 }
 
 .integrity__issue[data-type="blocking"] {
-  border-color: color-mix(in srgb, var(--bad) 32%, var(--border));
-  background: color-mix(in srgb, var(--bad) 6%, var(--surface-inset));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
 }
 
 .integrity__issue[data-type="advisory"] {
-  border-color: color-mix(in srgb, var(--warn) 32%, var(--border));
-  background: color-mix(in srgb, var(--warn) 6%, var(--surface-inset));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--warn);
 }
 
 /* Correction sub-block: head row layered on the shared chrome. */

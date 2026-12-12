@@ -58,6 +58,25 @@
 
 ---
 
+## 第 2 轮二级页面与残余违规补充治理（2026-12-12）
+
+通过实拍 19 个二级页面/弹窗/浮层（Composer 弹出菜单、Side Chat、Create Mission、Chat/Work/Mission Skills/Channel/Archive/Release notes、About 展开态、Provider 展开态、Expert Squad 详情、Squad Market 详情、Skill 详情、Add MCP 表单、New automation）并结合全仓 `color-mix` / `border-radius` 复扫，新增定位并治理以下 4 类违规：
+
+1. **`oc-feedback` 纵向堆叠错位与 `Side Chat` 红底覆盖（实拍 `04-dark-side-chat.png` 直接暴露）**：
+   - `.side-chat-panel > .oc-feedback` 设置 `flex-direction: column`，使原 flex 子项 `::before` 状态条变形，且 `.side-chat-panel > .oc-feedback[data-tone="error"]` 仍硬覆写红底红框。
+   - 治理：`feedback.css` 改用绝对定位内嵌左侧 `3px` 圆角状态条 + `padding-inline-start` 留位，同时兼容横向与纵向布局；删除 `side-chat.css` 的红底覆盖。
+2. **残余 10 处大面积红/橙/绿铺底告警/错误卡片与光晕**：
+   - `sidebar.css`（未读通知整行铺黄与 `.task-list-error` 红底红框 + 4px 发光晕）、`mailbox.css`（注意项整卡铺黄）、`automations.css`（目标会话卡片整块铺红/绿）、`inspector.css`（评审卡/证据行/问题行整卡铺红/绿/黄）、`messages.css`（`.msg-tool-error`、`.msg-artifact-app__confirmation/error`、`.msg-work-details__event[data-status="error"]`、`.msg-patch` 整块铺色）、`settings.css`（`.log-copy-feedback`、`.expert-squad-evolution-issues`、`.expert-squad-agent-access-error`、`.expert-squad-recovery` 整卡铺色）、`conversation.css`（产物检视错误卡与任务错误图标底色）、`mission-board.css`（`.mission-create-form__error` 红底）、`card.css`（`.card__agent-reply-error` 红底）。
+   - 治理：全部回归纯净黑白中性表面（`var(--surface)` / `var(--surface-inset)` + `var(--border)`），语义色仅克制地落在左侧 `3px` 内嵌指示条、小图标或短状态文本/徽标上。
+3. **`Providers` 展开行双层套娃框与图标对齐错位（实拍 `09-dark-provider-detail.png` 直接暴露）**：
+   - `settings.css` 中 `.provider-catalog-row:has(.provider-row-key)` 在已有 `20px` 圆角外框的 `.provider-flat-list` 内再次绘制 `border + border-radius: 20px + padding`，形成双层嵌套边框并使首行图标相对下方行右偏 `16px`。
+   - 治理：`.provider-flat-list` 启用 `overflow: hidden`，展开行改为满宽平铺内嵌底色（无内边框、无错位缩进），确保上下行首字母徽标垂直 100% 对齐。
+4. **单行折叠条 `20px` 过度圆角变形与废弃彩色 Token 清理（4 个页面实拍暴露）**：
+   - `.about-disclosure`、`.about-shortcuts`、`.mission-skill-directories-disclosure`、`.conversation-capability-tools-disclosure` 在 `40px` 单行高度下使用 `20px` 圆角形成胶囊状香肠端头；统一收敛为 `--oc-radius-medium`（`16px`），与 `.expert-squad-overview-note` 对齐。
+   - 清理全仓零引用的 3 个废弃彩色 Token：`--oc-brand-claude-code`、`--oc-brand-gemini`（`design-language.css`）及 `--brand-ember`（`light.css` / `dark.css`）。
+
+---
+
 ## 验收清单
 
 1. `bun run check:architecture-index`、`bun run --cwd packages/overlay check:i18n`、`bun run --cwd packages/overlay check:css-tokens`

@@ -722,15 +722,17 @@
   align-items: start;
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 38%, var(--border));
-  border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
   color: var(--bad);
 }
 
 .automation-session-target[data-valid="true"] {
-  border-color: color-mix(in srgb, var(--good) 38%, var(--border));
-  background: color-mix(in srgb, var(--good) 8%, var(--surface));
+  border-color: var(--border);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--good);
   color: var(--good);
 }
 

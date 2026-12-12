@@ -100,10 +100,6 @@
   flex-direction: column;
   gap: var(--ui-gap-md);
 }
-.side-chat-panel > .oc-feedback[data-tone="error"] {
-  border-color: color-mix(in srgb, var(--bad) 26%, var(--border));
-  background: color-mix(in srgb, var(--bad) 7%, var(--surface-satin));
-}
 .side-chat-panel > .oc-feedback .oc-feedback__actions {
   width: 100%;
   justify-content: flex-start;

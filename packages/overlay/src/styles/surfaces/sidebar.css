@@ -485,8 +485,8 @@ body .sidebar-header.oc-surface-header {
 }
 
 .task-row-mini[data-notification-unread="true"] {
-  background: color-mix(in srgb, var(--warn) 9%, var(--surface-hover));
-  border-color: color-mix(in srgb, var(--warn) 34%, transparent);
+  background: var(--surface-hover);
+  border-color: var(--border);
 }
 
 .task-row-mini[data-notification-unread="true"]::before {
@@ -494,8 +494,8 @@ body .sidebar-header.oc-surface-header {
 }
 
 .task-row-mini[data-active="true"][data-notification-unread="true"] {
-  background: color-mix(in srgb, var(--warn) 8%, color-mix(in srgb, var(--accent) 10%, var(--surface-hover)));
-  border-color: color-mix(in srgb, var(--warn) 36%, var(--accent));
+  background: var(--surface-pill-active);
+  border-color: var(--border-strong);
 }
 
 .task-row-right {
@@ -599,10 +599,10 @@ body .sidebar-header.oc-surface-header {
   gap: var(--ui-gap-lg);
   padding: var(--ui-gap-lg) var(--ui-gap-xl);
   margin: var(--ui-gap-md) 0 var(--ui-gap-lg);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 34%, var(--border));
-  border-radius: var(--oc-radius-large);
-  background: color-mix(in srgb, var(--bad) 7%, var(--surface-strong));
-  box-shadow: none;
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-medium);
+  background: var(--surface-inset);
+  box-shadow: inset calc(3px * var(--ui-scale)) 0 0 var(--bad);
   font-size: var(--ui-font-body);
   color: var(--text-soft);
 }
@@ -615,18 +615,17 @@ body .sidebar-header.oc-surface-header {
 
 .task-list-error-msg::before {
   content: "";
-  width: calc(10px * var(--ui-scale));
-  height: calc(10px * var(--ui-scale));
+  width: calc(8px * var(--ui-scale));
+  height: calc(8px * var(--ui-scale));
   border-radius: var(--oc-radius-pill);
-  background: color-mix(in srgb, var(--bad) 92%, transparent);
-  box-shadow: 0 0 0 calc(4px * var(--ui-scale)) color-mix(in srgb, var(--bad) 12%, transparent);
+  background: var(--bad);
 }
 
 .task-list-error .oc-button[data-ui="task-list-error-retry"] {
   --oc-button-padding-x: calc(12px * var(--ui-scale));
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 38%, transparent);
-  --oc-button-bg: color-mix(in srgb, var(--bad) 8%, transparent);
-  --oc-button-color: var(--bad);
+  --oc-button-border: var(--oc-border-width) solid var(--border-strong);
+  --oc-button-bg: var(--surface);
+  --oc-button-color: var(--text-strong);
 
   flex: 0 0 auto;
   align-self: flex-start;
@@ -638,8 +637,8 @@ body .sidebar-header.oc-surface-header {
 }
 .task-list-error .oc-button[data-ui="task-list-error-retry"]:hover:enabled,
 .task-list-error .oc-button[data-ui="task-list-error-retry"]:focus-visible:enabled {
-  --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--bad) 52%, transparent);
-  --oc-button-bg: color-mix(in srgb, var(--bad) 14%, transparent);
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-bg: var(--surface-hover);
 }
 .task-list-error .oc-button[data-ui="task-list-error-retry"]:disabled {
   cursor: progress;
