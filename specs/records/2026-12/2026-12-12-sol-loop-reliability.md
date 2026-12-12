@@ -102,3 +102,11 @@
 - 实机对照又发现错误归属问题。先读缺少的 samples-missing-85.txt，后读有效 report.txt，落库 FileNotFoundError 和 completed，页面两项明细各自正确，但折叠摘要把成功的 report.txt 标红。07-panel 规定身份按最新实际调用，计数按整组。全仓只有 CardParts 写入 data-has-error，messages.css 直接把整组标记用于最新项。删除该错误绑定，让同一个显示状态决定具体工具详情的颜色，组内失败数仍独立提示。标题与无障碍摘要同样使用最新调用身份。对照前后真实截图，保留明细中的真实错误、成功输出与用户停止原始原因。
 
 - 第五轮复验。构建并重启隔离服务后重新加载可见页面。中文浅色下 node delay.cjs 48 保留命令名称，显示 1 个已取消，工具与停止卡均为中性，展开后原始 MessageAbortedError、用户来源与 session.abort 可读。切至英文深色后显示 Cancelled、Stopped 及对应说明。实际失败项 samples-missing-85.txt 保留错误色，report.txt 和 1 行恢复中性，整组显示 1 次失败，明细中 report.txt 读出 NORTH-9421。构建、渲染入口、两种语言、样式、前端类型、文档与架构索引检查均通过。
+
+## 第六轮 Recall 与实施方案
+
+- 延续 6.2 Sol 可见页面的执行可靠性与工具回执调查。人工查看中文浅色、英文深色取消卡和统计弹层。对照真实会话 tYI2Jf 的公开 context 接口与工具持久事实，10 次调用被计作失败 7 次。工具结果为 bash 完成一次、主动取消六次，read 完成一次、找不到文件一次，memory 完成一次。页面的失败数已按真实原因区分，诊断却将主动取消计为失败。会话 20 条用户消息、23 条助手消息与诊断一致，已查阅 12 月 12 日 conversation-count-consistency 对全量消息计数的明确决定，保留该统计对象。
+- 已读 07-panel 的结构化取消和模型上下文协议（Model Context Protocol，MCP）结果契约，消息定义、共享 transport-protocol、SessionContextDiagnostics、命令行、session.context 路由、界面摘要与导出和诊断测试。全仓检索 failedToolCalls、topToolsByOutputChars、ToolFailureCause、取消类型对、mcpToolResultMetadata 与 is_error。诊断以前只检查传输是否 error，既包括用户停止，也遗漏了传输成功而执行报错的 MCP 调用。显示与导出重复判断相同类型，收敛到一处。普通命令非零退出码仍按既有独立结果处理。
+- 在传输包提供唯一的终态分类，供诊断计数和现有显示、导出中的判断共用。保留总调用、输出大小及返回内容，按实际执行结果计算失败总数和各工具错误，不改公开字段、生成的客户端、数据格式、运行状态、重试决策、模型上下文或调度。对照聚焦的结构化错误、取消、MCP 和正常数据，复查实际 context 接口、界面及重启。共用组件覆盖全部 Session 来源，真实界面范围为 Work。并行发布任务单独交付。
+
+- 第六轮结果。诊断聚焦用例修复前将两次取消、一次文件错误和一次已完成传输的 MCP 错误合计为三次失败，改后为两次。SessionContextDiagnostics 三项及本地真实 MCP 客户端、服务端和落盘调用 materialize-result-content 十六项通过。共享协议、前端和后端类型检查、文档与架构索引、前端构建通过。用同一数据重启后 context 显示 10 次调用、1 次失败，bash 7 次中 0 次失败、read 2 次中 1 次失败，输出字符量与原始记录一致。英文深色实际页面保留真实缺少文件的错误与成功输出，主动停止为中性且命令身份清晰。恢复隔离页初始英文浅色，复看已停止命令。

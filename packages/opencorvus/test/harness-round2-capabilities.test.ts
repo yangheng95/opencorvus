@@ -185,6 +185,51 @@ describe("Harness Round 2: hardening and feature completeness", () => {
     const formatted = SessionContextDiagnostics.formatReport(report)
     expect(formatted).toContain("hit_rate=80%")
     expect(formatted).toContain("read_agent_message: 800 chars (80%)")
+
+    const failed = (id: string, tool: string, kind: string, name: string): Message.ToolPart => ({
+      id,
+      sessionID: "ses_diag",
+      messageID: "msg_a1",
+      type: "tool",
+      callID: id,
+      tool,
+      state: {
+        status: "error",
+        input: {},
+        failure: { kind, name, message: "interrupted", originSite: "session.processor", classification: "tool-execution" },
+        time: { start: 2, end: 3 },
+      },
+    })
+    const mixed = SessionContextDiagnostics.analyzeMessages("ses_diag", [{
+      info: messages[1]!.info,
+      parts: [
+        failed("prt_stop1", "bash", "MessageAbortedError", "MessageAbortedError"),
+        failed("prt_stop2", "bash", "MessageAbortedError", "MessageAbortedError"),
+        failed("prt_error", "read", "tool-execution", "FileNotFoundError"),
+        {
+          id: "prt_mcp",
+          sessionID: "ses_diag",
+          messageID: "msg_a1",
+          type: "tool",
+          callID: "call_mcp",
+          tool: "mcp",
+          state: {
+            status: "completed",
+            input: {},
+            title: "Lookup",
+            output: "failed",
+            metadata: { mcp_tool_result: { is_error: true } },
+            time: { start: 2, end: 3 },
+          },
+        },
+      ],
+    }])
+    expect(mixed.payloadChars).toMatchObject({ totalToolCalls: 4, failedToolCalls: 2, toolOutputChars: 6 })
+    expect(Object.fromEntries(mixed.topToolsByOutputChars.map(({ tool, calls, errors }) => [tool, { calls, errors }]))).toEqual({
+      bash: { calls: 2, errors: 0 },
+      read: { calls: 1, errors: 1 },
+      mcp: { calls: 1, errors: 1 },
+    })
   })
 
   test("B3: ShellSessionState captures safe cwd and non-secret env delta while filtering secrets and stripping markers", async () => {

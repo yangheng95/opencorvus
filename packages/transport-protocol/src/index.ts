@@ -4,6 +4,7 @@
  * lifecycle, settings, and native-command validation from drifting.
  */
 import { z } from "zod"
+import { mcpToolResultMetadata } from "./mcp-tool-result"
 export * from "./stream-socket"
 export * from "./attachment-resource"
 export * from "./mcp-tool-result"
@@ -44,6 +45,16 @@ export const ToolFailureCause = z
   })
   .meta({ ref: "ToolFailureCause" })
 export type ToolFailureCause = z.infer<typeof ToolFailureCause>
+
+/** Classify the execution without changing the stored protocol result or its output. */
+export function toolExecutionStatus(
+  state: { status: "completed"; metadata?: unknown } | { status: "error"; failure: ToolFailureCause | undefined },
+): "completed" | "error" | "cancelled" {
+  if (state.status === "completed") return mcpToolResultMetadata(state.metadata)?.is_error ? "error" : "completed"
+  return state.failure?.kind === "MessageAbortedError" && state.failure.name === "MessageAbortedError"
+    ? "cancelled"
+    : "error"
+}
 
 function safeRenderFailureData(data: Record<string, unknown>): string {
   const ancestors: object[] = []

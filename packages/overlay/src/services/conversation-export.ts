@@ -1,5 +1,5 @@
 import type { ExportSessionResponse } from "@opencorvus-ai/sdk"
-import { joinServerBaseUrl, ToolFailureCause, renderToolFailureCause } from "@opencorvus-ai/transport-protocol"
+import { joinServerBaseUrl, ToolFailureCause, renderToolFailureCause, toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import stripAnsi from "strip-ansi"
 import { parse, postprocess, preprocess } from "micromark"
 import { Lexer } from "marked"
@@ -105,7 +105,7 @@ function toolFailureMarkdown(part: Record<string, unknown>, labels: Conversation
   if (state.status !== "error") return undefined
   const failure = ToolFailureCause.safeParse(state.failure)
   if (!failure.success) return undefined
-  const cancelled = failure.data.kind === "MessageAbortedError" && failure.data.name === "MessageAbortedError"
+  const cancelled = toolExecutionStatus({ status: "error", failure: failure.data }) === "cancelled"
   const diagnostic = stripAnsi(renderToolFailureCause(failure.data))
   const fence = markdownBacktickFence(diagnostic, 3)
   return `### ${heading(cancelled ? labels.stopped : labels.toolFailure)}: ${code(part.tool)}\n\n${fence}text\n${diagnostic}\n${fence}`

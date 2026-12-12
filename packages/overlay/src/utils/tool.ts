@@ -10,7 +10,7 @@ import {
   ToolFailureCause,
   renderToolFailureCause,
   conversationToolIdentity,
-  mcpToolResultMetadata,
+  toolExecutionStatus,
 } from "@opencorvus-ai/transport-protocol"
 
 // ── Helpers ──
@@ -42,7 +42,7 @@ export function toolFailurePresentation(value: unknown): {
     const missing = parsed.data.kind === "tool-execution" && parsed.data.name === "FileNotFoundError"
     const receiptSource = parsed.data.kind === "tool-execution" && parsed.data.name === "WorkArtifactReceiptSourceError"
     const textDecoding = parsed.data.kind === "tool-execution" && parsed.data.name === "TextDecodingError"
-    const cancelled = parsed.data.kind === "MessageAbortedError" && parsed.data.name === "MessageAbortedError"
+    const cancelled = toolExecutionStatus({ status: "error", failure: parsed.data }) === "cancelled"
     if (cancelled) {
       return {
         message: t("card.cancelled_reason_hint"),
@@ -485,7 +485,7 @@ export function displayToolLabel(name: string): string {
   return presentation ? t(presentation.label) : name
 }
 
-export type ToolDisplayStatus = "pending" | "running" | "completed" | "error" | "cancelled"
+export type ToolDisplayStatus = "pending" | "running" | ReturnType<typeof toolExecutionStatus>
 
 export interface ToolDisplayModel {
   name: string
@@ -832,19 +832,19 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
 
 export function describeToolCall(name: string, input: unknown, state: unknown, base = ""): ToolDisplayModel {
   const toolName = typeof name === "string" && name.trim() ? name.trim() : "tool"
-  const callStatus = normalizeToolStatus(record(state) ? (state as any).status : undefined)
-  let status: ToolDisplayStatus | undefined = callStatus
-  if (callStatus === "completed" && mcpToolResultMetadata(record(state) ? (state as any).metadata : undefined)?.is_error) {
-    status = "error"
-  } else if (callStatus === "error" && toolFailurePresentation(record(state) ? (state as any).failure : undefined).cancelled) {
-    status = "cancelled"
-  }
+  const facts = record(state) ? state as Record<string, unknown> : {}
+  const callStatus = normalizeToolStatus(facts.status)
+  const status = callStatus === "completed"
+    ? toolExecutionStatus({ status: callStatus, metadata: facts.metadata })
+    : callStatus === "error"
+      ? toolExecutionStatus({ status: callStatus, failure: ToolFailureCause.safeParse(facts.failure).data })
+      : callStatus
   const commandExitCode = completedCommandExitCode(toolName, state)
   const key = toolNameKey(toolName)
-  const identity = conversationToolIdentity(toolName, input, record(state) ? (state as any).metadata : undefined)
+  const identity = conversationToolIdentity(toolName, input, facts.metadata)
   const mcp = identity?.kind === "mcp" ? identity : undefined
   const readFacts = status === "completed" && (key === "read" || key === "readfile")
-    ? ReadToolResultFacts.safeParse(record(state) ? (state as any).metadata : undefined)
+    ? ReadToolResultFacts.safeParse(facts.metadata)
     : undefined
   const readsDirectory = readFacts?.success && readFacts.data.readType === "directory"
   const skillInput = record(input) ? input as Record<string, unknown> : undefined

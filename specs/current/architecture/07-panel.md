@@ -3925,9 +3925,11 @@ uses the structured kind/name contract, never message keywords or path parsing.
 Other failures use the same shared presentation. Locale changes update the
 derived headline without changing the persisted failure, Tool status or counts.
 The same canonical failure presentation recognizes a `MessageAbortedError`
-kind/name pair as cancellation. Tool transport status stays `error`; only the
-localized presentation distinguishes its cancelled label and group count from
-execution failures. Cancelled results retain their original reason and complete
+kind/name pair as cancellation. Tool transport status stays `error`. The
+localized presentation, export and session diagnostics share the execution
+classification. Diagnostic call totals include cancellations. Failure counts
+include MCP execution errors and exclude cancellations, while output volume
+uses the recorded payload. Cancelled results retain their original reason and complete
 diagnostic in neutral Feedback. Other failures keep error Feedback, and a group
 with a cancelled result does not present an all-completed marker. The shared
 Main and member renderers derive this directly from each Tool's failure, never

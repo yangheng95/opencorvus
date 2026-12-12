@@ -1,4 +1,5 @@
 import z from "zod"
+import { toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
 import { safeStringify } from "@/util/log-safety"
 import { Session } from "./index"
 import type { Message } from "./message"
@@ -155,7 +156,11 @@ export function analyzeMessages(
           const chars = part.state.output.length
           toolOutputChars += chars
           stats.outputChars += chars
-        } else if (part.state.status === "error") {
+        }
+        if (
+          (part.state.status === "error" || part.state.status === "completed") &&
+          toolExecutionStatus(part.state) === "error"
+        ) {
           failedToolCalls += 1
           stats.errors += 1
         }
