@@ -189,6 +189,31 @@ function snapshotRequest(args: readonly string[]): SnapshotRequest {
   throw new Error("Usage: module-topology.ts [--index | --treeish <commit-ish>]")
 }
 
+const cleanupRetryableCodes = new Set(["EBUSY", "EPERM", "ENOTEMPTY"])
+
+export async function removeTemporaryPath(
+  target: string,
+  options?: {
+    remove?: (target: string) => Promise<void>
+    attempts?: number
+    delayMs?: number
+  },
+): Promise<void> {
+  const remove = options?.remove ?? ((value: string) => rm(value, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }))
+  const attempts = options?.attempts ?? 6
+  const delayMs = options?.delayMs ?? 150
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await remove(target)
+      return
+    } catch (error) {
+      const code = typeof error === "object" && error && "code" in error ? String(error.code) : ""
+      if (!cleanupRetryableCodes.has(code) || attempt >= attempts) throw error
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt))
+    }
+  }
+}
+
 async function materializeSnapshot(request: SnapshotRequest): Promise<MaterializedSnapshot> {
   const snapshotRoot = await mkdtemp(path.join(repositoryRoot, ".module-topology-"))
   try {
@@ -212,12 +237,12 @@ async function materializeSnapshot(request: SnapshotRequest): Promise<Materializ
       throw new Error(`git archive failed: ${archive.stderr.toString().trim()}`)
     }
     extractSnapshotArchive(snapshotRoot, path.basename(archivePath))
-    await rm(archivePath, { force: true })
+    await removeTemporaryPath(archivePath)
     await linkSnapshotDependencies(snapshotRoot)
     buildSnapshotRuntimeDependencies(snapshotRoot)
     return { root: snapshotRoot, label: request.label, productionModules }
   } catch (error) {
-    await rm(snapshotRoot, { recursive: true, force: true })
+    await removeTemporaryPath(snapshotRoot)
     throw error
   }
 }
@@ -433,7 +458,7 @@ async function checkCleanImports(snapshotRoot: string): Promise<string[]> {
       }
     }
   } finally {
-    await rm(runtimeRoot, { recursive: true, force: true })
+    await removeTemporaryPath(runtimeRoot)
   }
   return failures
 }
@@ -507,7 +532,7 @@ async function main() {
       ].join(", ")}; ${cleanImportEntrypoints.length} clean imports passed`,
     )
   } finally {
-    await rm(snapshot.root, { recursive: true, force: true })
+    await removeTemporaryPath(snapshot.root)
   }
 }
 
