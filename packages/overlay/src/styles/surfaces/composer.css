@@ -64,7 +64,7 @@
 .chat-attachment-thumb {
   width: calc(28px * var(--ui-scale));
   height: calc(28px * var(--ui-scale));
-  object-fit: cover;
+  object-fit: contain;
   border-radius: var(--oc-radius-soft);
   flex-shrink: 0;
 }

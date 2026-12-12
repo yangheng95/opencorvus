@@ -33,7 +33,7 @@ import { Feedback } from "./ui/Feedback"
 import { showAppDialog } from "../services/app-dialog"
 import { formatErrorDetails, formatErrorSummary } from "../utils/error-details"
 import { StatusIndicator } from "./ui/StatusIndicator"
-import { projectDirectoryHints, projectDirectoryKey, projectDisplayName } from "../utils/project-directory"
+import { projectDirectoryHints, projectDirectoryKey, projectDisplayName, projectLedgerDisplayName } from "../utils/project-directory"
 import { retrySelectedTaskSelection } from "../services/task"
 import {
   workLedgerProject,
@@ -776,13 +776,10 @@ export function Conversation(props: {
     return String(sessionBoard()?.directory || session?.directory || "").trim()
   }
   const homeProjectDirectory = () => selectedSessionDirectory() || settingsStore.directory.trim()
-  const homeProjectName = (directory: string, customName?: string) =>
-    projectDisplayName({
-      directory,
-      customName,
-      unknownName: directory,
-      implicitProjectName: t("work_ledger.implicit_project"),
-    })
+  const homeProjectName = (directory: string, customName?: string) => {
+    const label = { directory, customName, unknownName: directory, implicitProjectName: t("work_ledger.implicit_project_row") }
+    return customName?.trim() ? projectDisplayName(label) : projectLedgerDisplayName(label)
+  }
   const homeProjectLabel = createMemo(() => {
     if (!homeContentActive()) return ""
     const directory = homeProjectDirectory()

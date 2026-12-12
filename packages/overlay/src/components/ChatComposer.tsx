@@ -1036,6 +1036,7 @@ export function ChatComposer(props: ChatComposerProps) {
       if (!uploads.isCurrent(token)) throw new DOMException("Attachment input superseded", "AbortError")
       const { directory } = resolution
       const reference = await uploadComposerBytes({ ...captured, filename, directory, authority })
+      await uploads.waitForEarlierUploads(token)
       if (!uploads.isCurrent(token)) return
       if (composerAttachmentCapacity(attachments(), "file") === 0) {
         showComposerMessage(
@@ -1131,6 +1132,7 @@ export function ChatComposer(props: ChatComposerProps) {
       const { directory } = await operation.promise
       if (!uploads.isCurrent(token)) throw new DOMException("Directory attachment superseded", "AbortError")
       const reference = await uploadComposerDirectoryReference(selectedPath, directory, authority)
+      await uploads.waitForEarlierUploads(token)
       if (!uploads.isCurrent(token)) return
       if (composerAttachmentCapacity(attachments(), "folder") === 0) {
         showComposerMessage(

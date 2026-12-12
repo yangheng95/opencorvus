@@ -226,7 +226,11 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     return collapsedActivityPreviewText(text, props.node.title)
   })
   const userPartPartition = createMemo(() => {
-    if (!isUser()) return { images: [], body: props.node.parts }
+    // Mixed attachments need the original order. CardParts renders each file
+    // in place, with the same user thumbnails as the image-only strip.
+    if (!isUser() || props.node.parts.some((part) => part.type === "file" && !isImageFilePart(part))) {
+      return { images: [], body: props.node.parts }
+    }
     const images = []
     const body = []
     for (const part of props.node.parts) {

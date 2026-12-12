@@ -560,6 +560,7 @@
 .msg-image-attachment {
   display: flex;
   flex: 0 0 auto;
+  max-width: 100%;
   margin: 0;
 }
 
@@ -571,8 +572,9 @@
   --oc-button-border: var(--oc-border-width) solid color-mix(in srgb, var(--border-strong) 72%, transparent);
   --oc-button-shadow: none;
 
-  width: calc(96px * var(--ui-scale));
-  min-width: calc(96px * var(--ui-scale));
+  width: fit-content;
+  min-width: min(100%, calc(96px * var(--ui-scale)));
+  max-width: min(100%, calc(176px * var(--ui-scale)));
   height: calc(96px * var(--ui-scale));
   overflow: hidden;
   border-radius: var(--oc-radius-soft);
@@ -587,12 +589,12 @@
 
 .msg-image-attachment__image.md-img {
   display: block;
-  width: 100%;
-  max-width: none;
+  width: auto;
+  max-width: 100%;
   height: 100%;
   max-height: none;
   margin: 0;
-  object-fit: cover;
+  object-fit: contain;
   border: 0 solid transparent;
   border-radius: inherit;
 }

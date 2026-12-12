@@ -2201,6 +2201,11 @@ single live collection. Completion removes only its own token. Receipt and
 operation validation keep late input bound to the Project that accepted it.
 Current failures retain their own error feedback even when allocation rejects;
 actual workspace navigation expires old input effects.
+Parallel uploads publish accepted references in registration order within the
+current selection. A failed or discarded predecessor releases its position.
+The same live token collection owns ordering, capacity checks at publication
+and the indexing indicator. Composer and message image thumbnails preserve
+the entire frame, including document edges.
 Batch capacity feedback is presented when the input is accepted, before awaiting
 its parallel uploads. The already-known file limit belongs to that input rather
 than to the workspace selected when its final upload happens to complete.
