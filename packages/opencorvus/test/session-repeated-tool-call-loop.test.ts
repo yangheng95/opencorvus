@@ -11,6 +11,8 @@
  * surfaced and nothing bounded it.
  */
 import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
 import { tool, stepCountIs } from "ai"
 import z from "zod"
 import { Config } from "@/config/config"
@@ -25,6 +27,8 @@ import { SessionProcessor } from "@/session/processor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
 import { BashTool } from "@/tool/bash"
+import { ReadTool } from "@/tool/read"
+import { Tool } from "@/tool/tool"
 import {
   LIVE_PROCESS_POLL_HARD_THRESHOLD,
   LIVE_PROCESS_POLL_SOFT_THRESHOLD,
@@ -50,6 +54,39 @@ afterEach(async () => {
 })
 
 describe("repeated Tool call runs across assistant turns", () => {
+  test("read follows changing files and directories until repeated results stall", async () => {
+    await using project = await memoryProject("repeat-read")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Read progress" })
+      const reader = await ReadTool.init()
+      const definition = bindToolRepeatCallPolicy({}, reader.repeatCallPolicy!)
+      await fs.mkdir(path.join(project.path, "pages"))
+      for (const filePath of ["progress.txt", "pages"]) {
+        const run = SessionProcessor.createToolLoopState(session.id)
+        const input = { filePath }
+        const actions: string[] = []
+        for (let step = 1; step <= 9; step++) {
+          if (step <= 6) {
+            const target = filePath === "pages" ? `pages/${step}.txt` : filePath
+            await fs.writeFile(path.join(project.path, target), `page ${step}`)
+          }
+          const decision = evaluateRepeatedToolCall(run, "read", input, Date.now(), String(step), definition)
+          actions.push(decision.action)
+          if (decision.action !== "allow") break
+          const result = await reader.execute(input, {
+            sessionID: session.id, messageID: Identifier.ascending("message"), callID: `sample_${step}`,
+            agent: "coding", abort: new AbortController().signal, messages: [], metadata() {},
+            executionAuthority: { kind: "conversation", sessionID: session.id, projectID: Instance.project.id, directory: project.path },
+            executionSurface: Tool.executionSurface(["read"], []),
+          })
+          expect(result.output).toContain(filePath === "pages" ? `${Math.min(step, 6)}.txt` : `page ${Math.min(step, 6)}`)
+          decision.recordCompletion?.(result)
+        }
+        expect(actions).toEqual([...Array(8).fill("allow"), "soft_warn"])
+      }
+    } })
+  }, 30_000)
+
   test.each(["output", "list"])("process %s starts a new run on output, exit and fresh user input", async (action) => {
     const sessionID = `ses_progress_${action}`
     const run = SessionProcessor.createToolLoopState(sessionID)

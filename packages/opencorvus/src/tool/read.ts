@@ -73,6 +73,12 @@ const ReadToolParameters = z.object({
 export const ReadTool = Tool.define("read", {
   description: READ_TOOL_DESCRIPTION,
   parameters: ReadToolParameters,
+  repeatCallPolicy: () => ({
+    // A newly loaded instruction can change the rendered result of an unchanged file.
+    compareCompletedOutput: (metadata) =>
+      (metadata.readType === "text" || metadata.readType === "directory") &&
+      metadata.truncated === false && Array.isArray(metadata.loaded) && metadata.loaded.length === 0,
+  }),
   async execute(params, ctx) {
     let filepath = params.filePath
     const viaAttachment = resolveAttachmentPath(filepath)
