@@ -713,8 +713,10 @@ Tool-result replay reads the verified canonical bytes and metadata together on
 each projection. Only after verification can a prepared tool image be reused.
 The process-local least-recently-used cache keys by project-scoped content
 address, declared media type and source filename. At most 16 entries can be
-resident, with prepared payloads up to 2 MiB each. Concurrent callers share
-preparation while a key is resident. Failures and larger results are evicted.
+resident, sharing a 32 MiB budget for prepared image bytes. Oldest unused
+results are evicted first when the budget is exceeded. Concurrent callers
+share preparation while a key is resident. A failed preparation or a single
+result larger than the entire budget is discarded from the cache.
 Original files, model capabilities, ordering and inline inputs retain their
 own validation and transport semantics.
 

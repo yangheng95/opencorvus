@@ -1021,10 +1021,14 @@ export namespace Message {
     }
   }
 
-  const MAX_PREPARED_TOOL_IMAGE_BYTES = 2 * 1024 * 1024
+  const PREPARED_TOOL_IMAGE_CACHE_BYTES = 32 * 1024 * 1024
   const MAX_PREPARED_TOOL_IMAGES = 16
   type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
   const preparedToolImages = new LruCache<string, PreparedImages | Promise<PreparedImages>>(MAX_PREPARED_TOOL_IMAGES)
+
+  function preparedImageBytes(images: PreparedImages | Promise<PreparedImages>): number {
+    return Array.isArray(images) ? images.reduce((sum, image) => sum + image.bytes.length, 0) : 0
+  }
 
   async function prepareToolImage(attachment: ResolvedToolResultAttachment): Promise<PreparedImages> {
     // resolveToolResultAttachment verifies the original on every replay before
@@ -1038,9 +1042,9 @@ export namespace Message {
     preparedToolImages.set(key, pending)
     try {
       const images = await pending
-      const size = images.reduce((sum, image) => sum + image.bytes.length, 0)
-      if (preparedToolImages.peek(key) === pending && size <= MAX_PREPARED_TOOL_IMAGE_BYTES) {
+      if (preparedToolImages.peek(key) === pending && preparedImageBytes(images) <= PREPARED_TOOL_IMAGE_CACHE_BYTES) {
         preparedToolImages.set(key, images)
+        preparedToolImages.trimToWeight(PREPARED_TOOL_IMAGE_CACHE_BYTES, preparedImageBytes)
       }
       return images
     } finally {

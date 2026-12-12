@@ -41,6 +41,19 @@ export class LruCache<K, V> {
     return this.values.delete(key)
   }
 
+  /** Evict the oldest positive-weight entries first, leaving zero-weight work in flight. */
+  trimToWeight(limit: number, weightOf: (value: V) => number): void {
+    let total = 0
+    for (const value of this.values.values()) total += weightOf(value)
+    for (const [key, value] of this.values) {
+      if (total <= limit) break
+      const weight = weightOf(value)
+      if (weight === 0) continue
+      this.values.delete(key)
+      total -= weight
+    }
+  }
+
   clear(): void {
     this.values.clear()
   }

@@ -238,6 +238,22 @@ describe("Round 13: util/web-url strict HTTP(S) validation contract", () => {
 })
 
 describe("Round 13: util/lru-cache eviction contract", () => {
+  test("trimming to a shared weight budget retains recent values and in-flight work", () => {
+    const cache = new LruCache<string, number>(6)
+    cache.set("pending", 0)
+    cache.set("hot", 3)
+    cache.set("first", 1)
+    cache.set("second", 2)
+    expect(cache.get("hot")).toBe(3)
+    cache.set("new", 5)
+    cache.trimToWeight(8, (weight) => weight)
+    expect([cache.size, cache.peek("pending"), cache.peek("hot"), cache.peek("new")]).toEqual([3, 0, 3, 5])
+
+    cache.set("pending", 3)
+    cache.trimToWeight(8, (weight) => weight)
+    expect([cache.size, cache.peek("pending"), cache.peek("new")]).toEqual([2, 3, 5])
+  })
+
   test("evicts oldest entry cleanly even when the oldest key is undefined", () => {
     const cache = new LruCache<string | undefined, number>(2)
     cache.set(undefined, 1)
