@@ -25,7 +25,9 @@ import { expertSquadDescription } from "../utils/expert-squad-description"
 import { missionSkillDescription } from "../utils/mission-skill-description"
 import { nativeMessage } from "../services/app-dialog"
 import { formatErrorDetails, reportError } from "../services/diagnostics"
-import { messageStore, setChatAttachments } from "../store/messages"
+import { messageStore, setChatAttachments, type AcceptedSessionInput } from "../store/messages"
+import { publishedCardTreeVersion } from "../store/card-tree"
+import { hasSettledSessionReply } from "../services/tree-writer"
 import { boardStore } from "../store/board"
 import { createComposerUploadLifetime, type ComposerUploadToken } from "../services/composer-upload-lifetime"
 import { ownsWorkspaceSelection, type ComposerProjectOperation } from "../services/workspace"
@@ -176,7 +178,7 @@ export interface ComposerSubmitDirectives {
 export interface ComposerSubmissionCallbacks {
   onScope: (draftKey: string, selectionEpoch: number) => void
   onDispatch: () => void
-  onAccepted: () => void
+  onAccepted: (input?: AcceptedSessionInput) => void
 }
 
 const COMPOSER_STOP_COPY = {
@@ -686,7 +688,14 @@ export function ChatComposer(props: ChatComposerProps) {
   const [submissionError, setSubmissionError] = createSignal<{
     cause: unknown
     outcome: "preparation_failed" | "receipt_unconfirmed" | "accepted"
+    acceptedInput?: AcceptedSessionInput
   }>()
+  createEffect(() => {
+    const failure = submissionError()
+    if (failure?.outcome !== "accepted" || !failure.acceptedInput) return
+    publishedCardTreeVersion()
+    if (hasSettledSessionReply(failure.acceptedInput)) setSubmissionError(undefined)
+  })
   createEffect(
     on(
       () => props.draftKey,
@@ -1192,6 +1201,7 @@ export function ChatComposer(props: ChatComposerProps) {
     let scope = { key: normalizeComposerDraftKey(submittedDraftKey), epoch: boardStore.selectEpoch }
     let dispatched = false
     let accepted = false
+    let acceptedInput: AcceptedSessionInput | undefined
     let revision: ComposerDraftRevision | undefined
     const ownsScope = () => owns() && normalizeComposerDraftKey(props.draftKey) === scope.key && boardStore.selectEpoch === scope.epoch
     setSubmissionError(undefined)
@@ -1234,9 +1244,10 @@ export function ChatComposer(props: ChatComposerProps) {
           ) revision = captureComposerDraftRevision(scope.key)
           dispatched = true
         },
-        onAccepted: () => {
+        onAccepted: (input) => {
           if (!dispatched || accepted) return
           accepted = true
+          acceptedInput = input
           const current = ownsScope()
           if (current) {
             setSubmitting(false)
@@ -1282,6 +1293,7 @@ export function ChatComposer(props: ChatComposerProps) {
       console.error("[ChatComposer] submit failed", error)
       setSubmissionError({
         cause: error,
+        acceptedInput,
         outcome: accepted ? "accepted" : dispatched ? "receipt_unconfirmed" : "preparation_failed",
       })
     } finally {

@@ -6,6 +6,8 @@ export type ChatAbortTarget =
   | { kind: "task"; taskID: string; directory: string }
   | { kind: "mission"; missionID: string; directory: string }
 
+export type AcceptedSessionInput = { sessionID: string; messageID: string }
+
 export interface ChatRequestState {
   authority: ApiAuthority
   requestID: string
@@ -13,7 +15,7 @@ export interface ChatRequestState {
   target: ChatAbortTarget
   messageID?: string
   composerDraftKey?: string
-  onAccepted?: () => void
+  onAccepted?: (input: AcceptedSessionInput) => void
 }
 
 export type SseConnectionStatus = "idle" | "connecting" | "connected" | "reconnecting"
@@ -39,7 +41,7 @@ export function acknowledgeChatRequestMessage(info: { id?: unknown; sessionID?: 
   const request = store.chatRequest
   if (info.role !== "user" || !request?.messageID || request.target.kind !== "session" ||
     request.messageID !== info.id || request.target.sessionID !== info.sessionID) return
-  request.onAccepted?.()
+  request.onAccepted?.({ sessionID: request.target.sessionID, messageID: request.messageID })
 }
 
 export function abortChatRequest(): void {

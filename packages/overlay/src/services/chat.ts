@@ -13,6 +13,7 @@ import {
   abortChatRequest,
   setChatAttachments,
   type ChatAbortTarget,
+  type AcceptedSessionInput,
   type ChatRequestState,
   acknowledgeChatRequestMessage,
 } from "../store/messages"
@@ -234,7 +235,7 @@ export async function promptSessionMessage(input: {
   promptProfile?: string
   model?: { providerID: string; modelID: string }
   onDispatch?: () => void
-  onAccepted?: () => void
+  onAccepted?: (input?: AcceptedSessionInput) => void
   composerDraftKey?: string
   queueLane?: SessionInboxLane
 }): Promise<any> {
@@ -336,7 +337,7 @@ export async function promptSessionMessage(input: {
         signal: controller.signal,
       },
     )
-    input.onAccepted?.()
+    input.onAccepted?.({ sessionID: input.sessionID, messageID })
     if (ownsProjection()) ingestPersistedConversationMessage(result)
     return result
   } catch (error) {
@@ -361,7 +362,7 @@ export async function panelMessage(
   onDispatch?: () => void,
   options: {
     authority?: ApiAuthority
-    onAccepted?: () => void
+    onAccepted?: (input?: AcceptedSessionInput) => void
     composerDraftKey?: string
     queueLane?: SessionInboxLane
   } = {},

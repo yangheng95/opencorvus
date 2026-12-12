@@ -39,7 +39,7 @@ import {
 } from "../store/card-tree-stats"
 import { boardStore, setBoardProjectionHandler, setBoardStore } from "../store/board"
 import { retireResolvedQuestionDrafts } from "../store/question-draft"
-import { acknowledgeChatRequestMessage } from "../store/messages"
+import { acknowledgeChatRequestMessage, type AcceptedSessionInput } from "../store/messages"
 import { agentStageLabel, normalizeAgentRole, roleLabel } from "../utils/message"
 import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, countPendingUserInputs, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
 import {
@@ -415,13 +415,14 @@ function retireIncomingFullMessage(info: any): void {
 function actualMessageQualificationFacts(info: any): Pick<
   ProjectedMessageFacts,
   "acceptedInputMessageIDs" | "completed" | "finish" | "hasError" | "structuredResponse"
-> & { pendingDelivery: boolean; deliveryLane?: "next_turn" | "next_step" } {
+> & { pendingDelivery: boolean; deliveryLane?: "next_turn" | "next_step"; summary: boolean } {
   const accepted = info.acceptedInputMessageIDs
   const completed = info.time?.completed
   const deliveryLane =
     info.deliveryLane === "next_step" ? "next_step" : info.deliveryLane === "next_turn" ? "next_turn" : undefined
   return {
     pendingDelivery: info.pendingDelivery === true,
+    summary: info.summary === true,
     deliveryLane,
     acceptedInputMessageIDs:
       Array.isArray(accepted) && accepted.every((id) => typeof id === "string" && id.length > 0)
@@ -435,6 +436,7 @@ function actualMessageQualificationFacts(info: any): Pick<
 }
 
 interface MessageInfo extends ProjectedMessageFacts {
+  summary?: boolean
   /** Canonical pending-delivery fact, retained only for card presentation. */
   pendingDelivery?: boolean
   /** Canonical SessionInbox admission lane (`next_turn` or mid-turn `next_step`). */
@@ -735,6 +737,24 @@ function cancelBufferedPartDeltaTimer(): void {
 
 export function hasProjectedPart(sessionID: string, partID: string): boolean {
   return sessions.get(sessionID)?.partIndex.has(partID) === true
+}
+
+/** A dropped HTTP response can race the actual turn result or its reconnect
+ * snapshot. Only facts for this accepted input settle that uncertainty. */
+export function hasSettledSessionReply({ sessionID, messageID }: AcceptedSessionInput): boolean {
+  const session = sessions.get(sessionID)
+  if (!session) return false
+  if (session.occurrenceIdentities.get(messageID)?.lifecycle?.terminalReason) return true
+  for (const id of session.messageIDs) {
+    const reply = messages.get(id)
+    if (!reply || reply.sessionID !== sessionID || reply.role !== "assistant" ||
+      !reply.serverTimeConfirmed || !reply.completed || reply.compactionContext || reply.summary) continue
+    if (reply.acceptedInputMessageIDs
+      ? !reply.acceptedInputMessageIDs.includes(messageID)
+      : reply.parentMessageID !== messageID) continue
+    if (reply.hasError || reply.finish === "stop") return true
+  }
+  return false
 }
 
 /** Transient copies from the sole message owner. The collector subscribes to
