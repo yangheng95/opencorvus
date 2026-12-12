@@ -119,43 +119,6 @@
   background: color-mix(in srgb, var(--bad) 10%, var(--surface-inset));
 }
 
-.composer-attachment-error-popover {
-  inline-size: min(calc(360px * var(--ui-scale)), calc(100vw - 24px));
-  max-block-size: min(50dvh, var(--kb-popper-content-available-height, 50dvh));
-  overflow: auto;
-}
-
-.composer-attachment-error-popover .msg-file-error {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content;
-  gap: var(--ui-gap-xs) var(--ui-gap-sm);
-  border: 0;
-  background: transparent;
-}
-
-.composer-attachment-error-popover .oc-feedback__copy {
-  display: contents;
-}
-
-.composer-attachment-error-popover .oc-feedback__body {
-  align-self: center;
-  overflow-wrap: anywhere;
-}
-
-.composer-attachment-error-popover .oc-feedback__actions {
-  grid-area: 1 / 2;
-}
-
-.composer-attachment-error-popover .oc-feedback__details {
-  grid-area: 2 / 1 / auto / -1;
-}
-
-.composer-attachment-error-popover .oc-feedback__diagnostic {
-  max-block-size: calc(160px * var(--ui-scale));
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-
 .composer-attachment-thumbnail {
   flex: 0 0 calc(28px * var(--ui-scale));
   width: calc(28px * var(--ui-scale));

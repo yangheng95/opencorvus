@@ -937,6 +937,9 @@ rendition profile and a stable explanation. An SVG `image-display` request selec
 `image-preview`, which is the profile reported by that error. The original native cause remains in server
 diagnostics; public data contains no native message or physical path. Generation
 includes sharp's own source reading and does not classify the input as corrupt.
+Failed history thumbnails show a named warning with a separate original
+download action. The warning opens the same preview diagnostic and retry
+popover used by the composer. Full media views keep inline error feedback.
 Automatic file image remounts reuse a named rendition failure in the same
 bounded resource cache as successful previews, scoped by connection revision,
 attachment URL and variant. An explicit retry requests a fresh rendition.

@@ -85,6 +85,10 @@ export type MessageFilePart = {
 }
 
 export type FilePartPresentation = "content" | "thumbnail" | "composer-thumbnail"
+
+function isThumbnail(presentation?: FilePartPresentation) {
+  return presentation === "thumbnail" || presentation === "composer-thumbnail"
+}
 export type FilePartMessageRole = "user" | "assistant"
 
 export function messageAttachmentDisplayLabel(
@@ -155,7 +159,7 @@ export function FilePart(props: {
   const alt = () => props.part.alt || name()
   const kind = () => kindOf(props.part)
   const authed = () => needsAuthedFetch(url())
-  const thumbnail = () => props.presentation === "thumbnail" || props.presentation === "composer-thumbnail"
+  const thumbnail = () => isThumbnail(props.presentation)
   const composerThumbnail = () => props.presentation === "composer-thumbnail"
   const userHistory = () => props.messageRole === "user"
   const folderReference = () => userHistory() &&
@@ -433,7 +437,7 @@ function PdfAttachment(props: { url: string; name: string; displayLabel?: string
 // path renders on the first tick without a spinner flash.
 
 function AuthedImage(props: { url: string; name: string; filename?: string; alt: string; displayLabel?: string; presentation: FilePartPresentation; focusOrigin?: HTMLButtonElement }) {
-  const thumbnail = () => props.presentation !== "content"
+  const thumbnail = () => isThumbnail(props.presentation)
   const composerThumbnail = () => props.presentation === "composer-thumbnail"
   const previewUrl = () => attachmentImagePreviewUrl(props.url)
   const displayUrl = () =>
@@ -452,7 +456,7 @@ function AuthedImage(props: { url: string; name: string; filename?: string; alt:
   return (
     <Show when={!objectUrl.error} fallback={
       <LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading}
-        onRetry={() => void refetch()} compact={composerThumbnail()}>
+        onRetry={() => void refetch()} presentation={props.presentation}>
         <Show when={!composerThumbnail() && isStoredAttachmentUrl(props.url)}>
           <OriginalFileDownload url={props.url} name={props.name} displayLabel={props.displayLabel} />
         </Show>
@@ -605,9 +609,11 @@ function LoadError(props: {
   error: unknown
   loading: boolean
   onRetry: () => void
-  compact?: boolean
+  presentation?: FilePartPresentation
   children?: JSX.Element
 }) {
+  const thumbnail = () => isThumbnail(props.presentation)
+  const named = () => props.presentation === "thumbnail"
   const previewError = () => t("file.preview_unavailable_named", { name: props.name })
   const feedback = () => (
     <Feedback
@@ -616,7 +622,7 @@ function LoadError(props: {
       details={formatErrorDetails(props.error)}
       actions={
         <>
-          {props.children}
+          <Show when={!thumbnail()}>{props.children}</Show>
           <Button
             type="button"
             variant="outline"
@@ -631,18 +637,26 @@ function LoadError(props: {
         </>
       }
     >
-      {props.compact ? previewError() : t("file.load_failed", { name: props.name })}
+      {thumbnail() ? previewError() : t("file.load_failed", { name: props.name })}
     </Feedback>
   )
+  const trigger = () => (
+    <Popover.Trigger as={Button} type="button"
+      class={named() ? "msg-preview-error-trigger" : "composer-attachment-error-trigger"}
+      variant="ghost" size={named() ? "sm" : "icon"} tone="danger" data-chrome="row-action"
+      title={previewError()} aria-label={previewError()}>
+      <Icon name="error-reason" size="medium" />
+      <Show when={named()}><span class="msg-file-chip__name">{props.name}</span></Show>
+    </Popover.Trigger>
+  )
   return (
-    <Show when={props.compact} fallback={feedback()}>
+    <Show when={thumbnail()} fallback={feedback()}>
       <Popover.Root placement="top-start" gutter={6} fitViewport>
-        <Popover.Trigger as={Button} type="button" class="composer-attachment-error-trigger"
-          variant="ghost" size="icon" tone="danger" data-chrome="row-action" title={previewError()} aria-label={previewError()}>
-          <Icon name="error-reason" size="medium" />
-        </Popover.Trigger>
+        <Show when={named()} fallback={trigger()}>
+          <div class="msg-file-chip msg-preview-error">{trigger()}{props.children}</div>
+        </Show>
         <Popover.Portal>
-          <Popover.Content class="composer-attachment-error-popover" aria-label={previewError()}>
+          <Popover.Content class="attachment-error-popover" aria-label={previewError()}>
             {feedback()}
           </Popover.Content>
         </Popover.Portal>
