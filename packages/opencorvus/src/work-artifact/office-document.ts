@@ -5,6 +5,7 @@ import path from "node:path"
 import z from "zod"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
+import { OfficeChartLabelFields, officeChartLabelProps } from "./office-chart"
 import { CanonicalUrl, OfficeSourceInput } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as HexColor, OfficeMergeRow } from "./office-table"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
@@ -190,32 +191,6 @@ function formatChartReferenceLine(ref: z.output<typeof ChartReferenceLine>): str
   return `${ref.value}:${color}::${dash}`
 }
 
-function officeChartDataLabelProps(
-  chartType: string,
-  dataLabels: z.output<typeof OfficeChartDataLabels> | undefined,
-): Record<string, string> {
-  if (!dataLabels) return {}
-  const resolved =
-    dataLabels === true
-      ? chartType === "pie" || chartType === "doughnut"
-        ? "percent"
-        : "value"
-      : dataLabels === "value_percent"
-        ? "value,percent"
-        : dataLabels
-  const isInsideFill =
-    chartType === "stackedColumn" ||
-    chartType === "percentStackedColumn" ||
-    chartType === "stackedBar" ||
-    chartType === "pie" ||
-    chartType === "doughnut"
-  if (isInsideFill) return { dataLabels: resolved, labelfont: "9:FFFFFF" }
-  if (chartType === "column" || chartType === "bar") {
-    return { dataLabels: resolved, labelPos: "outsideEnd", labelfont: "9:334155" }
-  }
-  return { dataLabels: resolved }
-}
-
 function niceMajorUnit(min: number | undefined, max: number | undefined, explicit?: number): string | undefined {
   if (explicit !== undefined) return String(explicit)
   if (min === undefined || max === undefined) return undefined
@@ -265,6 +240,7 @@ const DocumentChart = z
     colors: z.array(HexColor).min(1).max(8).optional(),
     legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
     data_labels: OfficeChartDataLabels.optional(),
+    ...OfficeChartLabelFields,
     axis_title: officeXmlText().trim().min(1).max(100).optional(),
     category_title: officeXmlText().trim().min(1).max(100).optional(),
     axis_min: z.number().finite().optional(),
@@ -533,30 +509,7 @@ type DocumentNativeBlock =
       height_cm?: number
       page_break_before?: boolean
     }
-  | {
-      kind: "chart"
-      chart_type: z.output<typeof DocumentChart>["chart_type"]
-      title: string
-      categories: readonly string[]
-      series: readonly { name: string; values: readonly number[] }[]
-      colors?: readonly string[]
-      legend?: "none" | "top" | "bottom" | "left" | "right"
-      data_labels?: z.output<typeof OfficeChartDataLabels>
-      axis_title?: string
-      category_title?: string
-      axis_min?: number
-      axis_max?: number
-      major_unit?: number
-      disp_units?: "thousands" | "tenThousands" | "millions" | "billions"
-      axis_num_fmt?: string
-      reference_line?: z.output<typeof ChartReferenceLine>
-      trendline?: z.output<typeof ChartTrendline>
-      smooth?: boolean
-      markers?: boolean
-      width_cm?: number
-      height_cm?: number
-      page_break_before?: boolean
-    }
+  | Omit<z.output<typeof DocumentChart>, "caption">
   | {
       kind: "page_break"
     }
@@ -708,33 +661,9 @@ function documentNativeBlocks(plan: z.output<typeof AuthorOfficeDocumentInput>):
       return result
     }
     if (block.kind === "chart") {
-      const result: DocumentNativeBlock[] = [{
-        kind: "chart",
-        chart_type: block.chart_type,
-        title: block.title,
-        categories: block.categories,
-        series: block.series,
-        colors: block.colors,
-        legend: block.legend,
-        data_labels: block.data_labels,
-        axis_title: block.axis_title,
-        category_title: block.category_title,
-        axis_min: block.axis_min,
-        axis_max: block.axis_max,
-        major_unit: block.major_unit,
-        disp_units: block.disp_units,
-        axis_num_fmt: block.axis_num_fmt,
-        reference_line: block.reference_line,
-        trendline: block.trendline,
-        smooth: block.smooth,
-        markers: block.markers,
-        width_cm: block.width_cm,
-        height_cm: block.height_cm,
-        page_break_before: block.page_break_before,
-      }]
-      if (block.caption) {
-        result.push({ kind: "paragraph", semantic: "caption", text: block.caption, align: "center" })
-      }
+      const { caption, ...chart } = block
+      const result: DocumentNativeBlock[] = [chart]
+      if (caption) result.push({ kind: "paragraph", semantic: "caption", text: caption, align: "center" })
       return result
     }
     if (block.kind === "table") {
@@ -1076,6 +1005,7 @@ const SpreadsheetChart = z
     anchor: SpreadsheetChartAnchor,
     legend: z.enum(["none", "top", "bottom", "left", "right"]).optional(),
     data_labels: OfficeChartDataLabels.optional(),
+    ...OfficeChartLabelFields,
     colors: z.array(HexColor).min(1).max(12).optional(),
     disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
     axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
@@ -1968,7 +1898,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 width: `${block.width_cm ?? (plan.orientation === "landscape" ? 21 : 14.5)}cm`,
                 height: `${block.height_cm ?? 7.8}cm`,
                 legend: block.legend ?? (block.series.length > 1 ? "bottom" : "none"),
-                ...officeChartDataLabelProps(block.chart_type, block.data_labels),
+                ...officeChartLabelProps(block),
                 ...(block.axis_title ? { axistitle: block.axis_title } : {}),
                 ...(block.category_title ? { catTitle: block.category_title } : {}),
                 ...(block.axis_min !== undefined ? { axismin: String(block.axis_min) } : {}),
@@ -2703,7 +2633,7 @@ export async function authorOfficeArtifact(input: Operation) {
                 gridlines: "E2E8F0:0.5",
                 roundedCorners: "true",
                 ...(chart.legend ? { legend: chart.legend } : {}),
-                ...officeChartDataLabelProps(chart.chart_type, chart.data_labels),
+                ...officeChartLabelProps(chart),
                 ...(chart.disp_units ? { dispunits: chart.disp_units } : {}),
                 ...(chart.axis_num_fmt ? { axisnumfmt: chart.axis_num_fmt } : {}),
                 ...(chart.axis_title ? { axistitle: chart.axis_title } : {}),

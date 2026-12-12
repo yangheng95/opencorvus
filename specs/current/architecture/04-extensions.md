@@ -795,8 +795,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   例如`0.00`保留金额标签的两位小数；自动标签可能舍入，必须复核实际渲染与源数值。
   原生宽屏的公开尺寸为 33.867 × 19.05 厘米，边界检查使用整数 English Metric Unit（EMU，英制公制统一长度单位）。
   对外三位小数宽度与原生 16:9 宽度之间的 120 EMU 舍入差额在写入右边界时处理，优先保持贴边图片的比例。
-  可选`data_label_font_size_pt`/`axis_font_size_pt`在8–72pt范围直接投影原生标签/轴字号，
-  不改变数据、数值格式或几何。
+  三种 Office 档案共用图表标签和轴文字设置。可选 `data_label_font_size_pt` 和
+  `axis_font_size_pt` 在 8–72 磅范围直接投影原生字号，启用标签时可通过
+  `data_label_number_format` 指定显示精度。标签格式保持原始系列数值及工作表引用。
   启用标签的bar/column原生作者通过可选`data_label_position`声明
   outsideEnd/insideEnd/insideBase/center，唯一适配器写入`dataLabels.position`。
   其他图表类型或关闭标签时声明位置返回该字段的明确输入错误；缺省保留原生默认。
@@ -836,7 +837,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX沿用实际HTML标题语义和完成分页，通过同一tagged/outline浏览器PDF出口保留标题目录及实际目的页，
   renderer收据为layout@4；同一renderer的PPTX结果版本追加pptx-layout@1，PPTX收据仍以原source/runtime/完整render引用绑定。
   历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@30。检查和验证在三类档案上共用平铺的
+  当前组合工具声明修订为 work-artifact-office@31。检查和验证在三类档案上共用平铺的
   `profile` 和 `source_url`，模型直接检查与脚本只读检查的参数一致。
   paragraphs 的文字条目可选 page_break_before。
   三类 Office 计划中，cell_styles 的行号从数据首行 1 起算，列号从 1 起算。

@@ -120,6 +120,38 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             display: "interactive-artifact",
           })
           const data = (result.content as { data: unknown }).data
+          const chartSession = await Session.create({ kind: "assistant", title: "Native chart typography" })
+          const chartAuthority = {
+            kind: "conversation" as const, sessionID: chartSession.id, projectID: Instance.project.id, directory: project.path,
+          }
+          const labels = {
+            chart_type: "column", title: "Amount", data_labels: true, data_label_font_size_pt: 12,
+            axis_font_size_pt: 11, data_label_number_format: "#,##0.00",
+          }
+          const chartSource = await authorOfficeArtifact({
+            executionAuthority: chartAuthority,
+            abort: new AbortController().signal,
+            extra: { projectID: Instance.project.id },
+            dependencies,
+            raw: profile === "office.document@1"
+              ? { profile, filename: "readable.docx", paragraphs: [{
+                  ...labels, kind: "chart", categories: ["A", "B", "C"],
+                  series: [{ name: "Amount", values: [1234.56, 890, 46] }], caption: "Quarterly amount",
+                }] }
+              : { profile, filename: "readable.xlsx", sheets: [{
+                  name: "Report", columns: ["Region", "Amount"], rows: [["A", 1234.56], ["B", 890], ["C", 46]],
+                  charts: [{ ...labels, category_column: 1, value_column: 2, end_row: 4, anchor: "D2:N18" }],
+                }] },
+          })
+          const chartFile = AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(chartSource.reference.url))!
+          const chartPath = profile === "office.document@1" ? "/chart[1]" : "/Report/chart[1]"
+          const nativeChart = await dependencies.runOfficeCli({
+            executionAuthority: chartAuthority, args: ["get", chartFile, chartPath, "--json"],
+            cwd: project.path, abort: new AbortController().signal, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
+          })
+          expect(JSON.parse(nativeChart.stdout.toString()).data.results[0].format).toMatchObject({
+            dataLabels: "value", "labelFont.size": "12pt", axisFont: "11", "dataLabels.numFmt": "#,##0.00",
+          })
           if (profile === "office.spreadsheet@1") {
             const sourcePath = AttachmentStore.resolveAbsolute(Instance.project.id, `${result.source_sha}.xlsx`)!
             const originalBytes = await fs.readFile(sourcePath)

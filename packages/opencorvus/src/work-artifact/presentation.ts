@@ -27,6 +27,7 @@ import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manif
 import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
+import { OfficeChartLabelFields, officeChartLabelProps } from "./office-chart"
 import { CanonicalUrl, OfficeSourceInput } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as Color, OfficeMergeRow } from "./office-table"
 import { PRESENTATION_NOTES_MAX_CHARACTERS } from "@/interactive-artifact/schema"
@@ -308,20 +309,7 @@ const ChartElement = BaseElement.extend({
   data_label_position: z.enum(["outsideEnd", "insideEnd", "insideBase", "center"])
     .describe("Native bar/column label placement. Requires enabled data_labels; omit for other chart types. Inside positions can separate negative-value labels from category labels; inspect the fresh render.")
     .optional(),
-  data_label_font_size_pt: z.number().finite().min(8).max(72)
-    .describe("Native chart data-label font size in points. Inspect rendered labels for readability.")
-    .optional(),
-  axis_font_size_pt: z.number().finite().min(8).max(72)
-    .describe("Native category and value axis tick-label font size in points.")
-    .optional(),
-  data_label_number_format: officeXmlText()
-    .trim()
-    .min(1)
-    .max(64)
-    .describe(
-      "Native OOXML data-label number format, for example 0.00 for exact two-decimal amounts. Automatic labels may round or abbreviate values; inspect the rendered labels.",
-    )
-    .optional(),
+  ...OfficeChartLabelFields,
   disp_units: z.enum(["thousands", "tenThousands", "millions", "billions"]).optional(),
   axis_num_fmt: officeXmlText().trim().min(1).max(64).optional(),
   axis_title: officeXmlText().trim().min(1).max(100).optional(),
@@ -1068,25 +1056,6 @@ async function authorCommands(
             (_, idx) => DEFAULT_PRESENTATION_CHART_COLORS[idx % DEFAULT_PRESENTATION_CHART_COLORS.length]!,
           )
         ).map(stripColor)
-        const resolvedDataLabels =
-          element.data_labels === "value_percent" ? "value,percent" : element.data_labels
-        const isInsideFill =
-          element.chart_type === "stackedColumn" ||
-          element.chart_type === "percentStackedColumn" ||
-          element.chart_type === "stackedBar" ||
-          element.chart_type === "pie" ||
-          element.chart_type === "doughnut"
-        const autoLabelStyle: Record<string, string> =
-          element.data_labels === "none"
-            ? {}
-            : isInsideFill
-              ? { labelfont: `${element.data_label_font_size_pt ?? 9}:FFFFFF` }
-              : element.chart_type === "column" || element.chart_type === "bar"
-                ? {
-                    ...(element.data_label_position ? {} : { labelPos: "outsideEnd" }),
-                    ...(element.data_label_font_size_pt === undefined ? { labelfont: "9:334155" } : {}),
-                  }
-                : {}
         const refLineProp = element.reference_line
           ? (() => {
               const color = stripColor(element.reference_line.color ?? "#DC2626")
@@ -1120,16 +1089,9 @@ async function authorCommands(
             data: element.series.map((series) => `${series.name}:${series.values.join(",")}`).join(";"),
             colors: resolvedColors.join(","),
             legend: element.legend,
-            dataLabels: resolvedDataLabels,
-            ...autoLabelStyle,
+            ...officeChartLabelProps(element),
             gridlines: "E2E8F0:0.5",
             roundedCorners: "true",
-            ...(element.data_label_position ? { "dataLabels.position": element.data_label_position } : {}),
-            ...(element.data_label_number_format ? { "dataLabels.numFmt": element.data_label_number_format } : {}),
-            ...(!isInsideFill && element.data_label_font_size_pt !== undefined
-              ? { "labelFont.size": String(element.data_label_font_size_pt) }
-              : {}),
-            ...(element.axis_font_size_pt !== undefined ? { axisFont: String(element.axis_font_size_pt) } : {}),
             ...(element.disp_units ? { dispunits: element.disp_units } : {}),
             ...(element.axis_num_fmt ? { axisnumfmt: element.axis_num_fmt } : {}),
             ...(element.axis_title ? { axistitle: element.axis_title } : {}),

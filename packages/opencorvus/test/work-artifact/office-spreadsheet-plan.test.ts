@@ -16,6 +16,9 @@ function chartPlan() {
 test.each(["column", "line"])("native %s chart plan binds signed and zero source cells with a bounded anchor", (chartType) => {
   const plan = chartPlan()
   plan.sheets[0]!.charts[0]!.chart_type = chartType
+  Object.assign(plan.sheets[0]!.charts[0]!, {
+    data_labels: "value", data_label_font_size_pt: 12, axis_font_size_pt: 11, data_label_number_format: "#,##0.00",
+  })
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 

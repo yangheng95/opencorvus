@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { officeChartLabelProps } from "../../src/work-artifact/office-chart"
 import { PresentationElement } from "../../src/work-artifact/presentation"
 
 function chart(chart_type: "bar" | "column" | "pie", data_label_position: string, data_labels = "value") {
@@ -19,6 +20,24 @@ for (const type of ["bar", "column"] as const) {
     })
   }
 }
+
+test("Office labels preserve native contrast, explicit precision and tick size", () => {
+  expect(officeChartLabelProps({ chart_type: "pie", data_labels: true, data_label_font_size_pt: 14 })).toEqual({
+    dataLabels: "percent", labelfont: "14:FFFFFF",
+  })
+  expect(officeChartLabelProps({ chart_type: "stackedColumn", data_labels: "value_percent" })).toEqual({
+    dataLabels: "value,percent", labelfont: "9:FFFFFF",
+  })
+  expect(officeChartLabelProps({
+    chart_type: "bar", data_labels: true, axis_font_size_pt: 11,
+    data_label_font_size_pt: 12, data_label_number_format: "#,##0.00",
+  })).toEqual({
+    dataLabels: "value", labelPos: "outsideEnd", "labelFont.size": "12",
+    "dataLabels.numFmt": "#,##0.00", axisFont: "11",
+  })
+  expect(officeChartLabelProps({ chart_type: "line", data_labels: false, axis_font_size_pt: 12 }))
+    .toEqual({ axisFont: "12" })
+})
 
 test("a label position on another chart type returns the declared field error", () => {
   const parsed = PresentationElement.safeParse(chart("pie", "center"))
