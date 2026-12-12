@@ -126,11 +126,14 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
         }, {
           title: "Plain notes page", background: "#FFFFFF", notes: "",
           elements: [{ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
-            text: "A slide with an empty speaker-notes value.", font_size: 24, color: "#142D4E", font: "Microsoft YaHei" }],
+            text: "A slide with an empty speaker-notes value.", font_size: 24, color: "#142D4E", font: "Microsoft YaHei" },
+            { kind: "table", x: 2, y: 5, width: 28, height: 6, font_size: 18,
+              columns: ["站点", "调整额", "说明"], rows: [["青浦", "−4.85", ""], ["建德", "0.00", "已复核"]] }],
         }, {
           title: "Chinese notes page", background: "#FFFFFF", notes: expectedNotes[2],
           elements: [{ kind: "text", x: 2, y: 2, width: 26, height: 2.1,
-            text: "中文讲解与 source identity", font_size: 24, color: "#142D4E", font: "Microsoft YaHei" }],
+            paragraphs: [{ runs: [{ text: "中文讲解与 " }, { text: "source", bold: true }, { text: " identity" }] }],
+            font_size: 24, color: "#142D4E", font: "Microsoft YaHei" }],
         }],
       }, context))
       const source = JSON.parse(authored.output).source as { url: string; sha: string; filename: string }
@@ -168,11 +171,21 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
           format: { slideWidth: "960pt", slideHeight: "540pt" },
           children: [
             { path: "/slide[1]", type: "slide", childCount: 4 },
-            { path: "/slide[2]", type: "slide", childCount: 1 },
+            { path: "/slide[2]", type: "slide", childCount: 2 },
             { path: "/slide[3]", type: "slide", childCount: 1 },
           ] }] },
       })
       expect(inspection.notes).toEqual(expectedNotes)
+      expect(inspection.content.data.results[0].children[2].children[0].text).toBe("中文讲解与 source identity")
+      const table = inspection.content.data.results[0].children[1].children.find(
+        (node: { type: string }) => node.type === "table",
+      )
+      expect(table.children.map((row: { children: { text: string }[] }) => row.children.map(cell => cell.text))).toEqual([
+        ["站点", "调整额", "说明"], ["青浦", "−4.85", ""], ["建德", "0.00", "已复核"],
+      ])
+      expect(table.children[1].children[1]).toMatchObject({
+        type: "tc", path: `${table.path}/tr[2]/tc[2]`, text: "−4.85",
+      })
       const nativeNotes = []
       for (const slide of [1, 3]) {
         const result = await dependencies.runOfficeCli({

@@ -14,6 +14,8 @@
   With `const report = JSON.parse(output), data = report.content.data`:
   - PowerPoint slides are `data.results[0].children`. For slide index `i`,
     inspect its `children` for native objects and `report.notes[i]` for notes.
+    For a table, follow its `children` to the rows and each row's `children`
+    to the cells. Compare each cell's `text` and `path` against the source.
   - Word has `data.paragraphs` and `data.tables`. Each table has `rows` with
     `cells` in reading order.
   - Excel has `data.dateSystem` and `data.sheets`. Read each sheet's `cells`

@@ -202,6 +202,9 @@ test("presentation authoring accepts deck theme/footer, adaptive roundRect corne
   expect(plan.theme?.heading_font_ea).toBe("Microsoft YaHei")
   expect(plan.footer?.page_numbers).toBe(true)
   expect(plan.slides[0]!.elements[0]).toMatchObject({ kind: "shape", corner_radius: 3200, line_width_pt: 0.75 })
+  const shape = plan.slides[0]!.elements[0]!
+  if (shape.kind !== "shape") throw new Error("Expected the narrative shape")
+  expect(shape.paragraphs![1]!.runs!.map((run) => run.text).join("")).toBe("华东大区标杆扩容带动 +27.4% 环比增速")
 })
 
 test("presentation plan accepts gradient slide backgrounds, native connectors, and extended charts without explicit colors", () => {

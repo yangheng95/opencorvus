@@ -743,12 +743,16 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   PPTX inspect在包安全检查后，以当前会话executionAuthority进入同一隔离Office工作区，
   通过唯一原生get根路径/depth2读取presentation、slide及element的path/text/format，
   返回实际原件content及既有包摘要；路径可直接定位原生检查问题，格式保留原生几何和字号。
-  该读取沿同一profile剩余时间/输出预算与取消信号，未暴露任意命令或路径参数。
+  inspect 在同一次原生文字查询中取得备注和表格单元格，按根树中 tr 的原生路径与
+  childCount 将 tc 的 path、type、text 放入行的 children，保留空格位置和空单元格。
+  重复、缺失或归属不明的单元格按检查失败处理。行内 runs 保留文字边界的空白，
+  整段合并后须有正文。该读取沿同一 profile 剩余时间和输出预算与取消信号。
   三格式inspect均返回缩进JSON，超长正文仍通过既有Tool结果文件/read分页恢复。
   PPTX每页可选notes纯文本与presentation@1共用50,000字符上限，XML1.0字符验证、CR/CRLF规范为LF，
   由同一原生batch set slide notes写入，再set notes lang保留作者locale；原件query notes逐页读回后才保存附件。
   原生备注页/母版/其关系及母版主题沿同一受限部件与公共包安全检查；不写自定义XML。
-  根get树不包含备注，inspect/validate通过唯一query notes读取实际完整页序notes数组，空正文页为明确空字符串。
+  根 get 树不含备注，inspect 用 query notes,tc，作者和校验用 query notes，
+  共用同一页序映射，空备注页为明确空字符串。
   作者、检查与校验共用PPTX累积输出/剩余时间runner；备注读取计入原120秒/80MiB预算。
   最终delivery的notes取自重新校验的同一不可变PPTX，传入既有presentation@1页备注；deliver不接收第二份模型备注。
   独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
@@ -824,7 +828,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX沿用实际HTML标题语义和完成分页，通过同一tagged/outline浏览器PDF出口保留标题目录及实际目的页，
   renderer收据为layout@4；同一renderer的PPTX结果版本追加pptx-layout@1，PPTX收据仍以原source/runtime/完整render引用绑定。
   历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
-  当前组合工具声明修订为 work-artifact-office@28。paragraphs 的文字条目可选page_break_before。
+  当前组合工具声明修订为 work-artifact-office@29。paragraphs 的文字条目可选page_break_before。
   三类 Office 计划中，cell_styles 的行号从数据首行 1 起算，列号从 1 起算。
   文档及演示文稿的 merges 从表头 1 起算。越界样式注明字段位置、实际输入与可用行列数。
   table可选column_widths_twips逐列等长、每列正整数1–31680缇（1/20排印点，1440缇/英寸），
