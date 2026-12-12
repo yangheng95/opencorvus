@@ -8,6 +8,7 @@ import { sliceUtf16 } from "@/util/utf8"
  * attribution, and chronological order without asking an LLM to copy text.
  */
 export namespace CompactionRetainedUsers {
+  // First-pass allowance. Only intact upload indexes may use unallocated space afterwards.
   export const MAX_MESSAGE_CHARS = 2_000
   export const MAX_MESSAGES = 12
   export const MAX_TOTAL_CHARS = 12_000
@@ -27,35 +28,43 @@ export namespace CompactionRetainedUsers {
     return `${head}${OMITTED_MARKER}${tail}`
   }
 
-  function projectUserMessage(message: Message.WithParts, budgetChars: number): {
-    projected: Message.WithParts
+  type Reservation = {
+    message: Message.WithParts
+    retained: Map<Message.Part, Message.Part>
+    pending: { part: Message.Part; chars: number }[]
     chars: number
-  } | undefined {
+  }
+
+  function reserveUserMessage(message: Message.WithParts, budgetChars: number): Reservation | undefined {
     const textParts = message.parts.filter(
       (part): part is Message.TextPart => part.type === "text" && part.text.trim().length > 0,
     )
     const totalLen = textParts.reduce((sum, part) => sum + part.text.length, 0)
     const fileBudget = budgetChars - Math.min(totalLen, MIN_SLICE_BUDGET)
-    const retained = new Set<Message.Part>(textParts)
+    const retained = new Map<Message.Part, Message.Part>()
+    const pending: Reservation["pending"] = []
     let fileChars = 0
     for (const part of message.parts) {
       const index = attachmentIndexText(part)
       if (index === undefined) continue
       // Never cut a locator in half or shift a later same-name file to an earlier position.
-      if (fileChars + index.length > fileBudget) break
-      retained.add(part)
+      if (pending.length || fileChars + index.length > fileBudget) {
+        pending.push({ part, chars: index.length })
+        continue
+      }
+      retained.set(part, part)
       fileChars += index.length
     }
-    if (!retained.size) return undefined
-    const parts = message.parts.filter((part) => retained.has(part))
+    if (!retained.size && !textParts.length) return undefined
     if (totalLen + fileChars <= budgetChars) {
-      return { projected: { info: message.info, parts }, chars: totalLen + fileChars }
+      for (const part of textParts) retained.set(part, part)
+      return { message, retained, pending, chars: totalLen + fileChars }
     }
     // Keep the first text part's identity and the original positions of the file parts.
     const bounded = boundText(textParts.map((part) => part.text).join("\n\n"), budgetChars - fileChars)
-    const projected = parts.filter((part) => part.type !== "text" || part === textParts[0])
-      .map((part) => part.type === "text" ? { ...part, text: bounded } : part)
-    return { projected: { info: message.info, parts: projected }, chars: bounded.length + fileChars }
+    const first = textParts[0]!
+    retained.set(first, { ...first, text: bounded })
+    return { message, retained, pending, chars: bounded.length + fileChars }
   }
 
   export function select(input: {
@@ -78,7 +87,7 @@ export namespace CompactionRetainedUsers {
       ? input.chronological.findIndex((message) => message.info.id === input.anchorID)
       : -1
 
-    const selectedNewestFirst: Message.WithParts[] = []
+    const selectedNewestFirst: Reservation[] = []
     let remainingTotal = maxTotalChars
 
     for (let index = endIndex; index > anchorIndex; index--) {
@@ -88,12 +97,24 @@ export namespace CompactionRetainedUsers {
       if (candidate.info.role !== "user") continue
       if (input.alreadyIncludedIDs.has(candidate.info.id)) continue
       const messageBudget = Math.min(maxMessageChars, remainingTotal)
-      const projected = projectUserMessage(candidate, messageBudget)
-      if (!projected) continue
-      selectedNewestFirst.push(projected.projected)
-      remainingTotal -= projected.chars
+      const reservation = reserveUserMessage(candidate, messageBudget)
+      if (!reservation) continue
+      selectedNewestFirst.push(reservation)
+      remainingTotal -= reservation.chars
     }
 
-    return selectedNewestFirst.reverse()
+    // Long filenames can exceed one turn's allowance. Spend only the surplus
+    // after preserving every selected correction, including older turns.
+    for (const { pending, retained } of selectedNewestFirst) {
+      for (const { part, chars } of pending) {
+        if (chars > remainingTotal) break
+        retained.set(part, part)
+        remainingTotal -= chars
+      }
+    }
+    return selectedNewestFirst.reverse().map(({ message, retained }) => ({
+      info: message.info,
+      parts: message.parts.flatMap((part) => retained.get(part) ?? []),
+    }))
   }
 }

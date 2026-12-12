@@ -2217,7 +2217,9 @@ The same live token collection owns ordering, capacity checks at publication
 and the indexing indicator. Composer and message image thumbnails preserve
 the entire frame, including document edges. Adjacent user Messages can
 share a bubble. Each image strip belongs to exactly one Message and stays
-with its text. Mixed file types keep their submitted attachment order.
+with its text. When two thumbnails fit, multiple images share the row
+within the bubble's available width and keep their full frame. Mixed
+file types keep their submitted attachment order.
 Visible queued entries use the stored image thumbnails from their own
 ordered file parts. File-only entries show file names in the preview.
 Opening an image uses the same original reader as the Composer.

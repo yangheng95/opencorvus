@@ -129,6 +129,32 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
     ])
   })
 
+  test("spare compaction space preserves long attachment batches in place after reserving older user text", () => {
+    const info = { id: "msg_batch", sessionID: "ses_images", role: "user" as const, author: "user" as const,
+      agent: "chat", model: target, time: { created: 20 } }
+    const prior = { ...info, id: "msg_prior", time: { created: 10 } }
+    const correction: Message.TextPart = { type: "text", id: "prt_correction", sessionID: info.sessionID,
+      messageID: prior.id, text: "Use the original order." }
+    const caption: Message.TextPart = { ...correction, id: "prt_caption", messageID: info.id, text: "Received." }
+    const files = Array.from({ length: 10 }, (_, i): Message.FilePart => ({
+      type: "file", id: `prt_file_${i}`, sessionID: info.sessionID, messageID: info.id,
+      filename: "warehouse-shipping-record-".repeat(5) + ".png", mime: "image/png",
+      url: `/attachment/prj_images/${String(i).repeat(64)}.png`, presentation: "attachment-index",
+    }))
+    const chronological = [
+      { info: prior, parts: [correction] },
+      { info, parts: [...files.slice(0, 8), caption, ...files.slice(8)] },
+    ]
+    const select = (maxTotalChars?: number) => CompactionRetainedUsers.select({
+      chronological, cutoffMessageID: info.id, alreadyIncludedIDs: new Set(), maxTotalChars,
+    })
+    expect(select()).toEqual(chronological)
+    const fileChars = `[Attached file index: ${files[0]!.filename} — image/png — ${files[0]!.url}]`.length
+    const nine = correction.text.length + caption.text.length + 9 * fileChars
+    expect(select(nine)).toEqual([chronological[0], { info, parts: [...files.slice(0, 8), caption, files[8]] }])
+    expect(select(nine - 1)).toEqual([chronological[0], { info, parts: [...files.slice(0, 8), caption] }])
+  })
+
   test("retains complete attachment-only inputs and bounds mixed inputs by rendered index length", () => {
     const info = { id: "msg_files", sessionID: "ses_images", role: "user" as const, author: "user" as const,
       agent: "chat", model: target, time: { created: 10 } }

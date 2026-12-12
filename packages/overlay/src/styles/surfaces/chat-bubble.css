@@ -549,6 +549,7 @@
 }
 
 .chat-bubble__image-strip {
+  container: message-images / inline-size;
   display: flex;
   width: 100%;
   min-width: 0;
@@ -567,6 +568,12 @@
   min-width: min(100%, calc(96px * var(--ui-scale)));
   max-width: 100%;
   margin: 0;
+}
+
+@container message-images (width >= 18em) {
+  .chat-bubble__image-strip > .msg-image-attachment:not(:only-child) {
+    max-width: calc((100% - var(--ui-gap-md)) / 2);
+  }
 }
 
 .oc-button[data-ui="image-preview-trigger"].msg-image-attachment__trigger {
