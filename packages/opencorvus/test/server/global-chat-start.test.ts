@@ -6,9 +6,11 @@ import { Instance } from "@/project/instance"
 import { Provider, type Provider as ProviderType } from "@/provider/provider"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
+import { SessionEventLog } from "@/session/event-log"
 import { Identifier } from "@/id/id"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
+import { SessionWake } from "@/session/wake"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { GlobalCreationAllocationTable, ProjectTable } from "@/project/project.sql"
 import { Database, eq } from "@/storage/db"
@@ -121,6 +123,19 @@ describe("global Chat start API", () => {
       releaseAssistant = resolve
     })
     const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
+    const wake = SessionWake.wakeWithReceipt
+    const bothWakeRequests = Promise.withResolvers<void>()
+    const firstAssistantStarted = Promise.withResolvers<void>()
+    let wakeRequests = 0
+    const wakeSpy = spyOn(SessionWake, "wakeWithReceipt").mockImplementation(async (input) => {
+      const firstWake = ++wakeRequests === 1
+      if (!firstWake) bothWakeRequests.resolve()
+      await bothWakeRequests.promise
+      // Both requests saw the Message missing. The first assistant now
+      // makes that accepted input immutable before the peer starts its write.
+      if (!firstWake) await firstAssistantStarted.promise
+      return wake(input)
+    })
     const processor = spyOn(SessionProcessor, "create").mockImplementation((input: any) => {
       const assistant = input.assistantMessage
       return {
@@ -130,6 +145,7 @@ describe("global Chat start API", () => {
         },
         async process() {
           physicalTurns += 1
+          firstAssistantStarted.resolve()
           await assistantGate
           await Session.updatePart({
             id: Identifier.ascending("part"),
@@ -157,12 +173,18 @@ describe("global Chat start API", () => {
           },
         ],
       }
-      const send = (value: typeof body) =>
-        Server.App().request("/global/chat/start", {
+      const send = async (value: typeof body) => {
+        const response = await Server.App().request("/global/chat/start", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(value),
         })
+        if (response.status !== 202) {
+          bothWakeRequests.resolve()
+          firstAssistantStarted.resolve()
+        }
+        return response
+      }
 
       const [firstResponse, concurrentResponse] = await Promise.all([
         send(body),
@@ -174,6 +196,8 @@ describe("global Chat start API", () => {
         messageID: string
       }
       const concurrent = (await concurrentResponse.json()) as typeof first
+      expect(firstResponse.status, JSON.stringify(first)).toBe(202)
+      expect(concurrentResponse.status, JSON.stringify(concurrent)).toBe(202)
       const streamResponse = await Server.App().request(
         `/session/${encodeURIComponent(first.session.id)}/events?directory=${encodeURIComponent(first.session.directory)}`,
       )
@@ -230,6 +254,10 @@ describe("global Chat start API", () => {
         text: "Changed payload while the current model default is invalid",
       })
       currentDefaults.mockRestore()
+
+      const wakeReceipts = SessionEventLog.list(first.session.id, { kinds: ["session_control"] })
+        .filter((event) => event.payload.control_kind === "wake_reason")
+      expect(wakeReceipts.map((event) => event.payload.action)).toEqual(["consumed"])
 
       expect({
         status: firstResponse.status,
@@ -347,6 +375,8 @@ describe("global Chat start API", () => {
       await Instance.disposeAll()
       Database.transaction((db) => db.delete(ProjectTable).where(eq(ProjectTable.id, first.session.projectID)).run())
     } finally {
+      releaseAssistant()
+      wakeSpy.mockRestore()
       processor.mockRestore()
       provider.mockRestore()
     }

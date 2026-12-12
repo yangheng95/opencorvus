@@ -48,6 +48,7 @@
 - 文件编辑工具明确标记新建与修改，让文件差异面板展示正确状态。
 - 避免同一来源反复触发压缩，收敛编排上下文引用；修正文件检查点的并发与同毫秒顺序，以及文件回退重复应用。
 - 待机会话在持久消息、控制请求或租约状态发生变化时收到唤醒，减少空闲时的数据库轮询。
+- 全局聊天的并发重试返回同一会话和首条消息，避免重复接纳输入导致请求失败。
 - 全权模式下，浏览器、电脑及专家团提供的 MCP（Model Context Protocol，模型上下文协议）工具通过统一的执行权限路径保留回执，支持既有的中断恢复。
 - Linux RPM 安装包使用原生预发布版本顺序，支持从 Beta 升级到同版本正式包。桌面运行时的 Cookie 库升级到 0.18.3。
 - 修复映射 IPv6 地址的私网访问判断、权限等待的实例生命周期、语言服务器并发启动和事件流结束后的监听清理。
@@ -125,6 +126,7 @@
 - Report whether the edit tool created or modified a file so the file diff shows the correct status.
 - Stop repeated compaction of the same source and bound orchestrator context references. Correct concurrent checkpoint capture, same-millisecond ordering and overlapping file rewinds.
 - Wake standby sessions when durable messages, control requests or leases change, reducing idle database polling.
+- Converge concurrent Global Chat retries on the same session and first message, preventing failures caused by admitting the input twice.
 - Preserve execution receipts and interruption recovery for browser, computer and Expert Squad Model Context Protocol (MCP) tools in Full access mode.
 - Encode prerelease versions in Linux RPM metadata so the matching stable package sorts after the Beta. Update the desktop runtime's cookie library to 0.18.3.
 - Correct private-network checks for IPv4-mapped IPv6 addresses, permission-wait instance lifetimes, concurrent language-server startup and event-stream listener cleanup.

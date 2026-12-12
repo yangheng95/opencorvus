@@ -1999,16 +1999,11 @@ export namespace Session {
     )?.sessionID
   }
 
-  function assertMessageOccurrenceUnclaimed(input: { sessionID: string; messageID: string }) {
-    const existing = Database.use((db) =>
-      db
-        .select({ id: MessageTable.id, sessionID: MessageTable.session_id })
-        .from(MessageTable)
-        .where(eq(MessageTable.id, input.messageID))
-        .get(),
-    )
-    if (existing) {
-      throw new MessageOccurrenceClaimConflictError(input.sessionID, input.messageID, existing.sessionID)
+  /** Call from the writer transaction before inserting the claimed Message. */
+  export function assertMessageOccurrenceUnclaimed(input: { sessionID: string; messageID: string }) {
+    const existingSessionID = messageOccurrenceSessionID(input.messageID)
+    if (existingSessionID) {
+      throw new MessageOccurrenceClaimConflictError(input.sessionID, input.messageID, existingSessionID)
     }
   }
 

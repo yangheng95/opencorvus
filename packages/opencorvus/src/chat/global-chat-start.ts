@@ -388,6 +388,8 @@ async function admitStart(
       surface: "right-sidebar",
       userAuthored: true,
       parts: occurrenceParts,
+      preflightBundle: (message) =>
+        Session.assertMessageOccurrenceUnclaimed({ sessionID: message.sessionID, messageID: message.id }),
       reason: {
         source: "api.chat",
         requestID: identity.requestID,
