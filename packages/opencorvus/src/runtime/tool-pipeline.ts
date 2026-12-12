@@ -141,18 +141,33 @@ export async function executeCollectedToolCalls(input: {
   outcomes: ToolBatchCallOutcome[]
   fatalError?: unknown
 }> {
-  const outcomes: ToolBatchCallOutcome[] = []
+  // Preflight can settle later calls before any earlier execution starts.
+  // Record each receipt at its original position, independent of settlement order.
+  const outcomes: Array<ToolBatchCallOutcome | undefined> = []
   let fatalError: unknown
 
   type AdmittedCall = {
+    index: number
     call: CollectedToolCall
     execute: NonNullable<Tool["execute"]>
   }
   const admitted: AdmittedCall[] = []
 
+  async function recordFailure(index: number, call: CollectedToolCall, error: unknown, fatal = false) {
+    const verdict = await input.onError(call, error)
+    outcomes[index] = {
+      status: "error",
+      toolCallId: call.toolCallId,
+      toolName: call.toolName,
+      input: call.input,
+      error,
+    }
+    if (fatal || verdict?.fatal) fatalError ??= error
+  }
+
   // Run deterministic pre-execution checks (doom-loop classification, lazy pre-mutation snapshot)
   // in exact provider emission order before launching the coordinated concurrent batch.
-  for (const call of input.calls) {
+  for (const [index, call] of input.calls.entries()) {
     if (fatalError !== undefined) break
     if (input.monitor.timedOut() || input.externalAbort.aborted) {
       fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
@@ -163,49 +178,29 @@ export async function executeCollectedToolCalls(input: {
     if (!definition || !execute) continue
 
     if (input.beforeExecute) {
+      let verdict: Awaited<ReturnType<typeof input.beforeExecute>>
       try {
-        const verdict = await input.beforeExecute(call, definition)
-        if (verdict?.error !== undefined) {
-          await input.onError(call, verdict.error)
-          outcomes.push({
-            status: "error",
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            input: call.input,
-            error: verdict.error,
-          })
-          if (verdict.fatal) {
-            fatalError = verdict.error
-            break
-          }
-          continue
-        }
+        verdict = await input.beforeExecute(call, definition)
       } catch (error) {
         if (input.monitor.timedOut() || input.externalAbort.aborted) {
           fatalError = input.monitor.signal.reason ?? input.externalAbort.reason ?? error
           break
         }
-        const errorVerdict = await input.onError(call, error)
-        outcomes.push({
-          status: "error",
-          toolCallId: call.toolCallId,
-          toolName: call.toolName,
-          input: call.input,
-          error,
-        })
-        if (errorVerdict?.fatal) {
-          fatalError = error
-          break
-        }
+        await recordFailure(index, call, error)
+        continue
+      }
+      // A receipt write failure belongs to the batch, not to preflight.
+      if (verdict?.error !== undefined) {
+        await recordFailure(index, call, verdict.error, verdict.fatal)
         continue
       }
     }
-    admitted.push({ call, execute })
+    admitted.push({ index, call, execute })
   }
 
   if (admitted.length > 0 && fatalError === undefined) {
-    const settled = await Promise.all(
-      admitted.map(async ({ call, execute }): Promise<ToolBatchCallOutcome | undefined> => {
+    const settled = await Promise.allSettled(
+      admitted.map(async ({ index, call, execute }) => {
         const finishCall = input.monitor.beginCall(call.toolCallId)
         try {
           input.monitor.signal.throwIfAborted()
@@ -221,7 +216,7 @@ export async function executeCollectedToolCalls(input: {
             return undefined
           }
           await input.onCompleted(call, output)
-          return {
+          outcomes[index] = {
             status: "completed",
             toolCallId: call.toolCallId,
             toolName: call.toolName,
@@ -233,32 +228,24 @@ export async function executeCollectedToolCalls(input: {
             fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason ?? error
             return undefined
           }
-          const errorVerdict = await input.onError(call, error)
-          if (errorVerdict?.fatal) {
-            fatalError ??= error
-          }
-          return {
-            status: "error",
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            input: call.input,
-            error,
-          }
+          await recordFailure(index, call, error)
         } finally {
           finishCall()
         }
       }),
     )
-    for (const outcome of settled) {
-      if (outcome) outcomes.push(outcome)
-    }
+    // The caller disposes the shared monitor and converges open parts on exit.
+    // Keep it alive until every launched call releases its own activity hold.
+    const failures = settled.flatMap((result) => result.status === "rejected" ? [result.reason] : [])
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, "Failed to settle tool calls")
   }
 
   if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {
     fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
   }
 
-  return { outcomes, fatalError }
+  return { outcomes: outcomes.filter((outcome) => outcome !== undefined), fatalError }
 }
 
 export async function isStopConditionMet(

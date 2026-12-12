@@ -565,7 +565,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     ["interleaved", ["same-1", "other", "same-1", "other", "same-1"]],
   ] as const)("same-step third duplicate is skipped before execution (%s)", async (_, ids) => {
     const executedIDs: string[] = []
-    const { persisted } = await runProcessorTurn({
+    const { persisted, requests } = await runProcessorTurn({
       onExecute: ({ id }) => {
         executedIDs.push(id)
         return { title: `Inspect ${id}`, output: `record:${id}:ok`, metadata: {} }
@@ -598,6 +598,10 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
     expect(persisted.info.finish).toBe("stop")
     expect(executedIDs).toEqual(ids.slice(0, -1))
+    const receipts = requests[1].messages.filter((message: { role: string }) => message.role === "tool")
+    expect(receipts.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(
+      ids.map((_, index) => `burst_call_${index + 1}`),
+    )
     const warned = persisted.parts.find((part) => part.type === "tool" && part.callID === `burst_call_${ids.length}`)
     expect(warned?.type === "tool" && warned.state).toMatchObject({
       status: "error",
@@ -607,6 +611,35 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
         message: expect.stringContaining("same step"),
       },
     })
+  }, 30_000)
+
+  test("a fatal preflight settles every pending and later call in the same streamed batch", async () => {
+    const ids = ["a", "a", "a", "a", "a", "a", "a", "independent"]
+    const { outcome, persisted } = await runProcessorTurn({
+      onExecute: ({ id }) => ({ title: id, output: id, metadata: {} }),
+      scriptedStep: () => sseChunk("hard-batch", {
+        role: "assistant",
+        tool_calls: ids.map((id, index) => ({
+          index,
+          id: `hard_${index + 1}`,
+          type: "function",
+          function: { name: "inspect_record", arguments: JSON.stringify({ id }) },
+        })),
+      }, null) + sseChunk("hard-end", {}, "tool_calls"),
+    })
+    expect(outcome).toBe("stop")
+    if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
+    expect(persisted.info.finish).toBe("error")
+    const parts = persisted.parts.filter((part) => part.type === "tool")
+    expect(parts.map((part) => [part.callID, part.state.status])).toEqual(
+      ids.map((_, index) => [`hard_${index + 1}`, "error"]),
+    )
+    const shared = { failure: { data: { failure_occurrence: persisted.info.failureOccurrence } } }
+    expect(parts[0]?.state).toMatchObject(shared)
+    expect(parts[1]?.state).toMatchObject(shared)
+    expect(parts[2]?.state).toMatchObject({ failure: { kind: "repeated-tool-call-warning" } })
+    expect(parts[6]?.state).toMatchObject({ failure: { kind: "repeated-tool-call-hard-break" } })
+    expect(parts[7]?.state).toMatchObject(shared)
   }, 30_000)
 
   test("ignoring soft warnings past the hard threshold terminates the runaway turn cleanly with zero dangling tool parts", async () => {

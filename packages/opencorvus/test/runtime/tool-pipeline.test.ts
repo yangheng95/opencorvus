@@ -1,0 +1,112 @@
+import { expect, test } from "bun:test"
+import { setImmediate } from "node:timers/promises"
+import { tool } from "ai"
+import z from "zod"
+import { createToolExecutionBatchMonitor, executeCollectedToolCalls } from "@/runtime/tool-pipeline"
+
+function batch(ids: string[], execute: (id: string) => Promise<string>) {
+  const controller = new AbortController()
+  const monitor = createToolExecutionBatchMonitor({ idleMs: 5000, signal: controller.signal })
+  return {
+    controller,
+    input: {
+      messages: [],
+      monitor,
+      externalAbort: controller.signal,
+      calls: ids.map((id) => ({ toolName: "read_record", toolCallId: id, input: { id } })),
+      tools: {
+        read_record: tool({ inputSchema: z.object({ id: z.string() }), execute: ({ id }) => execute(id) }),
+      },
+      onCompleted() {},
+      onError() {},
+    },
+    [Symbol.dispose]: () => monitor.dispose(),
+  }
+}
+
+test("a rejected preflight receipt propagates the write failure with the original reason delivered once", async () => {
+  using run = batch(["first"], async (id) => id)
+  const warning = new Error("repeated call")
+  const writeError = new Error("receipt persistence failed")
+  const seen: unknown[] = []
+  const result = executeCollectedToolCalls({
+    ...run.input,
+    beforeExecute: () => ({ error: warning }),
+    onError(_, error) {
+      seen.push(error)
+      throw writeError
+    },
+  })
+  await expect(result).rejects.toBe(writeError)
+  expect(seen).toEqual([warning])
+})
+
+test("a failed error receipt settles after its already running peer commits", async () => {
+  const events: string[] = []
+  const writeError = new Error("write failed")
+  const peerCommitted = Promise.withResolvers<void>()
+  using run = batch(["bad", "slow"], async (id) => {
+    if (id === "bad") throw new Error("read failed")
+    await setImmediate()
+    return "ready"
+  })
+  const result = executeCollectedToolCalls({
+    ...run.input,
+    onCompleted(call, output) {
+      events.push(`${call.toolCallId}:${output}`)
+      peerCommitted.resolve()
+    },
+    onError(call) {
+      events.push(call.toolCallId)
+      throw writeError
+    },
+  }).finally(() => events.push("settled"))
+  await expect(result).rejects.toBe(writeError)
+  await peerCommitted.promise
+  expect(events).toEqual(["bad", "slow:ready", "settled"])
+})
+
+test("multiple rejected receipts retain failure identities in request order", async () => {
+  const failures = [new Error("first write"), new Error("second write")]
+  using run = batch(["first", "second"], async (id) => {
+    if (id === "first") await setImmediate()
+    throw new Error(id)
+  })
+  const result = executeCollectedToolCalls({
+    ...run.input,
+    onError(call) {
+      throw failures[call.toolCallId === "first" ? 0 : 1]
+    },
+  })
+  await expect(result).rejects.toMatchObject({ name: "AggregateError", errors: failures })
+})
+
+test("a fatal preflight settlement stops the batch at the offending call", async () => {
+  using run = batch(["first", "second", "third"], async (id) => id)
+  const cause = new Error("stale binding")
+  const result = await executeCollectedToolCalls({
+    ...run.input,
+    beforeExecute: (call) => call.toolCallId === "second" ? { error: cause } : undefined,
+    onError: () => ({ fatal: true }),
+  })
+  expect(result.fatalError).toBe(cause)
+  expect(result.outcomes).toMatchObject([{ status: "error", toolCallId: "second", error: cause }])
+})
+
+test("aborting an active batch retains the cancellation reason after both calls release", async () => {
+  const started = Promise.withResolvers<void>()
+  const released: string[] = []
+  const cancellation = new DOMException("Stopped", "AbortError")
+  using run = batch(["first", "second"], async (id) => {
+    if (id === "second") started.resolve()
+    await setImmediate()
+    released.push(id)
+    return id
+  })
+  const pending = executeCollectedToolCalls(run.input)
+  await started.promise
+  run.controller.abort(cancellation)
+  const result = await pending
+  expect(result.fatalError).toBe(cancellation)
+  expect(released).toEqual(["first", "second"])
+})
