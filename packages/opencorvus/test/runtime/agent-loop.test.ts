@@ -97,7 +97,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
         events.push(`resolve:${step}`)
         return {
           agentID: "build",
-          maxSteps: 3,
+          maxSteps: 2,
           model: mockModel(),
           config: {} as Config.Info,
           extraSystemBlocks: step === 2 ? [{ label: "domain-hint", text: "verify answer" }] : undefined,
@@ -125,11 +125,12 @@ describe("AgentLoop business-agnostic microkernel", () => {
               modelMessages: [{ role: "user", content: "solve the task" }] as ModelMessage[],
             }
           },
-          async executeProviderStep({ systemLabels }) {
+          async executeProviderStep({ systemLabels, tools }) {
             stepCalls++
             events.push(`exec:${stepCalls}:${systemLabels.join(",")}`)
+            expect(Object.keys(tools)).toEqual(stepCalls === 1 ? ["echo"] : [])
             return {
-              disposition: stepCalls === 1 ? "continue" : "stop",
+              disposition: "continue",
             }
           },
           async readPostStepMessages() {
@@ -176,8 +177,8 @@ describe("AgentLoop business-agnostic microkernel", () => {
       "cleanup:1",
       "after:1:continue",
       "resolve:2",
-      "before:2:last=false",
-      "exec:2:base,domain-hint",
+      "before:2:last=true",
+      "exec:2:base,max-steps,domain-hint",
       "cleanup:2",
       "after:2:stop",
       "complete:2",
@@ -203,7 +204,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
       async resolveTurnConfig() {
         return {
           agentID: "build",
-          maxSteps: 4,
+          maxSteps: 1,
           model: mockModel(),
           config: {} as Config.Info,
           outputFormat: (msgs[0]!.info as Message.User).format,
@@ -216,7 +217,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
         expect(reserved?.name).toBe("StructuredOutput")
         return {
           assistantMessageID: "msg_a_struct",
-          tools: { StructuredOutput: reserved!.tool },
+          tools: { echo: simpleTool("echo"), StructuredOutput: reserved!.tool },
           async buildPrompt() {
             return {
               system: ["sys"],
@@ -225,6 +226,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
             }
           },
           async executeProviderStep({ tools }) {
+            expect(Object.keys(tools)).toEqual(["StructuredOutput"])
             const invalid = tools.StructuredOutput.execute!(
               { answer: "not-a-number" },
               { toolCallId: "call_bad", messages: [] },

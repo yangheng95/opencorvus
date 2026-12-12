@@ -11,7 +11,6 @@ import {
   isExecutionCancellationError,
   type ExecutionCancellationOrigin,
 } from "./prompt/cancellation"
-import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 
 const log = Log.create({ service: "session.inbox" })
@@ -129,7 +128,7 @@ export namespace SessionInboxRunner {
     }
 
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
-    const active = SessionPromptOwner.activeExecution(input.sessionID)
+    const active = SessionInbox.isSessionActive(input.sessionID)
     const localOwner = SessionPromptState.hasOwnedPrompt(input.sessionID, input.directory)
     if (!active && !localOwner) {
       scheduleDrain(input.sessionID, input.directory)
@@ -147,7 +146,7 @@ export namespace SessionInboxRunner {
     if (!SessionInbox.hasPending(input.sessionID)) {
       return { resumed: false, view: SessionInbox.view(input.sessionID) }
     }
-    const active = SessionPromptOwner.activeExecution(input.sessionID)
+    const active = SessionInbox.isSessionActive(input.sessionID)
     const localOwner = SessionPromptState.hasOwnedPrompt(input.sessionID, input.directory)
     if (!active && !localOwner) {
       scheduleDrain(input.sessionID, input.directory)
@@ -167,7 +166,7 @@ export namespace SessionInboxRunner {
     view: SessionInbox.View
   } {
     SessionInbox.recoverDeadOwnerClaim(input.sessionID)
-    const active = SessionPromptOwner.activeExecution(input.sessionID) !== undefined
+    const active = SessionInbox.isSessionActive(input.sessionID)
     if (active) {
       const { view } = SessionInbox.promoteToSteer({
         sessionID: input.sessionID,

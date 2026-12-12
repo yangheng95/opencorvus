@@ -73,6 +73,29 @@ async function withProvider(
   }
 }
 
+test("a one-step chat streams its text-only answer at the configured execution limit", async () => {
+  await withProvider({ context: 128_000, output: 8_192, budget: 120_000, threshold: 0.9 }, async ({ requests }) => {
+    await Config.updateProjectPatch({ agent: { chat: { steps: 1 } } })
+    const session = await Session.create({ kind: "assistant", title: "Step limit" })
+    const reply = await SessionPrompt.prompt({
+      sessionID: session.id,
+      agent: "chat",
+      author: "user",
+      model: target,
+      parts: [{ type: "text", text: "Summarize the result." }],
+    })
+    expect(reply.info).toMatchObject({ role: "assistant", finish: "stop", time: { completed: expect.any(Number) } })
+    expect(
+      requests.map((request) => ({
+        model: request.model,
+        stream: request.stream,
+        tools: request.tools ?? [],
+      })),
+    ).toEqual([{ model: target.modelID, stream: true, tools: [] }])
+    expect(reply.parts.filter((part) => part.type === "text").map((part) => part.text)).toEqual([answer])
+  })
+}, 30_000)
+
 test("the final system hook is included in the ordinary request pressure decision", async () => {
   await withProvider({ context: 1_000_000, output: 16_000, budget: 256_000, threshold: 0.6 }, async () => {
     const session = await Session.create({ kind: "assistant", title: "Prepared budget contract" })

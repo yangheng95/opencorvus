@@ -16,6 +16,8 @@ import {
 } from "./session.sql"
 import { PromptInput } from "./prompt/schema"
 import { SessionPromptOwner } from "./prompt/owner"
+import { SessionPromptState } from "./prompt/state"
+import { SessionStatus } from "./status"
 
 export namespace SessionInbox {
   export const Lane = z.enum(["next_turn", "next_step"])
@@ -501,7 +503,11 @@ export namespace SessionInbox {
     }
   }
 
-  function isSessionActive(sessionID: string): boolean {
+  export function isSessionActive(sessionID: string): boolean {
+    // The assistant row covers a single model step. A live local turn also
+    // owns the gaps between those rows, including tool and prompt preparation.
+    const owner = SessionPromptState.promptOwner(sessionID)
+    if (owner) return !owner.aborted && SessionStatus.isActive(sessionID)
     return SessionPromptOwner.activeExecution(sessionID) !== undefined
   }
 

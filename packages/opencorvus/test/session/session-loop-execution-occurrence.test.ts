@@ -10,6 +10,8 @@ import { SessionProcessor } from "../../src/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
 import { SessionStatus } from "../../src/session/status"
 import { SessionPromptState } from "../../src/session/prompt/state"
+import { SessionInbox } from "../../src/session/inbox"
+import { completedReplyToUserMessage } from "../../src/session/completed-reply"
 import { SessionLoop } from "../../src/session/loop"
 import { Message } from "../../src/session/message"
 import { MessageStore } from "../../src/session/message-store"
@@ -18,6 +20,7 @@ import { ProjectGitLock } from "../../src/worktree/git-lock"
 import { ProjectRuntimePaths } from "../../src/project/runtime-paths"
 import { resetDatabase } from "../fixture/db"
 import { tmpdir } from "../fixture/fixture"
+import { memoryProject } from "../fixture/memory"
 
 const model = { providerID: "test", modelID: "session-loop-occurrence" }
 
@@ -297,6 +300,99 @@ test("Session standby wakes from a later durable Message whose deterministic ID 
     },
   })
 })
+
+test.each(["tool-calls", "stop"] as const)(
+  "a correction at %s settles the original caller and the new input",
+  async (finish) => {
+    await using project = await memoryProject("steer-settlement")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Steer settlement" })
+        const sessionID = session.id
+        const original = Identifier.ascending("message")
+        const steps: Message.Assistant[] = []
+        const events: [string, string][] = []
+        const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, ({ properties }) => {
+          if (properties.sessionID === sessionID) events.push([properties.inputMessageID, properties.status.type])
+        })
+        const provider = spyOn(Provider, "getModel").mockResolvedValue(providerModel())
+        const processor = spyOn(SessionProcessor, "create").mockImplementation(
+          (input) =>
+            ({
+              message: input.assistantMessage,
+              partFromToolCall() {
+                return undefined
+              },
+              process: withPreparedProcessorStep(async () => {
+                const assistant = input.assistantMessage
+                steps.push(assistant)
+                if (steps.length === 1) {
+                  SessionInbox.enqueue({
+                    sessionID,
+                    lane: "next_step",
+                    model,
+                    parts: [{ type: "text", text: "Also include returns" }],
+                  })
+                  SessionInbox.enqueue({
+                    sessionID,
+                    lane: "next_turn",
+                    model,
+                    parts: [{ type: "text", text: "Round the rate separately" }],
+                  })
+                }
+                await Session.updatePart({
+                  id: Identifier.ascending("part"),
+                  sessionID,
+                  messageID: assistant.id,
+                  type: "text",
+                  text: "step " + steps.length,
+                })
+                assistant.finish = steps.length === 1 ? finish : "stop"
+                assistant.time.completed = Date.now()
+                await Session.updateMessage(assistant)
+                return steps.length < 3 ? "continue" : "stop"
+              }),
+            }) as ReturnType<typeof SessionProcessor.create>,
+        )
+        try {
+          const reply = await SessionPrompt.prompt({
+            sessionID,
+            messageID: original,
+            author: "user",
+            agent: "chat",
+            model,
+            parts: [{ type: "text", text: "Report net orders" }],
+          })
+          await SessionPrompt.waitForFinish(sessionID, project.path)
+          const correction = steps[1]!.parentID
+          const accepted = finish === "tool-calls" ? [original, correction] : [correction]
+          expect(steps.map((step) => step.acceptedInputMessageIDs)).toEqual([
+            [original],
+            accepted,
+            [steps[2]!.parentID],
+          ])
+          expect(events.filter(([id]) => id === original)).toEqual([
+            [original, "streaming"],
+            [original, "idle"],
+          ])
+          expect(events.findIndex(([id]) => id === correction)).toBeGreaterThan(
+            events.findIndex(([, state]) => state === "idle"),
+          )
+          expect(reply.info.id).toBe(steps[finish === "tool-calls" ? 1 : 0]!.id)
+          expect((await completedReplyToUserMessage(sessionID, original, false))?.info.id).toBe(reply.info.id)
+          expect((await completedReplyToUserMessage(sessionID, correction, false))?.info.id).toBe(steps[1]!.id)
+        } finally {
+          unsubscribe()
+          processor.mockRestore()
+          provider.mockRestore()
+          await SessionPromptState.release(sessionID, project.path)
+        }
+      },
+    })
+  },
+  30_000,
+)
 
 test("a queued mid-Turn input receives its own reply after the prior multi-step Turn settles", async () => {
   await using project = await tmpdir({ git: true })

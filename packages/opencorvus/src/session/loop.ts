@@ -894,15 +894,14 @@ export namespace SessionLoop {
           return {
             assistantMessageID: processor.message.id,
             tools,
-            async buildPrompt({ maxStepsPrompt, continuedUserSystem, extraSystemBlocks }) {
+            async buildPrompt({ isLastStep, maxStepsPrompt, continuedUserSystem, extraSystemBlocks }) {
               await Plugin.trigger("experimental.chat.messages.transform", {}, { messages: stepInput.msgs })
 
-              const skillsSection = skillSurface
+              const skillsSection = !isLastStep && skillSurface
                 ? await SystemPrompt.skills(agent, { surface: skillSurface })
                 : undefined
               const environmentSystem = await SystemPrompt.environment(input.model, {
                 sessionID: stepInput.sessionID,
-                sessionCreatedAt: input.session.time.created,
               })
               const instructionSystem = await InstructionPrompt.sessionSystem(stepInput.sessionID)
               const runtimeSystemResolution =
@@ -923,19 +922,20 @@ export namespace SessionLoop {
               const routineSystem = routineToolPrompt(
                 routineToolRefs({
                   harness: occurrenceGrants,
-                  visibleToolIDs: Object.keys(tools),
+                  visibleToolIDs: isLastStep ? [] : Object.keys(tools),
                 }),
               )
               const projectMemoryText = await projectMemoryContext({
                 projectID: Instance.project.id,
                 sessionID: stepInput.sessionID,
-                memoryToolAvailable: Object.prototype.hasOwnProperty.call(tools, "memory"),
+                memoryToolAvailable: !isLastStep && Object.prototype.hasOwnProperty.call(tools, "memory"),
               })
               const taskPlanBaselineText = sessionStateContext({
                 sessionID: stepInput.sessionID,
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
+                { label: "runtime:calendar", text: SystemPrompt.calendar() },
                 ...(routineSystem ? [{ label: "routine-capabilities", text: routineSystem }] : []),
                 ...(skillsSection ? [{ label: "skills", text: skillsSection }] : []),
                 ...instructionSystem.map((text, index) => ({ label: `instructions[${index}]`, text })),
@@ -1454,7 +1454,7 @@ export namespace SessionLoop {
               if (
                 lastUserAlreadySettled &&
                 input.retry_failed_reply !== true &&
-                !attachedTargets.has(lastUser.id) &&
+                !Message.acceptedInputMessageIDs(lastAssistantWithParts.info).some((id) => attachedTargets.has(id)) &&
                 !runRuntimeContractTurn &&
                 controls.length === 0 &&
                 hasPendingConversationInbox(session)
@@ -1524,6 +1524,19 @@ export namespace SessionLoop {
                 return { type: "standby" as const, waitForWake }
               }
 
+              const previousOccurrence = SessionStatus.executionOccurrence(sessionID)
+              if (
+                previousOccurrence?.owner === abort &&
+                previousOccurrence.inputMessageID !== lastUser.id &&
+                previousOccurrence.status &&
+                SessionStatus.isExecuting(previousOccurrence.status)
+              ) {
+                // A steered input owns the next step. Close the previous
+                // occurrence before replacing it so live observers retire it.
+                SessionStatus.markContinuingPromptGeneration(sessionID, abort)
+                await SessionStatus.settleAcceptedExecutionOccurrence(sessionID, abort)
+                abort.throwIfAborted()
+              }
               SessionStatus.beginExecutionOccurrence(sessionID, lastUser.id, abort)
               // Keep process-local activity continuous while preparing the turn
               // without writing a durable execution lifecycle event before

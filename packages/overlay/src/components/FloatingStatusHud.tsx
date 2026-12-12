@@ -118,12 +118,14 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
   const agentCounts = createMemo(() => {
     const source = selectedSource()
     if (!source) return { active: 0, total: 0 }
-    const records = conversationAgentRecordsForSource(source)
+    // The activity rail retains every execution in timeline order. A reused
+    // session contributes one agent, with the status of its latest execution.
+    const sessions = new Map(conversationAgentRecordsForSource(source).map((record) => [record.sessionID, record.status]))
     let active = 0
-    for (const record of records) {
-      if (record.status === "running" || record.status === "pending") active += 1
+    for (const status of sessions.values()) {
+      if (status === "running" || status === "pending") active += 1
     }
-    return { active, total: records.length }
+    return { active, total: sessions.size }
   })
 
   const snapshot = createMemo(() =>

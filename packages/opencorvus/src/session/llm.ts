@@ -155,6 +155,7 @@ export namespace LLM {
     "session-state",
     "continued-user-input",
     "max-steps",
+    "runtime:calendar",
     "runtime:orchestrator-live-task-render",
     "runtime:orchestrator-live-task-delta",
     "runtime:orchestrator-current-ingress",

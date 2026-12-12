@@ -5,7 +5,7 @@ import type { Provider } from "@/provider/provider"
 import type { LLM } from "@/session/llm"
 import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
-import { isCompletedReplyToUserMessage } from "@/session/completed-reply"
+import { isCompletedReplyToUserMessage, isSettledReplyToUserMessage } from "@/session/completed-reply"
 import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
 import {
@@ -142,6 +142,19 @@ export function currentUnacceptedInputBatch(
         message.info.role === "user" && (index > newestAssistantIndex || deliveredIDs.has(message.info.id)),
     )
     .map((message) => message.info.id)
+  // A next-step correction continues the pending reply. Reconstruct its
+  // entire input batch from the persisted tool step, including after re-entry.
+  const previous = msgs[newestAssistantIndex]
+  if (
+    previous?.info.role === "assistant" &&
+    previous.info.finish === "tool-calls" &&
+    !previous.info.summary &&
+    !previous.info.error &&
+    (ids.length === 0 ? previous.info.parentID === lastUser.id : lastUser.deliveryLane === "next_step") &&
+    !isSettledReplyToUserMessage(previous, previous.info.parentID)
+  ) {
+    return [...new Set([...Message.acceptedInputMessageIDs(previous.info), ...ids])]
+  }
   return ids.length > 0 ? ids : [lastUser.id]
 }
 
@@ -352,12 +365,13 @@ export namespace AgentLoop {
     if (turnConfig === "stop") return "stop"
 
     const isLastStep = input.step >= turnConfig.maxSteps
+    let responseEncoder: ReservedStructuredOutputTool | undefined
     const prepared = await adapter.beforeTurn({
       stepInput: input,
       turnConfig,
       isLastStep,
       createStructuredOutput(assistantMessageID, onCapture) {
-        return structuredOutputReservation({
+        responseEncoder = structuredOutputReservation({
           format: turnConfig.outputFormat,
           model: turnConfig.model,
           assistantMessageID,
@@ -366,6 +380,7 @@ export namespace AgentLoop {
             onCapture?.(output)
           },
         })
+        return responseEncoder
       },
     })
 
@@ -571,11 +586,18 @@ export namespace AgentLoop {
         return true
       }
 
+      // The final step can encode a requested structured answer, but cannot
+      // perform more work. Budgeting and execution receive the same surface.
+      const tools = isLastStep
+        ? responseEncoder
+          ? { [responseEncoder.name]: responseEncoder.tool }
+          : {}
+        : prepared.tools
       const result = await prepared.executeProviderStep({
         system,
         systemLabels,
         modelMessages,
-        tools: prepared.tools,
+        tools,
         beforeRequest,
       })
       if (result.disposition === "deferred") {
@@ -599,7 +621,7 @@ export namespace AgentLoop {
         return "stop"
       }
 
-      if (result.disposition === "stop") return "stop"
+      if (result.disposition === "stop" || (isLastStep && result.disposition === "continue")) return "stop"
 
       if (result.disposition === "compact") {
         const confirmedOverflow = Message.ContextOverflowError.isInstance(result.assistantError)

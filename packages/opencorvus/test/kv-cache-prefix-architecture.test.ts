@@ -249,18 +249,16 @@ describe("global KV prompt cache prefix architecture", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const day1 = Date.UTC(2026, 11, 10, 23, 59, 0)
-        const day2 = Date.UTC(2026, 11, 11, 0, 5, 0)
-        const envTurn1 = await SystemPrompt.environment(model, { sessionID: "ses_freeze_1", sessionCreatedAt: day1 })
-        const envTurn2 = await SystemPrompt.environment(model, { sessionID: "ses_freeze_1", sessionCreatedAt: day2 })
+        const day1 = new Date(2026, 11, 10, 23, 59, 0)
+        const day2 = new Date(2026, 11, 11, 0, 5, 0)
+        const envTurn1 = await SystemPrompt.environment(model, { sessionID: "ses_freeze_1" })
+        expect(SystemPrompt.calendar(day1)).toContain("Today's date: Thu Dec 10 2026")
+        const envTurn2 = await SystemPrompt.environment(model, { sessionID: "ses_freeze_1" })
+        expect(SystemPrompt.calendar(day2)).toContain("Today's date: Fri Dec 11 2026")
         expect(envTurn1).toEqual(envTurn2)
 
         SystemPrompt.clearSession("ses_freeze_1")
-        const envAfterClear = await SystemPrompt.environment(model, {
-          sessionID: "ses_freeze_1",
-          sessionCreatedAt: day2,
-        })
-        expect(envAfterClear[0]).toContain(new Date(day2).toDateString())
+        expect(await SystemPrompt.environment(model, { sessionID: "ses_freeze_1" })).toEqual(envTurn1)
 
         const unsortedSkills = await SystemPrompt.skills({} as any, {
           surface: {

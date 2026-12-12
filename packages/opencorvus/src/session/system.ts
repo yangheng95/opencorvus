@@ -44,9 +44,7 @@ function utcOffset(now: Date): string {
 }
 
 export namespace SystemPrompt {
-  // Freeze per-session environment blocks once per (sessionID, modelKey) so
-  // crossing midnight (`Today's date`) or running `git init` mid-session never
-  // mutates the leading static KV prefix. Cleared on Session.remove and Instance disposal.
+  // Cache the environment separately from the calendar, which changes across days.
   const MAX_SESSION_ENV_SNAPSHOTS = 256
   const sessionEnvironmentState = createInstanceState(
     () => new Map<string, string>(),
@@ -89,10 +87,12 @@ export namespace SystemPrompt {
     return [PROMPT_SYSTEM]
   }
 
-  export async function environment(
-    model: Provider.Model,
-    opts?: { sessionID?: string; sessionCreatedAt?: number },
-  ) {
+  export function calendar(now = new Date()): string {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown"
+    return `Today's date: ${now.toDateString()}\nLocal timezone: ${zone} (UTC${utcOffset(now)})`
+  }
+
+  export async function environment(model: Provider.Model, opts?: { sessionID?: string }) {
     const cacheKey = opts?.sessionID ? `${opts.sessionID}\0${model.providerID}/${model.api.id}` : undefined
     if (cacheKey) {
       const existing = sessionEnvironmentState().get(cacheKey)
@@ -104,11 +104,6 @@ export namespace SystemPrompt {
     const hostname = os.hostname()
     const shell = Shell.acceptable()
     const display = displayServer()
-    const now =
-      typeof opts?.sessionCreatedAt === "number" && Number.isFinite(opts.sessionCreatedAt)
-        ? new Date(opts.sessionCreatedAt)
-        : new Date()
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown"
 
     const rendered = [
       `You are powered by the model named ${model.api.id}. The exact model ID is ${model.providerID}/${model.api.id}`,
@@ -121,8 +116,6 @@ export namespace SystemPrompt {
       `  Hostname: ${hostname}`,
       `  Shell: ${shell}`,
       ...(display ? [`  Display-Server: ${display}`] : []),
-      `  Today's date: ${now.toDateString()}`,
-      `  Local timezone: ${zone} (UTC${utcOffset(now)})`,
       `</env>`,
     ].join("\n")
 
