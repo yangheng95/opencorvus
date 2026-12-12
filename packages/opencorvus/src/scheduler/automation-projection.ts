@@ -404,9 +404,14 @@ export type AutomationRow = typeof AutomationTable.$inferSelect & {
   lease_owner: string | null
   next_run: number | null
   pending_fire_id: string | null
+  pending_state: "running" | "retry_wait" | null
   scheduled_due_at: number | null
   attempt_id: string | null
   attempt_ordinal: number
+}
+
+function pendingState(fire?: AutomationFireReducedState): AutomationRow["pending_state"] {
+  return fire?.state === "running" || fire?.state === "retry_wait" ? fire.state : null
 }
 
 export function projectAutomationInTransaction(
@@ -491,6 +496,7 @@ export function projectAutomationInTransaction(
     lease_owner: lease?.owner_occurrence_id ?? null,
     next_run: nextRun,
     pending_fire_id: pendingFire?.id ?? null,
+    pending_state: pendingState(pendingFire),
     scheduled_due_at: pendingFire?.scheduledDueAt ?? currentScheduledFire?.scheduledDueAt ?? null,
     attempt_id: pendingFire
       ? (db
@@ -652,6 +658,7 @@ export function projectAutomationFrontierInTransaction(
     lease_owner: lease?.owner_occurrence_id ?? null,
     next_run: nextRun,
     pending_fire_id: pending?.id ?? null,
+    pending_state: pendingState(pending),
     scheduled_due_at: pending?.scheduledDueAt ?? scheduled?.scheduledDueAt ?? null,
     attempt_id: attempt?.id ?? null,
     attempt_ordinal: attempt?.ordinal ?? 0,
@@ -1101,6 +1108,7 @@ export function automationFrontierEntriesForDefinitionsInTransaction(
         lease_owner: lease?.owner_occurrence_id ?? null,
         next_run: nextRun,
         pending_fire_id: pending?.fire.id ?? null,
+        pending_state: pendingState(pending?.reduced),
         scheduled_due_at: pending?.fire.scheduled_due_at ?? boundary?.fire.scheduled_due_at ?? null,
         attempt_id: pending?.latestAttempt?.id ?? null,
         attempt_ordinal: pending?.latestAttempt?.ordinal ?? 0,

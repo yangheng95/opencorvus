@@ -99,6 +99,7 @@ const AutomationView = z
     prompt: z.string(),
     status: z.enum(["active", "paused"]),
     lastRun: z.number().nullable(),
+    pendingState: z.enum(["running", "retry_wait"]).nullable(),
     nextRun: z.number().nullable(),
     failureCount: z.number(),
     lastError: z.string().nullable(),

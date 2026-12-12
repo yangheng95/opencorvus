@@ -210,11 +210,18 @@ function formatTimestamp(value: number | null, timeStyle: "short" | "medium" = "
   })
 }
 
-function nextRunValue(automation: AutomationView): string {
-  if (automation.status === "paused") return t("automations.automatic_paused")
-  const { nextRun } = automation
+function automationTiming({ nextRun, pendingState, status }: AutomationView, summary = false): string {
+  const paused = status === "paused"
+  if (pendingState) {
+    const current = pendingState === "retry_wait" && nextRun !== null
+      ? t("automations.retry_at", { value: formatTimestamp(nextRun, "medium") })
+      : t(`automations.outcome.${pendingState}`)
+    return summary && paused ? t("automations.paused_with_run", { value: current }) : current
+  }
+  if (paused) return t("automations.automatic_paused")
   if (nextRun === null) return t("automations.no_upcoming_runs")
-  return formatTimestamp(nextRun, nextRun % 60_000 !== 0 ? "medium" : "short")
+  const value = formatTimestamp(nextRun, nextRun % 60_000 !== 0 ? "medium" : "short")
+  return summary ? t("automations.next_run", { value }) : value
 }
 
 function recurrenceTiming(preset: BasicAutomationRecurrence, clock: string, weekday?: AutomationWeekday): string {
@@ -397,6 +404,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
   let errorFeedbackElement: HTMLDivElement | undefined
   let errorRetryButton: HTMLButtonElement | undefined
   const selected = createMemo(() => automationsByID().get(selectedID()) ?? null)
+  const selectedPending = () => Boolean(selected()?.pendingState)
   const selectedRecurrence = createMemo(() => {
     const definition = selected()
     return definition ? parseAutomationRecurrence(definition.recurrence) : undefined
@@ -1344,15 +1352,16 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
     dueRefreshTimer = undefined
     if (!props.active) return
     const dueTimes = automations()
-      .filter((automation) => automation.status === "active")
+      .filter((automation) => automation.status === "active" || automation.pendingState === "retry_wait")
       .map((automation) => automation.nextRun)
       .filter((instant): instant is number => instant !== null)
     const manualRunPending = Boolean(runningAutomationID())
-    if ((!dueTimes.length && !manualRunPending) || loading() || saving() ||
+    const running = manualRunPending || automations().some((item) => item.pendingState === "running")
+    if ((!dueTimes.length && !running) || loading() || saving() ||
       (busyAction() && !manualRunPending) || showForm()) return
     const nextRun = Math.min(...dueTimes)
     const now = Date.now()
-    const delay = !manualRunPending && nextRun > now
+    const delay = !running && nextRun > now
       ? nextRun - now + DUE_REFRESH_GRACE_MS : DUE_REFRESH_RETRY_MS
     dueRefreshTimer = setTimeout(
       () => {
@@ -1525,9 +1534,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                                   </span>
                                   <span class="automation-list-item__timing">
                                     <span class="automation-list-item__next">
-                                      {deletionNeedsRetry(id) ? t("automations.deletion_unconfirmed") : automation().status === "active"
-                                        ? t("automations.next_run", { value: nextRunValue(automation()) })
-                                        : nextRunValue(automation())}
+                                      {deletionNeedsRetry(id) ? t("automations.deletion_unconfirmed") : automationTiming(automation(), true)}
                                     </span>
                                     <span class="automation-list-item__rule" title={summary()}>
                                       {summary()}
@@ -1543,7 +1550,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                                 tone="danger"
                                 title={deletionLabel(automation())}
                                 aria-label={deletionLabel(automation())}
-                                disabled={actionDisabled()}
+                                disabled={actionDisabled() || Boolean(automation().pendingState)}
                                 onClick={() => void confirmRemoveAutomation(automation())}
                               >
                                 <Icon name="delete" />
@@ -1646,7 +1653,8 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                             size="sm"
                             tone="neutral"
                             data-ui="automation-run-now"
-                            disabled={Boolean(busyAction()) || checkingStatus() || deletionNeedsRetry(automation().id)}
+                            disabled={Boolean(busyAction()) || checkingStatus() || deletionNeedsRetry(automation().id) ||
+                              (selectedPending() && !hasUnconfirmedRun(automation().id))}
                             title={hasUnconfirmedRun(automation().id) ? t("automations.retry_run_hint") : undefined}
                             onClick={() => void performRun(automation().id)}
                           >
@@ -1660,7 +1668,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                             size="sm"
                             tone="neutral"
                             data-ui="automation-edit"
-                            disabled={Boolean(busyAction()) || checkingStatus() || deletionNeedsRetry(automation().id)}
+                            disabled={Boolean(busyAction()) || selectedPending() || checkingStatus() || deletionNeedsRetry(automation().id)}
                             onClick={beginEdit}
                           >
                             <Icon name="edit" />
@@ -1672,7 +1680,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                             size="sm"
                             tone="neutral"
                             data-ui="automation-status"
-                            disabled={Boolean(busyAction()) || statusNeedsCheck() || deletionNeedsRetry(automation().id)}
+                            disabled={Boolean(busyAction()) || selectedPending() || statusNeedsCheck() || deletionNeedsRetry(automation().id)}
                             onClick={() => void performStatusChange(automation())}
                           >
                             {automation().status === "active" ? t("automations.pause") : t("automations.resume")}
@@ -1682,7 +1690,7 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                             variant="outline"
                             size="sm"
                             tone="danger"
-                            disabled={Boolean(busyAction()) || checkingStatus() || deletionNeedsRetry(automation().id)}
+                            disabled={Boolean(busyAction()) || selectedPending() || checkingStatus() || deletionNeedsRetry(automation().id)}
                             onClick={() => void confirmRemoveAutomation(automation())}
                           >
                             <Icon name="delete" />
@@ -1703,9 +1711,9 @@ export default function ScheduledAutomationsPanel(props: ScheduledAutomationsPan
                           </div>
                         </Show>
                         <div>
-                          <span>{t("automations.next")}</span>
+                          <span>{t(selectedPending() ? "automations.current_run" : "automations.next")}</span>
                           <strong class="automation-detail-next-run">{statusNeedsCheck() || deletionNeedsRetry(automation().id)
-                            ? t("automations.status.unconfirmed") : nextRunValue(automation())}</strong>
+                            ? t("automations.status.unconfirmed") : automationTiming(automation())}</strong>
                         </div>
                         <div>
                           <span>{t("automations.last")}</span>

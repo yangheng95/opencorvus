@@ -141,6 +141,7 @@ export type AutomationView = {
   prompt: string
   status: "active" | "paused"
   lastRun: number | null
+  pendingState: AutomationRow["pending_state"]
   nextRun: number | null
   failureCount: number
   lastError: string | null
@@ -422,7 +423,8 @@ export namespace AutomationService {
       .filter((row) => row.kind !== "delay")
       .map((row) => view(db, projectAutomationInTransaction(db, row))))
       .sort(
-        (left, right) => (left.nextRun ?? Infinity) - (right.nextRun ?? Infinity) || left.id.localeCompare(right.id),
+        (left, right) => Number(right.pendingState === "running") - Number(left.pendingState === "running") ||
+          (left.nextRun ?? Infinity) - (right.nextRun ?? Infinity) || left.id.localeCompare(right.id),
       )
   }
 
@@ -621,7 +623,9 @@ export namespace AutomationService {
       prompt: row.prompt,
       status: row.status,
       lastRun: row.last_run,
-      nextRun: row.next_run,
+      pendingState: row.pending_state,
+      // The scheduler retains the current due instant until settlement for recovery.
+      nextRun: row.pending_state === "running" ? null : row.next_run,
       failureCount: row.failure_count,
       lastError: row.last_error ?? null,
     }

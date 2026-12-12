@@ -56,6 +56,9 @@ test("one manual API request observes its exact Fire while active and replays th
         await entered.promise
         fireID = AutomationService.listFireHistory(automation.id).find((fire) => fire.origin === "manual_api")?.fireId
         expect(fireID).toEqual(expect.any(String))
+        expect(AutomationService.list().find((entry) => entry.id === automation.id)).toMatchObject({
+          pendingState: "running", nextRun: null,
+        })
         await expect(AutomationService.runNow(automation.id, requestID)).rejects.toMatchObject({
           name: "AutomationManualRunPendingError",
           data: { automationID: automation.id, fireID, state: "running" },
@@ -234,6 +237,9 @@ test.each(["active", "paused"] as const)(
         }
         const retry = AutomationService.listFireHistory(automation.id).find((entry) => entry.origin === "manual_api")!
         expect(retry).toMatchObject({ state: "retry_wait", attemptCount: 1 })
+        expect(AutomationService.list().find((entry) => entry.id === automation.id)).toMatchObject({
+          status, pendingState: "retry_wait", nextRun: retry.retryAt,
+        })
         using _wake = completedWake()
         using _clock = spyOn(Date, "now").mockImplementation(() => retry.retryAt!)
         const owner = `retry:${retry.fireId}`
@@ -254,7 +260,9 @@ test.each(["active", "paused"] as const)(
             .all(),
         )
         if (prior) expect(frontiers).toEqual([prior])
-        expect(AutomationService.list().find((entry) => entry.id === automation.id)).toMatchObject({ status })
+        expect(AutomationService.list().find((entry) => entry.id === automation.id)).toMatchObject({
+          status, pendingState: null, nextRun: automation.nextRun,
+        })
       },
     })
   },
@@ -339,11 +347,14 @@ test("the Automation poll fills a free slot from the next page while the first F
             }),
           ]),
         ).toBe(65)
+        const first = AutomationService.list().find((entry) => entry.pendingState === "running")
+        expect(first).toMatchObject({ pendingState: "running", lastRun: finalDue + 5, nextRun: null })
       } finally {
         blocked.resolve({ ok: true })
         await polling
       }
-      expect(AutomationService.list().map((entry) => entry.nextRun)).toEqual(Array(65).fill(null))
+      expect(AutomationService.list().map(({ nextRun, pendingState }) => ({ nextRun, pendingState })))
+        .toEqual(Array(65).fill({ nextRun: null, pendingState: null }))
     },
   })
 }, 60_000)

@@ -3065,8 +3065,13 @@ Scheduled timestamp presentation uses the current application locale while
 retaining the original instant and existing browser time-zone semantics.
 List, detail and run-history timestamps name the same formatter's resolved time
 zone, distinguishing displayed instants from the recurrence's wall-clock zone.
-The shared list/detail next-run presentation identifies an enabled definition
-with a null next run as having no upcoming runs scheduled. A finite rule can
+The shared list/detail timing presentation uses pendingState to identify
+the current run or its next retry, including manual runs of paused definitions.
+While that Fire is unsettled, new runs and conflicting configuration changes
+are unavailable. Its Session and history remain accessible, and an unconfirmed
+manual request retains its exact receipt recovery action. Running definitions
+share the existing refresh timer. A settled enabled definition with a null
+next run has no upcoming runs scheduled. A finite rule can
 reach this state after a successful run while retaining its enabled status
 and manual action. Paused runs retain their own pause wording; last-run null
 retains its never-run meaning. These labels project the existing definition

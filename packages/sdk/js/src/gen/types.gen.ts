@@ -21873,6 +21873,7 @@ export type GlobalAutomationsListResponses = {
     } | null
     name: string
     nextRun: number | null
+    pendingState: "running" | "retry_wait" | null
     prompt: string
     reasoningEffort: string | null
     recurrence: string
@@ -22113,6 +22114,7 @@ export type GlobalAutomationsUpdateResponses = {
     } | null
     name: string
     nextRun: number | null
+    pendingState: "running" | "retry_wait" | null
     prompt: string
     reasoningEffort: string | null
     recurrence: string

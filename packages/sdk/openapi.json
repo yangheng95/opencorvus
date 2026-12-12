@@ -81348,6 +81348,20 @@
                           "null"
                         ]
                       },
+                      "pendingState": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "running",
+                              "retry_wait"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "prompt": {
                         "type": "string"
                       },
@@ -81468,6 +81482,7 @@
                       "prompt",
                       "status",
                       "lastRun",
+                      "pendingState",
                       "nextRun",
                       "failureCount",
                       "lastError"
@@ -82113,6 +82128,20 @@
                         "null"
                       ]
                     },
+                    "pendingState": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "running",
+                            "retry_wait"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "prompt": {
                       "type": "string"
                     },
@@ -82233,6 +82262,7 @@
                     "prompt",
                     "status",
                     "lastRun",
+                    "pendingState",
                     "nextRun",
                     "failureCount",
                     "lastError"

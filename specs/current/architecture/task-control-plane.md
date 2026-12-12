@@ -452,6 +452,14 @@ and equivalent execution facts. Ordering uses scheduled due time, immutable
 creation time and identity, independently of nullable execution time.
 This derived public contract does not rewrite historical facts or migrate data.
 
+The same Fire reducer supplies pendingState on recurring Automation views,
+including the Schedule Tool list. A running Fire exposes running and a null
+nextRun. Its original due instant stays on the scheduler frontier for recovery.
+While waiting to retry, pendingState is retry_wait and nextRun is the retry
+instant of that Fire. This also applies to a manual run of a paused definition.
+After settlement, pendingState is null and nextRun follows calendar eligibility.
+Creation receipts describe first eligibility independently of later execution.
+
 Recurring Automation public views and creation receipts expose the current
 physical revisionId. Configuration update, pause/resume and deletion require
 the caller-observed expectedRevisionId through HTTP and the Schedule Tool.
