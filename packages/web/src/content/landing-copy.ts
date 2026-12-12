@@ -1,21 +1,13 @@
 import type { PublicLocale } from "./public-market"
 
-/**
- * Shared copy for the concise landing page and the original visual case components in the blog.
- *
- * Copy stays deliberately terse: the previous site spread the same message over eight surfaces and
- * nobody read past the first. Detailed editorial content now lives in blog articles.
- *
- * Counting rule for the budget: CJK counts characters, Latin counts words. A 40-character Chinese
- * lead and a 40-word English lead are wildly different amounts of reading, so the English limits
- * below are expressed in words.
- */
+export type SiteLocale = PublicLocale
 
 export type LandingCta = { readonly label: string; readonly href: string; readonly variant: "primary" | "secondary" }
 
-/** A long-horizon card with a claim and one checkable fact under it. */
+/** A pain-to-mechanism card naming the real user failure first and the concrete safeguard second. */
 export type LandingPillar = {
   readonly id: string
+  readonly painTag?: string
   readonly title: string
   readonly body: string
   readonly evidenceLabel: string
@@ -36,7 +28,7 @@ export type LandingMetricItem = {
 }
 
 export type LandingPositioningColumn = {
-  readonly id: "copilots" | "frameworks" | "opencorvus"
+  readonly id: "copilots" | "cloud_agents" | "frameworks" | "opencorvus"
   readonly badge: string
   readonly title: string
   readonly subtitle: string
@@ -103,25 +95,12 @@ export type LandingCopy = {
     readonly notRanking: string
     readonly note: string
   }
-  /**
-   * The long-horizon section: three ways long work fails, and the mechanism that answers each.
-   *
-   * Shape borrowed deliberately from LongHorizon-Harness, which names its failure modes
-   * (compounding errors, context rot, task-state loss, unverified premises) before it describes a
-   * loop. Naming the failure first is what makes the mechanism readable; a page that opens with
-   * "durable execution" is answering a question the reader has not asked yet.
-   */
   readonly horizon: {
     readonly eyebrow: string
     readonly title: string
     readonly lead: string
     readonly breaks: readonly LandingPillar[]
   }
-  /**
-   * Squad composition. The chain itself — which squads, what each stage is called, what it hands
-   * on — lives in `squad-compositions.ts`, and its squad and role counts are generated from the
-   * catalog. Only the framing is here.
-   */
   readonly compose: {
     readonly eyebrow: string
     readonly title: string
@@ -138,10 +117,8 @@ export type LandingCopy = {
     readonly stageHeading: string
     readonly squadHeading: string
     readonly handoffHeading: string
-    /** Unit nouns for the generated totals, e.g. "6 squads · 33 roles". */
     readonly squadsUnit: string
     readonly rolesUnit: string
-    /** Column heading for the role count. Chinese needs a noun here, not the measure word. */
     readonly rolesHeading: string
     readonly scale: {
       readonly summary: string
@@ -162,19 +139,19 @@ const GITHUB = "https://github.com/yangheng95/opencorvus"
 export const landingCopy: Record<PublicLocale, LandingCopy> = {
   "zh-cn": {
     meta: {
-      title: "OpenCorvus · 长程多专家团工程与研究 Harness",
+      title: "OpenCorvus · 自带独立挑刺验收的开源本地 AI 交付工作台",
       description:
-        "开源的多专家团长程任务 Harness：交付一份完整规格，多专家团协同完成一手取证、架构实现、独立对抗审计、自我修复与多形态成品交付。MIT 许可证，可自托管。",
+        "告别给 AI 半成品返工：OpenCorvus 在本地将执行与独立验收物理拆分，隐患当场打回重修，一次交出经得起检验的代码、应用、活公式 Excel、PPTX 与 PDF。MIT 开源，支持 80+ 模型服务商混搭。",
     },
     hero: {
-      eyebrow: "开源长程多专家团 Harness · MIT · 本地与自托管",
-      titleLines: ["数小时复杂工程，", "多专家团闭环交付。"],
+      eyebrow: "开源本地 AI 交付工作台 · MIT 协议 · 自由混搭多模型",
+      titleLines: ["别再给 AI 半成品返工，", "直接拿到独立验真的成果。"],
       description:
-        "不止于对话补全——交付一份完整规格，OpenCorvus 统筹多支专业专家团自主完成一手取证、架构实现、独立对抗审计、自我修复与可核验成品交付。",
+        "单打独斗的 AI 既写内容又自己判卷——弱化测试凑通过、长对话忘掉约束、漂亮图表里塞满死数字。OpenCorvus 在你电脑上把「执行」与「独立挑刺验收」拆开：瑕疵当场打回重修，把代码、应用、动态公式 Excel / PPTX / PDF 一次交到能直接用的标准。",
       ctas: [
-        { label: "查看源码", href: GITHUB, variant: "secondary" },
+        { label: "在网页直接体验工作台 ↓", href: "#webui", variant: "secondary" },
         { label: "快速开始", href: "/start/quickstart/", variant: "secondary" },
-        { label: "专家团市场", href: "/market/", variant: "secondary" },
+        { label: "GitHub 源码", href: GITHUB, variant: "secondary" },
       ],
       download: {
         label: "下载桌面端",
@@ -185,59 +162,69 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         releaseNote: "从 GitHub Release 下载",
       },
       stage: {
-        tabLabel: "实跑交付舞台",
-        briefBadge: "MISSION_BRIEF.md → 4 支专家团协同",
-        missionTitle: "Meridian 跨资产量化投研与终端落地",
-        statusBadge: "已核验封版",
+        tabLabel: "为什么交付不翻车",
+        briefBadge: "执行 ≠ 验收 · 本地闭环示例",
+        missionTitle: "单 Agent 报喜停步的地方，正是独立验收开始挑刺的地方",
+        statusBadge: "独立复验才封版",
         steps: [
           {
-            squad: "Research Studio",
-            summary: "冻结 14 只跨资产 ETF 十年日频行情（35,182 条 K 线）与 FRED 宏观序列",
-            status: "字节级复现",
+            squad: "1 · 执行层完成初稿",
+            summary: "写完业务代码或报告初稿，14/14 常规单测变绿——普通单循环工具到这里就宣布“搞定”交差了",
+            status: "初稿待审",
             tone: "done",
           },
           {
-            squad: "Advanced Engineering",
-            summary: "实现 MA-SysFactor 四因子风控引擎、滚动样本外与 16 项防前视冲击测试",
-            status: "16/16 全绿",
-            tone: "done",
-          },
-          {
-            squad: "Internal Audit",
-            summary: "独立对抗审计现场拦截 CPCV 跨折状态泄漏（MR-GOV-01），自动唤醒上游分区修复",
-            status: "拦截并自修",
+            squad: "2 · 独立子 Agent 挑刺打回",
+            summary: "干净上下文跑并发压测 / 真浏览器截图 / 公式溯源，抓出双扣竞态或样本泄漏，带复现证据打回",
+            status: "拦截返工",
             tone: "audit",
           },
+          {
+            squad: "3 · 自动重修并二次验真",
+            summary: "在隔离 Git Worktree 内根治问题并通过二次复审，你拿到的直接是核验过关的成品",
+            status: "验真交付",
+            tone: "done",
+          },
         ],
-        deliverablesLabel: "单次运行直出产物",
-        deliverables: ["零 CDN 在线回测终端", "628,442 活公式 Excel", "15 页投委会 PPTX"],
-        telemetry: ["6h 31m 连续运行", "94.8% KV Cache 命中", "42 会话 · 0 异常中止"],
+        deliverablesLabel: "本地真实工具链同源直出",
+        deliverables: ["干净隔离代码变更", "可运行 Web 应用", "活公式 Excel / PPTX", "零幻觉溯源 PDF"],
+        telemetry: ["MIT 100% 开源", "OS 级本地沙箱", "中途随时插话改需求 (Steer)"],
       },
-      metricsLabel: "经实跑核验的系统指标",
+      metricsLabel: "核心产品能力支柱",
       metrics: [
         {
-          value: "6h 31m",
-          label: "单次不中断多专家团实跑",
-          detail: "跨越 42 个会话、2,411 轮推理与 18 次无损上下文压缩",
+          value: "干活 ≠ 验收",
+          label: "独立子 Agent 对抗挑刺",
+          detail: "编写者无权自己宣布完工；实测、截图或数据核对不过关自动原路打回",
         },
         {
-          value: "94.8%",
-          label: "长程 KV 提示词缓存命中率",
-          detail: "3.12 亿输入 token 实测，稳态命中率达 95.3%",
+          value: "全格式真成品",
+          label: "不止改代码 Diff",
+          detail: "代码仓、交互网页、可重算动态公式 Excel、可编辑 PPTX 与出版级 PDF 同源对齐",
         },
         {
-          value: "{squads}",
-          label: "官方签名专家团即装即用",
-          detail: "覆盖量化、全栈工程、学术审稿、安全审计与产品交付",
+          value: "{providers} 家模型",
+          label: "按角色自由省钱混搭",
+          detail: "强推理模型管架构与挑刺，高性价比或本地模型跑执行，拒绝单一厂商订阅绑架",
         },
         {
-          value: "{providers}",
-          label: "模型服务商原生接入",
-          detail: "MIT 开源自托管，本地凭据与数据完全归你掌控",
+          value: "{squads} 支专家团",
+          label: "100% 本地开源即装即用",
+          detail: "内置研发、产品、量化、审稿等签名工作流，私有代码与内部文件全程留在本地",
         },
       ],
-      terminalLabel: "运行舞台与命令行入口",
+      terminalLabel: "质量闭环示意与命令行启动",
       terminals: [
+        {
+          id: "serve",
+          label: "本地启动 Web UI",
+          lines: [
+            "$ cd /path/to/your/workspace",
+            "$ opencorvus serve",
+            "",
+            "→ 本地工作台 http://127.0.0.1:7878/ui/",
+          ],
+        },
         {
           id: "source",
           label: "源码构建",
@@ -248,58 +235,60 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             "$ bun packages/opencorvus/src/index.ts doctor",
           ],
         },
-        {
-          id: "serve",
-          label: "启动服务",
-          lines: [
-            "$ cd /path/to/your/repo",
-            '$ bun "$OPENCORVUS_SOURCE" serve',
-            "",
-            "→ 工作台 http://127.0.0.1:7878/ui/",
-          ],
-        },
       ],
     },
     positioning: {
-      eyebrow: "品类定位 · Why OpenCorvus",
-      title: "为什么复杂工作需要长程 Harness",
-      lead: "交互式副驾驶擅长单步改码，底层编排框架需要你自己搭状态机；OpenCorvus 开箱交付跨小时、带独立审计闭环的完整执行底座。",
+      eyebrow: "市场横评 · 选对工具少走弯路",
+      title: "和其他三类热门 AI 工具到底有什么不同？",
+      lead: "五分钟随手补全用编辑器插件就够了；但当你需要把一项复杂任务真正做完、做对、交出全套可用成果且保护本地隐私时，单循环工具和云端黑盒都会卡壳。",
       columns: [
         {
           id: "copilots",
-          badge: "单会话副驾驶",
-          title: "交互式编程助手 (Copilot / CLI)",
-          subtitle: "适合分钟级局部改码与人类逐轮盯盘",
+          badge: "单循环编程",
+          title: "编程 CLI / 编辑器助手",
+          subtitle: "代表：Claude Code / Cursor / Cline",
           rows: [
-            { dimension: "时间跨度", value: "单轮至数分钟，长上下文易漂移失焦" },
-            { dimension: "质量核验", value: "依赖执行者自评，需要人工反复纠偏" },
-            { dimension: "中断与状态", value: "进程断开即丢失工作流上下文" },
-            { dimension: "交付形态", value: "代码片段或单仓局部补丁" },
+            { dimension: "谁来把关质量", value: "同一个 Agent 既写代码又自己判卷，靠人逐行盯审防糊弄" },
+            { dimension: "能交付什么", value: "局限于代码文件修改，跨到数据核算与 Office 汇报即断层" },
+            { dimension: "模型与成本", value: "多绑定单一厂商套餐或按云端后台任务次数计费" },
+            { dimension: "数据与控制权", value: "长对话压缩后易丢初始约束，中途改需求常需打断重来" },
+          ],
+        },
+        {
+          id: "cloud_agents",
+          badge: "云端托管",
+          title: "云端通用成品 Agent",
+          subtitle: "代表：Manus / Devin 类云服务",
+          rows: [
+            { dimension: "谁来把关质量", value: "偏向一次生成漂亮排版，缺少对抗审计，易藏硬编码与幻觉" },
+            { dimension: "能交付什么", value: "擅长演示网页与幻灯片，但难深度接入本地真实工程代码仓" },
+            { dimension: "模型与成本", value: "闭源黑盒消耗高额积分，无法自由替换自有 API Key 或本地模型" },
+            { dimension: "数据与控制权", value: "源码与业务敏感数据必须上传第三方云端虚拟机" },
           ],
         },
         {
           id: "frameworks",
-          badge: "开发类库",
-          title: "多智能体编排框架 (SDK / Graph)",
-          subtitle: "适合自行研发垂直 Agent 应用的基础组件",
+          badge: "个人助理 / SDK",
+          title: "开源助理与编排类库",
+          subtitle: "代表：OpenClaw / LangGraph",
           rows: [
-            { dimension: "时间跨度", value: "需自行构建持久化队列、压缩与唤醒机制" },
-            { dimension: "质量核验", value: "需从零编写角色提示词与审计打回链路" },
-            { dimension: "中断与状态", value: "状态恢复与并发隔离由业务开发者承担" },
-            { dimension: "交付形态", value: "仅提供代码接口，无桌面工作台与成品画布" },
+            { dimension: "谁来把关质量", value: "个人助理偏轻量胶水脚本；SDK 则需团队自己手写状态机与审计链" },
+            { dimension: "能交付什么", value: "日常消息自动化或底层代码接口，无开箱即用的专业成品流水线" },
+            { dimension: "模型与成本", value: "支持自带密钥，但缺少面向复杂交付的多角色模型分工预设" },
+            { dimension: "数据与控制权", value: "本地可控，但并发文件隔离、崩溃恢复与桌面工作台需自行搭建" },
           ],
         },
         {
           id: "opencorvus",
-          badge: "开箱即用 · MIT 自托管",
-          title: "OpenCorvus 长程多专家团 Harness",
-          subtitle: "为数小时严肃工程、研究与多形态交付而生",
+          badge: "开源本地 · 独立验真",
+          title: "OpenCorvus 工作台",
+          subtitle: "MIT 开源 · 桌面端 / Web UI / CLI 一体",
           highlighted: true,
           rows: [
-            { dimension: "时间跨度", value: "3–6.5+ 小时连续自主推进，94.8% KV Cache 稳态命中" },
-            { dimension: "质量核验", value: "宿主独立观测 + 对抗审计专家团现场拦截并唤醒上游自修" },
-            { dimension: "中断与状态", value: "SQLite 持久化事件流，断网或重启后原地恢复续跑" },
-            { dimension: "交付形态", value: "可运行应用、活公式 Excel、出版级 PDF/PPTX 与可溯源账本" },
+            { dimension: "谁来把关质量", value: "执行与独立验收子 Agent 物理分家，实测/视觉/事实不过关自动打回" },
+            { dimension: "能交付什么", value: "代码仓、可玩网页应用、活公式 Excel、可编辑 PPTX 与溯源 PDF 同源直出" },
+            { dimension: "模型与成本", value: "80+ 服务商与本地模型按角色混搭，94.8% 提示词缓存命中大幅省账单" },
+            { dimension: "数据与控制权", value: "私有数据不出本机，隔离 Git Worktree 防冲突，SQLite 断网原地续跑" },
           ],
         },
       ],
@@ -326,30 +315,33 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       note: "参考值来自所附官方 held-out 对照；它们与本次 {cases}-case 冻结样本不是同一集合，因此只提供量级背景，不构成模型排名。",
     },
     horizon: {
-      eyebrow: "长程",
-      title: "长程工作在哪里断",
-      lead: "三种失败，各自对应一个真实机制。",
+      eyebrow: "直击痛点 · 为什么总要你熬夜善后",
+      title: "普通 AI 工具让你崩溃的三件事，我们在底座上挨个堵死",
+      lead: "生成草稿从来不难，难的是最后那 20% 的靠谱程度。不靠写几百行提示词祈祷模型自觉，而是用工程机制管住交付。",
       breaks: [
         {
-          id: "unfinished",
-          title: "跑不彻底",
-          body: "需求带验收与非目标；进程丢了是恢复不是重来；终态任务收到你下一条消息就继续。",
-          evidenceLabel: "终态",
-          evidenceValue: "可重开",
+          id: "self-grading",
+          painTag: "痛点 01 · 自己给自己判卷",
+          title: "遇难就绕路偷懒，删测试凑“已完成”",
+          body: "单循环 Agent 遇到报错为了尽快收尾，常会弱化断言、写 TODO 占位，或者顺着有漏洞的假设一路狂奔。OpenCorvus 剥夺了编写者的“完工宣告权”——必须由干净上下文的独立审计子 Agent 跑过真压测、真浏览器截图或真数据核对，抓到问题直接带证据打回重修。",
+          evidenceLabel: "根治机制",
+          evidenceValue: "执行与独立验收硬隔离",
         },
         {
-          id: "unusable",
-          title: "结果不能用",
-          body: "带出处的类型化产物；宿主观测独立于 agent 自述；核查、完整性与视觉复核都是具名阶段。",
-          evidenceLabel: "校验",
-          evidenceValue: "具名阶段",
+          id: "hollow-outputs",
+          painTag: "痛点 02 · 工具割裂与漂亮空壳",
+          title: "要么只会改代码，要么给一堆写死假数字的图表",
+          body: "真实工作很少停在一段代码补丁；但云端“一键生成 PPT/表格”工具又往往塞满没有公式的死数字，改一个参数全盘作废。OpenCorvus 在本地打通真实编译链与原生 Office 引擎，让网页应用、活公式 Excel、PPTX 与 PDF 严格绑定同一份已核验数据源。",
+          evidenceLabel: "交付深度",
+          evidenceValue: "代码 · 网页 · 原生公式 Office 同源",
         },
         {
-          id: "static",
-          title: "永远不会变好",
-          body: "把你真正想要的说给专家团；它起草修订，你点头才安装，回执就是撤销凭据。",
-          evidenceLabel: "安装条件",
-          evidenceValue: "你的接受",
+          id: "context-and-lockin",
+          painTag: "痛点 03 · 越跑越偏与黑盒失控",
+          title: "跑几十轮就忘光约束，还怕盲开权限把仓库改崩",
+          body: "长对话一压缩就把最初的接口红线丢光；多任务并发容易互相覆盖文件；中途想补一句话还得强杀重来。OpenCorvus 把核心验收契约钉死在静态前缀，用 OS 级沙箱 + 隔离 Git Worktree 锁住修改边界，支持断网原地续跑与随时插话补约束（Steer）。",
+          evidenceLabel: "安全底座",
+          evidenceValue: "隔离 Worktree · 本地沙箱 · 中途 Steer",
         },
       ],
     },
@@ -388,19 +380,19 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
 
   root: {
     meta: {
-      title: "OpenCorvus · Multi-agent harness for long-horizon engineering",
+      title: "OpenCorvus · Open-source local AI workbench for independently verified deliverables",
       description:
-        "Open-source multi-agent harness for multi-hour engineering and research: coordinated expert squads, independent adversarial audit, automatic self-repair, and verified deliverables. MIT licensed, self-hosted.",
+        "Stop reworking half-finished AI output. OpenCorvus runs locally on your machine, separates execution from independent verification, and ships verified code, apps, live-formula Excel, PPTX, and PDFs. MIT open-source, 80+ model providers.",
     },
     hero: {
-      eyebrow: "Open-source long-horizon agent harness · MIT · Self-hosted",
-      titleLines: ["Autonomous engineering,", "verified end to end."],
+      eyebrow: "Open-Source Local AI Delivery Workbench · MIT · Mix Any Model",
+      titleLines: ["Stop reworking half-finished AI.", "Ship work that passes independent review."],
       description:
-        "Go beyond single-turn chat copilots. Hand OpenCorvus one full specification—coordinated expert squads investigate primary sources, build, run independent adversarial audits, self-repair, and ship verified deliverables.",
+        "Single-loop agents grade their own homework—weakening tests to turn green, forgetting constraints mid-run, and pasting dead numbers into pretty slides. OpenCorvus runs locally on your machine and separates execution from adversarial verification, bouncing defects back until your code, app, live-formula Excel, PPTX, or PDF genuinely holds up.",
       ctas: [
-        { label: "View source", href: GITHUB, variant: "secondary" },
+        { label: "Try Workbench in Browser ↓", href: "#webui", variant: "secondary" },
         { label: "Quickstart", href: "/start/quickstart/", variant: "secondary" },
-        { label: "Expert Squads", href: "/market/", variant: "secondary" },
+        { label: "GitHub", href: GITHUB, variant: "secondary" },
       ],
       download: {
         label: "Download",
@@ -411,59 +403,69 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         releaseNote: "Served from the GitHub Release",
       },
       stage: {
-        tabLabel: "Live Mission Stage",
-        briefBadge: "MISSION_BRIEF.md → 4 Squads Coordinated",
-        missionTitle: "Meridian Cross-Asset Quant Research & Terminal",
-        statusBadge: "Verified & Sealed",
+        tabLabel: "How Quality Holds Up",
+        briefBadge: "Maker ≠ Verifier · Local Loop",
+        missionTitle: "Where single-loop agents stop and brag is where independent verification starts",
+        statusBadge: "Sealed only on pass",
         steps: [
           {
-            squad: "Research Studio",
-            summary: "Froze 10y daily OHLCV across 14 ETFs (35,182 bars) + FRED macro series",
-            status: "Byte-identical",
+            squad: "1 · Builder finishes first draft",
+            summary: "Code or report compiles and 14/14 basic unit tests pass—where a normal single-loop agent declares 'Done!'",
+            status: "Draft ready",
             tone: "done",
           },
           {
-            squad: "Advanced Engineering",
-            summary: "Built MA-SysFactor engine, Walk-Forward OOS & 16 lookahead shock tests",
-            status: "16/16 green",
-            tone: "done",
-          },
-          {
-            squad: "Internal Audit",
-            summary: "Caught CPCV split-state leakage (MR-GOV-01) & triggered upstream self-repair",
-            status: "Caught & fixed",
+            squad: "2 · Independent verifier catches defect",
+            summary: "A fresh-context reviewer runs burst stress tests, real Chrome screenshots, or formula checks—and bounces flaws back",
+            status: "Caught & bounced",
             tone: "audit",
           },
+          {
+            squad: "3 · Auto-repair & clean sign-off",
+            summary: "Builder fixes the root cause inside an isolated Git worktree and clears re-audit before you ever touch it",
+            status: "Verified ship",
+            tone: "done",
+          },
         ],
-        deliverablesLabel: "Verified outputs from one run",
-        deliverables: ["Zero-CDN Live Terminal", "628,442-Formula Excel", "15-Slide IC PPTX"],
-        telemetry: ["6h 31m continuous", "94.8% KV cache hit", "42 sessions · 0 aborts"],
+        deliverablesLabel: "Built & cross-checked locally from one source",
+        deliverables: ["Isolated Git Diffs", "Runnable Web Apps", "Live-Formula XLSX / PPTX", "Source-Pinned PDFs"],
+        telemetry: ["100% MIT Open Source", "Local OS Sandbox", "Steer mid-run anytime"],
       },
-      metricsLabel: "Production-verified harness metrics",
+      metricsLabel: "Core workbench guarantees",
       metrics: [
         {
-          value: "6h 31m",
-          label: "Uninterrupted multi-squad run",
-          detail: "42 agent sessions, 2,411 turns, and 18 lossless compactions",
+          value: "Maker ≠ Verifier",
+          label: "Independent adversarial review",
+          detail: "Builders never grade their own work—real tests, Chrome screenshots, and fact checks gate completion",
         },
         {
-          value: "94.8%",
-          label: "Long-horizon KV cache hit rate",
-          detail: "Measured across 312.06M input tokens (95.3% steady-state)",
+          value: "Code + Office",
+          label: "Full deliverables, not snippets",
+          detail: "Ship tested code, playable web apps, live-formula Excel workbooks, editable PPTX decks, and editorial PDFs",
         },
         {
-          value: "{squads}",
-          label: "Signed Expert Squads ready to run",
-          detail: "Quant, full-stack systems, peer review, security audit, and shipping",
+          value: "{providers} Providers",
+          label: "Mix models by role & budget",
+          detail: "Pair frontier reasoning models for review with fast or local models for execution—zero subscription lock-in",
         },
         {
-          value: "{providers}",
-          label: "Model providers supported natively",
-          detail: "MIT open-source & self-hosted—your keys and code stay local",
+          value: "{squads} Squads",
+          label: "100% local & ready out of the box",
+          detail: "Signed domain workflows for engineering, product, quant, and research—your private files stay on your machine",
         },
       ],
-      terminalLabel: "Live mission stage and CLI entrypoints",
+      terminalLabel: "Verification loop and CLI entrypoints",
       terminals: [
+        {
+          id: "serve",
+          label: "Launch local Web UI",
+          lines: [
+            "$ cd /path/to/your/workspace",
+            "$ opencorvus serve",
+            "",
+            "→ local workbench at http://127.0.0.1:7878/ui/",
+          ],
+        },
         {
           id: "source",
           label: "Build from source",
@@ -474,58 +476,60 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             "$ bun packages/opencorvus/src/index.ts doctor",
           ],
         },
-        {
-          id: "serve",
-          label: "Start the server",
-          lines: [
-            "$ cd /path/to/your/repo",
-            '$ bun "$OPENCORVUS_SOURCE" serve',
-            "",
-            "→ workbench at http://127.0.0.1:7878/ui/",
-          ],
-        },
       ],
     },
     positioning: {
-      eyebrow: "Category Positioning · Why OpenCorvus",
-      title: "Built for work where single-session tools stall",
-      lead: "Interactive copilots excel at five-minute edits, and raw SDKs make you build your own state machine. OpenCorvus ships the complete runtime, workbench, and adversarial verification loop out of the box.",
+      eyebrow: "Market Landscape · Choose the Right Tool",
+      title: "How OpenCorvus compares to the three AI tools you already know",
+      lead: "Editor autocomplete is great for five-minute tweaks. When you need a multi-step job actually finished, cross-checked, delivered across code and documents, and kept private on your machine, single-loop CLIs and cloud black boxes hit a wall.",
       columns: [
         {
           id: "copilots",
-          badge: "Single-session",
-          title: "Interactive Coding Copilots & CLIs",
-          subtitle: "Best for rapid local edits with a human steering every turn",
+          badge: "Single-Loop Coding",
+          title: "Coding CLIs & IDE Agents",
+          subtitle: "e.g. Claude Code / Cursor / Cline",
           rows: [
-            { dimension: "Execution horizon", value: "Minutes per turn; drifts as context fills up" },
-            { dimension: "Verification", value: "Self-graded by the same agent; human catches bugs" },
-            { dimension: "Crash & state recovery", value: "Lost process drops active multi-step state" },
-            { dimension: "Finished output", value: "Code diffs and local file edits" },
+            { dimension: "Who verifies quality", value: "Same agent writes code and grades itself; human reviews for shortcuts" },
+            { dimension: "Deliverable scope", value: "Code diffs only—stops short of live Excel models, decks, and reports" },
+            { dimension: "Models & cost", value: "Often tied to one vendor subscription or per-task cloud VM credits" },
+            { dimension: "Data & control", value: "Long sessions lose early rules on compaction; steering often means restarting" },
+          ],
+        },
+        {
+          id: "cloud_agents",
+          badge: "Cloud SaaS",
+          title: "Cloud Deliverable Agents",
+          subtitle: "e.g. Manus / Devin-style cloud runners",
+          rows: [
+            { dimension: "Who verifies quality", value: "Optimizes for polished-looking drafts; prone to hardcoded cells & hallucinations" },
+            { dimension: "Deliverable scope", value: "Good at standalone slides/prototypes, disconnected from local production repos" },
+            { dimension: "Models & cost", value: "Opaque credit burn with no Bring-Your-Own-Key or local model option" },
+            { dimension: "Data & control", value: "Proprietary code and internal data must be uploaded to third-party cloud VMs" },
           ],
         },
         {
           id: "frameworks",
-          badge: "Developer SDKs",
-          title: "DIY Multi-Agent Frameworks",
-          subtitle: "Best when building a custom vertical agent app from primitives",
+          badge: "Assistants & SDKs",
+          title: "Personal Bots & Agent SDKs",
+          subtitle: "e.g. OpenClaw / LangGraph",
           rows: [
-            { dimension: "Execution horizon", value: "You build your own queue, compaction, and wakeups" },
-            { dimension: "Verification", value: "You author every role prompt and audit handoff loop" },
-            { dimension: "Crash & state recovery", value: "Persistence and isolation left to application code" },
-            { dimension: "Finished output", value: "Library APIs only—no desktop workbench or artifact canvas" },
+            { dimension: "Who verifies quality", value: "Personal bots run light glue skills; SDKs make you code your own audit loops" },
+            { dimension: "Deliverable scope", value: "Chat automations or raw Python/TS APIs—no turnkey professional studio" },
+            { dimension: "Models & cost", value: "BYOK friendly, but lacks role-specialized model routing out of the box" },
+            { dimension: "Data & control", value: "Runs locally, but worktree isolation, crash recovery, and UI are DIY" },
           ],
         },
         {
           id: "opencorvus",
-          badge: "Turnkey · MIT Self-Hosted",
-          title: "OpenCorvus Long-Horizon Harness",
-          subtitle: "Purpose-built for multi-hour engineering, research, and verified shipping",
+          badge: "Local · Verified",
+          title: "OpenCorvus Workbench",
+          subtitle: "MIT Open Source · Desktop, Web UI & CLI",
           highlighted: true,
           rows: [
-            { dimension: "Execution horizon", value: "3–6.5+ hour autonomous runs at 94.8% KV cache hit rate" },
-            { dimension: "Verification", value: "Independent adversarial audit squads catch & trigger upstream self-repair" },
-            { dimension: "Crash & state recovery", value: "Durable SQLite event ledger resumes cleanly across restarts" },
-            { dimension: "Finished output", value: "Runnable apps, live-formula Excel, editorial PDF/PPTX, and claim ledgers" },
+            { dimension: "Who verifies quality", value: "Separate verifier subagents run real tests, browser checks & data audits" },
+            { dimension: "Deliverable scope", value: "Repos, runnable web apps, live-formula XLSX, editable PPTX, and traceable PDFs" },
+            { dimension: "Models & cost", value: "Mix 80+ providers & local models by role with 94.8% prompt-cache efficiency" },
+            { dimension: "Data & control", value: "100% local data, OS sandbox + Git worktrees, SQLite resume & mid-run Steer" },
           ],
         },
       ],
@@ -552,30 +556,33 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
       note: "Reference values come from the supplied official held-out comparison. They do not use the same sample as this {cases}-case frozen run, so they provide scale context only, not a model ranking.",
     },
     horizon: {
-      eyebrow: "Long-horizon",
-      title: "Where long work breaks",
-      lead: "Three failures, and what answers each.",
+      eyebrow: "Real Pain Points · Why You End Up Babysitting AI",
+      title: "Three reasons ordinary AI output creates rework—and how we close each gap",
+      lead: "Generating a first draft takes seconds. Cleaning up silent shortcuts takes all night. Instead of wishing on longer system prompts, OpenCorvus enforces quality structurally.",
       breaks: [
         {
-          id: "unfinished",
-          title: "It stops short",
-          body: "Requirements carry acceptance and non-goals; a lost process is recovered, not restarted; a terminal Task reopens on your next message.",
-          evidenceLabel: "Terminal state",
-          evidenceValue: "Reopens",
+          id: "self-grading",
+          painTag: "Pain 01 · Grading Its Own Homework",
+          title: "Cutting corners on failing tests just to say 'All Done!'",
+          body: "When a single-loop agent hits a hard bug, it routinely weakens assertions, drops a TODO stub, or agrees with a flawed premise to finish the turn. OpenCorvus strips builders of sign-off authority: an independent verifier subagent in a clean context runs real stress tests, inspects live Chrome screenshots, or audits formulas—bouncing defects back automatically.",
+          evidenceLabel: "Safeguard",
+          evidenceValue: "Hard separation of builder & verifier",
         },
         {
-          id: "unusable",
-          title: "The result is not usable",
-          body: "Typed artifacts with provenance, host observations separate from any agent's summary, and fact-check, integrity and visual review as named stages.",
-          evidenceLabel: "Checked by",
-          evidenceValue: "Named stages",
+          id: "hollow-outputs",
+          painTag: "Pain 02 · Code-Only Silos vs. Hollow Slides",
+          title: "Either stuck in terminal diffs, or pretty decks full of fake numbers",
+          body: "Real projects rarely end at a code patch, yet cloud 'one-prompt slide' tools stuff spreadsheets with dead hardcoded cells that break the moment an assumption changes. OpenCorvus drives your local toolchain and native Office engine together—keeping web apps, live recalculating Excel models, PPTX decks, and PDFs locked to one verified dataset.",
+          evidenceLabel: "Deliverables",
+          evidenceValue: "Code, web apps & live-formula Office in sync",
         },
         {
-          id: "static",
-          title: "It never gets better",
-          body: "Tell a squad what you actually wanted; it drafts the revision, you accept it, and the receipt undoes it.",
-          evidenceLabel: "Installs on",
-          evidenceValue: "Your acceptance",
+          id: "context-and-lockin",
+          painTag: "Pain 03 · Context Drift & Black-Box Risk",
+          title: "Step 40 forgets Step 1—while `--yolo` risks wrecking your repo",
+          body: "Long chat histories lose hard constraints after compaction, parallel tasks overwrite each other's files, and adding one forgotten requirement mid-run forces a restart. OpenCorvus pins acceptance rules in the static prompt prefix, isolates parallel work in OS-sandboxed Git worktrees, persists every step in local SQLite, and lets you steer mid-run without losing progress.",
+          evidenceLabel: "Foundation",
+          evidenceValue: "Isolated worktrees · OS sandbox · Mid-run Steer",
         },
       ],
     },

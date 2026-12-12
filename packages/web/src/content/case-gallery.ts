@@ -19,11 +19,18 @@ export type GalleryCaseAction = {
   readonly external?: boolean
 }
 
+export type GalleryQualityCatch = {
+  readonly trap: string
+  readonly intercept: string
+  readonly verified: string
+}
+
 export type GalleryCaseEntry = {
   readonly id: GalleryCaseID
   readonly badge: string
   readonly title: string
   readonly model: string
+  readonly qualityCatch: GalleryQualityCatch
   readonly inputLabel: string
   readonly query: string
   readonly outputs: readonly string[]
@@ -44,12 +51,23 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
     {
       id: "meridian-quant",
       badge: zh
-        ? "一键项目落地 · 在线量化终端 + 628K 活公式 Excel + 15 页投委会 PPTX"
-        : "One-Click Project Landing · Live Quant Terminal + 628K-Formula Excel + 15-Slide IC Deck",
+        ? "数据 + Office 同源交付 · 在线终端 + 628K 活公式 Excel + 15 页 PPTX"
+        : "Data + Live Office · Interactive Terminal + 628K-Formula Excel + 15-Slide PPTX",
       title: zh
-        ? "Meridian Systematic：跨资产机构量化投研到上线平台一键落地"
-        : "Meridian Systematic: End-to-End Institutional Quant Research & Platform Landing",
+        ? "Meridian Systematic：跨资产量化实证、独立审计与投委会全套材料"
+        : "Meridian Systematic: Audited Cross-Asset Quant Research & Full IC Pack",
       model: "GPT-6.2 Sol",
+      qualityCatch: {
+        trap: zh
+          ? "普通 AI 只要脚本跑出净值就会直接排版画漂亮 PPT，既不查训练/测试窗口重叠泄漏，也常常把表格写成死数字。"
+          : "Ordinary agents render flattering slides as soon as a script prints returns—ignoring train/test window leakage and pasting dead spreadsheet numbers.",
+        intercept: zh
+          ? "独立风控审计团现场抓出 CPCV 跨折状态泄漏（MR-GOV-01），冻结汇报生成并唤醒上游重算，如实得出“零成本仍跑输 60/40，建议不配置”的诚实结论。"
+          : "Independent risk auditors caught CPCV split-state leakage (MR-GOV-01), halted slide export, triggered upstream partition repair, and issued an honest 'DO NOT ALLOCATE' verdict.",
+        verified: zh
+          ? "零 CDN 浏览器实跑回测终端 + 628,442 条活公式 Excel + 15 页原生图表 PPTX，1,400 个数值点逐位对齐。"
+          : "Zero-CDN live browser terminal + 628,442-formula Excel workbook + 15-slide editable PPTX reconciled across 1,400 data points.",
+      },
       inputLabel: zh
         ? "单份机构级委托书驱动多专家团 6.5 小时闭环（市场数据冻结 → 防过拟合 Python 引擎 → 终端/Excel/PPTX 并行交付 → 四路独立风控对抗审计与上游整改）"
         : "One institutional brief driving a 6.5h multi-squad loop (Live Market Data Freeze → Anti-Overfitting Python Engine → Parallel Terminal/Excel/PPTX → 4-Role Independent Adversarial Audit & Upstream Remediation)",
@@ -194,11 +212,22 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
     },
     {
       id: "obsidian-bastion",
-      badge: zh ? "一次运行 · 104 KB 在线可玩游戏 + 46/46 单测" : "One Run · 104 KB Playable Game + 46/46 Tests",
+      badge: zh ? "应用从 0 到 1 · 104 KB 在线可玩游戏 + Chrome 实机验收" : "Full App From Zero · 104 KB Playable Game + Live Chrome QA",
       title: zh
-        ? "《黑曜防线：弹道堡垒》一次运行从零交付的可玩塔防游戏"
-        : "Obsidian Bastion: One-Run Playable Destructible-Terrain Tactical Game",
+        ? "《黑曜防线：弹道堡垒》零手工补丁直出的 60fps 战术塔防游戏"
+        : "Obsidian Bastion: Zero-Patch 60fps Playable Destructible-Terrain Game",
       model: "GPT-6.2 Sol",
+      qualityCatch: {
+        trap: zh
+          ? "代码能编译通过不代表界面能用——单循环编程工具不看真实渲染画面，交出的前端常常图层遮挡、双语切换闪烁、边界交互卡死。"
+          : "Clean compilation doesn't mean a usable UI—single-loop coding tools skip live visual inspection, shipping overlapping HUD layers and broken edge interactions.",
+        intercept: zh
+          ? "在 46/46 项确定性物理与电网单测全绿后，独立视觉验收打开可见 Chrome 逐帧核查 22 张截图，揪出 4 处射程遮挡与提示瑕疵并在同轮自动修复。"
+          : "After 46/46 deterministic simulation tests passed, visible-Chrome walkthrough reviewed 22 screenshots, caught 4 HUD/editor UX flaws, and repaired them in-run.",
+        verified: zh
+          ? "104 KB 零外部依赖纯静态成品：含 6 大战役、拆桥实时改道、多跳电网与带连通校验的地图编辑器，点开即玩。"
+          : "104 KB zero-dependency static bundle featuring 6 campaigns, live bridge-demolition rerouting, power relays, and an OB1 Map Editor—playable right now.",
+      },
       inputLabel: zh
         ? "单次不中断 Mission（一份 GAME_BRIEF 规格 → 架构 → 实现 → 46 项独立单测 → Chrome 视觉修复 → 104 KB 成品）"
         : "Single uninterrupted Mission (one GAME_BRIEF → architecture → build → 46 independent tests → Chrome repair → 104 KB release)",
@@ -318,11 +347,22 @@ export function galleryCases(locale: PublicLocale): readonly GalleryCaseEntry[] 
     },
     {
       id: "self-paper",
-      badge: zh ? "交互式论文阅读 · 9,061 条可溯源主张 + 19 页 PDF" : "Interactive Paper · 9,061 Traceable Claims + 19p PDF",
+      badge: zh ? "零幻觉深度报告 · 9,061 条源码溯源网页 + 19 页双栏 PDF" : "Zero-Hallucination Report · 9,061 Source-Pinned Claims + 19p PDF",
       title: zh
-        ? "OpenCorvus 交互式自述系统论文（全链路撰写→审稿→定稿）"
-        : "OpenCorvus Interactive Self-Authored Paper (Author → Review → Seal)",
+        ? "可逐句点击查出处的交互式技术白皮书与出版级 LaTeX PDF"
+        : "Source-Traceable Interactive Technical Paper & 19-Page LaTeX PDF",
       model: "GPT-6.2 Sol",
+      qualityCatch: {
+        trap: zh
+          ? "大模型写长篇技术文档越往后越爱凑近似数字、编参考引用，读者一旦对照真实代码或原始表格就会发现漏洞百出。"
+          : "Long-form LLM reports routinely drift into rounded numbers and stale references that collapse the moment a reader checks the underlying codebase.",
+        intercept: zh
+          ? "独立事实核查员与 8 角色同行审稿团并行挑刺，拦截行号锚点漂移与统计边界缺失等 13 项问题（8 MAJOR / 5 MINOR），逐条闭环修订后才允许封版。"
+          : "An adversarial fact-checker and 8-role review squad caught 13 anchor and statistical-scope findings (8 MAJOR / 5 MINOR), enforcing full revision before sealing.",
+        verified: zh
+          ? "6.39 MB 交互式论文网页（点击任意 C01..CN 芯片直达文件路径与行号）+ 零未定义引用的 19 页 TeX Live 出版级 PDF。"
+          : "6.39 MB interactive web reader (click any inline C01..CN chip to inspect exact file:line coordinates) + 19-page TeX Live PDF with 0 undefined citations.",
+      },
       inputLabel: zh
         ? "一份 PAPER_BRIEF 规格驱动双专家团全闭环（Research Studio ↔ 8 角色 Academic Paper Review）"
         : "One PAPER_BRIEF driving a full dual-squad closed loop (Research Studio ↔ 8-role Academic Paper Review)",

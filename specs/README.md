@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [基于市场对标的官网“可验收成品交付工作台”定位重构与网页内嵌交互式 Web UI 方案](records/2026-12/2026-12-12-verified-delivery-positioning-and-embedded-webui.md)
+
 - [工作区环境浮层与全站弹出层即时响应重构及 0.2.0beta 正式发布方案](records/2026-12/2026-12-12-popover-instant-open-and-release.md)
 
 - [弱化 Mission / 专家团子 Agent 存在感与消除跨模式 Agent 角色头部方案](records/2026-12/2026-12-12-subagent-minimal-and-roleless-turns.md)

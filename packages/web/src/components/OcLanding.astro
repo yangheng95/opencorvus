@@ -1,6 +1,7 @@
 ---
 import OcLayout from "./OcLayout.astro"
 import OcHeroBackdrop from "./OcHeroBackdrop.astro"
+import OcEmbeddedWorkbench from "./OcEmbeddedWorkbench.astro"
 import OcCaseGallery from "./OcCaseGallery.astro"
 import { landingCopy } from "../content/landing-copy"
 import { generatedPlatformFacts } from "../content/platform-facts.generated"
@@ -253,10 +254,38 @@ const formatMetricValue = (raw: string) =>
     </div>
   </section>
 
-  {/* Task inputs, models and coordination graphs. */}
+  {/* --------------------------------------------- 2 · embedded v0.2 webui */}
+  <OcEmbeddedWorkbench {locale} />
+
+  {/* -------------------------------------------------- 3 · pain diagnosis */}
+  <section class="oc-section oc-anchor" id="horizon">
+    <div class="oc-container">
+      <p class="oc-eyebrow oc-reveal">{copy.horizon.eyebrow}</p>
+      <h2 class="oc-text-h1 oc-cjk-spacing oc-section-title oc-reveal">{copy.horizon.title}</h2>
+      <p class="oc-text-body oc-text-description oc-section-lead oc-reveal">{copy.horizon.lead}</p>
+
+      <ul class="oc-pillar-grid">
+        {
+          copy.horizon.breaks.map((entry, index) => (
+            <li class="oc-card-raised oc-pillar oc-reveal" style={`transition-delay: ${index * 70}ms`}>
+              {entry.painTag && <span class="oc-pain-tag">{entry.painTag}</span>}
+              <h3 class="oc-text-subtitle oc-cjk-spacing">{entry.title}</h3>
+              <p class="oc-text-body oc-text-description">{entry.body}</p>
+              <p class="oc-pillar-evidence">
+                <span class="oc-text-xs oc-text-description">{entry.evidenceLabel}</span>
+                <span class="oc-break-evidence-value">{entry.evidenceValue}</span>
+              </p>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  {/* --------------------------------------------- 4 · live verified cases */}
   <OcCaseGallery {locale} />
 
-  {/* --------------------------------------------- 3 · why opencorvus */}
+  {/* --------------------------------------------- 5 · market landscape */}
   <section class="oc-section oc-anchor" id="why-opencorvus">
     <div class="oc-container">
       <p class="oc-eyebrow oc-reveal">{copy.positioning.eyebrow}</p>
@@ -291,46 +320,16 @@ const formatMetricValue = (raw: string) =>
     </div>
   </section>
 
-  {/* -------------------------------------------------- 4 · long-horizon */}
-  {/*
-    Named failures before named mechanisms. Borrowed from LongHorizon-Harness, which opens on
-    compounding errors, context rot, task-state loss and unverified premises rather than on its
-    loop: a reader who has not yet felt the failure has no question that "durable execution"
-    answers. Each card therefore states the break first and the mechanism second.
-  */}
-  <section class="oc-section oc-anchor" id="horizon">
-    <div class="oc-container">
-      <p class="oc-eyebrow oc-reveal">{copy.horizon.eyebrow}</p>
-      <h2 class="oc-text-h1 oc-cjk-spacing oc-section-title oc-reveal">{copy.horizon.title}</h2>
-      <p class="oc-text-body oc-text-description oc-section-lead oc-reveal">{copy.horizon.lead}</p>
-
-      <ul class="oc-pillar-grid">
-        {
-          copy.horizon.breaks.map((entry, index) => (
-            <li class="oc-card-raised oc-pillar oc-reveal" style={`transition-delay: ${index * 70}ms`}>
-              <h3 class="oc-text-subtitle oc-cjk-spacing">{entry.title}</h3>
-              <p class="oc-text-body oc-text-description">{entry.body}</p>
-              <p class="oc-pillar-evidence">
-                <span class="oc-text-xs oc-text-description">{entry.evidenceLabel}</span>
-                <span class="oc-break-evidence-value">{entry.evidenceValue}</span>
-              </p>
-            </li>
-          ))
-        }
-      </ul>
-    </div>
-  </section>
-
   <section class="oc-section oc-anchor" id="start">
     <div class="oc-container">
-      <p class="oc-eyebrow">{zh ? "开始" : "Get started"}</p>
-      <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "从一项真实任务开始" : "Start with one real task"}</h2>
-      <p class="oc-text-body oc-text-description oc-section-lead">{zh ? "配置模型，选择项目与专家团，写清目标和验收要求。" : "Configure a model, choose a project and squad, and define the goal and acceptance criteria."}</p>
+      <p class="oc-eyebrow">{zh ? "立即上手" : "Get started"}</p>
+      <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "拿手头最怕返工的一件事试一次" : "Try it on one real job you hate reworking"}</h2>
+      <p class="oc-text-body oc-text-description oc-section-lead">{zh ? "接上你已有的任意模型 API Key 或本地模型，选定目录与验收要求，看着独立审计替你把关到最后一刻。" : "Connect your own model keys or local models, point OpenCorvus at a workspace, set the acceptance rules, and let independent verification hold the line."}</p>
       <div class="oc-btn-group oc-reading-links">
-        <a class="oc-btn oc-btn-primary oc-btn-m" href={publicPath(locale, "/start/quickstart/")}>{zh ? "快速开始" : "Quickstart"}</a>
-        <a class="oc-btn oc-btn-secondary oc-btn-m" href={publicPath(locale, "/market/")}>{zh ? "选择专家团" : "Explore squads"}</a>
+        <a class="oc-btn oc-btn-primary oc-btn-m" href={publicPath(locale, "/start/quickstart/")}>{zh ? "3 分钟快速开始" : "3-Minute Quickstart"}</a>
+        <a class="oc-btn oc-btn-secondary oc-btn-m" href={publicPath(locale, "/market/")}>{zh ? "浏览即用型专家团" : "Browse Expert Squads"}</a>
       </div>
-      <p class="oc-text-xs oc-text-description oc-reading-links">{zh ? "运行需要在线服务及可访问的模型；重要权限与发布决定由你掌握。" : "Work requires an online runtime and reachable model. Important permissions and publishing decisions remain yours."}</p>
+      <p class="oc-text-xs oc-text-description oc-reading-links">{zh ? "100% 本地运行：代码与文件保留在你的设备上，关键写权限与发布动作始终由你掌控。" : "Runs locally on your machine: code and files stay on your hardware, and irreversible actions remain under your control."}</p>
     </div>
   </section>
   <section class="oc-section-tight" id="reading">
@@ -402,13 +401,13 @@ const formatMetricValue = (raw: string) =>
   }
 
   :global(:lang(zh)) .oc-hero-title {
-    font-size: clamp(36px, 3.4vw, 48px);
+    font-size: clamp(34px, 3.1vw, 44px);
     letter-spacing: 0.02em;
     line-height: 1.26;
   }
 
   .oc-hero-lede {
-    max-width: 44ch;
+    max-width: 52ch;
   }
 
   /* ------------------------------------------------------- download */
@@ -837,10 +836,10 @@ const formatMetricValue = (raw: string) =>
 
   .oc-metric-value {
     font-family: var(--oc-font-display);
-    font-size: 30px;
-    font-weight: 600;
-    letter-spacing: -0.025em;
-    line-height: 1.1;
+    font-size: clamp(20px, 2vw, 24px);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
     color: var(--oc-color-text-primary);
     font-variant-numeric: tabular-nums;
   }
@@ -862,11 +861,17 @@ const formatMetricValue = (raw: string) =>
   .oc-positioning-grid {
     margin-top: var(--oc-space-7);
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--oc-space-4);
   }
 
-  @media (max-width: 960px) {
+  @media (max-width: 1120px) {
+    .oc-positioning-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 680px) {
     .oc-positioning-grid {
       grid-template-columns: 1fr;
     }
@@ -875,8 +880,8 @@ const formatMetricValue = (raw: string) =>
   .oc-positioning-card {
     display: flex;
     flex-direction: column;
-    gap: var(--oc-space-5);
-    padding: var(--oc-space-6);
+    gap: var(--oc-space-4);
+    padding: var(--oc-space-5);
     border-radius: var(--oc-radius-card);
     border: 1px solid var(--oc-color-border-default);
     background: var(--oc-color-bg-surface-raised);
@@ -975,15 +980,27 @@ const formatMetricValue = (raw: string) =>
 
   .oc-section-title {
     margin-top: var(--oc-space-3);
-    max-width: 22ch;
+    max-width: 28ch;
   }
 
   .oc-section-lead {
     margin-top: var(--oc-space-4);
-    max-width: 52ch;
+    max-width: 60ch;
   }
 
   /* -------------------------------------------------------------- why */
+
+  .oc-pain-tag {
+    align-self: flex-start;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-5);
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--oc-color-text-secondary);
+  }
 
   .oc-pillar-grid {
     list-style: none;
@@ -1007,6 +1024,11 @@ const formatMetricValue = (raw: string) =>
     display: flex;
     align-items: baseline;
     gap: var(--oc-space-2);
+  }
+
+  .oc-pillar-evidence > span:first-child {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .oc-break-evidence-value {

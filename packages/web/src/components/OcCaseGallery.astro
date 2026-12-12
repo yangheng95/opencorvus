@@ -9,12 +9,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 ---
 <section class="oc-section oc-anchor" id="gallery" data-case-gallery>
   <div class="oc-container">
-    <p class="oc-eyebrow">{zh ? "真实长程交付实录 · 在线可交互核验" : "Verified Flagship Runs · Live Deliverables"}</p>
-    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "一份规格输入，多形态成品经审计直出" : "One specification in. Audited deliverables out."}</h2>
+    <p class="oc-eyebrow">{zh ? "真实成品在线验货 · 零手工补丁直出" : "Verify the Outputs Yourself · Zero Manual Patching"}</p>
+    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "别光看宣传图，直接点开成品自己挑刺" : "Don't trust screenshots—open the live deliverables and inspect them"}</h2>
     <p class="oc-text-body oc-text-description case-lead">
       {zh
-        ? "告别反复拆题、盯盘与手工善后——只需交付一份完整规格，OpenCorvus 多专家团即可在长程运行中自主完成真实数据取证、架构实现、独立审计、自我修复与多形态成品交付。下方三则旗舰案例均支持直接在线交互体验或下载核验。"
-        : "Stop stitching together dozens of fragile prompts—hand OpenCorvus one full specification, and coordinated expert squads handle primary-source data verification, architecture, implementation, independent adversarial audit, self-repair, and multi-format shipping. Explore the live quant terminal, playable game, or interactive paper below."}
+        ? "下面三套跨领域成品全部在本地跑完「构建初稿 → 独立子 Agent 挑刺拦截 → 自动返工复验」后直接产出。先看独立审计在中途拦住了什么隐患，再直接打开在线量化终端、可玩战术游戏、活公式 Excel 或 19 页溯源 PDF 亲自验货。"
+        : "Every deliverable below was shipped directly from OpenCorvus's local build → independent catch → auto-repair loop without human code or slide patching. See what the verifier caught mid-run, then launch the live quant terminal, playable game, 628K-formula Excel workbook, or 19-page PDF yourself."}
     </p>
     <div class="case-tabs" role="tablist" aria-label={zh ? "选择案例" : "Choose a case"}>
       {cases.map((entry, index) => (
@@ -42,6 +42,21 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         data-case-panel={entry.id}
         data-active={index === 0 ? "true" : "false"}
       >
+        <div class="case-catch-strip">
+          <div class="case-catch-cell">
+            <span class="case-catch-kicker">{zh ? "普通单循环 AI 易漏隐患" : "Where Single-Loop AI Fails"}</span>
+            <p>{entry.qualityCatch.trap}</p>
+          </div>
+          <div class="case-catch-cell case-catch-cell--intercept">
+            <span class="case-catch-kicker">{zh ? "OpenCorvus 中途挑刺与返工" : "Mid-Run Independent Catch"}</span>
+            <p>{entry.qualityCatch.intercept}</p>
+          </div>
+          <div class="case-catch-cell">
+            <span class="case-catch-kicker">{zh ? "你现在可直接核验的成品" : "Live Verifiable Output"}</span>
+            <p>{entry.qualityCatch.verified}</p>
+          </div>
+        </div>
+
         {entry.showcase.length > 0 && (
           <div class="case-stage" data-case-stage>
             {entry.showcase.length > 1 && (
@@ -223,6 +238,44 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     border-radius: var(--oc-radius-card);
     padding: var(--oc-space-6);
     background: var(--oc-color-bg-surface-raised);
+  }
+  .case-catch-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--oc-space-3);
+    margin-bottom: var(--oc-space-5);
+    padding-bottom: var(--oc-space-5);
+    border-bottom: 1px solid var(--oc-color-border-subtle, var(--oc-color-border-default));
+  }
+  .case-catch-cell {
+    padding: var(--oc-space-4);
+    border-radius: var(--oc-radius-panel);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-3);
+  }
+  .case-catch-cell--intercept {
+    border-color: var(--oc-color-text-primary);
+  }
+  .case-catch-kicker {
+    display: inline-block;
+    margin-bottom: 6px;
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--oc-color-text-secondary);
+  }
+  .case-catch-cell p {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--oc-color-text-primary);
+  }
+  @media (max-width: 900px) {
+    .case-catch-strip {
+      grid-template-columns: 1fr;
+    }
   }
   .case-stage {
     margin-bottom: var(--oc-space-6);

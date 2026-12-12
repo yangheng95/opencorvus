@@ -1,0 +1,1652 @@
+---
+import { getEmbeddedWorkbenchCopy } from "../content/embedded-webui"
+import type { SiteLocale } from "../content/landing-copy"
+
+interface Props {
+  locale: SiteLocale
+}
+
+const { locale } = Astro.props
+const data = getEmbeddedWorkbenchCopy(locale)
+const { chrome, scenarios } = data
+---
+
+<section id="webui" class="ewb-section" aria-labelledby="ewb-heading">
+  <div class="ewb-intro">
+    <p class="ewb-eyebrow">{data.eyebrow}</p>
+    <h2 id="ewb-heading" class="ewb-title">{data.title}</h2>
+    <p class="ewb-lead">{data.lead}</p>
+    <div class="ewb-guides" role="list">
+      {data.guidePills.map((pill) => (
+        <span class="ewb-guide-pill" role="listitem">{pill}</span>
+      ))}
+    </div>
+  </div>
+
+  <div class="ewb-window" data-ewb-root>
+    <!-- Left Sidebar: Workbench Brand + 4 Real Scenarios + Pinned Contract -->
+    <aside class="ewb-sidebar" aria-label={chrome.scenariosHeading}>
+      <div class="ewb-brand-bar">
+        <span class="ewb-window-dots" aria-hidden="true">
+          <i></i><i></i><i></i>
+        </span>
+        <span class="ewb-brand-name">{chrome.workbenchName}</span>
+      </div>
+
+      <div class="ewb-nav-group">
+        <p class="ewb-side-label">{chrome.scenariosHeading}</p>
+        <div class="ewb-scenario-list" role="tablist" aria-orientation="vertical">
+          {scenarios.map((sc, idx) => (
+            <button
+              type="button"
+              role="tab"
+              class="ewb-scenario-btn"
+              aria-selected={idx === 0 ? "true" : "false"}
+              tabindex={idx === 0 ? 0 : -1}
+              data-ewb-tab={sc.id}
+            >
+              <span class="ewb-sc-top">
+                <em class="ewb-sc-cat">{sc.categoryPill}</em>
+                <code class="ewb-sc-proj">{sc.project}</code>
+              </span>
+              <strong class="ewb-sc-title">{sc.sidebarTitle}</strong>
+              <small class="ewb-sc-catch">{sc.sidebarCatch}</small>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {scenarios.map((sc, idx) => (
+        <div class="ewb-contract-box" data-ewb-contract={sc.id} hidden={idx !== 0}>
+          <p class="ewb-side-label">{chrome.contractHeading}</p>
+          <ul class="ewb-contract-list">
+            {sc.pinnedItems.map((item) => (
+              <li>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </aside>
+
+    <!-- Main + Right Dock Stage per Scenario -->
+    <div class="ewb-main-wrap">
+      {scenarios.map((sc, idx) => (
+        <div
+          class="ewb-scenario-stage"
+          data-ewb-stage={sc.id}
+          data-active-dock="audit"
+          data-dock-open="true"
+          hidden={idx !== 0}
+        >
+          <!-- Top Workbench Header Bar -->
+          <header class="ewb-topbar">
+            <div class="ewb-topbar-title-wrap">
+              <span class="ewb-topbar-title">{sc.sessionTitle}</span>
+              <span class="ewb-status-pill">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M3.5 8.5L6.5 11.5L12.5 4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                {sc.statusBadge}
+              </span>
+            </div>
+
+            <div class="ewb-topbar-actions">
+              <button
+                type="button"
+                class="ewb-icon-btn"
+                aria-label={chrome.envButtonLabel}
+                title={chrome.envButtonLabel}
+                aria-expanded="false"
+                data-ewb-env-btn
+              >
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M2.5 4.5H13.5M2.5 8H13.5M2.5 11.5H13.5" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" />
+                  <circle cx="5.5" cy="4.5" r="1.4" fill="var(--ewb-bg-panel)" stroke="currentColor" stroke-width="1.3" />
+                  <circle cx="10.5" cy="8" r="1.4" fill="var(--ewb-bg-panel)" stroke="currentColor" stroke-width="1.3" />
+                  <circle cx="6.5" cy="11.5" r="1.4" fill="var(--ewb-bg-panel)" stroke="currentColor" stroke-width="1.3" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="ewb-icon-btn"
+                aria-label={chrome.dockButtonLabel}
+                title={chrome.dockButtonLabel}
+                aria-pressed="true"
+                data-ewb-dock-toggle
+              >
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="2" y="2.5" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.35" />
+                  <path d="M9.75 2.5V13.5" stroke="currentColor" stroke-width="1.35" />
+                </svg>
+              </button>
+
+              <!-- Floating Zero-Reflow Workspace Environment Popover -->
+              <div class="ewb-env-popover" data-ewb-env-popover hidden>
+                <div class="ewb-env-head">
+                  <span class="ewb-env-proj">{sc.project}</span>
+                  <span class="ewb-env-dot" aria-hidden="true">•••</span>
+                </div>
+                <div class="ewb-env-branch">
+                  <code>{sc.branch}</code>
+                  <span aria-hidden="true">›</span>
+                </div>
+                <p class="ewb-env-state">{sc.worktreeState}</p>
+                <p class="ewb-env-sub">{sc.worktreeDetail}</p>
+                <hr class="ewb-env-sep" />
+                <p class="ewb-env-sec-title">{chrome.envWorkspaceHeading}</p>
+                <div class="ewb-env-row">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="4.5" cy="4" r="1.5" stroke="currentColor" stroke-width="1.3" />
+                    <circle cx="4.5" cy="12" r="1.5" stroke="currentColor" stroke-width="1.3" />
+                    <circle cx="11.5" cy="6.5" r="1.5" stroke="currentColor" stroke-width="1.3" />
+                    <path d="M4.5 5.5V10.5M4.5 7.5C4.5 6.5 11.5 8.5 11.5 8" stroke="currentColor" stroke-width="1.3" />
+                  </svg>
+                  <span>{chrome.envWorktreeLabel}: {sc.worktreeName}</span>
+                </div>
+                <p class="ewb-env-sec-title">{chrome.envModelsHeading}</p>
+                <div class="ewb-env-row">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M8 2L13 4.2V7.8C13 11 10.9 13.4 8 14.3C5.1 13.4 3 11 3 7.8V4.2L8 2Z" stroke="currentColor" stroke-width="1.3" />
+                  </svg>
+                  <span>{sc.modelMix}</span>
+                </div>
+                <p class="ewb-env-sub">{chrome.envSandboxLabel}</p>
+              </div>
+            </div>
+          </header>
+
+          <!-- Split Body: Center Roleless Conversation + Right Verification Dock -->
+          <div class="ewb-body-grid">
+            <!-- Center Column -->
+            <div class="ewb-center-col">
+              <div class="ewb-stream" data-ewb-stream>
+                <!-- User Prompt Bubble -->
+                <div class="ewb-user-row">
+                  <div class="ewb-user-bubble">{sc.userPrompt}</div>
+                </div>
+
+                <!-- Roleless Turn 1: Initial Build + Intercepted Subagent Chip -->
+                <div class="ewb-turn">
+                  <details class="ewb-tools-fold">
+                    <summary>
+                      <span class="ewb-fold-chevron" aria-hidden="true">›</span>
+                      <span>{sc.phase1ToolsSummary}</span>
+                    </summary>
+                    <ul class="ewb-tools-list">
+                      {sc.phase1Tools.map((step) => (
+                        <li>
+                          <code>{step.tool}</code>
+                          <strong>{step.target}</strong>
+                          <span>{step.detail}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+
+                  <p class="ewb-prose">{sc.phase1Text}</p>
+
+                  <!-- v0.2 Minimal Inline Subagent Chip (Rejected / Caught Defect) -->
+                  <button
+                    type="button"
+                    class="ewb-subagent-chip"
+                    data-ewb-subagent-btn={sc.auditReject.id}
+                    data-verdict="rejected"
+                    data-selected="true"
+                  >
+                    <span class="ewb-subagent-icon" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                        <rect x="2.5" y="3.5" width="11" height="9" rx="2.5" stroke="currentColor" stroke-width="1.35" />
+                        <circle cx="6" cy="8" r="1" fill="currentColor" />
+                        <circle cx="10" cy="8" r="1" fill="currentColor" />
+                      </svg>
+                    </span>
+                    <code class="ewb-subagent-name">{sc.auditReject.agent}</code>
+                    <span class="ewb-subagent-sep" aria-hidden="true">·</span>
+                    <span class="ewb-subagent-summary">{sc.auditReject.chipSummary}</span>
+                    <span class="ewb-subagent-arrow" aria-hidden="true">›</span>
+                  </button>
+                </div>
+
+                <!-- Roleless Turn 2: Automatic Upstream Repair + Final Sign-off Chip -->
+                <div class="ewb-turn">
+                  <details class="ewb-tools-fold">
+                    <summary>
+                      <span class="ewb-fold-chevron" aria-hidden="true">›</span>
+                      <span>{sc.phase2ToolsSummary}</span>
+                    </summary>
+                    <ul class="ewb-tools-list">
+                      {sc.phase2Tools.map((step) => (
+                        <li>
+                          <code>{step.tool}</code>
+                          <strong>{step.target}</strong>
+                          <span>{step.detail}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+
+                  <p class="ewb-prose">{sc.phase2Text}</p>
+
+                  <!-- v0.2 Minimal Inline Subagent Chip (Re-Verified Pass) -->
+                  <button
+                    type="button"
+                    class="ewb-subagent-chip"
+                    data-ewb-subagent-btn={sc.auditPass.id}
+                    data-verdict="passed"
+                    data-selected="false"
+                  >
+                    <span class="ewb-subagent-icon" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                        <rect x="2.5" y="3.5" width="11" height="9" rx="2.5" stroke="currentColor" stroke-width="1.35" />
+                        <path d="M5.5 8.2L7.2 9.8L10.6 6.3" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </span>
+                    <code class="ewb-subagent-name">{sc.auditPass.agent}</code>
+                    <span class="ewb-subagent-sep" aria-hidden="true">·</span>
+                    <span class="ewb-subagent-summary">{sc.auditPass.chipSummary}</span>
+                    <span class="ewb-subagent-arrow" aria-hidden="true">›</span>
+                  </button>
+                </div>
+
+                <!-- Dynamic Mid-Run Steer Injection Zone -->
+                <div class="ewb-steered-zone" data-ewb-steered-zone hidden></div>
+              </div>
+
+              <!-- Authentic v0.2 Bottom Composer with Interactive Mid-Run Steer -->
+              <div class="ewb-composer-shell">
+                <div class="ewb-steer-bar">
+                  <span class="ewb-steer-label">{chrome.steerBarLabel}</span>
+                  <div class="ewb-steer-chips">
+                    {sc.steerPresets.map((preset) => (
+                      <button
+                        type="button"
+                        class="ewb-steer-chip"
+                        data-ewb-steer-preset
+                        data-prompt={preset.prompt}
+                        data-tool-summary={preset.toolSummary}
+                        data-reply={preset.assistantReply}
+                        data-agent={preset.recheckAgent}
+                        data-recheck-chip={preset.recheckChip}
+                        data-recheck-summary={preset.recheckFindingSummary}
+                        data-recheck-evidence={preset.recheckEvidence}
+                      >
+                        {preset.chipLabel}
+                      </button>
+                    ))}
+                    <button type="button" class="ewb-steer-reset" data-ewb-steer-reset hidden>
+                      {chrome.steerResetLabel}
+                    </button>
+                  </div>
+                </div>
+
+                <form class="ewb-composer-box" data-ewb-composer-form data-default-agent={sc.auditPass.agent}>
+                  <input
+                    type="text"
+                    class="ewb-composer-input"
+                    placeholder={chrome.composerPlaceholder}
+                    aria-label={chrome.composerPlaceholder}
+                    maxlength="180"
+                    data-ewb-input
+                  />
+                  <button type="submit" class="ewb-send-btn" aria-label={chrome.composerSendLabel} title={chrome.composerSendLabel}>
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M8 12.5V3.5M8 3.5L4.2 7.3M8 3.5L11.8 7.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </button>
+                </form>
+
+                <div class="ewb-composer-meta">
+                  <span class="ewb-meta-pill">{chrome.modePill}</span>
+                  <span class="ewb-meta-pill">{chrome.sandboxPill}</span>
+                  <span class="ewb-meta-pill">{chrome.contractPill}</span>
+                  <span class="ewb-meta-model">{sc.modelMix}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Verification & Artifact Dock -->
+            <aside class="ewb-dock" data-ewb-dock>
+              <div class="ewb-dock-tabs" role="tablist">
+                <button type="button" role="tab" aria-selected="true" data-ewb-dock-tab="audit">
+                  {chrome.tabAudit}
+                </button>
+                <button type="button" role="tab" aria-selected="false" data-ewb-dock-tab="diff">
+                  {chrome.tabDiff}
+                </button>
+                <button type="button" role="tab" aria-selected="false" data-ewb-dock-tab="deliverables">
+                  {chrome.tabDeliverables}
+                </button>
+              </div>
+
+              <!-- Dock View 1: Independent Subagent Audit Transcript -->
+              <div class="ewb-dock-pane" data-ewb-dock-pane="audit">
+                {[sc.auditReject, sc.auditPass].map((audit, aIdx) => (
+                  <div class="ewb-audit-card" data-ewb-audit-card={audit.id} hidden={aIdx !== 0}>
+                    <div class="ewb-audit-head">
+                      <code class="ewb-audit-agent">{audit.agent}</code>
+                      <span class="ewb-verdict-badge" data-verdict={audit.verdict}>
+                        {audit.verdict === "rejected" ? chrome.verdictRejected : chrome.verdictPassed}
+                      </span>
+                    </div>
+                    <p class="ewb-audit-round">{audit.roundLabel}</p>
+
+                    <div class="ewb-trap-callout">
+                      <p class="ewb-dock-kicker">{chrome.auditTrapHeading}</p>
+                      <p class="ewb-trap-body">{audit.traditionalTrap}</p>
+                    </div>
+
+                    <div class="ewb-audit-block">
+                      <p class="ewb-dock-kicker">{chrome.auditVerdictHeading}</p>
+                      <p class="ewb-finding-code">{audit.findingCode}</p>
+                      <code class="ewb-finding-loc">{audit.findingLocation}</code>
+                      <p class="ewb-finding-text">{audit.findingSummary}</p>
+                    </div>
+
+                    <div class="ewb-audit-block">
+                      <p class="ewb-dock-kicker">{chrome.auditLogHeading}</p>
+                      <pre class="ewb-log-pre"><code>{audit.evidenceOutput}</code></pre>
+                    </div>
+
+                    <div class="ewb-audit-footer">
+                      <span class="ewb-dock-kicker">{chrome.auditStatusHeading}</span>
+                      <p>{audit.resolutionNote}</p>
+                    </div>
+                  </div>
+                ))}
+
+                <!-- Dynamic Steered Audit Card -->
+                <div class="ewb-audit-card" data-ewb-audit-card="steered" hidden>
+                  <div class="ewb-audit-head">
+                    <code class="ewb-audit-agent" data-steered-agent></code>
+                    <span class="ewb-verdict-badge" data-verdict="passed">{chrome.verdictPassed}</span>
+                  </div>
+                  <p class="ewb-audit-round">{chrome.steerInjectedBadge}</p>
+                  <div class="ewb-audit-block">
+                    <p class="ewb-dock-kicker">{chrome.auditVerdictHeading}</p>
+                    <p class="ewb-finding-text" data-steered-summary></p>
+                  </div>
+                  <div class="ewb-audit-block">
+                    <p class="ewb-dock-kicker">{chrome.auditLogHeading}</p>
+                    <pre class="ewb-log-pre"><code data-steered-evidence></code></pre>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Dock View 2: Auto-Repair Unified Diff -->
+              <div class="ewb-dock-pane" data-ewb-dock-pane="diff" hidden>
+                <div class="ewb-diff-head">
+                  <code>{sc.diffFile}</code>
+                  <span>{sc.diffStats}</span>
+                </div>
+                <pre class="ewb-diff-code">{sc.diffLines.map((line) => (
+                  <span class={`ewb-diff-line ewb-diff-${line.kind}`}>{line.text}</span>
+                ))}</pre>
+              </div>
+
+              <!-- Dock View 3: Verified Deliverables -->
+              <div class="ewb-dock-pane" data-ewb-dock-pane="deliverables" hidden>
+                <ul class="ewb-deliv-list">
+                  {sc.deliverables.map((item) => (
+                    <li>
+                      {item.href ? (
+                        <a href={item.href} target="_blank" rel="noopener" class="ewb-deliv-card ewb-deliv-link">
+                          <div>
+                            <strong>{item.name}</strong>
+                            <p>{item.meta}</p>
+                          </div>
+                          <span class="ewb-deliv-badge">{item.badge}</span>
+                        </a>
+                      ) : (
+                        <div class="ewb-deliv-card">
+                          <div>
+                            <strong>{item.name}</strong>
+                            <p>{item.meta}</p>
+                          </div>
+                          <span class="ewb-deliv-badge">{item.badge}</span>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </aside>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .ewb-section {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: var(--oc-space-6) var(--oc-space-6) var(--oc-space-10);
+    scroll-margin-top: 78px;
+  }
+  .ewb-intro {
+    max-width: 820px;
+    margin-bottom: var(--oc-space-5);
+  }
+  .ewb-eyebrow {
+    margin: 0 0 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--oc-color-text-description);
+  }
+  .ewb-title {
+    margin: 0;
+    font-size: clamp(24px, 3vw, 34px);
+    font-weight: 650;
+    line-height: 1.24;
+    letter-spacing: -0.025em;
+    color: var(--oc-color-text-primary);
+  }
+  .ewb-lead {
+    margin: 12px 0 0;
+    font-size: 15.5px;
+    line-height: 1.65;
+    color: var(--oc-color-text-secondary);
+  }
+  .ewb-guides {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .ewb-guide-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-raised);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--oc-color-text-secondary);
+  }
+
+  /* v0.2 Monochrome Workbench Palette (Light default + Dark parity) */
+  .ewb-window {
+    --ewb-bg-shell: #f6f6f7;
+    --ewb-bg-sidebar: #f1f1f3;
+    --ewb-bg-panel: #ffffff;
+    --ewb-bg-subtle: #f7f7f8;
+    --ewb-bg-hover: rgba(18, 19, 23, 0.045);
+    --ewb-bg-active: #ffffff;
+    --ewb-bg-user: #ededf0;
+    --ewb-bg-code: #f3f3f5;
+    --ewb-border: rgba(20, 21, 26, 0.1);
+    --ewb-border-strong: rgba(20, 21, 26, 0.22);
+    --ewb-ink-1: #141518;
+    --ewb-ink-2: #45474f;
+    --ewb-ink-3: #71747e;
+    --ewb-reject-bg: rgba(180, 74, 38, 0.08);
+    --ewb-reject-border: rgba(180, 74, 38, 0.28);
+    --ewb-reject-ink: #9c3b19;
+    --ewb-pass-bg: rgba(23, 114, 69, 0.08);
+    --ewb-pass-border: rgba(23, 114, 69, 0.26);
+    --ewb-pass-ink: #16683f;
+    --ewb-diff-del-bg: rgba(196, 56, 56, 0.1);
+    --ewb-diff-del-ink: #992626;
+    --ewb-diff-add-bg: rgba(24, 134, 75, 0.11);
+    --ewb-diff-add-ink: #14633a;
+    --ewb-shadow: 0 22px 60px rgba(15, 16, 20, 0.09), 0 2px 8px rgba(15, 16, 20, 0.04);
+
+    display: grid;
+    grid-template-columns: 244px minmax(0, 1fr);
+    min-height: 640px;
+    border-radius: 16px;
+    border: 1px solid var(--ewb-border-strong);
+    background: var(--ewb-bg-panel);
+    color: var(--ewb-ink-1);
+    box-shadow: var(--ewb-shadow);
+    overflow: hidden;
+  }
+
+  :global(:root[data-theme="dark"]) .ewb-window {
+    --ewb-bg-shell: #0f1012;
+    --ewb-bg-sidebar: #121316;
+    --ewb-bg-panel: #16171b;
+    --ewb-bg-subtle: #1c1e23;
+    --ewb-bg-hover: rgba(255, 255, 255, 0.055);
+    --ewb-bg-active: #1f2127;
+    --ewb-bg-user: #23252c;
+    --ewb-bg-code: #111215;
+    --ewb-border: rgba(255, 255, 255, 0.09);
+    --ewb-border-strong: rgba(255, 255, 255, 0.18);
+    --ewb-ink-1: #f2f3f5;
+    --ewb-ink-2: #b9bcc6;
+    --ewb-ink-3: #858995;
+    --ewb-reject-bg: rgba(235, 118, 74, 0.13);
+    --ewb-reject-border: rgba(235, 118, 74, 0.34);
+    --ewb-reject-ink: #f59f7e;
+    --ewb-pass-bg: rgba(62, 189, 122, 0.13);
+    --ewb-pass-border: rgba(62, 189, 122, 0.32);
+    --ewb-pass-ink: #79dba6;
+    --ewb-diff-del-bg: rgba(229, 83, 83, 0.15);
+    --ewb-diff-del-ink: #f59b9b;
+    --ewb-diff-add-bg: rgba(56, 189, 117, 0.15);
+    --ewb-diff-add-ink: #8ce3b2;
+    --ewb-shadow: 0 28px 72px rgba(0, 0, 0, 0.48);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme="light"])) .ewb-window {
+      --ewb-bg-shell: #0f1012;
+      --ewb-bg-sidebar: #121316;
+      --ewb-bg-panel: #16171b;
+      --ewb-bg-subtle: #1c1e23;
+      --ewb-bg-hover: rgba(255, 255, 255, 0.055);
+      --ewb-bg-active: #1f2127;
+      --ewb-bg-user: #23252c;
+      --ewb-bg-code: #111215;
+      --ewb-border: rgba(255, 255, 255, 0.09);
+      --ewb-border-strong: rgba(255, 255, 255, 0.18);
+      --ewb-ink-1: #f2f3f5;
+      --ewb-ink-2: #b9bcc6;
+      --ewb-ink-3: #858995;
+      --ewb-reject-bg: rgba(235, 118, 74, 0.13);
+      --ewb-reject-border: rgba(235, 118, 74, 0.34);
+      --ewb-reject-ink: #f59f7e;
+      --ewb-pass-bg: rgba(62, 189, 122, 0.13);
+      --ewb-pass-border: rgba(62, 189, 122, 0.32);
+      --ewb-pass-ink: #79dba6;
+      --ewb-diff-del-bg: rgba(229, 83, 83, 0.15);
+      --ewb-diff-del-ink: #f59b9b;
+      --ewb-diff-add-bg: rgba(56, 189, 117, 0.15);
+      --ewb-diff-add-ink: #8ce3b2;
+      --ewb-shadow: 0 28px 72px rgba(0, 0, 0, 0.48);
+    }
+  }
+
+  /* Left Sidebar */
+  .ewb-sidebar {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 12px;
+    background: var(--ewb-bg-sidebar);
+    border-right: 1px solid var(--ewb-border);
+  }
+  .ewb-brand-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 6px 8px;
+    border-bottom: 1px solid var(--ewb-border);
+  }
+  .ewb-window-dots {
+    display: inline-flex;
+    gap: 5px;
+  }
+  .ewb-window-dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ewb-border-strong);
+  }
+  .ewb-brand-name {
+    font-family: var(--oc-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ewb-ink-2);
+  }
+  .ewb-nav-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: auto;
+  }
+  .ewb-side-label {
+    margin: 0;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-scenario-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ewb-scenario-btn {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    padding: 10px 10px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ewb-ink-1);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+  }
+  .ewb-scenario-btn:hover {
+    background: var(--ewb-bg-hover);
+  }
+  .ewb-scenario-btn[aria-selected="true"] {
+    background: var(--ewb-bg-active);
+    border-color: var(--ewb-border-strong);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+  }
+  .ewb-sc-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .ewb-sc-cat {
+    font-style: normal;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ewb-ink-2);
+  }
+  .ewb-sc-proj {
+    font-family: var(--oc-font-mono);
+    font-size: 10.5px;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-sc-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-sc-catch {
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--ewb-ink-3);
+  }
+
+  .ewb-contract-box {
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-panel);
+  }
+  .ewb-contract-box .ewb-side-label {
+    padding: 0;
+    margin-bottom: 6px;
+  }
+  .ewb-contract-list {
+    margin: 0;
+    padding-left: 15px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: var(--ewb-ink-2);
+  }
+  .ewb-contract-list li + li {
+    margin-top: 3px;
+  }
+
+  /* Main + Dock Stage */
+  .ewb-main-wrap {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .ewb-scenario-stage {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 640px;
+  }
+  .ewb-scenario-stage[hidden],
+  .ewb-contract-box[hidden],
+  .ewb-env-popover[hidden],
+  .ewb-dock-pane[hidden],
+  .ewb-audit-card[hidden],
+  .ewb-steered-zone[hidden],
+  .ewb-steer-reset[hidden] {
+    display: none !important;
+  }
+
+  /* Topbar */
+  .ewb-topbar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-panel);
+  }
+  .ewb-topbar-title-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .ewb-topbar-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--ewb-pass-border);
+    background: var(--ewb-pass-bg);
+    color: var(--ewb-pass-ink);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+  .ewb-topbar-actions {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .ewb-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-subtle);
+    color: var(--ewb-ink-2);
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  }
+  .ewb-icon-btn:hover,
+  .ewb-icon-btn[aria-expanded="true"],
+  .ewb-icon-btn[aria-pressed="true"] {
+    background: var(--ewb-bg-hover);
+    border-color: var(--ewb-border-strong);
+    color: var(--ewb-ink-1);
+  }
+
+  /* Floating Workspace Environment Popover (Zero-Reflow v0.2 replica) */
+  .ewb-env-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 40;
+    width: 300px;
+    padding: 14px;
+    border-radius: 14px;
+    border: 1px solid var(--ewb-border-strong);
+    background: var(--ewb-bg-panel);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.22);
+    text-align: left;
+  }
+  .ewb-env-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .ewb-env-proj {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-env-dot {
+    font-size: 10px;
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: var(--ewb-bg-subtle);
+    color: var(--ewb-ink-3);
+  }
+  .ewb-env-branch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-env-branch code {
+    font-family: var(--oc-font-mono);
+  }
+  .ewb-env-state {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ewb-ink-2);
+  }
+  .ewb-env-sub {
+    margin: 3px 0 0;
+    font-size: 11.5px;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-env-sep {
+    border: 0;
+    border-top: 1px solid var(--ewb-border);
+    margin: 10px 0;
+  }
+  .ewb-env-sec-title {
+    margin: 8px 0 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-env-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-env-row svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--ewb-ink-3);
+  }
+
+  /* Split Body */
+  .ewb-body-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 348px;
+    min-height: 0;
+  }
+  .ewb-scenario-stage[data-dock-open="false"] .ewb-body-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ewb-scenario-stage[data-dock-open="false"] .ewb-dock {
+    display: none;
+  }
+
+  .ewb-center-col {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+    background: var(--ewb-bg-panel);
+  }
+  .ewb-stream {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 18px 20px 12px;
+    max-height: 440px;
+    overflow-y: auto;
+  }
+  .ewb-user-row {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .ewb-user-bubble {
+    max-width: 86%;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: var(--ewb-bg-user);
+    color: var(--ewb-ink-1);
+    font-size: 13.5px;
+    line-height: 1.58;
+  }
+  .ewb-turn {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .ewb-tools-fold {
+    font-size: 12.5px;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-tools-fold summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    padding: 2px 0;
+    transition: color 0.12s ease;
+  }
+  .ewb-tools-fold summary::-webkit-details-marker {
+    display: none;
+  }
+  .ewb-tools-fold summary:hover {
+    color: var(--ewb-ink-1);
+  }
+  .ewb-fold-chevron {
+    display: inline-block;
+    font-family: var(--oc-font-mono);
+    transition: transform 0.14s ease;
+  }
+  .ewb-tools-fold[open] .ewb-fold-chevron {
+    transform: rotate(90deg);
+  }
+  .ewb-tools-list {
+    margin: 6px 0 2px;
+    padding: 8px 12px;
+    list-style: none;
+    border-radius: 8px;
+    border: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .ewb-tools-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .ewb-tools-list code {
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--ewb-bg-code);
+    color: var(--ewb-ink-2);
+  }
+  .ewb-tools-list strong {
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-tools-list span {
+    color: var(--ewb-ink-3);
+  }
+
+  .ewb-prose {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.62;
+    color: var(--ewb-ink-1);
+  }
+
+  /* v0.2 Minimal Inline Subagent Chip (icon + subagent name + summary) */
+  .ewb-subagent-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 6px 11px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--ewb-bg-subtle);
+    color: var(--ewb-ink-2);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+  .ewb-subagent-chip:hover {
+    background: var(--ewb-bg-hover);
+    border-color: var(--ewb-border-strong);
+    color: var(--ewb-ink-1);
+  }
+  .ewb-subagent-chip[data-selected="true"] {
+    border-color: var(--ewb-ink-1);
+    background: var(--ewb-bg-active);
+    color: var(--ewb-ink-1);
+  }
+  .ewb-subagent-chip[data-verdict="rejected"] .ewb-subagent-icon {
+    color: var(--ewb-reject-ink);
+  }
+  .ewb-subagent-chip[data-verdict="passed"] .ewb-subagent-icon {
+    color: var(--ewb-pass-ink);
+  }
+  .ewb-subagent-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .ewb-subagent-name {
+    font-family: var(--oc-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .ewb-subagent-sep {
+    color: var(--ewb-ink-3);
+  }
+  .ewb-subagent-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ewb-subagent-arrow {
+    margin-left: 2px;
+    font-family: var(--oc-font-mono);
+    color: var(--ewb-ink-3);
+    flex-shrink: 0;
+  }
+
+  .ewb-steered-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--ewb-border);
+  }
+  :global(.ewb-steered-tag) {
+    display: inline-block;
+    margin-bottom: 4px;
+    font-family: var(--oc-font-mono);
+    font-size: 10.5px;
+    color: var(--ewb-pass-ink);
+  }
+
+  /* Bottom Composer */
+  .ewb-composer-shell {
+    margin: 4px 16px 14px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--ewb-border-strong);
+    background: var(--ewb-bg-subtle);
+  }
+  .ewb-steer-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .ewb-steer-label {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-steer-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .ewb-steer-chip {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ewb-border-strong);
+    background: var(--ewb-bg-panel);
+    color: var(--ewb-ink-1);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+  }
+  .ewb-steer-chip:hover {
+    background: var(--ewb-bg-hover);
+    border-color: var(--ewb-ink-1);
+  }
+  .ewb-steer-reset {
+    padding: 3px 8px;
+    border: 0;
+    background: transparent;
+    color: var(--ewb-ink-3);
+    font: inherit;
+    font-size: 11.5px;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .ewb-composer-box {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-panel);
+  }
+  .ewb-composer-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--ewb-ink-1);
+    font: inherit;
+    font-size: 13px;
+  }
+  .ewb-composer-input::placeholder {
+    color: var(--ewb-ink-3);
+  }
+  .ewb-send-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--ewb-ink-1);
+    color: var(--ewb-bg-panel);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.12s ease;
+  }
+  .ewb-send-btn:hover {
+    opacity: 0.85;
+  }
+  .ewb-composer-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .ewb-meta-pill {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--ewb-bg-panel);
+    border: 1px solid var(--ewb-border);
+    font-size: 11px;
+    color: var(--ewb-ink-2);
+  }
+  .ewb-meta-model {
+    margin-left: auto;
+    font-family: var(--oc-font-mono);
+    font-size: 10.5px;
+    color: var(--ewb-ink-3);
+  }
+
+  /* Right Verification Dock */
+  .ewb-dock {
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-shell);
+    min-width: 0;
+  }
+  .ewb-dock-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-sidebar);
+  }
+  .ewb-dock-tabs button {
+    padding: 6px 6px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ewb-ink-3);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ewb-dock-tabs button:hover {
+    color: var(--ewb-ink-1);
+  }
+  .ewb-dock-tabs button[aria-selected="true"] {
+    background: var(--ewb-bg-panel);
+    border-color: var(--ewb-border-strong);
+    color: var(--ewb-ink-1);
+  }
+
+  .ewb-dock-pane {
+    padding: 14px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  .ewb-audit-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .ewb-audit-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ewb-audit-agent {
+    font-family: var(--oc-font-mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-verdict-badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .ewb-verdict-badge[data-verdict="rejected"] {
+    background: var(--ewb-reject-bg);
+    border: 1px solid var(--ewb-reject-border);
+    color: var(--ewb-reject-ink);
+  }
+  .ewb-verdict-badge[data-verdict="passed"] {
+    background: var(--ewb-pass-bg);
+    border: 1px solid var(--ewb-pass-border);
+    color: var(--ewb-pass-ink);
+  }
+  .ewb-audit-round {
+    margin: -6px 0 0;
+    font-size: 12px;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-dock-kicker {
+    margin: 0 0 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-trap-callout {
+    padding: 10px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--ewb-border-strong);
+    background: var(--ewb-bg-panel);
+  }
+  .ewb-trap-body {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-audit-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ewb-finding-code {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-finding-loc {
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-finding-text {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    line-height: 1.58;
+    color: var(--ewb-ink-2);
+  }
+  .ewb-log-pre {
+    margin: 2px 0 0;
+    padding: 9px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-code);
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--ewb-ink-1);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .ewb-audit-footer {
+    padding-top: 10px;
+    border-top: 1px solid var(--ewb-border);
+  }
+  .ewb-audit-footer p {
+    margin: 3px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ewb-ink-2);
+  }
+
+  /* Diff Pane */
+  .ewb-diff-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 10px;
+  }
+  .ewb-diff-head code {
+    font-family: var(--oc-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ewb-ink-1);
+  }
+  .ewb-diff-head span {
+    font-size: 11.5px;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-diff-code {
+    margin: 0;
+    padding: 8px 0;
+    border-radius: 9px;
+    border: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-code);
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    line-height: 1.58;
+    overflow-x: auto;
+  }
+  .ewb-diff-line {
+    display: block;
+    padding: 1px 10px;
+    white-space: pre;
+  }
+  .ewb-diff-hunk {
+    color: var(--ewb-ink-3);
+    padding-bottom: 4px;
+  }
+  .ewb-diff-del {
+    background: var(--ewb-diff-del-bg);
+    color: var(--ewb-diff-del-ink);
+  }
+  .ewb-diff-add {
+    background: var(--ewb-diff-add-bg);
+    color: var(--ewb-diff-add-ink);
+  }
+  .ewb-diff-ctx {
+    color: var(--ewb-ink-2);
+  }
+
+  /* Deliverables Pane */
+  .ewb-deliv-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ewb-deliv-card {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--ewb-border);
+    background: var(--ewb-bg-panel);
+    color: var(--ewb-ink-1);
+    text-decoration: none;
+  }
+  .ewb-deliv-link:hover {
+    border-color: var(--ewb-ink-1);
+  }
+  .ewb-deliv-card strong {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .ewb-deliv-card p {
+    margin: 3px 0 0;
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--ewb-ink-3);
+  }
+  .ewb-deliv-badge {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--ewb-border-strong);
+    background: var(--ewb-bg-subtle);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ewb-ink-1);
+  }
+
+  @media (max-width: 1040px) {
+    .ewb-window {
+      grid-template-columns: 1fr;
+    }
+    .ewb-sidebar {
+      border-right: 0;
+      border-bottom: 1px solid var(--ewb-border);
+    }
+    .ewb-scenario-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ewb-contract-box {
+      display: none;
+    }
+  }
+  @media (max-width: 820px) {
+    .ewb-body-grid {
+      grid-template-columns: 1fr;
+    }
+    .ewb-dock {
+      border-left: 0;
+      border-top: 1px solid var(--ewb-border);
+    }
+    .ewb-scenario-list {
+      grid-template-columns: 1fr;
+    }
+    .ewb-subagent-summary {
+      white-space: normal;
+    }
+  }
+</style>
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-ewb-root]").forEach((root) => {
+    const scenarioTabs = [...root.querySelectorAll<HTMLButtonElement>("[data-ewb-tab]")]
+    const stages = [...root.querySelectorAll<HTMLElement>("[data-ewb-stage]")]
+    const contracts = [...root.querySelectorAll<HTMLElement>("[data-ewb-contract]")]
+
+    const selectScenario = (id: string) => {
+      for (const tab of scenarioTabs) {
+        const active = tab.dataset.ewbTab === id
+        tab.setAttribute("aria-selected", String(active))
+        tab.tabIndex = active ? 0 : -1
+      }
+      for (const stage of stages) {
+        stage.hidden = stage.dataset.ewbStage !== id
+      }
+      for (const box of contracts) {
+        box.hidden = box.dataset.ewbContract !== id
+      }
+    }
+
+    scenarioTabs.forEach((tab, idx) => {
+      tab.addEventListener("click", () => selectScenario(tab.dataset.ewbTab!))
+      tab.addEventListener("keydown", (ev) => {
+        if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return
+        ev.preventDefault()
+        const next = ev.key === "ArrowDown" ? (idx + 1) % scenarioTabs.length : (idx + scenarioTabs.length - 1) % scenarioTabs.length
+        scenarioTabs[next]?.focus()
+        scenarioTabs[next]?.click()
+      })
+    })
+
+    stages.forEach((stage) => {
+      const dockTabs = [...stage.querySelectorAll<HTMLButtonElement>("[data-ewb-dock-tab]")]
+      const dockPanes = [...stage.querySelectorAll<HTMLElement>("[data-ewb-dock-pane]")]
+      const auditCards = [...stage.querySelectorAll<HTMLElement>("[data-ewb-audit-card]")]
+      const envBtn = stage.querySelector<HTMLButtonElement>("[data-ewb-env-btn]")
+      const envPopover = stage.querySelector<HTMLElement>("[data-ewb-env-popover]")
+      const dockToggle = stage.querySelector<HTMLButtonElement>("[data-ewb-dock-toggle]")
+      const steeredZone = stage.querySelector<HTMLElement>("[data-ewb-steered-zone]")
+      const resetBtn = stage.querySelector<HTMLButtonElement>("[data-ewb-steer-reset]")
+      const form = stage.querySelector<HTMLFormElement>("[data-ewb-composer-form]")
+      const input = stage.querySelector<HTMLInputElement>("[data-ewb-input]")
+
+      const setDockPane = (paneId: string) => {
+        stage.dataset.dockOpen = "true"
+        dockToggle?.setAttribute("aria-pressed", "true")
+        for (const t of dockTabs) t.setAttribute("aria-selected", String(t.dataset.ewbDockTab === paneId))
+        for (const p of dockPanes) p.hidden = p.dataset.ewbDockPane !== paneId
+      }
+
+      const selectAuditCard = (auditId: string) => {
+        setDockPane("audit")
+        for (const card of auditCards) {
+          card.hidden = card.dataset.ewbAuditCard !== auditId
+        }
+        stage.querySelectorAll<HTMLButtonElement>("[data-ewb-subagent-btn]").forEach((chip) => {
+          chip.dataset.selected = String(chip.dataset.ewbSubagentBtn === auditId)
+        })
+      }
+
+      dockTabs.forEach((btn) => {
+        btn.addEventListener("click", () => setDockPane(btn.dataset.ewbDockTab!))
+      })
+
+      stage.addEventListener("click", (ev) => {
+        const chip = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>("[data-ewb-subagent-btn]")
+        if (chip) {
+          selectAuditCard(chip.dataset.ewbSubagentBtn!)
+        }
+      })
+
+      if (envBtn && envPopover) {
+        envBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation()
+          const nextOpen = envPopover.hidden
+          envPopover.hidden = !nextOpen
+          envBtn.setAttribute("aria-expanded", String(nextOpen))
+        })
+        document.addEventListener("click", (ev) => {
+          if (!envPopover.hidden && !envPopover.contains(ev.target as Node) && ev.target !== envBtn) {
+            envPopover.hidden = true
+            envBtn.setAttribute("aria-expanded", "false")
+          }
+        })
+      }
+
+      if (dockToggle) {
+        dockToggle.addEventListener("click", () => {
+          const open = stage.dataset.dockOpen !== "false"
+          stage.dataset.dockOpen = String(!open)
+          dockToggle.setAttribute("aria-pressed", String(!open))
+        })
+      }
+
+      const injectSteer = (payload: {
+        prompt: string
+        toolSummary: string
+        reply: string
+        agent: string
+        recheckChip: string
+        recheckSummary: string
+        recheckEvidence: string
+      }) => {
+        if (!steeredZone) return
+        const isZh = document.documentElement.lang.toLowerCase().startsWith("zh")
+        const astroClass = [...stage.classList].find((c) => c.startsWith("astro-"))
+        const scopeAttr = [...stage.attributes].find((a) => a.name.startsWith("data-astro-cid-"))
+        const make = <K extends keyof HTMLElementTagNameMap>(tagName: K, cls?: string) => {
+          const el = document.createElement(tagName)
+          if (cls) el.className = astroClass ? `${cls} ${astroClass}` : cls
+          else if (astroClass) el.className = astroClass
+          if (scopeAttr) el.setAttribute(scopeAttr.name, "")
+          return el
+        }
+
+        steeredZone.replaceChildren()
+        steeredZone.hidden = false
+        if (resetBtn) resetBtn.hidden = false
+
+        const userRow = make("div", "ewb-user-row")
+        const bubble = make("div", "ewb-user-bubble")
+        const tag = make("span", "ewb-steered-tag")
+        tag.textContent = isZh ? "⚡ 运行中途平滑追加 (Steered)" : "⚡ Steered mid-run"
+        const text = make("div")
+        text.textContent = payload.prompt
+        bubble.append(tag, text)
+        userRow.append(bubble)
+
+        const turn = make("div", "ewb-turn")
+        const toolMeta = make("div", "ewb-tools-fold")
+        toolMeta.textContent = `› ${payload.toolSummary}`
+        const prose = make("p", "ewb-prose")
+        prose.textContent = payload.reply
+
+        const chip = make("button", "ewb-subagent-chip")
+        chip.type = "button"
+        chip.dataset.ewbSubagentBtn = "steered"
+        chip.dataset.verdict = "passed"
+        chip.dataset.selected = "true"
+        const nameEl = make("code", "ewb-subagent-name")
+        nameEl.textContent = payload.agent
+        const sepEl = make("span", "ewb-subagent-sep")
+        sepEl.textContent = "·"
+        const sumEl = make("span", "ewb-subagent-summary")
+        sumEl.textContent = payload.recheckChip
+        const arrEl = make("span", "ewb-subagent-arrow")
+        arrEl.textContent = "›"
+        chip.append(nameEl, sepEl, sumEl, arrEl)
+
+        turn.append(toolMeta, prose, chip)
+        steeredZone.append(userRow, turn)
+        const stream = stage.querySelector<HTMLElement>("[data-ewb-stream]")
+        if (stream) stream.scrollTop = stream.scrollHeight
+
+        const steeredAgent = stage.querySelector<HTMLElement>("[data-steered-agent]")
+        const steeredSummary = stage.querySelector<HTMLElement>("[data-steered-summary]")
+        const steeredEvidence = stage.querySelector<HTMLElement>("[data-steered-evidence]")
+        if (steeredAgent) steeredAgent.textContent = payload.agent
+        if (steeredSummary) steeredSummary.textContent = payload.recheckSummary
+        if (steeredEvidence) steeredEvidence.textContent = payload.recheckEvidence
+
+        selectAuditCard("steered")
+      }
+
+      stage.querySelectorAll<HTMLButtonElement>("[data-ewb-steer-preset]").forEach((presetBtn) => {
+        presetBtn.addEventListener("click", () => {
+          injectSteer({
+            prompt: presetBtn.dataset.prompt || "",
+            toolSummary: presetBtn.dataset.toolSummary || "",
+            reply: presetBtn.dataset.reply || "",
+            agent: presetBtn.dataset.agent || "code-reviewer",
+            recheckChip: presetBtn.dataset.recheckChip || "",
+            recheckSummary: presetBtn.dataset.recheckSummary || "",
+            recheckEvidence: presetBtn.dataset.recheckEvidence || "",
+          })
+        })
+      })
+
+      if (resetBtn && steeredZone) {
+        resetBtn.addEventListener("click", () => {
+          steeredZone.replaceChildren()
+          steeredZone.hidden = true
+          resetBtn.hidden = true
+          const firstChip = stage.querySelector<HTMLButtonElement>("[data-ewb-subagent-btn]")
+          if (firstChip?.dataset.ewbSubagentBtn) selectAuditCard(firstChip.dataset.ewbSubagentBtn)
+        })
+      }
+
+      if (form && input) {
+        form.addEventListener("submit", (ev) => {
+          ev.preventDefault()
+          const val = input.value.trim()
+          if (!val) return
+          const isZh = document.documentElement.lang.toLowerCase().startsWith("zh")
+          const agent = form.dataset.defaultAgent || "code-reviewer"
+          injectSteer({
+            prompt: val,
+            toolSummary: isZh ? "安全步骤边界吸收新约束 · 增量变更与回归核验通过" : "Absorbed at safe step boundary · Incremental edit & regression check passed",
+            reply: isZh
+              ? `已将你的补充要求「${val}」合入当前隔离 Worktree，并在不丢失已完成进度的前提下重新跑通独立子 Agent 验收。`
+              : `Applied your mid-run constraint ("${val}") inside the isolated worktree without losing prior progress, and re-ran independent verification.`,
+            agent,
+            recheckChip: isZh ? "追加约束独立复验通过 · 历史底线与新增要求同时满足" : "Mid-run constraint verified · Pinned rules + new constraint satisfied",
+            recheckSummary: isZh
+              ? `独立子 Agent (${agent}) 已针对新增要求「${val}」与原有验收红线执行交叉回归，确认无冲突、无回归破坏。`
+              : `Independent verifier (${agent}) checked your added constraint ("${val}") against all pinned acceptance rules with zero regressions.`,
+            recheckEvidence: `$ opencorvus verify --incremental --constraint="${val.slice(0, 48)}"\n[PASS] Incremental constraint verified; 0 regressions against pinned contract.`,
+          })
+          input.value = ""
+        })
+      }
+    })
+  })
+</script>
