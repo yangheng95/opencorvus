@@ -686,3 +686,14 @@
 ### 第五十九轮验证
 
 - 重建并重开真实会话，十件混排原消息的单个错误从全宽约 76 像素高降为约 36 像素高的单行，重名附件保留“5 · transport.png”。点名称、展开诊断、关闭后文件仍在 y≈515，下载按钮始终独立，原件读取返回 200。同名四图历史的第二个错误项与正常单据同行，后两项顺序正确，完整方向和边缘可见。界面类型、双语、样式、文档、索引、构建和公开面通过。此时独立后端类型检查仍报另一批未完成的 agent-loop.ts 类型引用，未将并行修改包含在提交中。
+
+## 第六十轮 Recall 与实施方案
+
+- 继续用户要求的循环可靠性、可见页面与剩余检查。已读 03-control、06-provider、第五十九轮及并行前缀调整，检索全仓 toolChoice、wrapModel、AgentLoop、SessionPrompt 入口、工具调用归一、流式错误与终态判定。前次普通二步、工具、输入回归共 21 项通过，未覆盖服务端违反禁用工具约束的响应。
+- 在隔离项目让 coding 仅有 1 步，受控流收到明确的 none 和 18 个工具定义，直接返回有效 read。真实处理器把工具标为 completed，保存项目样本和 source-file，结束原因 tool-calls，提示 completed without a durable reply。此为受控异常流复现，尚无证据表明 Sol 在本轮发过异常帧。保留工具表可复用前缀，但请求的选择约束在响应侧未检查。第一阶段移除 execute 只推迟了执行，正常第二阶段仍运行，且普通工具步无法结算本轮输入。
+- 按实际请求参数在 ProviderLLM 共用流入口校验明确禁用工具时的输入、调用及工具结束帧，早于工具参数修复和登记。转换为已有规范的不可重试协议错误，保留已输出正文和本轮关联，在原会话用下一次输入继续。检查有工具的普通步、结构化编码、单步收尾、取消和再入。该边界按请求独立，覆盖会话、任务与 Mission（任务组）经共享执行器发出的请求，并检查无工具调用路径。原有持久化回复、重试恢复、跨项目和串并行调度遵照原契约，不新设状态、消息、表或策略。核验后端正向回归、文档、类型及真实 Sol 合规流。
+
+### 第六十轮验证
+
+- 同一异常流重放，从真实 read 完成、缺失持久回复，变为原助手 finish=error、APIError、isRetryable=false、响应体 tool_choice_violation。新增会话回归覆盖直接 read、带 providerExecuted 的参数起始帧、已发送部分正文后异常 tool-calls 结束、下一次正常输入得到 Recovered。第一次提取测试共用配置时仍写死两步，已修正为实参。重新完整执行 agent-loop、session-loop-provider-tool-input、sota-harness-alignment、provider-stream-error、sota-harness-context-parallel-patch、sota-harness-deep-overhaul 和 structured-output-base-budget 七文件 51 项通过。文档、架构索引、后端类型及模块拓扑通过。
+- 隔离开发服务的底层、目录和实际响应均为 openai/gpt-6.2-sol。在 A69 项目上临时配置 chat.steps=2，通过可见侧聊读取新单据 A83，读取后汇总黄山、FT-68153、1047 件，7.797 秒。A84 在同一侧聊重新读取主对话四张同名图，按序为渤海 J1B57 9488、不可读、滇池 K4V39 9237、汉江 P7C23 6994，10.737 秒。两次各两步，第二步正常 stop。临时配置已撤销。受控异常流与真实合规流分别取证。

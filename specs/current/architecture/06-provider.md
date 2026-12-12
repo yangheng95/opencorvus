@@ -285,6 +285,8 @@ SDK 命名空间映射，辅助调用不得使用空选项遗漏 `store` 等服�
 流式输出，替换整个 `streamText` 返回值只能验证局部消费行为。
 
 原生 OpenAI / Azure OpenAI 与 Anthropic、Google Gemini、OpenAI-Compatible 统一采用两阶段原生并行 function-call 架构：Phase 1（`projectWireToolsForStream`）在流式传输期间剥离本地 `.execute` 回调以保证流内零副作用与安全重试，Phase 2（`ToolTurnExecutionCoordinator`）在流正常结束后并发执行只读观察工具并按 FIFO 顺序独占串行化写文件与进程副作用工具；参数转换层保留模型/调用方显式配置的 `parallelToolCalls`，不再强制下发 `parallelToolCalls: false` 或单步单直接调用提示词。当多步循环到达 `maxSteps` 汇总步且无 `StructuredOutput` 编码器时，保持 Byte-0 `tools` 数组原样不变并下发 `toolChoice: "none"` 以保护整段会话 KV Cache 前缀。Provider-bound schema 继续作为 best-effort function definition，并由 canonical Zod schema 在执行前完成最终校验与默认值 materialization。
+
+当本次实际请求明确指定 `toolChoice: "none"`，`ProviderLLM.wrapModel` 在解析工具参数前拒绝工具输入、调用、结果、审批或单独的 `tool-calls` 结束帧。当前助手保留已输出的正文，并以不可重试的 `APIError`（`tool_choice_violation`）结束本次输入。后续请求独立判断。结构化响应编码器仍按本次声明的工具执行。
 对象联合的提供方物化沿同一个数据入口处理：递归读取anyOf/oneOf的对象叶候选，本地引用始终对原声明根解析，路径内递归联合不会无限展开。原约束已接受的值保持原样；其余候选只消除可选非空属性的null占位，以及封闭对象中已知兄弟分支属性的null占位，保留开放对象额外数据与所有实际非空字段。候选必须通过原根完整联合约束；仅接受能保留所有其他有效候选字段和值的结果，相同结果等价。无有效候选或删除结果互不包含时交回原输入，由原规范校验器返回错误，不按常量或分支顺序猜选。真实可空字面值保持为null。发布电子表格的字面值/公式单元格使用此明确联合声明，不依靠提供方不可见的跨字段自定义校验。
 可选属性对null的完整约束由schema-nullability的同一判定提供给投影和执行物化。布尔schema直接按定义处理；明确非空类型且无引用或nullable扩展时直接判定排除null；其余由现有Ajv按原根JSON Pointer编译子约束并验证null，覆盖const、enum、无约束和组合条件。完整联合候选复用同一个原根编译上下文验证值；在同一输入位置循环引用的联合明确报schema错误，推进到子输入值的正常递归保持有效。原根按声明的draft-07/2019-09/2020-12选择对应验证器，本地引用保持原作用域；弱根上下文缓存一次树处理中的编译和节点结果，不保证每次重新转换得到的schema对象跨调用命中。判定不强制类型、不写默认值或修改数据，完整规范工具校验继续拥有最终错误合同。
 

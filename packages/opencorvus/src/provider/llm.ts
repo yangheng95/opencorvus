@@ -23,7 +23,7 @@
  *   - `baseHeaders(model, stickyKey?)` — default request headers. Used by
  *     `session/llm.ts:170`.
  */
-import { wrapLanguageModel } from "ai"
+import { StreamProviderError, wrapLanguageModel } from "ai"
 import type {
   LanguageModelV4CallOptions,
   LanguageModelV4Content,
@@ -110,15 +110,42 @@ export namespace ProviderLLM {
     stream: LanguageModelV4StreamResult["stream"],
     params: LanguageModelV4CallOptions,
   ): LanguageModelV4StreamResult["stream"] {
+    // A final synthesis can retain the tool definitions for prefix caching.
+    // Check the effective choice before the SDK parses or repairs a call.
+    const toolsDisabled = params.toolChoice?.type === "none"
     const localTools = localFunctionToolNames(params)
-    if (localTools.size === 0) return stream
+    if (!toolsDisabled && localTools.size === 0) return stream
     return stream.pipeThrough(
       new TransformStream<LanguageModelV4StreamPart, LanguageModelV4StreamPart>({
         transform(chunk, controller) {
+          if (toolsDisabled && isToolResponse(chunk)) {
+            throw new StreamProviderError({
+              type: "invalid_response_error",
+              code: "tool_choice_violation",
+              message: "The provider returned a tool response when tool use was disabled for this request.",
+              isRetryable: false,
+            })
+          }
           controller.enqueue(normalizeLocalToolCallPart(chunk, localTools))
         },
       }),
     )
+  }
+
+  function isToolResponse(chunk: LanguageModelV4StreamPart): boolean {
+    switch (chunk.type) {
+      case "tool-input-start":
+      case "tool-input-delta":
+      case "tool-input-end":
+      case "tool-call":
+      case "tool-result":
+      case "tool-approval-request":
+        return true
+      case "finish":
+        return chunk.finishReason.unified === "tool-calls"
+      default:
+        return false
+    }
   }
 
   function normalizeLocalToolCallPart<T extends LanguageModelV4Content | LanguageModelV4StreamPart>(

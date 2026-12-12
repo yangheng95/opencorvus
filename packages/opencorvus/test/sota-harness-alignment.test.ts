@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test"
+import type { LanguageModelV3StreamPart } from "@ai-sdk/provider"
 import { capabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { createHarnessGrantSet } from "@/capability/harness-projection"
@@ -36,6 +37,30 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
+async function configureSynthesis(steps: number) {
+  const ref = { providerID: "openai", modelID: "gpt-sota-kv" }
+  await Config.updateProjectPatch({
+    model: `${ref.providerID}/${ref.modelID}`,
+    agent: { coding: { steps } },
+    provider: {
+      [ref.providerID]: {
+        name: "OpenAI",
+        npm: "@ai-sdk/openai",
+        api: "http://127.0.0.1:1/v1",
+        models: {
+          [ref.modelID]: {
+            name: "GPT SOTA KV",
+            tool_call: true,
+            modalities: { input: ["text"], output: ["text"] },
+            limit: { context: 128_000, output: 4_096 },
+          },
+        },
+      },
+    },
+  })
+  return ref
+}
+
 describe("SOTA Harness Alignment Contracts", () => {
   test("Wave 1: SystemPrompt.sessionCalendar freezes across midnight and SessionLoop preserves single static system[0] through maxSteps final synthesis", async () => {
     await using project = await memoryProject("sota-wave1-kv-prefix")
@@ -55,30 +80,7 @@ describe("SOTA Harness Alignment Contracts", () => {
 
         // Verify real 2-step turn (`steps: 2` -> step 2 is `isLastStep === true`) on @ai-sdk/openai
         // keeps `system[0]` byte-for-byte identical between step 1 and final synthesis step 2.
-        const ref = { providerID: "openai", modelID: "gpt-sota-kv" }
-        await Config.updateProjectPatch({
-          model: `${ref.providerID}/${ref.modelID}`,
-          agent: {
-            coding: {
-              steps: 2,
-            },
-          },
-          provider: {
-            [ref.providerID]: {
-              name: "OpenAI",
-              npm: "@ai-sdk/openai",
-              api: "http://127.0.0.1:1/v1",
-              models: {
-                [ref.modelID]: {
-                  name: "GPT SOTA KV",
-                  tool_call: true,
-                  modalities: { input: ["text"], output: ["text"] },
-                  limit: { context: 128_000, output: 4_096 },
-                },
-              },
-            },
-          },
-        })
+        const ref = await configureSynthesis(2)
 
         const samplePath = path.join(project.path, "note.txt")
         await fs.writeFile(samplePath, "sota-kv-note\n")
@@ -177,6 +179,73 @@ describe("SOTA Harness Alignment Contracts", () => {
       },
     })
   }, 30_000)
+
+  test("final synthesis settles disallowed tool responses as protocol errors and accepts the next input", async () => {
+    await using project = await memoryProject("synthesis-tool-choice")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const model = await configureSynthesis(1)
+        const session = await Session.create({ kind: "assistant", title: "Synthesis protocol" })
+        const filePath = path.join(project.path, "note.txt")
+        await fs.writeFile(filePath, "project note")
+        const usage = {
+          inputTokens: { total: 20, noCache: 20, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 5, text: 5, reasoning: 0 },
+        }
+        const textParts = (delta: string): LanguageModelV3StreamPart[] => [
+          { type: "text-start", id: "answer" },
+          { type: "text-delta", id: "answer", delta },
+          { type: "text-end", id: "answer" },
+        ]
+        const ask = async (text: string, chunks: LanguageModelV3StreamPart[], finish: "tool-calls" | "stop") => {
+          using _langSpy = spyOn(Provider, "getLanguage").mockResolvedValue(
+            new MockLanguageModelV3({
+              doStream: async (options) => {
+                expect(options.toolChoice).toEqual({ type: "none" })
+                expect(options.tools?.length).toBeGreaterThan(0)
+                return {
+                  stream: simulateReadableStream({
+                    chunks: [
+                      { type: "stream-start", warnings: [] },
+                      ...chunks,
+                      { type: "finish", finishReason: { unified: finish, raw: finish }, usage },
+                    ],
+                  }),
+                }
+              },
+            }),
+          )
+          return await SessionPrompt.prompt({
+            sessionID: session.id,
+            agent: "coding",
+            author: "user",
+            model,
+            parts: [{ type: "text", text }],
+          })
+        }
+        const violations: LanguageModelV3StreamPart[][] = [
+          [{ type: "tool-call", toolCallId: "call_read", toolName: "read", input: JSON.stringify({ filePath }) }],
+          [{ type: "tool-input-start", id: "draft", toolName: "read", providerExecuted: true }],
+          textParts("Partial answer"),
+        ]
+        for (const chunks of violations) {
+          const reply = await ask("Read note.txt and summarize.", chunks, "tool-calls")
+          expect(reply.info).toMatchObject({ finish: "error", error: { name: "APIError", data: { isRetryable: false } } })
+          if (reply.info.role !== "assistant" || reply.info.error?.name !== "APIError") throw Error("Expected APIError")
+          expect(JSON.parse(reply.info.error.data.responseBody!)).toMatchObject({
+            error: { type: "invalid_response_error", code: "tool_choice_violation" },
+          })
+          if (chunks[0]?.type === "text-start") {
+            expect(reply.parts.find((part) => part.type === "text")).toMatchObject({ text: "Partial answer" })
+          }
+        }
+        const final = await ask("Continue with the available context.", textParts("Recovered"), "stop")
+        expect(final.info).toMatchObject({ finish: "stop" })
+        expect(final.parts.find((part) => part.type === "text")).toMatchObject({ text: "Recovered" })
+      },
+    })
+  }, 60_000)
 
   test("Wave 1: Pre-admission predictive compaction gate schedules compaction before admitting any phantom assistant message row", async () => {
     await using project = await memoryProject("sota-wave1-pre-admission-compact")
