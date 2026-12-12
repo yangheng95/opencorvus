@@ -1,5 +1,9 @@
 # 2026-12 Records
 
+- [项目记忆维护模型归属调查与提示横幅会话区定位修复方案](2026-12-13-project-memory-banner-conversation-placement.md)
+
+- [侧边栏每轮对话完成未读圆点提醒方案](2026-12-13-work-ledger-turn-unread-dot.md)
+
 - [接入最新 OpenCode Auth 模块、扩展多方式认证体系与自定义 API 端点可用性审计修复方案](2026-12-13-opencode-auth-and-custom-endpoints.md)
 
 - [AutomationBench 10-Case Mission 探针评测（`openai/gpt-6.2-sol`）](2026-12-12-automationbench-sol62-mission-probe.md)

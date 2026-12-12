@@ -952,6 +952,9 @@ export function App(props: AppProps) {
                                     <div class="chat-home-composition" id="chatHomeComposition">
                                       <div id="solidChatHomePromptMount" />
                                       <div id="solidChatComposer">
+                                        <Show when={props.primarySurface() === "conversation"}>
+                                          <ProjectMemoryBanner />
+                                        </Show>
                                         {props.composer(openGoalForm, renderGoalHud)}
                                       </div>
                                       <div id="solidChatHomeAfterMount" />
@@ -970,7 +973,14 @@ export function App(props: AppProps) {
                         data-open={String(props.primarySurface() === "mission-board")}
                         data-active={String(props.primarySurface() === "mission-board")}
                       >
-                        <div class="center-workbench-activity mission-board-activity">{props.missionBoard}</div>
+                        <div class="center-workbench-activity mission-board-activity">
+                          <Show when={props.primarySurface() === "mission-board"}>
+                            <div class="memory-banner-board-slot">
+                              <ProjectMemoryBanner />
+                            </div>
+                          </Show>
+                          {props.missionBoard}
+                        </div>
                       </div>
                       <Show when={props.primarySurface() !== "conversation" && !dialogStore.config.open}>
                         <FloatingStatusHud variant="floating" />
@@ -1011,7 +1021,6 @@ export function App(props: AppProps) {
       <div id="connectionBannerHost">
         <ConnectionBanner />
       </div>
-      <ProjectMemoryBanner />
       <div id="commandPaletteHost">
         <CommandPalette
           onNewChat={props.onNewChat}

@@ -8,6 +8,7 @@
 import { createEffect, createMemo, Show } from "solid-js"
 import { formatDuration } from "../utils/time"
 import { AppLog } from "../utils/log"
+import { Icon } from "./ui/Icon"
 import { selectedTaskSseActiveElapsedMs, taskRuntimeActivityKey } from "../services/task-runtime-activity"
 import {
   workLedgerPresentationLabel,
@@ -96,6 +97,7 @@ export function TaskStatusHeader(props: { item: () => WorkLedgerItemRow | null }
         title={statusTitle()}
         aria-label={statusTitle()}
       >
+        <Icon name="loading" size="compact" class="task-status-spinner" />
         <span class="status-copy">
           <Show when={labelText()}>
             <span class="status-label" id="statusLabel">

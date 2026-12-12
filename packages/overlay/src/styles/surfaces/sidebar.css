@@ -736,11 +736,53 @@ body .sidebar-header.oc-surface-header {
 }
 
 .project-group[data-project-actions="true"]:hover .project-group-actions,
-.project-group[data-project-actions="true"]:focus-within .project-group-actions,
+.project-group[data-project-actions="true"]:has(.project-group-actions :focus-visible) .project-group-actions,
 .project-group:has(.oc-button[data-ui="project-group-more"][aria-expanded="true"]) .project-group-actions {
   opacity: var(--ui-opacity-full);
   visibility: visible;
   pointer-events: auto;
+}
+
+.project-group-loading-icon,
+.project-group-unread-dot {
+  position: absolute;
+  top: 50%;
+  right: calc(var(--ui-left-rail-project-action-half-size) - calc(9px * var(--ui-scale)));
+  transform: translateY(-50%);
+  display: inline-flex;
+  width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  transition: opacity var(--ui-duration-base) var(--ui-timing-standard);
+}
+
+.project-group-loading-icon {
+  color: var(--text-soft);
+}
+
+.project-group-loading-icon > .oc-icon {
+  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
+}
+
+.project-group-unread-dot::after {
+  content: "";
+  display: block;
+  width: calc(6px * var(--ui-scale));
+  height: calc(6px * var(--ui-scale));
+  border-radius: var(--oc-radius-pill);
+  background: var(--info);
+}
+
+.project-group[data-project-actions="true"]:hover .project-group-loading-icon,
+.project-group[data-project-actions="true"]:has(.project-group-actions :focus-visible) .project-group-loading-icon,
+.project-group:has(.oc-button[data-ui="project-group-more"][aria-expanded="true"]) .project-group-loading-icon,
+.project-group[data-project-actions="true"]:hover .project-group-unread-dot,
+.project-group[data-project-actions="true"]:has(.project-group-actions :focus-visible) .project-group-unread-dot,
+.project-group:has(.oc-button[data-ui="project-group-more"][aria-expanded="true"]) .project-group-unread-dot {
+  opacity: var(--ui-opacity-hidden);
+  pointer-events: none;
 }
 
 .project-group .oc-button[data-ui="project-group-toggle"],

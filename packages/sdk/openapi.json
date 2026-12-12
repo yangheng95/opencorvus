@@ -142420,6 +142420,9 @@
                                 "const": "mission",
                                 "type": "string"
                               },
+                              "lastSettledAt": {
+                                "type": "number"
+                              },
                               "missionID": {
                                 "maxLength": 64,
                                 "minLength": 1,
@@ -142520,6 +142523,9 @@
                                     "kind": {
                                       "const": "task",
                                       "type": "string"
+                                    },
+                                    "lastSettledAt": {
+                                      "type": "number"
                                     },
                                     "missionID": {
                                       "maxLength": 64,
@@ -142653,6 +142659,9 @@
                                 "const": "task",
                                 "type": "string"
                               },
+                              "lastSettledAt": {
+                                "type": "number"
+                              },
                               "missionID": {
                                 "maxLength": 64,
                                 "minLength": 1,
@@ -142743,6 +142752,9 @@
                               "kind": {
                                 "const": "chat",
                                 "type": "string"
+                              },
+                              "lastSettledAt": {
+                                "type": "number"
                               },
                               "pinned": {
                                 "type": "boolean"
@@ -142934,6 +142946,9 @@
                                 "const": "mission",
                                 "type": "string"
                               },
+                              "lastSettledAt": {
+                                "type": "number"
+                              },
                               "missionID": {
                                 "maxLength": 64,
                                 "minLength": 1,
@@ -143034,6 +143049,9 @@
                                     "kind": {
                                       "const": "task",
                                       "type": "string"
+                                    },
+                                    "lastSettledAt": {
+                                      "type": "number"
                                     },
                                     "missionID": {
                                       "maxLength": 64,
@@ -143167,6 +143185,9 @@
                                 "const": "task",
                                 "type": "string"
                               },
+                              "lastSettledAt": {
+                                "type": "number"
+                              },
                               "missionID": {
                                 "maxLength": 64,
                                 "minLength": 1,
@@ -143257,6 +143278,9 @@
                               "kind": {
                                 "const": "chat",
                                 "type": "string"
+                              },
+                              "lastSettledAt": {
+                                "type": "number"
                               },
                               "pinned": {
                                 "type": "boolean"
@@ -144038,6 +144062,9 @@
                           "const": "mission",
                           "type": "string"
                         },
+                        "lastSettledAt": {
+                          "type": "number"
+                        },
                         "missionID": {
                           "maxLength": 64,
                           "minLength": 1,
@@ -144138,6 +144165,9 @@
                               "kind": {
                                 "const": "task",
                                 "type": "string"
+                              },
+                              "lastSettledAt": {
+                                "type": "number"
                               },
                               "missionID": {
                                 "maxLength": 64,
@@ -144271,6 +144301,9 @@
                           "const": "task",
                           "type": "string"
                         },
+                        "lastSettledAt": {
+                          "type": "number"
+                        },
                         "missionID": {
                           "maxLength": 64,
                           "minLength": 1,
@@ -144361,6 +144394,9 @@
                         "kind": {
                           "const": "chat",
                           "type": "string"
+                        },
+                        "lastSettledAt": {
+                          "type": "number"
                         },
                         "pinned": {
                           "type": "boolean"

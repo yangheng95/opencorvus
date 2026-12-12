@@ -58,55 +58,64 @@
   --oc-button-border: var(--oc-border-width) solid var(--border);
 }
 
-.memory-banner {
-  position: fixed;
-  bottom: calc(76px * var(--ui-scale));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--ui-z-toast);
+.memory-banner-host {
   display: flex;
-  align-items: center;
-  gap: var(--ui-gap-md);
-  width: min(calc(760px * var(--ui-scale)), calc(100vw - calc(40px * var(--ui-scale))));
-  padding: var(--ui-gap-md) var(--ui-gap-lg);
-  border-radius: var(--oc-radius-medium);
-  border: var(--oc-border-width) solid var(--border-strong);
-  background: var(--dialog-bg);
-  color: var(--text-strong);
-  box-shadow: var(--shadow-lg);
-}
-
-.memory-banner__dot {
-  flex: 0 0 auto;
-  width: calc(9px * var(--ui-scale));
-  height: calc(9px * var(--ui-scale));
-  border-radius: 50%;
-  background: var(--warn);
-}
-
-.memory-banner__content {
-  min-width: 0;
-  flex: 1;
-  display: grid;
+  flex-direction: column;
   gap: var(--ui-gap-xs);
-  font-size: var(--ui-font-body);
+  width: 100%;
+  min-width: 0;
 }
 
-.memory-banner__notice.oc-feedback {
-  padding: 0;
-  border: 0;
-  background: transparent;
+.memory-banner-board-slot {
+  width: min(100%, var(--conversation-message-content-width));
+  max-width: 100%;
+  margin: var(--ui-gap-md) auto 0;
+  padding-inline: var(--ui-gap-lg);
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.memory-banner.oc-feedback {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-gap-sm) var(--ui-gap-md);
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  padding-inline-start: calc(var(--ui-gap-lg) + var(--ui-gap-md));
+  border-radius: var(--oc-radius-medium);
   box-shadow: none;
+  font-size: var(--ui-font-secondary);
 }
 
-.memory-banner__notice .oc-feedback__body {
+.memory-banner.oc-feedback:has(details[open]) {
+  align-items: flex-start;
+}
+
+.memory-banner .oc-feedback__copy {
+  flex: 1 1 calc(240px * var(--ui-scale));
+  gap: var(--ui-gap-3xs);
+}
+
+.memory-banner .oc-feedback__body {
   color: var(--text-muted);
 }
 
-.memory-banner__content .oc-feedback__diagnostic {
+.memory-banner .oc-feedback__actions {
+  align-items: center;
+  gap: var(--ui-gap-xs);
+}
+
+.memory-banner-host .oc-feedback__diagnostic {
   max-block-size: min(calc(96px * var(--ui-scale)), 20vh);
   overflow: auto;
   scrollbar-gutter: stable;
+}
+
+.memory-banner__error.oc-feedback {
+  padding: var(--ui-gap-sm) var(--ui-gap-lg);
+  padding-inline-start: calc(var(--ui-gap-lg) + var(--ui-gap-md));
+  border-radius: var(--oc-radius-medium);
+  box-shadow: none;
+  font-size: var(--ui-font-secondary);
 }
 
 @media (prefers-reduced-motion: reduce) {

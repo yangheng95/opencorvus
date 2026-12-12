@@ -101,10 +101,19 @@
 
 #solidChatComposer > .chat-composer-stack {
   grid-column: 2;
-  grid-row: 1;
   position: relative;
   z-index: 1;
   pointer-events: auto;
+}
+
+#solidChatComposer > .memory-banner-host {
+  grid-column: 2;
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+  width: min(100%, var(--conversation-message-content-width));
+  max-width: 100%;
+  margin: var(--ui-gap-xs) auto var(--ui-gap-xs);
 }
 
 #solidChatComposer::before {
@@ -343,15 +352,20 @@
   z-index: var(--ui-z-raised);
   display: flex;
   flex-direction: column;
+  gap: var(--ui-gap-sm);
   grid-template-columns: none;
   box-sizing: border-box;
   padding-block-end: var(--ui-gap-xs);
   background: transparent;
 }
 
-.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .chat-composer-stack {
+.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .chat-composer-stack,
+.chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer > .memory-banner-host {
   grid-column: auto;
   grid-row: auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
 }
 
 .chat:has(#solidChatHomePromptMount:not(:empty)) #solidChatComposer::before,
@@ -1714,6 +1728,11 @@
 .chat-header-status .chat-task-status {
   display: inline-flex;
   padding: 0;
+}
+
+.chat-task-status .task-status-spinner {
+  color: var(--text-soft);
+  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
 }
 
 .chat-task-status .status-copy {
@@ -3748,6 +3767,10 @@
   height: calc(14px * var(--ui-scale));
   flex: none;
   color: currentColor;
+}
+
+.subagent-progress-card[data-status="running"] .subagent-progress-card__glyph > .oc-icon {
+  animation: oc-spin var(--ui-duration-loop-spin) linear infinite;
 }
 
 .subagent-progress-card__role {

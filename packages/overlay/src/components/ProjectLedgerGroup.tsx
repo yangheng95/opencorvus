@@ -18,6 +18,8 @@ export interface ProjectLedgerGroupProps {
   directory: string
   count: number
   collapsed: boolean
+  hasRunning?: boolean
+  hasUnread?: boolean
   onToggle: () => void
   onSelectProject: (directory: string) => void | Promise<void>
   projectName?: string
@@ -175,6 +177,7 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
       class={className()}
       data-ui={props.dataUi}
       data-collapsed={props.collapsed ? "true" : undefined}
+      data-has-unread={props.collapsed && props.hasUnread ? "true" : undefined}
       data-project-directory={props.directory}
       data-project-actions={hasProjectActions() ? "true" : undefined}
       data-directory-hint={props.directoryHint ? "true" : undefined}
@@ -262,6 +265,26 @@ export function ProjectLedgerGroup(props: ProjectLedgerGroupProps) {
             </Tooltip.Portal>
           </Show>
         </Tooltip.Root>
+        <Show when={props.collapsed && props.hasRunning}>
+          <span
+            class="project-group-loading-icon"
+            data-ui="project-group-loading"
+            role="img"
+            aria-label={t("work_ledger.project_running")}
+            title={t("work_ledger.project_running")}
+          >
+            <Icon name="loading" />
+          </span>
+        </Show>
+        <Show when={props.collapsed && !props.hasRunning && props.hasUnread}>
+          <span
+            class="project-group-unread-dot"
+            data-ui="project-group-unread-dot"
+            role="img"
+            aria-label={t("work_ledger.project_unread")}
+            title={t("work_ledger.project_unread")}
+          />
+        </Show>
         <div class="project-group-actions">
           <Show when={canManageProject()}>
             <DropdownMenu.Root placement="bottom-start" gutter={6} fitViewport>

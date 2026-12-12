@@ -35,7 +35,7 @@ function SubagentProgressCard(props: {
         onClick={open}
       >
         <span class="subagent-progress-card__glyph" data-status={record().status} aria-hidden="true">
-          <Icon name="config-agent-models" size="compact" />
+          <Icon name={record().status === "running" ? "loading" : "config-agent-models"} size="compact" />
         </span>
         <span class="subagent-progress-card__role">
           <SubagentSessionIdentity identity={identity()} />

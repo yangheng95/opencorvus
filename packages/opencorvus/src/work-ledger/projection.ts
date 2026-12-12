@@ -21,9 +21,9 @@ import { Instance } from "@/project/instance"
 import { NotFoundError } from "@/storage/db"
 import { Session } from "@/session"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
-import { SessionTable } from "@/session/session.sql"
+import { MessageTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, eq, sql } from "@/storage/db"
+import { Database, and, eq, inArray, sql } from "@/storage/db"
 import { rightSidebarConversationExperience } from "@/chat/session"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
@@ -44,6 +44,73 @@ type WorkLedgerListValue = z.infer<typeof WorkLedgerList>
 type WorkLedgerArchiveRowValue = z.infer<typeof WorkLedgerArchiveRow>
 type WorkLedgerArchiveListValue = z.infer<typeof WorkLedgerArchiveList>
 
+const TASK_SETTLED_EVENT_TYPES = ["task.settled", "task.stop.settled"] as const
+
+function maxSettledAt(values: readonly (number | undefined)[]): number | undefined {
+  let latest: number | undefined
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      latest = latest === undefined ? value : Math.max(latest, value)
+    }
+  }
+  return latest
+}
+
+function latestSessionSettledAtMap(db: Database.TxOrDb, sessionIDs: readonly string[]): ReadonlyMap<string, number> {
+  const unique = [...new Set(sessionIDs.filter((id) => id.length > 0))]
+  if (unique.length === 0) return new Map()
+  const rows = db
+    .select({
+      sessionID: MessageTable.session_id,
+      settledAt: sql<number | null>`MAX(CAST(json_extract(${MessageTable.data}, '$.time.completed') AS INTEGER))`,
+    })
+    .from(MessageTable)
+    .where(
+      and(
+        inArray(MessageTable.session_id, unique),
+        sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+        sql`json_extract(${MessageTable.data}, '$.time.completed') IS NOT NULL`,
+        sql`json_extract(${MessageTable.data}, '$.summary') IS NOT 1`,
+      ),
+    )
+    .groupBy(MessageTable.session_id)
+    .all()
+  const settled = new Map<string, number>()
+  for (const row of rows) {
+    if (typeof row.settledAt === "number" && Number.isFinite(row.settledAt) && row.settledAt > 0) {
+      settled.set(row.sessionID, row.settledAt)
+    }
+  }
+  return settled
+}
+
+function latestTaskSettledAtMap(db: Database.TxOrDb, taskIDs: readonly string[]): ReadonlyMap<string, number> {
+  const unique = [...new Set(taskIDs.filter((id) => id.length > 0))]
+  if (unique.length === 0) return new Map()
+  const rows = db
+    .select({
+      taskID: ProtocolEventTable.aggregate_id,
+      settledAt: sql<number | null>`MAX(${ProtocolEventTable.emitted_at})`,
+    })
+    .from(ProtocolEventTable)
+    .where(
+      and(
+        eq(ProtocolEventTable.aggregate_type, "task"),
+        inArray(ProtocolEventTable.aggregate_id, unique),
+        inArray(ProtocolEventTable.type, [...TASK_SETTLED_EVENT_TYPES]),
+      ),
+    )
+    .groupBy(ProtocolEventTable.aggregate_id)
+    .all()
+  const settled = new Map<string, number>()
+  for (const row of rows) {
+    if (row.taskID && typeof row.settledAt === "number" && Number.isFinite(row.settledAt) && row.settledAt > 0) {
+      settled.set(row.taskID, row.settledAt)
+    }
+  }
+  return settled
+}
+
 /** The selected reader has its own identity; active sidebar membership is not ownership. */
 export async function readWorkLedgerSelection(input: { kind: "task" | "session"; id: string; directory: string }): Promise<WorkLedgerArchiveRowValue> {
   const unavailable = () => new NotFoundError({ message: "Selected Work Ledger item is unavailable in this Project and directory." })
@@ -52,14 +119,25 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
     if (input.kind === "task") {
       const task = findTask(input.id)
       if (!task || task.project_id !== Instance.project.id) throw unavailable()
-      const row = workLedgerTaskFromTaskID(task.id, pending)
+      const row = workLedgerTaskFromTaskID(task.id, pending, latestTaskSettledAtMap(db, [task.id]))
       if (!Project.samePath(row.directory, input.directory)) throw unavailable()
       return row
     }
     const session = Session.readLiveInTransaction(db, { sessionID: input.id, projectID: Instance.project.id })
     if (!Project.samePath(session.directory, input.directory)) throw unavailable()
-    if (session.kind === "mission") return workLedgerMissionFromSession(session, pending)
-    if (rightSidebarConversationExperience(session)) return workLedgerChatFromSession(session)
+    if (session.kind === "mission") {
+      const record = missionRecord(missionSessionFromInfo(session))
+      return workLedgerMissionFromRecord(
+        session,
+        record,
+        pending,
+        latestSessionSettledAtMap(db, [record.sessionID]),
+        latestTaskSettledAtMap(db, record.tasks.map((task) => task.id)),
+      )
+    }
+    if (rightSidebarConversationExperience(session)) {
+      return workLedgerChatFromSession(session, latestSessionSettledAtMap(db, [session.id]))
+    }
     throw unavailable()
   })
 }
@@ -111,7 +189,9 @@ function workLedgerTaskFromMissionTask(
   task: MissionTaskProjectionValue,
   mission: { missionID: string; sessionID: string },
   pendingInteractions: ReadonlyMap<string, number>,
+  taskSettledAt: ReadonlyMap<string, number>,
 ) {
+  const lastSettledAt = taskSettledAt.get(task.id)
   return WorkLedgerTaskRow.parse({
     kind: "task",
     id: task.id,
@@ -121,6 +201,7 @@ function workLedgerTaskFromMissionTask(
     created: task.created,
     started: task.started,
     updated: task.updated,
+    ...(lastSettledAt !== undefined ? { lastSettledAt } : {}),
     pinned: task.pinned,
     cancellationStatus: task.cancellationStatus,
     activityStatus: task.activityStatus,
@@ -133,12 +214,17 @@ function workLedgerTaskFromMissionTask(
   })
 }
 
-function workLedgerTaskFromTaskID(taskID: string, pendingInteractions: ReadonlyMap<string, number>) {
+function workLedgerTaskFromTaskID(
+  taskID: string,
+  pendingInteractions: ReadonlyMap<string, number>,
+  taskSettledAt: ReadonlyMap<string, number>,
+) {
   const task = findTask(taskID)
   if (!task) throw new Error(`Work Ledger task candidate missing task row: ${taskID}`)
   const item = listTaskRows([task])[0]
   if (!item) throw new Error(`Work Ledger task candidate missing task projection: ${taskID}`)
   const binding = missionTaskBinding(task)
+  const lastSettledAt = taskSettledAt.get(task.id)
   return WorkLedgerTaskRow.parse({
     kind: "task",
     id: task.id,
@@ -148,6 +234,7 @@ function workLedgerTaskFromTaskID(taskID: string, pendingInteractions: ReadonlyM
     created: task.time_created,
     started: task.time_started,
     updated: task.time_updated,
+    ...(lastSettledAt !== undefined ? { lastSettledAt } : {}),
     pinned: task.time_pinned !== null,
     cancellationStatus: task.stopping ? "cancelling" : "none",
     activityStatus: task.activity_status,
@@ -165,18 +252,25 @@ function workLedgerTaskFromTaskID(taskID: string, pendingInteractions: ReadonlyM
   })
 }
 
-function workLedgerMissionFromSession(
+function workLedgerMissionFromRecord(
   session: Session.Info,
+  record: ReturnType<typeof missionRecord>,
   pendingInteractions: ReadonlyMap<string, number>,
+  sessionSettledAt: ReadonlyMap<string, number>,
+  taskSettledAt: ReadonlyMap<string, number>,
 ) {
-  const record = missionRecord(missionSessionFromInfo(session))
   const tasks = record.tasks.map((task) =>
     workLedgerTaskFromMissionTask(
       task,
       { missionID: record.missionID, sessionID: record.sessionID },
       pendingInteractions,
+      taskSettledAt,
     ),
   )
+  const lastSettledAt = maxSettledAt([
+    sessionSettledAt.get(record.sessionID),
+    ...tasks.map((task) => task.lastSettledAt),
+  ])
   return WorkLedgerMissionRow.parse({
     kind: "mission",
     id: record.missionID,
@@ -188,6 +282,7 @@ function workLedgerMissionFromSession(
     created: record.created,
     started: record.created,
     updated: record.updated,
+    ...(lastSettledAt !== undefined ? { lastSettledAt } : {}),
     pinned: session.time.pinned !== undefined,
     archived: record.archived,
     interruptible: record.interruptible,
@@ -199,9 +294,10 @@ function workLedgerMissionFromSession(
   })
 }
 
-function workLedgerChatFromSession(session: Session.Info) {
+function workLedgerChatFromSession(session: Session.Info, sessionSettledAt: ReadonlyMap<string, number>) {
   const experience = rightSidebarConversationExperience(session)
   if (!experience) throw new Error(`Work Ledger conversation candidate ${session.id} is missing its experience`)
+  const lastSettledAt = sessionSettledAt.get(session.id)
   return WorkLedgerChatRow.parse({
     kind: "chat",
     experience,
@@ -212,6 +308,7 @@ function workLedgerChatFromSession(session: Session.Info) {
     created: session.time.created,
     started: session.time.created,
     updated: session.time.updated,
+    ...(lastSettledAt !== undefined ? { lastSettledAt } : {}),
     pinned: session.time.pinned !== undefined,
     archived: session.time.archived,
     status: chatStatus(session.id),
@@ -395,41 +492,65 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
   )
 }
 
-function workLedgerRowFromCandidate(
-  db: Database.TxOrDb,
-  candidate: WorkLedgerTopRowCandidate,
-  pendingInteractions: ReadonlyMap<string, number>,
-) {
-  // Exhaustive on purpose. The `task` arm used to be an unconditional fallback
-  // after three `if`s, so a fifth candidate kind added to the UNION query would
-  // have compiled and then been read as a Task — surfacing as a missing Task
-  // projection error about something else entirely. `kind` here is a plain
-  // literal union rather than a zod union, so `never` is what makes the compiler
-  // ask.
-  switch (candidate.kind) {
-    case "project":
-      return workLedgerProjectFromCandidate(candidate)
-    case "mission":
-      if (!candidate.sessionID) throw new Error(`Work Ledger Mission ${candidate.id} has no Session identity`)
-      return workLedgerMissionFromSession(Session.readLiveInTransaction(db, { sessionID: candidate.sessionID }), pendingInteractions)
-    case "chat":
-      return workLedgerChatFromSession(Session.readLiveInTransaction(db, { sessionID: candidate.id }))
-    case "task":
-      return workLedgerTaskFromTaskID(candidate.id, pendingInteractions)
-    default: {
-      const unhandled: never = candidate.kind
-      throw new Error(`Unhandled Work Ledger candidate kind: ${String(unhandled)}`)
-    }
-  }
-}
-
 function listWorkLedgerProjection(input: WorkLedgerListInput) {
   return Database.transaction((db) => {
     const limit = input.limit ?? 50
     const candidates = topRowCandidates({ ...input, limit })
     const interactionCounts = pendingInteractionCounts()
     const page = candidates.slice(0, limit)
-    const rows = page.map((candidate) => workLedgerRowFromCandidate(db, candidate, interactionCounts))
+    const resolvedSessions = new Map<string, Session.Info>()
+    const resolvedMissions = new Map<string, ReturnType<typeof missionRecord>>()
+    const sessionIDs: string[] = []
+    const taskIDs: string[] = []
+    for (const candidate of page) {
+      if (candidate.kind === "mission") {
+        if (!candidate.sessionID) throw new Error(`Work Ledger Mission ${candidate.id} has no Session identity`)
+        const session = Session.readLiveInTransaction(db, { sessionID: candidate.sessionID })
+        const record = missionRecord(missionSessionFromInfo(session))
+        resolvedSessions.set(candidate.sessionID, session)
+        resolvedMissions.set(candidate.sessionID, record)
+        sessionIDs.push(record.sessionID)
+        for (const task of record.tasks) taskIDs.push(task.id)
+      } else if (candidate.kind === "chat") {
+        const session = Session.readLiveInTransaction(db, { sessionID: candidate.id })
+        resolvedSessions.set(candidate.id, session)
+        sessionIDs.push(session.id)
+      } else if (candidate.kind === "task") {
+        taskIDs.push(candidate.id)
+      }
+    }
+    const sessionSettledAt = latestSessionSettledAtMap(db, sessionIDs)
+    const taskSettledAt = latestTaskSettledAtMap(db, taskIDs)
+    const rows = page.map((candidate) => {
+      // Exhaustive on purpose. The `task` arm used to be an unconditional fallback
+      // after three `if`s, so a fifth candidate kind added to the UNION query would
+      // have compiled and then been read as a Task — surfacing as a missing Task
+      // projection error about something else entirely. `kind` here is a plain
+      // literal union rather than a zod union, so `never` is what makes the compiler
+      // ask.
+      switch (candidate.kind) {
+        case "project":
+          return workLedgerProjectFromCandidate(candidate)
+        case "mission": {
+          const sessionID = candidate.sessionID!
+          return workLedgerMissionFromRecord(
+            resolvedSessions.get(sessionID)!,
+            resolvedMissions.get(sessionID)!,
+            interactionCounts,
+            sessionSettledAt,
+            taskSettledAt,
+          )
+        }
+        case "chat":
+          return workLedgerChatFromSession(resolvedSessions.get(candidate.id)!, sessionSettledAt)
+        case "task":
+          return workLedgerTaskFromTaskID(candidate.id, interactionCounts, taskSettledAt)
+        default: {
+          const unhandled: never = candidate.kind
+          throw new Error(`Unhandled Work Ledger candidate kind: ${String(unhandled)}`)
+        }
+      }
+    })
     const last = page.at(-1)
     return {
       rows,

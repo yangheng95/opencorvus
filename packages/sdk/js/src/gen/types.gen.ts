@@ -41133,6 +41133,7 @@ export type WorkLedgerListResponses = {
           id: string
           interruptible: boolean
           kind: "mission"
+          lastSettledAt?: number
           missionID: string
           outcome: "accepted" | "blocked" | null
           pendingInteractions: number
@@ -41155,6 +41156,7 @@ export type WorkLedgerListResponses = {
             directory: string
             id: string
             kind: "task"
+            lastSettledAt?: number
             missionID: string
             missionSessionID: string
             pendingInteractions: number
@@ -41178,6 +41180,7 @@ export type WorkLedgerListResponses = {
           directory: string
           id: string
           kind: "task"
+          lastSettledAt?: number
           missionID?: string
           missionSessionID?: string
           pendingInteractions: number
@@ -41196,6 +41199,7 @@ export type WorkLedgerListResponses = {
           experience: "chat" | "work"
           id: string
           kind: "chat"
+          lastSettledAt?: number
           pinned: boolean
           sessionID: string
           started: number
@@ -41250,6 +41254,7 @@ export type WorkLedgerListArchivedResponses = {
           id: string
           interruptible: boolean
           kind: "mission"
+          lastSettledAt?: number
           missionID: string
           outcome: "accepted" | "blocked" | null
           pendingInteractions: number
@@ -41272,6 +41277,7 @@ export type WorkLedgerListArchivedResponses = {
             directory: string
             id: string
             kind: "task"
+            lastSettledAt?: number
             missionID: string
             missionSessionID: string
             pendingInteractions: number
@@ -41295,6 +41301,7 @@ export type WorkLedgerListArchivedResponses = {
           directory: string
           id: string
           kind: "task"
+          lastSettledAt?: number
           missionID?: string
           missionSessionID?: string
           pendingInteractions: number
@@ -41313,6 +41320,7 @@ export type WorkLedgerListArchivedResponses = {
           experience: "chat" | "work"
           id: string
           kind: "chat"
+          lastSettledAt?: number
           pinned: boolean
           sessionID: string
           started: number
@@ -41563,6 +41571,7 @@ export type WorkLedgerSelectionResponses = {
         id: string
         interruptible: boolean
         kind: "mission"
+        lastSettledAt?: number
         missionID: string
         outcome: "accepted" | "blocked" | null
         pendingInteractions: number
@@ -41585,6 +41594,7 @@ export type WorkLedgerSelectionResponses = {
           directory: string
           id: string
           kind: "task"
+          lastSettledAt?: number
           missionID: string
           missionSessionID: string
           pendingInteractions: number
@@ -41608,6 +41618,7 @@ export type WorkLedgerSelectionResponses = {
         directory: string
         id: string
         kind: "task"
+        lastSettledAt?: number
         missionID?: string
         missionSessionID?: string
         pendingInteractions: number
@@ -41626,6 +41637,7 @@ export type WorkLedgerSelectionResponses = {
         experience: "chat" | "work"
         id: string
         kind: "chat"
+        lastSettledAt?: number
         pinned: boolean
         sessionID: string
         started: number

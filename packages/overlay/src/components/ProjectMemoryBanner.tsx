@@ -87,37 +87,43 @@ export function ProjectMemoryBanner() {
   return (
     <Show when={owner()} keyed>
       {(current) => (
-        <div class="memory-banner" role="alert" aria-live="assertive" data-status={view()?.notice.status}>
-          <span class="memory-banner__dot" aria-hidden="true" />
-          <div class="memory-banner__content">
-            <strong>{t("memory.banner_title")}</strong>
-            <Feedback tone="warning" class="memory-banner__notice" details={view()?.notice.message}>
-              {summary()}
-            </Feedback>
-            <Show when={failure()}>
-              {(failed) => (
-                <Feedback tone="error" details={formatErrorDetails(failed().cause)}>
-                  {t(failed().action === "acknowledge" ? "memory.banner_dismiss_failed" : "memory.banner_organize_failed")}
-                </Feedback>
-              )}
-            </Show>
-          </div>
-          <Button
-            type="button" variant="solid" size="sm" tone="accent"
-            aria-disabled={!!busyAction() || undefined}
-            aria-busy={busyAction() === "organize" || undefined}
-            onClick={() => void run(current, "organize")}
+        <div class="memory-banner-host" data-status={view()?.notice.status}>
+          <Feedback
+            tone="warning"
+            class="memory-banner"
+            data-status={view()?.notice.status}
+            title={t("memory.banner_title")}
+            details={view()?.notice.message}
+            actions={
+              <>
+                <Button
+                  type="button" variant="solid" size="sm" tone="accent"
+                  aria-disabled={!!busyAction() || undefined}
+                  aria-busy={busyAction() === "organize" || undefined}
+                  onClick={() => void run(current, "organize")}
+                >
+                  {busyAction() === "organize" ? t("memory.banner_organizing") : t("memory.banner_organize")}
+                </Button>
+                <Button
+                  type="button" variant="ghost" size="sm" tone="neutral"
+                  aria-disabled={!!busyAction() || undefined}
+                  aria-busy={busyAction() === "acknowledge" || undefined}
+                  onClick={() => void run(current, "acknowledge")}
+                >
+                  {busyAction() === "acknowledge" ? t("memory.banner_dismissing") : t("memory.banner_dismiss")}
+                </Button>
+              </>
+            }
           >
-            {busyAction() === "organize" ? t("memory.banner_organizing") : t("memory.banner_organize")}
-          </Button>
-          <Button
-            type="button" variant="ghost" size="sm" tone="neutral"
-            aria-disabled={!!busyAction() || undefined}
-            aria-busy={busyAction() === "acknowledge" || undefined}
-            onClick={() => void run(current, "acknowledge")}
-          >
-            {busyAction() === "acknowledge" ? t("memory.banner_dismissing") : t("memory.banner_dismiss")}
-          </Button>
+            {summary()}
+          </Feedback>
+          <Show when={failure()}>
+            {(failed) => (
+              <Feedback tone="error" class="memory-banner__error" details={formatErrorDetails(failed().cause)}>
+                {t(failed().action === "acknowledge" ? "memory.banner_dismiss_failed" : "memory.banner_organize_failed")}
+              </Feedback>
+            )}
+          </Show>
         </div>
       )}
     </Show>

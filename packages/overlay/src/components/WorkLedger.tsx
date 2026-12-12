@@ -41,6 +41,11 @@ import {
   type WorkLedgerRow,
   type WorkLedgerTaskRow,
 } from "../services/work-ledger"
+import {
+  isWorkLedgerRowUnread,
+  markWorkLedgerRowSeen,
+  syncWorkLedgerUnreadBaseline,
+} from "../services/work-ledger-unread"
 import { openConfigDialog } from "../services/config-dialog-control"
 import { dialogStore } from "../store/dialog"
 import { showAppDialog, type AppDialogOpenOptions } from "../services/app-dialog"
@@ -505,6 +510,7 @@ function WorkLedgerRowView(props: {
   const hasSelectedMissionTask = () =>
     row().kind === "mission" && (row() as WorkLedgerMissionRow).tasks.some((task) => props.isSelected?.(task) === true)
   const rowLoading = () => workLedgerPresentationStatus(row()) === "active"
+  const turnUnread = () => !rowLoading() && isWorkLedgerRowUnread(row())
   const cancellationPending = () => row().kind === "task" && taskCancellationPending(row() as WorkLedgerTaskRow)
 
   const canStop = () => {
@@ -662,6 +668,7 @@ function WorkLedgerRowView(props: {
         data-row-key={rowKey(row())}
         data-active={props.selected ? "true" : undefined}
         data-status={workLedgerPresentationStatus(row())}
+        data-turn-unread={turnUnread() ? "true" : undefined}
         data-actions-keyboard-open={rowActions.actionsKeyboardOpenData()}
         ref={(el) => rowActions.setRowRef(el)}
         onFocusOut={(event) => rowActions.closeActionsOnFocusOut(event)}
@@ -786,6 +793,15 @@ function WorkLedgerRowView(props: {
             >
               <Icon name="loading" />
             </span>
+          </Show>
+          <Show when={turnUnread()}>
+            <span
+              class="work-row-unread-dot"
+              data-ui="work-row-unread-dot"
+              role="img"
+              aria-label={t("work_ledger.turn_unread")}
+              title={t("work_ledger.turn_unread")}
+            />
           </Show>
           <div class="task-row-actions work-row-actions" onKeyDown={rowActions.closeActionsFromKeyboardEvent}>
             <DropdownMenu.Root
@@ -1012,6 +1028,20 @@ function WorkLedgerProjectGroupView(props: {
   onRevealReady?: () => void
 }) {
   const collapsed = () => props.directoryCollapse.isCollapsed(props.group.directory)
+  const hasRunning = createMemo(() =>
+    props.group.items.some(
+      (row) =>
+        workLedgerPresentationStatus(row) === "active" ||
+        (row.kind === "mission" && row.tasks.some((task) => workLedgerPresentationStatus(task) === "active")),
+    ),
+  )
+  const hasUnread = createMemo(() =>
+    props.group.items.some(
+      (row) =>
+        isWorkLedgerRowUnread(row) ||
+        (row.kind === "mission" && row.tasks.some((task) => isWorkLedgerRowUnread(task))),
+    ),
+  )
   const disclosureScope = () => {
     if (props.dataUi === "work-ledger-recents") return t("work_ledger.recents")
     if (props.showProjectHeader === false) return t("work_ledger.title")
@@ -1065,6 +1095,8 @@ function WorkLedgerProjectGroupView(props: {
           directory={props.group.directory}
           count={workLedgerGroupItemCount(props.group)}
           collapsed={collapsed()}
+          hasRunning={hasRunning()}
+          hasUnread={hasUnread()}
           onToggle={() => props.directoryCollapse.toggle(props.group.directory)}
           onSelectProject={props.onSelectProject}
           projectName={projectDisplayName(props.group)}
@@ -1098,7 +1130,27 @@ export function WorkLedger(props: WorkLedgerProps) {
   const [oneListGroups, setOneListGroups] = createStore<WorkLedgerGroup[]>([])
   const [loading, setLoading] = createSignal(false)
   const [error, setError] = createSignal("")
+  const [windowActive, setWindowActive] = createSignal(
+    typeof document === "undefined"
+      ? true
+      : document.visibilityState === "visible" && (typeof document.hasFocus !== "function" || document.hasFocus()),
+  )
   const directoryCollapse = createProjectLedgerGroupCollapseState()
+  if (typeof document !== "undefined" && typeof window !== "undefined") {
+    const syncWindowActive = () => {
+      setWindowActive(
+        document.visibilityState === "visible" && (typeof document.hasFocus !== "function" || document.hasFocus()),
+      )
+    }
+    document.addEventListener("visibilitychange", syncWindowActive)
+    window.addEventListener("focus", syncWindowActive)
+    window.addEventListener("blur", syncWindowActive)
+    onCleanup(() => {
+      document.removeEventListener("visibilitychange", syncWindowActive)
+      window.removeEventListener("focus", syncWindowActive)
+      window.removeEventListener("blur", syncWindowActive)
+    })
+  }
   let controller: AbortController | null = null
   let loadSequence = 0
   let loadedRows: WorkLedgerRow[] = []
@@ -1278,6 +1330,7 @@ export function WorkLedger(props: WorkLedgerProps) {
           if (listRetryButton && listRetryButton.ownerDocument.activeElement === listRetryButton) projectsHeading?.focus()
           batch(() => {
             loadedRows = [...merged.values()]
+            syncWorkLedgerUnreadBaseline(loadedRows)
             setWorkLedgerRuntimeRows(loadedRows, currentAuthority)
             renderGroups()
             setError("")
@@ -1425,6 +1478,24 @@ export function WorkLedger(props: WorkLedgerProps) {
     return props.selectedSessionID === row.id || ("sessionID" in row && props.selectedSessionID === row.sessionID)
   }
 
+  createEffect(() => {
+    if (props.primarySurface !== "conversation" || dialogStore.config.open || !windowActive()) return
+    for (const group of groups) {
+      for (const row of group.items) {
+        if (selected(row) && workLedgerPresentationStatus(row) === "inactive") {
+          markWorkLedgerRowSeen(row)
+        }
+        if (row.kind === "mission") {
+          for (const task of row.tasks) {
+            if (selected(task) && workLedgerPresentationStatus(task) === "inactive") {
+              markWorkLedgerRowSeen(task)
+            }
+          }
+        }
+      }
+    }
+  })
+
   const currentLocation = createMemo(() => {
     const directory = activeProjectDirectory()
     const group = groups.find((item) => projectDirectoryKey(item.directory) === projectDirectoryKey(directory))
@@ -1535,6 +1606,7 @@ export function WorkLedger(props: WorkLedgerProps) {
   }
 
   function selectRow(row: WorkLedgerItemRow): void {
+    if (workLedgerPresentationStatus(row) === "inactive") markWorkLedgerRowSeen(row)
     if (row.kind === "mission") void props.onSelectMission(row)
     else if (row.kind === "chat") void props.onSelectChat(row)
     else void props.onSelectTask(row)
