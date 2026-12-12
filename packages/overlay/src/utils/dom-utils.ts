@@ -14,6 +14,7 @@
 // introduced during the Solid migration.
 
 import { boardStore } from "../store/board"
+import { IMAGE_PREVIEW_TRIGGER_DATA_UI } from "./image-preview-trigger"
 import { selectTask } from "../services/task"
 import { settingsStore } from "../store/settings"
 import { hasWorkspaceSelection, beginWorkspaceSelection } from "../services/workspace"
@@ -203,7 +204,13 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
 
   function onFocusIn(event: FocusEvent) {
     if (fullscreenReturnPending) return
-    if (event.target !== el && ownsTranscriptInput(event.target)) releaseFollowForReading()
+    const target = event.target
+    if (target === el || !ownsTranscriptInput(target)) return
+    // Opening a modal image and restoring its trigger's focus do not expand
+    // the transcript. Preserve existing follow only at the live edge.
+    if (target instanceof HTMLElement && target.dataset.ui === IMAGE_PREVIEW_TRIGGER_DATA_UI &&
+      opts.isTracking() && distanceFromBottom() <= BOTTOM_TOLERANCE) return
+    releaseFollowForReading()
   }
 
   function syncObservedContentElements() {

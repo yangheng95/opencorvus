@@ -560,6 +560,7 @@
 .msg-image-attachment {
   display: flex;
   flex: 0 0 auto;
+  min-width: min(100%, calc(96px * var(--ui-scale)));
   max-width: 100%;
   margin: 0;
 }

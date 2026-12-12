@@ -61,10 +61,12 @@
   overflow: hidden;
 }
 
-.chat-attachment-thumb {
+.chat-attachment-thumb.md-img {
   width: calc(28px * var(--ui-scale));
   height: calc(28px * var(--ui-scale));
   object-fit: contain;
+  margin: 0;
+  border: 0;
   border-radius: var(--oc-radius-soft);
   flex-shrink: 0;
 }
