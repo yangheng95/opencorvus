@@ -114,7 +114,7 @@ payload 语义变更必须追加连续版本。`PRAGMA user_version` 是唯一�
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒（版本 21）
 
 - **不可变纯追加事件流**：`session_event`（`SessionEventTable`，主键 `(session_id, seq)` 严格单调递增）随 `MessageTable`、`ToolPartRequestTable`、`ToolPartOutcomeTable`、`PartTable`（`compaction`）与 `SessionControl` 在同一 SQLite 写事务内原子追加 `user_input`、`assistant_turn`、`tool_call`、`tool_result`、`compaction_checkpoint`、`permission_decision`、`session_control` 事实；触发器 `session_event_no_update`、`session_event_no_delete`（存活会话禁止单行删除，整会话删除仍级联）与 `deleted_session_event_no_insert` 强制保障不可变性。版本 21 迁移（`0021-session-event-log`）在备份与独占事务内将存量活跃会话历史无损回填进 `session_event`，不修改任何既有表数据。
-- **JSONL Rollout 导出/导入与纯函数投影**：`src/session/event-log.ts`（`SessionEventLog`）提供 `exportJsonl` / `parseJsonl` / `importJsonl` 与纯函数投影 `projectSummary`，支持离线调试、重放与审计。
+- **JSONL Rollout 导出/导入、纯函数投影与双向 `HarnessProtocol` 事件流**：`src/session/event-log.ts`（`SessionEventLog`）提供 `exportJsonl` / `parseJsonl` / `importJsonl` 与纯函数投影 `projectSummary`、`projectTimeline`，支持离线调试、重放与审计；`src/runtime/harness-protocol.ts` 与 `src/session/harness-driver.ts`（`SessionHarnessDriver`）直接以 `session_event` 为唯一持久事件源提供游标可恢复、零轮询的 `HarnessEvent` 异步流（`opencorvus session events <sessionID>`）及 `HarnessOp`（`user_turn`、`steer`、`interrupt`、`compact`、`fork`、`subagent`）双向提交端口，不引入任何冗余事件表。
 - **事件驱动待机唤醒（消除 `pollDurableWake` 轮询）**：`SessionLoop` 的 `waitForUserMessage` 彻底移除 100ms–500ms 定时 SQLite 轮询循环，改由同进程提交后事件回调（`SessionEventLog.subscribeWake`、`SessionControl.subscribeWake`、`SessionInbox.subscribeWake`、`subscribeControlLeaseRelease`、`Bus`、`SessionRuntimeContractStore.subscribeWake`）、单次 `wakeAt` 截止定时器，以及基于 OS 文件变更通知 + `PRAGMA data_version` 的跨进程唤醒（`SessionEventLog.subscribeExternalDatabaseWake`）驱动。
 
 构建入口必须在求值运行模块前绑定唯一仓库专用

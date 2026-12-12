@@ -190,6 +190,7 @@ export namespace MCP {
     serverID: string
     configDigest: string
     toolDigest: string
+    readOnlyHint?: boolean
   }
   const appToolBindings = new WeakMap<object, AppToolBinding>()
   const toolAuthorityBindings = new WeakMap<object, ToolAuthorityBinding>()
@@ -359,6 +360,7 @@ export namespace MCP {
       serverID: source.serverID,
       configDigest: source.configDigest,
       toolDigest: toolDefinitionDigest(mcpTool),
+      readOnlyHint: mcpTool.annotations?.readOnlyHint === true,
     })
     const resourceURI = stableToolUiResourceUri(mcpTool)
     if (resourceURI) {
@@ -1189,6 +1191,7 @@ export namespace MCP {
       serverID: input.key,
       configDigest: mcpConfigDigest(input.key, input.mcp),
       toolDigest: toolDefinitionDigest(mcpTool),
+      readOnlyHint: mcpTool.annotations?.readOnlyHint === true,
     })
     const resourceURI = stableToolUiResourceUri(mcpTool)
     if (resourceURI) {

@@ -1,4 +1,7 @@
 import { Buffer } from "node:buffer"
+import { ProjectInstanceContext } from "@/project/instance-context"
+import { State } from "@/project/state"
+import { Filesystem } from "@/util/filesystem"
 
 export interface BackgroundProcessSnapshot {
   id: string
@@ -7,6 +10,7 @@ export interface BackgroundProcessSnapshot {
   command: string
   description: string
   cwd: string
+  tty: boolean
   status: "running" | "exited" | "stopped"
   exitCode: number | null
   startedAt: number
@@ -32,6 +36,7 @@ interface RegisterBackgroundProcessInput {
   command: string
   description: string
   cwd: string
+  tty?: boolean
   stop: (reason: string) => Promise<number | null>
   writeInput?: (data: string, options?: { eof?: boolean }) => Promise<void>
 }
@@ -43,6 +48,7 @@ interface ManagedBackgroundProcess {
   command: string
   description: string
   cwd: string
+  tty: boolean
   status: "running" | "exited" | "stopped"
   exitCode: number | null
   startedAt: number
@@ -60,18 +66,71 @@ interface ManagedBackgroundProcess {
   waiters: Set<() => void>
 }
 
+interface BackgroundRegistryState {
+  byID: Map<string, ManagedBackgroundProcess>
+  bySession: Map<string, Set<string>>
+}
+
 const MAX_RETAINED_CHARS = 512 * 1024
 const MAX_ENTRIES_PER_SESSION = 32
 const MAX_READ_CHARS = 64 * 1024
+const STANDALONE_STATE_KEY = "__standalone_background_process_registry__"
 
-const byID = new Map<string, ManagedBackgroundProcess>()
-const bySession = new Map<string, Set<string>>()
+function currentRegistryScopeKey(): string {
+  const active = ProjectInstanceContext.tryUse()
+  return active ? Filesystem.resolve(active.directory) : STANDALONE_STATE_KEY
+}
 
 function notifyWaiters(entry: ManagedBackgroundProcess) {
   const pending = [...entry.waiters]
   entry.waiters.clear()
   for (const resolve of pending) resolve()
 }
+
+function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
+  if (entry.status !== "running") return
+  // The supervisor can report physical exit before stopFn finishes draining output.
+  entry.status = entry.stopping ? "stopped" : "exited"
+  entry.exitCode = exitCode
+  entry.endedAt = Date.now()
+  notifyWaiters(entry)
+}
+
+function stopEntry(entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
+  if (entry.stopping) return entry.stopping
+  if (entry.status !== "running") return Promise.resolve(entry.exitCode)
+  entry.stopping = Promise.resolve()
+    .then(() => entry.stopFn(reason))
+    .then((exitCode) => {
+      settleEntry(entry, exitCode)
+      return entry.exitCode
+    })
+    .finally(() => {
+      entry.stopping = undefined
+    })
+  return entry.stopping
+}
+
+async function disposeRegistryState(s: BackgroundRegistryState, reason = "instance disposed"): Promise<void> {
+  const entries = [...s.byID.values()]
+  s.byID.clear()
+  s.bySession.clear()
+  await Promise.allSettled(
+    entries.map((entry) => stopEntry(entry, reason).finally(() => notifyWaiters(entry))),
+  )
+}
+
+const registryState = State.create<BackgroundRegistryState>(
+  currentRegistryScopeKey,
+  () => ({
+    byID: new Map(),
+    bySession: new Map(),
+  }),
+  async (s) => {
+    await disposeRegistryState(s, "instance disposed")
+  },
+  "background-process-registry",
+)
 
 function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot {
   const retainedBytes = Buffer.byteLength(entry.buffer, "utf8")
@@ -82,6 +141,7 @@ function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot 
     command: entry.command,
     description: entry.description,
     cwd: entry.cwd,
+    tty: entry.tty,
     status: entry.status,
     exitCode: entry.exitCode,
     startedAt: entry.startedAt,
@@ -99,11 +159,11 @@ function splitsSurrogatePair(text: string, offset: number): boolean {
   return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff
 }
 
-function pruneSessionOverflow(sessionID: string) {
-  const ids = bySession.get(sessionID)
+function pruneSessionOverflow(s: BackgroundRegistryState, sessionID: string) {
+  const ids = s.bySession.get(sessionID)
   if (!ids || ids.size <= MAX_ENTRIES_PER_SESSION) return
   const entries = [...ids]
-    .map((id) => byID.get(id))
+    .map((id) => s.byID.get(id))
     .filter((item): item is ManagedBackgroundProcess => Boolean(item))
     .sort((left, right) => {
       // Evict settled entries before running ones, oldest first.
@@ -115,20 +175,12 @@ function pruneSessionOverflow(sessionID: string) {
     const victim = entries.shift()!
     if (victim.status === "running") break
     ids.delete(victim.id)
-    byID.delete(victim.id)
+    s.byID.delete(victim.id)
   }
 }
 
-function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
-  if (entry.status !== "running") return
-  // The supervisor can report physical exit before stopFn finishes draining output.
-  entry.status = entry.stopping ? "stopped" : "exited"
-  entry.exitCode = exitCode
-  entry.endedAt = Date.now()
-  notifyWaiters(entry)
-}
-
 function register(input: RegisterBackgroundProcessInput) {
+  const s = registryState()
   const entry: ManagedBackgroundProcess = {
     id: input.id,
     sessionID: input.sessionID,
@@ -136,6 +188,7 @@ function register(input: RegisterBackgroundProcessInput) {
     command: input.command,
     description: input.description,
     cwd: input.cwd,
+    tty: input.tty === true,
     status: "running",
     exitCode: null,
     startedAt: Date.now(),
@@ -148,14 +201,14 @@ function register(input: RegisterBackgroundProcessInput) {
     stdinClosed: !input.writeInput,
     waiters: new Set(),
   }
-  byID.set(entry.id, entry)
-  let ids = bySession.get(entry.sessionID)
+  s.byID.set(entry.id, entry)
+  let ids = s.bySession.get(entry.sessionID)
   if (!ids) {
     ids = new Set()
-    bySession.set(entry.sessionID, ids)
+    s.bySession.set(entry.sessionID, ids)
   }
   ids.add(entry.id)
-  pruneSessionOverflow(entry.sessionID)
+  pruneSessionOverflow(s, entry.sessionID)
 
   return {
     append(text: string) {
@@ -180,22 +233,24 @@ function register(input: RegisterBackgroundProcessInput) {
 }
 
 function list(sessionID: string): BackgroundProcessSnapshot[] {
-  const ids = bySession.get(sessionID)
+  const s = registryState()
+  const ids = s.bySession.get(sessionID)
   if (!ids) return []
   return [...ids]
-    .map((id) => byID.get(id))
+    .map((id) => s.byID.get(id))
     .filter((item): item is ManagedBackgroundProcess => Boolean(item))
     .sort((left, right) => right.startedAt - left.startedAt)
     .map(toSnapshot)
 }
 
 function find(sessionID: string, identifier: string | number): ManagedBackgroundProcess | undefined {
-  const ids = bySession.get(sessionID)
+  const s = registryState()
+  const ids = s.bySession.get(sessionID)
   if (!ids) return undefined
   if (typeof identifier === "string") {
     const trimmed = identifier.trim()
     if (!trimmed) return undefined
-    const exact = byID.get(trimmed)
+    const exact = s.byID.get(trimmed)
     if (exact && exact.sessionID === sessionID) return exact
     if (!/^\d+$/.test(trimmed)) return undefined
     identifier = Number(trimmed)
@@ -203,7 +258,7 @@ function find(sessionID: string, identifier: string | number): ManagedBackground
   if (!Number.isInteger(identifier) || identifier <= 0) return undefined
   // PIDs can be reused while older snapshots are still in the session history.
   for (const id of [...ids].reverse()) {
-    const candidate = byID.get(id)
+    const candidate = s.byID.get(id)
     if (candidate?.sessionID === sessionID && candidate.pid === identifier) return candidate
   }
   return undefined
@@ -266,21 +321,6 @@ async function readOutput(input: {
   }
 }
 
-function stopEntry(entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
-  if (entry.stopping) return entry.stopping
-  if (entry.status !== "running") return Promise.resolve(entry.exitCode)
-  entry.stopping = Promise.resolve()
-    .then(() => entry.stopFn(reason))
-    .then((exitCode) => {
-      settleEntry(entry, exitCode)
-      return entry.exitCode
-    })
-    .finally(() => {
-      entry.stopping = undefined
-    })
-  return entry.stopping
-}
-
 async function writeInput(input: {
   sessionID: string
   processID: string | number
@@ -303,6 +343,46 @@ async function writeInput(input: {
   const beforeCursor = entry.bufferStartCursor + entry.buffer.length
   await entry.writeInputFn(input.data, { eof: input.eof })
   if (input.eof) entry.stdinClosed = true
+  const totalWaitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000))
+  if (entry.tty && totalWaitMs > 0) {
+    // Pseudo-terminals echo written keystrokes immediately in small chunks before
+    // the child process executes the line and writes its actual response. Coalesce
+    // rapid PTY output bursts across a short quiet window bounded by `totalWaitMs`.
+    const deadlineAt = Date.now() + totalWaitMs
+    const PTY_BURST_QUIET_MS = 80
+    let observedEnd = entry.bufferStartCursor + entry.buffer.length
+    while (entry.status === "running" && !input.abort?.aborted) {
+      const remaining = deadlineAt - Date.now()
+      if (remaining <= 0) break
+      const stepWait = observedEnd > beforeCursor ? Math.min(PTY_BURST_QUIET_MS, remaining) : remaining
+      const prevEnd = observedEnd
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer)
+          entry.waiters.delete(done)
+          input.abort?.removeEventListener("abort", done)
+          resolve()
+        }
+        const timer = setTimeout(done, stepWait)
+        timer.unref?.()
+        entry.waiters.add(done)
+        input.abort?.addEventListener("abort", done, { once: true })
+      })
+      observedEnd = entry.bufferStartCursor + entry.buffer.length
+      if (prevEnd > beforeCursor && observedEnd === prevEnd) {
+        // Quiet window elapsed with no additional PTY burst chunks after initial output.
+        break
+      }
+    }
+    return readOutput({
+      sessionID: input.sessionID,
+      processID: entry.id,
+      cursor: beforeCursor,
+      maxChars: input.maxChars,
+      waitMs: 0,
+      abort: input.abort,
+    })
+  }
   return readOutput({
     sessionID: input.sessionID,
     processID: entry.id,
@@ -333,18 +413,23 @@ async function stop(input: {
 }
 
 async function disposeSession(sessionID: string): Promise<void> {
-  const ids = bySession.get(sessionID)
+  const s = registryState()
+  const ids = s.bySession.get(sessionID)
   if (!ids) return
   const entries = [...ids]
-    .map((id) => byID.get(id))
+    .map((id) => s.byID.get(id))
     .filter((item): item is ManagedBackgroundProcess => Boolean(item))
-  bySession.delete(sessionID)
+  s.bySession.delete(sessionID)
   for (const entry of entries) {
-    byID.delete(entry.id)
+    s.byID.delete(entry.id)
   }
   await Promise.allSettled(
     entries.map((entry) => stopEntry(entry, "session disposed").finally(() => notifyWaiters(entry))),
   )
+}
+
+async function disposeAll(reason = "explicit disposeAll"): Promise<void> {
+  await disposeRegistryState(registryState(), reason)
 }
 
 export const BackgroundProcessRegistry = {
@@ -355,4 +440,5 @@ export const BackgroundProcessRegistry = {
   writeInput,
   stop,
   disposeSession,
+  disposeAll,
 }

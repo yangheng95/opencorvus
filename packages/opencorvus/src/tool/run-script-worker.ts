@@ -10,6 +10,7 @@ import { transform as transformTypeScript } from "sucrase"
 import { parentPort, workerData } from "node:worker_threads"
 import {
   PTC_TOOL_NAMES,
+  type PtcToolDescriptor,
   type RpcResponse,
   type ScriptInput,
   type SandboxOutcome,
@@ -69,7 +70,12 @@ function compileSandboxUserFunction(userCode: string): string {
   }
 }
 
-const SANDBOX_BOOTSTRAP_JS = `
+function buildSandboxBootstrapJs(availableTools: readonly PtcToolDescriptor[]): string {
+  const descriptors = availableTools.map((entry) => ({
+    name: String(entry.name),
+    source: entry.source,
+  }))
+  return `
 (function(__host) {
   function __formatArg(value) {
     if (typeof value === "string") return value;
@@ -143,6 +149,10 @@ const SANDBOX_BOOTSTRAP_JS = `
 
   function __callTool(name, args) {
     return new Promise((resolve, reject) => {
+      if (typeof name !== "string" || name.length === 0) {
+        reject(new TypeError("Tool name must be a non-empty string"));
+        return;
+      }
       let argsJson;
       try {
         argsJson = JSON.stringify(args === undefined ? {} : args);
@@ -159,9 +169,40 @@ const SANDBOX_BOOTSTRAP_JS = `
     });
   }
 
-  const tools = Object.freeze(Object.fromEntries(
-    ${JSON.stringify(PTC_TOOL_NAMES)}.map((name) => [name, (args) => __callTool(name, args)])
-  ));
+  const __availableDescriptors = Object.freeze(
+    ${JSON.stringify(descriptors)}.map((entry) => Object.freeze({ name: entry.name, source: entry.source }))
+  );
+
+  const __toolsObj = {};
+  for (let i = 0; i < __availableDescriptors.length; i++) {
+    const toolName = __availableDescriptors[i].name;
+    if (toolName === "call" || toolName === "available") continue;
+    __toolsObj[toolName] = (args) => __callTool(toolName, args);
+  }
+  Object.defineProperty(__toolsObj, "call", {
+    value: (name, args) => __callTool(String(name), args),
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  Object.defineProperty(__toolsObj, "available", {
+    value: () => __availableDescriptors,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  Object.freeze(__toolsObj);
+  const tools = new Proxy(__toolsObj, {
+    get(target, prop, receiver) {
+      if (Reflect.has(target, prop)) {
+        return Reflect.get(target, prop, receiver);
+      }
+      if (typeof prop === "string" && prop !== "then") {
+        return (args) => __callTool(prop, args);
+      }
+      return undefined;
+    },
+  });
 
   function settleRpc(id, ok, payload) {
     const entry = __pendingRpcs.get(id);
@@ -216,6 +257,7 @@ const SANDBOX_BOOTSTRAP_JS = `
   return { settleRpc, fireTimer, runUserFn };
 })
 `
+}
 
 function formatQuickJSErrorHandle(vm: QuickJSContext, errorHandle: QuickJSHandle): string {
   // Temporarily lift memory limit before formatting an exception so OOM errors can be read cleanly.
@@ -451,7 +493,10 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         pendingHostRpcs.add(rpcPromise)
       })
 
-      const bootstrapEval = vm.evalCode(SANDBOX_BOOTSTRAP_JS, "sandbox-bootstrap.js")
+      const resolvedDescriptors: readonly PtcToolDescriptor[] =
+        input.availableTools ??
+        PTC_TOOL_NAMES.map((name) => ({ name, source: "builtin" as const }))
+      const bootstrapEval = vm.evalCode(buildSandboxBootstrapJs(resolvedDescriptors), "sandbox-bootstrap.js")
       if (bootstrapEval.error) {
         hostBridge.dispose()
         handleVmError(bootstrapEval.error)

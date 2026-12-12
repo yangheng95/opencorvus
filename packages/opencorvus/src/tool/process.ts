@@ -161,7 +161,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
           ? ["No background processes recorded in this session."]
           : items.map(
               (item) =>
-                `- ${item.id} (pid=${item.pid ?? "unknown"}, status=${item.status}, exit=${item.exitCode ?? "n/a"}, bytes=${item.outputBytes}): ${item.description} [${item.command}]`,
+                `- ${item.id} (pid=${item.pid ?? "unknown"}, tty=${item.tty}, status=${item.status}, exit=${item.exitCode ?? "n/a"}, bytes=${item.outputBytes}): ${item.description} [${item.command}]`,
             )
       return {
         title: `Background processes (${items.length})`,
@@ -195,6 +195,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       const header = [
         `process_id: ${snapshot.id}`,
         `pid: ${snapshot.pid ?? "unknown"}`,
+        `tty: ${snapshot.tty}`,
         `status: ${snapshot.status}`,
         `exit_code: ${exitLabel(snapshot)}`,
         ...(input ? [`stdin_open: ${snapshot.canAcceptInput}`] : []),

@@ -36,6 +36,9 @@ import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { sliceUtf16 } from "@/util/utf8"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 
 export namespace SessionCompaction {
   const log = Log.create({ service: "session.compaction" })
@@ -95,6 +98,7 @@ export namespace SessionCompaction {
   const TOOL_INPUT_DEPTH_MAX = 8
   const TOOL_INPUT_JSON_MAX_CHARS = 8_000
   const FOLDED_DIGEST_MAX_CHARS = 12_000
+  const COMPACTION_CHUNK_CONCURRENCY = 3
   const MIN_COMPACTION_INPUT_TOKENS = 1_024
   const COMPACTION_BUDGET_SAFETY_FACTOR = 0.85
 
@@ -630,7 +634,9 @@ export namespace SessionCompaction {
     abort: AbortSignal
     sessionID: string
     model: Provider.Model
+    system: string[]
     messages: ModelMessage[]
+    maxChars?: number
   }): Promise<string> {
     const stream = await LLM.stream({
       user: input.user,
@@ -638,7 +644,8 @@ export namespace SessionCompaction {
       agent: input.agent,
       abort: input.abort,
       sessionID: input.sessionID,
-      system: [],
+      system: [...input.system],
+      systemPrecomposed: input.system.length > 0,
       messages: input.messages,
       tools: {},
       model: input.model,
@@ -657,7 +664,134 @@ export namespace SessionCompaction {
     if (!trimmed) {
       throw new Error("Compaction chunk fold stream completed without summary text")
     }
-    return compactTranscriptField(trimmed, FOLDED_DIGEST_MAX_CHARS)
+    return compactTranscriptField(trimmed, input.maxChars ?? FOLDED_DIGEST_MAX_CHARS)
+  }
+
+  /**
+   * Bounded parallel tree map-reduce for oversized multi-chunk histories.
+   * Summarizes independent chronological segments concurrently (up to
+   * `COMPACTION_CHUNK_CONCURRENCY`) instead of an O(N) serial telephone-game
+   * loop, preserving early-turn requirements while respecting cancellation.
+   */
+  async function foldCompactionChunksBounded(input: {
+    chunks: readonly Message.WithParts[][]
+    prunedToolText: ReadonlyMap<string, string>
+    system: string[]
+    chunkFoldPrompt: string
+    maxTokens: number
+    user: Message.User
+    agentID: string
+    agent: ReturnType<typeof sessionRuntimeFromNativeAgent>
+    abort: AbortSignal
+    sessionID: string
+    model: Provider.Model
+    concurrency?: number
+    summarizeChunk?: (chunkIndex: number, boundedMessages: ModelMessage[], signal: AbortSignal) => Promise<string>
+  }): Promise<string | undefined> {
+    if (input.chunks.length === 0) return undefined
+    const concurrency = Math.max(1, Math.min(input.concurrency ?? COMPACTION_CHUNK_CONCURRENCY, input.chunks.length))
+    const batchController = new AbortController()
+    const forwardAbort = () => batchController.abort(input.abort.reason)
+    if (input.abort.aborted) forwardAbort()
+    else input.abort.addEventListener("abort", forwardAbort, { once: true })
+
+    const perSegmentMaxChars =
+      input.chunks.length === 1
+        ? FOLDED_DIGEST_MAX_CHARS
+        : Math.max(2_400, Math.floor((FOLDED_DIGEST_MAX_CHARS * 2) / input.chunks.length))
+
+    const digests = new Array<string>(input.chunks.length)
+    let nextIndex = 0
+    let firstError: unknown
+
+    const runWorker = async () => {
+      while (firstError === undefined) {
+        batchController.signal.throwIfAborted()
+        const idx = nextIndex++
+        if (idx >= input.chunks.length) return
+        const chunk = input.chunks[idx]!
+        const segmentedPrompt =
+          input.chunks.length === 1
+            ? input.chunkFoldPrompt
+            : `${input.chunkFoldPrompt}\n(Chronological segment ${idx + 1} of ${input.chunks.length})`
+        const rendered = createCompactionTranscript(chunk, input.prunedToolText).render({
+          system: input.system,
+          promptText: segmentedPrompt,
+          maxTokens: input.maxTokens,
+        })
+        const boundedMessages = clampMessagesToTokenBudget(rendered.messages, input.system, input.maxTokens)
+        const digest = input.summarizeChunk
+          ? await input.summarizeChunk(idx, boundedMessages, batchController.signal)
+          : await streamChunkFoldSummary({
+              user: input.user,
+              agentID: input.agentID,
+              agent: input.agent,
+              abort: batchController.signal,
+              sessionID: input.sessionID,
+              model: input.model,
+              system: input.system,
+              messages: boundedMessages,
+              maxChars: perSegmentMaxChars,
+            })
+        digests[idx] = compactTranscriptField(digest.trim(), perSegmentMaxChars)
+      }
+    }
+
+    try {
+      const workers = Array.from({ length: concurrency }, () =>
+        runWorker().catch((error) => {
+          if (firstError === undefined) {
+            firstError = error
+            batchController.abort(error)
+          }
+        }),
+      )
+      await Promise.all(workers)
+      if (firstError !== undefined) throw firstError
+    } finally {
+      input.abort.removeEventListener("abort", forwardAbort)
+    }
+
+    if (digests.length === 1) {
+      return digests[0]
+    }
+    const merged = digests.map((digest, idx) => `[Segment ${idx + 1}/${digests.length}]\n${digest}`).join("\n\n")
+    if (merged.length <= FOLDED_DIGEST_MAX_CHARS * 2) {
+      return merged
+    }
+    const treeMergeMessages: ModelMessage[] = [
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: [
+              "Consolidate these ordered chronological segment digests into one unified continuation digest.",
+              "Preserve every requirement, later user correction, identifier, file path, command outcome, and unresolved blocker verbatim.",
+              merged,
+            ].join("\n\n"),
+          },
+        ],
+      },
+    ]
+    const boundedTreeMerge = clampMessagesToTokenBudget(treeMergeMessages, input.system, input.maxTokens)
+    if (input.summarizeChunk) {
+      return compactTranscriptField(
+        await input.summarizeChunk(-1, boundedTreeMerge, input.abort),
+        FOLDED_DIGEST_MAX_CHARS,
+      )
+    }
+    return streamChunkFoldSummary({
+      user: input.user,
+      agentID: input.agentID,
+      agent: input.agent,
+      abort: input.abort,
+      sessionID: input.sessionID,
+      model: input.model,
+      system: input.system,
+      messages: boundedTreeMerge,
+      maxChars: FOLDED_DIGEST_MAX_CHARS,
+    })
   }
 
   function completedCompactions(messages: Message.WithParts[]) {
@@ -689,12 +823,221 @@ export namespace SessionCompaction {
     return lines.length ? ["<patch-evidence>", ...lines, "</patch-evidence>"].join("\n") : undefined
   }
 
+  export interface DeterministicExecutionLedger {
+    readonly filesRead: ReadonlyArray<{ path: string; reads: number }>
+    readonly filesMutated: readonly string[]
+    readonly recentCommands: ReadonlyArray<{
+      command: string
+      exit: number | null | "error"
+      shellID?: string
+      background?: boolean
+      tty?: boolean
+    }>
+    readonly unresolvedErrors: ReadonlyArray<{ tool: string; target: string; detail: string }>
+    readonly activeBackgroundProcesses: ReadonlyArray<{ id: string; pid: number | null; tty: boolean; command: string }>
+    readonly activePersistentShells: ReadonlyArray<{ shellID: string; cwd: string; commandCount: number }>
+    readonly managedSubagents: ReadonlyArray<{ sessionID: string; agentID: string; status: string }>
+  }
+
+  function extractToolPrimaryTarget(toolName: string, rawInput: unknown): string {
+    if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return toolName
+    const rec = rawInput as Record<string, unknown>
+    if (typeof rec.filePath === "string" && rec.filePath) return rec.filePath
+    if (typeof rec.path === "string" && rec.path) return rec.path
+    if (typeof rec.command === "string" && rec.command) return sliceUtf16(rec.command.trim(), 0, 120)
+    if (typeof rec.pattern === "string" && rec.pattern) return rec.pattern
+    if (typeof rec.url === "string" && rec.url) return rec.url
+    if (typeof rec.action === "string" && rec.action) return `${toolName}:${rec.action}`
+    return toolName
+  }
+
+  export function extractDeterministicExecutionLedger(input: {
+    sessionID: string
+    selectedHead: readonly Message.WithParts[]
+  }): DeterministicExecutionLedger {
+    const readCounts = new Map<string, number>()
+    const mutatedSet = new Set<string>()
+    const commands: Array<{
+      command: string
+      exit: number | null | "error"
+      shellID?: string
+      background?: boolean
+      tty?: boolean
+    }> = []
+    const unresolvedByKey = new Map<string, { tool: string; target: string; detail: string }>()
+
+    for (const msg of input.selectedHead) {
+      for (const part of msg.parts) {
+        if (part.type === "patch") {
+          for (const f of part.files) {
+            if (typeof f === "string" && f) mutatedSet.add(f)
+          }
+          continue
+        }
+        if (part.type !== "tool") continue
+        const toolInput =
+          part.state.input && typeof part.state.input === "object" && !Array.isArray(part.state.input)
+            ? (part.state.input as Record<string, unknown>)
+            : {}
+        const target = extractToolPrimaryTarget(part.tool, toolInput)
+        const errorKey = `${part.tool}\0${target}`
+
+        if (part.state.status === "completed") {
+          unresolvedByKey.delete(errorKey)
+          if (part.tool === "read") {
+            if (typeof toolInput.filePath === "string" && toolInput.filePath) {
+              readCounts.set(toolInput.filePath, (readCounts.get(toolInput.filePath) ?? 0) + 1)
+            }
+            if (Array.isArray(toolInput.files)) {
+              for (const entry of toolInput.files) {
+                const fp =
+                  typeof entry === "string"
+                    ? entry
+                    : entry && typeof entry === "object" && typeof (entry as { filePath?: unknown }).filePath === "string"
+                      ? ((entry as { filePath: string }).filePath)
+                      : undefined
+                if (fp) readCounts.set(fp, (readCounts.get(fp) ?? 0) + 1)
+              }
+            }
+          } else if (part.tool === "edit" || part.tool === "write") {
+            if (typeof toolInput.filePath === "string" && toolInput.filePath) {
+              mutatedSet.add(toolInput.filePath)
+            }
+          } else if (part.tool === "bash") {
+            const cmdText = typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : ""
+            const meta = (part.state.metadata ?? {}) as Record<string, unknown>
+            const exitVal = typeof meta.exit === "number" ? meta.exit : null
+            commands.push({
+              command: cmdText,
+              exit: exitVal,
+              ...(typeof meta.shell_id === "string" && meta.shell_id ? { shellID: meta.shell_id } : {}),
+              ...(meta.background === true ? { background: true } : {}),
+              ...(meta.tty === true ? { tty: true } : {}),
+            })
+          }
+        } else if (part.state.status === "error") {
+          if (part.tool === "bash") {
+            const cmdText = typeof toolInput.command === "string" ? sliceUtf16(toolInput.command.trim(), 0, 160) : ""
+            commands.push({ command: cmdText, exit: "error" })
+          }
+          const failureRaw = JSON.stringify(part.state.failure)
+          unresolvedByKey.set(errorKey, {
+            tool: part.tool,
+            target,
+            detail: sliceUtf16(failureRaw, 0, 240),
+          })
+        }
+      }
+    }
+
+    const activeBackgroundProcesses = BackgroundProcessRegistry.list(input.sessionID)
+      .filter((proc) => proc.status === "running")
+      .map((proc) => ({
+        id: proc.id,
+        pid: proc.pid,
+        tty: proc.tty,
+        command: sliceUtf16(proc.command, 0, 140),
+      }))
+
+    const activePersistentShells = PersistentShellRegistry.list(input.sessionID).map((sh) => ({
+      shellID: sh.shellID,
+      cwd: sh.cwd,
+      commandCount: sh.commandCount,
+    }))
+
+    let managedSubagents: Array<{ sessionID: string; agentID: string; status: string }> = []
+    try {
+      managedSubagents = SubagentRuntime.listManagedRuns(input.sessionID).map((run) => ({
+        sessionID: run.sessionID,
+        agentID: run.agent,
+        status: run.status,
+      }))
+    } catch {
+      managedSubagents = []
+    }
+
+    return {
+      filesRead: [...readCounts.entries()].slice(-40).map(([p, reads]) => ({ path: p, reads })),
+      filesMutated: [...mutatedSet].slice(-40),
+      recentCommands: commands.slice(-12),
+      unresolvedErrors: [...unresolvedByKey.values()].slice(-10),
+      activeBackgroundProcesses,
+      activePersistentShells,
+      managedSubagents,
+    }
+  }
+
+  function formatDeterministicExecutionLedger(ledger: DeterministicExecutionLedger): string | undefined {
+    const sections: string[] = []
+    if (ledger.filesRead.length > 0) {
+      sections.push(
+        "Files already inspected (avoid re-reading unchanged files unnecessarily):",
+        ...ledger.filesRead.map((item) => `- ${item.path}${item.reads > 1 ? ` (read ${item.reads}x)` : ""}`),
+      )
+    }
+    if (ledger.filesMutated.length > 0) {
+      sections.push("Files modified or written:", ...ledger.filesMutated.map((p) => `- ${p}`))
+    }
+    if (ledger.recentCommands.length > 0) {
+      sections.push(
+        "Recent shell commands & outcomes:",
+        ...ledger.recentCommands.map((cmd) => {
+          const tags = [
+            `exit=${cmd.exit ?? "running"}`,
+            ...(cmd.shellID ? [`shell_id=${cmd.shellID}`] : []),
+            ...(cmd.background ? ["background=true"] : []),
+            ...(cmd.tty ? ["tty=true"] : []),
+          ].join(", ")
+          return `- [${tags}] ${cmd.command}`
+        }),
+      )
+    }
+    if (ledger.unresolvedErrors.length > 0) {
+      sections.push(
+        "Unresolved tool failures in compacted range:",
+        ...ledger.unresolvedErrors.map((err) => `- ${err.tool} (${err.target}): ${err.detail}`),
+      )
+    }
+    if (ledger.activeBackgroundProcesses.length > 0) {
+      sections.push(
+        "Live background processes (still running in BackgroundProcessRegistry):",
+        ...ledger.activeBackgroundProcesses.map(
+          (proc) => `- process_id=${proc.id} (pid=${proc.pid ?? "unknown"}, tty=${proc.tty}): ${proc.command}`,
+        ),
+      )
+    }
+    if (ledger.activePersistentShells.length > 0) {
+      sections.push(
+        "Live persistent shell sessions (still active in PersistentShellRegistry):",
+        ...ledger.activePersistentShells.map(
+          (sh) => `- shell_id=${sh.shellID} (cwd=${sh.cwd}, commands=${sh.commandCount})`,
+        ),
+      )
+    }
+    if (ledger.managedSubagents.length > 0) {
+      sections.push(
+        "Managed child subagent sessions:",
+        ...ledger.managedSubagents.map(
+          (sub) => `- session_id=${sub.sessionID} (agent=${sub.agentID}, status=${sub.status})`,
+        ),
+      )
+    }
+    if (sections.length === 0) return undefined
+    return ["<deterministic-execution-ledger>", ...sections, "</deterministic-execution-ledger>"].join("\n")
+  }
+
   async function runtimeContext(input: { sessionID: string; selectedHead: Message.WithParts[]; focus?: string }) {
     const instructionPaths = Array.from(await InstructionPrompt.systemPaths())
     const taskPlan = TaskPlan.toMarkdown(input.sessionID)
     const todos = TodoStore.get(input.sessionID)
     const sessionMemory = await SessionMemory.read(input.sessionID)
     const patches = patchEvidence(input.selectedHead)
+    const executionLedger = formatDeterministicExecutionLedger(
+      extractDeterministicExecutionLedger({
+        sessionID: input.sessionID,
+        selectedHead: input.selectedHead,
+      }),
+    )
     const text = [
       "<compaction-projection>",
       "Authoritative instruction-file references:",
@@ -706,6 +1049,7 @@ export namespace SessionCompaction {
       taskPlan ? ["", "Current task plan:", taskPlan].join("\n") : "",
       sessionMemory ? ["", `Current Session ${SessionMemory.filename}:`, sessionMemory.content].join("\n") : "",
       patches ? ["", patches].join("\n") : "",
+      executionLedger ? ["", executionLedger].join("\n") : "",
       "</compaction-projection>",
     ]
       .filter((item) => item.trim().length > 0)
@@ -1064,24 +1408,19 @@ export namespace SessionCompaction {
 
       let runningDigest: string | undefined
       try {
-        for (let i = 0; i < chunks.length - 1; i++) {
-          const chunkRendered = createCompactionTranscript(chunks[i]!, prunedToolText).render({
-            system: systemPrompt,
-            promptText: chunkFoldPrompt,
-            maxTokens: inputBudget,
-            priorDigest: runningDigest,
-          })
-          const boundedChunkMessages = clampMessagesToTokenBudget(chunkRendered.messages, systemPrompt, inputBudget)
-          runningDigest = await streamChunkFoldSummary({
-            user: userMessage,
-            agentID: agent.name,
-            agent: runtimeAgent,
-            abort: input.abort,
-            sessionID: input.sessionID,
-            model,
-            messages: boundedChunkMessages,
-          })
-        }
+        runningDigest = await foldCompactionChunksBounded({
+          chunks: chunks.slice(0, -1),
+          prunedToolText,
+          system: systemPrompt,
+          chunkFoldPrompt,
+          maxTokens: inputBudget,
+          user: userMessage,
+          agentID: agent.name,
+          agent: runtimeAgent,
+          abort: input.abort,
+          sessionID: input.sessionID,
+          model,
+        })
       } catch (error) {
         const failedError = Message.fromError(error, { providerID: model.providerID })
         await Session.updateMessage({
@@ -1227,5 +1566,7 @@ export namespace SessionCompaction {
     createCompactionTranscript,
     partitionCompactionChunks,
     repeatedCompactionInput,
+    extractDeterministicExecutionLedger,
+    foldCompactionChunksBounded,
   }
 }

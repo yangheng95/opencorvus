@@ -652,7 +652,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           .map((ref) => ref.local_ref)
           .sort()
         expect(permanent).toEqual([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].sort())
-        expect(permanent).toHaveLength(14)
+        expect(permanent).toHaveLength(CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS.size)
 
         // 2. EditTool output includes a bounded unified diff snippet alongside success confirmation.
         const session = await Session.create({ kind: "assistant", title: "Wave 4 Edit Diff & Rollout" })

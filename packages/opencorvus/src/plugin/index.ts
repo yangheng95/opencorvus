@@ -52,6 +52,10 @@ import {
 import { DeclarativeHooks } from "@/hooks"
 import { ExtensionHost, resolveRuntimeProfile, type ExtensionHostInstance } from "@/runtime/extension-host"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
+import { ProjectInstanceContext } from "../project/instance-context"
+import { SessionEventLog } from "@/session/event-log"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 
 export type ChatParamsOutput = Parameters<Required<Hooks>["chat.params"]>[1]
 type ChatHeadersOutput = Parameters<Required<Hooks>["chat.headers"]>[1]
@@ -546,6 +550,7 @@ export namespace Plugin {
   }
 
   async function loadState(specifiers: readonly string[]) {
+    const profile = resolveRuntimeProfile()
     const selectedSpecifiers = Object.freeze([...specifiers])
     const hooks: HookEntry[] = []
     const baseInput = {
@@ -565,21 +570,23 @@ export namespace Plugin {
       }
     }
 
-    for (const plugin of INTERNAL_PLUGINS) {
-      log.info("loading internal plugin", { name: plugin.name })
-      const specifier = `internal:${plugin.name || "anonymous"}`
-      try {
-        hooks.push({
-          owner: "internal",
-          specifier,
-          revision: canonicalDigestSource("internal-plugin-v1", {
+    if (profile.features.authPlugins) {
+      for (const plugin of INTERNAL_PLUGINS) {
+        log.info("loading internal plugin", { name: plugin.name })
+        const specifier = `internal:${plugin.name || "anonymous"}`
+        try {
+          hooks.push({
+            owner: "internal",
             specifier,
-            opencorvus_version: Installation.VERSION,
-          }).sha256,
-          hook: (await plugin(pluginInput(emptyResources(), specifier))) as RuntimeHooks,
-        })
-      } catch (cause) {
-        throw pluginFailure("initialization", specifier, cause)
+            revision: canonicalDigestSource("internal-plugin-v1", {
+              specifier,
+              opencorvus_version: Installation.VERSION,
+            }).sha256,
+            hook: (await plugin(pluginInput(emptyResources(), specifier))) as RuntimeHooks,
+          })
+        } catch (cause) {
+          throw pluginFailure("initialization", specifier, cause)
+        }
       }
     }
 
@@ -661,7 +668,7 @@ export namespace Plugin {
       await loadPluginModule(plugin)
     }
 
-    const plugins = selectedSpecifiers
+    const plugins = profile.features.jsPlugins ? selectedSpecifiers : ([] as const)
     if (plugins.length) await Config.waitForDependencies()
 
     for (let plugin of plugins) {
@@ -678,7 +685,7 @@ export namespace Plugin {
       await loadPluginSpecifier(plugin)
     }
 
-    const host = ExtensionHost.create({ profile: resolveRuntimeProfile() })
+    const host = ExtensionHost.create({ profile })
     for (let index = 0; index < hooks.length; index++) {
       const entry = hooks[index]!
       await host.register({
@@ -716,34 +723,82 @@ export namespace Plugin {
           )
         },
       })
-    }
-    await host.register({
-      id: "builtin:declarative-hooks",
-      kind: "declarative-hooks",
-      register(ctx) {
-        ctx.registerHook("*", async (eventName, hookInput, hookOutput) => {
-          let projectDir: string | undefined
-          try {
-            projectDir = Instance.directory
-          } catch {
-            projectDir = undefined
-          }
-          await dispatchRuntimeDeclarativeHook({
-            name: eventName,
-            projectDir,
-            input: hookInput,
-            output: hookOutput,
+      await host.register({
+        id: "builtin:shell-runtime",
+        kind: "subsystem",
+        register(ctx) {
+          ctx.registerService(
+            "builtin:shell-runtime",
+            Object.freeze({
+              backgroundProcesses: BackgroundProcessRegistry,
+              persistentShells: PersistentShellRegistry,
+            }),
+          )
+          ctx.onDispose(async () => {
+            await Promise.allSettled([
+              PersistentShellRegistry.disposeAll("extension-host disposed"),
+              BackgroundProcessRegistry.disposeAll("extension-host disposed"),
+            ])
           })
-        })
-        const unregisterDispatcher = registerExtensionHostHookDispatcher(Instance.directory, async (hookInput) => {
-          await host.triggerHook(hookInput.name, hookInput.input, hookInput.output)
-        })
-        ctx.onDispose(() => {
-          unregisterDispatcher()
-          DeclarativeHooks.clearCache()
-        })
-      },
-    })
+        },
+      })
+    }
+    if (host.profile.features.mcp) {
+      await host.register({
+        id: "builtin:mcp-connector",
+        kind: "mcp-connector",
+        register(ctx) {
+          ctx.registerService("builtin:mcp-connector", Object.freeze({ enabled: true }))
+        },
+      })
+    }
+    if (host.profile.features.skills) {
+      await host.register({
+        id: "builtin:skill-source",
+        kind: "skill-source",
+        register(ctx) {
+          ctx.registerService("builtin:skill-source", Object.freeze({ enabled: true }))
+        },
+      })
+    }
+    if (host.profile.features.eventLog) {
+      await host.register({
+        id: "builtin:event-log",
+        kind: "subsystem",
+        register(ctx) {
+          ctx.registerService("builtin:event-log", SessionEventLog)
+        },
+      })
+    }
+    if (host.profile.features.declarativeHooks) {
+      await host.register({
+        id: "builtin:declarative-hooks",
+        kind: "declarative-hooks",
+        register(ctx) {
+          ctx.registerHook("*", async (eventName, hookInput, hookOutput) => {
+            let projectDir: string | undefined
+            try {
+              projectDir = Instance.directory
+            } catch {
+              projectDir = undefined
+            }
+            await dispatchRuntimeDeclarativeHook({
+              name: eventName,
+              projectDir,
+              input: hookInput,
+              output: hookOutput,
+            })
+          })
+          const unregisterDispatcher = registerExtensionHostHookDispatcher(Instance.directory, async (hookInput) => {
+            await host.triggerHook(hookInput.name, hookInput.input, hookInput.output)
+          })
+          ctx.onDispose(() => {
+            unregisterDispatcher()
+            DeclarativeHooks.clearCache()
+          })
+        },
+      })
+    }
 
     return {
       specifiers: selectedSpecifiers,
@@ -859,6 +914,16 @@ export namespace Plugin {
 
   export async function extensionHost(): Promise<ExtensionHostInstance> {
     return (await state()).host
+  }
+
+  /**
+   * Resolve dynamic executable Tool definitions registered by active
+   * ExtensionHost tool providers in the current Project Instance.
+   */
+  export async function extensionTools<ToolDef = unknown>(): Promise<readonly ToolDef[]> {
+    if (!ProjectInstanceContext.tryUse()) return []
+    const current = await state()
+    return current.host.resolveDynamicTools<ToolDef>()
   }
 
   /**

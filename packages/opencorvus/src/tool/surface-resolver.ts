@@ -34,6 +34,7 @@ import {
   type ProviderToolNameOwner,
 } from "@/tool/provider-name-authority"
 import { withTaskToolInvocation } from "@/tool/task-tool-invocation"
+import { PermissionAuthority } from "@/permission/authority"
 import { assertNativeTaskToolBinding, nativeTaskToolBindingOf } from "@/tool/native-task-tool-binding"
 import { bindProjectedTaskToolRuntime, projectedTaskToolRuntimeBindingOf } from "@/tool/task-tool-execution-scope"
 import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
@@ -46,8 +47,10 @@ import { SessionStatus } from "@/session/status"
 import { Truncate } from "@/tool/truncation"
 import {
   applyToolExecutionPolicy,
+  bindReadOnlySurfaceTools,
   createToolExecutionSurface,
   visibleExecutionToolIDs,
+  type ReadOnlySurfaceBridgedTool,
   type ToolExecutionSurface,
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
@@ -236,6 +239,7 @@ export function coordinateResolvedToolExecutionSurface(tools: Record<string, AIT
       },
     } as AITool
     copyToolCoordinationBindings(current as object, coordinated as object)
+    MCP.copyAppToolBinding(current as object, coordinated as object)
     surface.coordinatedTools.add(coordinated as object)
     tools[name] = coordinated
   }
@@ -355,6 +359,7 @@ export function prepareProviderTool(input: {
         }),
   } as AITool
   copyToolCoordinationBindings(input.tool as object, prepared as object)
+  MCP.copyAppToolBinding(input.tool as object, prepared as object)
   if (log.enabled("DEBUG")) {
     const schemaPayload = asSchema((prepared as { inputSchema?: unknown }).inputSchema as never).jsonSchema
     const rootType =
@@ -834,8 +839,10 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const registerMcpAppLifecycle = (toolName: string, candidate: McpAppToolLifecycleController) =>
     input.processor.registerMcpAppToolLifecycle(toolName, candidate)
 
-  const buildExecutionSurface = () =>
-    createToolExecutionSurface({
+  const readOnlyDynamicSurfaceTools = new Map<string, ReadOnlySurfaceBridgedTool>()
+
+  const buildExecutionSurface = () => {
+    const surface = createToolExecutionSurface({
       toolIDs: Object.keys(tools),
       permission: executionPermission,
       harnessProjection: executionHarnessProjection,
@@ -845,6 +852,11 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         session: input.session.permission,
       },
     })
+    if (readOnlyDynamicSurfaceTools.size > 0) {
+      bindReadOnlySurfaceTools(surface, readOnlyDynamicSurfaceTools.values())
+    }
+    return surface
+  }
 
   const buildToolContext = (
     args: any,
@@ -1307,6 +1319,82 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const prepared = prepareProviderTool({ name: key, source: "mcp", model: input.model, tool: mcpTool })
     tools[key] = prepared
     toolSources.set(key, "mcp")
+    if (mcpAuthorityBinding.readOnlyHint === true && !mcpAppLifecycle) {
+      readOnlyDynamicSurfaceTools.set(key, {
+        name: key,
+        source: "mcp",
+        description: typeof item.description === "string" ? item.description : undefined,
+        async invoke(rawArgs, bridgedCallID, abort) {
+          const beforeHookOutput = await Plugin.trigger(
+            "tool.execute.before",
+            { tool: key, sessionID: input.session.id, callID: bridgedCallID },
+            {
+              args:
+                rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+                  ? { ...(rawArgs as Record<string, unknown>) }
+                  : rawArgs,
+            },
+          )
+          const effectiveArgs = beforeHookOutput.args
+          const surfaceSnapshot = buildExecutionSurface()
+          const normalizedInput = normalizeToolInput(effectiveArgs)
+          const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
+          if (assertExactMcpCurrent) {
+            await assertExactMcpCurrent()
+          }
+          const runMcp = async () =>
+            execute(effectiveArgs, {
+              toolCallId: bridgedCallID,
+              messages: [],
+              abortSignal: abort,
+              context: undefined,
+            })
+          const result = await PermissionAuthority.authorizeAndExecute(
+            {
+              projectID: Instance.project.id,
+              sessionID: input.session.id,
+              messageID: input.processor.message.id,
+              toolCallID: bridgedCallID,
+              providerKind: mcpProviderKind,
+              providerID: mcpAuthorityBinding.serverID,
+              providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
+              toolName: key,
+              args: persistedInput,
+            },
+            runMcp,
+          )
+          await Plugin.trigger(
+            "tool.execute.after",
+            { tool: key, sessionID: input.session.id, callID: bridgedCallID, args: effectiveArgs },
+            result,
+          )
+          const materialized = await materializeMcpToolResult({
+            projectID: Instance.project.id,
+            result,
+            serverName: mcpAuthorityBinding.serverID,
+          })
+          const truncated = await Truncate.output(
+            materialized.text,
+            { sessionID: input.session.id, executionAuthority },
+            surfaceSnapshot,
+          )
+          return {
+            title: key,
+            output: truncated.content,
+            metadata: {
+              ...materialized.metadata,
+              truncated: truncated.truncated,
+              ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
+            },
+            attachments: materializedMcpAttachmentsToFileParts({
+              attachments: materialized.attachments,
+              sessionID: input.session.id,
+              messageID: input.processor.message.id,
+            }),
+          }
+        },
+      })
+    }
     return prepared
   }
 

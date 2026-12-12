@@ -198,7 +198,7 @@ test("a real live background snapshot retains its current lease and exact owned 
         `bash tool returned while command continues running in background (pid=${result.metadata.pid})`,
         "background process lease timeout: 3600000 ms",
         "OpenCorvus will terminate this process tree when the lease expires unless you stop it first",
-        `use the 'process' tool with action='output' or action='stop' and process_id='${result.metadata.process_id}' to monitor or stop this service`,
+        `use the 'process' tool with action='output', 'input', or 'stop' and process_id='${result.metadata.process_id}' to interact with or stop this process`,
       ]))
       const observed = await (await ProcessTool.init()).execute({ action: "output", process_id: result.metadata.process_id!, wait_ms: 15_000 }, ctx)
       expect(observed.metadata.snapshot).toMatchObject({ id: result.metadata.process_id, sessionID: ctx.sessionID,

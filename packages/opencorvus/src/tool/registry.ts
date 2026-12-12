@@ -11,7 +11,28 @@ export namespace ToolRegistry {
   const log = Log.create({ service: "tool.registry" })
 
   async function all(): Promise<readonly Tool.Info[]> {
-    return builtInGlobalTools()
+    const builtins = await builtInGlobalTools()
+    const dynamicTools = await Plugin.extensionTools<Tool.Info>()
+    if (dynamicTools.length === 0) return builtins
+    const seenBuiltin = new Set(builtins.map((item) => item.id))
+    const seenDynamic = new Set<string>()
+    const merged: Tool.Info[] = [...builtins]
+    for (const candidate of dynamicTools) {
+      if (!candidate || typeof candidate.id !== "string" || typeof candidate.init !== "function") {
+        continue
+      }
+      if (seenBuiltin.has(candidate.id)) {
+        throw new Error(
+          `ExtensionHost dynamic tool ${JSON.stringify(candidate.id)} collides with a built-in global Tool ID`,
+        )
+      }
+      if (seenDynamic.has(candidate.id)) {
+        throw new Error(`Duplicate ExtensionHost dynamic tool ID ${JSON.stringify(candidate.id)}`)
+      }
+      seenDynamic.add(candidate.id)
+      merged.push(candidate)
+    }
+    return merged
   }
 
   export async function ids() {

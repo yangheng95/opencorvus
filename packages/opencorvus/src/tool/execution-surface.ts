@@ -55,6 +55,48 @@ export function applyToolExecutionPolicy<T>(input: {
   }
 }
 
+export interface ReadOnlySurfaceBridgedTool {
+  readonly name: string
+  readonly source: "mcp" | "extension"
+  readonly description?: string
+  invoke(
+    args: unknown,
+    bridgedCallID: string,
+    abort: AbortSignal,
+  ): Promise<{
+    title: string
+    output: string
+    metadata: Record<string, unknown>
+    attachments?: Array<{ mime: string; filename?: string; url: string }>
+    sources?: unknown[]
+  }>
+}
+
+const readOnlySurfaceToolMap = new WeakMap<
+  ToolExecutionSurface,
+  ReadonlyMap<string, ReadOnlySurfaceBridgedTool>
+>()
+
+export function bindReadOnlySurfaceTools(
+  surface: ToolExecutionSurface,
+  bridged: Iterable<ReadOnlySurfaceBridgedTool>,
+): ToolExecutionSurface {
+  const entries = new Map<string, ReadOnlySurfaceBridgedTool>()
+  for (const item of bridged) {
+    entries.set(item.name, item)
+  }
+  if (entries.size > 0) {
+    readOnlySurfaceToolMap.set(surface, entries)
+  }
+  return surface
+}
+
+export function readOnlySurfaceToolsOf(
+  surface: ToolExecutionSurface,
+): ReadonlyMap<string, ReadOnlySurfaceBridgedTool> {
+  return readOnlySurfaceToolMap.get(surface) ?? new Map()
+}
+
 export function createToolExecutionSurface(input: {
   toolIDs: Iterable<string>
   permission: CapabilityRules.Ruleset

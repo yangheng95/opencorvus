@@ -87,7 +87,10 @@ export async function assertBuildWriteDirectory(
       const cfg = await EffectiveConfig.effective(ctx.sessionID ? { sessionID: ctx.sessionID } : undefined)
         .catch(() => EffectiveConfig.effective())
         .catch(() => undefined)
-      const basePolicy = Sandbox.resolvePolicy(workspaceRoot, { config: cfg?.sandbox })
+      const basePolicy = Sandbox.resolvePolicy(workspaceRoot, {
+        config: cfg?.sandbox,
+        permissionMode: cfg?.permission_mode,
+      })
       const policy =
         session?.kind === "build" && session.directory !== workspaceRoot
           ? {

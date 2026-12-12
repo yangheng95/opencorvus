@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [SOTA Harness 四大核心架构深水区重构方案（`UnifiedExec` 持久进程态 Shell 与 PTY 终端引擎、动态表面驱动 PTC Code Mode v2、防失忆确定性台账 + 有界并行 Map-Reduce 压缩引擎、`HarnessProtocol` 双向 `Op`/`Event` 协议缝与 Cordis 级可逆 `ExtensionHost` 微内核）](records/2026-12/2026-12-13-sota-harness-deep-architecture-overhaul.md)
+
 - [对标 SOTA Harness 深度补齐重构方案（批量多文件 `read`/`glob`、动态能力 64 槽位预算治理、沙箱网络与权限模式对齐、Shell `unset`/`trap` 状态保真及 `cli-minimal`/`ExtensionHost` 恢复闭环）](records/2026-12/2026-12-13-sota-harness-alignment-refactor.md)
 
 - [SOTA Harness 深度对齐重构方案（全步长 KV Cache 静态前缀闭环、预准入压缩门禁、多轮/异步子代理生命周期、统一 `yield_time_ms` 终端移交、多块原子编辑与自包含 Rollout 投影）](records/2026-12/2026-12-13-sota-harness-alignment-refactoring.md)

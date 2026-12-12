@@ -1,6 +1,30 @@
 export const MAX_RPC_CALLS = 100
-export const PTC_TOOL_NAMES = ["read", "glob", "search_code", "list", "code_intel", "todo", "memory"] as const
+export const PTC_TOOL_NAMES = [
+  "read",
+  "glob",
+  "search_code",
+  "list",
+  "code_intel",
+  "todo",
+  "memory",
+  "webfetch",
+  "websearch",
+  "external_code_search",
+  "process",
+  "delegate_agent",
+  "artifact_search",
+  "artifact_read",
+  "work_artifact_inspect",
+  "get_continuous_goal",
+] as const
 export type PtcToolName = (typeof PTC_TOOL_NAMES)[number]
+
+export type PtcToolSource = "builtin" | "mcp" | "extension"
+
+export interface PtcToolDescriptor {
+  readonly name: string
+  readonly source: PtcToolSource
+}
 
 export type SandboxOutcome =
   | { kind: "empty" }
@@ -10,7 +34,11 @@ export type SandboxOutcome =
   | { kind: "aborted" }
   | { kind: "timeout" }
 
-export type ScriptInput = { code: string; deadlineAt: number }
+export type ScriptInput = {
+  code: string
+  deadlineAt: number
+  availableTools?: readonly PtcToolDescriptor[]
+}
 export type WorkerMessage =
   | { kind: "stdout"; text: string }
   | { kind: "stderr"; text: string }

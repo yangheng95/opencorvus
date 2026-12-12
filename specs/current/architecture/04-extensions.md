@@ -86,7 +86,7 @@ Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、�
 在每次调用独占的 `node:worker_threads` 线程内运行纯内存 QuickJS WebAssembly 沙箱（`quickjs-emscripten-core` +
 `@jitl/quickjs-singlefile-cjs-release-sync`）中执行，在 Windows、macOS 与 Linux 上保持
 一致的最小能力隔离：沙箱内不暴露文件系统、子进程、环境变量、网络或模块加载器，仅注入
-冻结的 `tools`（7 个经 `PermissionAuthority` 与 `isWorkspaceReadOnlyBuiltin` 双重校验的只读宿主工具：`read`、`glob`、`search_code`、`list`、`code_intel`、仅限 `action: "read"` 的 `todo` 与仅限只读观察动作的 `memory`）、冻结的 `console` 与
+冻结的动态只读 `tools`（按当前调用方 `ToolExecutionSurface` 动态投影全部已授权的只读宿主内置工具——含 `read`、`glob`、`search_code`、`list`、`code_intel`、仅限 `action: "read"` 的 `todo`、仅限只读观察动作的 `memory`、`webfetch`、`websearch`、`external_code_search`、仅限 `list`/`output` 的 `process`、仅限 `list`/`wait` 的 `delegate_agent`、`artifact_search`、`artifact_read`、`work_artifact_inspect`、`get_continuous_goal`——以及当前执行面已激活且显式声明 `annotations.readOnlyHint === true` 的只读 MCP 工具与只读扩展工具，同时提供非枚举的 `tools.call(name, args)` 动态分发与 `tools.available()` 运行时自省）、冻结的 `console` 与
 有界 `setTimeout`/`clearTimeout`，并受 64 MiB 内存上限、1 MiB 栈上限与 `setInterruptHandler`
 CPU 中断保护。调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
 正常路径先释放虚拟机并交付完整结果，再等待线程退出。已发起的宿主调用也必须结算后才释放工具所有者。

@@ -1,0 +1,650 @@
+import { Buffer } from "node:buffer"
+import { randomUUID } from "node:crypto"
+import path from "node:path"
+import { StringDecoder } from "node:string_decoder"
+import { ProjectInstanceContext } from "@/project/instance-context"
+import { State } from "@/project/state"
+import { Filesystem } from "@/util/filesystem"
+import { Log } from "@/util/log"
+import { ProcessSupervisor } from "./process-supervisor"
+
+const log = Log.create({ service: "persistent-shell" })
+
+const MAX_SHELLS_PER_SESSION = 8
+const DEFAULT_IDLE_LEASE_MS = 60 * 60 * 1_000
+const STANDALONE_STATE_KEY = "__standalone_persistent_shell_registry__"
+
+export interface PersistentShellSnapshot {
+  readonly sessionID: string
+  readonly shellID: string
+  readonly pid: number | null
+  readonly shell: string
+  readonly cwd: string
+  readonly createdAt: number
+  readonly lastUsedAt: number
+  readonly commandCount: number
+  readonly busy: boolean
+}
+
+export interface PersistentShellExecuteResult {
+  readonly stdout: string
+  readonly stderr: string
+  readonly exitCode: number | null
+  readonly cwd: string
+  readonly timedOut: boolean
+  readonly aborted: boolean
+  readonly shellID: string
+  readonly shellExited: boolean
+}
+
+export interface PersistentShellSpawnInput {
+  readonly shell: string
+  readonly cwd: string
+  readonly env: NodeJS.ProcessEnv
+  readonly wrapCommand?: (workerScript: string) => string
+  readonly spawn: (options: {
+    command: string
+    shell: string
+    cwd: string
+    env: NodeJS.ProcessEnv
+    stdin: "pipe"
+    terminateChildrenOnRootExit: false
+  }) => Promise<ProcessSupervisor.Handle>
+  readonly closeResources?: () => Promise<void>
+}
+
+interface ActiveFrameHandler {
+  readonly token: string
+  onStdoutChunk(text: string): void
+  onStderrChunk(text: string): void
+  onProcessExit(exitCode: number | null): void
+  onProcessError(error: unknown): void
+}
+
+interface ManagedPersistentShell {
+  readonly key: string
+  readonly sessionID: string
+  readonly shellID: string
+  readonly shell: string
+  readonly supervisor: ProcessSupervisor.Handle
+  readonly closeResources?: () => Promise<void>
+  cwd: string
+  readonly createdAt: number
+  lastUsedAt: number
+  commandCount: number
+  busy: boolean
+  closed: boolean
+  tailQueue: Promise<void>
+  idleTimer?: ReturnType<typeof setTimeout>
+  activeFrame?: ActiveFrameHandler
+  disposing?: Promise<void>
+}
+
+interface PersistentShellRegistryState {
+  byKey: Map<string, ManagedPersistentShell>
+  bySession: Map<string, Set<string>>
+}
+
+function currentScopeKey(): string {
+  const active = ProjectInstanceContext.tryUse()
+  return active ? Filesystem.resolve(active.directory) : STANDALONE_STATE_KEY
+}
+
+export function isPosixPersistentShellSupported(shellPath: string): boolean {
+  const base = path.basename(shellPath).replace(/\.exe$/i, "").toLowerCase()
+  return base !== "cmd" && base !== "powershell" && base !== "pwsh"
+}
+
+function posixShellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+/**
+ * Pure-POSIX persistent command worker loop:
+ * - Duplicates the host control pipe onto FD 3 and redirects command stdin (FD 0)
+ *   to `/dev/null` so child processes never block on or steal bytes from the control stream;
+ * - Enables alias expansion on Bash (`shopt -s expand_aliases`) while prefixing loop
+ *   primitives with `\` so user aliases cannot shadow `read` or `printf`;
+ * - Emits dual-stream completion sentinels on both stdout (FD 1, carrying `$?` and `$PWD`)
+ *   and stderr (FD 2) so both kernel pipes drain deterministically in FIFO order without
+ *   merging stdout and stderr.
+ */
+export function buildPersistentPosixWorkerScript(): string {
+  return [
+    `exec 3<&0 </dev/null`,
+    `if [ -n "\${BASH_VERSION:-}" ]; then shopt -s expand_aliases 2>/dev/null || true; fi`,
+    `__oc_nl='`,
+    `'`,
+    `__oc_had_u=0`,
+    `while IFS=' ' \\read -r __oc_tag __oc_tok __oc_lines __oc_wd <&3; do`,
+    `  [ "$__oc_tag" = "__OC_BEGIN__" ] || continue`,
+    `  __oc_cmd=""`,
+    `  __oc_i=0`,
+    `  while [ "$__oc_i" -lt "$__oc_lines" ]; do`,
+    `    IFS= \\read -r __oc_line <&3 || break 2`,
+    `    if [ "$__oc_i" -eq 0 ]; then`,
+    `      __oc_cmd="$__oc_line"`,
+    `    else`,
+    `      __oc_cmd="\${__oc_cmd}\${__oc_nl}\${__oc_line}"`,
+    `    fi`,
+    `    __oc_i=$((__oc_i + 1))`,
+    `  done`,
+    `  __oc_cd_err=0`,
+    `  if [ -n "$__oc_wd" ] && [ "$__oc_wd" != "-" ]; then`,
+    `    __oc_target_wd=$(printf '%s' "$__oc_wd" | tr '|' ' ')`,
+    `    cd -- "$__oc_target_wd" || __oc_cd_err=$?`,
+    `  fi`,
+    `  if [ "$__oc_cd_err" -ne 0 ]; then`,
+    `    __oc_ec=$__oc_cd_err`,
+    `  else`,
+    `    [ "$__oc_had_u" = 1 ] && set -u`,
+    `    { eval "$__oc_cmd"; } 3<&-`,
+    `    __oc_ec=$?`,
+    `    case "$-" in *u*) __oc_had_u=1; set +u ;; *) __oc_had_u=0 ;; esac`,
+    `  fi`,
+    `  \\printf '\\n__OC_OUT_%s__:%d:%s\\n' "$__oc_tok" "$__oc_ec" "$PWD"`,
+    `  \\printf '\\n__OC_ERR_%s__\\n' "$__oc_tok" >&2`,
+    `done`,
+  ].join("\n")
+}
+
+function shellKey(sessionID: string, shellID: string): string {
+  return `${sessionID}\0${shellID}`
+}
+
+async function destroyShellEntry(
+  s: PersistentShellRegistryState,
+  entry: ManagedPersistentShell,
+  reason: string,
+): Promise<void> {
+  if (entry.disposing) return entry.disposing
+  entry.closed = true
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer)
+    entry.idleTimer = undefined
+  }
+  if (s.byKey.get(entry.key) === entry) {
+    s.byKey.delete(entry.key)
+    const ids = s.bySession.get(entry.sessionID)
+    ids?.delete(entry.key)
+    if (ids?.size === 0) s.bySession.delete(entry.sessionID)
+  }
+  entry.disposing = (async () => {
+    const errors: unknown[] = []
+    try {
+      entry.supervisor.stdin?.end()
+    } catch {
+      // Ignore already-closed control pipe.
+    }
+    try {
+      await ProcessSupervisor.terminateAndWaitForExit(entry.supervisor, `persistent shell (${entry.shellID}): ${reason}`)
+    } catch (error) {
+      errors.push(error)
+    }
+    if (entry.closeResources) {
+      try {
+        await entry.closeResources()
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length > 0) {
+      log.warn("persistent shell cleanup encountered error", {
+        sessionID: entry.sessionID,
+        shellID: entry.shellID,
+        reason,
+        error: errors.map((e) => (e instanceof Error ? e.message : String(e))).join("; "),
+      })
+    }
+  })()
+  return entry.disposing
+}
+
+async function disposeAllInState(s: PersistentShellRegistryState, reason: string): Promise<void> {
+  const entries = [...s.byKey.values()]
+  s.byKey.clear()
+  s.bySession.clear()
+  await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, reason)))
+}
+
+const registryState = State.create<PersistentShellRegistryState>(
+  currentScopeKey,
+  () => ({
+    byKey: new Map(),
+    bySession: new Map(),
+  }),
+  async (s) => {
+    await disposeAllInState(s, "instance disposed")
+  },
+  "persistent-shell-registry",
+)
+
+function armIdleLease(s: PersistentShellRegistryState, entry: ManagedPersistentShell, leaseMs = DEFAULT_IDLE_LEASE_MS) {
+  if (entry.idleTimer) clearTimeout(entry.idleTimer)
+  entry.idleTimer = setTimeout(() => {
+    if (!entry.busy && !entry.closed) {
+      void destroyShellEntry(s, entry, "idle lease expired")
+    }
+  }, leaseMs)
+  entry.idleTimer.unref?.()
+}
+
+function normalizeObservedPwd(rawPwd: string, fallbackCwd: string): string {
+  const trimmed = rawPwd.trim()
+  if (!trimmed) return fallbackCwd
+  const nativePath = process.platform === "win32" ? Filesystem.windowsPath(trimmed) : trimmed
+  return path.isAbsolute(nativePath) ? path.normalize(nativePath) : fallbackCwd
+}
+
+async function ensurePersistentShell(
+  s: PersistentShellRegistryState,
+  sessionID: string,
+  shellID: string,
+  spawnInput: PersistentShellSpawnInput,
+): Promise<ManagedPersistentShell> {
+  const key = shellKey(sessionID, shellID)
+  const existing = s.byKey.get(key)
+  if (existing && !existing.closed) {
+    return existing
+  }
+
+  let sessionKeys = s.bySession.get(sessionID)
+  if (sessionKeys && sessionKeys.size >= MAX_SHELLS_PER_SESSION) {
+    const idleCandidate = [...sessionKeys]
+      .map((k) => s.byKey.get(k))
+      .filter((item): item is ManagedPersistentShell => Boolean(item && !item.busy))
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
+    if (!idleCandidate) {
+      throw new Error(
+        `Session ${sessionID} already has ${MAX_SHELLS_PER_SESSION} active persistent shells; reset or close one before opening '${shellID}'.`,
+      )
+    }
+    await destroyShellEntry(s, idleCandidate, "session shell cap eviction")
+  }
+
+  const rawWorker = buildPersistentPosixWorkerScript()
+  const effectiveWorker = spawnInput.wrapCommand ? spawnInput.wrapCommand(rawWorker) : rawWorker
+  const supervisor = await spawnInput.spawn({
+    command: effectiveWorker,
+    shell: spawnInput.shell,
+    cwd: spawnInput.cwd,
+    env: spawnInput.env,
+    stdin: "pipe",
+    terminateChildrenOnRootExit: false,
+  })
+  supervisor.unref()
+
+  const now = Date.now()
+  const entry: ManagedPersistentShell = {
+    key,
+    sessionID,
+    shellID,
+    shell: spawnInput.shell,
+    supervisor,
+    closeResources: spawnInput.closeResources,
+    cwd: spawnInput.cwd,
+    createdAt: now,
+    lastUsedAt: now,
+    commandCount: 0,
+    busy: false,
+    closed: false,
+    tailQueue: Promise.resolve(),
+  }
+
+  const stdoutDecoder = new StringDecoder("utf8")
+  const stderrDecoder = new StringDecoder("utf8")
+
+  supervisor.stdout?.on("data", (chunk: Buffer) => {
+    const text = stdoutDecoder.write(chunk)
+    if (text) entry.activeFrame?.onStdoutChunk(text)
+  })
+  supervisor.stderr?.on("data", (chunk: Buffer) => {
+    const text = stderrDecoder.write(chunk)
+    if (text) entry.activeFrame?.onStderrChunk(text)
+  })
+  supervisor.exited.then(
+    (code) => {
+      const remOut = stdoutDecoder.end()
+      if (remOut) entry.activeFrame?.onStdoutChunk(remOut)
+      const remErr = stderrDecoder.end()
+      if (remErr) entry.activeFrame?.onStderrChunk(remErr)
+      entry.closed = true
+      entry.activeFrame?.onProcessExit(code)
+      void destroyShellEntry(s, entry, "worker exited")
+    },
+    (error) => {
+      entry.closed = true
+      entry.activeFrame?.onProcessError(error)
+      void destroyShellEntry(s, entry, "worker error")
+    },
+  )
+
+  s.byKey.set(key, entry)
+  sessionKeys = s.bySession.get(sessionID)
+  if (!sessionKeys) {
+    sessionKeys = new Set()
+    s.bySession.set(sessionID, sessionKeys)
+  }
+  sessionKeys.add(key)
+  armIdleLease(s, entry)
+  return entry
+}
+
+async function runFrameOnEntry(
+  s: PersistentShellRegistryState,
+  entry: ManagedPersistentShell,
+  input: {
+    command: string
+    explicitWorkdir?: string
+    timeoutMs: number
+    abort: AbortSignal
+    onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
+  },
+): Promise<PersistentShellExecuteResult> {
+  if (entry.closed || !entry.supervisor.stdin || !entry.supervisor.stdin.writable) {
+    await destroyShellEntry(s, entry, "stale control pipe")
+    throw new Error(`Persistent shell '${entry.shellID}' closed before command admission`)
+  }
+
+  entry.busy = true
+  entry.lastUsedAt = Date.now()
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer)
+    entry.idleTimer = undefined
+  }
+
+  const token = randomUUID().replace(/-/g, "")
+  const outMarkerPrefix = `\n__OC_OUT_${token}__:`
+  const errMarker = `\n__OC_ERR_${token}__\n`
+
+  const preamble = input.explicitWorkdir
+    ? `cd -- ${posixShellQuote(
+        process.platform === "win32" ? input.explicitWorkdir.replace(/\\/g, "/") : input.explicitWorkdir,
+      )}`
+    : ""
+  const combinedCommand = preamble ? `${preamble} && {\n${input.command}\n}` : input.command
+  const normalizedLines = combinedCommand.replace(/\r\n/g, "\n").split("\n")
+  const wirePayload = `__OC_BEGIN__ ${token} ${normalizedLines.length} -\n${normalizedLines.join("\n")}\n`
+
+  let rawStdout = ""
+  let rawStderr = ""
+  let emittedStdoutLen = 0
+  let emittedStderrLen = 0
+  let stdoutDone = false
+  let stderrDone = false
+  let cleanStdout = ""
+  let cleanStderr = ""
+  let parsedExitCode: number | null = null
+  let parsedPwd = entry.cwd
+  let timedOut = false
+  let aborted = false
+  let shellExited = false
+
+  const flushSafeLivePrefix = (stream: "stdout" | "stderr") => {
+    if (!input.onOutput) return
+    if (stream === "stdout" && !stdoutDone) {
+      // Hold back enough tail characters so partial marker bytes never leak into live preview.
+      const safeEnd = Math.max(emittedStdoutLen, rawStdout.length - (outMarkerPrefix.length + 512))
+      if (safeEnd > emittedStdoutLen) {
+        const delta = rawStdout.slice(emittedStdoutLen, safeEnd)
+        emittedStdoutLen = safeEnd
+        input.onOutput("stdout", delta)
+      }
+    } else if (stream === "stderr" && !stderrDone) {
+      const safeEnd = Math.max(emittedStderrLen, rawStderr.length - (errMarker.length + 16))
+      if (safeEnd > emittedStderrLen) {
+        const delta = rawStderr.slice(emittedStderrLen, safeEnd)
+        emittedStderrLen = safeEnd
+        input.onOutput("stderr", delta)
+      }
+    }
+  }
+
+  return await new Promise<PersistentShellExecuteResult>((resolve, reject) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const finalize = (outcome: { destroyReason?: string; error?: unknown }) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      input.abort.removeEventListener("abort", onAbort)
+      entry.activeFrame = undefined
+      entry.busy = false
+      entry.lastUsedAt = Date.now()
+      entry.commandCount += 1
+
+      const finish = async () => {
+        if (outcome.destroyReason) {
+          await destroyShellEntry(s, entry, outcome.destroyReason)
+        } else if (!entry.closed) {
+          entry.cwd = parsedPwd
+          armIdleLease(s, entry)
+        }
+        if (outcome.error) {
+          reject(outcome.error)
+          return
+        }
+        resolve({
+          stdout: stdoutDone ? cleanStdout : rawStdout,
+          stderr: stderrDone ? cleanStderr : rawStderr,
+          exitCode: parsedExitCode,
+          cwd: parsedPwd,
+          timedOut,
+          aborted,
+          shellID: entry.shellID,
+          shellExited,
+        })
+      }
+      void finish()
+    }
+
+    const tryCompleteFromMarkers = () => {
+      if (!stdoutDone) {
+        const idx = rawStdout.indexOf(outMarkerPrefix)
+        if (idx !== -1) {
+          const lineEnd = rawStdout.indexOf("\n", idx + outMarkerPrefix.length)
+          if (lineEnd !== -1) {
+            const meta = rawStdout.slice(idx + outMarkerPrefix.length, lineEnd).replace(/\r$/, "")
+            const colonIdx = meta.indexOf(":")
+            if (colonIdx !== -1) {
+              const codeNum = Number.parseInt(meta.slice(0, colonIdx), 10)
+              parsedExitCode = Number.isFinite(codeNum) ? codeNum : 0
+              parsedPwd = normalizeObservedPwd(meta.slice(colonIdx + 1), entry.cwd)
+            } else {
+              const codeNum = Number.parseInt(meta, 10)
+              parsedExitCode = Number.isFinite(codeNum) ? codeNum : 0
+            }
+            // Strip `\n__OC_OUT_<token>__:<code...>\n` — if `idx === 0`, command emitted 0 bytes.
+            cleanStdout = rawStdout.slice(0, idx)
+            if (input.onOutput && cleanStdout.length > emittedStdoutLen) {
+              input.onOutput("stdout", cleanStdout.slice(emittedStdoutLen))
+              emittedStdoutLen = cleanStdout.length
+            }
+            stdoutDone = true
+          }
+        }
+      }
+      if (!stderrDone) {
+        const crlfErrMarker = `\n__OC_ERR_${token}__\r\n`
+        let idx = rawStderr.indexOf(errMarker)
+        if (idx === -1) idx = rawStderr.indexOf(crlfErrMarker)
+        if (idx !== -1) {
+          cleanStderr = rawStderr.slice(0, idx)
+          if (input.onOutput && cleanStderr.length > emittedStderrLen) {
+            input.onOutput("stderr", cleanStderr.slice(emittedStderrLen))
+            emittedStderrLen = cleanStderr.length
+          }
+          stderrDone = true
+        }
+      }
+      if (stdoutDone && stderrDone) {
+        finalize({})
+      }
+    }
+
+    const onAbort = () => {
+      aborted = true
+      finalize({ destroyReason: "command aborted" })
+    }
+
+    entry.activeFrame = {
+      token,
+      onStdoutChunk(chunk) {
+        rawStdout += chunk
+        tryCompleteFromMarkers()
+        flushSafeLivePrefix("stdout")
+      },
+      onStderrChunk(chunk) {
+        rawStderr += chunk
+        tryCompleteFromMarkers()
+        flushSafeLivePrefix("stderr")
+      },
+      onProcessExit(code) {
+        shellExited = true
+        if (!stdoutDone) {
+          cleanStdout = rawStdout
+          if (input.onOutput && cleanStdout.length > emittedStdoutLen) {
+            input.onOutput("stdout", cleanStdout.slice(emittedStdoutLen))
+            emittedStdoutLen = cleanStdout.length
+          }
+        }
+        if (!stderrDone) {
+          cleanStderr = rawStderr
+          if (input.onOutput && cleanStderr.length > emittedStderrLen) {
+            input.onOutput("stderr", cleanStderr.slice(emittedStderrLen))
+            emittedStderrLen = cleanStderr.length
+          }
+        }
+        parsedExitCode ??= code
+        finalize({ destroyReason: "shell exited during command" })
+      },
+      onProcessError(error) {
+        shellExited = true
+        finalize({ destroyReason: "shell process error", error })
+      },
+    }
+
+    if (input.abort.aborted) {
+      onAbort()
+      return
+    }
+    input.abort.addEventListener("abort", onAbort, { once: true })
+
+    timer = setTimeout(() => {
+      timedOut = true
+      finalize({ destroyReason: `timeout ${input.timeoutMs}ms` })
+    }, input.timeoutMs)
+    timer.unref?.()
+
+    entry.supervisor.stdin!.write(wirePayload, "utf8", (err) => {
+      if (err && !settled) {
+        shellExited = true
+        finalize({ destroyReason: "stdin write failed", error: err })
+      }
+    })
+  })
+}
+
+async function execute(input: {
+  sessionID: string
+  shellID: string
+  reset?: boolean
+  command: string
+  explicitWorkdir?: string
+  timeoutMs: number
+  abort: AbortSignal
+  spawnInput: PersistentShellSpawnInput
+  onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
+}): Promise<PersistentShellExecuteResult> {
+  if (!isPosixPersistentShellSupported(input.spawnInput.shell)) {
+    throw new Error(
+      `Persistent shell sessions (shell_id='${input.shellID}') require a POSIX-compatible shell (bash/zsh/sh), but current shell is '${input.spawnInput.shell}'.`,
+    )
+  }
+  const s = registryState()
+  const key = shellKey(input.sessionID, input.shellID)
+  if (input.reset) {
+    const existing = s.byKey.get(key)
+    if (existing) {
+      await destroyShellEntry(s, existing, "explicit reset_shell")
+    }
+  }
+  const initialEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
+  const runTask = async (): Promise<PersistentShellExecuteResult> => {
+    const activeEntry =
+      !initialEntry.closed && s.byKey.get(key) === initialEntry
+        ? initialEntry
+        : await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
+    return runFrameOnEntry(s, activeEntry, {
+      command: input.command,
+      explicitWorkdir: input.explicitWorkdir,
+      timeoutMs: input.timeoutMs,
+      abort: input.abort,
+      onOutput: input.onOutput,
+    })
+  }
+
+  const queued = initialEntry.tailQueue.then(runTask, runTask)
+  initialEntry.tailQueue = queued.then(
+    () => undefined,
+    () => undefined,
+  )
+  return queued
+}
+
+function list(sessionID: string): PersistentShellSnapshot[] {
+  const s = registryState()
+  const keys = s.bySession.get(sessionID)
+  if (!keys) return []
+  return [...keys]
+    .map((k) => s.byKey.get(k))
+    .filter((entry): entry is ManagedPersistentShell => Boolean(entry && !entry.closed))
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((entry) => ({
+      sessionID: entry.sessionID,
+      shellID: entry.shellID,
+      pid: entry.supervisor.pid ?? null,
+      shell: entry.shell,
+      cwd: entry.cwd,
+      createdAt: entry.createdAt,
+      lastUsedAt: entry.lastUsedAt,
+      commandCount: entry.commandCount,
+      busy: entry.busy,
+    }))
+}
+
+async function reset(sessionID: string, shellID: string): Promise<boolean> {
+  const s = registryState()
+  const entry = s.byKey.get(shellKey(sessionID, shellID))
+  if (!entry) return false
+  await destroyShellEntry(s, entry, "explicit reset")
+  return true
+}
+
+async function disposeSession(sessionID: string): Promise<void> {
+  const s = registryState()
+  const keys = s.bySession.get(sessionID)
+  if (!keys) return
+  const entries = [...keys]
+    .map((k) => s.byKey.get(k))
+    .filter((entry): entry is ManagedPersistentShell => Boolean(entry))
+  s.bySession.delete(sessionID)
+  for (const entry of entries) {
+    s.byKey.delete(entry.key)
+  }
+  await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, "session disposed")))
+}
+
+async function disposeAll(reason = "explicit disposeAll"): Promise<void> {
+  await disposeAllInState(registryState(), reason)
+}
+
+export const PersistentShellRegistry = {
+  execute,
+  list,
+  reset,
+  disposeSession,
+  disposeAll,
+  isPosixPersistentShellSupported,
+}

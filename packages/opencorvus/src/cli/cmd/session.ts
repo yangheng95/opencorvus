@@ -3,6 +3,7 @@ import { cmd } from "./cmd"
 import { Session } from "../../session"
 import { SessionContextDiagnostics } from "../../session/context-diagnostics"
 import { SessionEventLog } from "../../session/event-log"
+import { SessionHarnessDriver } from "../../session/harness-driver"
 import { SessionRewind } from "../../session/rewind"
 import fs from "node:fs/promises"
 import { bootstrap } from "../bootstrap"
@@ -56,6 +57,7 @@ export const SessionCommand = cmd({
       .command(SessionContextCommand)
       .command(SessionRewindCommand)
       .command(SessionRolloutCommand)
+      .command(SessionEventsCommand)
       .demandCommand(),
   async handler() {},
 })
@@ -137,6 +139,51 @@ const SessionRolloutCommand = cmd({
         process.stdout.write(`Wrote rollout for ${args.sessionID} to ${args.output}${EOL}`)
       } else {
         process.stdout.write(rendered)
+      }
+    })
+  },
+})
+
+const SessionEventsCommand = cmd({
+  command: "events <sessionID>",
+  describe: "stream replayable or live HarnessEvent NDJSON records from a session's HarnessProtocol port",
+  builder: (yargs: Argv) =>
+    yargs
+      .positional("sessionID", {
+        describe: "session ID to stream events from",
+        type: "string",
+        demandOption: true,
+      })
+      .option("after-seq", {
+        type: "number",
+        describe: "only emit events strictly after this sequence cursor",
+        default: 0,
+      })
+      .option("follow", {
+        alias: "f",
+        type: "boolean",
+        describe: "continue streaming live committed events until interrupted or --idle-exit settles",
+        default: false,
+      })
+      .option("idle-exit", {
+        type: "boolean",
+        describe: "when paired with --follow, exit automatically once the session is no longer busy",
+        default: false,
+      })
+      .option("max-events", {
+        type: "number",
+        describe: "optional maximum number of events to emit before closing",
+      }),
+  handler: async (args) => {
+    await bootstrap(process.cwd(), async () => {
+      const port = SessionHarnessDriver.open(args.sessionID)
+      for await (const event of port.events({
+        afterSeq: args.afterSeq,
+        follow: Boolean(args.follow),
+        stopWhenIdle: Boolean(args.idleExit),
+        maxEvents: args.maxEvents,
+      })) {
+        process.stdout.write(JSON.stringify(event) + EOL)
       }
     })
   },

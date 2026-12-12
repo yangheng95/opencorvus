@@ -116,6 +116,23 @@ export type ExtensionHookHandler = (
   output: unknown,
 ) => void | Promise<void>
 
+export interface ExtensionToolProviderDescriptor<ToolDef = unknown> {
+  readonly id: string
+  readonly listToolIDs?: () => readonly string[]
+  readonly resolveTools?: () => readonly ToolDef[] | Promise<readonly ToolDef[]>
+}
+
+export function isExtensionToolProviderWithDynamicTools<ToolDef = unknown>(
+  value: unknown,
+): value is Required<Pick<ExtensionToolProviderDescriptor<ToolDef>, "resolveTools">> &
+  ExtensionToolProviderDescriptor<ToolDef> {
+  return (
+    Boolean(value) &&
+    typeof value === "object" &&
+    typeof (value as { resolveTools?: unknown }).resolveTools === "function"
+  )
+}
+
 export interface ExtensionContext {
   readonly extensionID: string
   readonly profile: RuntimeProfile
@@ -178,6 +195,7 @@ export interface ExtensionHostInstance {
   getService<T = unknown>(serviceID: string): T | undefined
   listServices(): ReadonlyMap<string, unknown>
   listToolProviders(): ReadonlyMap<string, unknown>
+  resolveDynamicTools<ToolDef = unknown>(): Promise<readonly ToolDef[]>
 }
 
 async function runDisposersLIFO(disposers: readonly ExtensionDisposer[]): Promise<unknown[]> {
@@ -393,6 +411,16 @@ export namespace ExtensionHost {
       },
       listToolProviders() {
         return new Map([...toolProviders.entries()].map(([id, entry]) => [id, entry.value]))
+      },
+      async resolveDynamicTools<ToolDef = unknown>(): Promise<readonly ToolDef[]> {
+        if (isDisposed) return []
+        const collected: ToolDef[] = []
+        for (const { value } of [...toolProviders.values()]) {
+          if (!isExtensionToolProviderWithDynamicTools<ToolDef>(value)) continue
+          const items = await value.resolveTools()
+          collected.push(...items)
+        }
+        return collected
       },
     }
   }

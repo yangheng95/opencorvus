@@ -680,6 +680,7 @@ async function spawnPrepared(input: {
   cols: number
   rows: number
   title?: string
+  onData?: (id: string, chunk: string) => void
   onExit?: (id: string, event: PtyExitEvent) => void
 }) {
   assertSize(input.cols, input.rows)
@@ -718,7 +719,10 @@ async function spawnPrepared(input: {
     env,
   })
   session.process = proc
-  proc.onData((chunk) => appendBuffer(session, chunk))
+  proc.onData((chunk) => {
+    appendBuffer(session, chunk)
+    input.onData?.(session.id, chunk)
+  })
   proc.onError((error) => {
     log.warn("PTY process error", {
       id: session.id,
@@ -769,6 +773,8 @@ export namespace PtyHost {
     cols?: number
     rows?: number
     title?: string
+    setPrimary?: boolean
+    onData?: (id: string, chunk: string) => void
     onExit?: (id: string, event: PtyExitEvent) => void
   }) {
     const s = state()
@@ -777,11 +783,14 @@ export namespace PtyHost {
       cols: input.cols ?? 100,
       rows: input.rows ?? 30,
       title: input.title,
+      onData: input.onData,
       onExit: input.onExit,
     })
     if (session.status === "running") {
       s.sessions.set(session.id, session)
-      s.primaryID = session.id
+      if (input.setPrimary !== false) {
+        s.primaryID = session.id
+      }
     }
     return info(session)
   }

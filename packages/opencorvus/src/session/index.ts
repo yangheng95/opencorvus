@@ -44,6 +44,7 @@ import { SessionEvents } from "./events"
 import { ShellSessionState } from "@/shell/session-env"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
@@ -1443,6 +1444,7 @@ export namespace Session {
           ShellSessionState.clear(sessionID)
           SystemPrompt.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
+          await PersistentShellRegistry.disposeSession(sessionID).catch(() => undefined)
           await FileCheckpoints.clearSession(sessionID).catch(() => undefined)
           void dispatchLifecycleHook({
             name: "session.end",

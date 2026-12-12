@@ -16,6 +16,7 @@ const cleanImportEntrypoints = [
   "packages/opencorvus/src/runtime/subagent-runtime.ts",
   "packages/opencorvus/src/runtime/extension-host.ts",
   "packages/opencorvus/src/runtime/tool-pipeline.ts",
+  "packages/opencorvus/src/runtime/harness-protocol.ts",
   "packages/opencorvus/src/session/loop.ts",
   "packages/opencorvus/src/config/config.ts",
 ] as const
@@ -88,6 +89,20 @@ const forbiddenDependencyRules: ReadonlyArray<{
       "packages/opencorvus/src/agent/",
     ],
     reason: "ToolPipeline Stream-then-Execute primitives must remain business-domain agnostic and acyclic",
+  },
+  {
+    source: "packages/opencorvus/src/runtime/harness-protocol.ts",
+    forbiddenTargetPrefixes: [
+      "packages/opencorvus/src/orchestrator/",
+      "packages/opencorvus/src/engine/",
+      "packages/opencorvus/src/mission/",
+      "packages/opencorvus/src/expert-squad/",
+      "packages/opencorvus/src/scheduler/",
+      "packages/opencorvus/src/protocol/",
+      "packages/opencorvus/src/agent/",
+      "packages/opencorvus/src/session/",
+    ],
+    reason: "HarnessProtocol Op/Event primitives must remain pure, transport-agnostic, and business-domain agnostic",
   },
 ]
 const cleanImportTimeoutMs = 120_000
