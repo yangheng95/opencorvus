@@ -745,11 +745,11 @@ reports the reading direction and overlap. All panels of one file stay
 adjacent in the original attachment order, count toward the media budget
 individually and share one cache entry subject to the combined byte limit.
 Single-image interfaces and stored originals retain their existing shape.
-For results with multiple attachments, the projection pairs each supported
+For results with multiple attachments or one canonical image, the projection pairs each supported
 image's original one-based tool attachment position with the corresponding
 one-based image range, or marks it unavailable. File and text blocks do not
 advance the image counter. Canonical source references distinguish same-name
-files. The mapping is derived for each result after preparation, outside the
+files and let later tools reuse a single original. The mapping is derived for each result after preparation, outside the
 reusable pixel cache.
 
 Tool-result text attachments pass the verified complete MIME declaration to the

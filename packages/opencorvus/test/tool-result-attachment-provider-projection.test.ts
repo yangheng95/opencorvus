@@ -163,6 +163,26 @@ describe("tool-result attachment provider projection", () => {
     expect(colors).toEqual([[40, 40, 90], [40, 90, 140], [90, 140, 190], [140, 190, 190], [16, 16, 16]])
   }, 30_000)
 
+  test("a single tool image retains its verified original locator on replay and relabeling", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({ directory: tmp.path, fn: async () => {
+      const bytes = await sharp({ create: { width: 12, height: 12, channels: 3, background: "#1950ab" } }).png().toBuffer()
+      const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "cover.png")
+      for (const filename of ["cover.png", "封面.png", "cover.png"]) {
+        const result = await Message.toolResultToModelOutput({
+          output: "Image read successfully", attachments: [{ ...ref, filename }],
+        }, openAIModel)
+        expect(result).toMatchObject({
+          type: "content",
+          value: [
+            { type: "text", text: `Image read successfully\n\n[model-image-input] Tool attachment 1 "${filename}" -> image 1; ref=${ref.url}` },
+            { type: "image-data", mediaType: "image/png", data: bytes.toString("base64") },
+          ],
+        })
+      }
+    } })
+  })
+
   test("replays ordered image pixels and current labels, then verifies a damaged and repaired original", async () => {
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({ directory: tmp.path, fn: async () => {

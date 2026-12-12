@@ -87,17 +87,20 @@ for (const is_error of [false, true]) {
           attachments: materializedMcpAttachmentsToFileParts({ attachments: materialized.attachments,
             sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message") }),
         }, model)
-        const projected = ToolContextPruning.project(output, { threshold_chars: 64, head_chars: 0, tail_chars: 0 })
+        const projected = ToolContextPruning.project(output, {
+          threshold_chars: pruned ? 64 : 512, head_chars: 0, tail_chars: 0,
+        })
         const encoded = await ProviderTransform.message(messages(projected.output), model, {})
         const actual = result(encoded)
         if (actual.type !== "content") throw Error("Expected the original typed rich content")
-        const retained = pruned ? ToolContextPruning.MARKER : text
-        expect(actual.value[0]).toEqual({ type: "text", text: `MCP isError=${is_error}${retained ? "\n\n" + retained : ""}` })
+        const reference = materialized.attachments[0]!
+        const locator = `[model-image-input] Tool attachment 1 -> image 1; ref=${reference.url}`
+        const retained = pruned ? ToolContextPruning.MARKER : [text, locator].filter(Boolean).join("\n\n")
+        expect(actual.value[0]).toEqual({ type: "text", text: `MCP isError=${is_error}\n\n${retained}` })
         const image = actual.value[1]
         if (image.type !== "image-data") throw Error("Expected the original prepared image")
         expect(await sharp(Buffer.from(image.data, "base64")).removeAlpha().raw().toBuffer())
           .toEqual(Buffer.from([31, 97, 183]))
-        const reference = materialized.attachments[0]!
         expect((await AttachmentStore.readVerifiedReference({ projectID: Instance.project.id, url: reference.url, mime: reference.mime })).bytes)
           .toEqual(png)
         expect(await ProviderTransform.message(encoded, model, {})).toEqual(encoded)

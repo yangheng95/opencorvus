@@ -1165,11 +1165,13 @@ export namespace Message {
     for (const [index, entry] of encodedAttachments.entries()) {
       const { attachment, transport } = transports[index]!
       if (transport.contentType !== "image-data") continue
-      if (rawAttachments.length > 1) {
+      // A single image in a mixed file read still needs its verified
+      // locator when a subsequent tool embeds the original.
+      const ref = attachmentNameFromUrl(attachment.safeReference) ? `; ref=${attachment.safeReference}` : ""
+      if (rawAttachments.length > 1 || ref) {
         const count = entry.parts.length
         const range = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
         const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
-        const ref = attachmentNameFromUrl(attachment.safeReference) ? `; ref=${attachment.safeReference}` : ""
         imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}`)
         nextImage += count
       }
