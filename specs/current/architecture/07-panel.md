@@ -3375,13 +3375,13 @@ The keyed accessor supplies current message data; removing a Message or changing
 the actual target retains the existing retirement behavior. Reconnection does
 not discard rendered history solely because its snapshot objects are new.
 Pending questions and permissions render through the existing InteractionCard.
-Mounted Question surfaces share one in-memory selection and custom-answer draft
+Pending Question surfaces share one in-memory selection and custom-answer draft
 per API authority, project directory, reply endpoint and Interaction ID. Closing
-the question dialog retains that editor while its inline card remains mounted.
-The last surface releases the draft after the current microtask, allowing
-same-batch remounts to keep the editor. This is not persisted across page reloads
-or retirement of every surface; reply ownership and recorded answers continue
-through the canonical interaction service.
+the dialog or switching conversations and projects keeps the pending draft.
+Successful submission or rejection, an observed terminal interaction, clearing
+the last answer, a connection authority change or a page reload releases it.
+Drafts stay local to the page. Only the canonical interaction service records
+submitted answers.
 New Question drafts start with empty selections and custom text. Disallowing
 custom input does not select an option; only actual answer input updates that
 draft. Mounting another surface retains the existing draft. Explicit automatic

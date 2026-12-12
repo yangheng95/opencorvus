@@ -11,6 +11,7 @@ import { AppLog } from "../utils/log"
 import { formatErrorDetails } from "../utils/error-details"
 import { observeContinuousGoalRefresh } from "./continuous-goal"
 import type { InteractionData } from "../components/InteractionCard"
+import { retireResolvedQuestionDrafts } from "../store/question-draft"
 import { permissionInteraction, preparePermissionInteractions } from "../utils/permission-interaction"
 import {
   prepareQuestionSnapshot,
@@ -68,8 +69,10 @@ export function connectSideChat(
   let connectionGeneration = 0
   const interactionFacts = new Map<string, InteractionData>()
   const lifetime = new AbortController()
-  const publishPending = () =>
+  const publishPending = () => {
+    retireResolvedQuestionDrafts(interactionFacts.values(), target.directory)
     handlers.interactions([...interactionFacts.values()].filter((interaction) => interaction.status === "pending"))
+  }
   const owns = () => !disposed && isApiAuthorityCurrent(authority)
   async function refreshActivity() {
     const version = lifecycleVersion

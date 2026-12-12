@@ -2,7 +2,7 @@
 // Single self-contained component used wherever the UI surfaces a pending
 // `permission` or `question` interaction:
 //   • inline in the conversation timeline (CardParts)
-// Shares question drafts across mounted surfaces of the same scoped request.
+// Shares question drafts for the lifetime of the same pending request.
 // Owns its own busy / error state and dispatches replies through
 // the shared `interaction-reply` service (which carries a per-id mutex), so
 // callers don't need to wire callbacks. Permissions retain their structured
@@ -12,7 +12,8 @@
 // reusing the same `--card-*` design vars as the agent / goal cards so all
 // system-prompt cards share one look.
 
-import { type Accessor, type Setter, createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js"
+import { questionDraft } from "../store/question-draft"
 import { localeTag, t } from "../utils/i18n"
 import { PermissionRequestContent } from "./PermissionRequestContent"
 import { boardStore, loadBoard } from "../store/board"
@@ -68,19 +69,6 @@ export interface InteractionCardProps {
   surface?: "inline" | "dialog"
   afterReply?: () => void | Promise<unknown>
 }
-
-interface QuestionDraft {
-  selected: string[][]
-  customText: string[]
-}
-
-interface QuestionDraftOwner {
-  read: Accessor<QuestionDraft>
-  write: Setter<QuestionDraft>
-  surfaces: number
-}
-
-const questionDraftOwners = new Map<string, QuestionDraftOwner>()
 
 export function InteractionCard(props: InteractionCardProps) {
   const [busy, setBusy] = createSignal(false)
@@ -139,28 +127,7 @@ export function InteractionCard(props: InteractionCardProps) {
     directory: String(props.interaction.directory || "").trim() || currentTraceDirectory(),
   })
 
-  const draftOwner = createMemo(() => {
-    if (isPermission()) return undefined
-    const target = replyTarget()
-    const key = JSON.stringify([captureApiAuthority().revision, target.directory, replyEndpoint(), target.id])
-    let owner = questionDraftOwners.get(key)
-    if (!owner) {
-      const [read, write] = createSignal<QuestionDraft>({ selected: [], customText: [] })
-      owner = { read, write, surfaces: 0 }
-      questionDraftOwners.set(key, owner)
-    }
-    const current = owner
-    current.surfaces++
-    onCleanup(() => {
-      current.surfaces--
-      // Retain the editor during same-batch remounts and while the inline card
-      // remains mounted after the question dialog is dismissed.
-      queueMicrotask(() => {
-        if (current.surfaces === 0 && questionDraftOwners.get(key) === current) questionDraftOwners.delete(key)
-      })
-    })
-    return current
-  })
+  const draftOwner = createMemo(() => isPermission() ? undefined : questionDraft(replyTarget(), replyEndpoint()))
   const customText = () => draftOwner()?.read().customText ?? []
 
   function getSelected(qIdx: number): string[] {
@@ -213,8 +180,10 @@ export function InteractionCard(props: InteractionCardProps) {
       const source = boardStore.selectedSource ? { ...boardStore.selectedSource } : null
       const selectionEpoch = boardStore.selectEpoch
       const authority = captureApiAuthority()
+      const draft = draftOwner()
       const afterReply = props.afterReply
       await fn(target, endpoint)
+      draft?.clear()
       if (afterReply) {
         await afterReply()
       } else if (

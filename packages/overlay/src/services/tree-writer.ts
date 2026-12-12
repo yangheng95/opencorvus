@@ -38,6 +38,7 @@ import {
   unlinkChildFromParent,
 } from "../store/card-tree-stats"
 import { boardStore, setBoardProjectionHandler, setBoardStore } from "../store/board"
+import { retireResolvedQuestionDrafts } from "../store/question-draft"
 import { acknowledgeChatRequestMessage } from "../store/messages"
 import { agentStageLabel, normalizeAgentRole, roleLabel } from "../utils/message"
 import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, countPendingUserInputs, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
@@ -3955,6 +3956,7 @@ function rebuildInteractionCards(board: any): {
 } {
   const knownSessionIDs = new Set<string>(sessions.keys())
   const interactions = conversationInteractions(board)
+  retireResolvedQuestionDrafts(interactions, board?.task?.directory?.trim() ?? "")
   const { bySession, orphan } = partitionInteractions(interactions, knownSessionIDs)
   const aliveCardIDs = new Set<string>()
   const bySessionCardID = new Map<string, string[]>()
