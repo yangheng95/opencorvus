@@ -88,3 +88,14 @@
 2. 核验 `origin/main` 最新提交的 GitHub Actions `CI`（`test.yml`）全绿及 `darwin-x64` Rust 编译缓存可用状态。
 3. 派发唯一权威发布工作流：`gh workflow run build.yml --repo yangheng95/opencorvus --ref main -f version=0.2.0-beta -f expected_source_sha=<VERIFIED_SHA>`，使用定时唤醒监控 5 平台 GUI 安装包、5 平台 CLI 归档、GitHub Release `v0.2.0-beta` 公开、`desktop-update-beta/latest.json` 更新及 `deploy-opencorvus-com.yml` 官网部署全流程收敛。
 4. 核验公开 GitHub Release `v0.2.0-beta` 资产完整性、`desktop-update-beta/latest.json`、官网 `https://opencorvus.com/changelog/0.2.0-beta/` 与 `/zh-cn/changelog/0.2.0-beta/` 可见页面，以及已发布 Windows 产物的 `SHA256SUMS` 与 `--version` 实测，回填完整发布证据并提交推送。
+
+#### 阶段 3 正式发布与线上核验记录
+
+- **发布源码与权威流水线**：
+  - 提交 `7df450158` 合入主线后，针对精确远端主线提交 `2b488c03a55aaf381bc144cf6806a24bbd584fc8` 派发 `.github/workflows/build.yml`（Run ID：`48978139491`，`2026-12-12T13:10:15Z` -> `13:49:35Z`，总耗时 `39m20s`，低于 60 分钟上限，23 个作业一次通过、0 失败）。
+  - 子工作流 `deploy-opencorvus-com.yml`（Run ID：`48981251429`，`2026-12-12T13:43:11Z` -> `13:49:14Z`，耗时 `6m03s`）一次通过。
+- **线上交付物逐项核验**：
+  - **GitHub Release `v0.2.0-beta`**：`https://github.com/yangheng95/opencorvus/releases/tag/v0.2.0-beta` 已公开（`isDraft: false`、`isPrerelease: true`、`publishedAt: 2026-12-12T13:43:04Z`），独立资产共 29 项（含 Windows NSIS/MSI、macOS ARM64/x64 DMG 与更新归档、Linux x64/ARM64 DEB/RPM/AppImage、5 平台便携式 CLI 归档及 x64 baseline 归档、`latest.json`、`LICENSE`、`THIRD_PARTY_NOTICES.md`、`SHA256SUMS`），可见浏览器截图人工复核正文与 `CHANGELOG.md` 完全一致。
+  - **桌面更新清单 `latest.json`**：版本为 `0.2.0-beta`，完整覆盖 `linux-x86_64`、`linux-aarch64`、`darwin-x86_64`、`darwin-aarch64`、`windows-x86_64` 五个平台签名与安装包地址。
+  - **官网 `opencorvus.com` 可见浏览器回读与截图复核**：`https://opencorvus.com/zh-cn/changelog/0.2.0-beta/`（标题 `0.2.0beta · 更新日志 · OpenCorvus`）与 `https://opencorvus.com/changelog/0.2.0-beta/`（标题 `0.2.0beta · Release notes · OpenCorvus`）均已上线并完整展示本轮零布局回流环境浮层及全部 `0.2.0beta` 中英文更新日志。
+  - **已发布 Windows 产物抽验**：从公开 Release 下载 `opencorvus-windows-x64.tar.gz` 与 `SHA256SUMS`，实测 SHA256 `3cc81f84749b34020201d38f2ae547baeb2d4c30efe0c563c049e0d66c08443d` 与 `SHA256SUMS` 完全一致；解压执行 `opencorvus.exe --version` 输出 `0.2.0-beta`。
