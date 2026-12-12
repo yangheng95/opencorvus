@@ -2245,6 +2245,11 @@ late responses from consuming new input or clearing a newer submission.
 Session, Mission and Task follow-up retries retain the existing draft submission identity for
 the exact serialized request content, including files and model. The existing
 submission.text stores that content identity; draft.text remains author prose.
+An uploaded attachment is itself a draft for a Conversation or Task follow-up.
+The same draft decision controls Send, Enter and the primary action during work.
+Direct and queued Session requests keep the ordered file parts when there is
+no prose. The retry identity remains separate from the empty draft text.
+Mission wake requests continue to require authored text.
 Before a Session dispatch without an explicit model, the request reads its exact
 Session's effective configuration through the existing config owner. Passive
 view projection completion cannot change the identity of an unchanged retry.

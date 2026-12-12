@@ -394,7 +394,7 @@ export function composerSubmission(key: string, text: string): Promise<{ message
     const current = records[key]
     if (current?.submission?.text === text) return { records, value: current.submission }
     return {
-      records: { ...records, [key]: { ...current, text: current?.text ?? text, updated, submission } },
+      records: { ...records, [key]: { ...current, text: current?.text ?? "", updated, submission } },
       value: submission,
     }
   })

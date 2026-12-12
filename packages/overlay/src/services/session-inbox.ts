@@ -20,13 +20,14 @@ import {
 } from "../store/session-inbox"
 
 export function sessionPromptParts(text: string, attachments: readonly any[], metadata?: Record<string, unknown>): any[] {
-  const parts: any[] = [
-    {
+  const parts: any[] = []
+  if (text.trim()) {
+    parts.push({
       type: "text",
       text,
       ...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
-    },
-  ]
+    })
+  }
   for (const attachment of attachments) {
     if (!attachment?.url || !attachment?.mime) continue
     parts.push({

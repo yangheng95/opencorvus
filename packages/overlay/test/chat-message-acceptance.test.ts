@@ -42,6 +42,31 @@ afterEach(() => {
   configure({ serverUrl: "http://127.0.0.1:7878", directory: "" })
 })
 
+test.each(["direct", "next_turn", "next_step"] as const)("file-only request keeps its ordered parts and exact retry identity (%s)", async (mode) => {
+  const queueLane = mode === "direct" ? undefined : mode
+  const sent: Record<string, any>[] = []
+  transport(request => {
+    sent.push(body(request))
+    return response({ message: "receipt lost" }, 502)
+  })
+  const attachments = ["first", "second"].map(name => ({
+    filename: "receipt.png", mime: "image/png", url: `/attachment/prj_owned/${name}.png`,
+  }))
+  const input = { sessionID: "ses_owned", directory, text: "", attachments, model, composerDraftKey: "files" }
+  for (const lane of [queueLane, undefined]) {
+    const error = await promptSessionMessage({ ...input, queueLane: lane }).catch(error => error)
+    expect(error.status).toBe(502)
+  }
+  const source = captureComposerDraftRevision("files")!
+  const messageID = source.entry.submission!.messageID
+  const identity = queueLane ? { requestID: messageID, lane: queueLane, wakeup: true } : { messageID }
+  const parts = attachments.map(file => ({ type: "file", ...file, presentation: "attachment-index" }))
+  const expected = { ...identity, model, parts }
+  expect(sent).toEqual([expected, expected])
+  expect(source.entry.text).toBe("")
+  expect(await clearComposerDraftRevision(source)).toBe(true)
+})
+
 test("rejected Session sends retain the exact request identity across a manual retry", async () => {
   const sent: Record<string, any>[] = []
   const events: string[] = []

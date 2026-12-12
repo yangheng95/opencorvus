@@ -872,7 +872,14 @@ export function ChatComposer(props: ChatComposerProps) {
   }
   let resizeSession: { pointerID: number; startY: number; startHeight: number } | undefined
 
-  const hasText = createMemo(() => text().trim().length > 0)
+  const composerContext = createMemo(() => props.conversationActive
+    ? props.activeComposerContext
+    : { kind: props.composerIntent.conversationTarget, productPillar: props.composerIntent.productPillar })
+  const hasDraft = createMemo(() => {
+    if (text().trim()) return true
+    const kind = composerContext()?.kind
+    return (kind === "chat" || kind === "task") && attachments().length > 0
+  })
   const showLargeRequestWarning = createMemo(() => utf8ByteLength(text()) > REQUEST_PERFORMANCE_WARNING_BYTES)
   const stopping = () => props.stopping === true
 
@@ -1190,9 +1197,9 @@ export function ChatComposer(props: ChatComposerProps) {
     if (uploadingCount() > 0) return
     if (!composerEnabled()) return
     if (!modelAvailable() && !localCommand()) return
+    if (!hasDraft()) return
     const authoredText = text()
     const trimmed = authoredText.trim()
-    if (!trimmed) return
     const sentAttachments = attachments().map((attachment) => ({ ...attachment }))
     const submittedDraftKey = props.draftKey
     const authority = captureApiAuthority()
@@ -1448,7 +1455,7 @@ export function ChatComposer(props: ChatComposerProps) {
   const primaryAction = createMemo(() =>
     composerPrimaryAction({
       activeWork: busy(),
-      hasDraft: hasText(),
+      hasDraft: hasDraft(),
     }),
   )
   const stopMode = createMemo(() => primaryAction() === "stop")
@@ -1468,7 +1475,7 @@ export function ChatComposer(props: ChatComposerProps) {
     if (uploadingCount() > 0) return "uploading"
     if (!composerEnabled()) return "unavailable"
     if (!modelAvailable() && !localCommand()) return "model-required"
-    if (!hasText()) return "empty"
+    if (!hasDraft()) return "empty"
     return undefined
   })
   const sendDisabled = () => sendDisabledReason() !== undefined
@@ -1605,9 +1612,7 @@ export function ChatComposer(props: ChatComposerProps) {
     </div>
   )
   const toolbarContextLabel = () => {
-    const context = props.conversationActive
-      ? props.activeComposerContext
-      : { kind: props.composerIntent.conversationTarget, productPillar: props.composerIntent.productPillar }
+    const context = composerContext()
     if (!context) return undefined
     const target = t({
       task: "work_ledger.kind.task",

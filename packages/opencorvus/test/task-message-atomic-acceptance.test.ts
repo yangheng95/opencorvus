@@ -23,7 +23,7 @@ afterEach(async () => {
 })
 
 describe("Task operator message acceptance is one transaction", () => {
-  test("one author request commits the Message, overlay, attachment and reopened ingress together", async () => {
+  test.each(["switch models and continue", ""])("one request commits message, overlay, attachment and reopened ingress together (text: %j)", async (text) => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -152,7 +152,7 @@ describe("Task operator message acceptance is one transaction", () => {
         const input = {
           requestID: "one-atomic-operator-request",
           source: "api",
-          text: "switch models and continue",
+          text,
           model: "overlay-test-provider/overlay-test-model",
           attachments: [attachment],
         }
@@ -177,6 +177,7 @@ describe("Task operator message acceptance is one transaction", () => {
         await Database.awaitEffectIdle(5_000)
         const committed = await footprint()
         const committedMessageID = note.user_message.info.id
+        expect(note.user_message.parts.map((part) => part.type)).toEqual(text ? ["text", "file"] : ["file"])
         const committedIngress = committed.ingress.find(
           (row) => row.source === "message" && row.source_id === committedMessageID,
         )
