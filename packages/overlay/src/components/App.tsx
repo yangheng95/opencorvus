@@ -261,6 +261,7 @@ function ChatViewTitle(props: {
           sessionData: t("chat.export.session_data"), messageData: t("chat.export.message_data"),
           structuredResponse: t("chat.structured_response"),
           empty: t("chat.export.empty"), stopped: t("card.cancelled_reason_title"), failed: t("card.response_failed_title"), toolFailure: t("tool.failure_summary"),
+          toolSkipped: t("tool.repeat_skipped"),
         },
       }
       const file = format === "bundle"

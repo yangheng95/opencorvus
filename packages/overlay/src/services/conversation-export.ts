@@ -36,6 +36,7 @@ export type ConversationExportLabels = {
   stopped: string
   failed: string
   toolFailure: string
+  toolSkipped: string
 }
 
 // Leave space for the download directory, browser metadata, and duplicate names.
@@ -105,10 +106,11 @@ function toolFailureMarkdown(part: Record<string, unknown>, labels: Conversation
   if (state.status !== "error") return undefined
   const failure = ToolFailureCause.safeParse(state.failure)
   if (!failure.success) return undefined
-  const cancelled = toolExecutionStatus({ status: "error", failure: failure.data }) === "cancelled"
+  const status = toolExecutionStatus({ status: "error", failure: failure.data })
+  const label = status === "cancelled" ? labels.stopped : status === "skipped" ? labels.toolSkipped : labels.toolFailure
   const diagnostic = stripAnsi(renderToolFailureCause(failure.data))
   const fence = markdownBacktickFence(diagnostic, 3)
-  return `### ${heading(cancelled ? labels.stopped : labels.toolFailure)}: ${code(part.tool)}\n\n${fence}text\n${diagnostic}\n${fence}`
+  return `### ${heading(label)}: ${code(part.tool)}\n\n${fence}text\n${diagnostic}\n${fence}`
 }
 
 export function conversationAttachmentUrls(exported: ExportSessionResponse, sessionID: string): string[] {

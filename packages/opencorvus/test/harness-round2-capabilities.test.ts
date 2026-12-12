@@ -205,6 +205,9 @@ describe("Harness Round 2: hardening and feature completeness", () => {
       parts: [
         failed("prt_stop1", "bash", "MessageAbortedError", "MessageAbortedError"),
         failed("prt_stop2", "bash", "MessageAbortedError", "MessageAbortedError"),
+        failed("prt_skip", "bash", "repeated-tool-call-warning", "RepeatedToolCallSoftWarningError"),
+        failed("prt_break", "process", "repeated-tool-call-hard-break", "RepeatedToolCallHardBreakerError"),
+        failed("prt_interrupt", "process", "process-execution-interrupted", "Error"),
         failed("prt_error", "read", "tool-execution", "FileNotFoundError"),
         {
           id: "prt_mcp",
@@ -224,9 +227,10 @@ describe("Harness Round 2: hardening and feature completeness", () => {
         },
       ],
     }])
-    expect(mixed.payloadChars).toMatchObject({ totalToolCalls: 4, failedToolCalls: 2, toolOutputChars: 6 })
+    expect(mixed.payloadChars).toMatchObject({ totalToolCalls: 7, failedToolCalls: 4, toolOutputChars: 6 })
     expect(Object.fromEntries(mixed.topToolsByOutputChars.map(({ tool, calls, errors }) => [tool, { calls, errors }]))).toEqual({
-      bash: { calls: 2, errors: 0 },
+      bash: { calls: 3, errors: 0 },
+      process: { calls: 2, errors: 2 },
       read: { calls: 1, errors: 1 },
       mcp: { calls: 1, errors: 1 },
     })

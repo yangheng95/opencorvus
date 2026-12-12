@@ -331,10 +331,11 @@ function ExecutionEventRun(props: PartCollectionProps) {
   const activeCount = () => pendingCount() + runningCount()
   const errorCount = () => tools().filter((tool) => tool.status === "error").length
   const cancelledCount = () => tools().filter((tool) => tool.status === "cancelled").length
+  const skippedCount = () => tools().filter((tool) => tool.status === "skipped").length
   const nonzeroExitCount = () => tools().filter((tool) => tool.commandExitCode !== undefined && tool.commandExitCode !== 0).length
   const number = (count: number) => count.toLocaleString(localeTag())
   const active = () => Boolean(props.streaming && activeCount() > 0)
-  const hasVisibleStatus = () => Boolean(pendingCount() || runningCount() || errorCount() || cancelledCount() || nonzeroExitCount())
+  const hasVisibleStatus = () => Boolean(pendingCount() || runningCount() || errorCount() || cancelledCount() || skippedCount() || nonzeroExitCount())
   const summary = () => [
     tools().length > 1 ? t("card.activity.tools", { count: number(tools().length) }) : "",
     latest() ? toolIdentitySummary(latest()!) : t("transcript.execution_patch", { count: props.parts.length }),
@@ -342,6 +343,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
     runningCount() ? t("tool.group_running", { count: number(runningCount()) }) : "",
     errorCount() ? t("tool.group_errors", { count: number(errorCount()) }) : "",
     cancelledCount() ? t("tool.group_cancelled", { count: number(cancelledCount()) }) : "",
+    skippedCount() ? t("tool.group_skipped", { count: number(skippedCount()) }) : "",
     nonzeroExitCount() ? t("tool.group_nonzero_exit", { count: number(nonzeroExitCount()) }) : "",
   ].filter(Boolean).join(t("card.meta_separator"))
   return (
@@ -387,6 +389,9 @@ function ExecutionEventRun(props: PartCollectionProps) {
             </Show>
             <Show when={cancelledCount()}>
               <span>{t("tool.group_cancelled", { count: number(cancelledCount()) })}</span>
+            </Show>
+            <Show when={skippedCount()}>
+              <span>{t("tool.group_skipped", { count: number(skippedCount()) })}</span>
             </Show>
             <Show when={nonzeroExitCount()}>
               <span data-command-exit="nonzero">{t("tool.group_nonzero_exit", { count: number(nonzeroExitCount()) })}</span>

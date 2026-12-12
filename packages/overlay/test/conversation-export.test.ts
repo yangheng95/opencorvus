@@ -6,7 +6,7 @@ import { attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 const labels: ConversationExportLabels = {
   sessionID: "Session ID", messageID: "Message ID", created: "Created", updated: "Updated",
   sessionData: "Original session data", messageData: "Original message data", empty: "This conversation has no messages.",
-  stopped: "Stopped", failed: "Response incomplete", toolFailure: "Tool failed", structuredResponse: "Structured response",
+  stopped: "Stopped", failed: "Response incomplete", toolFailure: "Tool failed", toolSkipped: "Repeated call skipped", structuredResponse: "Structured response",
 }
 const now = Date.UTC(2026, 9, 28, 4)
 const options = { sessionID: "ses_export", attachmentDestination: { kind: "server" as const, url: "https://review.example.test/corvus" }, locale: "en-US", timeZone: "UTC", labels }
@@ -109,21 +109,23 @@ test.each(["Tool failed", "工具执行失败"])("Markdown exports the complete 
   expect(JSON.parse(conversationExport(snapshot, { ...options, format: "json" }).text)).toEqual(JSON.parse(JSON.stringify(snapshot)))
 })
 
-test("Markdown uses typed cancellation identity and retains tool failure part order", () => {
+test("Markdown preserves typed cancellations, skipped calls and failures in part order", () => {
   const failures = [
     { kind: "MessageAbortedError", name: "MessageAbortedError", message: "停止原任务" },
     { kind: "tool-execution", name: "Error", message: "MessageAbortedError is literal input" },
+    { kind: "repeated-tool-call-warning", name: "RepeatedToolCallSoftWarningError", message: "Repeated call" },
   ].map(failure => ({ ...failure, originSite: "tool.execution", classification: "tool-execution" }))
   const snapshot = { session: original.session, messages: [{ ...original.messages[0], parts: failures.map((failure, i) => ({
     type: "tool", tool: `tool_${i}`, state: { status: "error", failure },
   })) }] }
   const tokens = lexer(conversationExport(snapshot, { ...options, format: "markdown" }).text)
   expect(tokens.filter(token => token.type === "heading" && token.depth === 3).map(token => token.text)).toEqual([
-    "Stopped: ` tool_0 `", "Tool failed: ` tool_1 `",
+    "Stopped: ` tool_0 `", "Tool failed: ` tool_1 `", "Repeated call skipped: ` tool_2 `",
   ])
   expect(tokens.filter(token => token.type === "code" && token.lang === "text").map(token => token.text)).toEqual([
     "MessageAbortedError/MessageAbortedError at tool.execution: 停止原任务",
     "tool-execution/Error at tool.execution: MessageAbortedError is literal input",
+    "repeated-tool-call-warning/RepeatedToolCallSoftWarningError at tool.execution: Repeated call",
   ])
 })
 

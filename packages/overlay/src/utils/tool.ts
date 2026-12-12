@@ -42,12 +42,20 @@ export function toolFailurePresentation(value: unknown): {
     const missing = parsed.data.kind === "tool-execution" && parsed.data.name === "FileNotFoundError"
     const receiptSource = parsed.data.kind === "tool-execution" && parsed.data.name === "WorkArtifactReceiptSourceError"
     const textDecoding = parsed.data.kind === "tool-execution" && parsed.data.name === "TextDecodingError"
-    const cancelled = toolExecutionStatus({ status: "error", failure: parsed.data }) === "cancelled"
-    if (cancelled) {
+    const status = toolExecutionStatus({ status: "error", failure: parsed.data })
+    if (status === "cancelled") {
       return {
         message: t("card.cancelled_reason_hint"),
         diagnostic: renderToolFailureCause(parsed.data),
         cancelled: true,
+      }
+    }
+    if (status === "skipped") {
+      return {
+        headline: t("tool.repeat_call"),
+        message: t("tool.repeat_skipped_hint"),
+        diagnostic: renderToolFailureCause(parsed.data),
+        cancelled: false,
       }
     }
     const metadata = parsed.data.data?.canonical_error_metadata
@@ -56,6 +64,8 @@ export function toolFailurePresentation(value: unknown): {
       ? metadata as Record<string, unknown> : undefined
     const scriptExit = script?.reason === "worker_exit" && typeof script.exitCode === "number" && Number.isInteger(script.exitCode)
     const scriptResult = script?.reason === "worker_result"
+    const interruption = parsed.data.kind === "repeated-tool-call-hard-break" ? t("tool.repeat_stopped")
+      : parsed.data.kind === "process-execution-interrupted" ? t("tool.execution_interrupted") : undefined
     const headline = missing
       ? t("tool.file_not_found")
       : parsed.data.kind === "tool-execution" && parsed.data.name === "FileWriteConflictError"
@@ -66,17 +76,17 @@ export function toolFailurePresentation(value: unknown): {
             ? t("tool.work_artifact_receipt_source")
             : scriptExit
               ? t("tool.script_worker_exit", { code: new Intl.NumberFormat(localeTag()).format(script!.exitCode as number) })
-              : scriptResult ? t("tool.script_worker_result") : undefined
+              : scriptResult ? t("tool.script_worker_result") : interruption
     const genericFailure = !headline
     return {
       message: missing
         ? typeof path === "string" ? t("explorer.error.not_found", { path }) : headline!
         : receiptSource ? t("tool.work_artifact_receipt_source_hint")
         : textDecoding ? t("tool.text_decoding_failed_hint")
-        : genericFailure || scriptExit || scriptResult ? t("tool.failure_details_hint") : parsed.data.message,
+        : genericFailure || scriptExit || scriptResult || interruption ? t("tool.failure_details_hint") : parsed.data.message,
       headline: headline ?? t("tool.failure_summary"),
       diagnostic: renderToolFailureCause(parsed.data),
-      cancelled,
+      cancelled: false,
     }
   }
   return { message: toolPayloadText(value), cancelled: false }
@@ -508,7 +518,7 @@ function commandExitLabel(code: number): string {
   return t("tool.command_exit_code", { code: code.toLocaleString(localeTag()) })
 }
 
-export function normalizeToolStatus(status: unknown): Exclude<ToolDisplayStatus, "cancelled"> | undefined {
+export function normalizeToolStatus(status: unknown): Exclude<ToolDisplayStatus, "cancelled" | "skipped"> | undefined {
   const value = typeof status === "string" ? status.trim().toLowerCase() : ""
   if (value === "pending") return "pending"
   if (value === "running") return "running"
@@ -858,7 +868,7 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
       ? t(firstNonEmptyString(skillInput?.query) ? "tool.action.skill_search" : "tool.action.skill_list")
       : displayToolLabel(toolName),
     detail: mcp
-      ? [mcp.ref, status === "error" ? displayToolDetail(toolName, input, state, base) : ""].filter(Boolean).join(t("card.meta_separator"))
+      ? [mcp.ref, status === "error" || status === "skipped" ? displayToolDetail(toolName, input, state, base) : ""].filter(Boolean).join(t("card.meta_separator"))
       : displayToolDetail(toolName, input, state, base),
     status,
     statusLabel: commandExitCode !== undefined
@@ -922,6 +932,7 @@ export function displayToolArguments(name: string, input: unknown, state?: unkno
 
 export function toolStatusLabel(status: string): string {
   if (status === "cancelled") return t("task.status.cancelled")
+  if (status === "skipped") return t("tool.skipped")
   const normalized = normalizeToolStatus(status)
   if (normalized === "completed") return t("task.status.completed")
   if (normalized === "running") return t("common.active")

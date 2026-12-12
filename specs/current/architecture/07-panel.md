@@ -3929,11 +3929,13 @@ derived headline without changing the persisted failure, Tool status or counts.
 The same canonical failure presentation recognizes a `MessageAbortedError`
 kind/name pair as cancellation. Tool transport status stays `error`. The
 localized presentation, export and session diagnostics share the execution
-classification. Diagnostic call totals include cancellations. Failure counts
-include MCP execution errors and exclude cancellations, while output volume
-uses the recorded payload. Cancelled results retain their original reason and complete
-diagnostic in neutral Feedback. Other failures keep error Feedback, and a group
-with a cancelled result does not present an all-completed marker. The shared
+classification. A `repeated-tool-call-warning` with name `RepeatedToolCallSoftWarningError`
+marks a skipped call. Diagnostic call totals include cancellations and skips.
+Failure counts include MCP execution errors, hard loop breaks and interrupted
+executions and exclude cancellations and skips. Output volume uses the recorded
+payload. Cancelled and skipped results retain their original reason and complete
+diagnostic in neutral Feedback. Other failures keep error Feedback. Each group
+counts skips and cancellations separately from completed calls. The shared
 Main and member renderers derive this directly from each Tool's failure, never
 from Task status, reason text or a second cancellation store.
 Completed Bash results additionally project their integer `metadata.exit` as the

@@ -49,8 +49,11 @@ export type ToolFailureCause = z.infer<typeof ToolFailureCause>
 /** Classify the execution without changing the stored protocol result or its output. */
 export function toolExecutionStatus(
   state: { status: "completed"; metadata?: unknown } | { status: "error"; failure: ToolFailureCause | undefined },
-): "completed" | "error" | "cancelled" {
+): "completed" | "error" | "cancelled" | "skipped" {
   if (state.status === "completed") return mcpToolResultMetadata(state.metadata)?.is_error ? "error" : "completed"
+  if (state.failure?.kind === "repeated-tool-call-warning" && state.failure.name === "RepeatedToolCallSoftWarningError") {
+    return "skipped"
+  }
   return state.failure?.kind === "MessageAbortedError" && state.failure.name === "MessageAbortedError"
     ? "cancelled"
     : "error"
