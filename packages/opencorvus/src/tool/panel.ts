@@ -128,7 +128,55 @@ let missionWakeForTest: typeof SessionWake.wakeWithReceipt | undefined
 const PANEL_TASK_MESSAGE_BATCH_MAX_BYTES = 30_000
 const PANEL_TASK_MESSAGE_BATCH_MAX_PARTS = 64
 
+async function requestConversationHandoff(
+  ctx: Pick<Tool.Context, "sessionID" | "messageID" | "callID">,
+  target: "Mission" | "Work",
+  reason: string,
+) {
+  const decision = await Question.askAndFormat({
+    sessionID: ctx.sessionID,
+    tool: ctx.callID ? { messageID: ctx.messageID, callID: ctx.callID } : undefined,
+    questions: [
+      {
+        header: target,
+        question: reason,
+        options: [
+          { value: "yes", label: "Yes", description: `Start ${target} with the complete request.` },
+          { value: "no", label: "No", description: "Keep this request in the current conversation." },
+        ],
+        multiple: false,
+        custom: false,
+      },
+    ],
+  })
+  if (decision.status === "answered" && decision.answers[0]?.[0] === "yes") return
+  const name = target.toLowerCase()
+  if (decision.status === "expired") {
+    return {
+      title: `${target} decision expired`,
+      output: JSON.stringify({
+        kind: `${name}_question_expired`,
+        question_id: decision.requestID,
+        time_expires: decision.timeExpires,
+        time_resolved: decision.timeResolved,
+        message: `${target} recommendation expired without an operator decision. Keep working in this conversation.`,
+      }),
+      metadata: { interaction_status: "expired" },
+    }
+  }
+  const dismissed = decision.status === "rejected"
+  return {
+    title: `${target} ${dismissed ? "dismissed" : "declined"}`,
+    output: JSON.stringify({
+      kind: `${name}_declined`,
+      message: dismissed ? decision.output : `${target} recommendation declined. Keep working in this conversation.`,
+    }),
+    metadata: {},
+  }
+}
+
 export const PanelToolTestHooks = {
+  requestConversationHandoff,
   installMissionWakeExecutor(executor: typeof SessionWake.wakeWithReceipt): Disposable {
     if (missionWakeForTest) throw new Error("Panel Mission wake executor is already installed")
     missionWakeForTest = executor
@@ -153,7 +201,6 @@ const PanelTaskArtifactPage = ArtifactSearchReferenceTransportPageSchema.extend(
 })
 
 const PANEL_ARTIFACT_PAGE_INITIAL_LIMIT = ArtifactSchemaLimits.maxSearchLimit
-const MISSION_RECOMMENDATION_TIMEOUT_MS = 10_000
 
 const PanelUIRequestContext = z
   .object({
@@ -1656,44 +1703,8 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         const toolIdentity = await requirePanelToolIdentity(ctx, "wake_mission")
         const callerMessageID = await requirePanelToolCallerUserMessageID(ctx)
         const callerFileParts = await replayMissionCallerFileParts({ callerSession, callerMessageID })
-        const missionDecision = await Question.askAndFormat({
-          sessionID: ctx.sessionID,
-          tool: ctx.callID ? { messageID: ctx.messageID, callID: ctx.callID } : undefined,
-          questions: [
-            {
-              header: "Mission",
-              question: params.reason,
-              options: [
-                {
-                  value: "yes",
-                  label: "Yes",
-                  description: "Start Mission with the complete request and continue in the Mission conversation.",
-                },
-                {
-                  value: "no",
-                  label: "No",
-                  description: "Keep this request in Chat and do not create a Mission.",
-                },
-              ],
-              multiple: false,
-              custom: false,
-            },
-          ],
-          automatic: {
-            timeoutMs: MISSION_RECOMMENDATION_TIMEOUT_MS,
-            answers: [["yes"]],
-          },
-        })
-        if (missionDecision.status !== "answered" || missionDecision.answers[0]?.[0] !== "yes") {
-          return {
-            title: "Mission declined",
-            output: JSON.stringify({
-              kind: "mission_declined",
-              message: "Mission recommendation declined; no Mission was created.",
-            }),
-            metadata: {},
-          }
-        }
+        const decision = await requestConversationHandoff(ctx, "Mission", params.reason)
+        if (decision) return decision
         const missionID = panelCreationTargetID("wake_mission", toolIdentity.toolPartID)
         const creationMetadata = panelCreationMetadata({
           operation: "wake_mission",
@@ -1797,53 +1808,8 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         const toolIdentity = await requirePanelToolIdentity(ctx, "wake_work")
         const callerMessageID = await requirePanelToolCallerUserMessageID(ctx)
         const callerFileParts = await replayMissionCallerFileParts({ callerSession, callerMessageID })
-        const workDecision = await Question.askAndFormat({
-          sessionID: ctx.sessionID,
-          tool: ctx.callID ? { messageID: ctx.messageID, callID: ctx.callID } : undefined,
-          questions: [
-            {
-              header: "Work",
-              question: params.reason,
-              options: [
-                {
-                  value: "yes",
-                  label: "Yes",
-                  description: "Start Work with the complete request and continue in the new Work conversation.",
-                },
-                {
-                  value: "no",
-                  label: "No",
-                  description: "Keep this request in Chat and do not create Work.",
-                },
-              ],
-              multiple: false,
-              custom: false,
-            },
-          ],
-        })
-        if (workDecision.status === "expired") {
-          return {
-            title: "Work decision expired",
-            output: JSON.stringify({
-              kind: "work_question_expired",
-              question_id: workDecision.requestID,
-              time_expires: workDecision.timeExpires,
-              time_resolved: workDecision.timeResolved,
-              message: "Work recommendation expired without an operator decision; no Work conversation was created.",
-            }),
-            metadata: { interaction_status: "expired" },
-          }
-        }
-        if (workDecision.status !== "answered" || workDecision.answers[0]?.[0] !== "yes") {
-          return {
-            title: "Work declined",
-            output: JSON.stringify({
-              kind: "work_declined",
-              message: "Work recommendation declined; no Work conversation was created.",
-            }),
-            metadata: {},
-          }
-        }
+        const decision = await requestConversationHandoff(ctx, "Work", params.reason)
+        if (decision) return decision
         const callerModel = await resolveConfiguredModelRef({ sessionID: callerSession.id })
         const creationMetadata = panelCreationMetadata({
           operation: "wake_work",

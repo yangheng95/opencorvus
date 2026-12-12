@@ -758,7 +758,14 @@ describe("harness parity defects remediation", () => {
       "Could not find oldString in the file. Read the file to verify the exact lines and surrounding context.",
     )
 
-    // Exact and indentation-flexible replacements still work cleanly.
+    expect(() => editReplace("first\n  first\n", "first", "SECOND")).toThrow(
+      "Found multiple matches for oldString. Provide more surrounding context to make the match unique.",
+    )
+    expect(() => editReplace('const x = "a  b"', '"a b"', '"fixed"')).toThrow(
+      "Could not find oldString in the file. Read the file to verify the exact lines and surrounding context.",
+    )
+    expect(editReplace("key key", "key", "[$&] $$", true)).toBe("[$&] $$ [$&] $$")
+    expect(editReplace("first\n  first\n", "  first", "  SECOND")).toBe("first\n  SECOND\n")
     const replaced = editReplace(content, "  const step2 = step1 * 2", "  const step2 = step1 * 3")
     expect(replaced).toContain("const step2 = step1 * 3")
 

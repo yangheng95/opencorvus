@@ -3,10 +3,9 @@ Performs exact string replacements in files.
 Existing text sources must be complete valid UTF-8; their initial UTF-8 BOM is retained. Unsupported or malformed source bytes return TextDecodingError (INVALID_TEXT_ENCODING) before replacement.
 
 Usage:
-- You must use your `Read` tool at least once in the conversation before editing. This tool will error if you attempt an edit without reading the file.
+- Read the target file before editing existing content. An empty oldString creates a new file only.
 - When editing text from Read tool output, ensure you preserve the exact indentation (tabs/spaces) as it appears AFTER the line number prefix. The line number prefix format is: line number + colon + space (e.g., `1: `). Everything after that space is the actual file content to match. Never include any part of the line number prefix in the oldString or newString.
 - ALWAYS prefer editing existing files in the codebase. NEVER write new files unless explicitly required.
 - Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.
-- The edit will FAIL if `oldString` is not found in the file with an error "oldString not found in content".
-- The edit will FAIL if `oldString` is found multiple times in the file with an error "Found multiple matches for oldString. Provide more surrounding lines in oldString to identify the correct match." Either provide a larger string with more surrounding context to make it unique or use `replaceAll` to change every instance of `oldString`.
+- Match the exact text, including whitespace. If the text is missing, read the file again. For multiple matches, include enough surrounding text to identify one match or set `replaceAll` to update all occurrences. Replacement text is always literal.
 - Use `replaceAll` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable for instance.

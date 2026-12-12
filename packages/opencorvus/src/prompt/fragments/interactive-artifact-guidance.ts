@@ -95,6 +95,7 @@ export const CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS = {
 
 export const CHAT_INTERACTIVE_ARTIFACT_GUIDANCE = [
   CHAT_INTERACTIVE_ARTIFACT_GUIDANCE_HEADING,
+  "For webpages and interactive deliverables, use relevant mounted skills when available. Ground the design in the user’s content, implement real interactions and visually check the rendered result before delivery.",
   "",
   "Use `publish_interactive_artifact` when a structured or interactive presentation materially improves the answer. Keep ordinary explanations, short lists, and small code snippets as normal assistant text.",
   "",

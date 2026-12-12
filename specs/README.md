@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [6.2 Sol 执行循环与桌面交互实测](records/2026-12/2026-12-12-sol-loop-reliability.md)
+
 - [可视化端到端审计与调度 / UI 缺陷根因修复方案](records/2026-12/2026-12-12-visual-e2e-audit.md)
 
 - [Reactive压缩决定与不可变助手终态](records/2026-12/2026-12-12-reactive-compaction-terminal.md)

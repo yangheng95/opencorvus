@@ -761,10 +761,6 @@ export namespace Question {
     tool?: { messageID: string; callID: string }
     requestID?: string
     timeoutMs?: number
-    automatic?: {
-      timeoutMs: number
-      answers: Answer[]
-    }
   }): Promise<
     | { status: "answered"; output: string; answers: Answer[] }
     | { status: "rejected"; output: string; answers: null; requestID: string }

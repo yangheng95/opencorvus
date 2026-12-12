@@ -4,11 +4,45 @@ import { Question } from "../src/question"
 import { Session } from "../src/session"
 import { Instance } from "../src/project/instance"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { PanelToolTestHooks } from "@/tool/panel"
 
 afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
+
+test.each(["Mission", "Work"] as const)(
+  "%s handoff returns the unanswered deadline as an expiry",
+  async (target) => {
+    await using project = await memoryProject("handoff-deadline")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Handoff" })
+        const previous = process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
+        process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = "1000"
+        try {
+          const result = await PanelToolTestHooks.requestConversationHandoff(
+            { sessionID: session.id, messageID: "msg_handoff" },
+            target,
+            "Continue in a new conversation?",
+          )
+          expect(result?.metadata).toEqual({ interaction_status: "expired" })
+          expect(JSON.parse(result!.output)).toMatchObject({
+            kind: `${target.toLowerCase()}_question_expired`,
+            question_id: expect.any(String),
+            time_expires: expect.any(Number),
+            time_resolved: expect.any(Number),
+          })
+        } finally {
+          if (previous === undefined) delete process.env.OPENCORVUS_QUESTION_TIMEOUT_MS
+          else process.env.OPENCORVUS_QUESTION_TIMEOUT_MS = previous
+        }
+      },
+    })
+  },
+  30_000,
+)
 
 test("answered questions preserve stable values, selection order and custom text in the formatted result", async () => {
   await using project = await memoryProject()
