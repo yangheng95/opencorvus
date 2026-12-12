@@ -1,4 +1,8 @@
-import { runWithIndependentProjectIdentity, runWithInitializedIndependentProject } from "@/project/independent-project-owner"
+import {
+  projectControlReentry,
+  runWithIndependentProjectIdentity,
+  runWithInitializedIndependentProject,
+} from "@/project/independent-project-owner"
 import { Instance, reenterActiveInstance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
@@ -170,9 +174,7 @@ const missionProjectReconciliationState = createInstanceState(
       heartbeatMilliseconds: MISSION_LIVENESS_RECHECK_MS,
       minimumWakeDelayMilliseconds: 25,
       maximumWakeDelayMilliseconds: MISSION_LIVENESS_RECHECK_MS,
-      reenter: async (fn) => {
-        await Database.runOutsideContext(() => reenterActiveInstance({ directory, admission: "identity", fn }))
-      },
+      reenter: projectControlReentry(directory),
     })
   },
   async (driver) => driver.dispose(),

@@ -114,6 +114,17 @@ type StateFactory = <S>(
   resetAll(): Promise<void>
 }
 
+type ActiveInstanceInput<R> = {
+  directory: string
+  signal?: AbortSignal
+  /** Cached cleanup identity or the default initialized runtime authority. */
+  admission?: "identity" | "runtime"
+  /** A periodic probe may treat process drain as an unavailable owner. */
+  ifProcessClosing?: "decline"
+  fn: () => R
+  projectDeletionAdmission?: ProjectDeletionAdmission
+}
+
 type InstanceApi = {
   /** signal cancels waits for lease admission; an admitted callback and its
    * owned preparation/settlement still finish before the lease closes. */
@@ -121,15 +132,8 @@ type InstanceApi = {
   provideProjectIdentity<R>(input: { directory: string; fn: () => R }): Promise<R>
   /** Retain each encountered identity until this multi-stage operation settles. */
   withRetainedProjectIdentities<R>(input: { directories: readonly string[]; fn: () => Promise<R> }): Promise<R>
-  tryProvideActive<R>(input: {
-    directory: string
-    signal?: AbortSignal
-    /** Cached cleanup identity or the default initialized runtime authority. */
-    admission?: "identity" | "runtime"
-    fn: () => R
-    projectDeletionAdmission?: ProjectDeletionAdmission
-  }): Promise<Awaited<R> | undefined>
-  forEachActive(input: { fn: () => void | Promise<void> }): Promise<void>
+  tryProvideActive<R>(input: ActiveInstanceInput<R>): Promise<Awaited<R> | undefined>
+  forEachActive(input: { ifProcessClosing?: "decline"; fn: () => void | Promise<void> }): Promise<"completed" | "declined">
   closeProjectAdmission(input: { projectID: string; directories: string[] }): Promise<ProjectDeletionAdmission>
   disposeProjectEntries(projectID: string, inactivityTimeoutMilliseconds?: number): Promise<void>
   readonly directory: string
@@ -797,9 +801,10 @@ function assertEntryCurrent(key: string, entry: CacheEntry) {
   }
 }
 
-function assertNotDisposing(directory?: string) {
-  if (disposal.all) throw new Error("Cannot enter an instance while global instance disposal is in progress")
-  if (processSettlementGate && !leaseContext.tryUse()) {
+function assertNotDisposing(directory?: string, ifProcessClosing?: "decline"): boolean {
+  if (disposal.all || (processSettlementGate && !leaseContext.tryUse())) {
+    if (ifProcessClosing === "decline") return false
+    if (disposal.all) throw new Error("Cannot enter an instance while global instance disposal is in progress")
     throw new InstanceProcessAdmissionClosedError()
   }
   if (directory) {
@@ -809,6 +814,7 @@ function assertNotDisposing(directory?: string) {
       }
     }
   }
+  return true
 }
 
 function assertContextHealthy(entry: CacheEntry) {
@@ -1351,12 +1357,9 @@ function startLeaseActivity<R>(lease: Lease, fn: () => Promise<R>): Promise<R> {
   return activity
 }
 
-export function reenterActiveInstance<R>(input: {
-  directory: string
-  signal?: AbortSignal
-  admission?: "identity" | "runtime"
-  fn: () => R
-}): Promise<Awaited<R> | undefined> {
+export function reenterActiveInstance<R>(
+  input: Omit<ActiveInstanceInput<R>, "projectDeletionAdmission">,
+): Promise<Awaited<R> | undefined> {
   return runOutsideInstanceContext(() => Instance.tryProvideActive(input))
 }
 
@@ -1626,13 +1629,7 @@ export const Instance: InstanceApi = {
       }
     }
   },
-  async tryProvideActive<R>(input: {
-    directory: string
-    signal?: AbortSignal
-    admission?: "identity" | "runtime"
-    fn: () => R
-    projectDeletionAdmission?: ProjectDeletionAdmission
-  }): Promise<Awaited<R> | undefined> {
+  async tryProvideActive<R>(input: ActiveInstanceInput<R>): Promise<Awaited<R> | undefined> {
     input.signal?.throwIfAborted()
     const directory = Filesystem.resolve(input.directory)
     const deletionAdmission = input.projectDeletionAdmission
@@ -1646,8 +1643,9 @@ export const Instance: InstanceApi = {
     }
     // Project deletion authority bypasses only this Project's directory gate.
     // Process-wide settlement and global disposal remain authoritative.
-    assertNotDisposing()
-    if (!deletionAdmission) assertNotDisposing(directory)
+    const admittedByProcess = () =>
+      deletionAdmission ? assertNotDisposing() : assertNotDisposing(directory, input.ifProcessClosing)
+    if (!admittedByProcess()) return undefined
     const key = instanceCacheKey(directory)
     const entry = cache.get(key)
     if (!entry) return undefined
@@ -1679,11 +1677,8 @@ export const Instance: InstanceApi = {
     }
     if (cache.get(key) !== entry) return undefined
     if (!admitted()) return undefined
-    assertNotDisposing()
-    if (!deletionAdmission) {
-      assertNotDisposing(directory)
-      assertProjectAdmissionOpen(key, entry, ctx)
-    }
+    if (!admittedByProcess()) return undefined
+    if (!deletionAdmission) assertProjectAdmissionOpen(key, entry, ctx)
     if (entry.initialized && input.admission !== "identity") assertContextHealthy(entry)
     input.signal?.throwIfAborted()
     const lease = createLease(key, entry, true)
@@ -1693,8 +1688,8 @@ export const Instance: InstanceApi = {
       await closeLease(lease)
     }
   },
-  async forEachActive(input: { fn: () => void | Promise<void> }) {
-    assertNotDisposing()
+  async forEachActive(input) {
+    if (!assertNotDisposing(undefined, input.ifProcessClosing)) return "declined"
     const inheritedLease = leaseContext.tryUse()
     assertInheritedLeaseOpen(inheritedLease, "iterate active instances")
     const entries = [...cache.entries()]
@@ -1720,7 +1715,7 @@ export const Instance: InstanceApi = {
       assertProjectAdmissionOpen(key, entry, ctx)
       if (cache.get(key) !== entry) continue
       if (!admitted()) continue
-      assertNotDisposing()
+      if (!assertNotDisposing(undefined, input.ifProcessClosing)) return "declined"
       assertProjectAdmissionOpen(key, entry, ctx)
       assertContextHealthy(entry)
       const lease = createLease(key, entry, true)
@@ -1730,6 +1725,7 @@ export const Instance: InstanceApi = {
         await closeLease(lease)
       }
     }
+    return "completed"
   },
   async closeProjectAdmission(input) {
     if (closedProjectAdmissions.has(input.projectID)) {

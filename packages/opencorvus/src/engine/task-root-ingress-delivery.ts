@@ -24,7 +24,7 @@ import {
 } from "./decision-tool-names"
 import { Instance, reenterActiveInstance, runOutsideInstanceContext } from "@/project/instance"
 import { Project } from "@/project/project"
-import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
+import { projectControlReentry, runWithInitializedIndependentProject } from "@/project/independent-project-owner"
 import { createInstanceState } from "@/project/instance-state"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
@@ -2220,9 +2220,7 @@ const driverState = createInstanceState(
         maximumConcurrentScans: PROJECT_MAXIMUM_CONCURRENT_SCANS,
         maximumPendingScans: PROJECT_MAXIMUM_PENDING_SCANS,
         retireSettledEntries: true,
-        reenter: async (fn) => {
-          await Database.runOutsideContext(() => reenterActiveInstance({ directory, admission: "identity", fn }))
-        },
+        reenter: projectControlReentry(directory),
       }),
       liveness,
     }

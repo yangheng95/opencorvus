@@ -40,6 +40,13 @@ their independent reentry adapters. A callback whose original post-commit effect
 returned therefore executes under its own live owner; database closed-owner
 checks and physical completion tracking remain authoritative.
 
+Task and Mission timer probes share `projectControlReentry`. If process
+settlement or global Instance disposal closes admission before the probe
+obtains its lease, it receives the same unavailable identity result as a
+released Project. Admission is checked again after the identity wait. An
+admitted scan keeps its lease and propagates execution and cleanup faults.
+Ordinary requests and deletion operations retain strict admission.
+
 Event fire discovery and its lease, retry and rollback recovery callbacks leave
 the initiating database transaction and effect context before entering their
 independently owned Instance work. Native HEAD and Parcel file callbacks use the

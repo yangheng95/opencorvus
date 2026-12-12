@@ -2392,7 +2392,8 @@ export namespace Config {
       await observeGlobalPeerState()
       const { Instance } = await import("@/project/instance")
       const activeDirectories = new Set<string>()
-      await Instance.forEachActive({
+      const scan = await Instance.forEachActive({
+        ifProcessClosing: "decline",
         fn: async () => {
           const directory = Filesystem.resolve(ProjectInstanceContext.use().directory)
           activeDirectories.add(directory)
@@ -2407,6 +2408,8 @@ export namespace Config {
           }
         },
       })
+      // A partial scan cannot retire directories or publish convergence.
+      if (scan === "declined") return
       for (const directory of [...loadedProjectConfigs]) {
         if (!activeDirectories.has(directory)) loadedProjectConfigs.delete(directory)
       }

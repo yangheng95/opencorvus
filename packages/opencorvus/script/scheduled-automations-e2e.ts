@@ -94,26 +94,29 @@ function startProvider() {
   const busyStarted = new Promise<void>((resolve) => (reportBusyStarted = resolve))
   let releaseBusy!: () => void
   const busyReleased = new Promise<void>((resolve) => (releaseBusy = resolve))
-  const requests: Array<{ project: "one" | "two" | "global"; retry: boolean }> = []
+  const requests: Array<{ project: "one" | "two" | "global"; kind: "memory" | "prompt"; retry: boolean }> = []
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       if (new URL(request.url).pathname !== "/v1/chat/completions") return new Response("not found", { status: 404 })
       const body = await request.text()
+      const { messages } = JSON.parse(body)
+      const kind = controlledProviderRequestKind(messages)
       const project = body.includes(projectTwo.replace(/\\/g, "\\\\"))
         ? "two"
         : body.includes(projectOne.replace(/\\/g, "\\\\"))
           ? "one"
           : "global"
-      const retry = body.includes("SCHEDULED_E2E_RETRY_FANOUT")
-      const busy = body.includes("SCHEDULED_E2E_BUSY_HOLD")
-      requests.push({ project, retry })
+      const retry = kind === "prompt" && body.includes("SCHEDULED_E2E_RETRY_FANOUT")
+      const busy = kind === "prompt" && body.includes("SCHEDULED_E2E_BUSY_HOLD")
+      requests.push({ project, kind, retry })
       if (retry && project === "two" && failProjectTwo) {
         failProjectTwo = false
         return Response.json({ error: { message: "injected project-two transient failure" } }, { status: 503 })
       }
       const id = `chatcmpl-scheduled-${++sequence}`
+      const content = kind === "memory" ? controlledMemoryReply(messages) : `SCHEDULED_E2E_OK_${sequence}`
       const created = Math.floor(Date.now() / 1000)
       const chunks = [
         {
@@ -122,7 +125,7 @@ function startProvider() {
           created,
           model: modelID,
           choices: [
-            { index: 0, delta: { role: "assistant", content: `SCHEDULED_E2E_OK_${sequence}` }, finish_reason: null },
+            { index: 0, delta: { role: "assistant", content }, finish_reason: null },
           ],
         },
         {
@@ -200,6 +203,7 @@ const [firstGit, secondGit] = await Promise.all([
   initializeProject(projectOne, "Scheduled E2E project one"),
   initializeProject(projectTwo, "Scheduled E2E project two"),
 ])
+const { controlledProviderRequestKind, controlledMemoryReply } = await import("../test/fixture/controlled-streaming-provider")
 const provider = startProvider()
 await writeJSON(path.join(home, "config", "opencorvus.jsonc"), {
   model,

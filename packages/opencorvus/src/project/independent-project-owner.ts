@@ -1,6 +1,6 @@
 import { Database } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
-import { Instance, runOutsideInstanceContext, type ProjectDeletionAdmission } from "./instance"
+import { Instance, reenterActiveInstance, runOutsideInstanceContext, type ProjectDeletionAdmission } from "./instance"
 
 /**
  * Run asynchronous project work under a fresh project lease without
@@ -14,6 +14,15 @@ export async function runWithIndependentProjectIdentity<R>(input: {
   fn: () => R
 }): Promise<Awaited<R>> {
   return await Database.runOutsideContext(() => runOutsideInstanceContext(() => Instance.provideProjectIdentity(input)))
+}
+
+/** Timers can outlive their original request and the start of process drain.
+ * Only an active, independently leased identity may run a control scan. */
+export function projectControlReentry(directory: string) {
+  return (fn: () => Promise<void>) =>
+    Database.runOutsideContext(() =>
+      reenterActiveInstance({ directory, admission: "identity", ifProcessClosing: "decline", fn }),
+    )
 }
 
 /**

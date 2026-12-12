@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test"
 import { Instance, InstanceProcessAdmissionClosedError, runInstanceBackgroundWork } from "@/project/instance"
+import { projectControlReentry } from "@/project/independent-project-owner"
 import { Scheduler } from "@/scheduler"
 import { DatabaseEffectAdmissionClosedError } from "@/storage/db"
 import { Log } from "@/util/log"
@@ -16,6 +17,60 @@ async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<voi
 }
 
 describe("instance background work", () => {
+  test.each(["disposal", "settlement"] as const)(
+    "project control returns a declined admission during %s and resumes in each reopened project",
+    async (closing) => {
+      await using first = await memoryProject("control-reentry-first")
+      await using second = await memoryProject("control-reentry-second")
+      const directories = [first.path, second.path]
+      const open = () => Promise.all(directories.map((directory) =>
+        Instance.provide({ directory, fn: () => Instance.project.id }),
+      ))
+      const ids = await open()
+      const enterFirst = projectControlReentry(first.path)
+      const enterSecond = projectControlReentry(second.path)
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const trace: string[] = []
+      const admitted = enterFirst(async () => {
+        entered.resolve()
+        await release.promise
+        trace.push(Instance.project.id)
+      })
+      await entered.promise
+      const record = async () => { trace.push(Instance.project.id) }
+      const scanned = new Set<string>()
+      const scan = () => Instance.forEachActive({
+        ifProcessClosing: "decline",
+        fn: () => { scanned.add(Instance.project.id) },
+      })
+      const pending = enterSecond(record)
+      const pendingScan = scan()
+      const draining = closing === "disposal" ? Instance.disposeAll() : undefined
+      const gate = closing === "settlement" ? Instance.acquireProcessSettlementGate() : undefined
+      try {
+        const probes = await Promise.allSettled([pending, enterFirst(record), enterSecond(record)])
+        expect(probes).toEqual(Array.from({ length: 3 }, () => ({ status: "fulfilled", value: undefined })))
+        expect(await pendingScan).toBe("declined")
+        expect(await scan()).toBe("declined")
+      } finally {
+        release.resolve()
+        gate?.[Symbol.dispose]()
+        await Promise.all([admitted, draining])
+      }
+      expect(await open()).toEqual(ids)
+      scanned.clear()
+      expect(await scan()).toBe("completed")
+      expect(scanned).toEqual(new Set(ids))
+      await enterSecond(record)
+      await enterFirst(record)
+      expect(trace).toEqual([ids[0], ids[1], ids[0]])
+      const fault = new InstanceProcessAdmissionClosedError()
+      await expect(enterFirst(async () => { throw fault })).rejects.toBe(fault)
+    },
+    30_000,
+  )
+
   test.each(["source", "same text", "instance admission", "database admission", "mixed", "cleanup"])(
     "retains the %s fault diagnostic after owner cancellation and joins physical cleanup",
     async (kind) => {
