@@ -2,6 +2,7 @@ import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { baseMediaType, mediaInputModality } from "@opencorvus-ai/util/mime"
 import { BusEvent } from "@/bus/bus-event"
 import { createHash } from "node:crypto"
+import { LruCache } from "@/util/lru-cache"
 import z from "zod"
 import {
   LOCAL_DIRECTORY_REFERENCE_MIME,
@@ -991,7 +992,7 @@ export namespace Message {
 
     try {
       const { AttachmentStore } = await import("@/storage/attachment-store")
-      const reference = await AttachmentStore.requireReference({
+      const { reference, bytes } = await AttachmentStore.readVerifiedReference({
         projectID: located.projectID,
         url: attachment.url,
         mime: attachment.mime,
@@ -1002,18 +1003,10 @@ export namespace Message {
           `canonical URL SHA-256 ${urlSha256 ?? "missing"} does not match canonical metadata SHA-256 ${reference.sha}`,
         )
       }
-      const bytes = await AttachmentStore.read(located.projectID, located.name)
-      const sha256 = attachmentDigest(bytes)
-      if (bytes.byteLength !== reference.size) {
-        throw new Error(`blob size ${bytes.byteLength} does not match canonical metadata size ${reference.size}`)
-      }
-      if (sha256 !== reference.sha) {
-        throw new Error(`blob SHA-256 ${sha256} does not match canonical metadata SHA-256 ${reference.sha}`)
-      }
       return {
         mime: reference.mime,
         bytes,
-        sha256,
+        sha256: reference.sha,
         byteLength: bytes.byteLength,
         safeReference: reference.url,
         ...((attachment.filename ?? reference.filename) ? { filename: attachment.filename ?? reference.filename } : {}),
@@ -1028,14 +1021,39 @@ export namespace Message {
     }
   }
 
-  const prepareModelBoundImage = async (
+  const prepareModelBoundImage = (
     attachment: Pick<ResolvedToolResultAttachment, "mime" | "bytes" | "filename" | "safeReference">,
   ) => {
-    return await prepareModelImageInput({
+    return prepareModelImageInput({
       mime: attachment.mime,
       bytes: attachment.bytes,
       source: attachment.filename ?? attachment.safeReference,
     })
+  }
+
+  const MAX_PREPARED_TOOL_IMAGE_BYTES = 2 * 1024 * 1024
+  const MAX_PREPARED_TOOL_IMAGES = 16
+  type PreparedImage = Awaited<ReturnType<typeof prepareModelBoundImage>>
+  const preparedToolImages = new LruCache<string, PreparedImage | Promise<PreparedImage>>(MAX_PREPARED_TOOL_IMAGES)
+
+  async function prepareToolImage(attachment: ResolvedToolResultAttachment): Promise<PreparedImage> {
+    // resolveToolResultAttachment verifies the original on every replay before
+    // reaching this point. The canonical URL includes both project and digest.
+    if (!attachmentNameFromUrl(attachment.safeReference)) return prepareModelBoundImage(attachment)
+    const key = JSON.stringify([attachment.safeReference, attachment.mime, attachment.filename])
+    const existing = preparedToolImages.get(key)
+    if (existing) return existing
+    const pending = prepareModelBoundImage(attachment)
+    preparedToolImages.set(key, pending)
+    try {
+      const image = await pending
+      if (preparedToolImages.peek(key) === pending && image.bytes.length <= MAX_PREPARED_TOOL_IMAGE_BYTES) {
+        preparedToolImages.set(key, image)
+      }
+      return image
+    } finally {
+      if (preparedToolImages.peek(key) === pending) preparedToolImages.delete(key)
+    }
   }
 
   function unwrapToolModelOutputArgs(args: unknown): unknown {
@@ -1121,7 +1139,7 @@ export namespace Message {
               },
             }
           }
-          const prepared = await prepareModelBoundImage(attachment)
+          const prepared = await prepareToolImage(attachment)
           return {
             part: {
               type: "image-data",

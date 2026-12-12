@@ -1,4 +1,5 @@
 import { InteractiveArtifactFilePreview } from "../src/interactive-artifact/schema"
+import fs from "node:fs/promises"
 import { isDecodableText } from "@opencorvus-ai/util/text-mime"
 import { describe, expect, test } from "bun:test"
 import type { Provider } from "../src/provider/provider"
@@ -39,6 +40,45 @@ const openAIModel = {
 } satisfies Provider.Model
 
 describe("tool-result attachment provider projection", () => {
+  test("replays ordered image pixels and current labels, then verifies a damaged and repaired original", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({ directory: tmp.path, fn: async () => {
+      const project = Instance.project.id
+      const publish = async (background: string) => {
+        const bytes = await sharp({ create: { width: 1800, height: 900, channels: 3, background } }).png().toBuffer()
+        const ref = await AttachmentStore.write(project, bytes, "image/png", "ticket.png")
+        return { ref, bytes }
+      }
+      const first = await publish("#1950ab")
+      const second = await publish("#c41054")
+      const projectImages = async (filename: string) => {
+        const output = await Message.toolResultToModelOutput({
+          attachments: [{ ...first.ref, filename }, second.ref, { ...first.ref, filename }],
+        }, openAIModel)
+        if (output.type !== "content") throw new Error("Expected tool media")
+        const [note, ...images] = output.value
+        if (note?.type !== "text") throw new Error("Expected image resize notes")
+        expect(note.text).toContain(`Resized ${filename} for model input`)
+        return Promise.all(images.map(async (image) => {
+          if (image.type !== "image-data") throw new Error("Expected image-data")
+          const pixel = await sharp(Buffer.from(image.data, "base64")).resize(1, 1).removeAlpha().raw().toBuffer()
+          return [...pixel]
+        }))
+      }
+      const expected = [[25, 80, 171], [196, 16, 84], [25, 80, 171]]
+      expect(await Promise.all([projectImages("ticket.png"), projectImages("ticket.png")])).toEqual([expected, expected])
+      expect(await projectImages("renamed.png")).toEqual(expected)
+      const located = AttachmentStore.nameFromUrl(first.ref.url)!
+      const path = AttachmentStore.resolveAbsolute(project, located.name)!
+      const damaged = Buffer.from(first.bytes)
+      damaged[0] = 0
+      await fs.writeFile(path, damaged)
+      await expect(projectImages("ticket.png")).rejects.toThrow("attachment blob digest does not match canonical metadata")
+      await AttachmentStore.write(project, first.bytes, first.ref.mime, "ticket.png")
+      expect(await projectImages("ticket.png")).toEqual(expected)
+    } })
+  }, 30_000)
+
   test.each([
     ["application/octet-stream", "日志 #14 [原件]+%20.jsonl"],
     ["application/octet-stream", "记录 #15 [对照]+%20.NDJSON"],

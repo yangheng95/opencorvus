@@ -709,6 +709,15 @@ use the existing image codec, crop and pixel-budget pipeline. A declared local S
 link follows byte materialization. Existing model capabilities and verified provider
 adapter sets still determine actual transport support; audio/video support is not expanded.
 
+Tool-result replay reads the verified canonical bytes and metadata together on
+each projection. Only after verification can a prepared tool image be reused.
+The process-local least-recently-used cache keys by project-scoped content
+address, declared media type and source filename. At most 16 entries can be
+resident, with prepared payloads up to 2 MiB each. Concurrent callers share
+preparation while a key is resident. Failures and larger results are evicted.
+Original files, model capabilities, ordering and inline inputs retain their
+own validation and transport semantics.
+
 Tool-result text attachments pass the verified complete MIME declaration to the
 common util text decoder used by attachment preview and ACP replay. A Unicode BOM
 selects encoding first, then the declared charset, then the UTF-8 default. Inline
