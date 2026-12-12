@@ -1,14 +1,16 @@
 import { dynamicTool, type Tool, jsonSchema, type JSONSchema7 } from "ai"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js"
 import { getDefaultEnvironment, type StdioServerParameters } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js"
 import {
   type CallToolResult,
   CallToolResultSchema,
+  ErrorCode,
   type JSONRPCMessage,
   type Tool as MCPToolDef,
+  McpError,
   PromptListChangedNotificationSchema,
   ResourceListChangedNotificationSchema,
   ToolListChangedNotificationSchema,
@@ -596,12 +598,42 @@ export namespace MCP {
       .digest("hex")
   }
 
+  type ScopedUseOptions = Pick<CreateOptions, "skipToolListVerification"> & {
+    reconnectOnTransportFailure?: boolean
+    signal?: AbortSignal
+  }
+
   type InternalScopedConnectionOwner = ScopedConnectionOwner & {
     use<T>(
       input: ScopedConnectionInput,
-      options: Pick<CreateOptions, "skipToolListVerification">,
+      options: ScopedUseOptions,
       run: (client: MCPClient, timeout: number, connection: McpConnection) => Promise<T>,
     ): Promise<T>
+  }
+
+  function hasObservedTransportError(error: unknown, observed?: WeakSet<object>): boolean {
+    if (!observed) return false
+    let current: unknown = error
+    const visited = new Set<unknown>()
+    while (current && typeof current === "object" && !visited.has(current)) {
+      if (observed.has(current)) return true
+      visited.add(current)
+      current = "cause" in current ? (current as { cause?: unknown }).cause : undefined
+    }
+    return false
+  }
+
+  function isScopedTransportFailure(error: unknown, observed?: WeakSet<object>, signal?: AbortSignal): boolean {
+    if (signal?.aborted) return false
+    if (hasObservedTransportError(error, observed)) return true
+    if (error instanceof StreamableHTTPError || error instanceof UnauthorizedError) return true
+    if (
+      error instanceof McpError &&
+      (error.code === ErrorCode.ConnectionClosed || error.code === ErrorCode.RequestTimeout)
+    ) {
+      return true
+    }
+    return false
   }
 
   export function createScopedConnectionOwner(
@@ -613,6 +645,7 @@ export namespace MCP {
     const entries = new Map<string, OwnedScopedConnectionEntry>()
     const catalogEntries = new Map<string, OwnedScopedCatalogEntry>()
     const cleanupPending = new Set<McpConnection>()
+    const connectionTransportErrors = new WeakMap<McpConnection, WeakSet<object>>()
     const ownerState: ScopedConnectionOwnerState = { id: normalizedID, entries, catalogEntries, cleanupPending }
     let closed = false
     let closePromise: Promise<void> | undefined
@@ -645,6 +678,33 @@ export namespace MCP {
       }
     }
 
+    const retireConnectionEntry = (
+      ownerKey: string,
+      entry: OwnedScopedConnectionEntry,
+      connection: McpConnection,
+      status: Status,
+      reason: string,
+    ) => {
+      if (entries.get(ownerKey) !== entry) return false
+      entries.delete(ownerKey)
+      publishCatalogStatus(ownerKey, status)
+      const projectState = ownerState.projectState
+      if (!projectState) {
+        cleanupPending.add(connection)
+        return true
+      }
+      queueConnectionCleanup(projectState, connection.key, connection)
+      void settleConnectionCleanup(projectState, connection.key, connection).catch((cleanupError) => {
+        log.warn(`Scoped MCP ${reason} cleanup failed`, {
+          ownerID: normalizedID,
+          key: connection.key,
+          type: connection.type,
+          error: errorMessage(cleanupError),
+        })
+      })
+      return true
+    }
+
     const owner: InternalScopedConnectionOwner = {
       id: normalizedID,
       catalogSnapshot() {
@@ -675,119 +735,156 @@ export namespace MCP {
         })
       },
       async use(input, options, run) {
-        if (closed) throw new Error(`Scoped MCP connection owner ${normalizedID} is closed`)
-        const identity = input.connectionIdentity?.trim()
-        if (!identity) {
-          throw new Error(`Scoped MCP connection owner ${normalizedID} requires connectionIdentity`)
-        }
-        await registerOwnerState()
-        const ownerKey = scopedConnectionOwnerKey(input, identity)
-        let entry = entries.get(ownerKey)
-        const catalogKey = createHash("sha256")
-          .update("scoped-mcp-catalog-entry-v1\0")
-          .update(JSON.stringify([ownerKey, input.key]))
-          .digest("hex")
-        const currentStatus: Status = entry?.connection
-          ? { status: "connected" }
-          : ([...catalogEntries.values()].find((candidate) => candidate.connection_key === ownerKey)?.status ?? {
-              status: "connecting",
+        const execute = async (allowReconnect: boolean): Promise<Awaited<ReturnType<typeof run>>> => {
+          if (closed) throw new Error(`Scoped MCP connection owner ${normalizedID} is closed`)
+          const identity = input.connectionIdentity?.trim()
+          if (!identity) {
+            throw new Error(`Scoped MCP connection owner ${normalizedID} requires connectionIdentity`)
+          }
+          await registerOwnerState()
+          const ownerKey = scopedConnectionOwnerKey(input, identity)
+          let entry = entries.get(ownerKey)
+          const reused = entry?.connection !== undefined
+          const catalogKey = createHash("sha256")
+            .update("scoped-mcp-catalog-entry-v1\0")
+            .update(JSON.stringify([ownerKey, input.key]))
+            .digest("hex")
+          const currentStatus: Status = entry?.connection
+            ? { status: "connected" }
+            : entry
+              ? ([...catalogEntries.values()].find((candidate) => candidate.connection_key === ownerKey)?.status ?? {
+                  status: "connecting",
+                })
+              : { status: "connecting" }
+          catalogEntries.set(
+            catalogKey,
+            Object.freeze({
+              connection_key: ownerKey,
+              server_id: input.key,
+              connection_identity: identity,
+              config_digest: mcpConfigDigest(input.key, input.mcp),
+              inventory_revision:
+                entry?.connection?.capabilitySnapshot.inventory_revision ?? emptyCapabilityInventoryRevision(),
+              status: Object.freeze({ ...currentStatus }),
+            }),
+          )
+          if (!entry) {
+            let candidate!: OwnedScopedConnectionEntry
+            const connecting = createSafely(identity, input.mcp, {
+              processAuthority: input.processAuthority,
+              cwd: input.cwd,
+              authKey: false,
+              globalTimeout: input.globalTimeout,
+              onCleanupPending: (connection) => cleanupPending.add(connection),
+              catalogOwnerRef: `scoped-mcp:${normalizedID}`,
+              skipToolListVerification: options.skipToolListVerification,
             })
-        catalogEntries.set(
-          catalogKey,
-          Object.freeze({
-            connection_key: ownerKey,
-            server_id: input.key,
-            connection_identity: identity,
-            config_digest: mcpConfigDigest(input.key, input.mcp),
-            inventory_revision:
-              entry?.connection?.capabilitySnapshot.inventory_revision ?? emptyCapabilityInventoryRevision(),
-            status: Object.freeze({ ...currentStatus }),
-          }),
-        )
-        if (!entry) {
-          let candidate!: OwnedScopedConnectionEntry
-          const connecting = createSafely(identity, input.mcp, {
-            processAuthority: input.processAuthority,
-            cwd: input.cwd,
-            authKey: false,
-            globalTimeout: input.globalTimeout,
-            onCleanupPending: (connection) => cleanupPending.add(connection),
-            catalogOwnerRef: `scoped-mcp:${normalizedID}`,
-            ...options,
-          })
-            .then((result) => {
-              publishCatalogStatus(ownerKey, result.status)
-              if (!result.mcpConnection) {
-                const status = result.status
-                const detail = "error" in status ? `: ${status.error}` : `: ${status.status}`
-                throw new Error(`Scoped MCP server ${input.key} did not connect${detail}`)
-              }
-              const connection = result.mcpConnection
-              connection.client.onclose = () => {
-                if (intentionalConnectionClosures.has(connection)) return
-                if (entries.get(ownerKey) !== candidate) return
-                entries.delete(ownerKey)
-                publishCatalogStatus(ownerKey, { status: "disconnected" })
-                const projectState = ownerState.projectState
-                if (!projectState) {
-                  cleanupPending.add(connection)
-                  return
+              .then((result) => {
+                publishCatalogStatus(ownerKey, result.status)
+                if (!result.mcpConnection) {
+                  const status = result.status
+                  const detail = "error" in status ? `: ${status.error}` : `: ${status.status}`
+                  throw new Error(`Scoped MCP server ${input.key} did not connect${detail}`)
                 }
-                queueConnectionCleanup(projectState, connection.key, connection)
-                void settleConnectionCleanup(projectState, connection.key, connection).catch((error) => {
-                  log.warn("Scoped MCP unexpected-close cleanup failed", {
+                const connection = result.mcpConnection
+                const observedTransportErrors = new WeakSet<object>()
+                connectionTransportErrors.set(connection, observedTransportErrors)
+                const previousOnError = connection.client.onerror
+                connection.client.onerror = (transportError) => {
+                  if (transportError && typeof transportError === "object") {
+                    observedTransportErrors.add(transportError)
+                  }
+                  previousOnError?.(transportError)
+                }
+                connection.client.onclose = () => {
+                  if (intentionalConnectionClosures.has(connection)) return
+                  if (!retireConnectionEntry(ownerKey, candidate, connection, { status: "disconnected" }, "unexpected-close")) {
+                    return
+                  }
+                  log.warn("Scoped MCP transport closed unexpectedly", {
                     ownerID: normalizedID,
                     key: connection.key,
                     type: connection.type,
-                    error: errorMessage(error),
                   })
-                })
-                log.warn("Scoped MCP transport closed unexpectedly", {
+                }
+                return connection
+              })
+              .catch((error) => {
+                if (entries.get(ownerKey) === candidate) entries.delete(ownerKey)
+                if (
+                  [...catalogEntries.values()].some(
+                    (candidate) => candidate.connection_key === ownerKey && candidate.status.status === "connecting",
+                  )
+                ) {
+                  publishCatalogStatus(ownerKey, {
+                    status: "failed",
+                    error: error instanceof Error ? error.message : String(error),
+                  })
+                }
+                throw error
+              })
+            candidate = {
+              identity,
+              key: identity,
+              connecting,
+              active: 0,
+              idleWaiters: new Set(),
+            }
+            entry = candidate
+            entries.set(ownerKey, candidate)
+          }
+          let shouldReconnect = false
+          entry.active++
+          let activeConnection: McpConnection | undefined
+          try {
+            const connection = entry.connection ?? (await entry.connecting)
+            activeConnection = connection
+            entry.connection = connection
+            connection.lastUsedAt = Date.now()
+            return await run(connection.client, effectiveTimeout(input.mcp, input.globalTimeout), connection)
+          } catch (error) {
+            if (
+              activeConnection &&
+              isScopedTransportFailure(error, connectionTransportErrors.get(activeConnection), options.signal)
+            ) {
+              const message = credentialSafeErrorMessage(error)
+              const canReconnect =
+                allowReconnect &&
+                reused &&
+                !(error instanceof McpError && error.code === ErrorCode.RequestTimeout)
+              retireConnectionEntry(
+                ownerKey,
+                entry,
+                activeConnection,
+                canReconnect ? { status: "disconnected" } : { status: "failed", error: message },
+                "transport-failure",
+              )
+              if (canReconnect) {
+                log.warn("Scoped MCP transport failed on retained connection; reconnecting once", {
                   ownerID: normalizedID,
-                  key: connection.key,
-                  type: connection.type,
+                  key: input.key,
+                  type: activeConnection.type,
+                  error: message,
                 })
+                shouldReconnect = true
+              } else {
+                throw error
               }
-              return connection
-            })
-            .catch((error) => {
-              if (entries.get(ownerKey) === candidate) entries.delete(ownerKey)
-              if (
-                [...catalogEntries.values()].some(
-                  (candidate) => candidate.connection_key === ownerKey && candidate.status.status === "connecting",
-                )
-              ) {
-                publishCatalogStatus(ownerKey, {
-                  status: "failed",
-                  error: error instanceof Error ? error.message : String(error),
-                })
-              }
+            } else {
               throw error
-            })
-          candidate = {
-            identity,
-            key: identity,
-            connecting,
-            active: 0,
-            idleWaiters: new Set(),
+            }
+          } finally {
+            entry.active--
+            if (entry.connection) entry.connection.lastUsedAt = Date.now()
+            if (entry.active === 0) {
+              for (const resolve of entry.idleWaiters) resolve()
+              entry.idleWaiters.clear()
+            }
           }
-          entry = candidate
-          entries.set(ownerKey, candidate)
+          if (shouldReconnect) return execute(false)
+          throw new Error(`Scoped MCP server ${input.key} exited without result`)
         }
-        entry.active++
-        try {
-          const connection = entry.connection ?? (await entry.connecting)
-          entry.connection = connection
-          connection.lastUsedAt = Date.now()
-          return await run(connection.client, effectiveTimeout(input.mcp, input.globalTimeout), connection)
-        } finally {
-          entry.active--
-          if (entry.connection) entry.connection.lastUsedAt = Date.now()
-          if (entry.active === 0) {
-            for (const resolve of entry.idleWaiters) resolve()
-            entry.idleWaiters.clear()
-          }
-        }
+        return execute(Boolean(options.reconnectOnTransportFailure))
       },
       async close() {
         closePromise ??= (async () => {
@@ -1064,7 +1161,7 @@ export namespace MCP {
           `Scoped MCP server ${input.key} inventory did not stabilize after ${SCOPED_INVENTORY_STABILITY_ATTEMPTS} reads`,
         )
       },
-      { skipToolListVerification: true },
+      { skipToolListVerification: true, reconnectOnTransportFailure: true },
     )
   }
 
@@ -1176,7 +1273,7 @@ export namespace MCP {
     return withScopedClient(
       input,
       async (client, timeout) => callToolWithTaskRecovery({ client, tool, args, timeout, signal }),
-      { skipToolListVerification: true },
+      { skipToolListVerification: true, signal },
     )
   }
 
@@ -1191,7 +1288,7 @@ export namespace MCP {
         assertMcpCapability(`MCP ${input.key}/${tool.name}`, input.mcp.type, input.processAuthority)
         return callToolWithTaskRecovery({ client, tool, args: input.args, timeout, signal: input.signal })
       },
-      { skipToolListVerification: true },
+      { skipToolListVerification: true, signal: input.signal },
     )
   }
 
@@ -1215,7 +1312,7 @@ export namespace MCP {
   async function withScopedClient<T>(
     input: ScopedConnectionInput,
     run: (client: MCPClient, timeout: number, connection: McpConnection) => Promise<T>,
-    options: Pick<CreateOptions, "skipToolListVerification"> = {},
+    options: ScopedUseOptions = {},
   ): Promise<T> {
     if (input.cwd !== input.processAuthority.cwd) {
       throw new Error(

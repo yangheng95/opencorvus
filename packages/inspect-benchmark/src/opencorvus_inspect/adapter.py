@@ -768,7 +768,9 @@ class OpenCorvusClient:
             last_lane = "unobserved"
             previous_activity: str | None = None
             while True:
-                records = await self._request_list("GET", "/mission")
+                records = await self._request_list(
+                    "GET", "/mission", params=self._project_params()
+                )
                 matching = [item for item in records if item.get("missionID") == mission_id]
                 if len(matching) != 1:
                     raise OpenCorvusProtocolError(
@@ -785,11 +787,18 @@ class OpenCorvusClient:
                 tasks = record.get("tasks")
                 if not isinstance(tasks, list):
                     raise OpenCorvusProtocolError("Mission tasks must be an array")
+                tasks_settled = all(
+                    isinstance(item, Mapping)
+                    and item.get("activityStatus") == "inactive"
+                    and item.get("cancellationStatus") == "none"
+                    for item in tasks
+                )
                 outcome = record.get("outcome")
                 if (
                     outcome is not None
                     and last_lane in {"completed", "attention"}
                     and record.get("interruptible") is False
+                    and tasks_settled
                 ):
                     decision = _mapping(outcome, label="mission.outcome")
                     outcome_kind = _required_string(
@@ -809,12 +818,12 @@ class OpenCorvusClient:
                     task_row = _mapping(tasks[0], label="mission.tasks[0]")
                     task_id = _required_string(task_row.get("id"), label="mission.task.id")
                     if (
-                        task_row.get("lifecycleStatus")
-                        != ("completed" if outcome_kind == "accepted" else "failed")
+                        task_row.get("activityStatus") != "inactive"
+                        or task_row.get("cancellationStatus") != "none"
                         or task_row.get("source") != "mission"
                     ):
                         raise OpenCorvusProtocolError(
-                            "Mission outcome lacks its exact terminal Mission-owned Task"
+                            "Mission outcome lacks its exact settled Mission-owned Task"
                         )
                     task = await self.task(task_id)
                     binding = _mapping(
@@ -864,7 +873,7 @@ class OpenCorvusClient:
         except BaseException:
             if last_lane != "completed":
                 try:
-                    await self._request_json(
+                    abort_payload = await self._request_payload(
                         "POST",
                         f"/mission/{quote(mission_id, safe='')}/abort",
                         params=self._project_params(),
@@ -878,6 +887,10 @@ class OpenCorvusClient:
                         request_id=f"{request_id}:observation-cleanup",
                         timeout_seconds=30,
                     )
+                    if abort_payload is not True and not isinstance(abort_payload, Mapping):
+                        raise OpenCorvusProtocolError(
+                            "OpenCorvus POST /mission/{id}/abort returned unexpected payload"
+                        )
                     self.accepted_task["cleanup"] = "mission_abort_accepted"
                 except Exception as cleanup_error:
                     self.accepted_task["cleanup"] = type(cleanup_error).__name__

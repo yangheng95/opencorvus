@@ -33,6 +33,7 @@ async def test_real_mission_endpoint_waits_past_first_child_completion() -> None
             wake.update(json.loads(request.content))
             return httpx.Response(200, json={"missionID": "mission-1", "sessionID": "session-1"})
         if request.method == "GET" and request.url.path in {"/mission", "/mission/"}:
+            assert request.url.params["directory"] == "D:/bench"
             mission_reads += 1
             return httpx.Response(
                 200,
@@ -47,7 +48,8 @@ async def test_real_mission_endpoint_waits_past_first_child_completion() -> None
                             {
                                 "id": "task-1",
                                 "source": "mission",
-                                "lifecycleStatus": "completed",
+                                "activityStatus": "running" if mission_reads < 2 else "inactive",
+                                "cancellationStatus": "none",
                             }
                         ],
                         "outcome": (
@@ -142,7 +144,14 @@ async def test_blocked_mission_returns_the_real_terminal_receipt_and_failed_chil
                 "directory": "D:/bench",
                 "boardLane": "attention",
                 "interruptible": False,
-                "tasks": [{"id": "task-blocked", "source": "mission", "lifecycleStatus": "failed"}],
+                "tasks": [
+                    {
+                        "id": "task-blocked",
+                        "source": "mission",
+                        "activityStatus": "inactive",
+                        "cancellationStatus": "none",
+                    }
+                ],
                 "outcome": {
                     "kind": "blocked",
                     "messageID": "message-blocked",
@@ -203,7 +212,20 @@ async def test_mission_completion_with_two_business_tasks_is_a_protocol_error() 
                     "directory": "D:/bench",
                     "boardLane": "completed",
                     "interruptible": False,
-                    "tasks": [{"id": "task-1"}, {"id": "task-2"}],
+                    "tasks": [
+                        {
+                            "id": "task-1",
+                            "source": "mission",
+                            "activityStatus": "inactive",
+                            "cancellationStatus": "none",
+                        },
+                        {
+                            "id": "task-2",
+                            "source": "mission",
+                            "activityStatus": "inactive",
+                            "cancellationStatus": "none",
+                        },
+                    ],
                     "outcome": {
                         "kind": "accepted", "messageID": "message-2", "summary": "Two Tasks",
                     },
@@ -239,7 +261,7 @@ async def test_stalled_mission_retains_the_exact_accepted_identity() -> None:
         if request.method == "POST" and request.url.path == "/mission/mission-3/abort":
             abort.update(json.loads(request.content))
             abort["request_id"] = request.headers["x-opencorvus-request-id"]
-            return httpx.Response(200, json={"accepted": True})
+            return httpx.Response(200, json=True)
         if request.url.path in {"/mission", "/mission/"}:
             return httpx.Response(
                 200,
@@ -295,3 +317,76 @@ async def test_stalled_mission_retains_the_exact_accepted_identity() -> None:
         "reason": "Inspect Mission observation ended before accepted completion",
         "request_id": "trial-mission-3:observation-cleanup",
     }
+
+
+@pytest.mark.asyncio
+async def test_mission_waits_for_child_task_physical_quiescence_after_outcome() -> None:
+    reads = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal reads
+        if request.method == "POST" and request.url.path == "/mission/wake":
+            return httpx.Response(200, json={"missionID": "mission-q", "sessionID": "session-q"})
+        if request.method == "GET" and request.url.path in {"/mission", "/mission/"}:
+            reads += 1
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "missionID": "mission-q",
+                        "sessionID": "session-q",
+                        "directory": "D:/bench",
+                        "boardLane": "completed",
+                        "interruptible": False,
+                        "tasks": [
+                            {
+                                "id": "task-q",
+                                "source": "mission",
+                                "activityStatus": "running" if reads == 1 else "inactive",
+                                "cancellationStatus": "cancelling" if reads == 2 else "none",
+                            }
+                        ],
+                        "outcome": {
+                            "kind": "accepted",
+                            "messageID": "message-q",
+                            "summary": "Settled after child quiescence",
+                        },
+                    }
+                ],
+            )
+        if request.method == "GET" and request.url.path == "/mission/mission-q/activity-cursor":
+            return httpx.Response(
+                200,
+                json={
+                    "mission_id": "mission-q",
+                    "session_id": "session-q",
+                    "activity_sha256": f"cursor-{reads}",
+                },
+            )
+        if request.method == "GET" and request.url.path == "/task/task-q":
+            return httpx.Response(
+                200,
+                json={"packageRevisionBinding": {"manifest_id": "builtin/automationbench@1"}},
+            )
+        raise AssertionError(f"unexpected request: {request.method} {request.url}")
+
+    config = AdapterConfig.resolve(
+        base_url="http://opencorvus.test",
+        project_dir="D:/bench",
+        model="openai/gpt-6.2-sol",
+        prompt_profile="automationbench",
+        timeout_seconds=1,
+        poll_seconds=0.001,
+    )
+    async with OpenCorvusClient(config, transport=httpx.MockTransport(handler)) as client:
+        result = await client.run_mission(
+            request="Complete case",
+            request_id="trial-mission-q",
+            title="Case",
+            sample_id="sample-q",
+            sample_uuid="uuid-q",
+            epoch=1,
+        )
+    assert reads == 3
+    assert result.task_id == "task-q"
+    assert result.completion == "Settled after child quiescence"

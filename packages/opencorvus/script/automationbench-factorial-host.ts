@@ -32,7 +32,9 @@ redactor.collect(authority)
 const openai = authority.openai?.info
 assert.equal(openai?.type, "oauth")
 assertCopiedOAuthAccess(openai.expires)
-const catalogSource = path.join(path.dirname(authoritySource), "models.json")
+const catalogSource = process.env.AUTOMATIONBENCH_FACTORIAL_CATALOG_SOURCE
+  ? path.resolve(process.env.AUTOMATIONBENCH_FACTORIAL_CATALOG_SOURCE)
+  : path.join(path.dirname(authoritySource), "models.json")
 const catalog = JSON.parse(await fs.readFile(catalogSource, "utf8"))
 assert(catalog.openai?.models?.[modelID], `Model ${modelID} is not projected in the paired catalog`)
 

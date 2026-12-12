@@ -4,6 +4,8 @@ import asyncio
 import copy
 import json
 import shutil
+import socket
+import struct
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -436,3 +438,49 @@ async def test_cancellation_closes_owned_mcp_and_preserves_sample_evidence(tmp_p
     async with httpx.AsyncClient(trust_env=False) as client:
         with pytest.raises(httpx.ConnectError):
             await client.get(endpoint)
+
+
+@pytest.mark.asyncio
+async def test_world_server_continues_serving_after_abrupt_client_tcp_resets() -> None:
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.types import TextContent
+
+    world = OfficialWorld(load_cases(MANIFEST)[0])
+    async with world_server(world) as url:
+        parsed = urlsplit(url)
+        assert parsed.hostname is not None and parsed.port is not None
+
+        def burst_tcp_resets() -> None:
+            for _ in range(16):
+                client_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    client_sock.setsockopt(
+                        socket.SOL_SOCKET,
+                        socket.SO_LINGER,
+                        struct.pack("ii", 1, 0),
+                    )
+                    client_sock.connect((parsed.hostname, parsed.port))
+                finally:
+                    client_sock.close()
+
+        await asyncio.to_thread(burst_tcp_resets)
+
+        async with (
+            httpx.AsyncClient(trust_env=False) as http_client,
+            streamable_http_client(url, http_client=http_client) as (read, write, _session_id),
+            ClientSession(read, write) as client,
+        ):
+            await client.initialize()
+            listed = await client.list_tools()
+            assert sorted(tool.name for tool in listed.tools) == [
+                "api_catalog",
+                "api_fetch",
+                "api_search",
+                "base64_encode",
+            ]
+            response = await client.call_tool("api_catalog", {})
+            first = response.content[0]
+            assert isinstance(first, TextContent)
+            payload = json.loads(first.text)
+            assert any(item["name"] == "gmail" for item in payload["services"])
