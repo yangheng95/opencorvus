@@ -133,7 +133,7 @@
    * readable but Help was clipped mid-word, and the window read as broken
    * for the moment the palette was up. */
   top: calc(var(--ui-titlebar-height) + var(--ui-gap-lg));
-  transform: translateX(-50%);
+  translate: -50% 0;
   width: min(calc(760px * var(--ui-scale)), calc(100cqw - calc(20px * var(--ui-scale))));
   max-width: calc(100cqw - calc(20px * var(--ui-scale)));
   max-height: calc(var(--ui-overlay-shell-height) - var(--ui-titlebar-height) - calc(2 * var(--ui-gap-lg)));

@@ -284,14 +284,35 @@ export function InteractionCard(props: InteractionCardProps) {
                     aria-describedby={opts.length > 0 ? `${questionID()}-mode` : undefined}
                     ref={questionElement}
                   >
-                    <legend id={questionID()} class="interaction-card__question-text">
-                      <span class="interaction-card__question-position">
-                        {t("interaction.question_position", {
-                          index: (qIdx() + 1).toLocaleString(localeTag()),
-                          count: questions().length.toLocaleString(localeTag()),
-                        })}
+                    <legend class="interaction-card__question-heading">
+                      <span id={questionID()} class="interaction-card__question-text">
+                        <span class="interaction-card__question-position">
+                          {t("interaction.question_position", {
+                            index: (qIdx() + 1).toLocaleString(localeTag()),
+                            count: questions().length.toLocaleString(localeTag()),
+                          })}
+                        </span>
+                        {questionText()}
                       </span>
-                      {questionText()}
+                      <Button
+                        type="button"
+                        class="interaction-card__clear"
+                        variant="ghost"
+                        size="sm"
+                        tone="neutral"
+                        aria-describedby={questionID()}
+                        title={t("interaction.clear_answer_title")}
+                        disabled={busy() || (getSelected(qIdx()).length === 0 && !customText()[qIdx()])}
+                        onClick={() => {
+                          clearAnswer(qIdx())
+                          const input = questionElement?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+                            "input:enabled, textarea:enabled",
+                          )
+                          ;(input ?? cardElement)?.focus()
+                        }}
+                      >
+                        {t("interaction.clear_answer")}
+                      </Button>
                     </legend>
                     <Show when={opts.length > 0}>
                       <p id={`${questionID()}-mode`} class="interaction-card__question-hint">
@@ -365,26 +386,6 @@ export function InteractionCard(props: InteractionCardProps) {
                         value={customText()[qIdx()] ?? ""}
                         onInput={(event) => setCustomAt(qIdx(), event.currentTarget.value)}
                       />
-                    </Show>
-                    <Show when={getSelected(qIdx()).length > 0 || !!customText()[qIdx()]}>
-                      <Button
-                        type="button"
-                        class="interaction-card__clear"
-                        variant="outline"
-                        size="sm"
-                        tone="neutral"
-                        title={t("interaction.clear_answer_title")}
-                        disabled={busy()}
-                        onClick={() => {
-                          clearAnswer(qIdx())
-                          const input = questionElement?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-                            "input:enabled, textarea:enabled",
-                          )
-                          ;(input ?? cardElement)?.focus()
-                        }}
-                      >
-                        {t("interaction.clear_answer")}
-                      </Button>
                     </Show>
                   </fieldset>
                 )

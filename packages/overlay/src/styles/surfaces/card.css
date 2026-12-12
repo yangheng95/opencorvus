@@ -1304,10 +1304,16 @@ body {
   padding: 0;
   border: 0;
 }
+.interaction-card__question-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ui-gap-md);
+  width: 100%;
+  padding: 0;
+}
 .interaction-card__question-text {
   display: block;
   min-inline-size: 0;
-  padding: 0;
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-strong);
   color: var(--text);
@@ -1320,7 +1326,8 @@ body {
   overflow-wrap: anywhere;
 }
 .interaction-card__clear {
-  align-self: flex-start;
+  flex: none;
+  margin-inline-start: auto;
 }
 .interaction-card__options {
   display: flex;

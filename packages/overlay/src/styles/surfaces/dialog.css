@@ -38,7 +38,8 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  transform: translate(calc(-50% + var(--dialog-drag-x)), calc(-50% + var(--dialog-drag-y)));
+  /* The entry animation owns transform, including on the first visible frame. */
+  translate: calc(-50% + var(--dialog-drag-x)) calc(-50% + var(--dialog-drag-y));
   width: calc(100% - calc(32px * var(--ui-scale)));
   max-width: var(--ui-dialog-width);
   max-height: calc(var(--ui-overlay-shell-height) - calc(80px * var(--ui-scale)));
@@ -93,7 +94,7 @@
 .dialog-fullscreen .dialog-form {
   top: 0;
   left: 0;
-  transform: none;
+  translate: none;
   width: 100%;
   height: 100%;
   max-width: none;
