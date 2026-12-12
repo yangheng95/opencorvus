@@ -3785,6 +3785,7 @@
   "floating_hud.context_used_label": "Context used",
   "floating_hud.context_window": "Context",
   "floating_hud.diag.latest_step": "Latest step cache hit",
+  "floating_hud.diag.no_usage": "No usage data",
   "floating_hud.diag.multi_turn": "Multi-turn steps",
   "floating_hud.diag.stalled": "Stalled cache steps",
   "floating_hud.diag.compactions": "Compactions",

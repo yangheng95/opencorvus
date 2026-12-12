@@ -186,6 +186,23 @@ describe("Harness Round 2: hardening and feature completeness", () => {
     expect(formatted).toContain("hit_rate=80%")
     expect(formatted).toContain("read_agent_message: 800 chars (80%)")
 
+    const assistant = messages[1]!.info
+    if (assistant.role !== "assistant") throw new Error("Expected an assistant step")
+    for (const [input, rate] of [[0, "unavailable"], [100, "0%"]] as const) {
+      const current = SessionContextDiagnostics.analyzeMessages("ses_diag", [{
+        info: {
+          ...assistant,
+          finish: undefined,
+          time: { created: 4 },
+          tokens: { input, total: input, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        },
+        parts: [],
+      }])
+      const text = SessionContextDiagnostics.formatReport(current)
+      expect(text).toContain(`cache_write=0, hit_rate=${rate})`)
+      expect(text).toContain(`finish=open, prompt=${input}, hit_rate=${rate})`)
+    }
+
     const failed = (id: string, tool: string, kind: string, name: string): Message.ToolPart => ({
       id,
       sessionID: "ses_diag",

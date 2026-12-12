@@ -29,6 +29,7 @@ import { projectedConversationMessageFacts } from "../services/tree-writer"
 import { formatDetailedCostUSD } from "../utils/format-usage"
 import {
   deriveFloatingTelemetrySnapshot,
+  formatCacheHitPercent,
   formatCompactTokens,
   formatExactTokens,
   resolveConversationContextSessionTarget,
@@ -427,7 +428,12 @@ export function FloatingStatusHud(props: FloatingStatusHudProps): JSX.Element {
                   {(step) => (
                     <>
                       <dt>{t("floating_hud.diag.latest_step")}</dt>
-                      <dd>{`${step().cacheHitRatePct}%`}</dd>
+                      <dd>
+                        <Show when={formatCacheHitPercent(step().cacheRead, step().totalPromptTokens, 1)}
+                          fallback={t("floating_hud.diag.no_usage")}>
+                          {(rate) => `${rate()}%`}
+                        </Show>
+                      </dd>
                     </>
                   )}
                 </Show>
