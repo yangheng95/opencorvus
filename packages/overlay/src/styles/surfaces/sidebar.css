@@ -75,12 +75,13 @@ body .sidebar-header.oc-surface-header {
 }
 
 .sidebar-codex-primary-row .sidebar-codex-action.oc-button {
-  --oc-button-height: calc(34px * var(--ui-scale));
-  --oc-button-bg: var(--surface);
-  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-height: calc(32px * var(--ui-scale));
+  --oc-button-bg: var(--subtle-2);
+  --oc-button-border: 0 solid transparent;
   --oc-button-color: var(--text-strong);
   --oc-button-shadow: none;
 
+  border-radius: var(--oc-radius-sm);
   font-weight: var(--ui-font-weight-medium);
 }
 
@@ -90,8 +91,8 @@ body .sidebar-header.oc-surface-header {
 
 .sidebar-codex-primary-row .sidebar-codex-action.oc-button:hover,
 .sidebar-codex-primary-row .sidebar-codex-action.oc-button:focus-visible {
-  --oc-button-bg: var(--surface-hover);
-  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-bg: var(--subtle-4);
+  --oc-button-border: 0 solid transparent;
   --oc-button-color: var(--text-strong);
   --oc-button-shadow: none;
 }
@@ -119,6 +120,7 @@ body .sidebar-header.oc-surface-header {
   align-items: center;
   justify-items: start;
   width: 100%;
+  border-radius: var(--oc-radius-sm);
   color: var(--text-soft);
   font-size: var(--ui-font-body);
   font-weight: var(--ui-font-weight-body);
@@ -130,10 +132,10 @@ body .sidebar-header.oc-surface-header {
 .sidebar-codex-action[data-active="true"] {
   --oc-button-bg: var(--surface-pill-active);
   --oc-button-color: var(--text-strong);
-  --oc-button-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
+  --oc-button-shadow: none;
 
   background-color: var(--surface-pill-active);
-  box-shadow: inset 0 0 0 var(--oc-border-width) var(--border);
+  box-shadow: none;
   color: var(--text-strong);
   font-weight: var(--ui-font-weight-medium);
 }

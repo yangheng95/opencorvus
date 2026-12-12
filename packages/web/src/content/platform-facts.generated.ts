@@ -11,5 +11,5 @@ export const generatedPlatformFacts = {
   "models": 2579,
   "chatChannels": 13,
   "plannedChatChannels": 14,
-  "builtInTools": 71
+  "builtInTools": 72
 } as const

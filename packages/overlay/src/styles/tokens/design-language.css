@@ -172,8 +172,8 @@
    * to :root[data-theme] in cascade/*.css; font and layout geometry stay here. */
   /* SC means Simplified Chinese. The paired families compose Latin and Chinese
    * glyph coverage from locally packaged WOFF2 (Web Open Font Format 2) assets. */
-  --font: "Geist Variable", "Noto Sans SC Variable";
-  --mono: "JetBrains Mono Variable", "Noto Sans SC Variable";
+  --font: "Geist Variable", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC Variable";
+  --mono: "JetBrains Mono Variable", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC Variable";
 
   /* `--title-weight / --title-track / --subhead-weight / --subhead-track`
    * thin aliases were retired 2026-05-04 (Step 5 v3) — they redirected

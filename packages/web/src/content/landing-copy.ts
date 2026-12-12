@@ -22,6 +22,28 @@ export type LandingPillar = {
   readonly evidenceValue: string
 }
 
+export type LandingStageStep = {
+  readonly squad: string
+  readonly summary: string
+  readonly status: string
+  readonly tone?: "done" | "audit"
+}
+
+export type LandingMetricItem = {
+  readonly value: string
+  readonly label: string
+  readonly detail: string
+}
+
+export type LandingPositioningColumn = {
+  readonly id: "copilots" | "frameworks" | "opencorvus"
+  readonly badge: string
+  readonly title: string
+  readonly subtitle: string
+  readonly highlighted?: boolean
+  readonly rows: readonly { readonly dimension: string; readonly value: string }[]
+}
+
 export type LandingCopy = {
   readonly meta: { readonly title: string; readonly description: string }
   readonly hero: {
@@ -39,8 +61,26 @@ export type LandingCopy = {
       readonly allPlatforms: string
       readonly releaseNote: string
     }
+    readonly stage: {
+      readonly tabLabel: string
+      readonly briefBadge: string
+      readonly missionTitle: string
+      readonly statusBadge: string
+      readonly steps: readonly LandingStageStep[]
+      readonly deliverablesLabel: string
+      readonly deliverables: readonly string[]
+      readonly telemetry: readonly string[]
+    }
+    readonly metricsLabel: string
+    readonly metrics: readonly LandingMetricItem[]
     readonly terminalLabel: string
     readonly terminals: readonly { readonly id: string; readonly label: string; readonly lines: readonly string[] }[]
+  }
+  readonly positioning: {
+    readonly eyebrow: string
+    readonly title: string
+    readonly lead: string
+    readonly columns: readonly LandingPositioningColumn[]
   }
   readonly benchmark: {
     readonly eyebrow: string
@@ -122,18 +162,19 @@ const GITHUB = "https://github.com/yangheng95/opencorvus"
 export const landingCopy: Record<PublicLocale, LandingCopy> = {
   "zh-cn": {
     meta: {
-      title: "OpenCorvus · 为长程工作而做的 Harness",
+      title: "OpenCorvus · 长程多专家团工程与研究 Harness",
       description:
-        "开源的多 Agent Harness，为跑得久的工作而做：组合起来的专家团、每次交接都有证据、专家团还能按你的反馈修订自己。MIT 许可证，可自托管。",
+        "开源的多专家团长程任务 Harness：交付一份完整规格，多专家团协同完成一手取证、架构实现、独立对抗审计、自我修复与多形态成品交付。MIT 许可证，可自托管。",
     },
     hero: {
-      eyebrow: "长程任务 Harness · MIT · 可自托管",
-      titleLines: ["一次运行，", "解决所有问题。"],
-      description: "交付一份完整目标与规格，专家团自主完成调研、实现、独立复核、自我修复与成品交付；保留完整进度与证据。",
+      eyebrow: "开源长程多专家团 Harness · MIT · 本地与自托管",
+      titleLines: ["数小时复杂工程，", "多专家团闭环交付。"],
+      description:
+        "不止于对话补全——交付一份完整规格，OpenCorvus 统筹多支专业专家团自主完成一手取证、架构实现、独立对抗审计、自我修复与可核验成品交付。",
       ctas: [
         { label: "查看源码", href: GITHUB, variant: "secondary" },
-        { label: "读文档", href: "/start/quickstart/", variant: "secondary" },
-        { label: "专家团", href: "/market/", variant: "secondary" },
+        { label: "快速开始", href: "/start/quickstart/", variant: "secondary" },
+        { label: "专家团市场", href: "/market/", variant: "secondary" },
       ],
       download: {
         label: "下载桌面端",
@@ -143,7 +184,59 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         allPlatforms: "全部平台与格式",
         releaseNote: "从 GitHub Release 下载",
       },
-      terminalLabel: "两条路",
+      stage: {
+        tabLabel: "实跑交付舞台",
+        briefBadge: "MISSION_BRIEF.md → 4 支专家团协同",
+        missionTitle: "Meridian 跨资产量化投研与终端落地",
+        statusBadge: "已核验封版",
+        steps: [
+          {
+            squad: "Research Studio",
+            summary: "冻结 14 只跨资产 ETF 十年日频行情（35,182 条 K 线）与 FRED 宏观序列",
+            status: "字节级复现",
+            tone: "done",
+          },
+          {
+            squad: "Advanced Engineering",
+            summary: "实现 MA-SysFactor 四因子风控引擎、滚动样本外与 16 项防前视冲击测试",
+            status: "16/16 全绿",
+            tone: "done",
+          },
+          {
+            squad: "Internal Audit",
+            summary: "独立对抗审计现场拦截 CPCV 跨折状态泄漏（MR-GOV-01），自动唤醒上游分区修复",
+            status: "拦截并自修",
+            tone: "audit",
+          },
+        ],
+        deliverablesLabel: "单次运行直出产物",
+        deliverables: ["零 CDN 在线回测终端", "628,442 活公式 Excel", "15 页投委会 PPTX"],
+        telemetry: ["6h 31m 连续运行", "94.8% KV Cache 命中", "42 会话 · 0 异常中止"],
+      },
+      metricsLabel: "经实跑核验的系统指标",
+      metrics: [
+        {
+          value: "6h 31m",
+          label: "单次不中断多专家团实跑",
+          detail: "跨越 42 个会话、2,411 轮推理与 18 次无损上下文压缩",
+        },
+        {
+          value: "94.8%",
+          label: "长程 KV 提示词缓存命中率",
+          detail: "3.12 亿输入 token 实测，稳态命中率达 95.3%",
+        },
+        {
+          value: "{squads}",
+          label: "官方签名专家团即装即用",
+          detail: "覆盖量化、全栈工程、学术审稿、安全审计与产品交付",
+        },
+        {
+          value: "{providers}",
+          label: "模型服务商原生接入",
+          detail: "MIT 开源自托管，本地凭据与数据完全归你掌控",
+        },
+      ],
+      terminalLabel: "运行舞台与命令行入口",
       terminals: [
         {
           id: "source",
@@ -163,6 +256,50 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             '$ bun "$OPENCORVUS_SOURCE" serve',
             "",
             "→ 工作台 http://127.0.0.1:7878/ui/",
+          ],
+        },
+      ],
+    },
+    positioning: {
+      eyebrow: "品类定位 · Why OpenCorvus",
+      title: "为什么复杂工作需要长程 Harness",
+      lead: "交互式副驾驶擅长单步改码，底层编排框架需要你自己搭状态机；OpenCorvus 开箱交付跨小时、带独立审计闭环的完整执行底座。",
+      columns: [
+        {
+          id: "copilots",
+          badge: "单会话副驾驶",
+          title: "交互式编程助手 (Copilot / CLI)",
+          subtitle: "适合分钟级局部改码与人类逐轮盯盘",
+          rows: [
+            { dimension: "时间跨度", value: "单轮至数分钟，长上下文易漂移失焦" },
+            { dimension: "质量核验", value: "依赖执行者自评，需要人工反复纠偏" },
+            { dimension: "中断与状态", value: "进程断开即丢失工作流上下文" },
+            { dimension: "交付形态", value: "代码片段或单仓局部补丁" },
+          ],
+        },
+        {
+          id: "frameworks",
+          badge: "开发类库",
+          title: "多智能体编排框架 (SDK / Graph)",
+          subtitle: "适合自行研发垂直 Agent 应用的基础组件",
+          rows: [
+            { dimension: "时间跨度", value: "需自行构建持久化队列、压缩与唤醒机制" },
+            { dimension: "质量核验", value: "需从零编写角色提示词与审计打回链路" },
+            { dimension: "中断与状态", value: "状态恢复与并发隔离由业务开发者承担" },
+            { dimension: "交付形态", value: "仅提供代码接口，无桌面工作台与成品画布" },
+          ],
+        },
+        {
+          id: "opencorvus",
+          badge: "开箱即用 · MIT 自托管",
+          title: "OpenCorvus 长程多专家团 Harness",
+          subtitle: "为数小时严肃工程、研究与多形态交付而生",
+          highlighted: true,
+          rows: [
+            { dimension: "时间跨度", value: "3–6.5+ 小时连续自主推进，94.8% KV Cache 稳态命中" },
+            { dimension: "质量核验", value: "宿主独立观测 + 对抗审计专家团现场拦截并唤醒上游自修" },
+            { dimension: "中断与状态", value: "SQLite 持久化事件流，断网或重启后原地恢复续跑" },
+            { dimension: "交付形态", value: "可运行应用、活公式 Excel、出版级 PDF/PPTX 与可溯源账本" },
           ],
         },
       ],
@@ -251,18 +388,18 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
 
   root: {
     meta: {
-      title: "OpenCorvus · A harness for long-horizon work",
+      title: "OpenCorvus · Multi-agent harness for long-horizon engineering",
       description:
-        "OpenCorvus is an open-source multi-agent harness for work that runs long: combined expert squads, evidence at every handoff, and squads that revise from your feedback. MIT licensed, self-hosted.",
+        "Open-source multi-agent harness for multi-hour engineering and research: coordinated expert squads, independent adversarial audit, automatic self-repair, and verified deliverables. MIT licensed, self-hosted.",
     },
     hero: {
-      eyebrow: "Long-horizon agent harness · MIT · Self-hosted",
-      titleLines: ["One run.", "Problem solved."],
+      eyebrow: "Open-source long-horizon agent harness · MIT · Self-hosted",
+      titleLines: ["Autonomous engineering,", "verified end to end."],
       description:
-        "Hand OpenCorvus one full specification—expert squads carry it through investigation, implementation, independent review, self-repair, and verified delivery.",
+        "Go beyond single-turn chat copilots. Hand OpenCorvus one full specification—coordinated expert squads investigate primary sources, build, run independent adversarial audits, self-repair, and ship verified deliverables.",
       ctas: [
         { label: "View source", href: GITHUB, variant: "secondary" },
-        { label: "Read the docs", href: "/start/quickstart/", variant: "secondary" },
+        { label: "Quickstart", href: "/start/quickstart/", variant: "secondary" },
         { label: "Expert Squads", href: "/market/", variant: "secondary" },
       ],
       download: {
@@ -273,7 +410,59 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
         allPlatforms: "All platforms and formats",
         releaseNote: "Served from the GitHub Release",
       },
-      terminalLabel: "Two ways in",
+      stage: {
+        tabLabel: "Live Mission Stage",
+        briefBadge: "MISSION_BRIEF.md → 4 Squads Coordinated",
+        missionTitle: "Meridian Cross-Asset Quant Research & Terminal",
+        statusBadge: "Verified & Sealed",
+        steps: [
+          {
+            squad: "Research Studio",
+            summary: "Froze 10y daily OHLCV across 14 ETFs (35,182 bars) + FRED macro series",
+            status: "Byte-identical",
+            tone: "done",
+          },
+          {
+            squad: "Advanced Engineering",
+            summary: "Built MA-SysFactor engine, Walk-Forward OOS & 16 lookahead shock tests",
+            status: "16/16 green",
+            tone: "done",
+          },
+          {
+            squad: "Internal Audit",
+            summary: "Caught CPCV split-state leakage (MR-GOV-01) & triggered upstream self-repair",
+            status: "Caught & fixed",
+            tone: "audit",
+          },
+        ],
+        deliverablesLabel: "Verified outputs from one run",
+        deliverables: ["Zero-CDN Live Terminal", "628,442-Formula Excel", "15-Slide IC PPTX"],
+        telemetry: ["6h 31m continuous", "94.8% KV cache hit", "42 sessions · 0 aborts"],
+      },
+      metricsLabel: "Production-verified harness metrics",
+      metrics: [
+        {
+          value: "6h 31m",
+          label: "Uninterrupted multi-squad run",
+          detail: "42 agent sessions, 2,411 turns, and 18 lossless compactions",
+        },
+        {
+          value: "94.8%",
+          label: "Long-horizon KV cache hit rate",
+          detail: "Measured across 312.06M input tokens (95.3% steady-state)",
+        },
+        {
+          value: "{squads}",
+          label: "Signed Expert Squads ready to run",
+          detail: "Quant, full-stack systems, peer review, security audit, and shipping",
+        },
+        {
+          value: "{providers}",
+          label: "Model providers supported natively",
+          detail: "MIT open-source & self-hosted—your keys and code stay local",
+        },
+      ],
+      terminalLabel: "Live mission stage and CLI entrypoints",
       terminals: [
         {
           id: "source",
@@ -293,6 +482,50 @@ export const landingCopy: Record<PublicLocale, LandingCopy> = {
             '$ bun "$OPENCORVUS_SOURCE" serve',
             "",
             "→ workbench at http://127.0.0.1:7878/ui/",
+          ],
+        },
+      ],
+    },
+    positioning: {
+      eyebrow: "Category Positioning · Why OpenCorvus",
+      title: "Built for work where single-session tools stall",
+      lead: "Interactive copilots excel at five-minute edits, and raw SDKs make you build your own state machine. OpenCorvus ships the complete runtime, workbench, and adversarial verification loop out of the box.",
+      columns: [
+        {
+          id: "copilots",
+          badge: "Single-session",
+          title: "Interactive Coding Copilots & CLIs",
+          subtitle: "Best for rapid local edits with a human steering every turn",
+          rows: [
+            { dimension: "Execution horizon", value: "Minutes per turn; drifts as context fills up" },
+            { dimension: "Verification", value: "Self-graded by the same agent; human catches bugs" },
+            { dimension: "Crash & state recovery", value: "Lost process drops active multi-step state" },
+            { dimension: "Finished output", value: "Code diffs and local file edits" },
+          ],
+        },
+        {
+          id: "frameworks",
+          badge: "Developer SDKs",
+          title: "DIY Multi-Agent Frameworks",
+          subtitle: "Best when building a custom vertical agent app from primitives",
+          rows: [
+            { dimension: "Execution horizon", value: "You build your own queue, compaction, and wakeups" },
+            { dimension: "Verification", value: "You author every role prompt and audit handoff loop" },
+            { dimension: "Crash & state recovery", value: "Persistence and isolation left to application code" },
+            { dimension: "Finished output", value: "Library APIs only—no desktop workbench or artifact canvas" },
+          ],
+        },
+        {
+          id: "opencorvus",
+          badge: "Turnkey · MIT Self-Hosted",
+          title: "OpenCorvus Long-Horizon Harness",
+          subtitle: "Purpose-built for multi-hour engineering, research, and verified shipping",
+          highlighted: true,
+          rows: [
+            { dimension: "Execution horizon", value: "3–6.5+ hour autonomous runs at 94.8% KV cache hit rate" },
+            { dimension: "Verification", value: "Independent adversarial audit squads catch & trigger upstream self-repair" },
+            { dimension: "Crash & state recovery", value: "Durable SQLite event ledger resumes cleanly across restarts" },
+            { dimension: "Finished output", value: "Runnable apps, live-formula Excel, editorial PDF/PPTX, and claim ledgers" },
           ],
         },
       ],

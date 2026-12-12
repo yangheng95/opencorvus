@@ -1,82 +1,118 @@
 <p align="center">
-  <img src="assets/readme-head.png" alt="OpenCorvus" width="440" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme-head-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme-head-light.svg" />
+    <img src="assets/readme-head-light.svg" alt="OpenCorvus — Long-Horizon Multi-Agent Harness" width="360" />
+  </picture>
 </p>
 
-<h3 align="center">The open-source harness for long-horizon agent work</h3>
+<h3 align="center">Autonomous engineering and research, verified end to end.</h3>
 
 <p align="center">
-  <strong>One run, everything resolved: expert squads take complex specifications from research and implementation through independent review, self-repair, and verified delivery.</strong>
-</p>
-
-<p align="center">
-  <a href="https://github.com/yangheng95/opencorvus/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/yangheng95/opencorvus?include_prereleases&sort=semver&style=for-the-badge&label=release&color=2946d3" /></a>
-  <a href="./LICENSE"><img alt="License" src="https://img.shields.io/github/license/yangheng95/opencorvus?style=for-the-badge&color=2946d3" /></a>
-  <img alt="Project status: beta" src="https://img.shields.io/badge/status-beta-e04b22?style=for-the-badge" />
-  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/typecheck.yml"><img alt="Typecheck" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/typecheck.yml?branch=main&style=for-the-badge&label=typecheck" /></a>
-  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/codeql.yml?branch=main&style=for-the-badge&label=codeql" /></a>
+  Open-source multi-agent harness for multi-hour work: hand OpenCorvus one full specification, and coordinated expert squads carry it through primary-source investigation, implementation, independent adversarial audit, automatic self-repair, and verified delivery.
 </p>
 
 <p align="center">
-  <a href="https://opencorvus.com"><img alt="Documentation" src="https://img.shields.io/badge/docs-opencorvus.com-111310?style=for-the-badge&logo=readthedocs&logoColor=white" /></a>
-  <a href="https://bun.sh"><img alt="Runtime: Bun" src="https://img.shields.io/badge/runtime-Bun%201.3-111310?style=for-the-badge&logo=bun&logoColor=white" /></a>
-  <img alt="87 model providers" src="https://img.shields.io/badge/model%20providers-87-2946d3?style=for-the-badge" />
-  <a href="https://opencorvus.com/market/"><img alt="Explore expert squads" src="https://img.shields.io/badge/expert%20squads-explore-2946d3?style=for-the-badge" /></a>
-  <img alt="13 chat channels" src="https://img.shields.io/badge/chat%20channels-13-2946d3?style=for-the-badge" />
+  <a href="https://github.com/yangheng95/opencorvus/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/yangheng95/opencorvus?include_prereleases&sort=semver&style=flat-square&label=release&color=111113" /></a>
+  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/test.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/test.yml?branch=main&style=flat-square&label=ci" /></a>
+  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/codeql.yml?branch=main&style=flat-square&label=codeql" /></a>
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/yangheng95/opencorvus?style=flat-square&color=2554e8" /></a>
+  <a href="https://bun.sh"><img alt="Runtime: Bun 1.4" src="https://img.shields.io/badge/runtime-Bun%201.4-111113?style=flat-square&logo=bun&logoColor=white" /></a>
 </p>
 
 <p align="center">
-  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+  <strong>English</strong> · <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
   <a href="https://opencorvus.com">Website</a> ·
-  <a href="https://opencorvus.com/demos/meridian-quant/">Live Quant Terminal</a> ·
-  <a href="https://opencorvus.com/papers/self-authored-paper/">Systems Paper (HTML)</a> ·
-  <a href="https://opencorvus.com/games/obsidian-bastion/">Play Obsidian Bastion</a> ·
-  <a href="https://opencorvus.com/blog/meridian-quant/">Quant Landing Story</a> ·
-  <a href="https://opencorvus.com/blog/self-authored-paper/">Paper Story</a> ·
-  <a href="https://opencorvus.com/blog/obsidian-bastion/">Game &amp; Harness Story</a> ·
+  <a href="https://opencorvus.com/download/">Download Desktop</a> ·
   <a href="https://opencorvus.com/start/quickstart/">Quickstart</a> ·
-  <a href="https://opencorvus.com/download/">Download</a>
+  <a href="https://opencorvus.com/market/">122 Expert Squads</a> ·
+  <a href="https://opencorvus.com/demos/meridian-quant/">Live Quant Terminal</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/">Systems Paper</a> ·
+  <a href="https://opencorvus.com/games/obsidian-bastion/">Play Obsidian Bastion</a>
 </p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/workbench-v0.2-dark-en.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/workbench-v0.2-light-en.png" />
+    <img src="assets/workbench-v0.2-light-en.png" alt="OpenCorvus v0.2 desktop workbench in gallery-light and obsidian-dark themes" width="960" />
+  </picture>
+</p>
+
+| `6h 31m` | `94.8%` | `122` | `87` |
+| --- | --- | --- | --- |
+| **Uninterrupted multi-squad run**<br/>42 sessions · 2,411 turns · 18 lossless compactions · 0 aborts | **KV prompt-cache hit rate**<br/>Measured across 312.06M input tokens (`95.3%` steady-state) | **Signed Expert Squads**<br/>Quant, full-stack engineering, peer review, security audit & shipping | **Native model providers**<br/>MIT & self-hosted across desktop, CLI, and 13 chat channels |
 
 ---
 
-OpenCorvus is an open-source harness for long, complex agent tasks. It brings models, tools, context and expert-squad coordination into one runtime.
+## Why OpenCorvus?
 
-- **Carry work forward:** research, implementation and independent review connect through clear responsibilities.
-- **Retain progress:** task state and context support continued work and recovery after interruption.
-- **Check the result:** tool calls, artifacts, interactive charts and review diffs stay in the work record.
+Interactive coding copilots excel at five-minute local edits, and raw agent SDKs require you to build your own persistence, context compaction, and review state machines. **OpenCorvus** delivers the turnkey runtime, desktop workbench, and adversarial verification loop for work that spans hours.
 
-<p align="center">
-  <img src="packages/web/public/media/showcase/case-long-horizon-mission-dark-en.png" alt="OpenCorvus minimalist desktop workbench showing a completed 5-hour multi-expert Research Studio Mission with 150 deliverables and 91 file changes" width="960" />
-</p>
+| Dimension | Interactive Coding Copilots & CLIs | DIY Multi-Agent SDKs & Frameworks | **OpenCorvus Long-Horizon Harness** |
+| --- | --- | --- | --- |
+| **Execution horizon** | Minutes per turn; drifts as context fills | You build your own queue, compaction & wakeups | **3–6.5+ hour autonomous runs** at `94.8%` KV cache hit rate |
+| **Quality & verification** | Self-graded by the same agent; human catches bugs | You author every role prompt and audit loop | **Independent adversarial audit squads** catch flaws & trigger upstream self-repair |
+| **Crash & state recovery** | Lost process drops active workflow context | Persistence and isolation left to app code | **Durable SQLite event ledger** resumes cleanly across restarts; terminal Tasks reopen |
+| **Deliverable surface** | Code diffs and terminal output | Library APIs only (no workbench or canvas) | **Runnable web apps, live-formula Excel, editorial PDF/PPTX & traceable claim ledgers** |
 
-## Task gallery
+---
 
-[Explore live desktop workbench captures, task inputs, models and coordination graphs](https://opencorvus.com/#gallery):
+## Verified Flagship Runs
 
-| Case | Mode & Model | Verified outcome & evidence |
-| --- | --- | --- |
-| **Meridian Systematic: End-to-End Institutional Quant Research & Platform Landing** | Multi-Squad (`Research Studio` + `Advanced` + `Office Delivery` + `Internal Audit`) · **GPT-6.2 Sol** | **6h 31m across 42 sessions, 2,411 turns, and 312.06M input tokens**: **`94.8%` overall KV cache hit rate** (`95.3%` steady-state), **`18/18` compactions (`0` errors)**, **`132` background `process` polls (`0` false kills)**, **`36/54` one-step capability auto-reveals**, **`0` aborts**. Bridges five buy-side departments from one mandate: 14 Yahoo ETFs + 4 FRED series (`2,513` XNYS sessions), anti-overfitting Python engine (`16` pytest suites / `17` subtests), **`449 KB` zero-CDN live quant terminal** (`1.78e-15` Python–TS parity, `4.94 ms` median replay), **`12.34 MB` 7-sheet Excel (`628,442` live formulas)**, **15-slide editable IC PPTX** (`1,400` points at `1e-12`, honest `DO NOT ALLOCATE` verdict), and a **27 KB 4-role adversarial audit** that caught real CPCV split-state leakage (`MR-GOV-01`) and triggered upstream partition isolation (`d7bc7be`). [Launch Live Terminal](https://opencorvus.com/demos/meridian-quant/) · [IC Deck (.pptx)](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx) · [628K-Formula Excel (.xlsx)](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-Attribution-Model.xlsx) · [Engineering Story](https://opencorvus.com/blog/meridian-quant/) · [Full Archive](https://opencorvus.com/cases/meridian-quant/) |
-| **Obsidian Bastion: One-Run Playable Destructible-Terrain Game** | `Advanced` Single-Run Mission · **GPT-6.2 Sol** | **Single uninterrupted 3h 28m run** (`20` sessions, `1,357` turns, **`0` errors**, **`0` `MessageAbortedError`**, **`87.2%` KV cache**, `8` isolated Git worktrees): zero manual patching from one `GAME_BRIEF.md` to a **`104 KB`** zero-dependency TypeScript + Canvas2D + Web Audio playable game (`19` files, `3,331` LOC), **`46/46` independent deterministic tests (`1,513` assertions)**, and an in-run visible-Chrome review & 4-fix repair pass (`22` captures). [Play Live (104 KB)](https://opencorvus.com/games/obsidian-bastion/) · [One-Run Story](https://opencorvus.com/blog/obsidian-bastion/) · [Full Case Archive](https://opencorvus.com/cases/obsidian-bastion/) |
-| **OpenCorvus Interactive Self-Authored Systems Paper** | Dual-Squad (`Research Studio` + 8-role `Academic Paper Review`) · **GPT-6.2 Sol** | One `PAPER_BRIEF.md` driving a full research-to-publication loop anchored to `HEAD` (`ae772b1d5af8`): **`6.39 MB` Distill-style interactive web paper** with clickable inline `C01..CN` chips and an offline searchable **`9,061`-claim ledger**, synchronized **19-page TeX Live 2025 PDF** (13,703 words, 0 undefined citations), 5 vector figures, independent 8-role peer review (**11 audit files**, `0` Critical / `8` Major / `5` Minor), and a single **52m 55s** Stage 3 run resolving all **13/13 findings** (**42 deliverables**). [Read Interactive Paper](https://opencorvus.com/papers/self-authored-paper/) · [Search 9,061 Claims](https://opencorvus.com/papers/self-authored-paper/#ledger) · [Open 19-Page PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [Engineering Story](https://opencorvus.com/blog/self-authored-paper/) |
+Every flagship run below was produced from a single written mandate (`MISSION_BRIEF.md` / `GAME_BRIEF.md` / `PAPER_BRIEF.md`) and ships live interactive deliverables alongside full audit telemetry:
+
+### 1. Meridian Systematic — Institutional Cross-Asset Quant Research & Platform Landing
+- **Orchestration:** 4 coordinated squads (`Research Studio` → `Advanced` → `Office Delivery` → `Internal Audit`) · **GPT-6.2 Sol**
+- **Run telemetry:** **`6h 31m`** across `42` agent sessions, `2,411` turns, and `312.06M` input tokens · **`94.8%` KV cache hit rate** (`95.3%` steady-state) · `18/18` compactions (`0` errors) · `0` aborts
+- **Adversarial audit catch:** 4-role `Internal Audit` caught real Combinatorially Purged Cross-Validation (CPCV) split-state leakage (`MR-GOV-01`), automatically triggered upstream commit `d7bc7be` partition isolation, re-verified `16` pytest suites, and issued an honest `DO NOT ALLOCATE` committee verdict
+- **Verify live:** [Launch Zero-CDN Quant Terminal](https://opencorvus.com/demos/meridian-quant/) · [Download 15-Slide IC Deck (`.pptx`)](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx) · [Download 628K-Formula Workbook (`.xlsx`)](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-Attribution-Model.xlsx) · [Engineering Story](https://opencorvus.com/blog/meridian-quant/) · [Full Telemetry Archive](https://opencorvus.com/cases/meridian-quant/)
 
 ![Meridian Systematic Obsidian dark interactive quant backtesting terminal with live factor sliders, equity curves vs four institutional benchmarks, and underwater drawdown panel](packages/web/public/media/showcase/case-meridian-overview-dark-en.png)
 
+### 2. Obsidian Bastion — One-Run Playable Destructible-Terrain Tactical Game
+- **Orchestration:** Single uninterrupted `Advanced` Mission · **GPT-6.2 Sol**
+- **Run telemetry:** **`3h 28m`** across `20` sessions and `1,357` turns · **`87.2%` KV cache hit rate** · `8` isolated Git worktrees · `0` manual patches · `0` aborts
+- **In-run verification & repair:** `46/46` deterministic unit tests (`1,513` assertions) covering gravity-arc ballistics, bridge-demolition flow-field rerouting, multi-hop power grids, and 3 multi-phase bosses, followed by 22-screenshot visible-Chrome UX review & automatic 4-fix polish inside the same run
+- **Verify live:** [Play Obsidian Bastion in Browser (`104 KB`)](https://opencorvus.com/games/obsidian-bastion/) · [One-Run Story](https://opencorvus.com/blog/obsidian-bastion/) · [Full Case Archive](https://opencorvus.com/cases/obsidian-bastion/)
+
 ![Obsidian Bastion v2 live combat on Shattered Crossing: demolished upper bridge, live flow-field rerouting south, and elevated parabolic mortar arc](packages/web/public/media/showcase/case-obsidian-bastion-combat.png)
+
+### 3. OpenCorvus Interactive Self-Authored Systems Paper (Author → Peer Review → Seal)
+- **Orchestration:** Dual-Squad (`Research Studio` ↔ 8-role `Academic Paper Review`) · **GPT-6.2 Sol**
+- **Run telemetry:** **`4h 34m`** across 3 stages and `21` sessions anchored to repository `HEAD` (`ae772b1d5af8`: 11 packages, 740K source lines of code, 28,800-outcome compaction study)
+- **Peer review & one-pass seal:** 8 specialist reviewers emitted `11` audit files (`0` Critical / `8` Major / `5` Minor); Stage 3 resolved all `13/13` findings in one **`52m 55s`** pass, shipping a synchronized **`6.39 MB` Distill-style interactive web paper** (`9,061` searchable traceable claims) and **19-page TeX Live 2025 PDF** (`0` undefined citations)
+- **Verify live:** [Read Interactive Web Paper](https://opencorvus.com/papers/self-authored-paper/) · [Search 9,061-Claim Ledger](https://opencorvus.com/papers/self-authored-paper/#ledger) · [Open 19-Page LaTeX PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [Engineering Story](https://opencorvus.com/blog/self-authored-paper/)
 
 ![Hero view of the 6.39 MB zero-dependency Distill-style interactive web paper with 9,061 clickable traceable claims](packages/web/public/media/showcase/case-self-paper-html-hero-v2.png)
 
-> Each case records a specific run, model, and workspace snapshot rather than a guarantee on unseen prompts. See the linked evidence pages for exact tool counts, diffs, and honest limits.
+> Each case records a specific run, model, and workspace snapshot rather than a blanket guarantee on unseen prompts. Inspect the linked archives for exact tool counts, diffs, and honest limits.
+
+---
+
+## Core Harness Capabilities
+
+- **Composable Expert Squads:** Choose from `122` signed squads or let Dynamic compose task-local specialists from verified capability envelopes, combining directed acyclic graphs (DAGs), refinement loops, and conditional branches ([scheduling contract](specs/current/architecture/expert-squad-scheduling.md)).
+- **Host-Verified Evidence & Adversarial Review:** Typed artifacts carry provenance; host observations stay independent of agent self-reports; fact-checking, code/data integrity, and visible-browser review execute as named stages.
+- **Lossless Long-Horizon Continuity:** Prefix-stable prompt construction sustains `94%+` KV cache hit rates while segmented streaming compaction preserves original user message identities and key constraints across hundreds of turns.
+- **Native Workbench & Sandboxed Execution:** Tauri + SolidJS desktop workbench with interactive HTML/Spreadsheet/PDF/Presentation/Diagram canvases, dual-lane durable session queue, QuickJS WebAssembly script sandbox, and OS-level `workspace-write` / domain-access policies.
+
+---
 
 ## Quick Start
 
-[Download the desktop app](https://opencorvus.com/download/) → configure a reachable model → choose a project and optionally a squad → submit a goal and acceptance criteria.
+### Option 1 — Desktop Application (macOS, Windows, Linux)
 
-Without an explicit Squad selection, the creator searches installed Squads first and checks promising candidates. A very well matched Squad is used directly; otherwise Dynamic composes Task-local experts from real capability envelopes. Manually selected Squads retain their identities and capabilities. Scheduling can combine DAGs, local refinement loops and conditional branches; package workflows are optional guidance. [SDK and scheduling contract](specs/current/architecture/expert-squad-scheduling.md).
+1. [**Download OpenCorvus Desktop**](https://opencorvus.com/download/) for your platform.
+2. Connect any of the `87` supported model providers (local keys or self-hosted endpoints).
+3. Select a workspace folder, optionally pick an Expert Squad (or leave automatic matching on), and submit your goal with clear acceptance criteria.
 
-Or start from source:
+### Option 2 — Build & Run from Source
+
+Requires [Bun 1.4+](https://bun.sh):
 
 ```bash
 git clone https://github.com/yangheng95/opencorvus.git
@@ -84,22 +120,23 @@ cd opencorvus
 bun install
 bun run --cwd packages/opencorvus build
 bun packages/opencorvus/src/index.ts doctor
+
+# Launch the local server & web workbench at http://127.0.0.1:7878/ui/
+bun packages/opencorvus/src/index.ts serve
 ```
 
-[Installation guide](https://opencorvus.com/start/install/) · [Expert Squads](https://opencorvus.com/market/)
+[Installation Guide](https://opencorvus.com/start/install/) · [Quickstart Docs](https://opencorvus.com/start/quickstart/) · [Expert Squad Marketplace](https://opencorvus.com/market/)
 
-Work requires an online runtime and reachable model provider. Results depend on the task, model and available evidence. Important permissions and publishing decisions remain yours.
+> Work requires an online runtime and a reachable model provider. Important permissions and external publishing decisions remain yours.
 
-## Further reading
+---
 
-The detailed material is now organized in the [blog](https://opencorvus.com/blog/):
+## Further Reading
 
-- [Cases: coordinating expert squads](https://opencorvus.com/blog/squad-composition/)
-- [Mechanisms: the long-horizon harness](https://opencorvus.com/blog/long-horizon/) · [Squad revisions](https://opencorvus.com/blog/squad-evolution/)
-- [Research: AutomationBench](https://opencorvus.com/blog/automationbench/) · [The paper](https://opencorvus.com/blog/research/)
-- [Practice: deployment and integrations](https://opencorvus.com/blog/deployment-and-integrations/) · [Choosing and boundaries](https://opencorvus.com/blog/choosing-and-boundaries/)
-
-[Documentation](https://opencorvus.com/start/quickstart/) · [Contributing](./CONTRIBUTING.md) · [Issues](https://github.com/yangheng95/opencorvus/issues)
+- **Architecture & Mechanisms:** [The Long-Horizon Harness](https://opencorvus.com/blog/long-horizon/) · [Coordinating Multi-Squad Workflows](https://opencorvus.com/blog/squad-composition/) · [User-Accepted Squad Evolution](https://opencorvus.com/blog/squad-evolution/)
+- **Benchmarks & Research:** [AutomationBench Evaluation](https://opencorvus.com/blog/automationbench/) · [Systems Paper Overview](https://opencorvus.com/blog/research/)
+- **Operations:** [Deployment & Chat Channel Integrations](https://opencorvus.com/blog/deployment-and-integrations/) · [Choosing & Honest Boundaries](https://opencorvus.com/blog/choosing-and-boundaries/)
+- **Community:** [Documentation](https://opencorvus.com/start/quickstart/) · [Contributing](./CONTRIBUTING.md) · [Issues](https://github.com/yangheng95/opencorvus/issues)
 
 ## Open-source acknowledgements
 

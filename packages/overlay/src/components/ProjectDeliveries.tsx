@@ -60,6 +60,28 @@ export function currentConversationDeliveries(): Delivery[] {
   return [...rows.values()]
 }
 
+/** Format a resource delivery row into a clean filename headline and non-redundant directory/task context. */
+function formatDeliveryPresentation(
+  rawTitle: string,
+  description: string,
+  kind: Delivery["kind"],
+  activeTaskTitle?: string,
+): { headline: string; subtitle?: string } {
+  if (kind !== "resource") {
+    return {
+      headline: rawTitle,
+      subtitle: description && description !== rawTitle ? description : undefined,
+    }
+  }
+  const normalized = rawTitle.replace(/\\/g, "/")
+  const slashIndex = normalized.lastIndexOf("/")
+  const headline = slashIndex >= 0 ? normalized.slice(slashIndex + 1) || normalized : normalized
+  const directory = slashIndex > 0 ? normalized.slice(0, slashIndex) : ""
+  const distinctTask = description && description !== activeTaskTitle && description !== rawTitle ? description : ""
+  const subtitle = [directory, distinctTask].filter(Boolean).join(" · ") || undefined
+  return { headline, subtitle }
+}
+
 export function ProjectDeliveriesPanel() {
   const [selected, setSelected] = createSignal<Delivery>()
   let opener: HTMLButtonElement | null = null
@@ -139,6 +161,12 @@ export function ProjectDeliveriesPanel() {
               )
               const title = () =>
                 artifact.error ? t("artifact.load_failed") : artifact()?.payload.title || delivery.title
+              const activeTaskTitle = () =>
+                boardStore.selectedSource?.kind === "task"
+                  ? boardStore.tasks.find((item) => item.id === boardStore.selectedSource?.id)?.title
+                  : undefined
+              const presentation = () =>
+                formatDeliveryPresentation(title(), delivery.description, delivery.kind, activeTaskTitle())
               return (
                 <div class="project-delivery-row">
                   <Button
@@ -155,8 +183,10 @@ export function ProjectDeliveriesPanel() {
                   >
                     <Icon name={fileIconName(delivery.title)} size="compact" />
                     <span>
-                      <strong>{title()}</strong>
-                      <small>{delivery.description}</small>
+                      <strong>{presentation().headline}</strong>
+                      <Show when={presentation().subtitle}>
+                        {(subtitle) => <small>{subtitle()}</small>}
+                      </Show>
                     </span>
                   </Button>
                   <Show when={delivery.kind === "resource" ? delivery : undefined}>

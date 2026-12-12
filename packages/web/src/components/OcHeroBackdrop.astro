@@ -39,16 +39,16 @@
     z-index: 0;
   }
 
-  /* Layer 1 — the always-present substrate. Four soft blooms plus a warm base. */
+  /* Layer 1 — cool gallery-white / silver-cobalt substrate (zero warm peach/orange tint). */
   .oc-hero-css {
     position: absolute;
     inset: -10%;
     background:
-      radial-gradient(42% 46% at 18% 22%, rgba(41, 70, 211, 0.16), transparent 70%),
-      radial-gradient(38% 42% at 82% 18%, rgba(224, 75, 34, 0.1), transparent 70%),
-      radial-gradient(46% 50% at 72% 78%, rgba(120, 150, 255, 0.18), transparent 72%),
-      radial-gradient(40% 44% at 26% 84%, rgba(23, 43, 143, 0.1), transparent 70%),
-      linear-gradient(168deg, #f7f5f1 0%, #f9f8f8 46%, #f1f2f7 100%);
+      radial-gradient(44% 48% at 16% 20%, rgba(37, 84, 232, 0.1), transparent 72%),
+      radial-gradient(40% 44% at 84% 22%, rgba(15, 23, 42, 0.055), transparent 70%),
+      radial-gradient(48% 52% at 72% 78%, rgba(99, 132, 248, 0.11), transparent 74%),
+      radial-gradient(40% 44% at 24% 84%, rgba(37, 84, 232, 0.065), transparent 70%),
+      linear-gradient(168deg, #f8f9fb 0%, #f5f7fb 48%, #f1f4fa 100%);
   }
 
   .oc-hero-canvas {
@@ -93,31 +93,31 @@
 
   :global(:root[data-theme="dark"]) .oc-hero-css {
     background:
-      radial-gradient(44% 48% at 16% 20%, rgba(58, 92, 255, 0.22), transparent 70%),
-      radial-gradient(38% 42% at 84% 16%, rgba(255, 122, 82, 0.1), transparent 70%),
-      radial-gradient(48% 52% at 74% 80%, rgba(78, 60, 190, 0.24), transparent 72%),
-      radial-gradient(42% 46% at 24% 86%, rgba(20, 70, 90, 0.2), transparent 70%),
-      linear-gradient(168deg, #0b0c12 0%, #0a0a0a 48%, #0c0a10 100%);
+      radial-gradient(44% 48% at 16% 20%, rgba(56, 98, 246, 0.18), transparent 72%),
+      radial-gradient(38% 42% at 84% 18%, rgba(148, 163, 184, 0.08), transparent 70%),
+      radial-gradient(48% 52% at 74% 80%, rgba(37, 84, 232, 0.16), transparent 72%),
+      radial-gradient(42% 46% at 24% 86%, rgba(30, 58, 138, 0.16), transparent 70%),
+      linear-gradient(168deg, #09090b 0%, #0a0b10 48%, #09090b 100%);
   }
 
   :global(:root[data-theme="dark"]) .oc-hero-grain {
     mix-blend-mode: screen;
-    opacity: 0.05;
+    opacity: 0.04;
   }
 
   @media (prefers-color-scheme: dark) {
     :global(:root:not([data-theme="light"])) .oc-hero-css {
       background:
-        radial-gradient(44% 48% at 16% 20%, rgba(58, 92, 255, 0.22), transparent 70%),
-        radial-gradient(38% 42% at 84% 16%, rgba(255, 122, 82, 0.1), transparent 70%),
-        radial-gradient(48% 52% at 74% 80%, rgba(78, 60, 190, 0.24), transparent 72%),
-        radial-gradient(42% 46% at 24% 86%, rgba(20, 70, 90, 0.2), transparent 70%),
-        linear-gradient(168deg, #0b0c12 0%, #0a0a0a 48%, #0c0a10 100%);
+        radial-gradient(44% 48% at 16% 20%, rgba(56, 98, 246, 0.18), transparent 72%),
+        radial-gradient(38% 42% at 84% 18%, rgba(148, 163, 184, 0.08), transparent 70%),
+        radial-gradient(48% 52% at 74% 80%, rgba(37, 84, 232, 0.16), transparent 72%),
+        radial-gradient(42% 46% at 24% 86%, rgba(30, 58, 138, 0.16), transparent 70%),
+        linear-gradient(168deg, #09090b 0%, #0a0b10 48%, #09090b 100%);
     }
 
     :global(:root:not([data-theme="light"])) .oc-hero-grain {
       mix-blend-mode: screen;
-      opacity: 0.05;
+      opacity: 0.04;
     }
   }
 </style>
@@ -127,26 +127,26 @@
 
   const LIGHT: Palette = {
     colors: [
-      [0.969, 0.961, 0.945],
-      [0.874, 0.902, 1.0],
-      [1.0, 0.906, 0.851],
-      [0.909, 0.886, 0.961],
+      [0.973, 0.976, 0.988],
+      [0.914, 0.933, 0.992],
+      [0.949, 0.957, 0.976],
+      [0.925, 0.941, 0.984],
       [1.0, 1.0, 1.0],
     ],
-    grain: 0.03,
-    vignette: 0.32,
+    grain: 0.024,
+    vignette: 0.18,
   }
 
   const DARK: Palette = {
     colors: [
-      [0.039, 0.039, 0.039],
-      [0.078, 0.106, 0.227],
-      [0.165, 0.082, 0.188],
-      [0.051, 0.141, 0.188],
-      [0.102, 0.086, 0.082],
+      [0.035, 0.035, 0.043],
+      [0.063, 0.094, 0.204],
+      [0.055, 0.063, 0.098],
+      [0.047, 0.082, 0.165],
+      [0.075, 0.082, 0.114],
     ],
-    grain: 0.05,
-    vignette: 0.55,
+    grain: 0.04,
+    vignette: 0.46,
   }
 
   const VERTEX = `#version 300 es

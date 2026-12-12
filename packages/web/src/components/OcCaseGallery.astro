@@ -9,8 +9,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 ---
 <section class="oc-section oc-anchor" id="gallery" data-case-gallery>
   <div class="oc-container">
-    <p class="oc-eyebrow">{zh ? "一次运行 · 端到端闭环交付" : "One Run · End-to-End Resolution"}</p>
-    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "一次运行，解决所有问题" : "One run. Everything resolved."}</h2>
+    <p class="oc-eyebrow">{zh ? "真实长程交付实录 · 在线可交互核验" : "Verified Flagship Runs · Live Deliverables"}</p>
+    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "一份规格输入，多形态成品经审计直出" : "One specification in. Audited deliverables out."}</h2>
     <p class="oc-text-body oc-text-description case-lead">
       {zh
         ? "告别反复拆题、盯盘与手工善后——只需交付一份完整规格，OpenCorvus 多专家团即可在长程运行中自主完成真实数据取证、架构实现、独立审计、自我修复与多形态成品交付。下方三则旗舰案例均支持直接在线交互体验或下载核验。"
@@ -106,7 +106,23 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
         <div class="case-top">
           <div class="case-query">
             <p class="oc-eyebrow">{entry.inputLabel}</p>
-            <blockquote>{entry.query}</blockquote>
+            {(() => {
+              const [leadParagraph, ...detailParagraphs] = entry.query.split("\n\n")
+              const detailText = detailParagraphs.join("\n\n")
+              return (
+                <>
+                  <p class="case-query-summary">{leadParagraph}</p>
+                  {detailText && (
+                    <details class="case-brief-disclosure">
+                      <summary>
+                        <span>{zh ? "展开完整任务委托规格" : "View full mission specification"}</span>
+                      </summary>
+                      <blockquote>{detailText}</blockquote>
+                    </details>
+                  )}
+                </>
+              )
+            })()}
           </div>
           <aside class="case-meta">
             <p class="oc-eyebrow">{zh ? "调用模型" : "Model"}</p>
@@ -175,11 +191,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
   }
   .case-tabs button:hover {
-    border-color: var(--oc-color-border-strong, var(--oc-color-brand));
+    border-color: var(--oc-color-border-strong);
   }
   .case-tabs button[aria-selected="true"] {
-    border-color: var(--oc-color-brand);
-    box-shadow: inset 0 0 0 1px var(--oc-color-brand);
+    border-color: var(--oc-color-text-primary);
+    box-shadow: inset 0 0 0 1px var(--oc-color-text-primary);
   }
   .case-badge {
     font-style: normal;
@@ -236,8 +252,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     transition: background-color 0.15s ease, color 0.15s ease;
   }
   .case-stage-pill[aria-selected="true"] {
-    background: var(--oc-color-brand);
-    color: #fff;
+    background: var(--oc-btn-primary-bg);
+    color: var(--oc-btn-primary-text);
   }
   .case-stage-figure {
     margin: 0;
@@ -268,18 +284,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     transform: translateY(-1px);
   }
   .case-action-btn--primary {
-    background: #b84a24;
-    color: #fff;
-    border: 1px solid #b84a24;
+    background: var(--oc-btn-primary-bg);
+    color: var(--oc-btn-primary-text);
+    border: 1px solid var(--oc-btn-primary-bg);
   }
   .case-action-btn--primary:hover {
-    background: #9f3e1d;
-    border-color: #9f3e1d;
-  }
-  :global([data-theme="dark"]) .case-action-btn--primary {
-    background: #d96b43;
-    border-color: #d96b43;
-    color: #141210;
+    opacity: 0.88;
   }
   .case-action-btn--secondary {
     background: var(--oc-color-bg-surface-1, transparent);
@@ -287,7 +297,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     border: 1px solid var(--oc-color-border-default);
   }
   .case-action-btn--secondary:hover {
-    border-color: var(--oc-color-brand);
+    border-color: var(--oc-color-border-strong);
   }
   .case-stage-link {
     display: block;
@@ -318,11 +328,59 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
     grid-template-columns: minmax(0, 1fr) 310px;
     gap: var(--oc-space-6);
   }
+  .case-query-summary {
+    margin: var(--oc-space-4) 0 0;
+    font-size: 16px;
+    line-height: 1.7;
+    color: var(--oc-color-text-primary);
+  }
+  .case-brief-disclosure {
+    margin-top: var(--oc-space-4);
+    border: 1px solid var(--oc-color-border-default);
+    border-radius: var(--oc-radius-panel);
+    background: var(--oc-color-bg-surface-3);
+    overflow: hidden;
+  }
+  .case-brief-disclosure summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--oc-space-3);
+    padding: var(--oc-space-3) var(--oc-space-4);
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--oc-color-text-secondary);
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .case-brief-disclosure summary::-webkit-details-marker {
+    display: none;
+  }
+  .case-brief-disclosure summary::after {
+    content: "+";
+    font-family: var(--oc-font-mono);
+    font-size: 15px;
+    line-height: 1;
+    color: var(--oc-color-text-description);
+  }
+  .case-brief-disclosure[open] summary::after {
+    content: "−";
+  }
+  .case-brief-disclosure summary:hover {
+    background: var(--oc-color-bg-hover);
+    color: var(--oc-color-text-primary);
+  }
   blockquote {
-    margin: var(--oc-space-4) 0;
+    margin: 0;
+    padding: 0 var(--oc-space-4) var(--oc-space-4);
+    border-top: 1px solid var(--oc-color-border-subtle);
+    padding-top: var(--oc-space-3);
     white-space: pre-wrap;
-    font-size: 15.5px;
-    line-height: 1.75;
+    font-size: 14.5px;
+    line-height: 1.72;
+    color: var(--oc-color-text-secondary);
   }
   .case-meta {
     padding-left: var(--oc-space-5);

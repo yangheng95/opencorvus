@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
-    <style>
-    .base { fill: #163a8c; }
-    .base-alt { fill: #2347a2; }
-    .accent { fill: #1f82ff; }
+  <style>
+    .base { fill: #111113; }
+    .base-alt { fill: #323238; }
+    .accent { fill: #5c5c66; }
     .eye { fill: #ffffff; }
   </style>
   <g fill-rule="evenodd" shape-rendering="geometricPrecision">

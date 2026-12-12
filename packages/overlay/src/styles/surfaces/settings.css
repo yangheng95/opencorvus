@@ -1759,6 +1759,8 @@ button.mission-skill-item:focus-visible {
 
 .config-search.search-field {
   margin-bottom: var(--ui-gap-lg);
+  border-color: transparent;
+  background: var(--subtle-2);
 }
 
 .config-search.search-field:has(+ .config-search-keyboard-hint) {
@@ -1934,7 +1936,7 @@ button.mission-skill-item:focus-visible {
   inset-block-start: calc(-1 * var(--settings-content-inset));
   z-index: var(--ui-z-sticky);
   padding-block: var(--settings-detail-toolbar-padding-block);
-  border-block-end: var(--oc-border-width) solid var(--border);
+  border-block-end: 0;
   background: var(--chat-canvas);
 }
 
@@ -1944,9 +1946,9 @@ button.mission-skill-item:focus-visible {
   margin: 0 auto var(--ui-gap-xl);
   color: var(--text-strong);
   font-size: var(--ui-font-page);
-  font-weight: var(--ui-font-weight-strong);
+  font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
-  letter-spacing: var(--ui-letter-spacing-normal);
+  letter-spacing: var(--ui-letter-spacing-tight);
 }
 
 .config-tab-panel {
@@ -2250,9 +2252,9 @@ button.mission-skill-item:focus-visible {
   display: inline-flex;
   align-items: center;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
-  border: var(--oc-border-width) solid var(--border);
+  border: 0;
   border-radius: var(--oc-radius-pill);
-  background: var(--surface-inset);
+  background: var(--subtle-2);
   color: var(--text-soft);
   font-weight: var(--ui-font-weight-medium);
   line-height: var(--ui-line-height-tight);
@@ -5040,13 +5042,15 @@ button.release-notes-row:focus-visible {
 .appearance-theme-card[data-selected="true"] {
   border-color: var(--accent);
   background: var(--surface);
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
+  box-shadow: inset 0 0 0 calc(0.5px * var(--ui-scale)) var(--accent);
 }
 
 .appearance-theme-card:has(.appearance-theme-card__input:focus-visible) {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
+  box-shadow:
+    inset 0 0 0 calc(0.5px * var(--ui-scale)) var(--accent),
+    0 0 0 calc(2px * var(--ui-scale)) var(--accent-ring);
 }
 
 .appearance-theme-card[data-disabled="true"] {

@@ -31,11 +31,11 @@
 
 #### 调整
 
-- 全面应用极简扁平圆角单色界面与对话披露：主题收敛为浅色（Light）、深色（Dark）与跟随系统（System），移除非扁平阴影、彩色警告底纹与虚线框并改善深色对比度；正常完成轮次可展开完整过程，子代理使用紧凑单色台账，统一过程展开箭头、键盘焦点、工具组间距与精简来源行。
+- 全面应用极简圆角单色界面、精雕单色品牌徽标与对话披露：主题收敛为浅色（Light）、深色（Dark）与跟随系统（System），升级黑曜石/钛白三切面单色徽标与中西文屏显字体回退链（优先调用 PingFang SC、HarmonyOS Sans SC、MiSans），去除侧栏导航、新建对话、设置搜索、更新日志次级动作与首页固有宽度起步胶囊的冗余静止线框，并为输入区（Composer）恢复细腻悬浮微层次；正常完成轮次可展开完整过程，子代理使用紧凑单色台账，交付物面板按纯净文件名与相对目录降噪呈现。
 - 工具执行升级为两阶段“流式后执行”管线；权限授权升级至 v3 规范化模式匹配（`allow_task`/`allow_project`）并保留历史 v2 账本兼容；编码默认工具面收敛至14项核心通用工具并按需通过 `capability_search` 揭示扩展能力，退役重复 `planner` 工具同时保留只读 `TaskPlan` 历史与 OpenAPI 连续性；生命周期钩子与扩展服务统一经扩展宿主分派。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。切换权限模式后，存量会话的下一次调用按新设置生效，历史审计事实保留。
-- 官网补充长时研究、Meridian Systematic 投研平台、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
+- 官网与双语仓库门面升级：首屏重构为高对比单色体系、实时多专家团交付舞台与四维实测指标带，新增三方品类定位对比（交互式编程助手、开发框架与 OpenCorvus 长程 Harness），提纯旗舰案例画廊交互与可展开委托规格；同步提供 Meridian Systematic 投研终端、双专家团自述系统论文（19 页 PDF 与 9,061 条可溯源主张网页）与可玩《黑曜防线》游戏案例，并升级深浅色自适应透明矢量品牌头图。
 - 稳定跨轮提示词、工具顺序和会话环境；按服务商协议投影动态状态，改善缓存复用并提供缓存健康与上下文诊断。通用提示词遵循目标仓库自身的兼容与迁移规范，工具和记忆策略以实际声明为准。
 - 能力结果默认显示摘要并可展开完整原文；上下文压缩交接使用更紧凑的披露。界面设计与实施专家可按需加载前端设计及网页作品专业技能。
 - 智能体的文件编辑使用 `edit` 和 `write`。原 `apply_patch` 调用仍可在历史会话中查看，现有工具配置和自动化可改用当前文件编辑工具。
@@ -117,11 +117,11 @@
 
 #### Changed
 
-- Converge the interface to a flat rounded monochrome design system across Light, Dark and System themes, removing extra themes, tinted alert washes, non-flat shadows and dashed containers while improving dark contrast. Expand the complete process of normally completed turns and use compact monochrome subagent ledgers, with standardized disclosure arrows, keyboard focus, tool-group spacing and simplified source rows.
+- Converge the interface to a refined monochrome design system and faceted monochrome brand emblem across Light, Dark and System themes: prioritize precision CJK/Latin screen fonts (`PingFang SC`, `HarmonyOS Sans SC`, `MiSans`), eliminate redundant resting wireframe borders across rail navigation, New Chat, settings search, release-notes actions and intrinsic-width home starter chips, restore subtle tactile micro-elevation on the composer, expand completed turns cleanly, and de-noise project deliverables to clean filenames and relative paths.
 - Modernize tool execution into a two-phase stream-then-execute pipeline; upgrade permission grants to normalized v3 rules (`allow_task`/`allow_project`) while preserving historical v2 ledger compatibility; slim the default coding tool surface to 14 universal tools with on-demand `capability_search` reveal, retire the duplicate `planner` tool while retaining read-only `TaskPlan` history and OpenAPI continuity, and unify lifecycle hook and service dispatch through the extension host.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state. Permission-mode changes apply to the next invocation in existing sessions while retaining historical audit facts.
-- The website adds long-horizon research, the Meridian Systematic research platform, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
+- Upgrade the public website and bilingual repository storefront with a monochrome brand palette, interactive Hero Mission Stage, four-metric engineering proof bar, three-way category positioning matrix (interactive copilots vs DIY agent SDKs vs OpenCorvus long-horizon harness), streamlined flagship case disclosures, and theme-adaptive transparent vector README banners—alongside the live Meridian Systematic quant terminal, 19-page self-authored systems paper, and playable Obsidian Bastion game.
 - Stabilize prompts, tool ordering and session environments across turns, projecting dynamic state according to provider protocols. Improve cache reuse and expose cache-health and context diagnostics. Universal prompts follow the target repository's compatibility and migration rules, with tool and memory guidance grounded in actual declarations.
 - Show capability summaries with expandable complete originals and use compact disclosures for compaction handoffs. Interface-design and implementation specialists can load professional frontend-design and web-artifact skills on demand.
 - Agent file editing uses `edit` and `write`. Historical `apply_patch` calls remain visible in conversations, and existing configurations and automations can use the current file-editing tools.

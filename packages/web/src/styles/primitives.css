@@ -175,10 +175,9 @@
   }
 }
 
-/* Chinese headings need the extra tracking or they read as a solid block. The reference does the
-   same thing, scoped the same way. */
+/* Subtle tracking for CJK headings without stretching inline Latin terms (e.g. Harness, CLI). */
 :lang(zh) .oc-cjk-spacing {
-  letter-spacing: 0.1em;
+  letter-spacing: 0.015em;
 }
 
 .oc-link {

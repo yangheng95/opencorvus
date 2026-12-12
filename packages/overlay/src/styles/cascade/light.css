@@ -20,15 +20,15 @@
   --surface-inset: #f1f1f3;
   --surface-strong: #ffffff;
   --surface-satin: var(--surface);
-  --surface-pill-active: #ffffff;
+  --surface-pill-active: color-mix(in srgb, var(--text-strong) 6.5%, transparent);
   --rail-surface: #f6f6f7;
   --chat-canvas: #ffffff;
   --workspace-ambient-fill: transparent;
   --body-bg: var(--bg);
   --chrome: #f6f6f7;
-  --border: rgb(0 0 0 / 0.08);
-  --border-hover: rgb(0 0 0 / 0.2);
-  --border-strong: rgb(0 0 0 / 0.14);
+  --border: rgb(0 0 0 / 0.065);
+  --border-hover: rgb(0 0 0 / 0.18);
+  --border-strong: rgb(0 0 0 / 0.12);
   --ui-focused-popup-border: var(--oc-border-width) solid rgb(0 0 0 / 0.1);
   --ui-focused-popup-shadow: var(--shadow-lg);
   --ui-focused-popup-scrim: rgb(0 0 0 / 0.22);
@@ -50,13 +50,13 @@
   --warn-dim: rgb(180 83 9 / 0.1);
   --bad: #dc2626;
   --bad-dim: rgb(220 38 38 / 0.09);
-  /* Flat elevation: zero card/pill/canvas shadows and zero glossy bevels.
-   * Restrained diffused shadows apply only to true floating popovers & modals. */
+  /* Architectural micro-elevation: cards and pills stay flat, while the
+   * floating workspace wing and primary Composer carry subtle optical lift. */
   --shadow: 0 0 0 0 transparent;
   --shadow-md: 0 4px 16px rgb(0 0 0 / 0.08);
   --shadow-lg: 0 12px 36px rgb(0 0 0 / 0.12);
-  --shadow-canvas: 0 0 0 0 transparent;
-  --shadow-composer: 0 0 0 0 transparent;
+  --shadow-canvas: 0 1px 3px rgb(0 0 0 / 0.025), 0 8px 24px -16px rgb(0 0 0 / 0.04);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -12px rgb(0 0 0 / 0.08);
   --shadow-pill: 0 0 0 0 transparent;
   --surface-highlight-bevel: 0 0 0 0 transparent;
   --scrollbar-thumb: rgb(0 0 0 / 0.14);

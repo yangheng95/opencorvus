@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [工作台高级感重构、官网高转化改版与 GitHub 品牌门面升级方案](records/2026-12/2026-12-12-premium-ui-website-github-overhaul.md)
+
 - [0.2.0beta 完整发布与逐步测试验证方案](records/2026-12/2026-12-12-release-0.2.0beta.md)
 
 - [可视化端到端深度审计（第二轮）与调度 / 投影 / UI 缺陷根因修复方案](records/2026-12/2026-12-12-visual-e2e-audit-round2.md)

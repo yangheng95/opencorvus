@@ -85,8 +85,8 @@ const TYPOGRAPHY_ROLE_VALUES = new Map([
   ["--ui-line-height-reading", "1.65"],
 ])
 const TYPOGRAPHY_FAMILY_VALUES = new Map([
-  ["--font", '"Geist Variable", "Noto Sans SC Variable"'],
-  ["--mono", '"JetBrains Mono Variable", "Noto Sans SC Variable"'],
+  ["--font", '"Geist Variable", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC Variable"'],
+  ["--mono", '"JetBrains Mono Variable", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC Variable"'],
 ])
 
 // These variables are assigned by a component or generated document at

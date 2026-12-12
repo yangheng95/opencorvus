@@ -150,12 +150,12 @@ export default function ReleaseNotesPanel() {
         {(entry) => (
           <>
             <div class="release-notes-toolbar settings-detail-toolbar">
-              <Button variant="outline" size="sm" tone="neutral" onClick={() => select(null)}>
+              <Button variant="ghost" size="sm" tone="neutral" onClick={() => select(null)}>
                 <Icon name="nav-back" size="compact" />
                 {t("releases.history")}
               </Button>
               <LinkButton
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 tone="neutral"
                 href={`${PROJECT_WEBSITE_URL}${locale() === "zh-CN" ? "/zh-cn" : ""}/changelog/${entry().version}/`}
@@ -182,7 +182,7 @@ export default function ReleaseNotesPanel() {
         )}
       </Show>
       <LinkButton
-        variant="outline"
+        variant="ghost"
         size="sm"
         tone="neutral"
         class="release-notes-source"

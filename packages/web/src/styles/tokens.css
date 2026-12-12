@@ -53,12 +53,12 @@
 
   /* ---- Type families ---- */
   --oc-font-body:
-    "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC",
-    "PingFang SC", "Microsoft YaHei", sans-serif;
-  --oc-font-display: "Montserrat", var(--oc-font-body);
+    "Geist Variable", "Inter", "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --oc-font-display: var(--oc-font-body);
   --oc-font-mono:
-    "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans SC", "PingFang SC",
-    monospace;
+    "Geist Mono Variable", "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Sans SC", monospace;
 
   /* ---- Control internals ----
    * Named --oc-control-* rather than --oc-btn-*: the --oc-btn-* namespace is colour-only and
@@ -83,67 +83,67 @@
   --oc-container: min(100% - 48px, 1140px);
 
   /* ---- Text ---- */
-  --oc-color-text-primary: #1e232c;
-  --oc-color-text-secondary: rgba(0, 0, 0, 0.7);
-  --oc-color-text-description: rgba(0, 0, 0, 0.65);
+  --oc-color-text-primary: #111113;
+  --oc-color-text-secondary: rgba(17, 17, 19, 0.76);
+  --oc-color-text-description: rgba(17, 17, 19, 0.62);
   /* Reference light placeholder (#8691a1) measures 3.0:1 on this page background — under AA.
      Darkened to 4.98:1. Plan §6 contrast red line. */
-  --oc-color-text-placeholder: #626d7e;
+  --oc-color-text-placeholder: #5c6470;
   /* Reference leaves its link colour un-themed; #234792 on #0a0a0a is 2.25:1 and unusable in
      dark. Themed here — this is exactly the gap the parity test guards. */
-  --oc-color-text-link: #1c3a9e;
+  --oc-color-text-link: #1d4ed8;
 
-  /* ---- Brand (intentional divergence — OpenCorvus cobalt, plan §1) ---- */
-  --oc-color-brand: #2946d3;
-  --oc-color-brand-deep: #172b8f;
-  --oc-color-brand-medium: #3558db;
-  --oc-color-brand-light: #8fa6e8;
-  --oc-color-accent: #e04b22;
+  /* ---- Brand (restrained cobalt precision, zero warm orange clash) ---- */
+  --oc-color-brand: #2554e8;
+  --oc-color-brand-deep: #173499;
+  --oc-color-brand-medium: #3362f0;
+  --oc-color-brand-light: #93aef8;
+  --oc-color-accent: #2554e8;
 
   /* ---- Surfaces: translucent-white family (needs a substrate behind it) ---- */
-  --oc-color-bg-surface-1: hsla(0, 0%, 100%, 0.3);
-  --oc-color-bg-surface-2: hsla(0, 0%, 100%, 0.2);
-  --oc-color-bg-surface-raised: hsla(0, 0%, 100%, 0.45);
-  --oc-color-bg-hero-cta: hsla(0, 0%, 100%, 0.38);
-  --oc-color-bg-input: hsla(0, 0%, 100%, 0.2);
-  --oc-color-bg-input-hover: hsla(0, 0%, 100%, 0.36);
+  --oc-color-bg-surface-1: hsla(0, 0%, 100%, 0.62);
+  --oc-color-bg-surface-2: hsla(0, 0%, 100%, 0.42);
+  --oc-color-bg-surface-raised: hsla(0, 0%, 100%, 0.78);
+  --oc-color-bg-hero-cta: hsla(0, 0%, 100%, 0.52);
+  --oc-color-bg-input: hsla(0, 0%, 100%, 0.5);
+  --oc-color-bg-input-hover: hsla(0, 0%, 100%, 0.72);
 
   /* ---- Surfaces: translucent-ink family (flat page) ---- */
-  --oc-color-bg-page: #f9f8f8;
+  --oc-color-bg-page: #f8f9fb;
   --oc-color-bg-overlay: #ffffff;
-  --oc-color-bg-surface-3: rgba(0, 0, 0, 0.03);
-  --oc-color-bg-surface-4: rgba(0, 0, 0, 0.02);
-  --oc-color-bg-surface-5: rgba(0, 0, 0, 0.05);
-  --oc-color-bg-hover: rgba(0, 0, 0, 0.04);
-  --oc-color-bg-code: rgba(0, 0, 0, 0.05);
-  --oc-color-bg-contrast: #1a1615;
+  --oc-color-bg-surface-3: rgba(15, 23, 42, 0.03);
+  --oc-color-bg-surface-4: rgba(15, 23, 42, 0.02);
+  --oc-color-bg-surface-5: rgba(15, 23, 42, 0.055);
+  --oc-color-bg-hover: rgba(15, 23, 42, 0.045);
+  --oc-color-bg-code: rgba(15, 23, 42, 0.045);
+  --oc-color-bg-contrast: #111113;
 
   /* ---- Borders ---- */
-  --oc-color-border-subtle: rgba(0, 0, 0, 0.06);
-  --oc-color-border-default: rgba(0, 0, 0, 0.1);
-  --oc-color-border-divider: rgba(0, 0, 0, 0.08);
-  --oc-color-border-hover: hsla(20, 1%, 45%, 0.2);
-  --oc-color-border-strong: rgba(0, 0, 0, 0.2);
-  --oc-color-border-secondary: rgba(9, 45, 78, 0.14);
-  --oc-color-border-input: hsla(0, 0%, 100%, 0.2);
-  --oc-color-border-input-focus: hsla(0, 0%, 100%, 0.25);
-  --oc-color-scrollbar: rgba(0, 0, 0, 0.15);
+  --oc-color-border-subtle: rgba(15, 23, 42, 0.065);
+  --oc-color-border-default: rgba(15, 23, 42, 0.1);
+  --oc-color-border-divider: rgba(15, 23, 42, 0.08);
+  --oc-color-border-hover: rgba(15, 23, 42, 0.22);
+  --oc-color-border-strong: rgba(15, 23, 42, 0.24);
+  --oc-color-border-secondary: rgba(15, 23, 42, 0.14);
+  --oc-color-border-input: hsla(0, 0%, 100%, 0.3);
+  --oc-color-border-input-focus: hsla(0, 0%, 100%, 0.45);
+  --oc-color-scrollbar: rgba(15, 23, 42, 0.16);
 
   /* ---- Buttons: primary ---- */
-  --oc-btn-primary-bg: #1a1615;
+  --oc-btn-primary-bg: #111113;
   --oc-btn-primary-text: #ffffff;
   --oc-btn-primary-border: transparent;
-  --oc-btn-primary-hover-bg: hsla(0, 0%, 100%, 0.3);
+  --oc-btn-primary-hover-bg: hsla(0, 0%, 100%, 0.14);
   /* Divider inside a split primary button. It has to be a hairline *within* the pill: a gap that
      lets the page through reads as a crack across the button, not as two halves of one control. */
-  --oc-btn-primary-divider: hsla(0, 0%, 100%, 0.22);
+  --oc-btn-primary-divider: hsla(0, 0%, 100%, 0.2);
 
   /* ---- Buttons: secondary (glass) ---- */
-  --oc-btn-secondary-bg: hsla(0, 0%, 100%, 0.4);
-  --oc-btn-secondary-text: #1e232c;
-  --oc-btn-secondary-border: rgba(9, 45, 78, 0.18);
-  --oc-btn-secondary-hover-bg: rgba(0, 0, 0, 0.05);
-  --oc-btn-secondary-hover-border: rgba(9, 45, 78, 0.36);
+  --oc-btn-secondary-bg: hsla(0, 0%, 100%, 0.68);
+  --oc-btn-secondary-text: #111113;
+  --oc-btn-secondary-border: rgba(15, 23, 42, 0.13);
+  --oc-btn-secondary-hover-bg: rgba(15, 23, 42, 0.045);
+  --oc-btn-secondary-hover-border: rgba(15, 23, 42, 0.28);
 
   /* ---- Buttons: ghost ---- */
   --oc-btn-ghost-bg: transparent;
@@ -189,132 +189,132 @@
  * Keep the two blocks byte-identical in content. */
 
 :root[data-theme="dark"] {
-  --oc-shadow-card: inset 0 1px 0 0 hsla(0, 0%, 100%, 0.12);
-  --oc-shadow-panel: 0 0 1px 0 rgba(0, 0, 0, 0.6), 0 12px 32px 0 rgba(0, 0, 0, 0.45);
+  --oc-shadow-card: inset 0 1px 0 0 hsla(0, 0%, 100%, 0.1);
+  --oc-shadow-panel: 0 0 1px 0 rgba(0, 0, 0, 0.7), 0 16px 36px 0 rgba(0, 0, 0, 0.52);
 
-  --oc-color-text-primary: #ffffff;
-  --oc-color-text-secondary: hsla(0, 0%, 100%, 0.8);
-  --oc-color-text-description: hsla(0, 0%, 100%, 0.5);
+  --oc-color-text-primary: #f4f4f5;
+  --oc-color-text-secondary: hsla(240, 5%, 96%, 0.8);
+  --oc-color-text-description: hsla(240, 5%, 96%, 0.56);
   /* Reference dark placeholder is white 30% = 2.6:1. Raised to 48% = 4.98:1. */
-  --oc-color-text-placeholder: hsla(0, 0%, 100%, 0.48);
-  --oc-color-text-link: #9db4ff;
+  --oc-color-text-placeholder: hsla(240, 5%, 96%, 0.5);
+  --oc-color-text-link: #93b4ff;
 
-  --oc-color-brand: #6f8dfa;
+  --oc-color-brand: #7494ff;
   --oc-color-brand-deep: #ffffff;
   --oc-color-brand-medium: #ffffff;
-  --oc-color-brand-light: #8fa6e8;
-  --oc-color-accent: #ff7a52;
+  --oc-color-brand-light: #93b4ff;
+  --oc-color-accent: #7494ff;
 
-  --oc-color-bg-surface-1: hsla(0, 0%, 100%, 0.06);
-  --oc-color-bg-surface-2: hsla(0, 0%, 100%, 0.04);
-  --oc-color-bg-surface-raised: hsla(0, 0%, 100%, 0.25);
+  --oc-color-bg-surface-1: hsla(240, 6%, 96%, 0.055);
+  --oc-color-bg-surface-2: hsla(240, 6%, 96%, 0.035);
+  --oc-color-bg-surface-raised: hsla(240, 6%, 14%, 0.78);
   --oc-color-bg-hero-cta: hsla(0, 0%, 100%, 0.12);
   --oc-color-bg-input: hsla(0, 0%, 100%, 0.08);
   --oc-color-bg-input-hover: hsla(0, 0%, 100%, 0.12);
 
-  --oc-color-bg-page: #0a0a0a;
-  --oc-color-bg-overlay: #262626;
-  --oc-color-bg-surface-3: hsla(0, 0%, 100%, 0.02);
+  --oc-color-bg-page: #09090b;
+  --oc-color-bg-overlay: #18181b;
+  --oc-color-bg-surface-3: hsla(0, 0%, 100%, 0.025);
   --oc-color-bg-surface-4: hsla(0, 0%, 100%, 0.015);
-  --oc-color-bg-surface-5: hsla(0, 0%, 100%, 0.12);
+  --oc-color-bg-surface-5: hsla(0, 0%, 100%, 0.1);
   --oc-color-bg-hover: hsla(0, 0%, 100%, 0.06);
-  --oc-color-bg-code: rgba(0, 0, 0, 0.35);
-  --oc-color-bg-contrast: #ffffff;
+  --oc-color-bg-code: rgba(0, 0, 0, 0.38);
+  --oc-color-bg-contrast: #f4f4f5;
 
-  --oc-color-border-subtle: hsla(0, 0%, 100%, 0.08);
-  --oc-color-border-default: hsla(0, 0%, 100%, 0.06);
-  --oc-color-border-divider: hsla(0, 0%, 100%, 0.25);
-  --oc-color-border-hover: hsla(0, 0%, 100%, 0.2);
-  --oc-color-border-strong: hsla(0, 0%, 100%, 0.24);
-  --oc-color-border-secondary: hsla(0, 0%, 100%, 0.2);
-  --oc-color-border-input: hsla(0, 0%, 100%, 0.2);
-  --oc-color-border-input-focus: hsla(0, 0%, 100%, 0.25);
+  --oc-color-border-subtle: hsla(0, 0%, 100%, 0.07);
+  --oc-color-border-default: hsla(0, 0%, 100%, 0.09);
+  --oc-color-border-divider: hsla(0, 0%, 100%, 0.16);
+  --oc-color-border-hover: hsla(0, 0%, 100%, 0.22);
+  --oc-color-border-strong: hsla(0, 0%, 100%, 0.26);
+  --oc-color-border-secondary: hsla(0, 0%, 100%, 0.16);
+  --oc-color-border-input: hsla(0, 0%, 100%, 0.18);
+  --oc-color-border-input-focus: hsla(0, 0%, 100%, 0.28);
   --oc-color-scrollbar: hsla(0, 0%, 100%, 0.2);
 
-  --oc-btn-primary-bg: #ffffff;
-  --oc-btn-primary-text: #0a0a0a;
+  --oc-btn-primary-bg: #f4f4f5;
+  --oc-btn-primary-text: #09090b;
   --oc-btn-primary-border: transparent;
-  --oc-btn-primary-hover-bg: rgba(0, 0, 0, 0.2);
+  --oc-btn-primary-hover-bg: rgba(0, 0, 0, 0.12);
   --oc-btn-primary-divider: rgba(0, 0, 0, 0.18);
 
-  --oc-btn-secondary-bg: hsla(0, 0%, 100%, 0.06);
-  --oc-btn-secondary-text: #ffffff;
-  --oc-btn-secondary-border: hsla(0, 0%, 100%, 0.15);
-  --oc-btn-secondary-hover-bg: hsla(0, 0%, 100%, 0.2);
-  --oc-btn-secondary-hover-border: hsla(0, 0%, 100%, 0.6);
+  --oc-btn-secondary-bg: hsla(0, 0%, 100%, 0.055);
+  --oc-btn-secondary-text: #f4f4f5;
+  --oc-btn-secondary-border: hsla(0, 0%, 100%, 0.14);
+  --oc-btn-secondary-hover-bg: hsla(0, 0%, 100%, 0.12);
+  --oc-btn-secondary-hover-border: hsla(0, 0%, 100%, 0.36);
 
   --oc-btn-ghost-bg: transparent;
-  --oc-btn-ghost-text: #ffffff;
+  --oc-btn-ghost-text: #f4f4f5;
   --oc-btn-ghost-border: transparent;
   --oc-btn-ghost-hover-bg: hsla(0, 0%, 100%, 0.08);
   --oc-btn-ghost-hover-border: hsla(0, 0%, 100%, 0.2);
 
-  --oc-btn-liquid-bg: #ffffff;
-  --oc-btn-liquid-hover-bg: rgba(0, 0, 0, 0.2);
+  --oc-btn-liquid-bg: #f4f4f5;
+  --oc-btn-liquid-hover-bg: rgba(0, 0, 0, 0.14);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --oc-shadow-card: inset 0 1px 0 0 hsla(0, 0%, 100%, 0.12);
-    --oc-shadow-panel: 0 0 1px 0 rgba(0, 0, 0, 0.6), 0 12px 32px 0 rgba(0, 0, 0, 0.45);
+    --oc-shadow-card: inset 0 1px 0 0 hsla(0, 0%, 100%, 0.1);
+    --oc-shadow-panel: 0 0 1px 0 rgba(0, 0, 0, 0.7), 0 16px 36px 0 rgba(0, 0, 0, 0.52);
 
-    --oc-color-text-primary: #ffffff;
-    --oc-color-text-secondary: hsla(0, 0%, 100%, 0.8);
-    --oc-color-text-description: hsla(0, 0%, 100%, 0.5);
-    --oc-color-text-placeholder: hsla(0, 0%, 100%, 0.48);
-    --oc-color-text-link: #9db4ff;
+    --oc-color-text-primary: #f4f4f5;
+    --oc-color-text-secondary: hsla(240, 5%, 96%, 0.8);
+    --oc-color-text-description: hsla(240, 5%, 96%, 0.56);
+    --oc-color-text-placeholder: hsla(240, 5%, 96%, 0.5);
+    --oc-color-text-link: #93b4ff;
 
-    --oc-color-brand: #6f8dfa;
+    --oc-color-brand: #7494ff;
     --oc-color-brand-deep: #ffffff;
     --oc-color-brand-medium: #ffffff;
-    --oc-color-brand-light: #8fa6e8;
-    --oc-color-accent: #ff7a52;
+    --oc-color-brand-light: #93b4ff;
+    --oc-color-accent: #7494ff;
 
-    --oc-color-bg-surface-1: hsla(0, 0%, 100%, 0.06);
-    --oc-color-bg-surface-2: hsla(0, 0%, 100%, 0.04);
-    --oc-color-bg-surface-raised: hsla(0, 0%, 100%, 0.25);
+    --oc-color-bg-surface-1: hsla(240, 6%, 96%, 0.055);
+    --oc-color-bg-surface-2: hsla(240, 6%, 96%, 0.035);
+    --oc-color-bg-surface-raised: hsla(240, 6%, 14%, 0.78);
     --oc-color-bg-hero-cta: hsla(0, 0%, 100%, 0.12);
     --oc-color-bg-input: hsla(0, 0%, 100%, 0.08);
     --oc-color-bg-input-hover: hsla(0, 0%, 100%, 0.12);
 
-    --oc-color-bg-page: #0a0a0a;
-    --oc-color-bg-overlay: #262626;
-    --oc-color-bg-surface-3: hsla(0, 0%, 100%, 0.02);
+    --oc-color-bg-page: #09090b;
+    --oc-color-bg-overlay: #18181b;
+    --oc-color-bg-surface-3: hsla(0, 0%, 100%, 0.025);
     --oc-color-bg-surface-4: hsla(0, 0%, 100%, 0.015);
-    --oc-color-bg-surface-5: hsla(0, 0%, 100%, 0.12);
+    --oc-color-bg-surface-5: hsla(0, 0%, 100%, 0.1);
     --oc-color-bg-hover: hsla(0, 0%, 100%, 0.06);
-    --oc-color-bg-code: rgba(0, 0, 0, 0.35);
-    --oc-color-bg-contrast: #ffffff;
+    --oc-color-bg-code: rgba(0, 0, 0, 0.38);
+    --oc-color-bg-contrast: #f4f4f5;
 
-    --oc-color-border-subtle: hsla(0, 0%, 100%, 0.08);
-    --oc-color-border-default: hsla(0, 0%, 100%, 0.06);
-    --oc-color-border-divider: hsla(0, 0%, 100%, 0.25);
-    --oc-color-border-hover: hsla(0, 0%, 100%, 0.2);
-    --oc-color-border-strong: hsla(0, 0%, 100%, 0.24);
-    --oc-color-border-secondary: hsla(0, 0%, 100%, 0.2);
-    --oc-color-border-input: hsla(0, 0%, 100%, 0.2);
-    --oc-color-border-input-focus: hsla(0, 0%, 100%, 0.25);
+    --oc-color-border-subtle: hsla(0, 0%, 100%, 0.07);
+    --oc-color-border-default: hsla(0, 0%, 100%, 0.09);
+    --oc-color-border-divider: hsla(0, 0%, 100%, 0.16);
+    --oc-color-border-hover: hsla(0, 0%, 100%, 0.22);
+    --oc-color-border-strong: hsla(0, 0%, 100%, 0.26);
+    --oc-color-border-secondary: hsla(0, 0%, 100%, 0.16);
+    --oc-color-border-input: hsla(0, 0%, 100%, 0.18);
+    --oc-color-border-input-focus: hsla(0, 0%, 100%, 0.28);
     --oc-color-scrollbar: hsla(0, 0%, 100%, 0.2);
 
-    --oc-btn-primary-bg: #ffffff;
-    --oc-btn-primary-text: #0a0a0a;
+    --oc-btn-primary-bg: #f4f4f5;
+    --oc-btn-primary-text: #09090b;
     --oc-btn-primary-border: transparent;
-    --oc-btn-primary-hover-bg: rgba(0, 0, 0, 0.2);
+    --oc-btn-primary-hover-bg: rgba(0, 0, 0, 0.12);
     --oc-btn-primary-divider: rgba(0, 0, 0, 0.18);
 
-    --oc-btn-secondary-bg: hsla(0, 0%, 100%, 0.06);
-    --oc-btn-secondary-text: #ffffff;
-    --oc-btn-secondary-border: hsla(0, 0%, 100%, 0.15);
-    --oc-btn-secondary-hover-bg: hsla(0, 0%, 100%, 0.2);
-    --oc-btn-secondary-hover-border: hsla(0, 0%, 100%, 0.6);
+    --oc-btn-secondary-bg: hsla(0, 0%, 100%, 0.055);
+    --oc-btn-secondary-text: #f4f4f5;
+    --oc-btn-secondary-border: hsla(0, 0%, 100%, 0.14);
+    --oc-btn-secondary-hover-bg: hsla(0, 0%, 100%, 0.12);
+    --oc-btn-secondary-hover-border: hsla(0, 0%, 100%, 0.36);
 
     --oc-btn-ghost-bg: transparent;
-    --oc-btn-ghost-text: #ffffff;
+    --oc-btn-ghost-text: #f4f4f5;
     --oc-btn-ghost-border: transparent;
     --oc-btn-ghost-hover-bg: hsla(0, 0%, 100%, 0.08);
     --oc-btn-ghost-hover-border: hsla(0, 0%, 100%, 0.2);
 
-    --oc-btn-liquid-bg: #ffffff;
-    --oc-btn-liquid-hover-bg: rgba(0, 0, 0, 0.2);
+    --oc-btn-liquid-bg: #f4f4f5;
+    --oc-btn-liquid-hover-bg: rgba(0, 0, 0, 0.14);
   }
 }

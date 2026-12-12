@@ -224,19 +224,19 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(24px * var(--ui-scale));
-  height: calc(24px * var(--ui-scale));
-  border: var(--oc-border-width) solid var(--border);
-  border-radius: var(--oc-radius-sm);
-  background: var(--surface-satin);
-  box-shadow: var(--shadow-pill);
+  width: calc(20px * var(--ui-scale));
+  height: calc(20px * var(--ui-scale));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   flex-shrink: 0;
 }
 
 .brand-logo {
   display: block;
-  width: calc(16px * var(--ui-scale));
-  height: calc(16px * var(--ui-scale));
+  width: calc(18px * var(--ui-scale));
+  height: calc(18px * var(--ui-scale));
   flex-shrink: 0;
 }
 
@@ -294,7 +294,7 @@ html[data-native-titlebar="macos"] .titlebar-menubar .oc-button[data-ui="titleba
 .titlebar-brand-identity {
   display: inline-flex;
   align-items: center;
-  gap: var(--ui-gap-md);
+  gap: var(--ui-gap-sm);
   min-width: 0;
   border-radius: var(--oc-radius-soft);
   text-align: left;

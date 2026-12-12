@@ -1,82 +1,118 @@
 <p align="center">
-  <img src="assets/readme-head.png" alt="OpenCorvus" width="440" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme-head-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/readme-head-light.svg" />
+    <img src="assets/readme-head-light.svg" alt="OpenCorvus — 长程多专家团工程与研究 Harness" width="360" />
+  </picture>
 </p>
 
-<h3 align="center">面向长程任务的开源 Agent Harness</h3>
+<h3 align="center">数小时复杂工程与研究，多专家团端到端核验交付。</h3>
 
 <p align="center">
-  <strong>一次运行，解决所有问题：交付一份完整规格，专家团自主完成调研、实现、独立复核、自我修复与成品交付。</strong>
-</p>
-
-<p align="center">
-  <a href="https://github.com/yangheng95/opencorvus/releases"><img alt="最新版本" src="https://img.shields.io/github/v/release/yangheng95/opencorvus?include_prereleases&sort=semver&style=for-the-badge&label=release&color=2946d3" /></a>
-  <a href="./LICENSE"><img alt="许可证" src="https://img.shields.io/github/license/yangheng95/opencorvus?style=for-the-badge&color=2946d3" /></a>
-  <img alt="项目状态：Beta" src="https://img.shields.io/badge/status-beta-e04b22?style=for-the-badge" />
-  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/typecheck.yml"><img alt="类型检查" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/typecheck.yml?branch=main&style=for-the-badge&label=typecheck" /></a>
-  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/codeql.yml?branch=main&style=for-the-badge&label=codeql" /></a>
+  面向长程复杂工作的开源多智能体 Harness：只需下发一份完整规格，OpenCorvus 即可统筹多支专业专家团自主完成一手数据取证、架构实现、独立对抗审计、自我修复与多形态成品交付。
 </p>
 
 <p align="center">
-  <a href="https://opencorvus.com/zh-cn/"><img alt="文档" src="https://img.shields.io/badge/docs-opencorvus.com-111310?style=for-the-badge&logo=readthedocs&logoColor=white" /></a>
-  <a href="https://bun.sh"><img alt="运行时：Bun" src="https://img.shields.io/badge/runtime-Bun%201.3-111310?style=for-the-badge&logo=bun&logoColor=white" /></a>
-  <img alt="87 个模型供应商" src="https://img.shields.io/badge/model%20providers-87-2946d3?style=for-the-badge" />
-  <a href="https://opencorvus.com/zh-cn/market/"><img alt="浏览专家团目录" src="https://img.shields.io/badge/expert%20squads-explore-2946d3?style=for-the-badge" /></a>
-  <img alt="13 个聊天渠道" src="https://img.shields.io/badge/chat%20channels-13-2946d3?style=for-the-badge" />
+  <a href="https://github.com/yangheng95/opencorvus/releases"><img alt="最新版本" src="https://img.shields.io/github/v/release/yangheng95/opencorvus?include_prereleases&sort=semver&style=flat-square&label=release&color=111113" /></a>
+  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/test.yml"><img alt="持续集成" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/test.yml?branch=main&style=flat-square&label=ci" /></a>
+  <a href="https://github.com/yangheng95/opencorvus/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/yangheng95/opencorvus/codeql.yml?branch=main&style=flat-square&label=codeql" /></a>
+  <a href="./LICENSE"><img alt="许可证：MIT" src="https://img.shields.io/github/license/yangheng95/opencorvus?style=flat-square&color=2554e8" /></a>
+  <a href="https://bun.sh"><img alt="运行时：Bun 1.4" src="https://img.shields.io/badge/runtime-Bun%201.4-111113?style=flat-square&logo=bun&logoColor=white" /></a>
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> | <strong>简体中文</strong>
+  <a href="./README.md">English</a> · <strong>简体中文</strong>
 </p>
 
 <p align="center">
   <a href="https://opencorvus.com/zh-cn/">官方网站</a> ·
-  <a href="https://opencorvus.com/demos/meridian-quant/">在线量化回测终端</a> ·
-  <a href="https://opencorvus.com/papers/self-authored-paper/">自述系统论文（HTML）</a> ·
-  <a href="https://opencorvus.com/games/obsidian-bastion/">在线试玩《黑曜防线》</a> ·
-  <a href="https://opencorvus.com/zh-cn/blog/meridian-quant/">量化一键落地故事</a> ·
-  <a href="https://opencorvus.com/zh-cn/blog/self-authored-paper/">论文幕后故事</a> ·
-  <a href="https://opencorvus.com/zh-cn/blog/obsidian-bastion/">游戏与框架进化故事</a> ·
+  <a href="https://opencorvus.com/zh-cn/download/">下载桌面端</a> ·
   <a href="https://opencorvus.com/zh-cn/start/quickstart/">快速开始</a> ·
-  <a href="https://opencorvus.com/zh-cn/download/">下载</a>
+  <a href="https://opencorvus.com/zh-cn/market/">122 支签名专家团</a> ·
+  <a href="https://opencorvus.com/demos/meridian-quant/">在线量化回测终端</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/">交互式系统论文</a> ·
+  <a href="https://opencorvus.com/games/obsidian-bastion/">在线试玩《黑曜防线》</a>
 </p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/workbench-v0.2-dark-zh.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/workbench-v0.2-light-zh.png" />
+    <img src="assets/workbench-v0.2-light-zh.png" alt="OpenCorvus v0.2 极简浅色与黑曜石深色桌面工作台" width="960" />
+  </picture>
+</p>
+
+| `6h 31m` | `94.8%` | `122` | `87` |
+| --- | --- | --- | --- |
+| **单次不中断多专家团实跑**<br/>42 会话 · 2,411 轮推理 · 18 次无损压缩 · 0 异常中止 | **KV 提示词缓存命中率**<br/>3.12 亿输入 token 实测（稳态命中率达 `95.3%`） | **官方签名专家团**<br/>覆盖量化、全栈工程、学术审稿、安全审计与产品交付 | **原生接入模型服务商**<br/>MIT 开源自托管，打通桌面端、命令行与 13 类聊天渠道 |
 
 ---
 
-OpenCorvus 是面向长程复杂任务的开源 Agent Harness：把模型、工具、上下文与专家团协作放在同一套运行层中。
+## 为什么选择 OpenCorvus？
 
-- **接力推进**：调研、实现与独立复核按职责衔接。
-- **保留进度**：任务状态与上下文支持持续工作和中断后的恢复。
-- **结果可核对**：工具调用、交互图表、交付卡片与代码差异全部留在工作记录中。
+交互式编程副驾驶擅长分钟级局部改码，底层 Agent 开发框架则需要你从零搭建队列、压缩与审计状态机。**OpenCorvus** 开箱提供面向数小时复杂任务的完整运行底座、极简桌面工作台与独立对抗审计闭环。
 
-<p align="center">
-  <img src="packages/web/public/media/showcase/case-long-horizon-mission-dark-zh.png" alt="OpenCorvus 最新极简暗色工作台展示 5 小时多专家 Research Studio 长程 Mission 与 150 项交付物" width="960" />
-</p>
+| 对比维度 | 交互式编程助手 (Copilot / CLI) | 多智能体开发框架 (SDK / Graph) | **OpenCorvus 长程多专家团 Harness** |
+| --- | --- | --- | --- |
+| **时间跨度** | 单轮至数分钟，长上下文易漂移失焦 | 需自行构建持久化队列、上下文压缩与唤醒机制 | **3–6.5+ 小时连续自主推进**，稳态 `94.8%+` KV Cache 命中率 |
+| **质量与核验** | 依赖同一执行者自评，由人工盯盘查错 | 需从零编写全部角色提示词与审计打回链路 | **独立对抗审计专家团**现场抓出缺陷并自动唤醒上游自修 |
+| **崩溃与状态恢复** | 进程断开即丢失多步工作流上下文 | 持久化与并发隔离由业务代码自行承担 | **SQLite 持久化事件账本**断网/重启原地续跑，终态任务随时重开 |
+| **交付形态** | 局部代码补丁与终端输出 | 仅提供代码库 API（无工作台与成品画布） | **可运行网页应用、活公式 Excel、出版级 PDF/PPTX 与可溯源主张账本** |
 
-## 任务案例
+---
 
-[查看最新桌面工作台实拍、任务输入、模型与协作关系图](https://opencorvus.com/zh-cn/#gallery)：
+## 真实长程交付实录
 
-| 案例 | 模式与模型 | 可核验结果与证据 |
-| --- | --- | --- |
-| **Meridian Systematic：跨资产机构量化投研到上线平台一键落地** | 多专家团（`Research Studio` + `Advanced` + `Office Delivery` + `Internal Audit`）· **GPT-6.2 Sol** | **6 小时 31 分、42 会话、2,411 轮、3.12 亿输入 token**：**全量 KV Cache 命中率 `94.8%`**（稳态 `95.3%`）、**`18/18` Compaction 零报错**、**`132` 次后台 `process` 零误杀**、**`36/54` 一步能力自动激活**、**`0` 异常中止**。单份委托书端到端打通 5 个机构买方部门：14 ETF + 4 FRED 真实市场数据冻结（`2,513` 交易日）、防过拟合 Python 引擎（16 项 pytest / 17 子测试）、**`449 KB` 零 CDN 在线量化回测终端**（`1.78e-15` Python–TS 对齐、中位 `4.94 ms`）、**`12.34 MB` 7 工作表活公式 Excel（`628,442` 公式）**、**15 页可编辑投委会 PPTX**（1,400 点 `1e-12` 对齐，封面诚实给出 `DO NOT ALLOCATE`）及 **27 KB 四路独立风控对抗审计**（现场抓出 CPCV 跨折状态泄漏 `MR-GOV-01` 并触发上游分区隔离修复 `d7bc7be`）。[打开在线量化终端](https://opencorvus.com/demos/meridian-quant/) · [下载 15 页 PPTX](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx) · [下载 628K 活公式 Excel](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-Attribution-Model.xlsx) · [94.8% KV Cache 与审计实录](https://opencorvus.com/zh-cn/blog/meridian-quant/) · [完整技术档案](https://opencorvus.com/zh-cn/cases/meridian-quant/) |
-| **《黑曜防线：弹道堡垒》一次运行从零交付的可玩游戏** | `Advanced` 单次不中断 Mission · **GPT-6.2 Sol** | **单次不中断运行 3 小时 28 分**（`20` 个会话、`1,357` 轮推理、**`0` 报错**、**`0` 次 `MessageAbortedError`**、**`87.2%` KV 缓存**、`8` 个隔离 Git Worktree）：仅凭一份 `GAME_BRIEF.md`，零手工打补丁直接交付 **`104 KB`** 零外部依赖在线可玩游戏（`19` 文件、`3,331` 行代码）、**`46/46` 独立确定性单测（`1,513` 次断言）**，并在同一次运行内完成可见 Chrome 22 截图视觉核查与 4 项细节自主修复。[立即在线试玩（104 KB）](https://opencorvus.com/games/obsidian-bastion/) · [一次运行实录](https://opencorvus.com/zh-cn/blog/obsidian-bastion/) · [完整技术档案](https://opencorvus.com/zh-cn/cases/obsidian-bastion/) |
-| **OpenCorvus 交互式自述系统论文（全链路撰写→审稿→定稿）** | 双专家团（`Research Studio` + 8 角色 `Academic Paper Review`）· **GPT-6.2 Sol** | 一份 `PAPER_BRIEF.md` 驱动全链路学术出版闭环（锚定主仓 `ae772b1d5af8`）：**`6.39 MB` 零依赖 Distill 风格交互式网页论文**（点击正文 `C01..CN` 芯片即时检索离线 **`9,061` 条主张账本**）、同步编译 **19 页 TeX Live 2025 双栏 PDF**（13,703 词、0 未定义引用）、5 张矢量图、8 角色独立同行审稿（**11 份审计文件**，`0` Critical / `8` Major / `5` Minor），并在 Stage 3 单次 **52 分 55 秒**运行中一次性修复全部 **13/13 意见**（**42 项交付物**）。[在线交互阅读论文](https://opencorvus.com/papers/self-authored-paper/) · [检索 9,061 条主张](https://opencorvus.com/papers/self-authored-paper/#ledger) · [打开 19 页 PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [工程故事博客](https://opencorvus.com/zh-cn/blog/self-authored-paper/) |
+以下三则旗舰案例均由单份书面委托书（`MISSION_BRIEF.md` / `GAME_BRIEF.md` / `PAPER_BRIEF.md`）驱动生成，全部提供在线交互成品与完整遥测档案供直接核验：
+
+### 1. Meridian Systematic — 跨资产机构量化投研到上线平台一键落地
+- **专家团编排：** 4 支专家团协同（`Research Studio` → `Advanced` → `Office Delivery` → `Internal Audit`）· **GPT-6.2 Sol**
+- **实跑遥测：** 连续运行 **`6 小时 31 分`**（`42` 会话、`2,411` 轮推理、`3.12 亿` 输入 token）· **全量 KV Cache 命中率 `94.8%`**（稳态 `95.3%`）· `18/18` 次压缩零报错 · `0` 异常中止
+- **独立对抗审计拦截：** 4 角色 `Internal Audit` 现场抓出组合净化交叉验证（CPCV）跨折状态泄漏（`MR-GOV-01`），自动唤醒上游提交 `d7bc7be` 完成分区隔离修复、重跑 `16` 项 pytest 全绿，并向投委会出具诚实否决结论（`DO NOT ALLOCATE`）
+- **在线核验：** [打开零 CDN 在线量化回测终端](https://opencorvus.com/demos/meridian-quant/) · [下载 15 页投委会 PPTX](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-IC-Deck.pptx) · [下载 628K 活公式 Excel](https://opencorvus.com/demos/meridian-quant/deliverables/Meridian-Quant-Attribution-Model.xlsx) · [阅读工程实录](https://opencorvus.com/zh-cn/blog/meridian-quant/) · [完整技术档案](https://opencorvus.com/zh-cn/cases/meridian-quant/)
 
 ![Meridian Systematic 量化研究终端浅色中文界面：左侧实时调整四因子权重与交易成本，右侧毫秒级重算滚动样本外净值与水下回撤图](packages/web/public/media/showcase/case-meridian-overview-light-zh.png)
 
+### 2. 《黑曜防线：弹道堡垒》— 单次不中断运行从零交付的可玩塔防游戏
+- **专家团编排：** `Advanced` 单次不中断 Mission · **GPT-6.2 Sol**
+- **实跑遥测：** 连续运行 **`3 小时 28 分`**（`20` 会话、`1,357` 轮推理）· **`87.2%` KV 缓存命中率** · `8` 个隔离 Git Worktree · `0` 手工补丁 · `0` 异常中止
+- **同轮测试与视觉自修：** 独立编写并通过 `46/46` 项确定性单测（`1,513` 次断言），覆盖重力抛物线弹道、拆桥流场改道、多跳电网拓扑与 3 名多阶段 Boss；随后在同一次运行内启动可见 Chrome 完成 22 张截图视觉审查并自主修复 4 项交互细节
+- **在线核验：** [立即在线试玩《黑曜防线》（`104 KB`）](https://opencorvus.com/games/obsidian-bastion/) · [阅读一次运行实录](https://opencorvus.com/zh-cn/blog/obsidian-bastion/) · [完整技术档案](https://opencorvus.com/zh-cn/cases/obsidian-bastion/)
+
 ![《黑曜防线：弹道堡垒》v2 断桥河湾实机战斗：炸毁上方熔岩桥触发实时流场改道，高地迫击炮发射重力抛物线拦截纵队](packages/web/public/media/showcase/case-obsidian-bastion-combat.png)
+
+### 3. OpenCorvus 交互式自述系统论文（全链路撰写 → 同行审稿 → 定稿封版）
+- **专家团编排：** 双专家团闭环（`Research Studio` ↔ 8 角色 `Academic Paper Review`）· **GPT-6.2 Sol**
+- **实跑遥测：** 3 阶段累计 **`4 小时 34 分`**（`21` 会话），锚定主仓 `HEAD`（`ae772b1d5af8`：11 包、74 万行源码、28,800 组离线压缩实证）
+- **独立审稿与单次定稿：** 8 位审稿角色输出 `11` 份审计文件（`0` Critical / `8` Major / `5` Minor）；Stage 3 单次 **`52 分 55 秒`**运行一次性修复全部 `13/13` 条审稿意见，同步交付 **`6.39 MB` 零依赖 Distill 风格交互式网页论文**（内置 `9,061` 条可溯源主张检索）与 **19 页 TeX Live 2025 双栏 PDF**（`0` 未定义引用）
+- **在线核验：** [在线交互阅读网页论文](https://opencorvus.com/papers/self-authored-paper/) · [检索 9,061 条主张账本](https://opencorvus.com/papers/self-authored-paper/#ledger) · [打开 19 页 LaTeX PDF](https://opencorvus.com/papers/self-authored-paper/opencorvus-systems-paper.pdf) · [工程故事博客](https://opencorvus.com/zh-cn/blog/self-authored-paper/)
 
 ![OpenCorvus 交付的 6.39 MB 零外部依赖 Distill 风格交互式网页论文首页与 9,061 条可点击主张溯源芯片](packages/web/public/media/showcase/case-self-paper-html-hero-v2.png)
 
-> 每则案例均记录特定模型、输入与工作区下的真实运行事实，而非对未知需求的普适承诺；点击各证据页可查看完整工具统计、差异与诚实边界。
+> 每则案例均如实记录特定模型、输入与工作区快照下的真实运行事实，而非对未知需求的普适承诺；点击各档案页可核查完整工具调用统计、代码差异与诚实边界。
+
+---
+
+## 核心架构能力
+
+- **可组合签名专家团：** 内置与市场提供 `122` 支签名专家团即装即用，也支持 Dynamic 基于真实能力边界自动组建任务专家，灵活组合有向无环图（DAG）、局部打磨循环与条件分支（[SDK 与调度契约](specs/current/architecture/expert-squad-scheduling.md)）。
+- **宿主独立取证与对抗复核：** 类型化产物附带完整出处，宿主层观测独立于智能体自述；事实核查、代码/数据完整性与可见浏览器视觉审查均作为具名阶段独立执行。
+- **高缓存命中长程连续性：** 前缀稳定的上下文构建维持 `94%+` KV 缓存命中率；分段流式上下文压缩完整保留用户原始消息身份与关键约束，支撑数百轮推理不丢目标。
+- **原生桌面工作台与安全沙箱：** 基于 Tauri + SolidJS 的极简桌面工作台内置 HTML、电子表格、PDF、演示文稿与架构图实时预览画布，配备双通道持久化会话队列、QuickJS WebAssembly 脚本沙箱及操作系统级 `workspace-write` / 域名访问策略。
+
+---
 
 ## 快速开始
 
-[下载桌面端](https://opencorvus.com/zh-cn/download/) → 配置可访问的模型 → 选择项目（专家团可选）→ 提交目标和验收要求。
+### 方式一：下载桌面端（Windows / macOS / Linux）
 
-未手动选择专家团时，先搜索并核对已安装候选；有非常匹配的专家团就直接使用，否则由 Dynamic 自动组合专家，明确名称、职责和真实能力来源。手动选择时保持该团身份与能力。调度可组合有向无环图、局部循环和条件分支，预设工作流仅作参考。[SDK 与调度契约](specs/current/architecture/expert-squad-scheduling.md)。
+1. 前往 [**OpenCorvus 下载页**](https://opencorvus.com/zh-cn/download/) 获取对应平台安装包。
+2. 接入任意受支持的 `87` 家模型服务商（本地密钥或自建推理端点）。
+3. 选择项目目录（可自选专家团或启用自动匹配），提交清晰的目标与验收标准即可启动。
 
-也可以从源码开始：
+### 方式二：从源码构建与运行
+
+需安装 [Bun 1.4+](https://bun.sh)：
 
 ```bash
 git clone https://github.com/yangheng95/opencorvus.git
@@ -84,22 +120,23 @@ cd opencorvus
 bun install
 bun run --cwd packages/opencorvus build
 bun packages/opencorvus/src/index.ts doctor
+
+# 启动本地服务并在浏览器打开工作台 http://127.0.0.1:7878/ui/
+bun packages/opencorvus/src/index.ts serve
 ```
 
-[完整安装指南](https://opencorvus.com/zh-cn/start/install/) · [专家团目录](https://opencorvus.com/zh-cn/market/)
+[完整安装指南](https://opencorvus.com/zh-cn/start/install/) · [快速开始文档](https://opencorvus.com/zh-cn/start/quickstart/) · [专家团市场](https://opencorvus.com/zh-cn/market/)
 
-运行需要在线的本地服务及可访问的模型供应商；结果取决于任务、模型与可用证据。重要权限和发布决定仍由你掌握。
+> 运行需要在线本地服务及可访问的模型服务商；重要权限审批与外部发布决定始终由你掌控。
+
+---
 
 ## 深入阅读
 
-详细内容已按主题整理到[博客](https://opencorvus.com/zh-cn/blog/)：
-
-- [案例：多专家团如何协作](https://opencorvus.com/zh-cn/blog/squad-composition/)
-- [机制：长程 Harness](https://opencorvus.com/zh-cn/blog/long-horizon/) · [专家团修订](https://opencorvus.com/zh-cn/blog/squad-evolution/)
-- [研究：AutomationBench](https://opencorvus.com/zh-cn/blog/automationbench/) · [论文](https://opencorvus.com/zh-cn/blog/research/)
-- [实践：部署与集成](https://opencorvus.com/zh-cn/blog/deployment-and-integrations/) · [选型与边界](https://opencorvus.com/zh-cn/blog/choosing-and-boundaries/)
-
-[文档](https://opencorvus.com/zh-cn/start/quickstart/) · [贡献指南](./CONTRIBUTING.md) · [问题反馈](https://github.com/yangheng95/opencorvus/issues)
+- **架构与机制：** [长程 Harness 核心机制](https://opencorvus.com/zh-cn/blog/long-horizon/) · [多专家团如何接力协作](https://opencorvus.com/zh-cn/blog/squad-composition/) · [经你确认的专家团演进修订](https://opencorvus.com/zh-cn/blog/squad-evolution/)
+- **基准与研究：** [AutomationBench 评测](https://opencorvus.com/zh-cn/blog/automationbench/) · [自述系统论文导读](https://opencorvus.com/zh-cn/blog/research/)
+- **部署与实践：** [私有化部署与聊天渠道集成](https://opencorvus.com/zh-cn/blog/deployment-and-integrations/) · [选型建议与能力边界](https://opencorvus.com/zh-cn/blog/choosing-and-boundaries/)
+- **社区与支持：** [官方文档](https://opencorvus.com/zh-cn/start/quickstart/) · [贡献指南](./CONTRIBUTING.md) · [问题反馈](https://github.com/yangheng95/opencorvus/issues)
 
 ## 开源致谢
 
@@ -130,7 +167,7 @@ OpenCode 工作。感谢 OpenCode 的维护者和贡献者奠定了这部分基�
   [Mermaid](https://github.com/mermaid-js/mermaid)、
   [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js)、
   [PDF.js](https://github.com/mozilla/pdf.js)、
-  [Reveal.js](https://github.com/hakimel/reveal.js)、
+  [Reveal.js](https://github.com/hakimel/reveal.js),
   [Vega-Lite](https://github.com/vega/vega-lite)、
   [Cytoscape.js](https://github.com/cytoscape/cytoscape.js) 和
   [Univer](https://github.com/dream-num/univer)。

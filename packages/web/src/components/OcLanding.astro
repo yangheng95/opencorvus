@@ -3,6 +3,8 @@ import OcLayout from "./OcLayout.astro"
 import OcHeroBackdrop from "./OcHeroBackdrop.astro"
 import OcCaseGallery from "./OcCaseGallery.astro"
 import { landingCopy } from "../content/landing-copy"
+import { generatedPlatformFacts } from "../content/platform-facts.generated"
+import { generatedExpertSquadDistribution } from "../content/expert-squad-distribution.generated"
 import { publicPath, type PublicLocale } from "../content/public-market"
 import config from "../../config.mjs"
 import { readDownloadManifest, formatBytes } from "../lib/landing-downloads"
@@ -20,6 +22,11 @@ const languageHref = zh ? publicPath("root") : publicPath("zh-cn")
 const resolve = (href: string) => (href.startsWith("/") ? publicPath(locale, href) : href)
 
 const downloads = readDownloadManifest()
+
+const formatMetricValue = (raw: string) =>
+  raw
+    .replace("{squads}", String(generatedExpertSquadDistribution.total))
+    .replace("{providers}", String(generatedPlatformFacts.modelProviders))
 
 
 ---
@@ -140,17 +147,26 @@ const downloads = readDownloadManifest()
       </div>
 
       <div class="oc-hero-terminal oc-enter" style="--oc-enter-y: 24px; animation-delay: 440ms">
-        <div class="oc-terminal" data-oc-terminal>
+        <div class="oc-terminal oc-stage-card" data-oc-terminal>
           <div class="oc-terminal-tabs" role="tablist" aria-label={copy.hero.terminalLabel}>
+            <button
+              type="button"
+              role="tab"
+              class="oc-terminal-tab"
+              data-oc-terminal-tab="stage"
+              data-active="true"
+              aria-selected="true"
+            >
+              {copy.hero.stage.tabLabel}
+            </button>
             {
-              copy.hero.terminals.map((terminal, index) => (
+              copy.hero.terminals.map((terminal) => (
                 <button
                   type="button"
                   role="tab"
                   class="oc-terminal-tab"
                   data-oc-terminal-tab={terminal.id}
-                  data-active={index === 0 ? "true" : undefined}
-                  aria-selected={index === 0 ? "true" : "false"}
+                  aria-selected="false"
                 >
                   {terminal.label}
                 </button>
@@ -159,12 +175,52 @@ const downloads = readDownloadManifest()
           </div>
 
           <div class="oc-terminal-body">
+            <div
+              class="oc-terminal-pane oc-stage-pane"
+              data-oc-terminal-pane="stage"
+              data-active="true"
+              role="tabpanel"
+            >
+              <div class="oc-stage-header">
+                <div class="oc-stage-meta">
+                  <span class="oc-stage-dot" aria-hidden="true"></span>
+                  <span class="oc-stage-brief">{copy.hero.stage.briefBadge}</span>
+                </div>
+                <span class="oc-stage-seal">{copy.hero.stage.statusBadge}</span>
+              </div>
+              <p class="oc-stage-title">{copy.hero.stage.missionTitle}</p>
+
+              <ul class="oc-stage-steps">
+                {
+                  copy.hero.stage.steps.map((step) => (
+                    <li class="oc-stage-step" data-tone={step.tone ?? "done"}>
+                      <div class="oc-stage-step-top">
+                        <span class="oc-stage-squad">{step.squad}</span>
+                        <span class="oc-stage-status">{step.status}</span>
+                      </div>
+                      <p class="oc-stage-summary">{step.summary}</p>
+                    </li>
+                  ))
+                }
+              </ul>
+
+              <div class="oc-stage-deliverables">
+                <span class="oc-stage-subhead">{copy.hero.stage.deliverablesLabel}</span>
+                <div class="oc-stage-chips">
+                  {copy.hero.stage.deliverables.map((item) => <span class="oc-stage-chip">{item}</span>)}
+                </div>
+              </div>
+
+              <div class="oc-stage-telemetry">
+                {copy.hero.stage.telemetry.map((fact) => <span>{fact}</span>)}
+              </div>
+            </div>
+
             {
-              copy.hero.terminals.map((terminal, index) => (
+              copy.hero.terminals.map((terminal) => (
                 <div
                   class="oc-terminal-pane"
                   data-oc-terminal-pane={terminal.id}
-                  data-active={index === 0 ? "true" : undefined}
                   role="tabpanel"
                 >
                   {/*
@@ -181,10 +237,59 @@ const downloads = readDownloadManifest()
         </div>
       </div>
     </div>
+
+    <div class="oc-container oc-hero-metrics-wrap oc-enter" style="--oc-enter-y: 18px; animation-delay: 520ms">
+      <ul class="oc-metrics-bar" aria-label={copy.hero.metricsLabel}>
+        {
+          copy.hero.metrics.map((metric) => (
+            <li class="oc-metric-cell">
+              <span class="oc-metric-value">{formatMetricValue(metric.value)}</span>
+              <span class="oc-metric-label">{metric.label}</span>
+              <span class="oc-metric-detail">{metric.detail}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
   </section>
 
   {/* Task inputs, models and coordination graphs. */}
   <OcCaseGallery {locale} />
+
+  {/* --------------------------------------------- 3 · why opencorvus */}
+  <section class="oc-section oc-anchor" id="why-opencorvus">
+    <div class="oc-container">
+      <p class="oc-eyebrow oc-reveal">{copy.positioning.eyebrow}</p>
+      <h2 class="oc-text-h1 oc-cjk-spacing oc-section-title oc-reveal">{copy.positioning.title}</h2>
+      <p class="oc-text-body oc-text-description oc-section-lead oc-reveal">{copy.positioning.lead}</p>
+
+      <div class="oc-positioning-grid">
+        {
+          copy.positioning.columns.map((col, index) => (
+            <article
+              class="oc-positioning-card oc-reveal"
+              data-highlighted={col.highlighted ? "true" : undefined}
+              style={`transition-delay: ${index * 70}ms`}
+            >
+              <div class="oc-positioning-head">
+                <span class="oc-positioning-badge">{col.badge}</span>
+                <h3 class="oc-text-subtitle oc-cjk-spacing">{col.title}</h3>
+                <p class="oc-text-xs oc-text-description">{col.subtitle}</p>
+              </div>
+              <dl class="oc-positioning-list">
+                {col.rows.map((row) => (
+                  <div class="oc-positioning-row">
+                    <dt>{row.dimension}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </article>
+          ))
+        }
+      </div>
+    </div>
+  </section>
 
   {/* -------------------------------------------------- 4 · long-horizon */}
   {/*
@@ -251,10 +356,12 @@ const downloads = readDownloadManifest()
   .oc-hero {
     position: relative;
     display: flex;
-    align-items: center;
-    min-height: 100svh;
-    padding-top: var(--oc-space-11);
-    padding-bottom: var(--oc-space-9);
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--oc-space-8);
+    min-height: min(100svh, 940px);
+    padding-top: var(--oc-space-10);
+    padding-bottom: var(--oc-space-8);
     /* Deliberately not `overflow: hidden`. It used to be, for the backdrop — but the backdrop
        clips itself, and the hero's copy cut 304px off the bottom of the download menu, hiding the
        Linux builds entirely. A section that contains a popover cannot also clip. */
@@ -262,10 +369,8 @@ const downloads = readDownloadManifest()
 
   @media (min-width: 768px) {
     .oc-hero {
-      min-height: unset;
-      height: 100vh;
-      max-height: 1000px;
-      padding-top: var(--oc-space-9);
+      padding-top: calc(var(--oc-space-10) + var(--oc-space-3));
+      padding-bottom: var(--oc-space-9);
     }
   }
 
@@ -294,6 +399,12 @@ const downloads = readDownloadManifest()
   .oc-hero-title {
     display: flex;
     flex-direction: column;
+  }
+
+  :global(:lang(zh)) .oc-hero-title {
+    font-size: clamp(36px, 3.4vw, 48px);
+    letter-spacing: 0.02em;
+    line-height: 1.26;
   }
 
   .oc-hero-lede {
@@ -461,43 +572,377 @@ const downloads = readDownloadManifest()
   .oc-terminal {
     border-radius: var(--oc-radius-card);
     border: 1px solid var(--oc-color-border-default);
-    background: var(--oc-color-bg-surface-1);
+    background: var(--oc-color-bg-surface-raised);
     -webkit-backdrop-filter: blur(var(--oc-blur-glass));
     backdrop-filter: blur(var(--oc-blur-glass));
-    box-shadow: var(--oc-shadow-card);
+    box-shadow: var(--oc-shadow-panel);
     overflow: hidden;
   }
 
   .oc-terminal-tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--oc-space-1);
-    padding: var(--oc-space-2) var(--oc-space-3) 0;
+    padding: var(--oc-space-2) var(--oc-space-3);
+    background: var(--oc-color-bg-surface-3);
   }
 
   .oc-terminal-tab {
-    padding: var(--oc-space-2) var(--oc-space-4);
-    border: 1px solid var(--oc-color-border-subtle);
-    border-bottom: 0;
-    border-radius: var(--oc-radius-sm) var(--oc-radius-sm) 0 0;
+    padding: 6px var(--oc-space-3);
+    border: 1px solid transparent;
+    border-radius: var(--oc-radius-pill);
     background: transparent;
     font-family: var(--oc-font-body);
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
     color: var(--oc-color-text-description);
     cursor: pointer;
     transition:
-      color 0.2s ease,
-      background-color 0.2s ease;
+      color 0.18s ease,
+      background-color 0.18s ease,
+      border-color 0.18s ease;
+  }
+
+  .oc-terminal-tab:hover {
+    color: var(--oc-color-text-primary);
   }
 
   .oc-terminal-tab[data-active="true"] {
-    background: var(--oc-color-bg-surface-raised);
+    background: var(--oc-color-bg-overlay);
+    border-color: var(--oc-color-border-default);
     color: var(--oc-color-text-primary);
   }
 
   .oc-terminal-body {
-    padding: var(--oc-space-4);
+    padding: var(--oc-space-5);
     border-top: 1px solid var(--oc-color-border-subtle);
+  }
+
+  /* ------------------------------------------------ mission stage */
+
+  .oc-stage-pane[data-active="true"] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-4);
+  }
+
+  .oc-stage-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--oc-space-2);
+  }
+
+  .oc-stage-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--oc-space-2);
+  }
+
+  .oc-stage-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+  }
+
+  .oc-stage-brief {
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    color: var(--oc-color-text-description);
+  }
+
+  .oc-stage-seal {
+    padding: 3px 10px;
+    border-radius: var(--oc-radius-pill);
+    background: rgba(16, 185, 129, 0.12);
+    color: #059669;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+
+  :global(:root[data-theme="dark"]) .oc-stage-seal {
+    background: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+  }
+
+  .oc-stage-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--oc-color-text-primary);
+  }
+
+  .oc-stage-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-2);
+  }
+
+  .oc-stage-step {
+    padding: var(--oc-space-3);
+    border-radius: var(--oc-radius-input);
+    border: 1px solid var(--oc-color-border-subtle);
+    background: var(--oc-color-bg-surface-3);
+  }
+
+  .oc-stage-step[data-tone="audit"] {
+    border-color: rgba(37, 84, 232, 0.28);
+    background: rgba(37, 84, 232, 0.055);
+  }
+
+  :global(:root[data-theme="dark"]) .oc-stage-step[data-tone="audit"] {
+    border-color: rgba(116, 148, 255, 0.3);
+    background: rgba(116, 148, 255, 0.08);
+  }
+
+  .oc-stage-step-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--oc-space-2);
+    margin-bottom: 4px;
+  }
+
+  .oc-stage-squad {
+    font-family: var(--oc-font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--oc-color-text-primary);
+  }
+
+  .oc-stage-status {
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: var(--oc-radius-pill);
+    background: var(--oc-color-bg-surface-5);
+    color: var(--oc-color-text-secondary);
+  }
+
+  .oc-stage-step[data-tone="audit"] .oc-stage-status {
+    background: var(--oc-color-brand);
+    color: #ffffff;
+  }
+
+  :global(:root[data-theme="dark"]) .oc-stage-step[data-tone="audit"] .oc-stage-status {
+    color: #09090b;
+  }
+
+  .oc-stage-summary {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.48;
+    color: var(--oc-color-text-secondary);
+  }
+
+  .oc-stage-deliverables {
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-2);
+    padding-top: var(--oc-space-2);
+    border-top: 1px solid var(--oc-color-border-subtle);
+  }
+
+  .oc-stage-subhead {
+    font-family: var(--oc-font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--oc-color-text-description);
+  }
+
+  .oc-stage-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .oc-stage-chip {
+    padding: 4px 10px;
+    border-radius: var(--oc-radius-sm);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-overlay);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--oc-color-text-primary);
+  }
+
+  .oc-stage-telemetry {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--oc-space-2);
+    padding-top: var(--oc-space-2);
+    border-top: 1px solid var(--oc-color-border-subtle);
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    color: var(--oc-color-text-description);
+  }
+
+  /* -------------------------------------------------- metrics bar */
+
+  .oc-hero-metrics-wrap {
+    position: relative;
+    z-index: 1;
+  }
+
+  .oc-metrics-bar {
+    list-style: none;
+    margin: 0;
+    padding: var(--oc-space-5) var(--oc-space-6);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--oc-space-5);
+    border-radius: var(--oc-radius-card);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-raised);
+    -webkit-backdrop-filter: blur(var(--oc-blur-glass));
+    backdrop-filter: blur(var(--oc-blur-glass));
+    box-shadow: var(--oc-shadow-card);
+  }
+
+  @media (max-width: 960px) {
+    .oc-metrics-bar {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 540px) {
+    .oc-metrics-bar {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .oc-metric-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  @media (min-width: 961px) {
+    .oc-metric-cell + .oc-metric-cell {
+      padding-left: var(--oc-space-5);
+      border-left: 1px solid var(--oc-color-border-subtle);
+    }
+  }
+
+  .oc-metric-value {
+    font-family: var(--oc-font-display);
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+    color: var(--oc-color-text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .oc-metric-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--oc-color-text-primary);
+  }
+
+  .oc-metric-detail {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--oc-color-text-description);
+  }
+
+  /* -------------------------------------------------- positioning */
+
+  .oc-positioning-grid {
+    margin-top: var(--oc-space-7);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--oc-space-4);
+  }
+
+  @media (max-width: 960px) {
+    .oc-positioning-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .oc-positioning-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-5);
+    padding: var(--oc-space-6);
+    border-radius: var(--oc-radius-card);
+    border: 1px solid var(--oc-color-border-default);
+    background: var(--oc-color-bg-surface-raised);
+    box-shadow: var(--oc-shadow-card);
+  }
+
+  .oc-positioning-card[data-highlighted="true"] {
+    border-color: var(--oc-color-text-primary);
+    box-shadow:
+      inset 0 0 0 1px var(--oc-color-text-primary),
+      var(--oc-shadow-panel);
+  }
+
+  .oc-positioning-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-2);
+  }
+
+  .oc-positioning-badge {
+    align-self: flex-start;
+    padding: 3px 10px;
+    border-radius: var(--oc-radius-pill);
+    background: var(--oc-color-bg-surface-5);
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--oc-color-text-secondary);
+  }
+
+  .oc-positioning-card[data-highlighted="true"] .oc-positioning-badge {
+    background: var(--oc-btn-primary-bg);
+    color: var(--oc-btn-primary-text);
+  }
+
+  .oc-positioning-list {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--oc-space-3);
+  }
+
+  .oc-positioning-row {
+    padding-top: var(--oc-space-3);
+    border-top: 1px solid var(--oc-color-border-subtle);
+  }
+
+  .oc-positioning-row dt {
+    font-family: var(--oc-font-mono);
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--oc-color-text-description);
+    margin-bottom: 4px;
+  }
+
+  .oc-positioning-row dd {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: var(--oc-color-text-secondary);
+  }
+
+  .oc-positioning-card[data-highlighted="true"] .oc-positioning-row dd {
+    color: var(--oc-color-text-primary);
+    font-weight: 500;
   }
 
   .oc-terminal-pane {
