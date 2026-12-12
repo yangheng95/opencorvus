@@ -1,0 +1,353 @@
+import { afterEach, expect, test } from "bun:test"
+import { CompactionPolicyCase } from "../script/compaction-policy-case"
+import { Identifier } from "../src/id/id"
+import { Instance } from "../src/project/instance"
+import { collectLoopState, partitionPendingDelivery } from "../src/runtime/agent-loop"
+import { Session } from "../src/session"
+import { SessionCompaction } from "../src/session/compaction"
+import { CompactionCoverage } from "../src/session/compaction-coverage"
+import { Message } from "../src/session/message"
+import { MessageStore } from "../src/session/message-store"
+import { Database } from "../src/storage/db"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterEach(resetMemoryDatabase)
+const target = { providerID: "chronology-contract", modelID: "continuation" }
+type History = Awaited<ReturnType<typeof CompactionPolicyCase.history>>
+
+async function checkpoint(history: History, sessionID: string, parentID: string, anchorID: string, tailID?: string) {
+  const created = await history.assistant(
+    sessionID,
+    parentID,
+    "The export is complete; recover its saved result next.",
+    false,
+  )
+  const info = Message.Assistant.parse(
+    await Session.updateMessage({
+      ...created,
+      author: "compaction",
+      agent: "compaction",
+      summary: true,
+      time: { ...created.time, completed: Date.now() },
+    }),
+  )
+  await Session.publishCompactionCheckpoint({
+    info,
+    part: {
+      id: Identifier.ascending("part"),
+      messageID: info.id,
+      sessionID,
+      type: "compaction",
+      auto: true,
+      anchor_id: anchorID,
+      ...(tailID ? { tail_start_id: tailID } : {}),
+    },
+  })
+  return info
+}
+
+async function tail(history: History, sessionID: string, parentID: string) {
+  const info = await history.assistant(sessionID, parentID, "Export execution completed with a saved original.", false)
+  const started = Date.now()
+  await Session.updatePart({ id: Identifier.ascending("part"), messageID: info.id, sessionID, type: "step-start" })
+  await Session.updatePart({
+    id: Identifier.ascending("part"),
+    messageID: info.id,
+    sessionID,
+    type: "tool",
+    tool: "read",
+    callID: "call_" + info.id,
+    state: {
+      status: "completed",
+      input: { filePath: "inventory.json" },
+      title: "Inventory",
+      output: '{"rows":1500}',
+      metadata: {},
+      time: { start: started, end: started + 1 },
+    },
+  })
+  return Message.Assistant.parse(
+    await Session.updateMessage({
+      ...info,
+      finish: "tool-calls",
+      time: { ...info.time, completed: Date.now() },
+    }),
+  )
+}
+
+async function arrange(placement: "none" | "before" | "at" | "after") {
+  const session = await Session.create({ kind: "assistant", title: "User chronology" })
+  const history = await CompactionPolicyCase.history({ target, project: Instance.directory })
+  const initial = await history.user(session.id, "Inspect the export program first.")
+  await history.assistant(session.id, initial.id, "The program and sources were inspected.")
+  const before = placement === "before" ? await tail(history, session.id, initial.id) : undefined
+  const current = await history.user(session.id, "Now run the export and recover the complete result.")
+  const after = placement === "after" ? await tail(history, session.id, current.id) : undefined
+  const retained = before ?? after ?? (placement === "at" ? current : undefined)
+  const summary = await checkpoint(history, session.id, current.id, initial.id, retained?.id)
+  return { session, history, initial, current, summary, retained }
+}
+
+for (const placement of ["none", "before", "at", "after"] as const) {
+  test(`checkpoint separates covered input from ${placement} source tail`, async () => {
+    await using project = await memoryProject("chronology-" + placement)
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const f = await arrange(placement)
+        const original = await MessageStore.get({ sessionID: f.session.id, messageID: f.current.id })
+        const projected = await Message.filterCompacted(MessageStore.stream(f.session.id))
+        const expected =
+          placement === "none"
+            ? [f.initial.id, f.current.id, f.summary.id]
+            : placement === "after"
+              ? [f.initial.id, f.current.id, f.summary.id, f.retained!.id]
+              : placement === "before"
+                ? [f.initial.id, f.summary.id, f.retained!.id, f.current.id]
+                : [f.initial.id, f.summary.id, f.current.id]
+        expect(projected.map((m) => m.info.id)).toEqual(expected)
+        expect(collectLoopState(projected).lastUser.id).toBe(f.current.id)
+        const repeated = SessionCompaction.TestHooks.repeatedCompactionInput(projected, f.current.id)!
+        expect(repeated.head.map((m) => m.info.id)).toEqual(expected.slice(expected.indexOf(f.summary.id)))
+        expect(await MessageStore.get({ sessionID: f.session.id, messageID: f.current.id })).toEqual(original)
+        Database.close()
+        expect((await Message.filterCompacted(MessageStore.stream(f.session.id))).map((m) => m.info.id)).toEqual(
+          expected,
+        )
+      },
+    })
+  })
+}
+
+test("covered intermediate instructions retain their chronological roles before the checkpoint", async () => {
+  await using project = await memoryProject("chronology-intermediate")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Intermediate inputs" })
+      const history = await CompactionPolicyCase.history({ target, project: project.path })
+      const initial = await history.user(session.id, "Initial inventory scope.")
+      const middle = await history.user(session.id, "Keep the south warehouse unchanged.")
+      await history.assistant(session.id, middle.id, "The south constraint was received.")
+      const current = await history.user(session.id, "Apply the north correction once.")
+      const summary = await checkpoint(history, session.id, current.id, initial.id)
+      const projected = await Message.filterCompacted(MessageStore.stream(session.id))
+      expect(projected.map((m) => [m.info.id, m.info.role])).toEqual([
+        [initial.id, "user"],
+        [middle.id, "user"],
+        [current.id, "user"],
+        [summary.id, "assistant"],
+      ])
+      expect(projected.find((m) => m.info.id === middle.id)?.parts).toEqual(
+        (await MessageStore.get({ sessionID: session.id, messageID: middle.id })).parts,
+      )
+    },
+  })
+})
+
+test("a genuinely subsequent user remains after the completed checkpoint", async () => {
+  await using project = await memoryProject("chronology-next-input")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const f = await arrange("none")
+      const next = await f.history.user(f.session.id, "A genuinely new instruction after the checkpoint.")
+      const projected = await Message.filterCompacted(MessageStore.stream(f.session.id))
+      expect(projected.map((m) => m.info.id)).toEqual([f.initial.id, f.current.id, f.summary.id, next.id])
+      expect(collectLoopState(projected).lastUser.id).toBe(next.id)
+    },
+  })
+})
+
+test("a user queued during compaction retains its separate pending delivery", async () => {
+  await using project = await memoryProject("chronology-queued-input")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Queued input" })
+      const history = await CompactionPolicyCase.history({ target, project: project.path })
+      const initial = await history.user(session.id, "Initial scope.")
+      const current = await history.user(session.id, "Current accepted correction.")
+      const queued = await history.user(session.id, "The next distinct request is waiting.")
+      await Session.updateMessage({ ...queued, pendingDelivery: true })
+      const summary = await checkpoint(history, session.id, current.id, initial.id, queued.id)
+      const projected = await Message.filterCompacted(MessageStore.stream(session.id))
+      expect(projected.map((m) => m.info.id)).toEqual([initial.id, current.id, summary.id, queued.id])
+      const partition = partitionPendingDelivery(projected, new Set([current.id]))
+      expect(partition.visible.map((m) => m.info.id)).toEqual([initial.id, current.id, summary.id])
+      expect((await MessageStore.get({ sessionID: session.id, messageID: queued.id })).info).toMatchObject({
+        role: "user",
+        pendingDelivery: true,
+      })
+    },
+  })
+})
+
+test("covered input precedes a checkpoint whose open assistant receives a later suffix", async () => {
+  await using project = await memoryProject("chronology-open-suffix")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Open suffix" })
+      const history = await CompactionPolicyCase.history({ target, project: project.path })
+      const initial = await history.user(session.id, "Initial scope.")
+      const current = await history.user(session.id, "Continue the same inventory.")
+      const open = await history.assistant(session.id, current.id, "Earlier observation.", false)
+      const source = await MessageStore.get({ sessionID: session.id, messageID: open.id })
+      const created = await history.assistant(
+        session.id,
+        current.id,
+        "Earlier observations are summarized; new results remain live.",
+        false,
+      )
+      const info = Message.Assistant.parse(
+        await Session.updateMessage({
+          ...created,
+          summary: true,
+          author: "compaction",
+          agent: "compaction",
+          time: { ...created.time, completed: Date.now() },
+        }),
+      )
+      await Session.publishCompactionCheckpoint({
+        info,
+        part: {
+          id: Identifier.ascending("part"),
+          messageID: info.id,
+          sessionID: session.id,
+          type: "compaction",
+          auto: true,
+          anchor_id: initial.id,
+          covered_parts: CompactionCoverage.snapshot([source]),
+        },
+      })
+      const suffix = {
+        id: Identifier.ascending("part"),
+        messageID: open.id,
+        sessionID: session.id,
+        type: "text" as const,
+        text: "A new completed result after the checkpoint.",
+      }
+      await Session.updatePart(suffix)
+      const projected = await Message.filterCompacted(MessageStore.stream(session.id))
+      expect(projected.map((m) => m.info.id)).toEqual([initial.id, current.id, info.id, open.id])
+      expect(projected.at(-1)?.parts.map((p) => p.id)).toEqual([suffix.id])
+      expect((await MessageStore.get({ sessionID: session.id, messageID: open.id })).parts.map((p) => p.id)).toEqual([
+        ...source.parts.map((p) => p.id),
+        suffix.id,
+      ])
+    },
+  })
+})
+
+test("independent Projects retain their own covered user and checkpoint", async () => {
+  await using first = await memoryProject("chronology-project-one")
+  await using second = await memoryProject("chronology-project-two")
+  const outcomes = await Promise.allSettled(
+    [first, second].map((project) =>
+      Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const f = await arrange("none")
+          const projected = await Message.filterCompacted(MessageStore.stream(f.session.id))
+          return {
+            actual: projected.map((m) => m.info.id),
+            expected: [f.initial.id, f.current.id, f.summary.id],
+            owner: (await Session.get(f.session.id)).projectID,
+            project: Instance.project.id,
+          }
+        },
+      }),
+    ),
+  )
+  const projects = []
+  for (const result of outcomes) {
+    if (result.status === "rejected") throw result.reason
+    expect(result.value.actual).toEqual(result.value.expected)
+    expect(result.value.owner).toBe(result.value.project)
+    projects.push(result.value.project)
+  }
+  expect(new Set(projects).size).toBe(2)
+})
+
+test("covered user and checkpoint submitted with an identical creation millisecond keep canonical order", async () => {
+  await using project = await memoryProject("chronology-same-millisecond")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Same millisecond" })
+      const history = await CompactionPolicyCase.history({ target, project: project.path })
+      const initial = await history.user(session.id, "Original scope.")
+      const stamp = Date.now()
+      const current: Message.User = {
+        id: Identifier.ascending("message"),
+        sessionID: session.id,
+        role: "user",
+        author: "user",
+        agent: "chat",
+        model: target,
+        time: { created: stamp },
+      }
+      await Session.persistMessage({
+        info: current,
+        parts: [
+          {
+            id: Identifier.ascending("part"),
+            messageID: current.id,
+            sessionID: session.id,
+            type: "text",
+            text: "The original second request is already covered.",
+          },
+        ],
+      })
+      const summary: Message.Assistant = {
+        id: Identifier.ascending("message"),
+        sessionID: session.id,
+        parentID: current.id,
+        role: "assistant",
+        author: "compaction",
+        agent: "compaction",
+        summary: true,
+        finish: "stop",
+        providerID: target.providerID,
+        modelID: target.modelID,
+        time: { created: stamp, completed: stamp + 1 },
+        cost: 0,
+        path: { cwd: project.path, root: project.path },
+        tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      }
+      await Session.persistMessage({
+        info: summary,
+        parts: [
+          {
+            id: Identifier.ascending("part"),
+            messageID: summary.id,
+            sessionID: session.id,
+            type: "text",
+            text: "The second request is complete; continue its remaining checks.",
+          },
+        ],
+      })
+      await Session.publishCompactionCheckpoint({
+        info: summary,
+        part: {
+          id: Identifier.ascending("part"),
+          messageID: summary.id,
+          sessionID: session.id,
+          type: "compaction",
+          auto: true,
+          anchor_id: initial.id,
+        },
+      })
+      expect((await MessageStore.get({ sessionID: session.id, messageID: current.id })).info.time.created).toBe(stamp)
+      expect((await MessageStore.get({ sessionID: session.id, messageID: summary.id })).info.time.created).toBe(
+        stamp + 1,
+      )
+      expect((await Message.filterCompacted(MessageStore.stream(session.id))).map((m) => m.info.id)).toEqual([
+        initial.id,
+        current.id,
+        summary.id,
+      ])
+    },
+  })
+})

@@ -860,6 +860,10 @@ repeated-range selector. Recovery of a control created before that checkpoint re
 a new control created after the checkpoint can consume the retained tail. Their causal order comes
 from the same Session's immutable session_event sequence, not wall-clock timestamps or model order.
 Once a checkpoint covers that tail, concurrent or replayed controls reuse the completed receipt.
+Retained user inputs within that checkpoint's covered source prefix precede the checkpoint in
+model history. Coverage ends before its explicit tail and never extends beyond its source parent.
+Uncovered tail inputs and subsequent or queued inputs keep their later positions. This projection
+preserves canonical Message/Part identities and never replays a covered request as a new arrival.
 Windows 进程对象即使在退出后仍可能因外部 query handle 而保持可查询；只有持有 `SYNCHRONIZE` 权限的
 process handle 经零时长 `WaitForSingleObject` 返回 `WAIT_TIMEOUT`，才可结合匹配的 creation FILETIME 证明
 `exact_live`。已 signaled 的 process object 必须投影为 `dead_or_reused`；`GetProcessTimes` 在未退出时的 exit

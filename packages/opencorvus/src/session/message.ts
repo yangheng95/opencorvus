@@ -1641,8 +1641,8 @@ export namespace Message {
         marker.info.role === "assistant" &&
         CompactionHandoff.isValidSummaryMessage(marker.info)
       ) {
-        // The source user remains at its chronological request position. Move
-        // only the append-only summary checkpoint beside the preserved anchor.
+        // Start the handoff prefix at the preserved anchor. Retained inputs
+        // are placed on their covered or uncovered side below.
         const [summary] = result.splice(markerIndex, 1)
         result.splice(anchorIndex + 1, 0, summary!)
       }
@@ -1671,6 +1671,33 @@ export namespace Message {
         )
         result.splice(next < 0 ? result.length : next, 0, source)
         existing.add(source.info.id)
+      }
+      // Covered inputs precede their checkpoint; replaying them after it would
+      // present the same request as a new instruction to both consumers.
+      const sourcePosition = marker.info.role === "assistant" ? positions.get(marker.info.parentID) : undefined
+      const coveredEnd = part?.tail_start_id
+        ? positions.get(part.tail_start_id)
+        : sourcePosition === undefined
+          ? undefined
+          : sourcePosition + 1
+      if (sourcePosition !== undefined && coveredEnd !== undefined) {
+        const coveredUsers = result
+          .filter((message) => {
+            const position = positions.get(message.info.id)
+            return (
+              message.info.role === "user" &&
+              message.info.id !== part?.anchor_id &&
+              position !== undefined &&
+              position <= sourcePosition &&
+              position < coveredEnd
+            )
+          })
+          .sort((a, b) => positions.get(a.info.id)! - positions.get(b.info.id)!)
+        const coveredUserIDs = new Set(coveredUsers.map((message) => message.info.id))
+        for (let index = result.length - 1; index >= 0; index--) {
+          if (coveredUserIDs.has(result[index]!.info.id)) result.splice(index, 1)
+        }
+        result.splice(result.findIndex((message) => message.info.id === marker.info.id), 0, ...coveredUsers)
       }
       const anchorID = part?.anchor_id
       const projectedAnchorIndex = anchorID ? result.findIndex((message) => message.info.id === anchorID) : -1

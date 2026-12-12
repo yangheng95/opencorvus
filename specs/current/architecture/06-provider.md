@@ -188,6 +188,9 @@ memory 与原始历史继续权威。所有摘要识别、持久化与 memory �
 最终答复阶段或item身份。OpenAI/Azure Responses文本投影以`phase=commentary`表达交接；
 普通同模型助手消息继续保留实际`commentary`/`final_answer`及身份。正文、可见消息和原始
 Part metadata不改写，其他协议沿其普通文本交接合同，不增加隐藏继续指令或新的持久状态。
+模型历史中的已覆盖用户输入须位于交接之前，保留原role/author、身份和原文；明确tail中的
+未覆盖输入及source parent之后的新/排队输入仍在交接之后。普通执行与重复摘要共用这个投影，
+不能将同一已折叠要求重新呈现成新的用户命令。覆盖取自既有parent/tail和规范顺序，不用墙钟猜测。
 
 当前普通自动压力和Provider确认overflow直接进入既有可见流式摘要与retry围栏，
 不在压力附近回头缩写已经发送的历史Tool/result，保持追加的KV缓存前缀。

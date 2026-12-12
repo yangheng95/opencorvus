@@ -152,12 +152,9 @@ describe("compaction request and continuation contracts", () => {
           expect(SessionLoop.completedCompactionForSource(projected, next.id)?.info.id).toBe(summary.id)
           expect(projected.map((message) => message.info.id)).toEqual([
             initial.id,
-            summary.id,
-            ...(placement === "before-source"
-              ? [tail.id, next.id]
-              : placement === "at-source"
-                ? [next.id]
-                : [next.id, tail.id]),
+            ...(placement === "after-source"
+              ? [next.id, summary.id, tail.id]
+              : [summary.id, ...(placement === "before-source" ? [tail.id, next.id] : [next.id])]),
           ])
           expect(projected[0]?.parts).toEqual(
             expect.arrayContaining([expect.objectContaining({ type: "text", text: "Original Task authority" })]),
@@ -648,7 +645,7 @@ describe("real local streaming compaction transport", () => {
                 content: text,
               })
               const projected = await Message.filterCompacted(MessageStore.stream(session.id))
-              expect(projected.map((message) => message.info.id)).toEqual([source.id, summary.info.id, next.id])
+              expect(projected.map((message) => message.info.id)).toEqual([source.id, next.id, summary.info.id])
               expect(
                 await Message.toModelMessages(projected, await Provider.getModel(target.providerID, target.modelID)),
               ).toEqual(
@@ -708,8 +705,8 @@ describe("real local streaming compaction transport", () => {
               })
               expect(repeatedHistory.map((message) => message.info.id)).toEqual([
                 source.id,
-                repeatedSummary!.info.id,
                 next.id,
+                repeatedSummary!.info.id,
               ])
               expect(requests).toHaveLength(3)
             } else {

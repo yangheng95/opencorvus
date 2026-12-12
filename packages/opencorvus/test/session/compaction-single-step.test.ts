@@ -221,11 +221,11 @@ describe("Single-step streaming Compaction and Host-deterministic user retention
           const projected = await Message.filterCompacted(MessageStore.stream(session.id))
           expect(projected.map((m) => ({ id: m.info.id, role: m.info.role }))).toEqual([
             { id: anchor.info.id, role: "user" },
-            { id: summaryID, role: "assistant" },
             { id: correction.info.id, role: "user" },
             { id: latest.info.id, role: "user" },
+            { id: summaryID, role: "assistant" },
           ])
-          expect(projected[2]!.parts).toEqual([
+          expect(projected[1]!.parts).toEqual([
             expect.objectContaining({
               id: correction.part.id,
               type: "text",

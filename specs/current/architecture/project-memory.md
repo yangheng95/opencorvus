@@ -251,6 +251,10 @@ Project memory has three explicitly scoped authorities:
    as evidence. The shared execution prompt consumes checkpoints as records of
    intervening messages: a preserved initial anchor does not supersede recorded
    later corrections, and genuinely new user instructions remain authoritative.
+   In the model view, retained user inputs already covered by that checkpoint
+   precede it. The source parent and explicit tail bound coverage; uncovered tail
+   inputs and later or queued inputs remain after it. Ordinary continuation and
+   repeated compaction share this ordering without mutating canonical sources.
    This is prompt/data provenance, not a new host-owned authority snapshot or a
    message-role rewrite. Summary success still proves completion and reduction,
    not perfect semantic retention. The bound read map currently scales with the

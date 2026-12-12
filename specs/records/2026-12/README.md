@@ -1,5 +1,9 @@
 # 2026-12 Records
 
+- [已覆盖输入顺序：真实大结果交付与后续未完成证据](../../artifacts/2026-12-12-compaction-user-chronology-review.zip)
+
+- [已覆盖用户输入的交接顺序与多轮工具恢复](2026-12-12-compaction-user-chronology.md)
+
 - [摘要连续性：原图、首轮交付与后续未通过证据](../../artifacts/2026-12-12-compaction-continuity-review.zip)
 
 - [摘要交接在主任务历史中的阶段语义](2026-12-12-compaction-continuation-phase.md)

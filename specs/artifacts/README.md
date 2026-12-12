@@ -1,5 +1,7 @@
 # Artifact entry points
 
+- [已覆盖输入顺序：真实大结果交付与后续未完成证据](2026-12-12-compaction-user-chronology-review.zip)
+
 - [摘要连续性：原图、首轮交付与后续未通过证据](2026-12-12-compaction-continuity-review.zip)
 
 - [桌面 Cookie 补丁：生产库合同与真实业务复核](2026-12-12-desktop-cookie-security-patch-review.zip)
