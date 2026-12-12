@@ -114,6 +114,68 @@ test("a real matching user receipt acknowledges the request before its HTTP erro
   expect(error.status).toBe(502)
 })
 
+test.each(["next_turn", "next_step"] as const)("unconfirmed %s retains its queue identity even after the queue drains", async (queueLane) => {
+  const sent: Array<{ path: string; payload: Record<string, any> }> = []
+  const input = { sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current" }
+  transport(request => {
+    sent.push({ path: request.path, payload: body(request) })
+    if (sent.length <= 2) return response({ message: "receipt lost" }, 502)
+    return response({ accepted: true, deduplicated: sent.length === 3, position: -1 })
+  })
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const failure = await promptSessionMessage({ ...input, queueLane }).catch(error => error)
+    expect(failure.status).toBe(502)
+  }
+  expect(sent[1]).toEqual(sent[0])
+  const source = captureComposerDraftRevision("current")!
+  expect(sent[0]).toEqual({
+    path: "session/ses_owned/inbox",
+    payload: { requestID: source.entry.submission!.messageID, lane: queueLane, wakeup: true, model, parts: [{ type: "text", text: input.text }] },
+  })
+  const receipt = await promptSessionMessage(input)
+  expect(receipt).toMatchObject({ accepted: true, deduplicated: true, position: -1 })
+  expect(sent[2]).toEqual(sent[0])
+  expect(await clearComposerDraftRevision(source)).toBe(true)
+  setComposerDraftStore("drafts", "current", { text: input.text, updated: 200 })
+  await promptSessionMessage({ ...input, queueLane })
+  expect(new Set(sent.map((entry) => entry.payload.requestID)).size).toBe(2)
+})
+
+test("an idle retry of an inherited model matches the resolved queued request", async () => {
+  const sent: Record<string, any>[] = []
+  transport(request => {
+    if (request.path.endsWith("/config")) return response({ config: { model: "openai/gpt-6.1-sol" } })
+    sent.push(body(request))
+    return response({ message: "receipt lost" }, 502)
+  })
+  const input = { sessionID: "ses_owned", directory, text: "author input", composerDraftKey: "current" }
+  for (const queueLane of ["next_turn", undefined] as const) {
+    const error = await promptSessionMessage({ ...input, queueLane }).catch(error => error)
+    expect(error.status).toBe(502)
+  }
+  expect(sent[0]).toMatchObject({ lane: "next_turn", model })
+  expect(sent[1]).toEqual(sent[0])
+})
+
+test("a changed lane, attachment or model owns a distinct queue submission", async () => {
+  const sent: Record<string, any>[] = []
+  transport(request => {
+    sent.push(body(request))
+    return response({ message: "receipt lost" }, 502)
+  })
+  const base = { sessionID: "ses_owned", directory, text: "author input", model, composerDraftKey: "current" }
+  const attachment = { mime: "text/plain", url: "attachment://report", filename: "report.txt" }
+  const steer = { ...base, queueLane: "next_step" as const }
+  const attached = { ...steer, attachments: [attachment] }
+  for (const request of [{ ...base, queueLane: "next_turn" as const }, steer, attached, { ...attached, model: { ...model, modelID: "changed" } }]) {
+    const failure = await promptSessionMessage(request).catch(error => error)
+    expect(failure.status).toBe(502)
+  }
+  expect(new Set(sent.map((value) => value.requestID)).size).toBe(4)
+  expect(sent[3].parts[1]).toEqual({ type: "file", presentation: "attachment-index", ...attachment })
+  expect(composerDraftStore.drafts.current.submission!.messageID).toBe(sent[3].requestID)
+})
+
 test("a successful Session response confirms acceptance before a malformed projection is reported", async () => {
   const events: string[] = []
   transport(() => response(null))

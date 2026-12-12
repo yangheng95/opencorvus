@@ -7,6 +7,7 @@ import {
 } from "./api"
 import { directoryScopedPath } from "./task-path"
 import { getSessionConfig } from "./config"
+import { composerSubmission } from "./composer-draft"
 import { randomUUID } from "../utils/random-id"
 import {
   addPendingInboxSubmission,
@@ -18,7 +19,7 @@ import {
   type SessionInboxView,
 } from "../store/session-inbox"
 
-function buildInboxPromptParts(text: string, attachments: readonly any[], metadata?: Record<string, unknown>): any[] {
+export function sessionPromptParts(text: string, attachments: readonly any[], metadata?: Record<string, unknown>): any[] {
   const parts: any[] = [
     {
       type: "text",
@@ -60,13 +61,50 @@ export async function getSessionInbox(input: {
   return view
 }
 
-export async function enqueueSessionInbox(input: {
+interface InboxPrompt {
   sessionID: string
   directory: string
   text: string
   attachments?: readonly any[]
   metadata?: Record<string, unknown>
   model?: { providerID: string; modelID: string }
+  composerDraftKey?: string
+}
+
+function inboxBody(input: InboxPrompt, lane: SessionInboxLane, wakeup = true) {
+  return {
+    lane,
+    wakeup,
+    ...(input.model ? { model: input.model } : {}),
+    parts: sessionPromptParts(input.text, input.attachments ?? [], input.metadata),
+  }
+}
+
+// A retry after admission may find an idle session. Match the actual queued
+// request before choosing a fresh direct prompt or a Mission wake.
+export async function retainedInboxRequest(input: InboxPrompt, serialized: string, authority: ApiAuthority) {
+  let prior: unknown
+  try { prior = JSON.parse(serialized) } catch { return }
+  if (!Array.isArray(prior) || prior[0] !== input.sessionID) return
+  const lane = prior[1]?.lane
+  if (lane !== "next_step" && lane !== "next_turn") return
+  const model = input.model ?? await configuredSessionModel(input, authority)
+  if (serialized === JSON.stringify([input.sessionID, inboxBody({ ...input, model }, lane)])) {
+    return { lane, model }
+  }
+}
+
+export async function configuredSessionModel(input: Pick<InboxPrompt, "sessionID" | "directory">, authority: ApiAuthority) {
+  const saved = await getSessionConfig({ sessionID: input.sessionID, directory: input.directory, authority })
+  const reference = saved.config.model
+  if (typeof reference !== "string" || reference.trim() !== reference) return
+  const slash = reference.indexOf("/")
+  if (slash > 0 && slash < reference.length - 1) {
+    return { providerID: reference.slice(0, slash), modelID: reference.slice(slash + 1) }
+  }
+}
+
+export async function enqueueSessionInbox(input: InboxPrompt & {
   lane: SessionInboxLane
   wakeup?: boolean
   requestID?: string
@@ -82,20 +120,15 @@ export async function enqueueSessionInbox(input: {
 }> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  let model = input.model
-  if (!model) {
-    const saved = await getSessionConfig({ sessionID: input.sessionID, directory: input.directory, authority })
-    const reference = saved.config.model
-    const slash = typeof reference === "string" && reference.trim() === reference ? reference.indexOf("/") : -1
-    if (slash > 0 && slash < reference!.length - 1) {
-      model = { providerID: reference!.slice(0, slash), modelID: reference!.slice(slash + 1) }
-    }
-  }
+  const model = input.model ?? await configuredSessionModel(input, authority)
   assertApiAuthorityCurrent(authority)
 
   const attachments = input.attachments ?? []
-  const requestID = input.requestID ?? randomUUID()
-  const parts = buildInboxPromptParts(input.text, attachments, input.metadata)
+  const body = inboxBody({ ...input, model }, input.lane, input.wakeup)
+  const requestID = input.requestID ?? (input.composerDraftKey
+    ? (await composerSubmission(input.composerDraftKey, JSON.stringify([input.sessionID, body]))).messageID
+    : randomUUID())
+  assertApiAuthorityCurrent(authority)
 
   input.onDispatch?.()
   addPendingInboxSubmission({
@@ -120,13 +153,7 @@ export async function enqueueSessionInbox(input: {
         authority,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          requestID,
-          lane: input.lane,
-          wakeup: input.wakeup ?? true,
-          ...(model ? { model } : {}),
-          parts,
-        }),
+        body: JSON.stringify({ requestID, ...body }),
       },
     )
     if (isApiAuthorityCurrent(authority) && isSessionInboxView(result?.view)) {

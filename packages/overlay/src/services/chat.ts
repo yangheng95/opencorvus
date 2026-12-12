@@ -23,8 +23,7 @@ import { workspaceMode, beginWorkspaceSelection } from "./workspace"
 import { currentOpenCorvusModel, currentOpenCorvusPromptModel, selectTask } from "./task"
 import { setSessionExpertSquadActive } from "./expert-squad"
 import { ingestPersistedConversationMessage, projectedConversationMessageFacts } from "./tree-writer"
-import { composerSubmission, forgetComposerSubmission } from "./composer-draft"
-import { getSessionConfig } from "./config"
+import { captureComposerDraftRevision, composerSubmission, forgetComposerSubmission } from "./composer-draft"
 import { conversationSourceDirectory } from "./conversation"
 import { taskOwningDirectory } from "./task-directory"
 import { directoryScopedPath, taskScopedPath } from "./task-path"
@@ -32,7 +31,7 @@ import { requestTaskCancellation } from "./task-cancellation"
 import { abortMission, wakeMission } from "./mission"
 import { workLedgerSessionExecution, type WorkLedgerMissionRow } from "./work-ledger"
 import { randomUUID } from "../utils/random-id"
-import { enqueueSessionInbox } from "./session-inbox"
+import { configuredSessionModel, enqueueSessionInbox, retainedInboxRequest, sessionPromptParts } from "./session-inbox"
 import type { SessionInboxLane } from "../store/session-inbox"
 
 // ── Types ──
@@ -189,27 +188,6 @@ export async function stopChatRequest(): Promise<boolean> {
   return true
 }
 
-function sessionPromptParts(text: string, attachments: any[], metadata: any): any[] {
-  const parts: any[] = [
-    {
-      type: "text",
-      text,
-      ...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
-    },
-  ]
-  for (const attachment of attachments) {
-    if (!attachment?.url || !attachment?.mime) continue
-    parts.push({
-      type: "file",
-      mime: String(attachment.mime),
-      url: String(attachment.url),
-      presentation: "attachment-index",
-      ...(attachment.filename ? { filename: String(attachment.filename) } : {}),
-    })
-  }
-  return parts
-}
-
 function missionExecutionForPrompt(sessionID: string): WorkLedgerMissionRow | null {
   const execution = workLedgerSessionExecution(sessionID)
   if (execution?.kind === "mission") return execution
@@ -236,7 +214,13 @@ export async function promptSessionMessage(input: {
 }): Promise<any> {
   const authority = input.authority ?? captureApiAuthority()
   assertApiAuthorityCurrent(authority)
-  if (input.queueLane) {
+  const epoch = boardStore.selectEpoch
+  const ownsProjection = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch
+  const previous = !input.queueLane && captureComposerDraftRevision(input.composerDraftKey)?.entry.submission
+  const retry = previous ? await retainedInboxRequest(input, previous.text, authority) : undefined
+  if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
+  const queueLane = input.queueLane ?? retry?.lane
+  if (queueLane) {
     if (input.promptProfile) {
       await setSessionExpertSquadActive(input.sessionID, input.promptProfile, input.directory, authority)
     }
@@ -247,15 +231,14 @@ export async function promptSessionMessage(input: {
       text: input.text,
       attachments: input.attachments,
       metadata: input.metadata,
-      model: input.model,
-      lane: input.queueLane,
+      model: input.model ?? retry?.model,
+      lane: queueLane,
+      composerDraftKey: input.composerDraftKey,
       wakeup: true,
       onDispatch: input.onDispatch,
       onAccepted: input.onAccepted,
     })
   }
-  const epoch = boardStore.selectEpoch
-  const ownsProjection = () => isApiAuthorityCurrent(authority) && epoch === boardStore.selectEpoch
   const requestID = randomUUID()
   const controller = new AbortController()
   const mission = missionExecutionForPrompt(input.sessionID)
@@ -293,15 +276,8 @@ export async function promptSessionMessage(input: {
     if (input.promptProfile) {
       await setSessionExpertSquadActive(input.sessionID, input.promptProfile, input.directory, authority)
     }
-    let model = input.model
-    if (!model) {
-      const saved = await getSessionConfig({ sessionID: input.sessionID, directory: input.directory, authority })
-      const reference = saved.config.model
-      const slash = typeof reference === "string" && reference.trim() === reference ? reference.indexOf("/") : -1
-      if (slash <= 0 || slash === reference!.length - 1)
-        throw new Error(`Session model is unresolved: ${input.sessionID}`)
-      model = { providerID: reference!.slice(0, slash), modelID: reference!.slice(slash + 1) }
-    }
+    const model = input.model ?? await configuredSessionModel(input, authority)
+    if (!model) throw new Error(`Session model is unresolved: ${input.sessionID}`)
     assertApiAuthorityCurrent(authority)
     if (controller.signal.aborted) throw controller.signal.reason ?? new DOMException("Chat request aborted", "AbortError")
     if (!ownsProjection()) throw new DOMException("Chat request source superseded", "AbortError")
