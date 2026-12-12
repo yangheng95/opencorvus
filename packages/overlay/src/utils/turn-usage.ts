@@ -1,8 +1,9 @@
 import type { CardModelUsage, CardUsage } from "../store/card-tree"
-import { USD_COST_DECIMAL_PLACES } from "./format-usage"
+import { latestPromptUsage, USD_COST_DECIMAL_PLACES } from "./format-usage"
 
 export interface TurnUsageContribution extends Omit<CardModelUsage, "messageCount"> {
   messageID: string
+  orderKey: string
   observedAt: number
 }
 
@@ -32,6 +33,13 @@ export function aggregateTurnUsage(contributions: readonly TurnUsageContribution
   const models = new Map<string, MutableModelUsage>()
 
   for (const contribution of contributions) {
+    total.latestPrompt = latestPromptUsage(total.latestPrompt, {
+      orderKey: contribution.orderKey,
+      model: contribution.display,
+      inputTokens: contribution.inputTokens,
+      cacheReadTokens: contribution.cacheReadTokens,
+      cacheWriteTokens: contribution.cacheWriteTokens,
+    })
     total.inputTokens += contribution.inputTokens
     total.outputTokens += contribution.outputTokens
     total.reasoningTokens += contribution.reasoningTokens

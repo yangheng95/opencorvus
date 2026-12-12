@@ -564,8 +564,10 @@ function equalUsageAggregate(a: UsageAggregate | undefined, b: UsageAggregate): 
     a.reasoningTokens === b.reasoningTokens &&
     a.cacheReadTokens === b.cacheReadTokens &&
     a.cacheWriteTokens === b.cacheWriteTokens &&
-    a.latestContextTokens === b.latestContextTokens &&
-    a.latestContextTime === b.latestContextTime &&
+    a.latestPrompt?.orderKey === b.latestPrompt?.orderKey &&
+    a.latestPrompt?.inputTokens === b.latestPrompt?.inputTokens &&
+    a.latestPrompt?.cacheReadTokens === b.latestPrompt?.cacheReadTokens &&
+    a.latestPrompt?.cacheWriteTokens === b.latestPrompt?.cacheWriteTokens &&
     a.latestModel === b.latestModel
   )
 }
@@ -580,7 +582,7 @@ function isZeroUsageAggregate(aggregate: UsageAggregate): boolean {
     aggregate.reasoningTokens === 0 &&
     aggregate.cacheReadTokens === 0 &&
     aggregate.cacheWriteTokens === 0 &&
-    aggregate.latestContextTokens === 0 &&
+    !aggregate.latestPrompt &&
     !aggregate.latestModel
   )
 }

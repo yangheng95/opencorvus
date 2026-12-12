@@ -53,6 +53,7 @@ import { t } from "../utils/i18n"
 import { normalizeToolPartRecord } from "../utils/tool"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { aggregateTurnUsage, type TurnUsageContribution } from "../utils/turn-usage"
+import { promptTokenCount } from "../utils/format-usage"
 import {
   compareTimelineOrderKeys,
   requireTimelineOrderKey,
@@ -95,7 +96,7 @@ function usageProjectionFromInfo(info: any): MessageUsageProjection | undefined 
   const cacheReadTokens = finitePositiveNumber(tokens?.cache?.read)
   const cacheWriteTokens = finitePositiveNumber(tokens?.cache?.write)
   const totalTokens =
-    finitePositiveNumber(tokens?.total) || inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens
+    finitePositiveNumber(tokens?.total) || inputTokens + outputTokens + reasoningTokens + cacheReadTokens + cacheWriteTokens
   const costUSD = Number.isFinite(Number(cost)) ? Number(cost) : 0
   const contextTokens = inputTokens + cacheReadTokens + cacheWriteTokens
   if (inputTokens <= 0 && outputTokens <= 0 && totalTokens <= 0 && costUSD <= 0 && contextTokens <= 0) {
@@ -110,7 +111,7 @@ function usageProjectionFromInfo(info: any): MessageUsageProjection | undefined 
     cacheWriteTokens,
     totalTokens,
     costUSD,
-    contextTokens,
+    orderKey: requireTimelineOrderKeyDomain(info.orderKey, "assistant usage", "message"),
   }
 }
 
@@ -188,8 +189,6 @@ function refreshModelProjectionForCard(targetCardID: string): void {
 
 function refreshUsageProjectionForCard(targetCardID: string): void {
   if (!cardTreeStore.cards[targetCardID]) return
-  let latestContext = 0
-  let latestContextTime = Number.NEGATIVE_INFINITY
   const contributions: TurnUsageContribution[] = []
   for (const ownerSession of sessions.values()) {
     for (const [mid, u] of ownerSession.messageUsage) {
@@ -197,6 +196,7 @@ function refreshUsageProjectionForCard(targetCardID: string): void {
       const time = messages.get(mid)?.time ?? 0
       contributions.push({
         messageID: mid,
+        orderKey: u.orderKey,
         observedAt: time,
         providerID: u.providerID,
         modelID: u.modelID,
@@ -209,20 +209,12 @@ function refreshUsageProjectionForCard(targetCardID: string): void {
         totalTokens: u.totalTokens,
         costUSD: u.costUSD,
       })
-      if (u.contextTokens > 0 && time >= latestContextTime) {
-        latestContext = u.contextTokens
-        latestContextTime = time
-      }
     }
   }
-  setCardTreeStore(
-    "cards",
-    targetCardID,
-    "usage",
-    contributions.length > 0 ? aggregateTurnUsage(contributions) : undefined,
-  )
-  if (latestContext > 0) {
-    setCardTreeStore("cards", targetCardID, "contextTokens", latestContext)
+  const usage = contributions.length > 0 ? aggregateTurnUsage(contributions) : undefined
+  setCardTreeStore("cards", targetCardID, "usage", usage)
+  if (usage?.latestPrompt) {
+    setCardTreeStore("cards", targetCardID, "contextTokens", promptTokenCount(usage.latestPrompt))
     setCardTreeStore("cards", targetCardID, "contextTokensEstimated", false)
   } else {
     setCardTreeStore("cards", targetCardID, "contextTokens", undefined)
@@ -483,7 +475,7 @@ interface MessageUsageProjection {
   cacheWriteTokens: number
   totalTokens: number
   costUSD: number
-  contextTokens: number
+  orderKey: string
 }
 
 interface MessageModelProjection {

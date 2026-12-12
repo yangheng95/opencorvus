@@ -4,12 +4,13 @@
 // activity counts, and context-window occupancy meter. Independent of SolidJS
 // and the Document Object Model (DOM) for deterministic unit testing.
 
-import type { UsageAggregate } from "./format-usage"
+import { promptTokenCount, type PromptUsage, type UsageAggregate } from "./format-usage"
 
 export type TelemetryScope = "session" | "global"
 export type ContextPressureTone = "normal" | "warn" | "bad"
 
 export interface TokenBucketSnapshot {
+  totalTokens: number
   inputTokens: number
   outputTokens: number
   reasoningTokens: number
@@ -228,7 +229,7 @@ export function resolveModelContextLimit(
   if (providerID) {
     const provider = providers.find((entry) => entry?.id === providerID)
     const limit = lookupProviderModelContextLimit(provider?.models, modelID)
-    if (limit) return limit
+    return limit
   }
 
   for (const provider of providers) {
@@ -246,11 +247,9 @@ export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetr
   const cacheWriteTokens = finiteNonNegative(buckets.cacheWriteTokens)
 
   const billedInputTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens
-  const totalAllTokens = billedInputTokens + outputTokens
-
   return {
     billedInputTokens,
-    totalAllTokens,
+    totalAllTokens: finiteNonNegative(buckets.totalTokens),
     cacheReadTokens,
     cacheWriteTokens,
     uncachedInputTokens,
@@ -262,13 +261,10 @@ export function computeKvCacheMetrics(buckets: TokenBucketSnapshot): KvCacheMetr
 }
 
 export function computeContextWindowMetrics(input: {
-  usedTokens: number
+  prompt?: PromptUsage
   limitTokens: number | null
-  cacheReadTokens?: number
-  uncachedInputTokens?: number
-  cacheWriteTokens?: number
 }): ContextWindowMetrics {
-  const usedTokens = finiteNonNegative(input.usedTokens)
+  const usedTokens = input.prompt ? promptTokenCount(input.prompt) : 0
   const limitTokens =
     input.limitTokens !== null && Number.isFinite(input.limitTokens) && input.limitTokens > 0 ? input.limitTokens : null
 
@@ -285,26 +281,15 @@ export function computeContextWindowMetrics(input: {
   // Proportion the 4px bar's colored parts within the overall occupied bar length
   // (when capacity is known, parts sum to occupancyPct; when capacity is unknown, parts sum to 100%).
   const totalBarSpan = occupancyPct ?? (usedTokens > 0 ? 100 : 0)
-  const read = finiteNonNegative(input.cacheReadTokens)
-  const uncached = finiteNonNegative(input.uncachedInputTokens)
-  const write = finiteNonNegative(input.cacheWriteTokens)
-  const bucketTotal = read + uncached + write
-
   const rawParts: Array<{ key: ContextBreakdownSegment["key"]; tokens: number }> = [
-    { key: "cacheRead", tokens: read },
-    { key: "uncachedInput", tokens: uncached },
-    { key: "cacheWrite", tokens: write },
+    { key: "cacheRead", tokens: input.prompt?.cacheReadTokens ?? 0 },
+    { key: "uncachedInput", tokens: input.prompt?.inputTokens ?? 0 },
+    { key: "cacheWrite", tokens: input.prompt?.cacheWriteTokens ?? 0 },
   ]
-  const segments: ContextBreakdownSegment[] =
-    totalBarSpan > 0 && bucketTotal > 0
-      ? rawParts
-          .filter((part) => part.tokens > 0)
-          .map((part) => ({
-            key: part.key,
-            tokens: Math.round((usedTokens * part.tokens) / bucketTotal),
-            widthPct: Math.round(((totalBarSpan * part.tokens) / bucketTotal) * 10) / 10,
-          }))
-      : []
+  const segments = rawParts.filter((part) => part.tokens > 0).map((part) => ({
+    ...part,
+    widthPct: totalBarSpan * part.tokens / usedTokens,
+  }))
 
   return { usedTokens, limitTokens, occupancyPct, tone, segments }
 }
@@ -381,65 +366,31 @@ export function deriveFloatingTelemetrySnapshot(input: FloatingTelemetryInput): 
     input.sessionUsage.latestModel ||
     ""
   const modelCompact = formatCompactModelName(modelFull)
-  const modelLimit = resolveModelContextLimit(input.providerCatalog, modelFull)
-
-  if (effectiveScope === "global" && input.globalToday) {
-    const t = input.globalToday.tokens
-    const kv = computeKvCacheMetrics({
-      inputTokens: t.input,
-      outputTokens: t.output,
-      reasoningTokens: t.reasoning,
-      cacheReadTokens: t.cacheRead,
-      cacheWriteTokens: t.cacheWrite,
-    })
-    return {
-      effectiveScope: "global",
-      canInspectSession,
-      kv,
-      context: computeContextWindowMetrics({
-        usedTokens: canInspectSession ? input.sessionUsage.latestContextTokens : 0,
-        limitTokens: modelLimit,
-        cacheReadTokens: input.sessionUsage.cacheReadTokens,
-        uncachedInputTokens: input.sessionUsage.inputTokens,
-        cacheWriteTokens: input.sessionUsage.cacheWriteTokens,
-      }),
-      totalTokens: finiteNonNegative(t.total),
-      costUSD: finiteNonNegative(input.globalToday.costUSD),
-      estimated: false,
-      requests: finiteNonNegative(input.globalToday.calls),
-      modelFull,
-      modelCompact,
-      activeAgentCount: Math.max(0, Math.floor(input.activeAgentCount)),
-      totalAgentCount: Math.max(0, Math.floor(input.totalAgentCount)),
-      gitBranch: String(input.gitBranch || "").trim(),
-      permissionMode: input.permissionMode ?? null,
-    }
-  }
-
-  const kv = computeKvCacheMetrics({
-    inputTokens: input.sessionUsage.inputTokens,
-    outputTokens: input.sessionUsage.outputTokens,
-    reasoningTokens: input.sessionUsage.reasoningTokens,
-    cacheReadTokens: input.sessionUsage.cacheReadTokens,
-    cacheWriteTokens: input.sessionUsage.cacheWriteTokens,
-  })
+  const prompt = canInspectSession ? input.sessionUsage.latestPrompt : undefined
   const context = computeContextWindowMetrics({
-    usedTokens: input.sessionUsage.latestContextTokens,
-    limitTokens: modelLimit,
-    cacheReadTokens: kv.cacheReadTokens,
-    uncachedInputTokens: kv.uncachedInputTokens,
-    cacheWriteTokens: kv.cacheWriteTokens,
+    prompt,
+    limitTokens: resolveModelContextLimit(input.providerCatalog, prompt?.model ?? modelFull),
   })
+  const daily = effectiveScope === "global"
+  const today = input.globalToday?.tokens
+  const kv = computeKvCacheMetrics(daily ? {
+    totalTokens: today?.total ?? 0,
+    inputTokens: today?.input ?? 0,
+    outputTokens: today?.output ?? 0,
+    reasoningTokens: today?.reasoning ?? 0,
+    cacheReadTokens: today?.cacheRead ?? 0,
+    cacheWriteTokens: today?.cacheWrite ?? 0,
+  } : { ...input.sessionUsage, totalTokens: input.sessionUsage.tokens })
 
   return {
-    effectiveScope: canInspectSession ? "session" : "global",
+    effectiveScope,
     canInspectSession,
     kv,
     context,
-    totalTokens: finiteNonNegative(input.sessionUsage.tokens),
-    costUSD: finiteNonNegative(input.sessionUsage.costUSD),
-    estimated: Boolean(input.sessionUsage.estimated),
-    requests: null,
+    totalTokens: kv.totalAllTokens,
+    costUSD: finiteNonNegative(daily ? input.globalToday?.costUSD : input.sessionUsage.costUSD),
+    estimated: !daily && Boolean(input.sessionUsage.estimated),
+    requests: daily && input.globalToday ? finiteNonNegative(input.globalToday.calls) : null,
     modelFull,
     modelCompact,
     activeAgentCount: Math.max(0, Math.floor(input.activeAgentCount)),

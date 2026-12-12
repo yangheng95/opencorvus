@@ -24,7 +24,7 @@
 
 import { createStore, produce, reconcile } from "solid-js/store"
 import type { ScreenshotBrowserItem } from "../utils/screenshot-browser"
-import { emptyUsageAggregate, type UsageAggregate } from "../utils/format-usage"
+import { emptyUsageAggregate, type PromptUsage, type UsageAggregate } from "../utils/format-usage"
 import type { SessionStatus } from "@opencorvus-ai/sdk"
 import type { ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
 
@@ -107,6 +107,7 @@ export interface CardModelUsage {
  * every exact provider/model contributor instead of deriving historical facts
  * from the model currently selected in the Composer. */
 export interface CardUsage {
+  latestPrompt?: PromptUsage
   inputTokens: number
   outputTokens: number
   reasoningTokens: number

@@ -10,6 +10,26 @@
 // usage strip. `store/card-tree-stats.ts` owns the Solid-store projection,
 // while this file keeps the token/cost semantics independent of the DOM or Solid.
 
+import { compareTimelineOrderKeys } from "./timeline-order"
+
+export interface PromptUsage {
+  orderKey: string
+  model: string
+  inputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
+export function promptTokenCount(prompt: PromptUsage): number {
+  return prompt.inputTokens + prompt.cacheReadTokens + prompt.cacheWriteTokens
+}
+
+export function latestPromptUsage(current?: PromptUsage, candidate?: PromptUsage): PromptUsage | undefined {
+  if (!candidate || !promptTokenCount(candidate)) return current
+  return !current || compareTimelineOrderKeys(candidate.orderKey, current.orderKey, "prompt usage") > 0
+    ? candidate : current
+}
+
 /** Compact usage in the caller's current locale; inspection retains exact counts. */
 export function formatTokenCount(n: number, locale: string): string {
   if (!Number.isFinite(n) || n < 0) return "—"
@@ -80,6 +100,7 @@ export interface UsageCardLike {
     display: string
   }
   usage?: {
+    latestPrompt?: PromptUsage
     inputTokens?: number
     outputTokens?: number
     reasoningTokens?: number
@@ -105,8 +126,7 @@ export interface UsageAggregate {
   reasoningTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
-  latestContextTokens: number
-  latestContextTime: number
+  latestPrompt?: PromptUsage
   latestModel: string
 }
 
@@ -120,8 +140,7 @@ export function emptyUsageAggregate(): UsageAggregate {
     reasoningTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
-    latestContextTokens: 0,
-    latestContextTime: 0,
+    latestPrompt: undefined,
     latestModel: "",
   }
 }
@@ -154,8 +173,7 @@ export function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): Us
   let reasoningTokens = 0
   let cacheReadTokens = 0
   let cacheWriteTokens = 0
-  let latestContextTokens = 0
-  let latestContextTime = 0
+  let latestPrompt: PromptUsage | undefined
   let latestModel = ""
 
   for (const aggregate of aggregates) {
@@ -167,16 +185,8 @@ export function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): Us
     reasoningTokens += aggregate.reasoningTokens
     cacheReadTokens += aggregate.cacheReadTokens
     cacheWriteTokens += aggregate.cacheWriteTokens
-    if (
-      aggregate.latestContextTokens > 0 &&
-      (latestContextTokens === 0 || aggregate.latestContextTime >= latestContextTime)
-    ) {
-      latestContextTokens = aggregate.latestContextTokens
-      latestContextTime = aggregate.latestContextTime
-      if (aggregate.latestModel) latestModel = aggregate.latestModel
-    } else if (!latestModel && aggregate.latestModel) {
-      latestModel = aggregate.latestModel
-    }
+    latestPrompt = latestPromptUsage(latestPrompt, aggregate.latestPrompt)
+    latestModel = latestPrompt?.model || latestModel || aggregate.latestModel
   }
 
   return {
@@ -188,8 +198,7 @@ export function combineUsageAggregates(aggregates: Iterable<UsageAggregate>): Us
     reasoningTokens,
     cacheReadTokens,
     cacheWriteTokens,
-    latestContextTokens,
-    latestContextTime,
+    latestPrompt,
     latestModel,
   }
 }
@@ -210,21 +219,14 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
   let reasoningTokens = 0
   let cacheReadTokens = 0
   let cacheWriteTokens = 0
-  let latestContextTokens = 0
-  let latestContextTime = 0
+  let latestPrompt: PromptUsage | undefined
   let latestModel = ""
 
   for (const card of cards) {
-    const cardTime = finiteNonNegative(card?.time)
     const cardModel = cardObservedModelDisplay(card)
     const contextTokens = finiteNonNegative(card?.contextTokens)
-    if (contextTokens > 0 && (latestContextTokens === 0 || cardTime >= latestContextTime)) {
-      latestContextTokens = contextTokens
-      latestContextTime = cardTime
-      if (cardModel) latestModel = cardModel
-    } else if (!latestModel && cardModel) {
-      latestModel = cardModel
-    }
+    latestPrompt = latestPromptUsage(latestPrompt, card?.usage?.latestPrompt)
+    latestModel = latestPrompt?.model || latestModel || cardModel
 
     const usage = card?.usage
     if (usage) {
@@ -233,7 +235,7 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
       const cardReasoning = finiteNonNegative(usage.reasoningTokens)
       const cardCacheRead = finiteNonNegative(usage.cacheReadTokens)
       const cardCacheWrite = finiteNonNegative(usage.cacheWriteTokens)
-      const total = finiteNonNegative(usage.totalTokens) || cardInput + cardOutput + cardCacheRead + cardCacheWrite
+      const total = finiteNonNegative(usage.totalTokens) || cardInput + cardOutput + cardReasoning + cardCacheRead + cardCacheWrite
       const cardCost = finiteNonNegative(usage.costUSD)
       if (total > 0 || cardCost > 0 || cardInput > 0 || cardCacheRead > 0 || cardCacheWrite > 0) {
         tokens += total
@@ -260,8 +262,7 @@ export function aggregateUsageAcrossSessions(cards: Iterable<UsageCardLike | und
     reasoningTokens,
     cacheReadTokens,
     cacheWriteTokens,
-    latestContextTokens,
-    latestContextTime,
+    latestPrompt,
     latestModel,
   }
 }
