@@ -358,10 +358,10 @@ const BLOB_CACHE_MAX = 256
 // of image-binary closure state. 64 is twice the typical viewport thumbnail
 // count.
 const BLOB_INFLIGHT_MAX = 64
-interface CachedBlob {
-  readonly url: string
-  readonly authority?: ApiAuthority
-}
+type CachedBlob = { readonly authority?: ApiAuthority } & (
+  | { readonly url: string; readonly error?: never }
+  | { readonly url?: never; readonly error: ApiError }
+)
 const blobCache = new Map<string, CachedBlob>()
 interface BlobInFlightEntry {
   readonly controller: AbortController
@@ -388,7 +388,7 @@ onAuthChange(() => {
   for (const [key, cached] of blobCache) {
     if (cached.authority && !isApiAuthorityCurrent(cached.authority)) {
       blobCache.delete(key)
-      URL.revokeObjectURL(cached.url)
+      if (cached.url) URL.revokeObjectURL(cached.url)
     }
   }
 })
@@ -408,9 +408,9 @@ function evictToFitOne(): void {
   while (blobCache.size >= BLOB_CACHE_MAX) {
     const oldest = blobCache.keys().next().value
     if (oldest === undefined) return
-    const url = blobCache.get(oldest)
+    const cached = blobCache.get(oldest)
     blobCache.delete(oldest)
-    if (url) URL.revokeObjectURL(url.url)
+    if (cached?.url) URL.revokeObjectURL(cached.url)
   }
 }
 
@@ -490,19 +490,26 @@ export function peekResourceObjectUrl(raw: string): string | undefined {
  */
 export async function fetchResourceAsObjectUrl(
   raw: string,
-  options: { signal?: AbortSignal; authority?: ApiAuthority } = {},
+  options: { signal?: AbortSignal; authority?: ApiAuthority; reuseRenditionError?: boolean } = {},
 ): Promise<string> {
   const signal = options.signal
   if (signal?.aborted) throw resourceAbortReason(signal)
   const authority = captureResourceAuthority(raw, options.authority)
   const key = resourceCacheKey(raw, authority)
   const cached = blobCache.get(key)
-  if (cached) {
+  if (cached?.url) {
     touchCache(key, cached)
     return cached.url
   }
   let inFlight = blobInFlight.get(key)
   if (!inFlight) {
+    // A virtualized image can remount every time following the live edge
+    // changes the visible range. Only an explicit retry needs a new decode.
+    if (cached?.error && options.reuseRenditionError) {
+      touchCache(key, cached)
+      throw cached.error
+    }
+    if (cached?.error) blobCache.delete(key)
     inFlight = createBlobInFlightEntry(raw, key, authority)
     blobInFlight.set(key, inFlight)
   }
@@ -556,7 +563,16 @@ function createBlobInFlightEntry(raw: string, key: string, authority?: ApiAuthor
         signal: controller.signal,
       })
       if (authority) assertApiAuthorityCurrent(authority, { phase: "response", response: res })
-      if (!res.ok) throw new ApiError(res.status, raw, res.body, res.headers, method)
+      if (!res.ok) {
+        const error = new ApiError(res.status, raw, res.body, res.headers, method)
+        const body = error.body
+        if (authority && !controller.signal.aborted && res.status === 500 && body && typeof body === "object" &&
+          "name" in body && body.name === "AttachmentImageRenditionError") {
+          evictToFitOne()
+          blobCache.set(key, { error, authority })
+        }
+        throw error
+      }
       const ct = res.headers["content-type"] || res.headers["Content-Type"] || "application/octet-stream"
       const blob = new Blob([bytesToArrayBuffer(res.body as Uint8Array)], { type: ct })
       const objectUrl = URL.createObjectURL(blob)

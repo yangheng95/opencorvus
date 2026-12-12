@@ -439,14 +439,23 @@ function AuthedImage(props: { url: string; name: string; filename?: string; alt:
     thumbnail() ? `${props.url}?variant=${SCREENSHOT_BROWSER_THUMBNAIL_VARIANT}` : previewUrl()
   const [objectUrl, { refetch }] = createResource(
     () => ({ url: displayUrl(), authority: captureApiAuthority() }),
-    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
+    (source, { refetching }) => fetchResourceAsObjectUrl(source.url, {
+      authority: source.authority,
+      reuseRenditionError: refetching === false,
+    }),
     {
       initialValue: peekResourceObjectUrl(displayUrl()),
     },
   )
 
   return (
-    <Show when={!objectUrl.error} fallback={<LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading} onRetry={() => void refetch()} />}>
+    <Show when={!objectUrl.error} fallback={
+      <LoadError name={props.displayLabel ?? props.name} error={objectUrl.error} loading={objectUrl.loading} onRetry={() => void refetch()}>
+        <Show when={!composerThumbnail() && isStoredAttachmentUrl(props.url)}>
+          <OriginalFileDownload url={props.url} name={props.name} displayLabel={props.displayLabel} />
+        </Show>
+      </LoadError>
+    }>
       <Show when={!objectUrl.loading && objectUrl()} fallback={composerThumbnail() ? <span class="chat-attachment-icon" aria-hidden="true"><Icon name={fileIconName(props.filename || props.alt, "image/*")} size="medium" /></span> : <div role="status">{t("common.loading")}</div>}>
         {(resolved) => (
           <div class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
@@ -589,24 +598,27 @@ function FallbackDownload(props: { url: string; name: string; displayLabel?: str
   )
 }
 
-function LoadError(props: { name: string; error: unknown; loading: boolean; onRetry: () => void }) {
+function LoadError(props: { name: string; error: unknown; loading: boolean; onRetry: () => void; children?: JSX.Element }) {
   return (
     <Feedback
       class="msg-file-error"
       tone="error"
       details={formatErrorDetails(props.error)}
       actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          tone="neutral"
-          aria-disabled={props.loading || undefined}
-          aria-label={`${t("file.retry_preview")}: ${props.name}`}
-          onClick={() => { if (!props.loading) props.onRetry() }}
-        >
-          {t(props.loading ? "common.retrying" : "file.retry_preview")}
-        </Button>
+        <>
+          {props.children}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            tone="neutral"
+            aria-disabled={props.loading || undefined}
+            aria-label={`${t("file.retry_preview")}: ${props.name}`}
+            onClick={() => { if (!props.loading) props.onRetry() }}
+          >
+            {t(props.loading ? "common.retrying" : "file.retry_preview")}
+          </Button>
+        </>
       }
     >
       {t("file.load_failed", { name: props.name })}

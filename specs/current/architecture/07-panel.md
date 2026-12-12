@@ -935,6 +935,11 @@ rendition profile and a stable explanation. An SVG `image-display` request selec
 `image-preview`, which is the profile reported by that error. The original native cause remains in server
 diagnostics; public data contains no native message or physical path. Generation
 includes sharp's own source reading and does not classify the input as corrupt.
+Automatic file image remounts reuse a named rendition failure in the same
+bounded resource cache as successful previews, scoped by connection revision,
+attachment URL and variant. An explicit retry requests a fresh rendition.
+History retains original download access on preview failure. The original
+and other variants are independent. Transport failures remain retryable.
 Source stat and derived-cache publication errors retain their ordinary storage
 error contract. Upload continues to preserve raw bytes independently of image
 decodability, and original downloads remain the same verified resource.
