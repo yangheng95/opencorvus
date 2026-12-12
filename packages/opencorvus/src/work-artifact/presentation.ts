@@ -43,7 +43,15 @@ const MAX_UNCOMPRESSED_BYTES = 120 * 1024 * 1024
 const MAX_XML_PART_BYTES = 8 * 1024 * 1024
 export const OFFICECLI_INACTIVITY_TIMEOUT_MS = 45_000
 export const WORK_ARTIFACT_VALIDATION_RECEIPT_MIME = "application/vnd.opencorvus.work-artifact-validation-receipt+json"
-const SLIDE_WIDTH_CM = 33.867
+// PowerPoint stores lengths as integer English Metric Units (EMU).
+const EMU_PER_CM = 360_000
+const SLIDE_HEIGHT_CM = 19.05
+const NATIVE_SLIDE_WIDTH_CM = (SLIDE_HEIGHT_CM * 16) / 9
+const SLIDE_WIDTH_CM = Number(NATIVE_SLIDE_WIDTH_CM.toFixed(3))
+
+function emu(cm: number) {
+  return Math.round(cm * EMU_PER_CM)
+}
 
 export function requireOperationBudget(deadline: number, wallClockMs: number, abort?: AbortSignal): number {
   if (abort?.aborted) throw new Error("Work Artifact operation was cancelled")
@@ -60,7 +68,6 @@ export async function readBoundedFile(filename: string, maxBytes: number, label:
   if (bytes.byteLength > maxBytes) throw new Error(`${label} exceeds ${maxBytes} bytes`)
   return bytes
 }
-const SLIDE_HEIGHT_CM = 19.05
 const MAX_IMAGE_DIMENSION = 10_000
 const MAX_IMAGE_PIXELS = 40_000_000
 const sharp = requireRuntimePackage<typeof import("sharp", { with: { "resolution-mode": "require" } })>("sharp")
@@ -355,7 +362,8 @@ const ConnectorElement = BaseElement.extend({
 export const PresentationElement = z
   .discriminatedUnion("kind", [TextElement, ShapeElement, PictureElement, ChartElement, TableElement, ConnectorElement])
   .superRefine((element, ctx) => {
-    if (element.x + element.width > SLIDE_WIDTH_CM || element.y + element.height > SLIDE_HEIGHT_CM) {
+    if (emu(element.x + element.width) > emu(SLIDE_WIDTH_CM) ||
+        emu(element.y + element.height) > emu(SLIDE_HEIGHT_CM)) {
       ctx.addIssue({
         code: "custom",
         message: `element must stay inside the ${SLIDE_WIDTH_CM}cm x ${SLIDE_HEIGHT_CM}cm slide`,
@@ -921,10 +929,13 @@ async function authorCommands(
     let tableIndex = 0
     let shapeIndex = 0
     for (const element of slide.elements) {
+      // The public width rounds the 16:9 canvas up by 120 EMU. Anchor
+      // right-aligned elements at the native edge without stretching images.
+      const width = Math.min(element.width, NATIVE_SLIDE_WIDTH_CM)
       const base = {
-        x: cm(element.x),
+        x: cm(Math.min(element.x, NATIVE_SLIDE_WIDTH_CM - width)),
         y: cm(element.y),
-        width: cm(element.width),
+        width: cm(width),
         height: cm(element.height),
       }
       if (element.kind === "table") {

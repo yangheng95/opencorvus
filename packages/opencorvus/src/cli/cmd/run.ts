@@ -121,7 +121,7 @@ function list(info: ToolProps<typeof ListTool>) {
 
 function read(info: ToolProps<typeof ReadTool>) {
   if (Array.isArray(info.input.files) && info.input.files.length > 0) {
-    const names = info.input.files.map((item) => normalizePath(item.filePath))
+    const names = info.input.files.map((item) => normalizePath(typeof item === "string" ? item : item.filePath))
     const label = names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} +${names.length - 2} more`
     inline({
       icon: "→",

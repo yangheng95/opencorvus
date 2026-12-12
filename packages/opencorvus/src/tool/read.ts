@@ -10,6 +10,7 @@ import DESCRIPTION from "./read.txt"
 import { Instance } from "../project/instance"
 import { assertExternalDirectory } from "./external-directory"
 import { InstructionPrompt } from "../session/instruction"
+import type { Message } from "../session/message"
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
 import { redactInlinePayloads } from "../util/inline-base64"
@@ -94,11 +95,11 @@ const ReadToolParameters = z.object({
     )
     .optional(),
   files: z
-    .array(BatchReadFileEntry)
+    .array(z.union([z.string().min(1), BatchReadFileEntry]))
     .min(1)
     .max(16)
     .describe(
-      "Batch read 1..16 in-workspace text files or directories in a single tool call, sharing the 50 KB / 2000-line output budget fairly and registering FileTime read state for every read file (provide either `filePath` or `files`)",
+      "Read 1..16 workspace paths in order. Mix text, directories, images, PDFs and Office sources. Text windows share 50 KB / 2000 lines and register revisions for editing. Provide either `filePath` or `files`.",
     )
     .optional(),
   asAttachment: z.boolean().describe(
@@ -140,6 +141,57 @@ async function assertBatchWorkspaceContained(filepath: string): Promise<void> {
   }
 }
 
+async function readSnapshot(ctx: Tool.Context, input: {
+  files: ReturnType<typeof executionFiles>
+  filepath: string
+  size: number
+  original?: AttachmentStore.Reference
+  column?: number
+  asAttachment?: boolean
+}) {
+  const { files, filepath, original, asAttachment } = input
+  const mime = original?.mime ?? Filesystem.mimeType(filepath)
+  const mediaType = baseMediaType(mime)
+  const office = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).find((profile) =>
+    profile.mimeTypes.includes(mediaType),
+  )
+  // SVG and FlatBuffers schemas (.fbs) retain their text windows.
+  const isImage = mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet"
+  if (!office && !asAttachment && !isImage && mediaType !== "application/pdf") return
+  if (input.column !== undefined) throw new Error("Column is only available for text files")
+  const inputLimit = office?.limits.inputBytes
+  const sizeError = () => new Error(`Office source exceeds ${inputLimit} bytes: ${filepath}`)
+  if (inputLimit !== undefined && input.size > inputLimit) throw sizeError()
+  ctx.abort.throwIfAborted()
+  const bytes = await files.readFile(filepath)
+  if (inputLimit !== undefined && bytes.byteLength > inputLimit) throw sizeError()
+  ctx.abort.throwIfAborted()
+  const source = await AttachmentStore.write(
+    Tool.requireExecutionAuthority(ctx).projectID,
+    bytes,
+    mime,
+    original ? (original.filename ?? AttachmentStore.displayFilename(original)) : path.basename(filepath),
+  )
+  if (!office && !asAttachment) {
+    const preview = `${isImage ? "Image" : "PDF"} read successfully`
+    return {
+      preview,
+      output: preview,
+      source,
+      attachment: { type: "file" as const, mime, filename: source.filename, url: source.url },
+    }
+  }
+  const preview = office
+    ? "Office source snapshot saved; contents have not been decoded."
+    : "File snapshot saved; contents have not been decoded."
+  const facts = {
+    ...(office ? { profile: office.id } : {}),
+    source,
+    ...(asAttachment ? { downloadUrl: attachmentDownloadUrl(source) } : {}),
+  }
+  return { preview, output: `${preview}\n${JSON.stringify(facts, null, 2)}`, source, facts }
+}
+
 export const ReadTool = Tool.define("read", {
   description: READ_TOOL_DESCRIPTION,
   parameters: ReadToolParameters,
@@ -147,7 +199,8 @@ export const ReadTool = Tool.define("read", {
     // A newly loaded instruction can change the rendered result of an unchanged file.
     comparisonOutput: ({ metadata, output }) =>
       (metadata.readType === "text" || metadata.readType === "directory") &&
-      metadata.truncated === false && Array.isArray(metadata.loaded) && metadata.loaded.length === 0
+      metadata.snapshots === undefined && metadata.truncated === false &&
+      Array.isArray(metadata.loaded) && metadata.loaded.length === 0
         ? output
         : undefined,
   }),
@@ -167,13 +220,17 @@ export const ReadTool = Tool.define("read", {
       if (params.offset !== undefined || params.column !== undefined || params.limit !== undefined) {
         throw new Error("Top-level `offset`, `column`, and `limit` apply only to single `filePath`; specify them per entry in `files`.")
       }
-      const entries = params.files!
+      const entries = params.files!.map((entry): z.infer<typeof BatchReadFileEntry> =>
+        typeof entry === "string" ? { filePath: entry } : entry,
+      )
       const fsAdapter = executionFiles(ctx)
       const sections: string[] = []
       const previewParts: string[] = []
       const loadedPaths = new Set<string>()
       const loadedContents: string[] = []
       const sources: ReturnType<typeof fileSource>[] = []
+      const snapshots: Array<{ index: number; source: AttachmentStore.Reference; profile?: string }> = []
+      const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
       let remainingBytes = MAX_TEXT_FILE_PAGE_BYTES
       let remainingLines = DEFAULT_READ_LIMIT
       let totalReadLines = 0
@@ -254,20 +311,6 @@ export const ReadTool = Tool.define("read", {
         const original = viaAttachment
           ? await AttachmentStore.readReference(viaAttachment.projectID, viaAttachment.name)
           : undefined
-        const mime = original?.mime ?? Filesystem.mimeType(filepath)
-        const mediaType = baseMediaType(mime)
-        const isOffice = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).some((profile) =>
-          profile.mimeTypes.includes(mediaType),
-        )
-        const isImage =
-          mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet"
-        const isPdf = mediaType === "application/pdf"
-        if (isOffice || isImage || isPdf) {
-          throw new Error(
-            `Batch 'files' read supports text files and directories only; read binary/media file ${filepath} individually via single 'filePath'.`,
-          )
-        }
-
         const entryTitle = original
           ? (original.filename ?? AttachmentStore.displayFilename(original))
           : path.relative(Instance.worktree, filepath)
@@ -277,6 +320,22 @@ export const ReadTool = Tool.define("read", {
             loadedPaths.add(inst.filepath)
             loadedContents.push(inst.content)
           }
+        }
+        const snapshot = await readSnapshot(ctx, {
+          files: fsAdapter, filepath, size: stat.size, original, column: entry.column,
+        })
+        if (snapshot) {
+          snapshots.push({ index: idx, ...(snapshot.facts ?? { source: snapshot.source }) })
+          if (snapshot.attachment) attachments.push(snapshot.attachment)
+          const block = [`<path>${filepath}</path>`, "<type>binary</type>", snapshot.output].join("\n")
+          sections.push(block)
+          remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
+          previewParts.push(`${entryTitle} (${snapshot.source.mime})`)
+          sources.push(fileSource({
+            path: filepath, title: entryTitle, provider: "opencorvus-read",
+            ...(viaAttachment ? { origin: "attachment" as const } : {}),
+          }))
+          continue
         }
         const bytes = await fsAdapter.readFile(filepath)
         const page = readTextFilePageContent(
@@ -331,13 +390,12 @@ export const ReadTool = Tool.define("read", {
           truncated: anyTruncated,
           batchCount: entries.length,
           loaded: [...loadedPaths],
-          ...ReadToolResultFacts.parse({
-            readType: "text",
-            offset: 1,
-            lines: totalReadLines,
-            totalLines: totalSourceLines,
-          }),
+          ...(snapshots.length ? { snapshots } : {}),
+          ...ReadToolResultFacts.parse(snapshots.length === entries.length
+            ? { readType: "binary", lines: 0, totalLines: 0 }
+            : { readType: "text", offset: 1, lines: totalReadLines, totalLines: totalSourceLines }),
         },
+        ...(attachments.length ? { attachments } : {}),
         ...(sources.length > 0 ? { sources } : {}),
       }
     }
@@ -450,61 +508,21 @@ export const ReadTool = Tool.define("read", {
     }
     const instructions = await InstructionPrompt.resolve(ctx.messages, filepath, ctx.messageID)
 
-    // Exclude SVG (XML-based) and vnd.fastbidsheet (.fbs extension, commonly FlatBuffers schema files)
-    const mime = original?.mime ?? Filesystem.mimeType(filepath)
-    const mediaType = baseMediaType(mime)
-    const office = WORK_ARTIFACT_PROFILE_IDS.map((id) => WorkArtifactProfileRegistry.require(id)).find((profile) =>
-      profile.mimeTypes.includes(mediaType),
-    )
-    const isImage = mediaType.startsWith("image/") && mediaType !== "image/svg+xml" && mediaType !== "image/vnd.fastbidsheet"
-    const isPdf = mediaType === "application/pdf"
-    if (office || params.asAttachment || isImage || isPdf) {
-      if (params.column !== undefined) throw new Error("Column is only available for text files")
-      const inputLimit = office?.limits.inputBytes
-      const sizeError = () => new Error(`Office source exceeds ${inputLimit} bytes: ${filepath}`)
-      if (inputLimit !== undefined && stat.size > inputLimit) throw sizeError()
-      ctx.abort.throwIfAborted()
-      const bytes = await files.readFile(filepath)
-      if (inputLimit !== undefined && bytes.byteLength > inputLimit) throw sizeError()
-      ctx.abort.throwIfAborted()
-      const reference = await AttachmentStore.write(
-        Tool.requireExecutionAuthority(ctx).projectID,
-        bytes,
-        mime,
-        viaAttachment ? title : path.basename(filepath),
-      )
-      if (!office && !params.asAttachment) {
-        const msg = `${isImage ? "Image" : "PDF"} read successfully`
-        return {
-          title,
-          output: msg,
-          metadata: {
-            preview: msg,
-            truncated: false,
-            loaded: instructions.map((i) => i.filepath),
-            ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
-          },
-          attachments: [{ type: "file", mime, filename: reference.filename, url: reference.url }],
-          sources: [fileSource(source)],
-        }
-      }
-      const preview = office
-        ? "Office source snapshot saved; contents have not been decoded."
-        : "File snapshot saved; contents have not been decoded."
-      const profile = office ? { profile: office.id } : {}
-      const download = params.asAttachment ? { downloadUrl: attachmentDownloadUrl(reference) } : {}
+    const snapshot = await readSnapshot(ctx, {
+      files, filepath, size: stat.size, original, column: params.column, asAttachment: params.asAttachment,
+    })
+    if (snapshot) {
       return {
         title,
-        output: `${preview}\n${JSON.stringify({ ...profile, source: reference, ...download }, null, 2)}`,
+        output: snapshot.output,
         metadata: {
-          preview,
+          preview: snapshot.preview,
           truncated: false,
           loaded: instructions.map((i) => i.filepath),
-          ...profile,
-          source: reference,
-          ...download,
+          ...snapshot.facts,
           ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
         },
+        ...(snapshot.attachment ? { attachments: [snapshot.attachment] } : {}),
         sources: [fileSource(source)],
       }
     }

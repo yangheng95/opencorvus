@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
+import { TextWriter, Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
 import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -114,7 +115,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
             legend: "bottom", data_labels: "value", data_label_position: "insideEnd", data_label_number_format: "0.00",
             data_label_font_size_pt: 18, axis_font_size_pt: 16,
           }, {
-            kind: "picture", x: 29.5, y: 0.5, width: 2, height: 2,
+            kind: "picture", x: 31.867, y: 0.5, width: 2, height: 2,
             source_url: picture.url, alt: "Qualification blue square",
           }, {
             kind: "text", x: 2, y: 0.05, width: 26, height: 1.9,
@@ -138,6 +139,17 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       }, context))
       const source = JSON.parse(authored.output).source as { url: string; sha: string; filename: string }
       const sourcePath = AttachmentStore.resolveAbsolute(Instance.project.id, path.basename(source.url))!
+      const zip = new ZipReader(new Uint8ArrayReader(Uint8Array.from(await fs.readFile(sourcePath))))
+      try {
+        const entries = await zip.getEntries()
+        const slide = await entries.find((entry) => entry.filename === "ppt/slides/slide1.xml")!.getData!(new TextWriter())
+        const pictureXml = slide.match(/<p:pic>[\s\S]*?<\/p:pic>/)![0]
+        const x = Number(pictureXml.match(/<a:off\b[^>]*\bx="(\d+)"/)![1])
+        const width = Number(pictureXml.match(/<a:ext\b[^>]*\bcx="(\d+)"/)![1])
+        expect({ width, rightEdge: x + width }).toEqual({ width: 720_000, rightEdge: 12_192_000 })
+      } finally {
+        await zip.close()
+      }
       const chart = await dependencies.runOfficeCli({
         executionAuthority: authority, args: ["get", sourcePath, "/slide[1]/chart[1]", "--json"],
         cwd: project.path, abort: context.abort, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,

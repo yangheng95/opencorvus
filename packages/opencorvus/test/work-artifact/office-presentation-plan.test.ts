@@ -1,6 +1,20 @@
 import { expect, test } from "bun:test"
 import { AuthorWorkArtifactInput, PresentationElement } from "../../src/work-artifact/presentation"
 
+test("a full-height square can end exactly at the declared right edge of the widescreen slide", () => {
+  const cover = {
+    kind: "picture", source_url: "/attachment/project/port.png",
+    x: 14.817, y: 0, width: 19.05, height: 19.05, alt: "Morning at the port",
+  }
+  expect(PresentationElement.parse(cover)).toMatchObject(cover)
+  for (const outside of [{ x: 14.818 }, { y: 0.001 }]) {
+    const result = PresentationElement.safeParse({ ...cover, ...outside })
+    expect(result.error?.issues).toMatchObject([
+      { code: "custom", message: "element must stay inside the 33.867cm x 19.05cm slide" },
+    ])
+  }
+})
+
 test("presentation authoring accepts native tables and rich typography options on text and shapes", () => {
   const plan = AuthorWorkArtifactInput.parse({
     profile: "office.presentation@1",

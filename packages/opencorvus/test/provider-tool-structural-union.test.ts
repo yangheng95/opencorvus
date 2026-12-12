@@ -5,6 +5,7 @@ import { asSchema, jsonSchema } from "ai"
 import { materializeToolExecutionInput } from "../src/provider/tool-execution-input"
 import { ProviderSchema } from "../src/provider/schema"
 import type { Provider } from "../src/provider/provider"
+import { ReadTool } from "../src/tool/read"
 import { WorkArtifactAuthorTool, WorkArtifactInspectTool, WorkArtifactValidateTool } from "../src/tool/work-artifact"
 
 const target = z
@@ -66,6 +67,26 @@ test("preserves a real nullable value in a nested discriminated object branch", 
       }),
     ),
   ).toEqual({ kind: "data", options: { value: null } })
+})
+
+test("strict workspace reads retain ordered media paths and a paged text entry", async () => {
+  const model = {
+    id: "gpt-6.2-sol",
+    providerID: "openai",
+    api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" },
+  } as Provider.Model
+  const { parameters } = await ReadTool.init()
+  const prepared = asSchema(ProviderSchema.input(model, parameters))
+  const validate = new Ajv({ allErrors: true, strict: false }).compile(prepared.jsonSchema)
+  const value = {
+    filePath: null, asAttachment: null, offset: null, column: null, limit: null,
+    files: ["汇总.xlsx", "封面.png", { filePath: "账本.csv", offset: 2, column: null, limit: 4 }],
+  }
+  expect(validate(value), JSON.stringify(validate.errors)).toBe(true)
+  expect(await prepared.validate!(value)).toEqual({
+    success: true,
+    value: { files: ["汇总.xlsx", "封面.png", { filePath: "账本.csv", offset: 2, limit: 4 }] },
+  })
 })
 
 test("Office source tools expose the same flat input to strict models and canonical execution", async () => {

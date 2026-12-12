@@ -739,6 +739,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   的新 PPTX、`office.document@1` 的新 DOCX 有序段落/原生表格文档和 `office.spreadsheet@1` 的新 XLSX
   字面值、限定原生汇总公式及同表单元格引用的column/line/scatter图表工作表 authoring，不声明 transform。
   普通 read 对当前 profile 目录中三种 Office MIME 的项目文件，在既有路径授权与 executionFiles 下读取，
+  单个 filePath 和批量 files 使用相同的文件快照逻辑。files 接受 1–16 个项目内路径字符串或
+  带 filePath 的窗口对象，按输入顺序处理文本、目录、图片、PDF 和 Office。metadata.snapshots
+  记录每个二进制来源及从零起的输入下标，图片和 PDF 按序作为附件返回。文本与目录共享窗口预算，
+  纯二进制批次的行数为零。外部路径和 asAttachment 继续使用单文件请求。Office 文件
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。
   该快照不解码、不验证、不修改源文件，不作为 Provider 媒体附件投影；模型可自行用返回的规范引用调用既有 inspect。
@@ -789,6 +793,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   Word的同段换行仍在其唯一原生适配边界编码；独立文件名和仅回传的slide.title沿各自合同。
   PPTX原生图表计划通过可选`data_label_number_format`直接投影OfficeCLI的`dataLabels.numFmt`，
   例如`0.00`保留金额标签的两位小数；自动标签可能舍入，必须复核实际渲染与源数值。
+  原生宽屏的公开尺寸为 33.867 × 19.05 厘米，边界检查使用整数 English Metric Unit（EMU，英制公制统一长度单位）。
+  对外三位小数宽度与原生 16:9 宽度之间的 120 EMU 舍入差额在写入右边界时处理，优先保持贴边图片的比例。
   可选`data_label_font_size_pt`/`axis_font_size_pt`在8–72pt范围直接投影原生标签/轴字号，
   不改变数据、数值格式或几何。
   启用标签的bar/column原生作者通过可选`data_label_position`声明

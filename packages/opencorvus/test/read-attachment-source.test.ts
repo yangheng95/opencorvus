@@ -217,6 +217,59 @@ test("text read source excerpts carry the existing redacted preview and exact em
   } })
 }, 30_000)
 
+test("mixed workspace reads keep Office snapshots, ordered image bytes, text and directory windows", async () => {
+  await using project = await memoryProject("mixed-read-snapshots")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init()
+    const ctx = await context()
+    const inputs = [
+      ["east/logo.png", "128x128@2x.png"],
+      ["west/logo.png", "128x128.png"],
+    ] as const
+    for (const [file, icon] of inputs) {
+      await fs.mkdir(path.dirname(path.join(project.path, file)))
+      await fs.copyFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons", icon), path.join(project.path, file))
+    }
+    const workbook = await fs.readFile(path.join(import.meta.dir, "fixture/work-artifact/source-dates-1904.xlsx"))
+    await fs.writeFile(path.join(project.path, "汇总.xlsx"), workbook)
+    await fs.writeFile(path.join(project.path, "rows.txt"), "A\nB\nC")
+    const single = await reader.execute({ filePath: "汇总.xlsx" }, ctx)
+    const mixed = await reader.execute({
+      files: [{ filePath: "汇总.xlsx" }, { filePath: inputs[0][0] }, { filePath: "east" },
+        { filePath: "rows.txt", offset: 2, limit: 1 }, { filePath: inputs[1][0] }],
+    }, ctx)
+    expect(mixed.output).toContain(single.output)
+    expect(mixed.output).toContain("2: B")
+    expect(mixed.output).toContain("<type>directory</type>")
+    expect(mixed.metadata).toMatchObject({
+      batchCount: 5, readType: "text", lines: 2, totalLines: 4,
+      snapshots: [
+        { index: 0, profile: "office.spreadsheet@1", source: { filename: "汇总.xlsx", size: workbook.length } },
+        { index: 1, source: { url: mixed.attachments![0]!.url } },
+        { index: 4, source: { url: mixed.attachments![1]!.url } },
+      ],
+    })
+    const { source } = (mixed.metadata as { snapshots: { source: AttachmentStore.Reference }[] }).snapshots[0]!
+    expect(await AttachmentStore.readVerifiedReference({
+      projectID: Instance.project.id, url: source.url, mime: source.mime,
+    })).toEqual({ reference: source, bytes: workbook })
+    expect(mixed.sources?.map((source) => source.title)).toEqual([
+      "汇总.xlsx", path.normalize(inputs[0][0]), "rows.txt", path.normalize(inputs[1][0]),
+    ])
+    expect(mixed.attachments?.map((part) => part.filename)).toEqual(["logo.png", "logo.png"])
+    for (const [i, [file]] of inputs.entries()) {
+      const item = mixed.attachments![i]!
+      const original = await AttachmentStore.readVerifiedReference({
+        projectID: Instance.project.id, url: item.url, mime: item.mime,
+      })
+      expect(original.bytes).toEqual(await fs.readFile(path.join(project.path, file)))
+    }
+    const images = await reader.execute({ files: inputs.map(([file]) => file) }, ctx)
+    expect(images.attachments).toEqual(mixed.attachments)
+    expect(images.metadata).toMatchObject({ batchCount: 2, readType: "binary", lines: 0, totalLines: 0 })
+  } })
+})
+
 test("binary attachment read results carry the canonical filename and original bytes", async () => {
   await using project = await memoryProject("attachment-source-image")
   await Instance.provide({ directory: project.path, fn: async () => {
