@@ -1,6 +1,8 @@
+import path from "node:path"
 import { Session } from "."
 import type { Message } from "./message"
-import { deriveTitle } from "@/title/derive"
+import { attachmentIndexText } from "./attachment-index"
+import { boundTitleLine, deriveTitle } from "@/title/derive"
 import { Database, NotFoundError, eq } from "@/storage/db"
 import { SessionTable } from "./session.sql"
 import {
@@ -27,10 +29,15 @@ function isMissionControl(session: Session.Info): boolean {
   return session.kind === "mission" && session.title === MISSION_CONTROL_DEFAULT_TITLE
 }
 
-function firstTextTitle(parts: Message.Part[]): string | undefined {
-  const text = parts.find((part): part is Message.TextPart => part.type === "text")?.text
-  if (text === undefined) return undefined
-  return deriveTitle(text)
+function openingTitle(parts: Message.Part[]): string | undefined {
+  const text = parts.find((part): part is Message.TextPart => part.type === "text" && Boolean(part.text.trim()))
+  if (text) return deriveTitle(text.text)
+  for (const part of parts) {
+    if (part.type !== "file" || !part.filename || !attachmentIndexText(part)) continue
+    // A filename is a literal label, even when it looks like a mention directive.
+    const name = path.win32.basename(part.filename).replace(/[\r\n]+/g, " ").trim()
+    if (name) return boundTitleLine(name)
+  }
 }
 
 /** The authorized objective and its initial conversation title commit together. */
@@ -53,7 +60,7 @@ export async function setSessionTitleFromFirstUserMessage(input: {
   messageID: string
   parts: Message.Part[]
 }): Promise<Session.Info | undefined> {
-  const title = firstTextTitle(input.parts)
+  const title = openingTitle(input.parts)
   if (!title) return undefined
 
   const session = await Session.get(input.sessionID)

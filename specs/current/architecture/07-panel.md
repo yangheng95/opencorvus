@@ -2253,6 +2253,10 @@ The same draft decision controls Send, Enter and the primary action during work.
 Direct and queued Session requests keep the ordered file parts when there is
 no prose. The retry identity remains separate from the empty draft text.
 Mission wake requests continue to require authored text.
+When the first human input in a default conversation consists of uploads
+alone, the first named manual upload supplies the title. A file label is
+literal. Authored prose takes precedence in a mixed opening message.
+The title length limit preserves complete Unicode characters.
 Before a Session dispatch without an explicit model, the request reads its exact
 Session's effective configuration through the existing config owner. Passive
 view projection completion cannot change the identity of an unchanged retry.

@@ -9,6 +9,8 @@ import { Instance } from "@/project/instance"
 import { ProtocolStore } from "@/protocol/store"
 import { Session } from "@/session"
 import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
+import type { Message } from "@/session/message"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { Database } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -68,9 +70,17 @@ test("a Goal title uses the outcome while its structured objective keeps the ref
   })
 })
 
-async function message(sessionID: string, author: string, text: string) {
+async function message(sessionID: string, author: string, text: string, files: string[] = []) {
   const id = Identifier.ascending("message")
-  const parts = [{ id: Identifier.ascending("part"), sessionID, messageID: id, type: "text" as const, text }]
+  const parts: Message.Part[] = []
+  if (text) parts.push({ id: Identifier.ascending("part"), sessionID, messageID: id, type: "text" as const, text })
+  for (const filename of files) {
+    const ref = await AttachmentStore.write(Instance.project.id, Buffer.from(filename), "text/plain", filename)
+    parts.push({
+      id: Identifier.ascending("part"), sessionID, messageID: id, type: "file" as const,
+      presentation: "attachment-index" as const, mime: ref.mime, url: ref.url, filename,
+    })
+  }
   await Session.persistMessage({
     info: {
       id,
@@ -85,6 +95,22 @@ async function message(sessionID: string, author: string, text: string) {
   })
   return { sessionID, messageID: id, parts }
 }
+
+test.each([
+  { text: "", expected: "交接单 🧾.txt" },
+  { text: "核对退回数量", expected: "核对退回数量" },
+])("names a new conversation with attachments from its opening input: $expected", async ({ text, expected }) => {
+  await using project = await memoryProject("opening-attachment")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const session = await createRightSidebarConversationSession("work")
+      const first = await message(session.id, "user", text, ["交接单 🧾.txt", "明细.txt"])
+      await setSessionTitleFromFirstUserMessage(first)
+      expect((await Session.get(session.id)).title).toBe(expected)
+    },
+  })
+})
 
 test("a Goal names each default conversation from its structured outcome", async () => {
   await using project = await memoryProject("opening-goal-title")

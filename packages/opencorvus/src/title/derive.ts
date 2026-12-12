@@ -1,4 +1,9 @@
 import { visibleMentionDirectiveRanges } from "@opencorvus-ai/transport-protocol"
+import { sliceUtf16 } from "@/util/utf8"
+
+export function boundTitleLine(line: string) {
+  return line.length <= 80 ? line : sliceUtf16(line, 0, 77) + "..."
+}
 
 export function deriveTitle(request: string) {
   let bodyStart = 0
@@ -13,6 +18,5 @@ export function deriveTitle(request: string) {
     .map((item) => item.trim())
     .find(Boolean)
   if (!line) return "Untitled task"
-  if (line.length <= 80) return line
-  return line.slice(0, 77) + "..."
+  return boundTitleLine(line)
 }
