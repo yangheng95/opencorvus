@@ -41,10 +41,12 @@ export function toolDecisionDeclarationOf(tool: object): ToolDecisionDeclaration
 }
 
 export type ToolRepeatCallPolicy = Readonly<{
-  softThreshold: number
-  hardThreshold: number
+  softThreshold?: number
+  hardThreshold?: number
   /** Observable progress of the resource, independent of elapsed time. */
   progressKey?: string
+  /** Only compare complete results that this tool considers meaningful. */
+  compareCompletedOutput?: (metadata: Readonly<Record<string, unknown>>) => boolean
   liveProcessPoll?: boolean
   softWarningMessage?: (count: number) => string
   hardBreakerMessage?: (count: number) => string

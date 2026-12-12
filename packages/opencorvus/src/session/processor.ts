@@ -61,7 +61,7 @@ import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
 import { normalizeToolResult } from "./tool-result-normalization"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
-import { canonicalJSONValue } from "@/util/canonical-digest"
+import { canonicalJSONValue, sha256Text } from "@/util/canonical-digest"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
@@ -129,6 +129,7 @@ export namespace SessionProcessor {
     hardThreshold: number
     liveProcessPoll: boolean
     message?: string
+    recordCompletion?: (result: ReturnType<typeof normalizeToolResult>) => void
   }
 
   class RepeatedToolCallSoftWarningError extends Error {
@@ -147,7 +148,8 @@ export namespace SessionProcessor {
 
   /** Per-session bounded history of recent Tool calls. Process-local: a loop
    *  that matters is a live one, and a restart already breaks it. */
-  const repeatedCallRuns = new Map<string, Array<{ signature: string; at: number; stepKey?: string }>>()
+  type CallRecord = { signature: string; at: number; stepKey?: string; resultKey?: string }
+  const repeatedCallRuns = new Map<string, CallRecord[]>()
 
   function observeRepeatedToolCallRecord(
     sessionID: string,
@@ -157,12 +159,13 @@ export namespace SessionProcessor {
     stepKey?: string,
     inputMessageID?: string,
     progressKey?: string,
-  ): RepeatedToolCallObservation & { sameStepCount: number } {
+  ): RepeatedToolCallObservation & { sameStepCount: number; record: CallRecord } {
     const signature = JSON.stringify([inputMessageID, toolName, input, progressKey])
     const previous = repeatedCallRuns.get(sessionID)
     const entries =
       previous && previous.length > 0 && now - previous.at(-1)!.at <= REPEATED_CALL_RUN_IDLE_MS ? previous : []
-    entries.push({ signature, at: now, stepKey })
+    const record: CallRecord = { signature, at: now, stepKey }
+    entries.push(record)
     if (entries.length > REPEATED_CALL_HISTORY_LIMIT) {
       entries.splice(0, entries.length - REPEATED_CALL_HISTORY_LIMIT)
     }
@@ -174,7 +177,13 @@ export namespace SessionProcessor {
     for (let period = 1; period <= maxPeriod; period++) {
       let matched = 0
       for (let index = entries.length - 1; index >= period; index--) {
-        if (entries[index]!.signature !== entries[index - period]!.signature) break
+        const current = entries[index]!
+        const earlier = entries[index - period]!
+        if (current.signature !== earlier.signature) break
+        // The proposed call has no result yet. Only two observed, comparable
+        // completions can disprove a repeated cycle. Skips and errors still count.
+        if (current.resultKey !== undefined && earlier.resultKey !== undefined &&
+          current.resultKey !== earlier.resultKey) break
         matched += 1
       }
       const repeats = Math.floor((period + matched) / period)
@@ -193,7 +202,7 @@ export namespace SessionProcessor {
       }
     }
 
-    return { count, cycleLength, sameStepCount }
+    return { count, cycleLength, sameStepCount, record }
   }
 
   function observeRepeatedToolCallDetail(
@@ -222,18 +231,11 @@ export namespace SessionProcessor {
     policy?: ReturnType<typeof toolRepeatCallPolicyOf>
   } {
     const policy = toolRepeatCallPolicyOf(tool, { sessionID, toolName, args: input })
-    if (policy) {
-      return {
-        softThreshold: policy.softThreshold,
-        threshold: policy.hardThreshold,
-        liveProcessPoll: policy.liveProcessPoll === true,
-        policy,
-      }
-    }
     return {
-      softThreshold: REPEATED_CALL_SOFT_THRESHOLD,
-      threshold: REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
-      liveProcessPoll: false,
+      softThreshold: policy?.softThreshold ?? REPEATED_CALL_SOFT_THRESHOLD,
+      threshold: policy?.hardThreshold ?? REPEATED_CALL_ACROSS_TURNS_THRESHOLD,
+      liveProcessPoll: policy?.liveProcessPoll === true,
+      policy,
     }
   }
 
@@ -252,7 +254,7 @@ export namespace SessionProcessor {
       input,
       tool,
     )
-    const { count, cycleLength, sameStepCount } = observeRepeatedToolCallRecord(
+    const { count, cycleLength, sameStepCount, record } = observeRepeatedToolCallRecord(
       sessionID,
       toolName,
       input,
@@ -311,8 +313,14 @@ export namespace SessionProcessor {
       }
     }
 
+    const compareOutput = policy?.compareCompletedOutput
     return {
       action: "allow",
+      recordCompletion: compareOutput ? (result) => {
+        if (result.output.length && compareOutput(result.metadata)) {
+          record.resultKey = sha256Text("repeat-call-output", result.output)
+        }
+      } : undefined,
       count,
       cycleLength,
       sameStepCount,
@@ -1988,6 +1996,7 @@ export namespace SessionProcessor {
                 publishActivityMonitor: (monitor) => SessionStatus.registerActivityMonitor(input.sessionID, monitor),
               })
               activeBatchMonitor = batchMonitor
+              const completions = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordCompletion"]>>()
               let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
                 batchResult = await executeCollectedToolCalls({
@@ -2028,6 +2037,7 @@ export namespace SessionProcessor {
                       })
                       return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
                     }
+                    if (doomLoop.recordCompletion) completions.set(call, doomLoop.recordCompletion)
                     const mayMutate =
                       mcpAppToolLifecycles.has(call.toolName) || !isWorkspaceReadOnlyBuiltin(call.toolName, call.input)
                     if (mayMutate) {
@@ -2053,6 +2063,7 @@ export namespace SessionProcessor {
                       },
                       (partID) => trackCreatedPart(lastAttemptNumber, partID),
                     )
+                    completions.get(call)?.(output)
                     applyToolResultControl(control)
                   },
                   onError: async (call, error) => {

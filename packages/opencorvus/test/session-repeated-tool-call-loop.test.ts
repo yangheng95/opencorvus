@@ -24,6 +24,7 @@ import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
+import { BashTool } from "@/tool/bash"
 import {
   LIVE_PROCESS_POLL_HARD_THRESHOLD,
   LIVE_PROCESS_POLL_SOFT_THRESHOLD,
@@ -314,6 +315,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
   }
 
   async function runProcessorTurn(input: {
+    shellPolicy?: boolean
     scriptedStep: (step: number, body: any) => string
     onExecute: (args: { id: string }) => { title: string; output: string; metadata: Record<string, unknown> }
   }) {
@@ -400,6 +402,10 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
             inputSchema: z.object({ id: z.string() }),
             execute: async (args) => input.onExecute(args),
           })
+          if (input.shellPolicy) {
+            const policy = (await BashTool.init()).repeatCallPolicy
+            if (policy) bindToolRepeatCallPolicy(inspectTool, policy)
+          }
           const outcome = await processor.process({
             user,
             sessionID: session.id,
@@ -421,6 +427,54 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
       await server.stop(true)
     }
   }
+
+  test.each(["advancing", "stalled", "alternating", "failed", "background", "truncated"])(
+    "compares completed shell output across streamed steps (%s)",
+    async (mode) => {
+      const executed: number[] = []
+      const advancing = mode === "advancing"
+      const attempts = advancing || mode === "alternating" ? 8 : 4
+      const { persisted } = await runProcessorTurn({
+        shellPolicy: true,
+        onExecute: () => {
+          const page = mode === "stalled" ? 1 : mode === "alternating" ? 1 + executed.length % 2 : executed.length + 1
+          executed.push(page)
+          const output = `page ${page}`
+          return {
+            title: "Page",
+            output,
+            metadata: {
+              refused: false, exit: mode === "failed" ? 1 : 0, background: mode === "background",
+              truncated: mode === "truncated", output_bytes: output.length,
+            },
+          }
+        },
+        scriptedStep: (step) => {
+          if (step > attempts) {
+            return sseChunk("complete", { role: "assistant", content: "Finished." }, null) +
+              sseChunk("complete-end", {}, "stop")
+          }
+          return sseChunk(`page-${step}`, {
+            role: "assistant",
+            tool_calls: [{
+              index: 0, id: `page_call_${step}`, type: "function",
+              function: { name: "inspect_record", arguments: JSON.stringify({ id: "cursor" }) },
+            }],
+          }, null) + sseChunk(`page-${step}-end`, {}, "tool_calls")
+        },
+      })
+      const tools = persisted.parts.filter((part) => part.type === "tool")
+      expect(persisted.info).toMatchObject({ role: "assistant", finish: "stop" })
+      if (advancing) {
+        expect(executed).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+        expect(tools.at(-1)?.state).toMatchObject({ status: "completed", output: "page 8" })
+      } else {
+        if (mode === "alternating") expect(executed).toEqual([1, 2, 1, 2, 1, 2, 1])
+        expect(tools[attempts - 1]?.state).toMatchObject({ status: "error", failure: { kind: "repeated-tool-call-warning" } })
+      }
+    },
+    30_000,
+  )
 
   test("soft warning skips the 4th duplicate execution, feeds guidance to the model, and recovers in the same turn", async () => {
     const executedIDs: string[] = []
