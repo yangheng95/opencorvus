@@ -9,12 +9,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "")
 ---
 <section class="oc-section oc-anchor" id="gallery" data-case-gallery>
   <div class="oc-container">
-    <p class="oc-eyebrow">{zh ? "真实成品在线验货 · 零手工补丁直出" : "Verify the Outputs Yourself · Zero Manual Patching"}</p>
-    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "别光看宣传图，直接点开成品自己挑刺" : "Don't trust screenshots—open the live deliverables and inspect them"}</h2>
+    <p class="oc-eyebrow">{zh ? "当短任务升级为复杂项目 · 同一本地工作台的长程上限" : "When Quick Tasks Grow Into Full Projects · Local Upper-Bound Proof"}</p>
+    <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "平时是轻快安全的日常助手，关键时刻也能独立打赢硬仗" : "Fast for daily local work—and proven on multi-hour deliverables"}</h2>
     <p class="oc-text-body oc-text-description case-lead">
       {zh
-        ? "下面三套跨领域成品全部在本地跑完「构建初稿 → 独立子 Agent 挑刺拦截 → 自动返工复验」后直接产出。先看独立审计在中途拦住了什么隐患，再直接打开在线量化终端、可玩战术游戏、活公式 Excel 或 19 页溯源 PDF 亲自验货。"
-        : "Every deliverable below was shipped directly from OpenCorvus's local build → independent catch → auto-repair loop without human code or slide patching. See what the verifier caught mid-run, then launch the live quant terminal, playable game, 628K-formula Excel workbook, or 19-page PDF yourself."}
+        ? "不需要为日常问答装一个工具、为复杂项目再换一套框架。下面三套公开可验成品（在线量化终端与 62.8 万活公式 Excel、104 KB 可玩游戏、9,061 条出处可点击论文）全部由同一个本地 OpenCorvus 工作台直接构建并完成独立验收。"
+        : "No need to juggle one tool for quick daily work and another for complex engineering. All three live deliverables below—interactive quant terminal + 628K-formula Excel, 104 KB playable game, and 9,061-claim traceable paper—shipped from the same local OpenCorvus workbench."}
     </p>
     <div class="case-tabs" role="tablist" aria-label={zh ? "选择案例" : "Choose a case"}>
       {cases.map((entry, index) => (

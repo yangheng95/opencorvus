@@ -1,81 +1,89 @@
-# 基于市场对标的官网“可验收成品交付工作台”定位重构与网页内嵌交互式 Web UI 方案
+# 官网“本地数据安全的工作与编码助手（长短程皆宜）”定位重构、内嵌 Web UI 与 Nano Banana 案例宣传片方案
 
 ## Recall
 
-- **用户原始要求与校准**：
-  1. “好了，接下来继续推敲营销页，当前时期，用户想要知道的是如何解决传统harness难以解决的无人值守交付质量的问题。你所强调的几个小时，什么case都不能一眼打动用户，要从真实的痛点切入问题，再给案例，再把webUI嵌入到网页上让用户感受。也就是不要自说自话，要从用户的角度出发想他们需要什么”
-  2. “也不是无人值守这一个点，也不是就得这么宣传，你帮我调查市场，帮我想想”
-  3. 在完成四大市场阵营（编程 CLI/IDE Agent、开源本地个人助理、云端通用成品 Agent、多 Agent SDK）调研与三条定位路线对比后，用户确认：**“方向1稍微靠谱点”**（即以 **“告别给 AI 半成品返工 · 自带独立挑刺验收的本地全成品交付工作台”** 为主轴，克制务实，不吹嘘空洞指标）。
-- **核心交付目标与验收指标**：
-  1. **定位去自嗨、讲用户听得懂的真实价值（方向 1 深化）**：
-     - 彻底移除首屏炫耀“6 小时 31 分 / 3.12 亿 Token”的自说自话叙事。
-     - 正面击中当前 AI 工具用户最普遍的日常痛点：**普通 AI 给你半成品草稿让你花两小时返工（单 Agent 既写代码又自己判卷、弱化测试凑通过、长对话忘约束、图表漂亮却写死假数据）**。
-     - 清晰亮出 OpenCorvus 的三大差异化支柱：
-       1) **干活与验收物理分家**（独立子 Agent 跑真测试、看真截图、查真出处，缺陷原路打回重修）；
-       2) **全链路完整成品交付**（不止改代码 Diff，还能同源交付可运行应用、带原生实时公式的 Excel `.xlsx`、汇报 `.pptx`、出版级 `PDF` 与可溯源报告）；
-       3) **100% 开源本地优先 + 18+ 模型按角色自由混搭**（MIT 协议、OS 沙箱与隔离 Git Worktree 保护私有代码与数据，强推理模型管架构与审计、高性价比/本地模型跑并发执行，拒绝云端黑盒扣积分与单一厂商锁死）。
-  2. **“Show, Don't Tell”——首屏正下方（第 2 屏 `#webui`）直接嵌入可交互的 `v0.2` OpenCorvus Web UI**：
-     - 1:1 还原 `v0.2.0-beta` 极简黑白单色工作台（亮暗双主题联动、无角色头部对话流、去外框内联 `icon + subagent` 芯片、零重排工作区环境浮层、右侧三标签停靠栏、底部输入胶囊）。
-     - 左侧边栏内置 **4 类高代入感真实场景会话**（覆盖开发者、独立产品构建者、数据/金融分析、深度调研写作）：
-       - `后端日常研发`：支付回调幂等重构（14/14 单测已绿，独立 `code-reviewer` 揪出 64 并发双扣款竞态 `PAY-RACE-02` 打回重修）；
-       - `产品从 0 到 1`：一份规格直出 104 KB 可玩游戏（`qa-visual-reviewer` 结合 46 项单测与 Chrome 真实截图揪出 4 处交互缺陷并自动闭环，右侧可直接点开在线试玩）；
-       - `数据与 Office 汇报`：跨资产量化分析与投委会材料（`adversarial-risk-auditor` 拦截 `MR-GOV-01` 样本窗口泄漏，确保网页看板、98 公式 Excel 与 PPTX 数字逐位一致）；
-       - `深度调研与写作`：系统技术白皮书（`fact-check-auditor` 拦截行号漂移与越界结论，封版 19 页 PDF 与 9,061 条可点击溯源网页）。
-     - 支持切换会话、展开工具步骤、点击任意轮次独立子 Agent 芯片查看右侧拦截报告、切换 `独立质检 / 返工 Diff / 已验真产物`、打开右上角 `🎛️` 工作区环境浮层、以及在底部一键或自由输入体验 **中途插话加约束（Mid-Run Steer）**。
-  3. **第 3 屏痛点机制拆解（`#horizon`）+ 第 4 屏在线成品验货台（`#gallery`）+ 第 5 屏四大阵营清晰选型对比（`#why-opencorvus`）与快速上手（`#start`）**：
-     - 在 `OcCaseGallery.astro` 每个案例顶部增加醒目的 **「中途挑刺拦截与自愈实录」** 三栏条带（`单 Agent 易漏隐患` → `独立子 Agent 实测拦截` → `可在线自验成品`），让案例服务于“交付质量可信”而非“时长炫技”。
-  4. **严格合规验证**：
-     - 完整支持 `zh-CN` 与 `en` 双语、Light 与 Dark 双主题；保留 `[data-oc-download]` 下载契约及 `landingCopy` 共享字段（`benchmark`、`compose`）。
-     - 禁止任何 UI（User Interface，用户界面）自动化测试；使用 Node.js 启动可见 Chromium（`headless: false`）在桌面视口逐屏真实交互、截图并人工审阅。
-- **已读资料与市场/全仓核查**：
-  - 2025–2026 市场调研覆盖 `Claude Code`、`OpenAI Codex`、`Cursor Background Agents`、`Cline`、`OpenClaw`、`Goose`、`Manus`、`Devin`、`OpenHands`。
-  - 已核查仓库文件：`specs/current/architecture/public-website.md`、`packages/web/src/components/{OcLanding,OcHeader,OcCaseGallery}.astro`、`packages/web/src/content/{landing-copy,case-gallery}.ts`、`packages/web/src/styles/tokens.css`、`expert-squads/builtin/*`（115+ 内置专家团）、`packages/web/package.json`、`packages/web/test/*`。
+- **用户原始要求演进与最新指令（最高优先级）**：
+  1. 初始探索：从用户真实痛点切入，嵌入 Web UI（Web User Interface，网页用户界面）让访客直接感受，结合真实案例展示。
+  2. 视频与发布指令：“帮我用nano banana做宣传视频，结合case做，上传到youtube” → 语种与可见性确认：**“中文，公开可见”**。
+  3. **核心定位口径重做指令（最新权威口径）**：**“我要改口径，强调本地数据安全的工作和编码助手，适合长短程任务，重做营销口径”**。
+- **最新冻结的核心定位与三大价值支柱**：
+  - **一句话主定位**：
+    - `zh-CN`：**本地数据安全的工作与编码助手 —— 短任务秒回即办，长任务闭环交付。**
+    - `en`：**The local, data-safe work & coding assistant — instant for everyday tasks, reliable for multi-hour delivery.**
+  - **支柱 1 · 本地数据安全与模型自主（Local Data Security & Model Freedom）**：
+    - 代码仓库、内部表格、合同文档与对话记忆 **100% 存储在用户本机**（本地文件系统 + 本地 SQLite），绝不强制上传第三方云端虚拟机。
+    - 内置 OS（Operating System，操作系统）级工作区写沙箱与隔离 `Git Worktree`，严格限制越界写入；支持接入 **内网私有网关 / Ollama / vLLM 本地离线大模型** 或 `87` 家主流模型自有 API Key（Application Programming Interface Key，应用程序接口密钥），MIT 开源协议代码完全透明可审计。
+  - **支柱 2 · 工作与编码一体（Work + Coding in One Studio）**：
+    - 不只是程序员的终端命令行，也不只是只会聊天的网页框：既能深入本地代码库检索、重构、跑单测、审 Diff，也能直接读取本地业务数据生成**带原生动态公式的 Excel（`.xlsx`）、可编辑汇报 PPTX、Word（`.docx`）与出版级 `PDF`**。
+  - **支柱 3 · 长短程任务皆宜（Short-Horizon Speed + Long-Horizon Closure）**：
+    - **短程日常（秒级～分钟级 · `Chat` 模式）**：随手查改一段私有代码、写个脚本、清洗一张敏感本地报表——零繁琐配置，流式即时响应。
+    - **长程攻坚（十分钟～数小时 · `Mission` & 专家团模式）**：复杂研发、应用从 0 到 1、深度投研或万字溯源报告，同一工作台无缝切换至 `Mission` 与 `122` 支即用型专家团——支持断点续跑、中途随时插话改需求（`Steer`）以及独立子 Agent 自动挑刺验收。
+- **验收指标**：
+  1. **官网全站口径重构（`zh-CN` & `en`，Light & Dark）**：
+     - 首屏（`#download`）、网页内嵌可交互 `v0.2` Web UI（`#webui`）、三大核心优势与痛点拆解（`#horizon`）、真实案例在线验货台（`#gallery`）、四类工具横评（`#why-opencorvus`）与快速上手（`#start`）全部对齐“**本地数据安全 × 工作与编码双栖 × 长短程皆宜**”新口径。
+     - 内嵌 `v0.2` Web UI 左侧提供 **2 个短程高频任务（短程编码秒修、短程本地敏感报表直出 Excel）+ 2 个长程闭环任务（长程全栈应用构建、长程数据投研与 Office 全套交付）**，右上角环境浮层直观展示**本地沙箱边界、数据不出机状态、离线/混合模型配置与隔离 Worktree**。
+     - 通过可见桌面 Chrome（`headless: false`）双语双主题交互截图人工复核，提交并推送触发 `opencorvus.com` 自动部署。
+  2. **Nano Banana + 真实 Case 中文宣传视频制作与 YouTube 公开上传**：
+     - 遵循 `expert-squads/builtin/product-video/skills/method/SKILL.md`：冻结分镜脚本与事实账本（Claim Ledger），使用内置 `image-generator`（Nano Banana）生成无伪字的电影级场景插画与 16:9 YouTube 封面底图；所有产品 UI、代码、数字、官方鸟形图标与三大在线 Case（《黑曜防线》60fps 实机、Meridian 量化终端与 628K 活公式 Excel、9,061 条可溯源交互论文）采用 `1920×1080` 确定性高清实录与后期排版。
+     - 中文自然神经网络配音（`edge-tts`）+ 中文字幕 + 温暖环境音乐床与操作交互音效（动态避让配音，响度标准化至 `-14 LUFS`），逐章抽帧用 `read_file` 人工核验画质与排版。
+     - 通过内置 `browser` 子 Agent 将验收通过的成片与高清封面上传至 **YouTube Studio**，按用户明确授权设置为 **公开可见（Public）** 并返回真实 YouTube 视频链接。
 
 ---
 
-## 一、市场定位与信息架构设计
+## 一、官网新口径信息架构（五屏结构）
 
-### 1. 核心价值主张（克制、具体、零浮夸）
-- **一句话定位**：
-  - `zh-CN`：**告别给 AI 半成品返工，在本地拿到经得起独立验收的完整交付。**
-  - `en`：**Stop cleaning up half-finished AI output. Get locally verified, ready-to-use deliverables.**
-- **为什么用户会立刻产生信任**：
-  1. 不吹“完全取代人类”或“跑了多少小时”，而是直指用户每天都在经历的痛点——**生成只要十分钟，收拾烂摊子两小时**。
-  2. 给出可感知的工程解法——**写的人无权自己判卷**，独立审计子 Agent 用真测试、真截图、真数据交叉核验把关，并且在第 2 屏直接把真实工作台摆出来让用户自己点。
+1. **第 1 屏 Hero（`#download`）**：
+   - **眉标**：`100% 本地数据安全 · 工作与编码一体 · MIT 开源`
+   - **主标题**：
+     - `zh-CN`：**本地数据安全的工作与编码助手，短程即办，长程闭环。**
+     - `en`：**Your local, data-safe work & coding assistant—built for quick tasks and deep runs.**
+   - **副标题**：代码仓库与敏感办公文件全程留在你的电脑上，支持本地离线模型与 87 家自有模型密钥。日常改码、写表、出文档秒级响应；遇到数小时复杂项目，无缝切入多角色协同与独立验收闭环。
+   - **右侧舞台卡**：直观对比同一工作台内的双轨体验——**`⚡ 短程 Chat（秒级～分钟）` → `🔒 本地 OS 沙箱与私有模型` → `🏁 长程 Mission（多步协同 + 独立验收）`**，配本地命令行一键启动页签。
+   - **底部四柱指标条**：
+     1. **`数据不出本机`**（OS 级沙箱 · 本地 SQLite · 支持离线与内网模型）
+     2. **`工作 + 编码`**（改代码、跑测试，或直出活公式 Excel / PPTX / PDF）
+     3. **`短长程一体`**（1 分钟随手问答与数小时多专家团攻坚同台切换）
+     4. **`87 家模型 · 122 专家团`**（MIT 开源透明，零云端月租与厂商锁死）
 
-### 2. 首页五段式漏斗（Show First, Explain Second, Prove Third）
-1. **`#download` 首屏（Hero）**：
-   - 左侧：价值主张标题 + 直指“单 Agent 自判卷/忘约束/假数据”的精炼副标题 + 原生客户端下载按钮 `[data-oc-download]` + **「在网页直接体验工作台 ↓」**（锚定 `#webui`）+ 4 项差异化事实胶囊（`执行与验收分家`、`代码 + Office 全成品`、`100% 开源本地沙箱`、`18+ 模型按角色混搭`）。
-   - 右侧：**「一次交付里的独立挑刺闭环」** 三态可视化拆解卡（① 初稿完成但藏着隐患 → ② 独立子 Agent 实测拦截打回 → ③ 自动修复并复验封版）+ 一键 CLI（Command-Line Interface，命令行界面）安装切换框。
-2. **`#webui` 网页内嵌可交互 `v0.2` 工作台（`OcEmbeddedWorkbench.astro`）**：
-   - 紧接首屏正下方，零安装提供 4 个跨场景实跑会话切换、子 Agent 拦截详情检视、返工 Diff、在线成品直达链接、右上角工作区隔离浮层与底部中途插话引导（Steer）。
-3. **`#horizon` 三大真实痛点与根治机制**：
-   - 痛点 1：**自己批改自己作业，遇难就糊弄交卷** → 执行者与独立验收子 Agent 上下文隔离 + 失败原路打回。
-   - 痛点 2：**只会改代码片段，或只给满是硬编码的“漂亮样板间”** → 本地真实工具链直出代码、可交互网页、原生动态公式 Excel、PPTX 与出版级 PDF，多端数据同源校验。
-   - 痛点 3：**长跑遗忘初始要求、云端黑盒烧钱且锁死单一模型** → 验收契约固定于 `system[0]` 前缀 + 隔离 Git Worktree + SQLite 断点续跑 + 18+ 模型按角色混搭。
-4. **`#gallery` 在线成品验货台（`OcCaseGallery.astro`）**：
-   - 突出“自己点开成品验货”，每张案例卡前置展示 **「单 Agent 易漏隐患 → 独立验收中途拦截 → 零补丁在线成品」**。
-5. **`#why-opencorvus` 四类工具选型对比 & `#start` 三步快速上手**：
-   - 客观对比 `IDE 编程助手 (Cursor / Claude Code)`、`云端通用 Agent (Manus / Devin)`、`开源个人助理 / DIY 框架 (OpenClaw / LangGraph)` 与 `OpenCorvus`。
+2. **第 2 屏 网页内嵌可交互 `v0.2` Web UI（`#webui`）**：
+   - 左侧四大真实交互场景，覆盖**短程**与**长程**、**编码**与**日常工作**：
+     1. `⚡ 短程编码 · 45s`：**私有仓库鉴权 Bug 秒级定位与修复**（接入内网/本地模型，代码零外传，秒出补丁并跑通单测）。
+     2. `⚡ 短程办公 · 2m`：**本地敏感财务 CSV 清洗直出活公式 Excel + 汇报页**（原始经营数据不上传任何第三方 SaaS（Software as a Service，软件即服务），本机直接生成可重算 `.xlsx` 与 `.pptx`）。
+     3. `🏁 长程研发 · 38m`：**支付回调幂等重构与独立并发压测验收**（切入隔离 `Git Worktree`，`code-reviewer` 揪出并发竞态自动打回修复，支持中途 `Steer` 插话加约束）。
+     4. `🏁 长程跨界交付`：**从 104 KB 在线可玩应用到 628K 活公式量化投研全套材料**（展示复杂任务的多角色分工与多端数据同源校验，右侧直接点开在线成品）。
 
----
+3. **第 3 屏 核心优势拆解（`#horizon`）**：
+   - **01 · 本地数据安全不是口号**：私有源码、财务明细、客户资料留在本地硬盘；OS 写沙箱锁死越界目录，支持 Ollama / vLLM / 企业内网网关，断网也能查历史、续进度。
+   - **02 · 编码与日常办公不再割裂**：左边审代码 Diff、跑终端测试，右边同源生成原生公式 Excel、可编辑 PPTX 与出版级 PDF——研发、产品、财务分析与调研写作共用一个工作台。
+   - **03 · 短任务不重，长任务不崩**：小事不用走繁琐流程，打开即问即改；大事把目标与验收底线钉入持久状态，由独立验收子 Agent 替你挑刺把关，告别越跑越偏与半成品返工。
 
-## 二、文件改动清单与兼容性保障
+4. **第 4 屏 真实成品在线验货台（`#gallery`）**：
+   - 展示在同一本地底座跑出的三套高复杂度公开可验成品（Meridian 在线量化终端 + 628K 公式 Excel + 15 页 PPTX、《黑曜防线》104 KB 零依赖游戏、9,061 条出处可点击的系统论文），证明“短任务顺手、长任务上限极高”。
 
-- `packages/web/src/content/embedded-webui.ts`（新增）：4 大场景完整中英双语内嵌工作台数据。
-- `packages/web/src/components/OcEmbeddedWorkbench.astro`（新增）：1:1 `v0.2` 极简黑白单色可交互工作台组件，严格同步亮暗双主题 CSS（Cascading Style Sheets，层叠样式表）令牌。
-- `packages/web/src/content/landing-copy.ts`（修改）：更新首屏、痛点诊断、四列选型对比与快速开始文案；保留 `benchmark` 与 `compose` 契约供博客和评测页复用。
-- `packages/web/src/components/OcLanding.astro`（修改）：调整为 `Hero → 内嵌交互式 Web UI (#webui) → 真实痛点与机制 (#horizon) → 在线成品验货台 (#gallery) → 选型对比 (#why-opencorvus) → 快速上手 (#start)`，保留全部 `[data-oc-download*]` 属性与平台识别逻辑。
-- `packages/web/src/content/case-gallery.ts` & `packages/web/src/components/OcCaseGallery.astro`（修改）：更新案例展台导语并新增 `qualityCatch` 三栏质量拦截实录。
-- `packages/web/src/components/OcHeader.astro`（修改）：导航栏提供 `在线体验 Web UI (#webui)`、`为什么需要独立验收 (#horizon)`、`成品验货 (#gallery)`、`文档`、`专家团市场`、`博客`。
-- `specs/current/architecture/public-website.md`、`specs/README.md`、`specs/records/2026-12/README.md`（修改）：同步最新官网信息架构与索引。
+5. **第 5 屏 四类工具选型横评（`#why-opencorvus`）与快速上手（`#start`）**：
+   - 从 **本地数据隐私**、**工作 + 编码覆盖面**、**短程体验 vs 长程可靠性**、**模型自由度与成本** 四个维度客观对比 `云端办公/通用 Agent`、`单一编程 CLI / 插件`、`轻量个人助理 / SDK` 与 `OpenCorvus`。
 
 ---
 
-## 三、验证与验收步骤
+## 二、Nano Banana + 真实案例中文宣传片制作方案（YouTube 公开版）
 
-1. 运行 `bun run check:architecture-index`、`bun run docs:check`、`bun run script/secret-scan.ts`。
-2. 运行 `bun run --cwd packages/web check`、`bun run --cwd packages/web test:web`、`bun test packages/web/test/document-language.test.ts packages/web/test/first-result-download.test.ts`。
-3. 运行 `bun run --cwd packages/web build` 与 `bun run --cwd packages/web runtime:smoke` 验证生产打包与服务端运行健康检查。
-4. 使用 Node.js 启动可见 Chromium（`headless: false`，`1440×900`）访问本地服务 `/zh-cn/` 与 `/`，在 Light / Dark 双主题下逐屏截图，并真实点击内嵌 Web UI 的会话切换、子 Agent 芯片、Diff/产物标签页、`🎛️` 环境浮层与中途 Steer 输入，逐张读取截图人工复核视觉质感与排版。
-5. 创建干净提交，合并 `origin/main` 后推送，并核验 `deploy-opencorvus-com.yml` 线上自动部署闭环。
+### 1. 成片规格与冻结事实账本（Claim Ledger）
+- **规格**：`1920×1080`（16:9），`30 fps`，H.264 高码率视频 + `48 kHz` 立体声 AAC 音频（`-14 LUFS` 响度），总时长约 `95–105 秒`，中文配音 + 清晰嵌入式字幕。
+- **事实边界（严格核对自仓库真实资产）**：
+  - 许可证与隐私：MIT 开源，本地 SQLite 存储与 OS 级沙箱，支持 `87` 家模型服务商及本地离线模型，`122` 支官方签名专家团。
+  - 案例 1（《黑曜防线》）：单份规格本地构建 `104 KB` 零外部依赖战术游戏，`46/46` 确定性测试（`1,513` 次断言）+ `22` 张可见 Chrome 截图复核。
+  - 案例 2（Meridian Systematic）：`14` 只跨资产 ETF 十年日频数据，`449 KB` 零 CDN（Content Delivery Network，内容分发网络）交互终端、`628,442` 条活公式 Excel、`15` 页投委会 PPTX，独立审计拦截 `MR-GOV-01` 跨折泄漏并诚实给出 `DO NOT ALLOCATE`。
+  - 案例 3（交互式系统论文）：`19` 页 TeX Live 双栏 PDF + `6.39 MB` 交互网页，`9,061` 条可点击溯源主张，`13/13` 独立审稿意见闭环。
+
+### 2. 六幕分镜与 Nano Banana 资产结合表
+
+| 幕次 | 时码 | 画面组成（Nano Banana 无字插画 + 真实工作台/案例高清动态实录） | 中文配音核心叙事 |
+| :--- | :--- | :--- | :--- |
+| **第 1 幕：痛点切入** | `00:00–00:13` | **Nano Banana 镜头 1**（深夜办公桌前，一边是云端上传隐私警告弹窗，一边是散落的代码与表格工具割裂画面，叠印清晰大字标题，右上角官方鸟标水印） | 想用 AI 提效，却不敢把公司私有代码和敏感表格传上云端？写代码一个工具、做报表换另一个工具，短任务来回粘贴，长任务越跑越偏。 |
+| **第 2 幕：本地安全底座** | `00:13–00:27` | **Nano Banana 镜头 2**（本地加密安全工作舱视觉过渡）→ 切入 **`v0.2` 工作台实录**：展开右上角本地工作区环境浮层（`OS 级沙箱 · 隔离 Git Worktree · 本地/私有模型直连`） | 认识 OpenCorvus：装在你自己电脑里的开源工作与编码助手。代码、财报和历史记录百分百留在本机，支持本地离线大模型与八十七家模型自由混搭。 |
+| **第 3 幕：短任务秒回即办** | `00:27–00:44` | **`v0.2` 工作台双栏快切实录**：左侧 45 秒定位修复私有仓库鉴权 Bug；右侧 2 分钟清洗本地敏感业务 CSV，直出原生可重算公式 Excel 与汇报幻灯片 | 日常短任务，打开即问即办：随手查改私有代码、跑通单测，或者把本地敏感业务表一键整理成带动态公式的 Excel 和 PPT，零云端上传，秒级响应。 |
+| **第 4 幕：长任务闭环与独立挑刺** | `00:44–00:59` | **`v0.2` 工作台长程实录**：无缝切入 `Mission` 模式，展示独立 `code-reviewer` 拦截并发双扣隐患自动打回重修 + 底部 `Steer` 中途平滑补需求 | 遇到复杂长任务，不用换工具：同台切入 Mission 与一百二十二支专业专家团。干活与独立验收物理分家，发现隐患当场打回重修，中途还能随时插话改需求。 |
+| **第 5 幕：三大真实 Case 实机验货** | `00:59–01:26` | **三大真实在线成品 `1080p` 实机动态连击**：①《黑曜防线》60fps 炸桥改道实机画面；② Meridian 量化终端实时拖动滑块重算 + 62.8 万活公式 Excel；③ 交互式论文点击主张芯片直达源码行号 | 看看它在本地真实交出的硬核成果：从一份文档直出 104 KB 可玩战术游戏；拦截样本泄漏、同步产出在线量化终端与六十二万条活公式 Excel；再到九千零六十一条主张逐句绑定源码出处的出版级论文。 |
+| **第 6 幕：Nano Banana 品牌收束** | `01:26–01:38` | **Nano Banana 镜头 3**（干净现代的单色工作室光影底板）+ 确定性水平居中排版：OpenCorvus 官方鸟标、字标、`本地数据安全的工作与编码助手`、`opencorvus.com`、`github.com/yangheng95/opencorvus` | 本地数据安全，短任务顺手，长任务靠谱。立即访问 opencorvus.com 免费下载，或查看 GitHub 开源仓库。 |
+
+- **YouTube 高点击率 16:9 封面（Thumbnail）**：由 Nano Banana 生成高对比度科技工作室背景底图，后期叠印官方鸟形 Logo 与醒目大字 **`本地数据安全 · 工作与编码全能`** / **`短任务秒办 · 长任务闭环`**。

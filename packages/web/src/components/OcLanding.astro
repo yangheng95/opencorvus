@@ -322,14 +322,14 @@ const formatMetricValue = (raw: string) =>
 
   <section class="oc-section oc-anchor" id="start">
     <div class="oc-container">
-      <p class="oc-eyebrow">{zh ? "立即上手" : "Get started"}</p>
-      <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "拿手头最怕返工的一件事试一次" : "Try it on one real job you hate reworking"}</h2>
-      <p class="oc-text-body oc-text-description oc-section-lead">{zh ? "接上你已有的任意模型 API Key 或本地模型，选定目录与验收要求，看着独立审计替你把关到最后一刻。" : "Connect your own model keys or local models, point OpenCorvus at a workspace, set the acceptance rules, and let independent verification hold the line."}</p>
+      <p class="oc-eyebrow">{zh ? "立即在本地开始" : "Get started locally"}</p>
+      <h2 class="oc-text-h1 oc-cjk-spacing">{zh ? "数据留在自己电脑上，从小事到大事随时开干" : "Keep your data on your machine—start with a 1-minute task today"}</h2>
+      <p class="oc-text-body oc-text-description oc-section-lead">{zh ? "接入本地离线模型（Ollama / vLLM）或你已有的模型 API Key，打开任意代码目录或办公文件夹，短任务即问即办，长任务稳步闭环。" : "Connect a local offline model (Ollama / vLLM) or your own API keys, open any repo or document folder, and move effortlessly from quick daily errands to multi-hour missions."}</p>
       <div class="oc-btn-group oc-reading-links">
         <a class="oc-btn oc-btn-primary oc-btn-m" href={publicPath(locale, "/start/quickstart/")}>{zh ? "3 分钟快速开始" : "3-Minute Quickstart"}</a>
         <a class="oc-btn oc-btn-secondary oc-btn-m" href={publicPath(locale, "/market/")}>{zh ? "浏览即用型专家团" : "Browse Expert Squads"}</a>
       </div>
-      <p class="oc-text-xs oc-text-description oc-reading-links">{zh ? "100% 本地运行：代码与文件保留在你的设备上，关键写权限与发布动作始终由你掌控。" : "Runs locally on your machine: code and files stay on your hardware, and irreversible actions remain under your control."}</p>
+      <p class="oc-text-xs oc-text-description oc-reading-links">{zh ? "100% 本地优先：源码、办公表格与对话历史保存在你的设备上，目录写沙箱与发布权限始终归你掌控。" : "100% local-first: repositories, spreadsheets, and session history stay on your hardware under OS sandbox boundaries you control."}</p>
     </div>
   </section>
   <section class="oc-section-tight" id="reading">
