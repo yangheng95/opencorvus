@@ -1086,7 +1086,10 @@ export namespace Message {
     // Resolve and integrity-check every attachment before consulting provider
     // capability. This makes unsupported transports observable without letting
     // missing or corrupt evidence masquerade as a harmless provider omission.
-    const resolvedAttachments = await Promise.all(rawAttachments.map(resolveToolResultAttachment))
+    const resolvedAttachments = await Promise.all(rawAttachments.map(async (value, index) => ({
+      ...await resolveToolResultAttachment(value),
+      ordinal: index + 1,
+    })))
     const textAttachments = resolvedAttachments.filter((attachment) =>
       mediaInputModality(attachment.mime) !== "image" && isDecodableText(attachment.mime, attachment.filename),
     )
@@ -1154,9 +1157,24 @@ export namespace Message {
       ),
     )
     const attachmentParts = encodedAttachments.flatMap((entry) => entry.parts)
-    const imageNotes = encodedAttachments
-      .map((entry) => entry.note)
-      .filter((note): note is string => typeof note === "string" && note.length > 0)
+    // A failed image contributes zero pixels, a long one can contribute
+    // several panels, and image-data carries no filename. Bind positions
+    // after encoding, outside the cache shared by reordered replays.
+    const imageNotes: string[] = []
+    let nextImage = 1
+    for (const [index, entry] of encodedAttachments.entries()) {
+      const { attachment, transport } = transports[index]!
+      if (transport.contentType !== "image-data") continue
+      if (rawAttachments.length > 1) {
+        const count = entry.parts.length
+        const range = count === 0 ? "unavailable" : count === 1 ? `image ${nextImage}` : `images ${nextImage}-${nextImage + count - 1}`
+        const name = attachment.filename ? ` ${JSON.stringify(attachment.filename)}` : ""
+        const ref = attachmentNameFromUrl(attachment.safeReference) ? `; ref=${attachment.safeReference}` : ""
+        imageNotes.push(`[model-image-input] Tool attachment ${attachment.ordinal}${name} -> ${range}${ref}`)
+        nextImage += count
+      }
+      if (entry.note) imageNotes.push(entry.note)
+    }
     const baseText =
       typeof outputObject.text === "string"
         ? outputObject.text

@@ -67,6 +67,7 @@ describe("tool-result attachment provider projection", () => {
         expect(text.text).toContain(attempt)
         expect(text.text).toMatch(/Image unavailable.*export\.png/)
         expect(text.text).toMatch(/Image unavailable.*label\.png/)
+        expect(text.text).toContain('Tool attachment 4 "map.jpg" -> image 2')
         expect(output.value.flatMap((part) => part.type === "image-data" ? [[part.mediaType, Buffer.from(part.data, "base64")]] : []))
           .toEqual([["image/png", orange], ["image/png", blue]])
       }
@@ -103,6 +104,28 @@ describe("tool-result attachment provider projection", () => {
     ])
   })
 
+  test("duplicate names retain original tool positions across text, missing pixels and a reordered replay", async () => {
+    const photo = async (background: string) => {
+      const bytes = await sharp({ create: { width: 16, height: 16, channels: 3, background } }).png().toBuffer()
+      return { mime: "image/png", filename: "ticket.png", url: `data:image/png;base64,${bytes.toString("base64")}` }
+    }
+    const blue = await photo("#0000ff")
+    const orange = await photo("#ff8000")
+    const broken = { ...blue, url: "data:image/png;base64,YnJva2Vu" }
+    const note = { mime: "text/plain", filename: "memo.txt", url: "data:text/plain;base64,bWVtbw==" }
+    for (const [first, second] of [[blue, orange], [orange, blue]] as const) {
+      const result = await Message.toolResultToModelOutput({ attachments: [first, broken, note, second] }, openAIModel)
+      if (result.type !== "content") throw new Error("Expected the original tool images")
+      const [text, ...images] = result.value
+      if (text?.type !== "text") throw new Error("Expected an image order map")
+      expect(text.text).toContain('Tool attachment 1 "ticket.png" -> image 1')
+      expect(text.text).toContain('Tool attachment 2 "ticket.png" -> unavailable')
+      expect(text.text).toContain('Tool attachment 4 "ticket.png" -> image 2')
+      expect(images.map((part) => part.type === "image-data" && part.data))
+        .toEqual([first, second].map((item) => item.url.split(",")[1]))
+    }
+  })
+
   test.each([true, false])("long images preserve ordered overlapping regions and the following attachment (vertical=%s)", async (vertical) => {
     const width = vertical ? 768 : 6144
     const height = vertical ? 6144 : 768
@@ -125,6 +148,8 @@ describe("tool-result attachment provider projection", () => {
     const [note, ...images] = output.value
     if (note?.type !== "text") throw new Error("Expected presentation note")
     expect(note.text).toContain(vertical ? "top to bottom" : "left to right")
+    expect(note.text).toContain('Tool attachment 1 "report.png" -> images 1-4')
+    expect(note.text).toContain('Tool attachment 2 "report.png" -> image 5')
     const colors = await Promise.all(images.map(async (image) => {
       if (image.type !== "image-data") throw new Error("Expected image data")
       const { data, info } = await sharp(Buffer.from(image.data, "base64")).raw().toBuffer({ resolveWithObject: true })
