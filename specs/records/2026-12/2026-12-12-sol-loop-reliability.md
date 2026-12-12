@@ -145,3 +145,11 @@
 
 - 真实任务停止、接管后继续回答两个分支已通过。再用引擎的原始停止要求和停止完成事件构造上个进程已完成停止、尚存待答交互的记录，恢复分支实测错误地返回 retainedRecoverableQuestions。核对 findAgentCoordinationActionsByIDs 与 actionRowFromArtifact，批量路径只取 currentTaskIngressEpoch，单条和结果写入额外检查停止完成时间。同一代次停止时，批量恢复认定可继续的根因在此。检索全部调用和 task-stop-fence、dispatch-lineage、待处理请求计数。统一协作请求、动作、结果及分页恢复的代次与停止判定，每页每个任务只读取一次边界；在原绑定检查后再决定恢复、关闭或报告无法核对。
 - 第九轮结果：7 个文件共 45 项通过。包括真实恢复工具在接管前丢失执行权、重试与另一个等待者接收同一真实答复、整项停止、上一进程已提交停止记录、原问题正式关闭及其协议摘要。后端类型、文档、架构索引和模块拓扑通过。可见隔离 north-lab 的 M11 由 gpt-6.2-sol 在 Mission 主会话中直接提问，手动停止后问题关闭，输入以 aborted 终止。该实机案例只验证 Mission 入口，固定协作动作由引擎恢复检查器验证。排队消息仍在，但页面缺少恢复操作，另列第十轮。
+
+## 第十轮 Recall 与实施方案
+
+- 用户要求开放式持续真实执行、可靠循环和可用界面。按 03-control、07-panel、12 月 11 日会话队列设计、12 月停止与本记录第 4、8、9 轮复核。未委托。M11 使用 north-lab、Work · Mission、真实 openai/gpt-6.2-sol。提问中追加只读范围指令，停止后问题和运行标记已消失，队列一条只剩编辑和删除，多分钟保持不变。服务 /session/.../inbox 原 revision 1、原输入仍在，parked 与 capabilities.resume 均为真。切换会话后重新打开立即出现 Paused 和 Resume all。只有重新取得服务快照才纠正。
+- 日志 11:21:40.342 UTC 精确指出 session.inbox.updated 在会话 n8WHK5 发布时原实例租约已关闭。已搜索 SessionPrompt 生命周期、SessionLoop 进入、正常与异常退出、待机重入、InboxRunner、ConversationTurnAdapter、用户提示/任务/侧聊/任务编排、Mission 停止入口、SessionMirror、快照、事件和 QueueDock。Session 与 Mission 都可接收队列；普通会话 abortSession 还在控制请求下重复发布视图，掩盖了共享退出钩子在执行活动释放后使用原请求上下文的问题。Task 根不是普通双车道输入。相同 revision 合法，前端允许接收。仅前端强制重读不解决其他实时订阅者的问题。
+- 方案：使用现有实例生命周期重入原项目，以有待处理项或未释放领取为条件，在有效作用域内恢复失主条目、兑现显式唤醒或发布真实可用状态。保留空队列的唤醒清理，不把较新的活动轮次强制写成暂停。不要阻塞无队列的普通退出；停止重试、服务重启与切换后以原始事实恢复。以真实总线、短期请求结束、当前消息身份和新轮次为验收。可见页面重复 Mission 停止并在不切换页面时验证恢复按钮，确认同一消息只执行一次。
+- 切回原会话后手动恢复 M11，只读了两个文件并给出结论；但协议序号 8 的 mission.execution.closed 后，序号 9 起新输入已有多次 streaming 和 idle，期间缺少新的 mission.execution.opened。已检索 inbox-admission、inbox-runner、session 路由和 execution-closure。普通 Session 驱动直接物化排队消息，未建立相应 Mission 执行事实。将独立复核显式恢复与新入队、预占、关闭、重放、首次输入及新任务权限的一致性。不能以收到模型回复作为已修复的证据。
+- 第十轮实测结果：修复前短期原请求退场后 assistant 与 mission 的真实总线订阅均收到空数组。修复后两个入口都收到同 revision、同条目、可恢复的暂停视图。活跃状态、真实传输路由、双车道收件箱三份检查共 13 项、后端类型、文档、架构索引和模块拓扑通过。M12 在原页面收起问题、排队三秒核验后停止，停留原会话即可看到 1 queued、Paused、Resume all 和逐条执行控件，日志确认同一会话更新事件发布。暂停时直接追加“仅回复编号”，页面报 Delivery not confirmed，详情为接口 409、要求走 mission.wake，原队列仍是 revision 4 一条，输入原文保留。与 M11 的缺失开启记录一并进入下一轮。

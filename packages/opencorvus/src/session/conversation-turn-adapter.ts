@@ -8,6 +8,7 @@ import {
 import type { Config } from "@/config/config"
 import { ConversationCapability } from "@/conversation/capability"
 import { missionVisibleExpertSquadIDs, requireMissionSession } from "@/mission/session"
+import { InstanceLifecycleContext } from "@/project/instance-lifecycle-context"
 import type { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
@@ -78,16 +79,28 @@ export async function tryAdmitNextStepInbox(input: {
   return Boolean(steeredBatch)
 }
 
-export function settleInboxOnLoopExit(input: {
+export async function settleInboxOnLoopExit(input: {
   session: Pick<Session.Info, "id" | "kind">
   directory: string
-}): void {
+}): Promise<void> {
   if (!isInboxEligibleSession(input.session)) return
-  SessionInbox.recoverDeadOwnerClaim(input.session.id)
-  const replayed = SessionInbox.replayPostCancelWakeIfLatched(input.session.id, input.directory)
-  if (!replayed && SessionInbox.hasPending(input.session.id)) {
-    SessionInbox.publishCurrentView(input.session.id, { activeExecution: false })
+  const sessionID = input.session.id
+  const inbox = SessionInbox.state(sessionID)
+  if (!inbox.activeClaim && !inbox.nextTurn.length && !inbox.nextStep.length) {
+    SessionInbox.clearPostCancelWakeLatch(sessionID)
+    return
   }
+  // The turn's serving lease ends before this detached finalizer runs.
+  // Publish under the original project and observe any successor on re-entry.
+  await InstanceLifecycleContext.use().reenter({
+    directory: input.directory,
+    admission: "identity",
+    fn: () => {
+      SessionInbox.recoverDeadOwnerClaim(sessionID)
+      const replayed = SessionInbox.replayPostCancelWakeIfLatched(sessionID, input.directory)
+      if (!replayed && SessionInbox.hasPending(sessionID)) SessionInbox.publishCurrentView(sessionID)
+    },
+  })
 }
 
 export async function resolveMissionSearchAuthority(sessionID: string): Promise<{

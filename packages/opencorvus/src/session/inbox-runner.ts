@@ -224,7 +224,7 @@ export namespace SessionInboxRunner {
       handle: "session.abort",
     })
     SessionInbox.recoverDeadOwnerClaim(input.session.id)
-    const view = SessionInbox.publishCurrentView(input.session.id, { activeExecution: false })
+    const view = SessionInbox.publishCurrentView(input.session.id)
     return { aborted: true, view }
   }
 

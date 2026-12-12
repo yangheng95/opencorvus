@@ -1863,7 +1863,7 @@ export namespace SessionLoop {
         try {
           if (s?.abort.signal === abort) await finish(sessionID, abort, directory)
           SessionRuntimeContractStore.settleConsumedWake(sessionID)
-          settleInboxOnLoopExit({ session, directory })
+          await settleInboxOnLoopExit({ session, directory })
         } catch (error) {
           SessionRuntimeContractStore.failConsumedWake(sessionID, error)
           log.error("session prompt resources failed to settle", {
