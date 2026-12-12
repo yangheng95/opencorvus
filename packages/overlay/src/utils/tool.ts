@@ -416,6 +416,7 @@ const TOOL_PRESENTATIONS: { names: string[]; icon: IconName; label: string }[] =
   { names: ["work_artifact_validate"], icon: "file-document", label: "tool.action.work_artifact_validate" },
   { names: ["work_artifact_deliver"], icon: "file-document", label: "tool.action.work_artifact_deliver" },
   { names: ["bash", "shell_command", "run_command"], icon: "terminal", label: "tool.action.command" },
+  { names: ["run_script"], icon: "terminal", label: "tool.action.run_script" },
   { names: ["process"], icon: "terminal", label: "tool.action.process" },
   { names: ["grep", "search_code"], icon: "search", label: "tool.action.search_code" },
   { names: ["glob", "find_files"], icon: "folder-open", label: "tool.action.find_files" },
@@ -579,6 +580,14 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   const n = toolNameKey(name)
   const status = failure.cancelled ? "cancelled" : normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
+  if (n === "runscript") {
+    const description = singleLine(firstNonEmptyString(safeInput.description))
+    if (description) return description
+    const calls = safeState.metadata?.rpcCalls
+    return status === "completed" && Number.isSafeInteger(calls) && calls >= 0
+      ? tc("tool.script_call_count", calls, { count: calls.toLocaleString(localeTag()) })
+      : statusLabel
+  }
   if (n === "capabilitysearch" && status === "completed") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
     if (identity?.kind === "capability_search") {
@@ -877,6 +886,19 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
     commandExitCode,
     command: commandExitCode === undefined ? undefined : toolInputCommand(input),
   }
+}
+
+// Both card-tree readers use the same compact label. Plans have their own
+// progress row and structured output is a transport wrapper.
+export const TODO_TOOLS: ReadonlySet<string> = new Set(["todo", "todoupdate", "updateplan"])
+
+export function toolHitText(part?: { type?: string; tool?: string; state?: { input?: unknown; status?: string } }): string {
+  if (part?.type !== "tool" || typeof part.tool !== "string") return ""
+  const key = toolNameKey(part.tool)
+  if (!key || TODO_TOOLS.has(key) || key === "structuredoutput") return ""
+  if (part.state?.status === "pending") return displayToolLabel(part.tool)
+  const display = describeToolCall(part.tool, part.state?.input, part.state)
+  return [display.label, singleLine(display.detail)].filter(Boolean).join(t("card.meta_separator"))
 }
 
 export function describeToolPart(part: unknown, base = ""): ToolDisplayModel | null {

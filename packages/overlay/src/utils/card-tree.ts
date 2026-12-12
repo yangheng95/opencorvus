@@ -14,7 +14,7 @@ import type {
   BoundaryPart,
   ActivityCounts as StoreActivityCounts,
 } from "../store/card-tree"
-import { toolNameKey, displayToolDetail, isAgentDispatchTool } from "./tool"
+import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "./tool"
 import { extractTodos, summarizeTodos, type TodoSummary } from "./todos"
 import { isBoundaryMessagePart, isCardBodyMessagePart } from "./message-part"
 import { normalizeAgentRole } from "./message"
@@ -31,11 +31,6 @@ function shouldUseCachedStats(node: CardNode): boolean {
   if (!node) return false
   return node.subtreeCounts !== undefined
 }
-
-// Todo tools render a structured checklist; inline chips would hide the list,
-// and a collapsed completed card would hide the plan itself — so they stay
-// expanded regardless of completion status.
-const TODO_TOOLS = new Set(["todo", "todoupdate", "updateplan"])
 
 function isFinishedConversationStatus(status: CardStatus | undefined): boolean {
   return status === "completed" || status === "error" || status === "skipped"
@@ -249,27 +244,6 @@ interface LatestHit {
   time: number
   index: number
   text: string
-}
-
-// Internal-only tools whose tool name + state carry no operator-visible
-// signal. StructuredOutput is the Zod-call wrapper used for decompose /
-// architect; surfacing it as preview text produces "StructuredOutput:
-// Structured Output" — pure noise. Suppressed alongside TODO tools.
-const PREVIEW_SUPPRESS_TOOLS = new Set(["structuredoutput", "structured_output"])
-
-function toolHitText(part: any): string {
-  if (!part || part.type !== "tool") return ""
-  const name = String(part.tool || "").trim()
-  if (!name) return ""
-  const key = toolNameKey(name)
-  // Todo tools own a dedicated UI row; surfacing them here would steal
-  // attention from the actual work that happened around the plan.
-  if (TODO_TOOLS.has(key)) return ""
-  if (PREVIEW_SUPPRESS_TOOLS.has(key)) return ""
-  const state = part.state || {}
-  if (state.status === "pending") return name
-  const detail = displayToolDetail(name, state.input, state, "")
-  return detail ? `${name}: ${detail}` : name
 }
 
 function activityHitTime(part: any, label: string): number {

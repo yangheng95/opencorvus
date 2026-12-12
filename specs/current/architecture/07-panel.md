@@ -1150,6 +1150,12 @@ lossless ToolPayload disclosure, retaining exact original input/output, raw read
 copying and Part-owned expansion preferences. Unknown metadata keeps its ordinary
 presentation. This projection adds no persisted state, route or model-message content.
 
+Script activity uses the localized Tool action and its authored description.
+Without a description, completed scripts can report the observed tool call
+count and other states use their existing status. Original failures take
+precedence. Source code and results remain available through the Tool disclosure.
+Transient and cached card activity share one formatter.
+
 Scheduled-work summaries use the same bounded Tool identity for full and deferred
 Parts. Its action, authored name/ID and optional result count derive from the
 canonical input and structured output; list, history and event-list counts

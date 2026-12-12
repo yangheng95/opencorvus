@@ -1284,6 +1284,8 @@
   "tool.office.document": "Word 文档",
   "tool.office.presentation": "PowerPoint 演示文稿",
   "tool.action.command": "运行命令",
+  "tool.action.run_script": "运行脚本",
+  "tool.script_call_count": { "one": "调用工具 {{count}} 次", "other": "调用工具 {{count}} 次" },
   "tool.action.process": "后台进程",
   "tool.process.list_count": { "one": "{{count}} 个进程", "other": "{{count}} 个进程" },
   "tool.process.reading_output": "读取进程输出",

@@ -42,7 +42,7 @@
 // populated. The public collectors in `utils/card-tree.ts` keep a direct
 // recursive path for cards without cached aggregates.
 
-import { toolNameKey, displayToolDetail, isAgentDispatchTool } from "../utils/tool"
+import { toolNameKey, toolHitText, isAgentDispatchTool, TODO_TOOLS } from "../utils/tool"
 import { extractTodos } from "../utils/todos"
 import { timelineOrderKeyTime } from "../utils/timeline-order"
 import {
@@ -69,12 +69,7 @@ import {
 // These functions own the "what counts as an activity / preview hit / todo
 // hit" policy for a SINGLE node's own parts + toolPart. The recursive path
 // in `utils/card-tree.ts` serves transient cards; both must stay
-// byte-equivalent, which the cache-invariant test enforces by comparing
-// cached output to a recursive recomputation on the same fixture.
-
-const TODO_TOOLS = new Set(["todo", "todoupdate", "updateplan"])
-
-const PREVIEW_SUPPRESS_TOOLS = new Set(["structuredoutput", "structured_output"])
+// byte-equivalent and share the same tool activity formatter.
 
 function isSkillTool(key: string): boolean {
   return key === "skill" || /skill/.test(key)
@@ -106,19 +101,6 @@ function partText(part: any): string {
     return String(part.text || "").trim()
   }
   return ""
-}
-
-function toolHitText(part: any): string {
-  if (!part || part.type !== "tool") return ""
-  const name = String(part.tool || "").trim()
-  if (!name) return ""
-  const key = toolNameKey(name)
-  if (TODO_TOOLS.has(key)) return ""
-  if (PREVIEW_SUPPRESS_TOOLS.has(key)) return ""
-  const state = part.state || {}
-  if (state.status === "pending") return name
-  const detail = displayToolDetail(name, state.input, state, "")
-  return detail ? `${name}: ${detail}` : name
 }
 
 function extractTodoList(part: any): any[] | null {

@@ -1284,6 +1284,8 @@
   "tool.office.document": "Word document",
   "tool.office.presentation": "PowerPoint presentation",
   "tool.action.command": "Run command",
+  "tool.action.run_script": "Run script",
+  "tool.script_call_count": { "one": "{{count}} tool call", "other": "{{count}} tool calls" },
   "tool.action.process": "Background process",
   "tool.process.list_count": { "one": "{{count}} process", "other": "{{count}} processes" },
   "tool.process.reading_output": "Reading output",
