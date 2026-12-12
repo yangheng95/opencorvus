@@ -51,6 +51,7 @@ test("ordinary Question process recovery projects the complete current replyable
   }, 5)
   const children: any[] = []
   let allJoined = true
+  let completedSuccessfully = false
   async function run(mode: "crash" | "recover") {
     if (Date.now() + 60000 >= parentDeadlineAt) throw Error("Original parent close reserve reached")
     const startedAt = Date.now(),
@@ -103,8 +104,8 @@ test("ordinary Question process recovery projects the complete current replyable
       await fs.writeFile(path.join(evidence, `${mode}-stdout.log`), result.stdout)
       await fs.writeFile(path.join(evidence, `${mode}-stderr.log`), result.stderr)
       facts.receipt = result.receipt
-      facts.stdout = result.stdout
-      facts.stderr = result.stderr
+      facts.stdoutBytes = result.stdout.byteLength
+      facts.stderrBytes = result.stderr.byteLength
       await handle.settled
       await handle.outputSettled
       facts.physicalJoined = true
@@ -112,7 +113,14 @@ test("ordinary Question process recovery projects the complete current replyable
       facts.requestSettled = true
       allJoined = true
       if (result.receipt.exitCode !== (mode === "crash" ? 23 : 0)) {
-        console.error(JSON.stringify({ mode, receipt: result.receipt, stdout: result.stdout, stderr: result.stderr }))
+        console.error(
+          JSON.stringify({
+            mode,
+            receipt: result.receipt,
+            stdout: path.join(evidence, `${mode}-stdout.log`),
+            stderr: path.join(evidence, `${mode}-stderr.log`),
+          }),
+        )
       }
       return result.receipt.exitCode
     } finally {
@@ -213,6 +221,7 @@ test("ordinary Question process recovery projects the complete current replyable
     expect([...live.values()].sort((a, b) => a.id.localeCompare(b.id))).toEqual(
       canonical.sort((a, b) => a.id.localeCompare(b.id)),
     )
+    completedSuccessfully = true
   } finally {
     clearInterval(release)
     for (const owned of providers) {
@@ -241,6 +250,7 @@ test("ordinary Question process recovery projects the complete current replyable
       endedAt: Date.now(),
       originalParentDeadlineAt: parentDeadlineAt,
       allJoined,
+      evidence,
     }
     const closed = await fs
       .readFile(path.join(evidence, "recover-closed.json"), "utf8")
@@ -262,6 +272,6 @@ test("ordinary Question process recovery projects the complete current replyable
         ),
       }),
     )
-    if (allJoined) await removeManagedDirectoryTree(scope)
+    if (allJoined && completedSuccessfully) await removeManagedDirectoryTree(scope)
   }
 }, 600000)

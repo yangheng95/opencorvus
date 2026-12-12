@@ -39,7 +39,7 @@ const MAX_RECEIPT_BYTES = 1024 * 1024
 const MAX_ZIP_ENTRIES = 2_000
 const MAX_UNCOMPRESSED_BYTES = 120 * 1024 * 1024
 const MAX_XML_PART_BYTES = 8 * 1024 * 1024
-const OFFICECLI_INACTIVITY_TIMEOUT_MS = 45_000
+export const OFFICECLI_INACTIVITY_TIMEOUT_MS = 45_000
 export const WORK_ARTIFACT_VALIDATION_RECEIPT_MIME = "application/vnd.opencorvus.work-artifact-validation-receipt+json"
 const SLIDE_WIDTH_CM = 33.867
 
@@ -623,6 +623,7 @@ export type OfficeCliRunner = (input: {
   abort: AbortSignal
   timeoutMs?: number
   maxOutputBytes?: number
+  onSpawned?: Process.RunOptions["onSpawned"]
 }) => Promise<Process.Result>
 
 type WorkArtifactPresentationRuntimeIdentity = {
@@ -719,21 +720,16 @@ async function verifyOfficeCliRuntime(): Promise<{
   return verifiedOfficeRuntime
 }
 
-export const defaultWorkArtifactPresentationDependencies: WorkArtifactPresentationDependencies = {
-  async officeCliPath() {
-    return (await verifyOfficeCliRuntime()).executable
-  },
-  async runtimeIdentity() {
-    return (await verifyOfficeCliRuntime()).identity
-  },
-  async runOfficeCli(input) {
-    const executable = await defaultWorkArtifactPresentationDependencies.officeCliPath()
+export function createOfficeCliRunner(officeCliPath: () => Promise<string>): OfficeCliRunner {
+  return async (input) => {
+    const executable = await officeCliPath()
     const command = [executable, ...input.args]
     const options = {
       abort: input.abort,
       env: await prepareWorkArtifactRuntimeEnvironment(input.cwd),
       inactivityTimeoutMs: OFFICECLI_INACTIVITY_TIMEOUT_MS,
       inactivityTimeoutMessage: `OfficeCLI was inactive for ${OFFICECLI_INACTIVITY_TIMEOUT_MS}ms`,
+      onSpawned: input.onSpawned,
       timeoutMs: input.timeoutMs ?? WorkArtifactProfileRegistry.require("office.presentation@1").limits.wallClockMs,
       maxOutputBytes:
         input.maxOutputBytes ?? WorkArtifactProfileRegistry.require("office.presentation@1").limits.outputBytes,
@@ -751,7 +747,17 @@ export const defaultWorkArtifactPresentationDependencies: WorkArtifactPresentati
         )
       throw error
     }
+  }
+}
+
+export const defaultWorkArtifactPresentationDependencies: WorkArtifactPresentationDependencies = {
+  async officeCliPath() {
+    return (await verifyOfficeCliRuntime()).executable
   },
+  async runtimeIdentity() {
+    return (await verifyOfficeCliRuntime()).identity
+  },
+  runOfficeCli: createOfficeCliRunner(() => defaultWorkArtifactPresentationDependencies.officeCliPath()),
 }
 
 export function projectID(ctxExtra?: Record<string, unknown>): string {

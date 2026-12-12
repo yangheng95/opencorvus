@@ -1,13 +1,14 @@
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Process } from "../../src/util/process"
-import { prepareWorkArtifactRuntimeEnvironment, type OfficeCliRunner } from "../../src/work-artifact/presentation"
-
-// Keep the native qualification's existing business limits. Diagnostics observe
-// the same owned child; they neither supply child activity nor retry its work.
-const inactivityTimeoutMs = 45_000
+import {
+  createOfficeCliRunner,
+  OFFICECLI_INACTIVITY_TIMEOUT_MS,
+  type OfficeCliRunner,
+} from "../../src/work-artifact/presentation"
 
 export function observedNativeOfficeCli(executable: string): OfficeCliRunner {
+  const runOfficeCli = createOfficeCliRunner(async () => executable)
   let sequence = 0
   let root: Promise<string> | undefined
   const directory = () => root ??= (async () => {
@@ -50,12 +51,10 @@ export function observedNativeOfficeCli(executable: string): OfficeCliRunner {
       console.error(`[native-office-observation] ${JSON.stringify({ target, pid, occurrenceID, elapsedMs: Date.now() - startedAt })}`)
     }
     try {
-      const result = await Process.runHost([executable, ...input.args], {
-        cwd: input.cwd, abort: input.abort,
-        env: await prepareWorkArtifactRuntimeEnvironment(input.cwd),
-        timeoutMs: input.timeoutMs, maxOutputBytes: input.maxOutputBytes,
-        inactivityTimeoutMs,
-        onSpawned(handle) {
+      const result = await runOfficeCli({
+        ...input,
+        async onSpawned(handle) {
+          await input.onSpawned?.(handle)
           pid = handle.pid
           occurrenceID = handle.occurrenceID
           timer = setTimeout(() => {
@@ -63,7 +62,7 @@ export function observedNativeOfficeCli(executable: string): OfficeCliRunner {
               try { await write("diagnostic-error.json", { message: String(error) }) }
               catch (captureError) { console.error("Native Office diagnostic retention failed", captureError) }
             })
-          }, inactivityTimeoutMs / 2)
+          }, OFFICECLI_INACTIVITY_TIMEOUT_MS / 2)
         },
       })
       try {

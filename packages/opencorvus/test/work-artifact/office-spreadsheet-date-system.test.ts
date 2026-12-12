@@ -4,13 +4,21 @@ import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import { authorOfficeArtifact, inspectOfficeArtifact, validateOfficeArtifact } from "../../src/work-artifact/office-document"
-import { WorkArtifactRuntimeError } from "../../src/work-artifact/presentation"
+import {
+  defaultWorkArtifactPresentationDependencies,
+  WorkArtifactRuntimeError,
+} from "../../src/work-artifact/presentation"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { prepareWorkArtifactRuntime } from "../../script/prepare-work-artifact-runtime"
 import { prepareNativeOfficeBrowser } from "../fixture/office-native-browser"
+import { observedNativeOfficeCli } from "../fixture/office-native-process"
 
 await prepareWorkArtifactRuntime()
 await prepareNativeOfficeBrowser(process.env.OPENCORVUS_TEST_PROCESS_ROOT!)
+const dependencies = {
+  ...defaultWorkArtifactPresentationDependencies,
+  runOfficeCli: observedNativeOfficeCli(await defaultWorkArtifactPresentationDependencies.officeCliPath()),
+}
 
 afterAll(resetMemoryDatabase)
 
@@ -38,6 +46,7 @@ test("native 1904 inspection preserves the workbook epoch, numeric dates and lit
       executionAuthority: await authority(),
       abort: new AbortController().signal,
       extra: { projectID: Instance.project.id },
+      dependencies,
     }
     const inspected = await inspectOfficeArtifact(operation)
     const data = inspected.content.data as {
@@ -73,6 +82,7 @@ test("new native reports expose the default 1900 system and validate every works
       executionAuthority: await authority(),
       abort: new AbortController().signal,
       extra: { projectID: Instance.project.id },
+      dependencies,
     }
     const authored = await authorOfficeArtifact({ ...operation, raw: {
       profile: "office.spreadsheet@1", filename: "date-report.xlsx", locale: "zh-CN",
