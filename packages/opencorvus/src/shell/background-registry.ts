@@ -118,6 +118,15 @@ function pruneSessionOverflow(sessionID: string) {
   }
 }
 
+function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
+  if (entry.status !== "running") return
+  // The supervisor can report physical exit before stopFn finishes draining output.
+  entry.status = entry.stopping ? "stopped" : "exited"
+  entry.exitCode = exitCode
+  entry.endedAt = Date.now()
+  notifyWaiters(entry)
+}
+
 function register(input: RegisterBackgroundProcessInput) {
   const entry: ManagedBackgroundProcess = {
     id: input.id,
@@ -160,12 +169,11 @@ function register(input: RegisterBackgroundProcessInput) {
       }
       notifyWaiters(entry)
     },
-    markExited(exitCode: number | null, status: "exited" | "stopped" = "exited") {
-      if (entry.status !== "running") return
-      entry.status = status
-      entry.exitCode = exitCode
-      entry.endedAt = Date.now()
-      notifyWaiters(entry)
+    markExited(exitCode: number | null) {
+      settleEntry(entry, exitCode)
+    },
+    stop(reason: string) {
+      return stopEntry(entry, reason)
     },
   }
 }
@@ -188,19 +196,14 @@ function find(sessionID: string, identifier: string | number): ManagedBackground
     if (!trimmed) return undefined
     const exact = byID.get(trimmed)
     if (exact && exact.sessionID === sessionID) return exact
-    if (/^\d+$/.test(trimmed)) {
-      const asPid = Number(trimmed)
-      for (const id of ids) {
-        const candidate = byID.get(id)
-        if (candidate?.pid === asPid) return candidate
-      }
-    }
-    return undefined
+    if (!/^\d+$/.test(trimmed)) return undefined
+    identifier = Number(trimmed)
   }
   if (!Number.isInteger(identifier) || identifier <= 0) return undefined
-  for (const id of ids) {
+  // PIDs can be reused while older snapshots are still in the session history.
+  for (const id of [...ids].reverse()) {
     const candidate = byID.get(id)
-    if (candidate?.pid === identifier) return candidate
+    if (candidate?.sessionID === sessionID && candidate.pid === identifier) return candidate
   }
   return undefined
 }
@@ -256,22 +259,17 @@ async function readOutput(input: {
 }
 
 function stopEntry(entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
-  if (!entry.stopping) {
-    entry.stopping = Promise.resolve()
-      .then(() => entry.stopFn(reason))
-      .then((exitCode) => {
-        if (entry.status === "running") {
-          entry.status = "stopped"
-          entry.exitCode = exitCode
-          entry.endedAt = Date.now()
-          notifyWaiters(entry)
-        }
-        return exitCode
-      })
-      .finally(() => {
-        entry.stopping = undefined
-      })
-  }
+  if (entry.stopping) return entry.stopping
+  if (entry.status !== "running") return Promise.resolve(entry.exitCode)
+  entry.stopping = Promise.resolve()
+    .then(() => entry.stopFn(reason))
+    .then((exitCode) => {
+      settleEntry(entry, exitCode)
+      return entry.exitCode
+    })
+    .finally(() => {
+      entry.stopping = undefined
+    })
   return entry.stopping
 }
 
@@ -314,9 +312,7 @@ async function stop(input: {
 }): Promise<BackgroundProcessReadResult | undefined> {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
-  if (entry.status === "running") {
-    await stopEntry(entry, input.reason ?? "process tool stop")
-  }
+  await stopEntry(entry, input.reason ?? "process tool stop")
   let sliceStart = Math.max(0, entry.buffer.length - 8_192)
   if (splitsSurrogatePair(entry.buffer, sliceStart)) sliceStart++
   return {
@@ -338,16 +334,7 @@ async function disposeSession(sessionID: string): Promise<void> {
     byID.delete(entry.id)
   }
   await Promise.allSettled(
-    entries.map(async (entry) => {
-      if (entry.status !== "running") return
-      await stopEntry(entry, "session disposed").catch(() => {
-        if (entry.status === "running") {
-          entry.status = "stopped"
-          entry.endedAt = Date.now()
-          notifyWaiters(entry)
-        }
-      })
-    }),
+    entries.map((entry) => stopEntry(entry, "session disposed").finally(() => notifyWaiters(entry))),
   )
 }
 

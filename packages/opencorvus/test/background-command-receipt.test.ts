@@ -7,6 +7,7 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { BashTool } from "@/tool/bash"
 import { ProcessTool } from "@/tool/process"
 import { Tool } from "@/tool/tool"
@@ -92,6 +93,9 @@ test.each([["conversation", 0], ["conversation", 7], ["task", 0], ["task", 7]] a
         expect(finalOutput.output).toContain(stdout)
         expect(finalOutput.output).toContain(stderr)
         expect(finalOutput.metadata.snapshot?.outputBytes).toBe(Buffer.byteLength(stdout + stderr))
+        const settled = await processTool.execute({ action: "stop", process_id: processID! }, ctx)
+        expect(settled.metadata.snapshot).toEqual(finalOutput.metadata.snapshot)
+        expect(settled.output).toContain(`Background process ${processID} already exited`)
       } finally {
         await ProcessSupervisor.disposeLiveProcessesUnder(project.path)
       }
@@ -103,6 +107,76 @@ async function writeRunning(directory: string) {
   await fs.writeFile(path.join(directory, "running.cjs"),
     "process.stdout.write('BACKGROUND_READY\\n'); setInterval(() => {}, 1000);\n")
 }
+
+test("an explicit background stop and its concurrent observers retain the stopped receipt", async () => {
+  await using project = await memoryProject()
+  await writeRunning(project.path)
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    try {
+      const started = await (await BashTool.init()).execute({
+        command: command("running.cjs"), description: "Stop an owned job", background: true, timeout: 10000,
+      }, ctx)
+      const processID = started.metadata.process_id!
+      const processTool = await ProcessTool.init()
+      const [first, second] = await Promise.all([
+        processTool.execute({ action: "stop", process_id: processID }, ctx),
+        processTool.execute({ action: "stop", process_id: started.metadata.pid! }, ctx),
+      ])
+      const final = await processTool.execute({ action: "output", process_id: processID }, ctx)
+      expect(first.metadata.snapshot).toMatchObject({ id: processID, status: "stopped" })
+      expect(first.metadata.snapshot!.exitCode).toBeNumber()
+      expect(second.metadata.snapshot).toEqual(first.metadata.snapshot)
+      expect(final.metadata.snapshot).toEqual(first.metadata.snapshot)
+      expect(final.output).toContain(`status: stopped | exit_code: ${first.metadata.snapshot!.exitCode}`)
+    } finally {
+      await ProcessSupervisor.disposeLiveProcessesUnder(project.path)
+    }
+  } })
+}, 30000)
+
+test("numeric identifiers follow the current registration within a session and exact IDs retain history", async () => {
+  const sessionID = "ses_process_reuse"
+  const otherID = "ses_process_other"
+  const job = { command: "inspect", description: "Inspect", cwd: process.cwd(), pid: 9876, stop: async () => 3 }
+  const previous = BackgroundProcessRegistry.register({ ...job, sessionID, id: "bg_previous" })
+  previous.markExited(0)
+  BackgroundProcessRegistry.register({ ...job, sessionID, id: "bg_current" })
+  BackgroundProcessRegistry.register({ ...job, sessionID: otherID, id: "bg_other" })
+  try {
+    const read = await BackgroundProcessRegistry.readOutput({ sessionID, processID: String(job.pid) })
+    expect(read?.snapshot).toMatchObject({ id: "bg_current", status: "running" })
+    const stopped = await BackgroundProcessRegistry.stop({ sessionID, processID: job.pid })
+    expect(stopped?.snapshot).toMatchObject({ id: "bg_current", status: "stopped", exitCode: 3 })
+    expect(BackgroundProcessRegistry.find(sessionID, "bg_previous")).toMatchObject({ status: "exited", exitCode: 0 })
+    expect(BackgroundProcessRegistry.find(otherID, job.pid)).toMatchObject({ id: "bg_other", status: "running" })
+  } finally {
+    await BackgroundProcessRegistry.disposeSession(sessionID)
+    await BackgroundProcessRegistry.disposeSession(otherID)
+  }
+})
+
+test("failed cleanup reports its error and a later observed exit preserves its unknown code", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const processID = "bg_cleanup_error"
+    const registration = BackgroundProcessRegistry.register({
+      id: processID, sessionID: ctx.sessionID, pid: null, cwd: project.path, command: "inspect",
+      description: "Observe a cleanup error", stop: async () => { throw new Error("cleanup timed out") },
+    })
+    try {
+      const proc = await ProcessTool.init()
+      await expect(proc.execute({ action: "stop", process_id: processID }, ctx)).rejects.toThrow("cleanup timed out")
+      expect(BackgroundProcessRegistry.find(ctx.sessionID, processID)?.status).toBe("running")
+      registration.markExited(null)
+      const final = await proc.execute({ action: "output", process_id: processID }, ctx)
+      expect(final.output).toContain("status: exited | exit_code: unavailable")
+    } finally {
+      await BackgroundProcessRegistry.disposeSession(ctx.sessionID)
+    }
+  } })
+})
 
 test("a real live background snapshot retains its current lease and exact owned cleanup", async () => {
   await using project = await memoryProject()
@@ -160,6 +234,9 @@ test.each(["lease", "abort"] as const)("a real background %s returns after its o
         result.metadata.exit, terminalReceipt(result.metadata.exit, result.metadata.pid, result.metadata.process_id,
           reason === "lease" ? "background process exceeded lease before readiness window" : "background process aborted before readiness window")))
       expect(result.metadata.output).toBe(result.output)
+      expect(BackgroundProcessRegistry.find(ctx.sessionID, result.metadata.process_id!)).toMatchObject({
+        status: "stopped", exitCode: result.metadata.exit,
+      })
     } finally { await ProcessSupervisor.disposeLiveProcessesUnder(project.path) }
   } })
 }, 30_000)

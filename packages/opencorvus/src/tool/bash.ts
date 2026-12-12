@@ -631,7 +631,7 @@ export const BashTool = Tool.define("bash", async () => {
             })
           }
         }
-        backgroundHandle = BackgroundProcessRegistry.register({
+        const registration = BackgroundProcessRegistry.register({
           id: backgroundProcessID,
           sessionID: ctx.sessionID,
           pid: supervisor.pid ?? null,
@@ -639,36 +639,27 @@ export const BashTool = Tool.define("bash", async () => {
           description: params.description,
           cwd,
           writeInput: supervisor.stdin ? writeBackgroundStdin : undefined,
-          stop: async (reason) => {
-            try {
-              const code = await requestBackgroundDispose(reason)
-              return code
-            } catch {
-              return null
-            }
-          },
+          stop: requestBackgroundDispose,
         })
+        backgroundHandle = registration
         if (output) backgroundHandle.append(output)
         const backgroundLease = params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
         let backgroundLeaseTimer: ReturnType<typeof setTimeout> | undefined
         let backgroundExitError: unknown
         const backgroundAbortHandler = () => {
           aborted = true
-          void requestBackgroundDispose("abort")
-            .then((code) => backgroundHandle?.markExited(code, "stopped"))
-            .catch((error) => {
-              backgroundHandle?.markExited(null, "stopped")
-              log.error("bash background abort cleanup failed", {
-                command: params.command,
-                error: error instanceof Error ? error.message : String(error),
-              })
+          void registration.stop("abort").catch((error) => {
+            log.error("bash background abort cleanup failed", {
+              command: params.command,
+              error: error instanceof Error ? error.message : String(error),
             })
+          })
         }
         supervisor.exited.then(
           (code) => {
             exited = true
             exitCode = code
-            backgroundHandle?.markExited(code, "exited")
+            registration.markExited(code)
             if (backgroundLeaseTimer) clearTimeout(backgroundLeaseTimer)
             void requestBackgroundDispose("natural exit").catch((error) => {
               log.error("bash background natural-exit cleanup failed", {
@@ -680,7 +671,7 @@ export const BashTool = Tool.define("bash", async () => {
           (error) => {
             exited = true
             exitCode = null
-            backgroundHandle?.markExited(null, "exited")
+            registration.markExited(null)
             backgroundExitError = error
             if (backgroundLeaseTimer) clearTimeout(backgroundLeaseTimer)
             void requestBackgroundDispose("failed exit").catch((cleanupError) => {
@@ -694,13 +685,13 @@ export const BashTool = Tool.define("bash", async () => {
         )
         if (ctx.abort.aborted) {
           aborted = true
-          await requestBackgroundDispose("abort")
+          await registration.stop("abort")
         }
         ctx.abort.addEventListener("abort", backgroundAbortHandler, { once: true })
         if (!backgroundDisposePromise) {
           backgroundLeaseTimer = setTimeout(() => {
             timedOut = true
-            void requestBackgroundDispose("lease timeout").catch((error) => {
+            void registration.stop("lease timeout").catch((error) => {
               log.error("bash background lease cleanup failed", {
                 command: params.command,
                 error: error instanceof Error ? error.message : String(error),

@@ -590,8 +590,8 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
     const listRes = await initialized.execute({ action: "list" }, fakeCtx)
     expect(listRes.output).toContain("bg_test_1")
     expect(BackgroundProcessRegistry.find("ses_bg_1", "42424")?.id).toBe("bg_test_1")
-    expect(BackgroundProcessRegistry.find("ses_bg_1", "")).toBeUndefined()
-    expect(BackgroundProcessRegistry.find("ses_bg_1", "   ")).toBeUndefined()
+    await expect(initialized.execute({ action: "output", process_id: "   " }, fakeCtx))
+      .rejects.toThrow("was not found in session ses_bg_1")
 
     const firstRead = await initialized.execute({ action: "output", process_id: "bg_test_1" }, fakeCtx)
     expect(firstRead.output).toContain("line 1: booting")
@@ -602,8 +602,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
       { action: "output", process_id: "bg_test_1", cursor: cursor1 },
       fakeCtx,
     )
-    expect(secondRead.output).toContain("line 2: listening on :3000")
-    expect(secondRead.output).not.toContain("line 1: booting")
+    expect(secondRead.output.split("\n\n").at(-1)).toBe("line 2: listening on :3000\n")
 
     const stopRes = await initialized.execute({ action: "stop", process_id: "bg_test_1" }, fakeCtx)
     expect(stoppedReason).toBe("process tool stop")

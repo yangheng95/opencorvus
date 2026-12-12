@@ -5,6 +5,10 @@ import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/she
 export const LIVE_PROCESS_POLL_SOFT_THRESHOLD = 25
 export const LIVE_PROCESS_POLL_HARD_THRESHOLD = 30
 
+function exitLabel(snapshot: BackgroundProcessSnapshot) {
+  return snapshot.exitCode ?? (snapshot.status === "running" ? "running" : "unavailable")
+}
+
 function livePollProgress(sessionID: string, args: unknown): string | undefined {
   if (!args || typeof args !== "object" || Array.isArray(args)) return
   const record = args as Record<string, unknown>
@@ -171,7 +175,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
         `process_id: ${result.snapshot.id}`,
         `pid: ${result.snapshot.pid ?? "unknown"}`,
         `status: ${result.snapshot.status}`,
-        `exit_code: ${result.snapshot.exitCode ?? "running"}`,
+        `exit_code: ${exitLabel(result.snapshot)}`,
         `next_cursor: ${result.nextCursor}`,
         `elapsed_ms: ${elapsedMs}`,
         ...(result.truncated ? ["note: earlier output rolled out of ring buffer"] : []),
@@ -209,7 +213,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
         `process_id: ${result.snapshot.id}`,
         `pid: ${result.snapshot.pid ?? "unknown"}`,
         `status: ${result.snapshot.status}`,
-        `exit_code: ${result.snapshot.exitCode ?? "running"}`,
+        `exit_code: ${exitLabel(result.snapshot)}`,
         `stdin_open: ${result.snapshot.canAcceptInput}`,
         `next_cursor: ${result.nextCursor}`,
         `elapsed_ms: ${elapsedMs}`,
@@ -237,10 +241,13 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     if (!stopped) {
       throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
     }
+    const { snapshot } = stopped
+    const exited = snapshot.status === "exited"
+    const action = exited ? `Background process ${snapshot.id} already exited` : `Stopped background process ${snapshot.id}`
     return {
-      title: `Stopped ${stopped.snapshot.id}`,
+      title: exited ? `Already exited ${snapshot.id}` : `Stopped ${snapshot.id}`,
       output: [
-        `Stopped background process ${stopped.snapshot.id} (pid=${stopped.snapshot.pid ?? "unknown"}, status=${stopped.snapshot.status}, exit=${stopped.snapshot.exitCode ?? "n/a"}).`,
+        `${action} (pid=${snapshot.pid ?? "unknown"}, status=${snapshot.status}, exit=${exitLabel(snapshot)}).`,
         ...(stopped.output ? ["", "Recent output tail:", stopped.output] : []),
       ].join("\n"),
       metadata: {
