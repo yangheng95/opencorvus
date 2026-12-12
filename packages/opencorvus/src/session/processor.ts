@@ -61,7 +61,7 @@ import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
 import { normalizeToolResult } from "./tool-result-normalization"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
-import { canonicalJSONValue, sha256Text } from "@/util/canonical-digest"
+import { canonicalDigestSource, canonicalJSONValue, sha256Text } from "@/util/canonical-digest"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
@@ -73,7 +73,7 @@ export namespace SessionProcessor {
   const DOOM_LOOP_THRESHOLD = 3
 
   /**
-   * Consecutive byte-identical Tool calls (or cycles) tolerated across steps
+   * Consecutive equivalent Tool calls (or cycles) tolerated across steps
    * before emitting a recoverable soft warning Tool error (Tier 1).
    *
    * Re-reading the same Artifact once or twice (e.g. across a compaction
@@ -160,7 +160,11 @@ export namespace SessionProcessor {
     inputMessageID?: string,
     progressKey?: string,
   ): RepeatedToolCallObservation & { sameStepCount: number; record: CallRecord } {
-    const signature = JSON.stringify([inputMessageID, toolName, input, progressKey])
+    // Preserve JSON wire semantics for omitted optional fields. Canonicalize
+    // object keys without retaining potentially large tool inputs in history.
+    const signature = canonicalDigestSource("repeat-tool-call",
+      JSON.parse(JSON.stringify([inputMessageID, toolName, input, progressKey])),
+    ).sha256
     const previous = repeatedCallRuns.get(sessionID)
     const entries =
       previous && previous.length > 0 && now - previous.at(-1)!.at <= REPEATED_CALL_RUN_IDLE_MS ? previous : []
@@ -197,8 +201,8 @@ export namespace SessionProcessor {
     if (stepKey !== undefined) {
       for (let index = entries.length - 2; index >= 0; index--) {
         const entry = entries[index]!
-        if (entry.stepKey !== stepKey || entry.signature !== signature) break
-        sameStepCount += 1
+        if (entry.stepKey !== stepKey) break
+        if (entry.signature === signature) sameStepCount += 1
       }
     }
 
@@ -257,7 +261,7 @@ export namespace SessionProcessor {
     const { count, cycleLength, sameStepCount, record } = observeRepeatedToolCallRecord(
       sessionID,
       toolName,
-      input,
+      policy?.comparisonInput ?? input,
       now,
       stepKey,
       inputMessageID,
@@ -268,12 +272,8 @@ export namespace SessionProcessor {
       const message =
         policy?.hardBreakerMessage?.(count) ??
         (cycleLength === 1
-          ? `${toolName} was called ${count} times in a row with byte-identical input and no other Tool call in between. ` +
-            `The result will not change; repeating it cannot make progress. ` +
-            `Use the result you already have to take the next decision, or call a different Tool.`
-          : `A ${cycleLength}-call Tool loop ending with ${toolName} repeated ${count} times in a row with byte-identical inputs. ` +
-            `Repeating the same cycle cannot make progress. ` +
-            `Use the results you already have to take the next decision, or change your inputs or approach.`)
+          ? `${toolName} was requested ${count} times in a row with equivalent execution arguments. This turn was stopped.`
+          : `A ${cycleLength}-call cycle ending with ${toolName} repeated ${count} times with equivalent execution arguments. This turn was stopped.`)
       return {
         action: "hard_break",
         count,
@@ -292,13 +292,13 @@ export namespace SessionProcessor {
         count > softThreshold && policy?.softWarningMessage
           ? policy.softWarningMessage(count)
           : sameStepDuplicate && count <= softThreshold
-            ? `${toolName} was called ${sameStepCount} times in the same step with byte-identical input; execution was skipped to prevent duplicate work. ` +
+            ? `${toolName} was requested ${sameStepCount} times in the same step with equivalent execution arguments; execution was skipped to prevent duplicate work. ` +
               `Reuse the result you already have, adjust your parameters, or call a different Tool.`
             : cycleLength === 1
-              ? `${toolName} was called ${count} times in a row with byte-identical input; execution was skipped because repeating it cannot make progress. ` +
+              ? `${toolName} was requested ${count} times in a row with equivalent execution arguments; execution was skipped to prevent duplicate work. ` +
                 `Reuse the result you already have to take the next decision, adjust your inputs, or call a different Tool. ` +
                 `Continuing to repeat past ${hardThreshold} calls will halt this turn.`
-              : `A ${cycleLength}-call Tool loop ending with ${toolName} repeated ${count} times in a row with byte-identical inputs; execution was skipped because repeating the same cycle cannot make progress. ` +
+              : `A ${cycleLength}-call cycle ending with ${toolName} repeated ${count} times with equivalent execution arguments; execution was skipped to prevent duplicate work. ` +
                 `Use the results you already have to take the next decision, or change your inputs or approach. ` +
                 `Continuing to repeat past ${hardThreshold} cycles will halt this turn.`
       return {

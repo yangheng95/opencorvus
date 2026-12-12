@@ -43,6 +43,8 @@ export function toolDecisionDeclarationOf(tool: object): ToolDecisionDeclaration
 export type ToolRepeatCallPolicy = Readonly<{
   softThreshold?: number
   hardThreshold?: number
+  /** Execution arguments for comparison only, when the tool has presentation-only input. */
+  comparisonInput?: Readonly<Record<string, unknown>>
   /** Observable progress of the resource, independent of elapsed time. */
   progressKey?: string
   /** Only compare complete results that this tool considers meaningful. */

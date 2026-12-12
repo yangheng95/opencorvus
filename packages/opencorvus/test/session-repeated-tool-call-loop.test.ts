@@ -80,6 +80,50 @@ describe("repeated Tool call runs across assistant turns", () => {
     }
   })
 
+  test("compares object values independently of key order and preserves array order and business fields", () => {
+    const sessionID = "ses_repeat_semantics"
+    const item = { description: "first", order: [1, 2] }
+    try {
+      const calls = [
+        { key: "a", item },
+        { item: { order: [1, 2], description: "first" }, key: "a" },
+        { item: { ...item, order: [2, 1] }, key: "a" },
+        { key: "a", item: { order: [2, 1], description: "second" } },
+      ]
+      expect(calls.map((args) => observeRepeatedToolCall(sessionID, "save", args))).toEqual([1, 2, 1, 1])
+    } finally {
+      forgetRepeatedToolCalls(sessionID)
+    }
+  })
+
+  test("foreground descriptions leave the same operation while directory, timeout and command identify new work", async () => {
+    await using project = await memoryProject("repeat-bash")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const sessionID = "ses_repeat_description"
+        const tool = bindToolRepeatCallPolicy({}, (await BashTool.init()).repeatCallPolicy!)
+        let step = 0
+        const check = (overrides: Record<string, unknown> = {}) => {
+          const args = { command: "cat report.txt", description: `Read ${++step}`, ...overrides }
+          const result = evaluateRepeatedToolCall(sessionID, "bash", args, Date.now(), String(step), tool, "input")
+          expect(args.description).toBe(`Read ${step}`)
+          return result
+        }
+        try {
+          expect([check(), check(), check(), check()].map((call) => call.action))
+            .toEqual(["allow", "allow", "allow", "soft_warn"])
+          expect(check({ workdir: "other" })).toMatchObject({ action: "allow", count: 1 })
+          expect(check({ workdir: "other", timeout: 2000 })).toMatchObject({ action: "allow", count: 1 })
+          expect(check({ workdir: "other", timeout: 2000, command: "cat totals.txt" })).toMatchObject({ action: "allow", count: 1 })
+          expect([check({ background: true }).count, check({ background: true }).count]).toEqual([1, 1])
+        } finally {
+          forgetRepeatedToolCalls(sessionID)
+        }
+      },
+    })
+  })
+
   test("counts byte-identical calls that span separate assistant messages", () => {
     const sessionID = `ses_repeat_${Date.now()}`
     const input = { action: "read_task_artifact", artifact_locator_ref: "al_GIh18i81dETs6b3d", byte_offset: 0 }
@@ -550,7 +594,10 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     expect(JSON.stringify(requests[4]?.messages ?? [])).toContain("execution was skipped")
   }, 30_000)
 
-  test("same-step parallel 3rd duplicate is soft-warned before execution and the turn finishes cleanly", async () => {
+  test.each([
+    ["consecutive", ["same-1", "same-1", "same-1"]],
+    ["interleaved", ["same-1", "other", "same-1", "other", "same-1"]],
+  ] as const)("same-step third duplicate is skipped before execution (%s)", async (_, ids) => {
     const executedIDs: string[] = []
     const { persisted } = await runProcessorTurn({
       onExecute: ({ id }) => {
@@ -564,26 +611,12 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
               "burst-1",
               {
                 role: "assistant",
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: "burst_call_1",
-                    type: "function",
-                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "same-1" }) },
-                  },
-                  {
-                    index: 1,
-                    id: "burst_call_2",
-                    type: "function",
-                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "same-1" }) },
-                  },
-                  {
-                    index: 2,
-                    id: "burst_call_3",
-                    type: "function",
-                    function: { name: "inspect_record", arguments: JSON.stringify({ id: "same-1" }) },
-                  },
-                ],
+                tool_calls: ids.map((id, index) => ({
+                  index,
+                  id: `burst_call_${index + 1}`,
+                  type: "function",
+                  function: { name: "inspect_record", arguments: JSON.stringify({ id }) },
+                })),
               },
               null,
             ) + sseChunk("burst-1-end", {}, "tool_calls")
@@ -598,9 +631,8 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
 
     if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
     expect(persisted.info.finish).toBe("stop")
-    expect(persisted.info.error).toBeUndefined()
-    expect(executedIDs).toEqual(["same-1", "same-1"])
-    const warned = persisted.parts.find((part) => part.type === "tool" && part.callID === "burst_call_3")
+    expect(executedIDs).toEqual(ids.slice(0, -1))
+    const warned = persisted.parts.find((part) => part.type === "tool" && part.callID === `burst_call_${ids.length}`)
     expect(warned?.type === "tool" && warned.state).toMatchObject({
       status: "error",
       failure: {

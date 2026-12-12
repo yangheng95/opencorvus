@@ -240,11 +240,18 @@ export const BashTool = Tool.define("bash", async () => {
   log.info("bash tool using shell", { shell })
 
   return {
-    repeatCallPolicy: () => ({
-      compareCompletedOutput: (metadata) =>
-        metadata.background === false && metadata.refused === false && metadata.exit === 0 &&
-        metadata.truncated !== true && typeof metadata.output_bytes === "number" && metadata.output_bytes > 0,
-    }),
+    repeatCallPolicy({ args }) {
+      if (!args || typeof args !== "object" || Array.isArray(args)) return
+      // Background processes retain their description as part of the registered job.
+      const { description, ...execution } = args as Record<string, unknown>
+      if (execution.background) return
+      return {
+        comparisonInput: typeof description === "string" && typeof execution.command === "string" ? execution : undefined,
+        compareCompletedOutput: (metadata) =>
+          metadata.background === false && metadata.refused === false && metadata.exit === 0 &&
+          metadata.truncated !== true && typeof metadata.output_bytes === "number" && metadata.output_bytes > 0,
+      }
+    },
     description: DESCRIPTION.replaceAll("${directory}", Instance.directory)
       .replaceAll("${shell}", shell)
       .replaceAll("${maxLines}", String(Truncate.MAX_LINES))
