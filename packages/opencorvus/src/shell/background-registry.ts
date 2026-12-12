@@ -21,6 +21,7 @@ interface BackgroundProcessReadResult {
   snapshot: BackgroundProcessSnapshot
   output: string
   nextCursor: number
+  hasMore: boolean
   truncated: boolean
 }
 
@@ -218,13 +219,19 @@ async function readOutput(input: {
 }): Promise<BackgroundProcessReadResult | undefined> {
   const entry = find(input.sessionID, input.processID)
   if (!entry) return undefined
-  const requestedCursor = Math.max(0, input.cursor ?? entry.bufferStartCursor)
+  const requestedCursor = Math.max(0, input.cursor ?? 0)
+  const end = entry.bufferStartCursor + entry.buffer.length
+  if (requestedCursor > end) {
+    throw new RangeError(
+      `Background process '${entry.id}' cursor ${requestedCursor} exceeds current output end ${end} (retained range ${entry.bufferStartCursor}–${end}).`,
+    )
+  }
   const waitMs = Math.max(0, Math.min(input.waitMs ?? 0, 30_000))
 
   if (
     waitMs > 0 &&
     entry.status === "running" &&
-    requestedCursor >= entry.bufferStartCursor + entry.buffer.length &&
+    requestedCursor === end &&
     !input.abort?.aborted
   ) {
     await new Promise<void>((resolve) => {
@@ -254,6 +261,7 @@ async function readOutput(input: {
     snapshot: toSnapshot(entry),
     output,
     nextCursor,
+    hasMore: nextCursor < entry.bufferStartCursor + entry.buffer.length,
     truncated,
   }
 }
@@ -319,6 +327,7 @@ async function stop(input: {
     snapshot: toSnapshot(entry),
     output: entry.buffer.slice(sliceStart),
     nextCursor: entry.bufferStartCursor + entry.buffer.length,
+    hasMore: false,
     truncated: sliceStart > 0 || entry.bufferStartCursor > 0,
   }
 }

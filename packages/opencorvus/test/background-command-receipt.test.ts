@@ -313,6 +313,19 @@ test("process action='input' streams interactive stdin lines, supports EOF exit,
         )
         expect(first.output).toContain("ECHO:HELLO WORLD")
         expect(first.metadata.snapshot).toMatchObject({ id: processID, status: "running", canAcceptInput: true })
+        expect(first.metadata.hasMore).toBe(false)
+        const long = await proc.execute(
+          { action: "input", process_id: processID, input: "a".repeat(300) + "\n", wait_ms: 5000, max_chars: 256 },
+          ctx,
+        )
+        expect(long.metadata).toMatchObject({ hasMore: true, truncated: false })
+        expect(long.output).toContain("has_more: true")
+        const rest = await proc.execute(
+          { action: "output", process_id: processID, cursor: long.metadata.nextCursor, max_chars: 256 },
+          ctx,
+        )
+        expect(rest.output.split("\n\n").at(-1)).toBe("A".repeat(49) + "\n")
+        expect(rest.metadata.hasMore).toBe(false)
 
         // Second line + EOF triggers graceful close and exit 0
         const closing = await proc.execute(

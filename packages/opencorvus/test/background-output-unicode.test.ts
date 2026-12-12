@@ -76,10 +76,15 @@ async function withOutput(
 }
 
 test("real Chinese and emoji output reports UTF-8 bytes with its character cursor", async () => {
-  await withOutput("北区🙂：1250分\n", true, async ({ first }) => {
+  await withOutput("北区🙂：1250分\n", true, async ({ first, context, processID, processTool }) => {
     expect(body(first)).toBe("北区🙂：1250分\n")
     expect(first.metadata.snapshot).toMatchObject({ outputBytes: 21, retainedBytes: 21, droppedBytes: 0 })
     expect(first.metadata.nextCursor).toBe(11)
+    await expect(processTool.execute(
+      { action: "output", process_id: processID, cursor: 21 }, context,
+    )).rejects.toThrow("cursor 21 exceeds current output end 11 (retained range 0–11)")
+    expect(first.metadata.hasMore).toBe(false)
+    expect(first.output).toContain("has_more: false")
   })
 }, 45_000)
 
@@ -92,12 +97,16 @@ test("real paged output returns each complete emoji at the character-budget boun
     )
     expect(body(first)).toBe(prefix)
     expect(first.metadata.nextCursor).toBe(255)
+    expect(first.metadata).toMatchObject({ hasMore: true, truncated: false })
+    expect(first.output).toContain("has_more: true")
     const second = await processTool.execute(
       { action: "output", process_id: processID, cursor: first.metadata.nextCursor, max_chars: 256 },
       context,
     )
     expect(body(second)).toBe("🙂北区")
     expect(second.metadata.nextCursor).toBe(259)
+    expect(second.metadata).toMatchObject({ hasMore: false, truncated: false })
+    expect(second.output).toContain("has_more: false")
     const explicit = await processTool.execute(
       { action: "output", process_id: processID, cursor: 256, max_chars: 256 },
       context,
@@ -136,6 +145,15 @@ test("real ring-buffer rollover retains a complete Unicode suffix and exact drop
     })
     expect(tail.metadata.truncated).toBe(true)
     expect(tail.metadata.nextCursor).toBe(514)
+    const earliest = await processTool.execute({ action: "output", process_id: processID, max_chars: 256 }, context)
+    expect(earliest.metadata).toMatchObject({ truncated: true, hasMore: true, nextCursor: 514 })
+    expect(earliest.output).toContain("earlier output rolled out of ring buffer")
+    await expect(processTool.execute(
+      { action: "output", process_id: processID, cursor: 999999, wait_ms: 15000 }, context,
+    )).rejects.toThrow("cursor 999999 exceeds current output end 524545 (retained range 258–524545)")
+    const last = await processTool.execute({ action: "output", process_id: processID, cursor: 524543 }, context)
+    expect(body(last)).toBe("尾尾")
+    expect(last.metadata).toMatchObject({ hasMore: false, truncated: false, nextCursor: 524545 })
     const stopped = await processTool.execute({ action: "stop", process_id: processID }, context)
     expect(stopped.metadata.nextCursor).toBe(524_545)
   })

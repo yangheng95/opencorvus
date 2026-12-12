@@ -34,6 +34,7 @@ interface ProcessToolMetadata {
   processes?: BackgroundProcessSnapshot[]
   snapshot?: BackgroundProcessSnapshot
   nextCursor?: number
+  hasMore?: boolean
   truncated?: boolean
 }
 
@@ -47,7 +48,7 @@ const ProcessParams = z.discriminatedUnion("action", [
     .object({
       action: z
         .literal("output")
-        .describe("Read incremental stdout/stderr from a background process started with bash(background: true)."),
+        .describe("Read a page of stdout/stderr. has_more indicates buffered output after next_cursor, even after exit."),
       process_id: z
         .union([z.string().min(1), z.number().int().positive()])
         .describe("Background process ID (e.g. bg_...) or numeric PID returned by bash(background: true)."),
@@ -56,7 +57,7 @@ const ProcessParams = z.discriminatedUnion("action", [
         .int()
         .nonnegative()
         .optional()
-        .describe("Character offset cursor returned by the previous output call; omit to read from earliest retained output."),
+        .describe("Use next_cursor from output or input (UTF-16 offset, not bytes). Omit to read the earliest retained output."),
       max_chars: z
         .number()
         .int()
@@ -158,79 +159,51 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       }
     }
 
-    if (params.action === "output") {
-      const result = await BackgroundProcessRegistry.readOutput({
+    if (params.action === "output" || params.action === "input") {
+      const options = {
         sessionID: ctx.sessionID,
         processID: params.process_id,
-        cursor: params.cursor,
         maxChars: params.max_chars,
-        waitMs: params.wait_ms,
         abort: ctx.abort,
-      })
+      }
+      const result = params.action === "output"
+        ? await BackgroundProcessRegistry.readOutput({ ...options, cursor: params.cursor, waitMs: params.wait_ms })
+        : await BackgroundProcessRegistry.writeInput({
+            ...options,
+            data: params.input,
+            eof: params.eof,
+            waitMs: params.wait_ms ?? 1_000,
+          })
       if (!result) {
         throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
       }
-      const elapsedMs = Math.max(0, (result.snapshot.endedAt ?? Date.now()) - result.snapshot.startedAt)
+      const { output, ...metadata } = result
+      const { snapshot } = metadata
+      const elapsedMs = Math.max(0, (snapshot.endedAt ?? Date.now()) - snapshot.startedAt)
+      const input = params.action === "input"
       const header = [
-        `process_id: ${result.snapshot.id}`,
-        `pid: ${result.snapshot.pid ?? "unknown"}`,
-        `status: ${result.snapshot.status}`,
-        `exit_code: ${exitLabel(result.snapshot)}`,
-        `next_cursor: ${result.nextCursor}`,
+        `process_id: ${snapshot.id}`,
+        `pid: ${snapshot.pid ?? "unknown"}`,
+        `status: ${snapshot.status}`,
+        `exit_code: ${exitLabel(snapshot)}`,
+        ...(input ? [`stdin_open: ${snapshot.canAcceptInput}`] : []),
+        `next_cursor: ${metadata.nextCursor}`,
+        `has_more: ${metadata.hasMore}`,
         `elapsed_ms: ${elapsedMs}`,
-        ...(result.truncated ? ["note: earlier output rolled out of ring buffer"] : []),
+        ...(metadata.truncated ? ["note: earlier output rolled out of ring buffer"] : []),
       ].join(" | ")
-      const emptyNote =
-        result.snapshot.status === "running"
+      const running = snapshot.status === "running"
+      const emptyNote = input
+        ? running
+          ? "(stdin written; no new output within wait_ms — call action='output' with wait_ms if more output is expected)"
+          : "(stdin written; process settled with no additional output)"
+        : running
           ? "(no new output yet; process is still running — pass wait_ms 15000–30000 to wait efficiently)"
           : "(no new output)"
       return {
-        title: `Output ${result.snapshot.id}`,
-        output: result.output ? `${header}\n\n${result.output}` : `${header}\n\n${emptyNote}`,
-        metadata: {
-          snapshot: result.snapshot,
-          nextCursor: result.nextCursor,
-          truncated: result.truncated,
-        },
-      }
-    }
-
-    if (params.action === "input") {
-      const result = await BackgroundProcessRegistry.writeInput({
-        sessionID: ctx.sessionID,
-        processID: params.process_id,
-        data: params.input,
-        eof: params.eof,
-        waitMs: params.wait_ms ?? 1_000,
-        maxChars: params.max_chars,
-        abort: ctx.abort,
-      })
-      if (!result) {
-        throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
-      }
-      const elapsedMs = Math.max(0, (result.snapshot.endedAt ?? Date.now()) - result.snapshot.startedAt)
-      const header = [
-        `process_id: ${result.snapshot.id}`,
-        `pid: ${result.snapshot.pid ?? "unknown"}`,
-        `status: ${result.snapshot.status}`,
-        `exit_code: ${exitLabel(result.snapshot)}`,
-        `stdin_open: ${result.snapshot.canAcceptInput}`,
-        `next_cursor: ${result.nextCursor}`,
-        `elapsed_ms: ${elapsedMs}`,
-      ].join(" | ")
-      const note = result.output
-        ? result.output
-        : result.snapshot.status === "running"
-          ? "(stdin written; no new output within wait_ms — call action='output' with wait_ms if more output is expected)"
-          : "(stdin written; process settled with no additional output)"
-      return {
-        title: `Input ${result.snapshot.id}`,
-        output: `${header}\n\n${note}`,
-        metadata: {
-          snapshot: result.snapshot,
-          nextCursor: result.nextCursor,
-          truncated: result.truncated,
-        },
+        title: `${input ? "Input" : "Output"} ${snapshot.id}`,
+        output: `${header}\n\n${output || emptyNote}`,
+        metadata,
       }
     }
 
