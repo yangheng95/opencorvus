@@ -172,14 +172,15 @@ export function InteractionCard(props: InteractionCardProps) {
 
   async function runAction(fn: (target: InteractionReplyTarget, endpoint: InteractionReplyEndpoint) => Promise<void>) {
     if (busy()) return
-    setBusy(true)
-    setError("")
+    // The submitting row changes the scroll height synchronously in Side Chat.
+    // Capture the operator's position before adding it or removing a prior error.
     let followReply: (() => void) | undefined
-    queueMicrotask(() => {
-      if (!cardElement?.isConnected) return
+    if (cardElement?.isConnected) {
       cardElement.focus({ preventScroll: true })
       if (!isDialogSurface()) followReply = captureTranscriptActionFollow(cardElement)
-    })
+    }
+    setBusy(true)
+    setError("")
     try {
       const target = replyTarget()
       const endpoint = replyEndpoint()

@@ -335,9 +335,11 @@ export function SideChatPanel(props: {
         setTracking(position?.following ?? true)
         const layoutRoot = scroll.closest<HTMLElement>(".right-dock")
         if (!layoutRoot) throw new Error("Side Chat requires its right dock layout owner")
-        const restorePosition = (position: ConversationReadingPosition) => ({
+        const restorePosition = (position: ConversationReadingPosition, resize = false) => ({
           kind: "position" as const, top: position.top, layoutRoot,
-          resolveTop: position.anchor ? () => resolveConversationReadingTop(scroll, position.anchor!) : undefined,
+          resolveTop: resize && position.atBottom
+            ? () => scroll.scrollHeight
+            : position.anchor ? () => resolveConversationReadingTop(scroll, position.anchor!) : undefined,
           onRestoreSettled: () => {
             if (reader?.controller !== controller) return
             reader.restoring = false
@@ -351,7 +353,7 @@ export function SideChatPanel(props: {
             const position = sideChatReadingPosition(readingKey)
             if (!position || position.following) return
             reader.restoring = true
-            return restorePosition(position)
+            return restorePosition(position, true)
           },
           isTracking: tracking,
           onUserScrollUp: () => { setTracking(false); rememberReadingPosition() },

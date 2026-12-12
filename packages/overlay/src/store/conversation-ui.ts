@@ -10,7 +10,13 @@ import type { PaddingOptions } from "maplibre-gl"
 import type { Position } from "cytoscape"
 import type { VegaReadingPosition } from "../services/artifact-vega-state"
 
-export type ConversationReadingPosition = { top: number; following: boolean; anchor?: ConversationReadingAnchor }
+export type ConversationReadingPosition = {
+  top: number
+  following: boolean
+  /** Geometric alignment before a resize. Focusing a form pauses follow even at the bottom. */
+  atBottom?: boolean
+  anchor?: ConversationReadingAnchor
+}
 export type ToolPayloadDisplayState = {
   raw?: boolean
   expanded?: boolean

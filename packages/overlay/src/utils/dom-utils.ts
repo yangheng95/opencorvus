@@ -93,7 +93,7 @@ export interface AutoScrollOptions {
 }
 
 export interface AutoScrollController {
-  readingPosition: () => { top: number; following: boolean }
+  readingPosition: () => { top: number; following: boolean; atBottom: boolean }
   hasScrollInput: () => boolean
   hasViewportResize: () => boolean
   canCaptureReading: () => boolean
@@ -472,7 +472,11 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
   })
 
   return {
-    readingPosition: () => ({ top: restoreTop ?? el.scrollTop, following: opts.isTracking() }),
+    readingPosition: () => ({
+      top: restoreTop ?? el.scrollTop,
+      following: opts.isTracking(),
+      atBottom: distanceFromBottom() <= BOTTOM_TOLERANCE,
+    }),
     hasScrollInput: () => isReadingViewportVisible(el) && (pointerScrollIntent || Boolean(inputIntent && performance.now() <= inputIntent.expiresAt)),
     hasViewportResize: () => el.clientWidth !== viewportWidth || el.clientHeight !== viewportHeight,
     canCaptureReading: () => !disposed && !fullscreenReturnPending && isReadingViewportVisible(el),

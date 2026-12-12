@@ -491,7 +491,13 @@ export function Conversation(props: {
 }) {
   const el = props.container
   let scrollController: AutoScrollController | undefined
-  let reader: { key: string; source: BoardSource; authority: ApiAuthority; pending?: MainConversationReadingPosition; restoring: boolean } | undefined
+  let reader: {
+    key: string
+    source: BoardSource
+    authority: ApiAuthority
+    pending?: MainConversationReadingPosition & { alignBottom?: boolean }
+    restoring: boolean
+  } | undefined
   let mounted = false
   let historyLoadInFlight = false
   let historyIntentUntil = 0
@@ -571,7 +577,9 @@ export function Conversation(props: {
     }
     try {
       const anchor = position.anchor
-      if (anchor) {
+      if (position.alignBottom) {
+        createReaderController(position, { resolveTop: () => el.scrollHeight, onRestoreSettled })
+      } else if (anchor) {
         const targetCard = () => cardTreeStore.order.find(id => conversationCardContainsMessage(id, anchor.messageID))
         while (ownsReader(owner) && owner.pending === position && !targetCard() && canLoadOlderConversationHistory(owner.source)) {
           if (!await loadOlderConversationHistory(owner.source, owner.authority)) break
@@ -627,7 +635,9 @@ export function Conversation(props: {
     if (owner && ownsReader(owner) && !owner.pending && !tracking() && scrollController?.canCaptureReading() && !scrollController.hasScrollInput() && el.clientWidth > 0) {
       const position = mainReadingPosition(owner.key)
       if (position && !position.following && position.viewportWidth !== el.clientWidth) {
-        owner.pending = position
+        // Align a paused live edge once on reflow, without enabling follow
+        // or applying that alignment to a later navigation back to this chat.
+        owner.pending = { ...position, alignBottom: position.atBottom }
         owner.restoring = false
         resumeReadingOnFrame.schedule()
       }
