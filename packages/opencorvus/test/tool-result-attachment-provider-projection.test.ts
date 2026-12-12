@@ -5,6 +5,8 @@ import { describe, expect, test } from "bun:test"
 import type { Provider } from "../src/provider/provider"
 import { ProviderTransform } from "../src/provider/transform"
 import { Message } from "../src/session/message"
+import { RequestBudget } from "../src/session/request-budget"
+import { MODEL_IMAGE_INPUT_PIXEL_BUDGET } from "../src/session/model-image-input"
 import { MAX_TEXT_DECODE_BYTES } from "../src/session/text-mime"
 import { Instance } from "../src/project/instance"
 import { AttachmentStore } from "../src/storage/attachment-store"
@@ -40,6 +42,41 @@ const openAIModel = {
 } satisfies Provider.Model
 
 describe("tool-result attachment provider projection", () => {
+  test.each([true, false])("long images preserve ordered overlapping regions and the following attachment (vertical=%s)", async (vertical) => {
+    const width = vertical ? 768 : 6144
+    const height = vertical ? 6144 : 768
+    const bars = [40, 90, 140, 190].map((red, index) =>
+      `<rect x="${vertical ? 0 : index * 1536}" y="${vertical ? index * 1536 : 0}" width="1536" height="1536" fill="rgb(${red},30,20)"/>`,
+    )
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${bars.join("")}<rect width="12" height="12" fill="white"/></svg>`
+    const bytes = await sharp(Buffer.from(svg)).png().toBuffer()
+    const marker = await sharp({ create: { width: 4, height: 4, channels: 3, background: "#101010" } }).png().toBuffer()
+    const output = await Message.toolResultToModelOutput({
+      attachments: [bytes, marker].map((image) => ({
+        mime: "image/png", filename: "report.png", url: `data:image/png;base64,${image.toString("base64")}`,
+      })),
+    }, openAIModel)
+    if (output.type !== "content") throw new Error("Expected tool media")
+    const budget = RequestBudget.estimateModelMessagePayload([{
+      role: "tool", content: [{ type: "tool-result", toolCallId: "call_long_image", toolName: "read", output }],
+    }])
+    expect(budget.mediaCounts.image).toBe(5)
+    const [note, ...images] = output.value
+    if (note?.type !== "text") throw new Error("Expected presentation note")
+    expect(note.text).toContain(vertical ? "top to bottom" : "left to right")
+    const colors = await Promise.all(images.map(async (image) => {
+      if (image.type !== "image-data") throw new Error("Expected image data")
+      const { data, info } = await sharp(Buffer.from(image.data, "base64")).raw().toBuffer({ resolveWithObject: true })
+      expect(info.width * info.height).toBeLessThanOrEqual(MODEL_IMAGE_INPUT_PIXEL_BUDGET)
+      return [0, 0.5, 1].map((position) => {
+        const x = Math.floor((info.width - 1) * (vertical ? 0.5 : position))
+        const y = Math.floor((info.height - 1) * (vertical ? position : 0.5))
+        return data[(y * info.width + x) * info.channels]
+      })
+    }))
+    expect(colors).toEqual([[40, 40, 90], [40, 90, 140], [90, 140, 190], [140, 190, 190], [16, 16, 16]])
+  }, 30_000)
+
   test("replays ordered image pixels and current labels, then verifies a damaged and repaired original", async () => {
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({ directory: tmp.path, fn: async () => {

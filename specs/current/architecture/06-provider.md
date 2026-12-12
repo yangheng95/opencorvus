@@ -718,6 +718,15 @@ preparation while a key is resident. Failures and larger results are evicted.
 Original files, model capabilities, ordering and inline inputs retain their
 own validation and transport semantics.
 
+For tool results with typed image support, a cropped image with aspect ratio
+at least 4:1 that would shrink by a factor of two or more is delivered in
+overlapping panels along its long axis. At most four panels are generated.
+Each respects the same per-image pixel and dimension limits. The result
+reports the reading direction and overlap. All panels of one file stay
+adjacent in the original attachment order, count toward the media budget
+individually and share one cache entry subject to the combined byte limit.
+Single-image interfaces and stored originals retain their existing shape.
+
 Tool-result text attachments pass the verified complete MIME declaration to the
 common util text decoder used by attachment preview and ACP replay. A Unicode BOM
 selects encoding first, then the declared charset, then the UTF-8 default. Inline

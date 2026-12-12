@@ -36,7 +36,7 @@ import {
   sameFailureOccurrence,
 } from "./tool-failure-cause"
 import { normalizeToolInput } from "./tool-input-norm"
-import { ModelImageInputTooLargeError, prepareModelImageInput } from "./model-image-input"
+import { ModelImageInputTooLargeError, prepareModelImageInput, prepareModelToolImage } from "./model-image-input"
 import { VISIBLE_PART_TYPE } from "./part-types"
 import { ExecutionCancellationError, ExecutionCancellationOrigin } from "./prompt/cancellation"
 import { ProcessExecutionInterruptedError as TypedProcessExecutionInterruptedError } from "./process-execution-interrupted-error"
@@ -1021,36 +1021,28 @@ export namespace Message {
     }
   }
 
-  const prepareModelBoundImage = (
-    attachment: Pick<ResolvedToolResultAttachment, "mime" | "bytes" | "filename" | "safeReference">,
-  ) => {
-    return prepareModelImageInput({
-      mime: attachment.mime,
-      bytes: attachment.bytes,
-      source: attachment.filename ?? attachment.safeReference,
-    })
-  }
-
   const MAX_PREPARED_TOOL_IMAGE_BYTES = 2 * 1024 * 1024
   const MAX_PREPARED_TOOL_IMAGES = 16
-  type PreparedImage = Awaited<ReturnType<typeof prepareModelBoundImage>>
-  const preparedToolImages = new LruCache<string, PreparedImage | Promise<PreparedImage>>(MAX_PREPARED_TOOL_IMAGES)
+  type PreparedImages = Awaited<ReturnType<typeof prepareModelToolImage>>
+  const preparedToolImages = new LruCache<string, PreparedImages | Promise<PreparedImages>>(MAX_PREPARED_TOOL_IMAGES)
 
-  async function prepareToolImage(attachment: ResolvedToolResultAttachment): Promise<PreparedImage> {
+  async function prepareToolImage(attachment: ResolvedToolResultAttachment): Promise<PreparedImages> {
     // resolveToolResultAttachment verifies the original on every replay before
     // reaching this point. The canonical URL includes both project and digest.
-    if (!attachmentNameFromUrl(attachment.safeReference)) return prepareModelBoundImage(attachment)
+    const input = { mime: attachment.mime, bytes: attachment.bytes, source: attachment.filename ?? attachment.safeReference }
+    if (!attachmentNameFromUrl(attachment.safeReference)) return prepareModelToolImage(input)
     const key = JSON.stringify([attachment.safeReference, attachment.mime, attachment.filename])
     const existing = preparedToolImages.get(key)
     if (existing) return existing
-    const pending = prepareModelBoundImage(attachment)
+    const pending = prepareModelToolImage(input)
     preparedToolImages.set(key, pending)
     try {
-      const image = await pending
-      if (preparedToolImages.peek(key) === pending && image.bytes.length <= MAX_PREPARED_TOOL_IMAGE_BYTES) {
-        preparedToolImages.set(key, image)
+      const images = await pending
+      const size = images.reduce((sum, image) => sum + image.bytes.length, 0)
+      if (preparedToolImages.peek(key) === pending && size <= MAX_PREPARED_TOOL_IMAGE_BYTES) {
+        preparedToolImages.set(key, images)
       }
-      return image
+      return images
     } finally {
       if (preparedToolImages.peek(key) === pending) preparedToolImages.delete(key)
     }
@@ -1127,33 +1119,31 @@ export namespace Message {
 
     const encodedAttachments = await Promise.all(
       transports.map(
-        async ({ attachment, transport }): Promise<{ part?: ToolResultAttachmentContentPart; note?: string }> => {
-          if (transport.contentType === "unsupported") return {}
+        async ({ attachment, transport }): Promise<{ parts: ToolResultAttachmentContentPart[]; note?: string }> => {
+          if (transport.contentType === "unsupported") return { parts: [] }
           if (transport.contentType === "file-data") {
             return {
-              part: {
+              parts: [{
                 type: "file-data",
                 mediaType: baseMediaType(attachment.mime),
                 data: attachment.bytes.toString("base64"),
                 ...(attachment.filename ? { filename: attachment.filename } : {}),
-              },
+              }],
             }
           }
-          const prepared = await prepareToolImage(attachment)
+          const images = await prepareToolImage(attachment)
           return {
-            part: {
+            parts: images.map((image) => ({
               type: "image-data",
-              mediaType: prepared.mime,
-              data: prepared.bytes.toString("base64"),
-            },
-            ...(prepared.note ? { note: prepared.note } : {}),
+              mediaType: image.mime,
+              data: image.bytes.toString("base64"),
+            })),
+            note: images[0]?.note,
           }
         },
       ),
     )
-    const attachmentParts = encodedAttachments
-      .map((entry) => entry.part)
-      .filter((part): part is ToolResultAttachmentContentPart => part !== undefined)
+    const attachmentParts = encodedAttachments.flatMap((entry) => entry.parts)
     const cropNotes = encodedAttachments
       .map((entry) => entry.note)
       .filter((note): note is string => typeof note === "string" && note.length > 0)
@@ -1227,11 +1217,10 @@ export namespace Message {
       }
       const { AttachmentStore } = await import("@/storage/attachment-store")
       const bytes = await AttachmentStore.read(located.projectID, located.name)
-      const prepared = await prepareModelBoundImage({
+      const prepared = await prepareModelImageInput({
         mime: part.mime,
         bytes,
-        safeReference: part.url,
-        ...(part.filename ? { filename: part.filename } : {}),
+        source: part.filename ?? part.url,
       })
       const mime = baseMediaType(prepared.mime)
       return {

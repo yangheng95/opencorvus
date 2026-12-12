@@ -4,6 +4,7 @@ import { NamedError } from "@opencorvus-ai/util/error"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import {
   MAX_MODEL_IMAGE_INPUT_DIMENSION,
+  MODEL_IMAGE_INPUT_COMPRESSION_WARNING_RATIO,
   MODEL_IMAGE_INPUT_PIXEL_BUDGET,
   modelImageInputTargetDimensions,
   modelImagePixelSummary,
@@ -91,13 +92,7 @@ export function readModelImageDimensions(bytes: Buffer): ImageDimensions | undef
   return readPngDimensions(bytes) ?? readJpegDimensions(bytes) ?? readWebpDimensions(bytes)
 }
 
-function assertModelImageInputWithinLimits(input: {
-  mime: string
-  bytes: Buffer
-  source: string
-  maxDimension?: number
-  maxPixels?: number
-}): void {
+function assertModelImageInputWithinLimits(input: ModelImageInput, crop?: ModelImageBlankMarginCrop): void {
   if (mediaInputModality(input.mime) !== "image") return
   const dimensions = readModelImageDimensions(input.bytes)
   if (!dimensions) return
@@ -105,6 +100,7 @@ function assertModelImageInputWithinLimits(input: {
   const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
   const pixels = dimensions.width * dimensions.height
   if (dimensions.width <= maxDimension && dimensions.height <= maxDimension && pixels <= maxPixels) return
+  const afterCrop = crop ? ` after blank-margin crop from ${crop.originalWidth}x${crop.originalHeight}` : ""
   throw new ModelImageInputTooLargeError({
     mime: input.mime,
     source: input.source,
@@ -113,33 +109,70 @@ function assertModelImageInputWithinLimits(input: {
     pixels,
     maxDimension,
     maxPixels,
+    originalWidth: crop?.originalWidth,
+    originalHeight: crop?.originalHeight,
+    blankMarginCrop: crop,
     message:
-      `Model image input too large: ${input.source} is ${dimensions.width}x${dimensions.height} ` +
+      `Model image input too large: ${input.source} is ${dimensions.width}x${dimensions.height}${afterCrop} ` +
       `(${pixels} pixels, ${input.mime}); max supported dimension is ${maxDimension}px and ` +
       `max model image pixels is ${maxPixels}.`,
   })
 }
 
-export async function prepareModelImageInput(input: {
+interface ModelImageInput {
   mime: string
   bytes: Buffer
   source: string
   maxDimension?: number
   maxPixels?: number
-}): Promise<PreparedModelImageInput> {
+}
+
+export async function prepareModelImageInput(input: ModelImageInput): Promise<PreparedModelImageInput> {
+  const parts = await prepareImageParts(input, false)
+  return parts[0]!
+}
+
+export function prepareModelToolImage(input: ModelImageInput): Promise<PreparedModelImageInput[]> {
+  return prepareImageParts(input, true)
+}
+
+const LONG_IMAGE_ASPECT = 4
+const TARGET_PANEL_ASPECT = 2
+const MAX_IMAGE_PANELS = 4
+const PANEL_EDGE_OVERLAP = 0.02
+
+interface ImageRegion { left: number; top: number; width: number; height: number }
+
+function longImageRegions(dimensions: ImageDimensions, scale: number): ImageRegion[] {
+  const { width, height } = dimensions
+  const length = Math.max(width, height)
+  const aspect = length / Math.min(width, height)
+  if (aspect < LONG_IMAGE_ASPECT || scale > 1 / MODEL_IMAGE_INPUT_COMPRESSION_WARNING_RATIO) return []
+  const count = Math.min(MAX_IMAGE_PANELS, Math.ceil(aspect / TARGET_PANEL_ASPECT))
+  const overlap = Math.ceil(length / count * PANEL_EDGE_OVERLAP)
+  return Array.from({ length: count }, (_, i) => {
+    const start = Math.max(0, Math.floor(i * length / count) - overlap)
+    const end = Math.min(length, Math.floor((i + 1) * length / count) + overlap)
+    return height > width
+      ? { left: 0, top: start, width, height: end - start }
+      : { left: start, top: 0, width: end - start, height }
+  })
+}
+
+async function prepareImageParts(input: ModelImageInput, allowPanels: boolean): Promise<PreparedModelImageInput[]> {
   if (mediaInputModality(input.mime) !== "image") {
-    return { mime: input.mime, bytes: input.bytes }
+    return [{ mime: input.mime, bytes: input.bytes }]
   }
 
   const normalized = await normalizeModelImageFormat(input)
   const originalDimensions = readModelImageDimensions(normalized.bytes)
   if (!originalDimensions) {
     assertModelImageInputWithinLimits({ ...input, mime: normalized.mime, bytes: normalized.bytes })
-    return {
+    return [{
       mime: normalized.mime,
       bytes: normalized.bytes,
       ...(normalized.note ? { note: normalized.note } : {}),
-    }
+    }]
   }
 
   const cropped = await cropBlankMargins({
@@ -147,48 +180,15 @@ export async function prepareModelImageInput(input: {
     bytes: normalized.bytes,
     originalDimensions,
   })
-  let bytes = cropped?.bytes ?? normalized.bytes
-  let dimensions = readModelImageDimensions(bytes) ?? originalDimensions
+  const bytes = cropped?.bytes ?? normalized.bytes
+  const dimensions = readModelImageDimensions(bytes) ?? originalDimensions
   const crop = cropped?.crop
   const maxDimension = input.maxDimension ?? MAX_MODEL_IMAGE_INPUT_DIMENSION
   const maxPixels = input.maxPixels ?? MODEL_IMAGE_INPUT_PIXEL_BUDGET
-  const resized = await resizeForModelInputLimits({
-    mime: normalized.mime,
-    bytes,
-    dimensions,
-    source: input.source,
-    maxDimension,
-    maxPixels,
-  })
-  const resize = resized?.resize
-  if (resized) {
-    bytes = resized.bytes
-    dimensions = resized.dimensions
-  }
-  const pixels = dimensions.width * dimensions.height
-  if (dimensions.width > maxDimension || dimensions.height > maxDimension || pixels > maxPixels) {
-    const afterCrop =
-      crop && (crop.originalWidth !== dimensions.width || crop.originalHeight !== dimensions.height)
-        ? ` after blank-margin crop from ${crop.originalWidth}x${crop.originalHeight}`
-        : ""
-    throw new ModelImageInputTooLargeError({
-      mime: normalized.mime,
-      source: input.source,
-      width: dimensions.width,
-      height: dimensions.height,
-      pixels,
-      maxDimension,
-      maxPixels,
-      originalWidth: crop?.originalWidth,
-      originalHeight: crop?.originalHeight,
-      blankMarginCrop: crop,
-      message:
-        `Model image input too large: ${input.source} is ${dimensions.width}x${dimensions.height}${afterCrop} ` +
-        `(${pixels} pixels, ${normalized.mime}); max supported dimension is ${maxDimension}px and ` +
-        `max model image pixels is ${maxPixels}.`,
-    })
-  }
-
+  const limits = { maxDimension, maxPixels }
+  const regions = allowPanels
+    ? longImageRegions(dimensions, modelImageInputTargetDimensions({ ...dimensions, ...limits }).scale)
+    : []
   const notes: string[] = []
   if (normalized.note) notes.push(normalized.note)
   if (crop) {
@@ -196,20 +196,35 @@ export async function prepareModelImageInput(input: {
       `[model-image-input] Cropped blank margins for ${input.source}: original ${crop.originalWidth}x${crop.originalHeight}, model input ${crop.width}x${crop.height}. Original attachment remains unchanged.`,
     )
   }
-  if (resize) {
-    notes.push(
-      `[model-image-input] Resized ${input.source} for model input: ${resize.inputWidth}x${resize.inputHeight} to ${resize.width}x${resize.height} (${resize.scale.toFixed(4)}x scale, max ${resize.maxDimension}px, pixel budget ${resize.maxPixels}). Original attachment remains unchanged.`,
-    )
+  if (regions.length) {
+    const direction = dimensions.height > dimensions.width ? "top to bottom" : "left to right"
+    notes.push(`[model-image-input] ${input.source}: ${regions.length} overlapping panels, ${direction}, from one original. Adjacent edges repeat.`)
   }
-  const note = notes.length > 0 ? notes.join("\n") : undefined
-  return {
-    mime: normalized.mime,
-    bytes,
-    dimensions,
-    ...(crop ? { crop } : {}),
-    ...(resize ? { resize } : {}),
-    ...(note ? { note } : {}),
+  const parts: PreparedModelImageInput[] = []
+  // Process one region at a time so a long document doesn't multiply peak decoder memory.
+  for (const region of regions.length ? regions : [undefined]) {
+    const resized = await resizeForModelInputLimits({
+      mime: normalized.mime, bytes, source: input.source, ...limits, region,
+      dimensions: region ? { format: dimensions.format, width: region.width, height: region.height } : dimensions,
+    })
+    const output = resized?.bytes ?? bytes
+    const resize = resized?.resize
+    assertModelImageInputWithinLimits({ mime: normalized.mime, bytes: output, source: input.source, ...limits }, crop)
+    if (resize && !region) {
+      notes.push(
+        `[model-image-input] Resized ${input.source} for model input: ${resize.inputWidth}x${resize.inputHeight} to ${resize.width}x${resize.height} (${resize.scale.toFixed(4)}x scale, max ${resize.maxDimension}px, pixel budget ${resize.maxPixels}). Original attachment remains unchanged.`,
+      )
+    }
+    parts.push({
+      mime: normalized.mime,
+      bytes: output,
+      dimensions: resized?.dimensions ?? dimensions,
+      ...(crop ? { crop } : {}),
+      ...(resize ? { resize } : {}),
+      ...(parts.length === 0 && notes.length ? { note: notes.join("\n") } : {}),
+    })
   }
+  return parts
 }
 
 async function normalizeModelImageFormat(input: {
@@ -281,6 +296,7 @@ function encoderForMime(mime: string): ((image: SharpPipeline) => SharpPipeline)
 async function resizeForModelInputLimits(input: {
   mime: string
   bytes: Buffer
+  region?: ImageRegion
   dimensions: ImageDimensions
   source: string
   maxDimension: number
@@ -292,7 +308,7 @@ async function resizeForModelInputLimits(input: {
     maxDimension: input.maxDimension,
     maxPixels: input.maxPixels,
   })
-  if (target.width === input.dimensions.width && target.height === input.dimensions.height) return undefined
+  if (!input.region && target.width === input.dimensions.width && target.height === input.dimensions.height) return undefined
   const encoder = encoderForMime(input.mime)
   if (!encoder) {
     throw new ModelImageInputTooLargeError({
@@ -308,8 +324,10 @@ async function resizeForModelInputLimits(input: {
         `(${input.dimensions.width * input.dimensions.height} pixels, ${input.mime}); encoder unavailable for resize.`,
     })
   }
+  const pipeline = sharp(input.bytes, { failOn: "error" })
+  if (input.region) pipeline.extract(input.region)
   const { data, info } = await encoder(
-    sharp(input.bytes, { failOn: "error" }).resize({
+    pipeline.resize({
       width: target.width,
       height: target.height,
       fit: "inside",
