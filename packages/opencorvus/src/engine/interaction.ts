@@ -198,19 +198,20 @@ export namespace EngineInteraction {
             if (!projected || projected.interaction.id !== interaction.id)
               throw new Error(`Question ${interaction.external_id} recovery changed its Task interaction owner`)
             if (projected.facts.terminal) continue
-            await Question.restore(projected.facts.request)
-            const recoverableAction = await recoverableAgentCoordinationQuestion(interaction, actionsByID)
-            if (recoverableAction) {
-              retainedRecoverableQuestions.push({
-                interactionID: interaction.id,
-                externalID: interaction.external_id,
-                actionID: recoverableAction,
+            const action = await coordinationQuestionOwner(interaction, actionsByID)
+            if (action?.payload.status === "superseded") {
+              await Question.abandon({
+                request: projected.facts.request,
+                error: new Error(`Question owner ${action.artifactID} has been superseded`),
               })
+              abandoned.push({ interactionID: interaction.id, externalID: interaction.external_id, type: "question" })
               continue
             }
+            await Question.restore(projected.facts.request)
             retainedRecoverableQuestions.push({
               interactionID: interaction.id,
               externalID: interaction.external_id,
+              ...(action ? { actionID: action.artifactID } : {}),
             })
             continue
           }
@@ -251,10 +252,10 @@ export namespace EngineInteraction {
   }
 }
 
-async function recoverableAgentCoordinationQuestion(
+async function coordinationQuestionOwner(
   interaction: InteractionRow,
   actionsByID: ReadonlyMap<string, AgentCoordinationActionRow>,
-): Promise<string | undefined> {
+): Promise<AgentCoordinationActionRow | undefined> {
   const questionID = interaction.external_id
   const prefix = "que_agent_coordination_"
   if (!questionID?.startsWith(prefix)) return undefined
@@ -266,7 +267,7 @@ async function recoverableAgentCoordinationQuestion(
   if (agentCoordinationQuestionID(action.payload.action_id) !== questionID) {
     throw new Error(`Pending interaction ${interaction.id} changed its deterministic A2A action identity`)
   }
-  if (action.payload.status !== "pending" || action.payload.decision !== "ask_user") {
+  if ((action.payload.status !== "pending" && action.payload.status !== "superseded") || action.payload.decision !== "ask_user") {
     throw new Error(
       `Pending A2A interaction ${interaction.id} points to ${action.payload.status}/${action.payload.decision} action ${action.artifactID}`,
     )
@@ -308,7 +309,7 @@ async function recoverableAgentCoordinationQuestion(
   ) {
     throw new Error(`Pending A2A action ${action.artifactID} changed its persisted respond_agent_coordination ToolPart`)
   }
-  return action.artifactID
+  return action
 }
 
 async function upsertPermission(request: PermissionAuthority.Request, _sourceOccurrenceID: string) {

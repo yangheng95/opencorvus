@@ -3081,6 +3081,8 @@ export namespace EngineService {
       ).catch((err) => onAbortFailure("Task root ingress idle before stop settlement", err, {}))
       logConvergenceStage("task_root_ingress_idle")
       convergenceOwner.assertActive()
+      await Question.cancelPendingForSessions(lifecycle.sessionIDs, cancellationOrigin.reason)
+      convergenceOwner.assertActive()
       await PermissionAuthority.cancelPendingForSessions(lifecycle.sessionIDs, cancellationOrigin.reason)
       convergenceOwner.assertActive()
       logConvergenceStage("permission_decisions_settled")
@@ -3443,6 +3445,7 @@ export namespace EngineService {
       // Prompt settlement is the closed producer boundary. A second fixed-page
       // reduction catches requests admitted before cancellation was observed;
       // the physical deletion fence rejects every later requested row.
+      await Question.cancelPendingForSessions(ids, reason)
       await PermissionAuthority.cancelPendingForSessions(ids, reason, "system", {
         ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
         ...(options.allowTreeExpansion ? { maxBatchesPerPage: 1 } : {}),

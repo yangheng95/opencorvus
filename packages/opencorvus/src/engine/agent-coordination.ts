@@ -24,7 +24,7 @@ import { assertTaskEvidenceLocators } from "./evidence-locator"
 import type { AgentCoordinationDecision } from "./agent-coordination-decision"
 import {
   currentTaskIngressEpochInTransaction,
-  factSupersededByTaskStopWaveInTransaction,
+  taskStopSupersedesFact,
   isTaskStoppingInTransaction,
   latestTaskStopSettledAtInTransaction,
 } from "./task-stop-fence"
@@ -236,12 +236,15 @@ function outcomeFactFromArtifact(row: AgentCoordinationArtifactRow): AgentCoordi
   return parsed.data
 }
 
-function coordinationSupersededByStopWaveInTransaction(
-  db: Database.TxOrDb,
-  taskID: string,
-  factCreatedAt: number,
-): boolean {
-  return factSupersededByTaskStopWaveInTransaction(db, taskID, factCreatedAt)
+function coordinationBoundary(db: Database.TxOrDb, taskID: string) {
+  const epoch = currentTaskIngressEpochInTransaction(db, taskID)
+  const stoppedAt = latestTaskStopSettledAtInTransaction(db, taskID)
+  return {
+    epoch,
+    supersedes(fact: AgentCoordinationRequestFact | AgentCoordinationActionFact) {
+      return epoch !== fact.execution_epoch || taskStopSupersedesFact(stoppedAt, fact.created_at)
+    },
+  }
 }
 
 function coordinationProjectionInTransaction(
@@ -264,10 +267,7 @@ function coordinationProjectionInTransaction(
     )
     .orderBy(asc(EngineArtifactTable.time_created), asc(EngineArtifactTable.id))
     .all()
-  const currentEpoch = currentTaskIngressEpochInTransaction(db, request.task_id)
-  const superseded =
-    currentEpoch !== request.execution_epoch ||
-    coordinationSupersededByStopWaveInTransaction(db, request.task_id, request.created_at)
+  const superseded = coordinationBoundary(db, request.task_id).supersedes(request)
   return reduceAgentCoordinationFacts({
     request,
     responses: rows.filter((row) => row.kind === "agent_coordination_response").map(responseFactFromArtifact),
@@ -437,7 +437,7 @@ function actionKindForDecision(decision: AgentCoordinationDecision): AgentCoordi
 function projectedActionPayload(
   action: AgentCoordinationActionFact,
   outcomes: readonly AgentCoordinationActionOutcomeFact[],
-  superseded = false,
+  superseded: boolean,
 ): AgentCoordinationActionPayload {
   const projection = reduceAgentCoordinationActionFacts({
     action,
@@ -477,14 +477,10 @@ function actionRowFromArtifact(db: Database.TxOrDb, row: AgentCoordinationArtifa
       ),
     )
     .all()
-  const currentEpoch = currentTaskIngressEpochInTransaction(db, action.task_id)
-  const superseded =
-    currentEpoch !== action.execution_epoch ||
-    coordinationSupersededByStopWaveInTransaction(db, action.task_id, action.created_at)
   const payload = projectedActionPayload(
     action,
     outcomeRows.map(outcomeFactFromArtifact),
-    superseded,
+    coordinationBoundary(db, action.task_id).supersedes(action),
   )
   return {
     artifactID: row.id,
@@ -1292,7 +1288,7 @@ export function findAgentCoordinationActionsByIDs(actionIDs: readonly string[]):
         ),
       )
       .all()
-    const currentEpochByTask = new Map(taskIDs.map((taskID) => [taskID, currentTaskIngressEpochInTransaction(db, taskID)]))
+    const boundaries = new Map(taskIDs.map((taskID) => [taskID, coordinationBoundary(db, taskID)]))
     const outcomesByAction = new Map<string, AgentCoordinationActionOutcomeFact[]>()
     for (const outcomeRow of outcomeRows) {
       const outcome = outcomeFactFromArtifact(outcomeRow)
@@ -1308,7 +1304,7 @@ export function findAgentCoordinationActionsByIDs(actionIDs: readonly string[]):
         payload: projectedActionPayload(
           action,
           outcomesByAction.get(action.action_id) ?? [],
-          currentEpochByTask.get(action.task_id) !== action.execution_epoch,
+          boundaries.get(action.task_id)!.supersedes(action),
         ),
         timeCreated: row.time_created,
         timeUpdated: row.time_updated,
@@ -1683,18 +1679,15 @@ function appendAgentCoordinationActionOutcomeInTransaction(
     ...(input.result ? { result: input.result } : {}),
     ...(error ? { error } : {}),
   })
-  const currentEpoch = currentTaskIngressEpochInTransaction(db, input.taskID)
-  if (
-    currentEpoch !== action.execution_epoch ||
-    coordinationSupersededByStopWaveInTransaction(db, input.taskID, action.created_at)
-  ) {
+  const boundary = coordinationBoundary(db, input.taskID)
+  if (boundary.supersedes(action)) {
     throw new AgentCoordinationActionSupersededError({
       message:
         `Agent coordination action ${input.actionID} is superseded for Task ${input.taskID}`,
       taskID: input.taskID,
       actionID: input.actionID,
       expectedExecutionEpoch: action.execution_epoch,
-      currentExecutionEpoch: currentEpoch,
+      currentExecutionEpoch: boundary.epoch,
       currentTaskStatus: taskDeletedInTransaction(db, input.taskID)
         ? "deleted"
         : isTaskStoppingInTransaction(db, input.taskID)

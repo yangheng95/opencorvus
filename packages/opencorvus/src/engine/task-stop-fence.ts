@@ -184,6 +184,9 @@ export function factSupersededByTaskStopWaveInTransaction(
   taskID: string,
   factCreatedAt: number,
 ): boolean {
-  const latestStopSettledAt = latestTaskStopSettledAtInTransaction(db, taskID)
+  return taskStopSupersedesFact(latestTaskStopSettledAtInTransaction(db, taskID), factCreatedAt)
+}
+
+export function taskStopSupersedesFact(latestStopSettledAt: number | undefined, factCreatedAt: number): boolean {
   return latestStopSettledAt !== undefined && latestStopSettledAt >= factCreatedAt
 }

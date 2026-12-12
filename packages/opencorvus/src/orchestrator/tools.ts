@@ -949,8 +949,9 @@ function renderAgentCoordinationAskUserTerminal(input: {
   )
 }
 
-async function waitForQuestionInteraction(input: { questionID: string; taskID: string; resolved?: boolean }) {
+async function waitForQuestionInteraction(input: { questionID: string; taskID: string; resolved?: boolean; signal?: AbortSignal }) {
   for (let attempt = 0; attempt < 40; attempt += 1) {
+    input.signal?.throwIfAborted()
     const interaction = findInteractionByExternal(input.questionID)
     if (interaction) {
       if (interaction.task_id !== input.taskID) {
@@ -1803,6 +1804,7 @@ export function createOrchestratorTools(input: {
             try {
               questionPromise = Question.ask({
                 sessionID: input.agentSessionID,
+                signal: options.abortSignal,
                 requestID: questionID,
                 questions: questionItems,
                 tool: questionToolBinding,
@@ -1827,7 +1829,7 @@ export function createOrchestratorTools(input: {
               // becoming an unhandled rejection while no Interaction can be
               // projected from its rejected outbox transaction.
               void questionPromise.catch(() => undefined)
-              interaction = interaction ?? (await waitForQuestionInteraction({ questionID, taskID }))
+              interaction = interaction ?? (await waitForQuestionInteraction({ questionID, taskID, signal: options.abortSignal }))
               interactionContract = requireAgentCoordinationQuestionInteraction({
                 action,
                 actionID: response.payload.action_id,
@@ -1878,6 +1880,7 @@ export function createOrchestratorTools(input: {
                   questions: questionItems,
                 })
               } catch (error) {
+                if (options.abortSignal?.aborted && error === options.abortSignal.reason) throw error
                 if (error instanceof Question.ExpiredError) {
                   const resolvedInteraction = await waitForQuestionInteraction({ questionID, taskID, resolved: true })
                   requireAgentCoordinationQuestionInteraction({
@@ -1975,6 +1978,7 @@ export function createOrchestratorTools(input: {
               }
             } catch (error) {
               if (setupCompleted) throw error
+              if (options.abortSignal?.aborted && error === options.abortSignal.reason) throw error
               if (AgentCoordinationActionSupersededError.isInstance(error as Error)) throw error
               await Question.abandon({ requestID: questionID, error }).catch((abandoned) => {
                 if (NotFoundError.isInstance(abandoned as Error)) return

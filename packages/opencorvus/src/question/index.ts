@@ -242,13 +242,16 @@ export namespace Question {
     })
   }
 
+  type QuestionWaiter = {
+    resolve: (answers: Answer[]) => void
+    reject: (error: unknown) => void
+    detachAbort?: () => void
+  }
+
   type PendingQuestion = {
     info: Request
     durableContinuation: boolean
-    waiters: Array<{
-      resolve: (answers: Answer[]) => void
-      reject: (e: any) => void
-    }>
+    waiters: QuestionWaiter[]
     timer: ReturnType<typeof setTimeout> | undefined
     detachAbort?: () => void
   }
@@ -264,8 +267,25 @@ export namespace Question {
     if (!entry) return
     clearTimeout(entry.timer)
     entry.detachAbort?.()
+    for (const waiter of entry.waiters) waiter.detachAbort?.()
     delete pending[requestID]
     return entry
+  }
+
+  // A durable action can outlive its current tool execution. Only that
+  // execution's waiter leaves on handoff. The task owns the question itself.
+  function addWaiter(entry: PendingQuestion, waiter: QuestionWaiter, signal?: AbortSignal) {
+    entry.waiters.push(waiter)
+    if (!entry.durableContinuation || !signal) return
+    const onAbort = () => {
+      const index = entry.waiters.indexOf(waiter)
+      if (index < 0) return
+      entry.waiters.splice(index, 1)
+      waiter.reject(signal.reason)
+    }
+    waiter.detachAbort = () => signal.removeEventListener("abort", onAbort)
+    if (signal.aborted) onAbort()
+    else signal.addEventListener("abort", onAbort, { once: true })
   }
 
   function rejectWaiters(entry: PendingQuestion, error: unknown) {
@@ -428,7 +448,7 @@ export namespace Question {
         }
       }), Math.max(deadline.timeExpires - Date.now(), 1))
     }
-    if (signal) {
+    if (signal && !entry.durableContinuation) {
       const onAbort = () => finish(() => abandonPending(entry, signal.reason))
       entry.detachAbort = () => signal.removeEventListener("abort", onAbort)
       if (signal.aborted) onAbort()
@@ -467,7 +487,7 @@ export namespace Question {
   export async function ask(input: {
     sessionID: string
     questions: Info[]
-    /** Physical execution owning a newly admitted question. */
+    /** The execution owns an ordinary question, or just its waiter on a durable request. */
     signal?: AbortSignal
     requestID?: string
     tool?: { messageID: string; callID: string }
@@ -541,7 +561,7 @@ export namespace Question {
       }
       if (existing) {
         assertSameQuestionRequest(existing.info, info)
-        existing.waiters.push({ resolve, reject })
+        addWaiter(existing, { resolve, reject }, input.signal)
         return
       }
       try {
@@ -554,10 +574,11 @@ export namespace Question {
             const entry: PendingQuestion = {
               info,
               durableContinuation: input.requestID !== undefined,
-              waiters: [{ resolve, reject }],
+              waiters: [],
               timer: undefined,
             }
             s.pending[id] = entry
+            addWaiter(entry, { resolve, reject }, input.signal)
             Database.runOutsideContext(() => armPending(s.pending, entry, input.signal))
           })
           if (input.acceptanceOccurrenceID)
@@ -683,12 +704,30 @@ export namespace Question {
     }
   }
 
-  export async function abandon(input: { requestID: string; error: unknown }): Promise<void> {
-    const s = await state()
-    const existing = takePending(s.pending, input.requestID)
-    if (!existing) {
-      throw new NotFoundError({ message: `Question request not found: ${input.requestID}` })
+  /** End a stopped execution tree, including requests still awaiting recovery.
+   * Only the original publication can identify a question without a live waiter. */
+  export async function cancelPendingForSessions(sessionIDs: readonly string[], reason: string): Promise<void> {
+    const projectID = Instance.project.id
+    for (const facts of publicationHistory({ projectID, sessionIDs })) {
+      if (!facts.terminal) await abandon({ request: facts.request, error: new Error(reason) })
     }
+  }
+
+  export async function abandon(input: { requestID: string; error: unknown } | { request: Request; error: unknown }): Promise<void> {
+    const s = await state()
+    const id = "request" in input ? input.request.id : input.requestID
+    const existing = s.pending[id]
+    if ("request" in input) {
+      const facts = publicationFacts({ projectID: Instance.project.id, sessionID: input.request.sessionID, requestID: id })
+      assertSameQuestionRequest(facts.request, input.request)
+      if (!existing) {
+        if (!facts.terminal) await publishAbandoned(facts.request)
+        return
+      }
+      assertSameQuestionRequest(existing.info, facts.request)
+    }
+    if (!existing) throw new NotFoundError({ message: `Question request not found: ${id}` })
+    takePending(s.pending, id)
     try {
       if (!settleIfCommitted(existing)) await abandonPending(existing, input.error)
     } catch (error) {

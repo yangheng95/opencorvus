@@ -108,7 +108,7 @@ export function resolveEngineInteractionRequest(
   const summaryByStatus: Record<Exclude<EngineInteractionStatus, "pending">, string> = {
     answered: "Interaction answered",
     rejected: "Interaction rejected by operator",
-    expired: "Interaction deadline expired",
+    expired: input.response.origin === "infrastructure" ? "Interaction closed by infrastructure" : "Interaction deadline expired",
   }
   const current = db
     .select()

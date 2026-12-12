@@ -30,12 +30,16 @@ import {
   listPendingAgentCoordinationRequests,
 } from "@/engine/agent-coordination"
 import { EngineInteraction } from "@/engine/interaction"
+import { Event } from "@/engine/model"
+import { EngineProtocol } from "@/engine/protocol"
+import { latestTaskIngressFrontierInTransaction } from "@/engine/task-stop-fence"
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { findInteractionByExternal, listInteractions, pendingInteractionCounts, requireTask } from "@/engine/store"
 import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
 import { Identifier } from "@/id/id"
 import { createOrchestratorInteractionTools } from "@/orchestrator/interaction-tools"
+import { AgentCoordinationToolTestHooks } from "@/orchestrator/tools"
 import { createAnalyzeIntentTool } from "@/orchestrator/analyze-intent-tool"
 import { controlTextSHA256, taskRequestSHA256 } from "@/orchestrator/dispatch-turn-projection"
 import { PermissionAuthority } from "@/permission/authority"
@@ -389,7 +393,7 @@ describe("recovered pending interaction ownership", () => {
     })
   }, 30_000)
 
-  test("retains an exact durable A2A ask_user lineage and accepts its restored real reply", async () => {
+  test.each(["reply", "stop", "prior stop"])("settles a restored A2A ask_user through the owning %s", async (ending) => {
     await using project = await memoryProject()
     const created = await Instance.provide({
       directory: project.path,
@@ -1526,25 +1530,73 @@ describe("recovered pending interaction ownership", () => {
       directory: project.path,
       fn: async () => {
         EngineService.init()
+        if (ending === "prior stop") {
+          // A previous process committed the stop while its question was still pending.
+          Database.immediateTransaction((db) => {
+            const taskID = created.taskID
+            const { epoch, sequence } = latestTaskIngressFrontierInTransaction(db, taskID)
+            const stop = { taskID, stopped_through_epoch: epoch, stopped_through_sequence: sequence, reason: "Prior stop" }
+            const owner = { taskID, source: "task.cancel", correlationID: `prior-stop:${taskID}` }
+            const request = EngineProtocol.emitInTransaction(Event.TaskStopRequested, {
+              ...stop, actor: "user", surface: "api", summary: "Stop requested",
+            }, owner)
+            EngineProtocol.emitInTransaction(Event.TaskStopSettled, { ...stop, summary: "Task stopped" }, {
+              ...owner, causationID: request.id,
+            })
+          })
+        }
         const receipt = await EngineInteraction.reconcileRecoveredPendingWaiters({
           projectID: created.projectID,
           timeResolved: Date.now(),
         })
+        const identity = { interactionID: created.interactionID, externalID: created.questionID }
         expect(receipt).toEqual({
-          abandoned: [],
+          abandoned: ending === "prior stop" ? [{ ...identity, type: "question" }] : [],
           retainedRecoverablePermissions: [],
-          retainedRecoverableQuestions: [
-            {
-              interactionID: created.interactionID,
-              externalID: created.questionID,
-              actionID: created.actionID,
-            },
-          ],
+          retainedRecoverableQuestions: ending === "prior stop" ? [] : [{ ...identity, actionID: created.actionID }],
           retainedControlPlaneGates: [],
           unreconciled: [],
         })
+        if (ending === "stop") {
+          await EngineService.cancelTask(created.taskID, {
+            origin: {
+              actor: "user",
+              source: "task.cancel",
+              surface: "api",
+              requestID: `stop-question:${created.taskID}`,
+              reason: "Stop after restoring the task interaction",
+            },
+          })
+        }
+        if (ending !== "reply") {
+          expect(findInteractionByExternal(created.questionID)).toMatchObject({
+            id: created.interactionID,
+            task_id: created.taskID,
+            status: "expired",
+            response: { origin: "infrastructure" },
+          })
+          expect(findAgentCoordinationAction({ taskID: created.taskID, actionID: created.actionID })?.payload)
+            .toMatchObject({ action: "ask_user", status: "superseded" })
+          const resolved = Database.use((db) => db.select().from(ProtocolEventTable).where(and(
+            eq(ProtocolEventTable.interaction_id, created.interactionID),
+            eq(ProtocolEventTable.type, "interaction.resolved"),
+          )).all())
+          expect(resolved.map((row) => row.payload)).toEqual([
+            expect.objectContaining({ status: "expired", summary: "Interaction closed by infrastructure" }),
+          ])
+          return
+        }
+        {
+          const owner = new AbortController()
+          const reason = new Error("execution ownership changed before reattaching")
+          using handoff = AgentCoordinationToolTestHooks.replaceEffectAdmission(() => owner.abort(reason))
+          await expect(SessionLoop.terminalizeRecoveredIncompleteAssistant(created.rootSessionID, owner.signal))
+            .rejects.toBe(reason)
+          expect(findAgentCoordinationAction({ taskID: created.taskID, actionID: created.actionID })?.payload)
+            .toMatchObject({ action: "ask_user", status: "pending" })
+        }
         const recoveredRequest = (await Question.list()).find((item) => item.id === created.questionID)!
-        const restored = Question.ask({
+        const resume = {
           sessionID: recoveredRequest.sessionID,
           requestID: recoveredRequest.id,
           tool: recoveredRequest.tool,
@@ -1552,7 +1604,13 @@ describe("recovered pending interaction ownership", () => {
           ...(recoveredRequest.automatic ? { automatic: recoveredRequest.automatic } : {}),
           expiry: recoveredRequest.expiry ?? null,
           timeCreated: recoveredRequest.timeCreated,
-        })
+        }
+        const replaced = new AbortController()
+        const reason = new Error("handoff of the physical owner")
+        const relinquished = Question.ask({ ...resume, signal: replaced.signal }).catch((error) => error)
+        const restored = Question.ask(resume)
+        await Question.list()
+        replaced.abort(reason)
         expect(
           await EngineService.replyInteraction(created.interactionID, {
             answers: [["resume"]],
@@ -1567,6 +1625,7 @@ describe("recovered pending interaction ownership", () => {
           response: { answers: [["resume"]] },
         })
         expect(await restored).toEqual([["resume"]])
+        expect(await relinquished).toBe(reason)
         expect(await SessionLoop.terminalizeRecoveredIncompleteAssistant(created.rootSessionID)).toBe(true)
         const recoveredAction = findAgentCoordinationAction({ taskID: created.taskID, actionID: created.actionID })
         expect(recoveredAction?.payload).toMatchObject({
