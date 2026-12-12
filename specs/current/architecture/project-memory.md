@@ -23,6 +23,13 @@ Project memory has three explicitly scoped authorities:
    it preserves the existing Message and activation identities. A small recent
    tail remains verbatim when an earlier prefix can actually be replaced.
 
+   When the retained region starts inside an assistant reply, the compaction
+   request identifies that reply's parent and first and last retained steps,
+   the last finish reason, and tool outcome counts. The checkpoint summarizes
+   the earlier prefix. The retained reply supplies the subsequent evidence.
+   This boundary comes only from the history eligible for the source control.
+   It adds no stored turn and carries no tool arguments or output.
+
    A long-lived assistant can continue appending Parts after a checkpoint.
    Its checkpoint `covered_parts` binds the exact captured Part payloads and
    assistant diagnostics, carrying coverage through subsequent checkpoints.

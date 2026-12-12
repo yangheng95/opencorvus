@@ -503,6 +503,7 @@ describe("real local streaming compaction transport", () => {
 
   test.each([
     { finish: "stop", text: "Verified implementation; next inspect the final result.", expected: "completed" },
+    { finish: "stop", text: "The retained response follows this checkpoint.", expected: "retained" },
     { finish: "length", text: "Partial requirements before output was truncated", expected: "incomplete" },
     { finish: "content_filter", text: "Partial continuation", expected: "incomplete" },
     { finish: "stop", text: "Unhelpful repetition ".repeat(10_000), expected: "not_smaller" },
@@ -547,7 +548,7 @@ describe("real local streaming compaction transport", () => {
           directory: project.path,
           fn: async () => {
             await Config.updateGlobalPatch({
-              compaction: { tail_turns: 0, max_context_tokens: 256_000 },
+              compaction: { tail_turns: expected === "retained" ? 2 : 0, max_context_tokens: 256_000 },
               provider: {
                 [target.providerID]: {
                   name: "Local compaction transport",
@@ -580,6 +581,10 @@ describe("real local streaming compaction transport", () => {
             })
             await assistant(session.id, source.id, "Verified execution evidence ".repeat(1_000))
             const next = await user(session.id, "Continue the same task after compaction.")
+            const retained = expected === "retained" ? [
+              await assistant(session.id, next.id, "Read the source.", true),
+              await assistant(session.id, next.id, "Verified the requested source.", true),
+            ] : []
             const control = await SessionCompaction.create({ sessionID: session.id, source: next, auto: true })
             let outcome: unknown
             try {
@@ -608,10 +613,28 @@ describe("real local streaming compaction transport", () => {
             })
             const history = await Session.messages({ sessionID: session.id })
             const summary = history.find(
-              (message) => message.info.role === "assistant" && message.info.parentID === next.id,
+              (message) => message.info.role === "assistant" && message.info.parentID === next.id &&
+                message.info.author === "compaction",
             )
             if (!summary || summary.info.role !== "assistant") throw new Error("Compaction assistant missing")
-            if (expected === "completed") {
+            if (expected === "retained") {
+              expect(outcome).toBe("continue")
+              const messages = requests[0]!.messages as Array<{ content: string }>
+              const boundary = messages.map((message) => message.content).join("\n")
+                .match(/<retained-reply>([^<]+)<\/retained-reply>/)
+              expect(JSON.parse(boundary?.[1] ?? "null")).toEqual({
+                userMessageID: next.id,
+                firstMessageID: retained[0]!.id,
+                lastMessageID: retained[1]!.id,
+                lastFinish: "stop",
+                tools: { completed: 2, error: 0, pending: 0 },
+              })
+              const projected = await Message.filterCompacted(MessageStore.stream(session.id))
+              expect(projected.map((message) => message.info.id)).toEqual([
+                source.id, next.id, summary.info.id, retained[0]!.id, retained[1]!.id,
+              ])
+              expect(SessionControl.get(control.id)?.status).toBe("consumed")
+            } else if (expected === "completed") {
               expect(outcome).toBe("continue")
               expect(summary.info).toMatchObject({ finish: "stop", summary: true })
               expect(SessionControl.get(control.id)?.status).toBe("consumed")
