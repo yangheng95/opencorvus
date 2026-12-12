@@ -620,7 +620,9 @@ describe("structured process facade", () => {
         'const fs = require("node:fs")',
         'const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", detached: process.platform === "win32", windowsHide: true })',
         "child.unref()",
-        `fs.writeFileSync(${JSON.stringify(childPidFile)}, String(child.pid))`,
+        `const tmpFile = ${JSON.stringify(`${childPidFile}.tmp`)}`,
+        `fs.writeFileSync(tmpFile, String(child.pid))`,
+        `fs.renameSync(tmpFile, ${JSON.stringify(childPidFile)})`,
         "process.exit(0)",
       ].join("\n"),
     )

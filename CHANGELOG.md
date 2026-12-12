@@ -27,10 +27,12 @@
 - 文件比较可下载当前选中的前后版本文本；带原名的附件链接可直接发起下载，作品下载提供已发起反馈。
 - 原生替换操作展示实际成功与失败结果，帮助核对保存、重命名及历史版本替换后的文件状态。
 - 表格正文增加使用原标题命名的独立阅读焦点；键盘可直接进入正文并使用浏览器原生滚动，再进入原列头排序控件。
+- 命令行新增 `opencorvus session rollout` 会话检查子命令；`edit` 工具结果附带有界统一差异片段，便于直接核对单次改动。
 
 #### 调整
 
-- 全面应用 Corvus Satin 视觉样式及扁平对话披露：统一七套主题，正常完成轮次可展开完整过程，子代理使用紧凑单色台账。统一过程展开箭头和键盘焦点样式，明确工具组间距并简化来源行。
+- 全面应用极简扁平圆角单色界面与对话披露：主题收敛为浅色（Light）、深色（Dark）与跟随系统（System），移除非扁平阴影、彩色警告底纹与虚线框并改善深色对比度；正常完成轮次可展开完整过程，子代理使用紧凑单色台账，统一过程展开箭头、键盘焦点、工具组间距与精简来源行。
+- 工具执行升级为两阶段“流式后执行”管线；权限授权升级至 v3 规范化模式匹配（`allow_task`/`allow_project`）并保留历史 v2 账本兼容；编码默认工具面收敛至14项核心通用工具并按需通过 `capability_search` 揭示扩展能力，退役重复 `planner` 工具同时保留只读 `TaskPlan` 历史与 OpenAPI 连续性；生命周期钩子与扩展服务统一经扩展宿主分派。
 - 定时任务的模型选择可按服务商检索，工具摘要使用当前界面语言并保留真实配置身份。
 - 权限请求和历史提供原始操作、参数、作用对象与数量，断连记录明确说明恢复状态。切换权限模式后，存量会话的下一次调用按新设置生效，历史审计事实保留。
 - 官网补充长时研究、Meridian Systematic 投研平台、双专家团自写论文与可玩 Obsidian Bastion 游戏案例，提供19页论文 PDF、交互作品和双语阅读入口；修正静态论文和媒体的缓存加载。
@@ -71,11 +73,15 @@
 - 已准入的取消请求即使超过请求等待期也继续完成执行结清，修正停止后界面仍报告运行的状态收敛。保持停止期间的排队顺序和编辑后的多行原文、首尾空白；摘要检查点不会提前结束当前轮次，队列清空后释放待机实例租约。
 - 修复排队读锁取消后的唤醒、代理连接单次退役、渠道队列与会话绑定、HTTP 回调读取和流式响应清理，收紧路径、密钥、模板解析与网络策略边界。
 - 合并重复 Git 状态扫描，减轻慢仓库对对话加载的阻塞；改善工具错误标签与完整诊断，支持复制和导出原始失败详情。文件导航遇到正在执行的操作时说明原因，工作详情导轨与压缩交接正文按共享图标几何对齐。
+- 保持排队、待机续接与待送达交接期间的会话活跃态连续性；队列重试失败时保持停泊而不丢弃草稿，将编辑后的排队输入同步写入项目记忆；在取消期间重放显式唤醒、保留原引导身份、正确结清中途引导回复并遵守最终步工具调用。
+- 保护已中止轮次的状态与投影不被后续状态覆盖；将后台进程实时输出进展及新用户输入与重复工具调用循环区分开；保持文件编辑按字面替换并区分未回答交接与用户同意。
+- 保留聊天段落与列表项中的作者换行；居中悬浮遥测 HUD（Heads-Up Display，平视状态栏）并从编排器会话解析任务遥测；折行显示长定时任务最近运行摘要、本地化专家团徽章、隐藏子代理卡片未完成原始 JSON、修复 Mission 草稿按钮拉伸与陈旧保存回执、确定性关闭禁用态提示浮层，并跳过非市场内置专家团的远端详情请求。
 
 #### 升级影响与已知限制
 
 - 这是 0.2 系列的预发布版本。Beta 安装包使用独立桌面更新通道；稳定通道用户可从版本发布页主动下载 Beta 安装包。
-- 默认沙箱模式保持 full-access；受限模式依赖宿主的隔离能力。Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界。域名策略也不代表完整网络隔离。仓库本地钩子须在用户全局 trusted_hook_projects 中授信，项目不能自行授信；内网 HTTP 钩子须显式设置 allow_private_network: true。脚本沙箱不提供宿主进程、环境、模块加载或直接文件/网络 API；WASM 线性内存上限64 MiB，栈上限1 MiB。
+- 在具备受支持宿主后端的环境中，默认操作系统沙箱模式调整为 `workspace-write`（Windows 默认模式保护进程内文件写入并在 Shell 执行处平滑降级，显式指定沙箱模式保持 fail-closed；Windows 尚不提供内核级文件系统隔离，不能把路径检查当作同等安全边界）。域名策略也不代表完整网络隔离。仓库本地钩子须在用户全局 trusted_hook_projects 中授信，项目不能自行授信；内网 HTTP 钩子须显式设置 allow_private_network: true。脚本沙箱不提供宿主进程、环境、模块加载或直接文件/网络 API；WASM 线性内存上限64 MiB，栈上限1 MiB。
+- 外观主题收敛为浅色、深色与跟随系统三项；已退役的 `planner` 工具继续保留只读 `TaskPlan` 历史记录与 OpenAPI 兼容接口。
 - 代码智能需要可用且已配置的语言服务器；检查点数量有界，不代替项目备份。缓存效果依赖服务商、请求与历史变化，不保证固定命中率。
 - 数据库自动升级至版本21，保留用户数据和历史任务结清事实，并为现有会话回填按顺序追加的事件日志。本版也加入历史全文索引与持久消息队列。请勿用旧版程序写入已升级的数据目录。升级后刷新旧页面，混合版本编辑未单独验收。
 - 使用定时触发历史 API 的客户端须接收 createdAt 和可空 startedAt，Run 自身时间语义保持。任务客户端改用派生的 running/inactive 活动状态。跨任务作品引用采用 task_artifact 并提供精确定位信息。
@@ -107,10 +113,12 @@
 - Download the selected before/after comparison text. Named attachment links initiate downloads directly, and artifact downloads report initiation.
 - Native replacement actions display their actual success or failure outcomes, helping reconcile files after saving, renaming and historical replacement.
 - Table bodies have a separate reading focus named with the original title. Enter the body to use native browser scrolling, then continue to the existing sortable column headers.
+- Add the `opencorvus session rollout` CLI subcommand and append a bounded unified diff snippet to `edit` tool output for direct verification of each edit.
 
 #### Changed
 
-- Apply Corvus Satin and flat conversation disclosures across seven themes. Expand the complete process of normally completed turns and use compact monochrome subagent ledgers. Standardize disclosure arrows and keyboard focus, clarify tool-group spacing and simplify source rows.
+- Converge the interface to a flat rounded monochrome design system across Light, Dark and System themes, removing extra themes, tinted alert washes, non-flat shadows and dashed containers while improving dark contrast. Expand the complete process of normally completed turns and use compact monochrome subagent ledgers, with standardized disclosure arrows, keyboard focus, tool-group spacing and simplified source rows.
+- Modernize tool execution into a two-phase stream-then-execute pipeline; upgrade permission grants to normalized v3 rules (`allow_task`/`allow_project`) while preserving historical v2 ledger compatibility; slim the default coding tool surface to 14 universal tools with on-demand `capability_search` reveal, retire the duplicate `planner` tool while retaining read-only `TaskPlan` history and OpenAPI continuity, and unify lifecycle hook and service dispatch through the extension host.
 - Search scheduled-task models by provider. Tool summaries follow the interface language and retain the actual configuration identity.
 - Permission requests and history expose original operations, arguments, resources and counts; disconnected records explain their recovery state. Permission-mode changes apply to the next invocation in existing sessions while retaining historical audit facts.
 - The website adds long-horizon research, the Meridian Systematic research platform, dual-squad self-authored papers and the playable Obsidian Bastion game, with a 19-page PDF, interactive artifacts and bilingual reading links. Correct static paper and media cache loading.
@@ -151,11 +159,15 @@
 - Complete settlement of admitted cancellations even after the request wait expires, correcting stopped work that continued to appear active. Preserve queue order during Stop and edited multiline text with leading/trailing whitespace. Keep compaction checkpoints within their actual turn, and release standby instance leases once the queue drains.
 - Correct cancelled-reader lock wakeups, single-flight proxy retirement, channel queues and session bindings, HTTP-hook body limits and stream cleanup; tighten path, credential, template-parser and network-policy boundaries.
 - Deduplicate Git status scans to reduce slow-repository conversation-loading delays. Improve tool error labels and allow copying and exporting complete failure diagnostics. Explain when active operations block file navigation and align work-detail rails and compaction handoffs with shared icon geometry.
+- Keep session activity continuous across next-turn, standby-continue and pending-delivery handoffs; keep inbox retries parked without clearing drafts and carry edited queued inputs into project memory; replay explicit wakes through cancellation, retain original steering identity, settle steered replies and honor final-step tool calls.
+- Guard aborted turn status and projection against overwriting terminal state; distinguish live background process output progress and new user inputs from repeated tool-call loops; keep file edits literal and distinguish unanswered handoffs from user consent.
+- Preserve authored line breaks in chat paragraphs and list items; center the floating telemetry HUD and resolve Task HUD telemetry from the orchestrator session; wrap long scheduled last-run summaries, localize Expert Squad badges, suppress partial pending raw JSON in subagent cards, fix Mission draft button stretching and stale saved receipts, deterministically dismiss disabled tooltips, and skip non-market IDs when querying Expert Squad market details.
 
 #### Upgrade impact and known limitations
 
 - This is a prerelease of the 0.2 series. Beta installers use the dedicated desktop update channel, and stable-channel users can download the beta installer from its release page.
-- The default sandbox mode remains full-access; restricted modes depend on host isolation capabilities. Windows does not provide kernel-level filesystem isolation here, and path checks are not an equivalent boundary. Domain policies do not imply complete network isolation. Repository-local hooks require user-global trusted_hook_projects approval and cannot self-authorize; private-network HTTP hooks require explicit allow_private_network: true. The script sandbox exposes no host process/environment, module loader or direct file/network APIs; WASM linear memory is capped at 64 MiB and the stack at 1 MiB.
+- Default OS sandbox mode is now `workspace-write` when a supported host backend is available (on Windows, default mode protects in-process file writes while degrading shell execution gracefully until an explicit sandbox mode is requested; explicit sandbox modes remain fail-closed, and path checks are not equivalent to kernel-level filesystem isolation). Domain policies do not imply complete network isolation. Repository-local hooks require user-global trusted_hook_projects approval and cannot self-authorize; private-network HTTP hooks require explicit allow_private_network: true. The script sandbox exposes no host process/environment, module loader or direct file/network APIs; WASM linear memory is capped at 64 MiB and the stack at 1 MiB.
+- Theme choices are now converged to Light, Dark and System; the retired `planner` tool retains read-only `TaskPlan` history and OpenAPI compatibility.
 - Code intelligence requires available, configured language servers. Bounded checkpoints do not replace project backups. Cache effectiveness depends on providers, requests and history changes; no fixed hit rate is guaranteed.
 - The database automatically migrates to version 21, preserving user data and historical task settlement facts while backfilling an ordered, append-only event log for existing sessions. This release also adds full-text history indexes and the durable inbox. Do not write upgraded data directories with older binaries. Refresh older pages after upgrading. Mixed-version editing has not been separately qualified.
 - Fire-history API clients must accept createdAt and nullable startedAt. Individual Run timestamps keep their meaning. Task clients use derived running/inactive activity. Cross-task artifact references use task_artifact with an exact locator.

@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [0.2.0beta 完整发布与逐步测试验证方案](2026-12-12-release-0.2.0beta.md)
+
 - [可视化端到端深度审计（第二轮）与调度 / 投影 / UI 缺陷根因修复方案](2026-12-12-visual-e2e-audit-round2.md)
 
 - [全仓 UI 设计违规深度审计与根因治理方案](2026-12-12-ui-design-violations-remediation.md)
