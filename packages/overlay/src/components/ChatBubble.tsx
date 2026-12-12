@@ -112,8 +112,7 @@ function ChatBubbleAgentChildBody(props: {
       <Show when={props.child.parts.length > 0 || props.child.structuredResponses?.length}>
         <CardParts
           parts={props.child.parts}
-          collapsedContextMessageIDs={props.child.collapsedContextMessageIDs}
-          compactionContextMessageIDs={props.child.compactionContextMessageIDs}
+          collapsedContexts={props.child.collapsedContexts}
           depth={props.depth + 1}
           streaming={props.child.status === "running"}
           collapseWorkDetails
@@ -185,8 +184,7 @@ function ChatBubbleChild(props: {
         <Match when={child().kind === "message"}>
           <CardParts
             parts={child().parts}
-            collapsedContextMessageIDs={child().collapsedContextMessageIDs}
-            compactionContextMessageIDs={child().compactionContextMessageIDs}
+            collapsedContexts={child().collapsedContexts}
             depth={props.depth + 1}
             streaming={child().status === "running"}
             collapseWorkDetails
@@ -271,8 +269,7 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
       parts={props.node.parts}
       filePresentation={isUser() ? "thumbnail" : "content"}
       fileMessageRole={isUser() ? "user" : "assistant"}
-      collapsedContextMessageIDs={props.node.collapsedContextMessageIDs}
-      compactionContextMessageIDs={props.node.compactionContextMessageIDs}
+      collapsedContexts={props.node.collapsedContexts}
       depth={props.depth}
       streaming={props.node.status === "running"}
       collapseWorkDetails

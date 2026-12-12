@@ -1,14 +1,16 @@
 import { Show, type JSX } from "solid-js"
 import { conversationDisclosureExpanded, setConversationDisclosureExpanded } from "../store/conversation-ui"
 import { t } from "../utils/i18n"
+import type { ContextKind } from "../utils/message-origin"
 import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
-export function DelegatedContextDisclosure(props: { id: string; kind: "message" | "control" | "input" | "compaction"; children: JSX.Element }) {
+export function DelegatedContextDisclosure(props: { id: string; kind: ContextKind | "control" | "input"; children: JSX.Element }) {
   const expanded = () => conversationDisclosureExpanded(props.id)
   const label = () => t(
     props.kind === "compaction" ? "transcript.compaction_context"
+      : props.kind === "automation" ? "transcript.automation_context"
       : props.kind === "control" ? "transcript.control_context"
       : props.kind === "input" ? "transcript.input_context" : "transcript.delegated_context",
   )
@@ -30,7 +32,7 @@ export function DelegatedContextDisclosure(props: { id: string; kind: "message" 
         }}
       >
         <span class="msg-disclosure-leading msg-delegated-context__icon" aria-hidden="true">
-          <Icon name="git-branch" size="compact" />
+          <Icon name={props.kind === "automation" ? "scheduled" : "git-branch"} size="compact" />
         </span>
         <span class="msg-delegated-context__label">{label()}</span>
         <span class="msg-disclosure-chevron" aria-hidden="true">

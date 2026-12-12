@@ -44,8 +44,8 @@ import { agentStageLabel, normalizeAgentRole, roleLabel } from "../utils/message
 import { assistantMessageFailure, assistantStructuredResponseText, messageFailurePresentation, conversationMessageHasDisplayContent, countPendingUserInputs, isBoundaryMessagePart, isCardBodyMessagePart, messagePartHasDisplayContent } from "../utils/message-part"
 import {
   conversationMessageDisplayStage,
-  isCollapsedContextMessage,
-  isCompactionContextMessage,
+  messageContextKind,
+  type ContextKind,
   type MessageOrigin,
 } from "../utils/message-origin"
 import { stageAccent } from "../utils/card-color"
@@ -456,8 +456,7 @@ interface MessageInfo extends ProjectedMessageFacts {
   time: number
   serverTimeConfirmed: boolean
   settlement?: ProjectedSessionStatus
-  delegatedContext: boolean
-  compactionContext: boolean
+  contextKind: ContextKind | undefined
 }
 
 interface PendingPartFirstMessageInfo extends MessageInfo {
@@ -740,7 +739,7 @@ export function hasSettledSessionReply({ sessionID, messageID }: AcceptedSession
   for (const id of session.messageIDs) {
     const reply = messages.get(id)
     if (!reply || reply.sessionID !== sessionID || reply.role !== "assistant" ||
-      !reply.serverTimeConfirmed || !reply.completed || reply.compactionContext || reply.summary) continue
+      !reply.serverTimeConfirmed || !reply.completed || reply.contextKind === "compaction" || reply.summary) continue
     if (reply.acceptedInputMessageIDs
       ? !reply.acceptedInputMessageIDs.includes(messageID)
       : reply.parentMessageID !== messageID) continue
@@ -1248,8 +1247,7 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
     time: timeCreated,
     serverTimeConfirmed: true,
     settlement,
-    delegatedContext: isCollapsedContextMessage(origin),
-    compactionContext: isCompactionContextMessage(origin),
+    contextKind: messageContextKind(origin, info.extra),
   }
   const runtimeStage = deriveRuntimeSessionStage(origin.channel)
   const session = ensureSessionProjection(sessionID, {
@@ -1284,8 +1282,7 @@ function handleMessageUpdated(event: any, options: { metadataOnly?: boolean } = 
     stage,
     author: origin.author,
     agentID: isUserStage(stage) ? undefined : canonicalAgentID,
-    collapseContext: nextMessageInfo.delegatedContext,
-    compactionContext: nextMessageInfo.compactionContext,
+    contextKind: nextMessageInfo.contextKind,
     orderKey,
     time: timeCreated,
     stampServerTime: true,
@@ -1460,8 +1457,7 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
         stage: deriveSessionStage(meta), parentSessionID: meta.parentSessionID, parentMessageID: meta.parentMessageID,
         orderKey: meta.orderKey, time: messageOrderKeyTime("message.part.updated", messageID, meta.orderKey),
         serverTimeConfirmed: false,
-        delegatedContext: isCollapsedContextMessage(meta),
-        compactionContext: isCompactionContextMessage(meta),
+        contextKind: messageContextKind(meta),
         pendingPartFirst: true,
         metadataOnly: true,
       } as PendingPartFirstMessageInfo
@@ -1520,16 +1516,14 @@ function ensurePartProjection(part: any, opts: { routeMeta?: PartEventRouteMeta 
       orderKey: route.orderKey,
       time: messageTime,
       serverTimeConfirmed: false,
-      delegatedContext: isCollapsedContextMessage(route),
-      compactionContext: isCompactionContextMessage(route),
+      contextKind: messageContextKind(route),
       pendingPartFirst: true,
     })
     cardID = ensureMessageTurnProjection(session, messageID, {
       stage: turnStage,
       author: route.author,
       agentID: isUserStage(turnStage) ? undefined : route.agentID,
-      collapseContext: isCollapsedContextMessage(route),
-      compactionContext: isCompactionContextMessage(route),
+      contextKind: messageContextKind(route),
       orderKey: route.orderKey,
       time: messageTime,
       stampServerTime: false,
@@ -2732,8 +2726,7 @@ interface EnsureTurnCardOpts {
   stage: string
   author: string
   agentID?: string
-  collapseContext: boolean
-  compactionContext: boolean
+  contextKind: ContextKind | undefined
   orderKey: string
   time: number
   /** message.updated carries the authoritative server time; a part-before-
@@ -2853,14 +2846,14 @@ function ensureMessageTurnProjection(session: SessionInfo, messageID: string, op
 
   const projectedCard = cardTreeStore.cards[cardID]
   if (projectedCard) {
-    const collapsed = new Set(projectedCard.collapsedContextMessageIDs || [])
-    if (opts.collapseContext) collapsed.add(messageID)
-    else collapsed.delete(messageID)
-    setCardTreeStore("cards", cardID, "collapsedContextMessageIDs", [...collapsed])
-    const compaction = new Set(projectedCard.compactionContextMessageIDs || [])
-    if (opts.compactionContext) compaction.add(messageID)
-    else compaction.delete(messageID)
-    setCardTreeStore("cards", cardID, "compactionContextMessageIDs", [...compaction])
+    const contexts = projectedCard.collapsedContexts ?? []
+    const index = contexts.findIndex((entry) => entry.messageID === messageID)
+    if (contexts[index]?.kind !== opts.contextKind) {
+      const next = contexts.slice()
+      if (opts.contextKind) next[index < 0 ? next.length : index] = { messageID, kind: opts.contextKind }
+      else next.splice(index, 1)
+      setCardTreeStore("cards", cardID, "collapsedContexts", next)
+    }
   }
 
   session.messageCardIDs.set(messageID, cardID)
@@ -3027,8 +3020,7 @@ function projectedCardIsUnchanged(
     terminalReason: CardTerminalReason | undefined
     errorReason: string | undefined
     errorDetails: string | undefined
-    collapsedContextMessageIDs: string[]
-    compactionContextMessageIDs: string[]
+    collapsedContexts: NonNullable<CardNode["collapsedContexts"]>
     messageFailures: NonNullable<CardNode["messageFailures"]>
     structuredResponses: NonNullable<CardNode["structuredResponses"]>
     pendingInputCount: number
@@ -3058,16 +3050,10 @@ function projectedCardIsUnchanged(
   ) {
     return false
   }
-  const collapsed = existing.collapsedContextMessageIDs ?? []
-  if (collapsed.length !== fields.collapsedContextMessageIDs.length) return false
-  for (let index = 0; index < collapsed.length; index += 1) {
-    if (collapsed[index] !== fields.collapsedContextMessageIDs[index]) return false
-  }
-  const compaction = existing.compactionContextMessageIDs ?? []
-  if (compaction.length !== fields.compactionContextMessageIDs.length) return false
-  for (let index = 0; index < compaction.length; index += 1) {
-    if (compaction[index] !== fields.compactionContextMessageIDs[index]) return false
-  }
+  const contexts = existing.collapsedContexts ?? []
+  if (contexts.length !== fields.collapsedContexts.length || contexts.some((entry, index) =>
+    entry.messageID !== fields.collapsedContexts[index]!.messageID || entry.kind !== fields.collapsedContexts[index]!.kind
+  )) return false
   const failures = existing.messageFailures ?? []
   if (failures.length !== fields.messageFailures.length) return false
   for (let index = 0; index < failures.length; index += 1) {
@@ -3310,12 +3296,9 @@ function regroupTimelineSegments(opts: { deferHierarchy?: boolean } = {}): void 
       terminalReason: settlement?.terminalReason ?? (hasCurrentAssistant ? undefined : existing?.terminalReason),
       errorReason: failure?.errorReason ?? (hasCurrentAssistant ? undefined : existing?.errorReason),
       errorDetails: failure ? failure.errorDetails : (hasCurrentAssistant ? undefined : existing?.errorDetails),
-      collapsedContextMessageIDs: displayMessages
-        .filter((message) => message.delegatedContext)
-        .map((message) => message.id),
-      compactionContextMessageIDs: displayMessages
-        .filter((message) => message.compactionContext)
-        .map((message) => message.id),
+      collapsedContexts: displayMessages.flatMap(({ id, contextKind }) =>
+        contextKind ? [{ messageID: id, kind: contextKind }] : []
+      ),
       messageFailures: displayMessages.flatMap(message => message.settlement?.errorReason ? [{
         messageID: message.id,
         reason: message.settlement.errorReason,
@@ -3554,8 +3537,7 @@ export function prepareConversationView(view: any, transcript: any[]): PreparedC
       resolvedRole: displayRoleForResolvedRole(info.resolvedRole), agent: typeof info.agent === "string" ? info.agent : "",
       parentSessionID: String(info.parentSessionID || ""), parentMessageID: String(info.parentID || ""),
       serverTimeConfirmed: true,
-      delegatedContext: isCollapsedContextMessage(origin),
-      compactionContext: isCompactionContextMessage(origin),
+      contextKind: messageContextKind(origin, info.extra),
       metadataOnly: true,
       settlement: assistantMessageSettlement(info),
     }
@@ -3747,8 +3729,7 @@ export function commitPreparedConversationView(prepared: PreparedConversationVie
       time: timeCreated,
       serverTimeConfirmed: true,
       settlement: assistantMessageSettlement(info),
-      delegatedContext: isCollapsedContextMessage(origin),
-      compactionContext: isCompactionContextMessage(origin),
+      contextKind: messageContextKind(origin, info.extra),
     })
     session.messageIDs.add(messageID)
     retainMessageMetadata(session, messageID, info)
@@ -3757,8 +3738,7 @@ export function commitPreparedConversationView(prepared: PreparedConversationVie
       stage,
       author: origin.author,
       agentID: isUserStage(stage) ? undefined : canonicalAgentID,
-      collapseContext: isCollapsedContextMessage(origin),
-      compactionContext: isCompactionContextMessage(origin),
+      contextKind: messageContextKind(origin, info.extra),
       orderKey: meta.orderKey,
       time: timeCreated,
       stampServerTime: true,

@@ -24,6 +24,7 @@
 
 import { createStore, produce, reconcile } from "solid-js/store"
 import type { ScreenshotBrowserItem } from "../utils/screenshot-browser"
+import type { ContextKind } from "../utils/message-origin"
 import { emptyUsageAggregate, type PromptUsage, type UsageAggregate } from "../utils/format-usage"
 import type { SessionStatus } from "@opencorvus-ai/sdk"
 import type { ConversationAgentActivityStatus } from "@opencorvus-ai/transport-protocol"
@@ -198,12 +199,8 @@ export interface CardNode {
       message: string
     }>
   }>
-  /** Message segments that contain runtime-delegated context or compaction
-   * handoff summaries. Content remains in `parts`; the renderer only changes
-   * its default disclosure state, so transcript visibility has one source. */
-  collapsedContextMessageIDs?: string[]
-  /** Subset of collapsed context message IDs authored by the compaction helper. */
-  compactionContextMessageIDs?: string[]
+  /** Disclosure identity only. The original message content stays in parts. */
+  collapsedContexts?: Array<{ messageID: string; kind: ContextKind }>
   /** Projected display role or exact dynamic agent stage. */
   stage?: string
   /** Resolved accent colour for this card's stage. */

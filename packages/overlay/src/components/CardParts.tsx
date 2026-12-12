@@ -40,6 +40,7 @@ import { messageIDsForCardRuns } from "../utils/card-message-run"
 import { resolveTurnProcessFold, type CardDisplayGroup } from "../utils/turn-process-fold"
 import type { CardStatus } from "../store/card-tree"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
+import type { ContextKind } from "../utils/message-origin"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
 import { SourceParts } from "./SourceParts"
 import { isConversationSourcePart, type ConversationSourcePart } from "../utils/conversation-source"
@@ -550,7 +551,7 @@ function StructuredResponses(props: { messageID: string; structuredResponses?: C
 function DelegatedContextParts(
   props: PartCollectionProps & {
     messageID: string
-    compaction?: boolean
+    contextKind?: ContextKind
     structuredResponses?: CardNode["structuredResponses"]
   },
 ) {
@@ -558,8 +559,8 @@ function DelegatedContextParts(
     <DelegatedContextDisclosure
       id={`delegated-context:message:${props.messageID}`}
       kind={
-        props.compaction
-          ? "compaction"
+        props.contextKind === "compaction" || props.contextKind === "automation"
+          ? props.contextKind
           : props.parts.some((part) => part.type === "text" && part.kind === "control")
             ? "control"
             : "message"
@@ -581,7 +582,7 @@ export interface CardTurnProcessMeta {
 
 function RenderDisplayGroupList(props: PartCollectionProps & {
   groups: CardDisplayGroup[]
-  compactionContextMessageIDs?: string[]
+  collapsedContexts?: CardNode["collapsedContexts"]
   messageFailures?: CardNode["messageFailures"]
   structuredResponses?: CardNode["structuredResponses"]
 }) {
@@ -605,7 +606,7 @@ function RenderDisplayGroupList(props: PartCollectionProps & {
                       {...props}
                       parts={run().parts}
                       messageID={run().messageID}
-                      compaction={props.compactionContextMessageIDs?.includes(run().messageID)}
+                      contextKind={props.collapsedContexts?.find((entry) => entry.messageID === run().messageID)?.kind}
                     />
                   </Show>
                   <Key each={(props.messageFailures || []).filter((failure) => failure.messageID === run().messageID)} by="messageID">
@@ -634,8 +635,7 @@ function RenderDisplayGroupList(props: PartCollectionProps & {
 /** Render a card without splitting transcript ownership. Context delegation
  * changes only the default disclosure state of the matching message runs. */
 export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "attachmentLabel"> & {
-  collapsedContextMessageIDs?: string[]
-  compactionContextMessageIDs?: string[]
+  collapsedContexts?: CardNode["collapsedContexts"]
   messageFailures?: CardNode["messageFailures"]
   structuredResponses?: CardNode["structuredResponses"]
   turnProcess?: CardTurnProcessMeta
@@ -651,7 +651,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
       terminalReason: props.turnProcess?.terminalReason,
       isUser: props.turnProcess?.isUser,
       parts: props.parts,
-      collapsedContextMessageIDs: props.collapsedContextMessageIDs,
+      collapsedContextMessageIDs: props.collapsedContexts?.map((entry) => entry.messageID),
       turnArtifacts: props.turnArtifacts,
       messageFailures: props.messageFailures,
       structuredResponses: props.structuredResponses,

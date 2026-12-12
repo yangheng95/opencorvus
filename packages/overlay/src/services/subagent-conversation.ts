@@ -3,8 +3,7 @@ import type { CardNode } from "../store/card-tree"
 import type { AgentActivityRecord } from "../utils/agent-activity"
 import {
   conversationMessageDisplayStage,
-  isCollapsedContextMessage,
-  isCompactionContextMessage,
+  messageContextKind,
 } from "../utils/message-origin"
 import {
   assistantMessageFailure,
@@ -524,20 +523,14 @@ function messageSource(info: Record<string, any>): string {
   return String(info.originSource || info.source || extra.source || "")
 }
 
-function collapsedContextMessage(message: SubagentTranscriptMessage): boolean {
-  return isCollapsedContextMessage({
+function collapsedContext(message: SubagentTranscriptMessage) {
+  const kind = messageContextKind({
     role: String(message.info.role || ""),
     author: String(message.info.author || ""),
     channel: String(message.info.channel || message.stage),
     source: messageSource(message.info),
-  })
-}
-
-function compactionContextMessage(message: SubagentTranscriptMessage): boolean {
-  return isCompactionContextMessage({
-    role: String(message.info.role || ""),
-    author: String(message.info.author || ""),
-  })
+  }, message.info.extra)
+  return kind ? [{ messageID: message.messageID, kind }] : []
 }
 
 /** Project one exact child session's content and identity. The Dock binds the
@@ -592,8 +585,7 @@ export function projectSubagentConversationCard(
     title: last.agentID,
     parts,
     childIDs: [],
-    collapsedContextMessageIDs: messages.filter(collapsedContextMessage).map((message) => message.messageID),
-    compactionContextMessageIDs: messages.filter(compactionContextMessage).map((message) => message.messageID),
+    collapsedContexts: messages.flatMap(collapsedContext),
     orderKey: first.orderKey,
   }
 }

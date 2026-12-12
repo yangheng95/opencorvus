@@ -1,4 +1,4 @@
-import { boundaryMessageHasNarrativeContent, isBoundaryMessagePart } from "./message-part"
+import { isBoundaryMessagePart } from "./message-part"
 
 export interface CardMessageRun {
   key: string
@@ -35,7 +35,8 @@ export function partitionCardMessageRuns(
     const messageID = String(part?.messageID || "")
     const collapsedContext = Boolean(messageID && collapsed.has(messageID))
     if (isBoundaryMessagePart(part)) {
-      if (!boundaryMessageHasNarrativeContent(parts, index) && !projected.has(messageID)) continue
+      // A tool-only reply still owns its parts. Adjacent execution groups
+      // are combined by buildCardDisplayGroups after message ownership is known.
       runs.push({
         key: `message:${messageID || String(part?.id || index)}`,
         messageID,

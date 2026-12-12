@@ -3869,11 +3869,18 @@ own colors. Page typography follows the sole shared typography authority.
 Handoff context keeps its existing disclosure state and reads at natural height
 within the conversation width. Authored paragraph line boundaries and long
 identifiers remain readable in main/child transcripts and progress previews.
-Disclosure names distinguish a delegated participant message, a message whose
-original TextPart explicitly has `kind=control`, and a progress-card input
-preview. Visible labels and accessible names share the current locale. This
+Disclosure names distinguish scheduled task instructions, delegated participant
+messages, explicit control TextParts, compaction handoffs and progress-card
+input previews. Each collapsed message retains its ID and kind together.
+The clock icon and scheduled label require the orchestrator's own
+`extra.wake_reason.source=scheduler.automation` on that message, for both
+timer and manual executions. The full Message supplies this identity even
+when a Part reached the panel first. Visible labels and accessible names share the current locale. This
 presentation reads original Part types, never prose keywords, and does not
 change authorship, message grouping, content, or disclosure ownership.
+Each message boundary starts a distinct owner even for a tool-only reply.
+Adjacent execution groups merge only after ownership is resolved, keeping
+assistant activities outside the preceding instruction disclosure.
 An explicit expansion releases the nearest transcript's existing follow mode
 before layout grows, preserving the operator's reading position.
 The main conversation scrollport keeps native scroll anchoring disabled in both
