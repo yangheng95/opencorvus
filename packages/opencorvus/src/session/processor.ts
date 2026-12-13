@@ -299,6 +299,12 @@ export namespace SessionProcessor {
     }
   }
 
+  /** Same `<system-reminder>` shape `read` already persists into its Tool output. */
+  function withSystemReminder(text: string, reminder: string): string {
+    const block = `<system-reminder>\n${reminder}\n</system-reminder>`
+    return text ? `${text}\n\n${block}` : block
+  }
+
   function defaultComparisonOutput(result: ReturnType<typeof normalizeToolResult>): string {
     const text = result.output ?? ""
     return `len:${text.length}:${text.slice(0, 16_384)}`
@@ -1336,6 +1342,8 @@ export namespace SessionProcessor {
               error: unknown
               classification: "tool-input-invalid" | "tool-execution"
               signal?: AbortSignal
+              /** Runtime reminder persisted with the failure so every reader sees the same text. */
+              reminder?: string
             }): Promise<boolean> => {
               let accepted = false
               await withToolPartLock(errorInput.toolCallId, async () => {
@@ -1349,7 +1357,7 @@ export namespace SessionProcessor {
                       : errorInput.error instanceof RepeatedToolCallHardBreakerError
                         ? "repeated-tool-call-hard-break"
                         : errorInput.classification
-                  const failure = toolFailureCauseFromUnknown({
+                  const cause = toolFailureCauseFromUnknown({
                     error: errorInput.error,
                     originSite: "session.processor.tool-error",
                     classification: errorInput.classification,
@@ -1359,6 +1367,9 @@ export namespace SessionProcessor {
                       toolName: errorInput.toolName,
                     },
                   })
+                  const failure = errorInput.reminder
+                    ? { ...cause, message: withSystemReminder(cause.message, errorInput.reminder) }
+                    : cause
                   if (!(await recoverCompletedToolResult(match))) {
                     const updatedPart = {
                       ...match,
@@ -2195,7 +2206,6 @@ export namespace SessionProcessor {
               const completions = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordCompletion"]>>()
               const failures = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordFailure"]>>()
               const settlements = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordSettlementTime"]>>()
-              const advisories = new Map<string, string>()
               let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
                 batchResult = await executeCollectedToolCalls({
@@ -2248,12 +2258,23 @@ export namespace SessionProcessor {
                   },
                   onCompleted: async (call, rawOutput) => {
                     const output = normalizeToolResult(rawOutput)
+                    // The unchanged-result reminder is part of the persisted Tool result,
+                    // so the UI, later steps and compaction all read the same text.
+                    const advisory = completions.get(call)?.(output)
+                    if (advisory) {
+                      log.warn("repeated identical tool call advisory", {
+                        sessionID: input.sessionID,
+                        tool: call.toolName,
+                        toolCallId: call.toolCallId,
+                      })
+                    }
+                    const persistedOutput = advisory ? withSystemReminder(output.output, advisory) : output.output
                     const control = await completeToolPart(
                       {
                         toolCallId: call.toolCallId,
                         input: call.input,
                         output: {
-                          output: output.output,
+                          output: persistedOutput,
                           title: output.title,
                           metadata: output.metadata,
                           ...(Array.isArray(output.attachments)
@@ -2265,28 +2286,23 @@ export namespace SessionProcessor {
                       },
                       (partID) => trackCreatedPart(lastAttemptNumber, partID),
                     )
-                    const advisory = completions.get(call)?.(output)
-                    if (advisory) {
-                      log.warn("repeated identical tool call advisory", {
-                        sessionID: input.sessionID,
-                        tool: call.toolName,
-                        toolCallId: call.toolCallId,
-                      })
-                      advisories.set(call.toolCallId, advisory)
-                    }
                     applyToolResultControl(control)
+                    if (!advisory) return undefined
+                    return rawOutput && typeof rawOutput === "object"
+                      ? { ...(rawOutput as Record<string, unknown>), output: persistedOutput }
+                      : persistedOutput
                   },
                   onError: async (call, error) => {
                     const failureRecorder = failures.get(call)
+                    let advisory: string | undefined
                     if (failureRecorder) {
-                      const advisory = failureRecorder(error)
+                      advisory = failureRecorder(error)
                       if (advisory) {
                         log.warn("repeated identical tool call error advisory", {
                           sessionID: input.sessionID,
                           tool: call.toolName,
                           toolCallId: call.toolCallId,
                         })
-                        advisories.set(call.toolCallId, advisory)
                       }
                     } else {
                       settlements.get(call)?.()
@@ -2297,10 +2313,15 @@ export namespace SessionProcessor {
                       input: call.input,
                       error,
                       classification: "tool-execution",
+                      ...(advisory ? { reminder: advisory } : {}),
                     })
-                    if (error instanceof Error && error.name === "McpCatalogBindingStaleError") {
-                      return { fatal: true }
-                    }
+                    const fatal = error instanceof Error && error.name === "McpCatalogBindingStaleError"
+                    if (!advisory) return fatal ? { fatal } : undefined
+                    const persistedError = new Error(
+                      withSystemReminder(error instanceof Error ? error.message : String(error), advisory),
+                    )
+                    if (error instanceof Error) persistedError.name = error.name
+                    return { fatal, error: persistedError }
                   },
                 })
               } finally {
@@ -2359,7 +2380,6 @@ export namespace SessionProcessor {
                 calls: batchCalls,
                 outcomes: batchResult.outcomes,
                 tools: streamInput.tools,
-                advisories: advisories.size > 0 ? advisories : undefined,
               })
               currentMessages = [...currentMessages, ...followUp]
             }

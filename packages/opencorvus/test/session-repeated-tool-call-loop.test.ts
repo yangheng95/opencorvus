@@ -23,6 +23,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { Session } from "@/session"
 import { MessageStore } from "@/session/message-store"
+import { Message } from "@/session/message"
 import { SessionProcessor } from "@/session/processor"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
@@ -500,7 +501,11 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
             abort: AbortSignal.timeout(30_000),
           })
           const persisted = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })
-          return { outcome, persisted, requests }
+          // Every later step rebuilds its Provider input from persisted Messages.
+          const projection = JSON.stringify(
+            await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model),
+          )
+          return { outcome, persisted, requests, projection }
         },
       })
     } finally {
@@ -514,7 +519,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
       const executed: number[] = []
       const advancing = mode === "advancing" || mode === "failed" || mode === "truncated"
       const attempts = mode === "advancing" || mode === "alternating" ? 8 : 4
-      const { persisted, requests } = await runProcessorTurn({
+      const { persisted, requests, projection } = await runProcessorTurn({
         shellPolicy: true,
         onExecute: () => {
           const page = mode === "stalled" ? 1 : mode === "alternating" ? 1 + executed.length % 2 : executed.length + 1
@@ -553,18 +558,21 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
         const lastToolReceipt = (requests.at(-1)?.messages ?? []).findLast((m: { role?: string }) => m.role === "tool")
         expect(lastToolReceipt?.content).toBe(`page ${attempts}`)
       } else {
-        // Non-blocking advisory executes the call and attaches a model-visible <system-reminder> when outcome is unchanged.
+        // Non-blocking advisory executes the call and persists the reminder in that Tool result.
         if (mode === "alternating") expect(executed).toEqual([1, 2, 1, 2, 1, 2, 1, 2])
-        expect(tools[attempts - 1]?.state).toMatchObject({ status: "completed" })
-        expect(JSON.stringify(requests.at(-1)?.messages ?? [])).toContain("<system-reminder>")
+        expect(tools[attempts - 1]?.state).toMatchObject({
+          status: "completed",
+          output: expect.stringContaining("\n\n<system-reminder>\n"),
+        })
+        expect(projection).toContain("<system-reminder>")
       }
     },
     30_000,
   )
 
-  test("cross-step advisory executes the 4th duplicate, attaches a model-visible reminder when unchanged, and recovers in the same turn", async () => {
+  test("cross-step advisory executes the 4th duplicate, persists the reminder in its Tool result, and recovers in the same turn", async () => {
     const executedIDs: string[] = []
-    const { outcome, persisted, requests } = await runProcessorTurn({
+    const { outcome, persisted, requests, projection } = await runProcessorTurn({
       onExecute: ({ id }) => {
         executedIDs.push(id)
         return { title: `Inspect ${id}`, output: `record:${id}:ok`, metadata: {} }
@@ -620,17 +628,19 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
     expect(persisted.info.finish).toBe("stop")
     expect(persisted.info.error).toBeUndefined()
-    // 4th duplicate executes instead of being prematurely blocked, while persisted ToolPart retains raw output.
+    // The 4th duplicate executes instead of being prematurely blocked; its persisted result
+    // keeps the real output and appends the reminder that the UI and every later step read.
     expect(executedIDs).toEqual(["rec-1", "rec-1", "rec-1", "rec-1", "rec-2"])
     const toolParts = persisted.parts.filter((part) => part.type === "tool")
     const advised = toolParts.find((part) => part.callID === "call_dup_4")
-    expect(advised?.state).toMatchObject({
-      status: "completed",
-      output: "record:rec-1:ok",
-    })
-    // Step 5 received the non-destructive <system-reminder> advisory alongside the tool output.
-    expect(JSON.stringify(requests[4]?.messages ?? [])).toContain("<system-reminder>")
+    if (advised?.state.status !== "completed") throw new Error("Expected the advised call to complete")
+    expect(advised.state.output).toStartWith("record:rec-1:ok\n\n<system-reminder>\n")
+    expect(advised.state.output).toContain("returned an unchanged result 4 times")
+    expect(advised.state.output).toEndWith("\n</system-reminder>")
+    expect(toolParts.find((part) => part.callID === "call_dup_3")?.state).toMatchObject({ output: "record:rec-1:ok" })
+    // Step 5 and the persisted projection carry the identical reminder text.
     expect(JSON.stringify(requests[4]?.messages ?? [])).toContain("returned an unchanged result 4 times")
+    expect(projection).toContain(JSON.stringify(advised.state.output).slice(1, -1))
   }, 30_000)
 
   test.each([
@@ -758,4 +768,176 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
       },
     })
   }, 30_000)
+
+  test.each(["completed", "error"] as const)(
+    "production step-per-message loop (no stopWhen) persists repeat advisory on %s tool calls so the next step receives it",
+    async (mode) => {
+      const requests: any[] = []
+      let step = 0
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          const body = (await request.json()) as any
+          requests.push(body)
+          step += 1
+          if (step <= 4) {
+            return new Response(
+              sseChunk(
+                `prod-step-${step}`,
+                {
+                  role: "assistant",
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: `prod_call_${step}`,
+                      type: "function",
+                      function: { name: "inspect_record", arguments: JSON.stringify({ id: "same" }) },
+                    },
+                  ],
+                },
+                null,
+              ) +
+                sseChunk(`prod-step-${step}-end`, {}, "tool_calls") +
+                "data: [DONE]\n\n",
+              { headers: { "content-type": "text/event-stream" } },
+            )
+          }
+          return new Response(
+            sseChunk("prod-final", { role: "assistant", content: "Stopped repeating." }, null) +
+              sseChunk("prod-final-end", {}, "stop") +
+              "data: [DONE]\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          )
+        },
+      })
+      try {
+        await using project = await memoryProject(`doom-loop-prod-${mode}`)
+        await Instance.provide({
+          directory: project.path,
+          fn: async () => {
+            await Config.updateProjectPatch({
+              model: `${target.providerID}/${target.modelID}`,
+              enabled_providers: [target.providerID],
+              provider: {
+                [target.providerID]: {
+                  name: "Local doom-loop transport",
+                  npm: "@ai-sdk/openai-compatible",
+                  api: `http://127.0.0.1:${server.port}/v1`,
+                  models: {
+                    [target.modelID]: {
+                      name: "Breaker",
+                      tool_call: true,
+                      modalities: { input: ["text"], output: ["text"] },
+                      limit: { context: 128_000, output: 8_192 },
+                    },
+                  },
+                },
+              },
+            })
+            const model = await Provider.getModel(target.providerID, target.modelID)
+            const session = await Session.create({ kind: "assistant", title: `Prod loop ${mode}` })
+            const user = await Session.updateMessage({
+              id: Identifier.ascending("message"),
+              sessionID: session.id,
+              role: "user",
+              author: "user",
+              agent: "chat",
+              model: target,
+              time: { created: Date.now() },
+            })
+            if (user.role !== "user") throw new Error("Expected user message")
+            await Session.updatePart({
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: user.id,
+              type: "text",
+              text: "Check status without looping.",
+            })
+            const toolLoop = SessionProcessor.createToolLoopState(session.id)
+            const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("chat"))
+            const inspectTool = tool({
+              description: "Inspect one record by id.",
+              inputSchema: z.object({ id: z.string() }),
+              execute: async () => {
+                if (mode === "error") throw new Error("Upstream returned 503")
+                return { title: "Inspect same", output: "unchanged:payload", metadata: {} }
+              },
+            })
+
+            for (let turnStep = 1; turnStep <= 5; turnStep += 1) {
+              const assistant = await Session.updateMessage({
+                id: Identifier.ascending("message"),
+                sessionID: session.id,
+                role: "assistant",
+                author: "chat",
+                parentID: user.id,
+                agent: "chat",
+                modelID: target.modelID,
+                providerID: target.providerID,
+                path: { cwd: project.path, root: project.path },
+                cost: 0,
+                tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+                time: { created: Date.now() },
+              })
+              if (assistant.role !== "assistant") throw new Error("Expected assistant message")
+              const messages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model)
+              const processor = SessionProcessor.create({
+                assistantMessage: assistant,
+                toolLoop,
+                sessionID: session.id,
+                model,
+                abort: AbortSignal.timeout(30_000),
+              })
+              // Production SessionLoop omits `stopWhen`; each step finishes after 1 provider round
+              // and the next step rebuilds its prompt strictly from persisted Session messages.
+              await processor.process({
+                user,
+                sessionID: session.id,
+                model,
+                agentID: "chat",
+                agent,
+                system: [],
+                messages,
+                tools: { inspect_record: inspectTool },
+                abort: AbortSignal.timeout(30_000),
+              })
+            }
+
+            const allMessages = await Session.messages({ sessionID: session.id })
+            const fourthPart = allMessages
+              .flatMap((m) => m.parts)
+              .find((part): part is Message.ToolPart => part.type === "tool" && part.callID === "prod_call_4")
+            expect(fourthPart).toBeDefined()
+            if (mode === "completed") {
+              expect(fourthPart?.state).toMatchObject({
+                status: "completed",
+                output: expect.stringContaining(
+                  "unchanged:payload\n\n<system-reminder>\ninspect_record returned an unchanged result 4 times",
+                ),
+              })
+            } else {
+              expect(fourthPart?.state).toMatchObject({
+                status: "error",
+                failure: {
+                  message: expect.stringContaining(
+                    "Upstream returned 503\n\n<system-reminder>\ninspect_record returned an unchanged result 4 times",
+                  ),
+                },
+              })
+            }
+            const step5Messages = requests[4]?.messages ?? []
+            const step5ToolResult = step5Messages.find(
+              (m: { role?: string; tool_call_id?: string }) => m.role === "tool" && m.tool_call_id === "prod_call_4",
+            )
+            expect(step5ToolResult?.content).toContain("<system-reminder>")
+            expect(step5ToolResult?.content).toContain("returned an unchanged result 4 times")
+          },
+        })
+      } finally {
+        await server.stop(true)
+      }
+    },
+    30_000,
+  )
 })

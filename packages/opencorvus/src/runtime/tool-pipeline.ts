@@ -195,11 +195,13 @@ export async function executeCollectedToolCalls(input: {
     call: CollectedToolCall,
     tool: Tool,
   ) => Promise<{ fatal?: boolean; error?: unknown } | void> | { fatal?: boolean; error?: unknown } | void
-  onCompleted: (call: CollectedToolCall, output: unknown) => Promise<void> | void
+  /** Persists the result; a returned value replaces the raw output in the batch outcome. */
+  onCompleted: (call: CollectedToolCall, output: unknown) => Promise<unknown> | unknown
+  /** Persists the failure; a returned `error` replaces the raw error in the batch outcome. */
   onError: (
     call: CollectedToolCall,
     error: unknown,
-  ) => Promise<{ fatal?: boolean } | void> | { fatal?: boolean } | void
+  ) => Promise<{ fatal?: boolean; error?: unknown } | void> | { fatal?: boolean; error?: unknown } | void
 }): Promise<{
   outcomes: ToolBatchCallOutcome[]
   fatalError?: unknown
@@ -224,7 +226,7 @@ export async function executeCollectedToolCalls(input: {
       toolCallId: call.toolCallId,
       toolName: call.toolName,
       input: call.input,
-      error,
+      error: verdict?.error ?? error,
     }
     if (fatal || verdict?.fatal) fatalError ??= error
   }
@@ -305,13 +307,13 @@ export async function executeCollectedToolCalls(input: {
               fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason
               return undefined
             }
-            await input.onCompleted(call, output)
+            const persisted = await input.onCompleted(call, output)
             outcomes[index] = {
               status: "completed",
               toolCallId: call.toolCallId,
               toolName: call.toolName,
               input: call.input,
-              output,
+              output: persisted === undefined ? output : persisted,
             }
           } catch (error) {
             if (input.monitor.timedOut() || input.externalAbort.aborted) {
@@ -371,8 +373,6 @@ export async function buildFollowUpToolStepMessages(input: {
   calls: readonly CollectedToolCall[]
   outcomes: readonly ToolBatchCallOutcome[]
   tools: ToolSet
-  /** Optional non-destructive runtime reminders appended to model-visible tool results without mutating persisted ToolParts. */
-  advisories?: ReadonlyMap<string, string>
 }): Promise<ModelMessage[]> {
   const assistantContent: Array<
     | { type: "reasoning"; text: string; providerOptions?: Record<string, unknown> }
@@ -455,18 +455,6 @@ export async function buildFollowUpToolStepMessages(input: {
       } else {
         modelOutput = { type: "json", value: outcome.output ?? null }
       }
-      const advisory = input.advisories?.get(outcome.toolCallId)
-      if (advisory) {
-        const suffix = `\n\n<system-reminder>\n${advisory}\n</system-reminder>`
-        if (modelOutput.type === "text" && typeof modelOutput.value === "string") {
-          modelOutput = { ...modelOutput, value: `${modelOutput.value}${suffix}` }
-        } else if (modelOutput.type === "content" && Array.isArray(modelOutput.value)) {
-          modelOutput = {
-            ...modelOutput,
-            value: [...modelOutput.value, { type: "text", text: suffix }],
-          }
-        }
-      }
       toolContent.push({
         type: "tool-result",
         toolCallId: outcome.toolCallId,
@@ -475,9 +463,7 @@ export async function buildFollowUpToolStepMessages(input: {
         ...(callProviderOptions ? { providerOptions: callProviderOptions } : {}),
       })
     } else {
-      const baseMessage = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
-      const advisory = input.advisories?.get(outcome.toolCallId)
-      const message = advisory ? `${baseMessage}\n\n<system-reminder>\n${advisory}\n</system-reminder>` : baseMessage
+      const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
       toolContent.push({
         type: "tool-result",
         toolCallId: outcome.toolCallId,

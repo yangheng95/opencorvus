@@ -1,7 +1,7 @@
 # Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）
 
 - **日期**：2026-12-13
-- **状态**：实施中（P1-1 已完成；P0-1 等待 Wave 4 提交同文件后实施；P0-2 待与 Wave 4 日历方案协调；P1-2/P2 待排期）
+- **状态**：实施中（P1-1、P0-1 已完成；P0-2 已获用户确认采用 Codex 方式，待实施；P1-2/P2 待排期）
 - **关联规格与当前架构**：
   - [SOTA Harness 第三阶段（Wave 3）](2026-12-13-sota-wave3-harness-ergonomics-p0-overhaul.md)
   - [SOTA Harness 第四阶段（Wave 4，并行实施中）](2026-12-13-sota-wave4-streaming-reads-profiles-calendar-overhaul.md)
@@ -144,9 +144,15 @@ Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后�
 - 只在内容变化时写入（对应 Codex `EnvironmentContext::diff`），避免每步写入同样内容。
 - 日历：会话首次写入完整日期；本地日期变化时追加一条新的日期片段（对应 Codex `CurrentTimeReminder`），不再依赖进程内 `Map` 冻结。
 
-### 3.4 需要决策的冲突
+### 3.4 决策与分期
 
-Wave 4 P1-2 正在为 `runtime:calendar` 增加“只发给模型的尾增量”实现，与本节目标设计相反。实施 P0-2 前需要用户确认采用哪一种；在确认前本规格不改动 `transform.ts` 与日历相关代码。
+2026-12-13 用户确认：按 Codex 方式，运行时上下文在变化时作为真实、可见、只追加的历史条目持久化，替换只发给模型的折叠路径；在 Wave 4（`6ca6fb2ee`）之上修改。
+
+- **形态**：与 Codex `ContextualUserFragment`（user 角色、带宿主标注、不构成用户授权）对应，采用 `author: "runtime"` 的 user 角色消息。仓库已有同类真实参与者：`author: "hook"`（`session/loop.ts` Stop hook）、`"goal-controller"`、`"mission"`；用户权威模型（`53125b301`）已按参与者区分权威，非 `user` 作者不构成用户授权。
+- **只在变化时写入**：对应 Codex `EnvironmentContext::diff`。
+- **Phase A（日历）**：在用户消息持久化的唯一入口同一事务内，若本地日期/时区相对“会话创建日或最近一条 runtime 日历消息”发生变化，先写入一条 runtime 日历消息；删除 Wave 4 的 `runtime:calendar` 易变尾增量（单一事实来源）；UI 为 `runtime` 作者增加本地化标签并做真实页面截图验收。开工前须完成全部用户消息入口（直接 prompt、收件箱准入、Mission 唤醒、goal-controller、Stop hook、Task 根入口）的横向审计。
+- **Phase B**：`runtime:skills-delta` 改为由真实的 `capability_search` / `skill` 工具结果承载；`max-steps` 与 `continued-user-input` 的持久化形态需先证明不破坏 DeepSeek 等推理模型同轮 `reasoning_content` 连续性；orchestrator 易变块单独评估。
+- 未完成 Phase A/B 前，现有折叠路径保持不变。
 
 ---
 
@@ -178,3 +184,7 @@ Wave 4 P1-2 正在为 `runtime:calendar` 增加“只发给模型的尾增量”
   - 公共契约：重新生成 `packages/sdk/openapi.json` 与 `packages/sdk/js/src/gen/types.gen.ts`，差异仅为 `ToolContextPruningReceipt.version: 1 | 2`；版本 1 已有回执继续按原字节重放，无需数据迁移。
   - 验证：`test/session/tool-context-pruning.test.ts` 12/12（新增版本 2 标记、计数与回执解析正向用例；既有用例显式固定版本 1 重放）、`test/mcp-tool-result-model-projection.test.ts` 15/15、`test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts` 7/7（真实水位锁存后投影包含“省略量 / 原始量”标记）；`packages/opencorvus` `tsc --noEmit` 0 错误；`docs:check`、`check:architecture-index` 通过。三个测试文件需分别运行：同进程合并运行会触发测试夹具的 `Bus process settlement is already in progress`，与本改动无关。
   - 架构文档：`specs/current/architecture/06-provider.md` 微压缩段补充回执版本与标记契约。
+- 2026-12-13：P0-1 完成（Wave 4 已于 `6ca6fb2ee` 提交同文件）。
+  - 代码：`src/session/processor.ts` 在持久化前计算提醒，完成路径把 `<system-reminder>` 追加进 `ToolPart.state.output`，失败路径追加进 `failure.message`；重复判定指纹仍用原始输出。`src/runtime/tool-pipeline.ts` 的 `onCompleted` / `onError` 可返回已持久化的结果或错误，批次结果与持久化记录一致；删除 `buildFollowUpToolStepMessages` 的 `advisories` 临时拼接。
+  - 验证：`test/runtime/tool-pipeline.test.ts` 7/7（新增“批次结果携带已持久化文本”用例）、`test/session-repeated-tool-call-loop.test.ts` 27/27（含两条不传 `stopWhen` 的真实生产多消息步进用例，分别验证工具完成与工具失败路径下提醒写入持久化 `ToolPart` 且进入下一步真实 HTTP 请求体）、`test/sota-wave3-harness-ergonomics-p0.test.ts` 4/4；`tsc --noEmit`、`check:module-topology`、`check:architecture-index`、`docs:check`、`check:dead-code` 均 0 错误。
+  - 架构文档：`specs/current/architecture/03-control.md` 重复调用契约改为“提醒追加进持久化工具结果”。

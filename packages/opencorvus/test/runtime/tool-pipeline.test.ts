@@ -125,6 +125,29 @@ test("a fatal preflight settlement stops the batch at the offending call", async
   expect(result.outcomes).toMatchObject([{ status: "error", toolCallId: "second", error: cause }])
 })
 
+test("batch outcomes carry the persisted result and failure text that the caller committed", async () => {
+  using run = batch(["ok", "bad"], async (id) => {
+    if (id === "bad") throw new Error("raw failure")
+    return "raw output"
+  })
+  const persistedFailure = new Error("raw failure\n\n<system-reminder>\nnote\n</system-reminder>")
+  const result = await executeCollectedToolCalls({
+    ...run.input,
+    onCompleted: (_, output) => `${output}\n\n<system-reminder>\nnote\n</system-reminder>`,
+    onError: () => ({ error: persistedFailure }),
+  })
+  expect(result.outcomes).toEqual([
+    {
+      status: "completed",
+      toolCallId: "ok",
+      toolName: "read_record",
+      input: { id: "ok" },
+      output: "raw output\n\n<system-reminder>\nnote\n</system-reminder>",
+    },
+    { status: "error", toolCallId: "bad", toolName: "read_record", input: { id: "bad" }, error: persistedFailure },
+  ])
+})
+
 test("aborting an active batch retains the cancellation reason after both calls release", async () => {
   const started = Promise.withResolvers<void>()
   const released: string[] = []
