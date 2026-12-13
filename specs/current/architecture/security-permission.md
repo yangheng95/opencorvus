@@ -31,13 +31,16 @@ mounted Skill metadata, `SKILL.md` instructions, and bundled supporting files, s
 and `CapabilityRules` remain enforced. External non-builtin Tools named `skill` or
 `mission_skill` retain their own provider authorization.
 
-The built-in `run_script` Tool is likewise classified as an observation-only built-in
-matching its isolated QuickJS WebAssembly read-only sandbox; every bridged host call
-inside `invokeBridgedTool` enforces active `executionSurface` visibility, verifies
-read-only observation action eligibility (`isWorkspaceReadOnlyBuiltin` with `todo.read`
-for built-ins, or explicit `annotations.readOnlyHint === true` for active MCP/extension
-read-only surface bindings), passes through `PermissionAuthority`, and fires
-`tool.execute.before` / `tool.execute.after` hooks.
+The built-in `run_script` Tool operates in two explicit modes governed by `allow_mutations`
+(default `false`). When `allow_mutations` is omitted or `false`, `run_script` is classified as an
+observation-only built-in (`isWorkspaceReadOnlyBuiltin === true`) matching its isolated QuickJS
+WebAssembly read-only sandbox. When `allow_mutations: true` is explicitly passed,
+`isWorkspaceReadOnlyBuiltin` returns `false` and `isWorkspaceSerializedBuiltin` returns `true`
+(triggering on-demand Git snapshot tracking before execution), while `permissionDescriptor` still
+evaluates authorization per leaf bridged call: every bridged host call inside `invokeBridgedTool`
+enforces active `executionSurface` visibility (preventing read-only subagents from invoking
+mutating tools even with `allow_mutations: true`), crosses `PermissionAuthority.authorizeAndExecute`
+and `Sandbox.assertFileWriteAllowed`, and fires `tool.execute.before` / `tool.execute.after` hooks.
 
 The built-in `delegate_agent` Tool classifies its read-only lifecycle inspection and
 await operations (`action: "list"` and `action: "wait"`) as local observations of
@@ -53,7 +56,7 @@ Alongside the exact `resource` and `fingerprint`, `v3` scopes compute a normaliz
 
 - workspace `edit` / `write` / `apply_patch`: `filesystem_workspace` (workspace root);
 - external `read` / `glob` / `search_code` / `list`: `filesystem_path` (canonical target path, allowing pagination/offset reuse);
-- parsed `bash` (`parse_mode: "ast"`): `shell_prefix` (`working_directory` + `BashArity.prefix`); unparseable commands degrade safely to `parse_mode: "raw"` instead of throwing on `tree-sitter-bash` parse errors;
+- parsed `bash` (`parse_mode: "ast"`): `shell_prefix` (`working_directory` + `BashArity.prefix`, plus `sandbox_escalated: true` when `sandbox_permissions: "require_escalated"` is requested so escalated approvals never collide with ordinary sandboxed command grants); unparseable commands degrade safely to `parse_mode: "raw"` instead of throwing on `tree-sitter-bash` parse errors;
 - built-in `webfetch`: `network_origin` (normalized `origin`);
 - non-destructive external/provider tools: `tool_operation` / `tool_action` / `provider_tool`;
 - `destructive`, `credential_release`, and `parse_mode: "raw"` shell invocations set `grant_pattern: null` and never create reusable grants (only `allow_once` / `deny`).
@@ -253,4 +256,4 @@ permission approval does not widen it.
   continuation recovery. A subsequent retirement failure follows that public error contract;
   it does not revoke or roll back the already committed operator decision.
 - Query metric evaluators remain typed named projections rather than arbitrary Structured Query Language (SQL).
-- **Default Operating System (OS) Sandbox (`src/sandbox/index.ts`)**: `SandboxPolicy` records `modeSource: "explicit" | "default"`. When neither `sandbox.mode` nor `OPENCORVUS_SANDBOX_MODE` is configured, OpenCorvus defaults to `workspace-write` (`modeSource: "default"`): macOS (`seatbelt`) and Linux (`bubblewrap`) apply OS-level workspace write isolation, while Windows enforces application-layer workspace write protection and gracefully falls back to `windows-process-tree-only` for `bash` shell wrapping without throwing `SandboxUnavailableError`. Explicit `sandbox.mode` or `OPENCORVUS_SANDBOX_MODE` retains strict fail-closed semantics (`SandboxUnavailableError` when OS kernel isolation is unavailable).
+- **Default Operating System (OS) Sandbox & In-Band Single-Command Escalation (`src/sandbox/index.ts`, `src/tool/bash.ts`, `src/permission/authority.ts`)**: `SandboxPolicy` records `modeSource: "explicit" | "default"`. When neither `sandbox.mode` nor `OPENCORVUS_SANDBOX_MODE` is configured, OpenCorvus defaults to `workspace-write` (`modeSource: "default"`): macOS (`seatbelt`) and Linux (`bubblewrap`) apply OS-level workspace write isolation, while Windows enforces application-layer workspace write protection and gracefully falls back to `windows-process-tree-only` for `bash` shell wrapping without throwing `SandboxUnavailableError`. Explicit `sandbox.mode` or `OPENCORVUS_SANDBOX_MODE` retains strict fail-closed semantics (`SandboxUnavailableError` when OS kernel isolation is unavailable). When a single command legitimately requires running outside the OS sandbox (for example `git commit` writing `.git` or package installation needing network), `bash` accepts `sandbox_permissions: "require_escalated"` with a mandatory non-empty `justification` (forbidden alongside persistent `shell_id`): whenever the Session is in `ask` mode or an explicit restrictive sandbox (`"read-only"` or `"workspace-write"`) is configured, `PermissionAuthority` forces `ask`-mode approval (bypassing `full_access` and generic `permission_rules.allow` fast-paths while honoring `permission_rules.deny` and explicit `sandbox_escalated: true` grants) before running that single invocation with host full-access permissions.

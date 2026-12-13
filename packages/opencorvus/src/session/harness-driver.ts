@@ -39,21 +39,30 @@ export namespace SessionHarnessDriver {
         const op = HarnessOpSchema.parse(rawOp)
         const submissionID = op.submissionID ?? randomUUID()
         const acceptedAt = Date.now()
-        const session = await Session.get(sessionID)
 
         switch (op.type) {
           case "user_turn": {
+            await Session.get(sessionID)
+            const parts = (
+              op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
+            ) as SessionPrompt.PromptInput["parts"]
             const reply = await SessionPrompt.prompt(
               {
                 sessionID,
-                author: "user",
+                ...(op.messageID ? { messageID: op.messageID } : {}),
+                author: op.author ?? "user",
                 ...(op.agent ? { agent: op.agent } : {}),
                 ...(op.model ? { model: op.model } : {}),
                 ...(op.variant ? { variant: op.variant } : {}),
-                ...(op.system ? { system: op.system } : {}),
                 ...(op.tools ? { tools: op.tools } : {}),
+                ...(op.includeMcpTools !== undefined ? { includeMcpTools: op.includeMcpTools } : {}),
+                ...(op.format ? { format: op.format as SessionPrompt.PromptInput["format"] } : {}),
+                ...(op.extra ? { extra: op.extra } : {}),
+                ...(op.byteMaterializationProjectID
+                  ? { byteMaterializationProjectID: op.byteMaterializationProjectID }
+                  : {}),
                 ...(op.noReply !== undefined ? { noReply: op.noReply } : {}),
-                parts: [{ type: "text", text: op.text }],
+                parts,
               },
               options?.signal ? { signal: options.signal } : undefined,
             )
@@ -66,21 +75,28 @@ export namespace SessionHarnessDriver {
               detail: {
                 messageID: reply.info.id,
                 role: reply.info.role,
+                reply,
               },
             }
           }
 
           case "steer": {
+            const session = await Session.get(sessionID)
+            const parts = (
+              op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
+            ) as Parameters<typeof SessionInboxRunner.enqueueAndWake>[0]["parts"]
+            const explicitRequestID = op.requestID ?? op.submissionID
             const enqueued = SessionInboxRunner.enqueueAndWake({
               sessionID,
               directory: session.directory,
-              requestID: submissionID,
+              ...(explicitRequestID ? { requestID: explicitRequestID } : {}),
               lane: op.lane ?? "next_step",
-              sourceKind: "user",
-              author: "user",
+              sourceKind: op.sourceKind ?? "user",
+              author: op.author ?? "user",
               agent: op.agent ?? "coding",
               ...(op.model ? { model: op.model } : {}),
-              parts: [{ type: "text", text: op.text }],
+              parts,
+              ...(op.metadata ? { metadata: op.metadata } : {}),
               wakeup: op.wakeup === true,
             })
             return {
@@ -94,11 +110,15 @@ export namespace SessionHarnessDriver {
                 lane: enqueued.item.lane,
                 revision: enqueued.view.revision,
                 deduplicated: enqueued.deduplicated,
+                position: enqueued.position,
+                item: enqueued.item,
+                view: enqueued.view,
               },
             }
           }
 
           case "interrupt": {
+            const session = await Session.get(sessionID)
             const wasActive =
               SessionPrompt.hasOwnedPrompt(sessionID, session.directory) || SessionInbox.isSessionActive(sessionID)
             const origin = createExecutionCancellationOrigin({
@@ -129,6 +149,7 @@ export namespace SessionHarnessDriver {
           }
 
           case "compact": {
+            const session = await Session.get(sessionID)
             await clearRewindCursorForSession(sessionID)
             const msgs = await Session.messages({ sessionID })
             const lastUser = msgs.findLast(
@@ -185,13 +206,21 @@ export namespace SessionHarnessDriver {
                 `Permission request ${op.requestID} belongs to session ${target.sessionID}, not ${sessionID}`,
               )
             }
-            const resolution = await PermissionAuthority.reply({
-              requestID: op.requestID,
-              decision: op.decision,
-              actorID: op.actorID ?? "local-operator",
-              autoReply: false,
-              ...(op.message ? { message: op.message } : {}),
-            })
+            const resolution = op.userInput
+              ? await PermissionAuthority.replyUser({
+                  requestID: op.requestID,
+                  decision: op.decision,
+                  actorID: op.actorID ?? "local-operator",
+                  ...(op.message ? { message: op.message } : {}),
+                  userInput: op.userInput,
+                })
+              : await PermissionAuthority.reply({
+                  requestID: op.requestID,
+                  decision: op.decision,
+                  actorID: op.actorID ?? "local-operator",
+                  autoReply: op.autoReply === true,
+                  ...(op.message ? { message: op.message } : {}),
+                })
             return {
               submissionID,
               sessionID,
@@ -203,6 +232,7 @@ export namespace SessionHarnessDriver {
                 decision: resolution.decision,
                 eventID: resolution.eventID,
                 tool: resolution.request.toolName,
+                resolution,
               },
             }
           }
@@ -227,6 +257,7 @@ export namespace SessionHarnessDriver {
           }
 
           case "subagent": {
+            await Session.get(sessionID)
             if (op.action === "list") {
               const runs = SubagentRuntime.listManagedRuns(sessionID)
               return {

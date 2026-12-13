@@ -1,4 +1,5 @@
 export const MAX_RPC_CALLS = 100
+export const PTC_MUTATION_ONLY_TOOL_NAMES = ["apply_patch", "edit", "write"] as const
 export const PTC_TOOL_NAMES = [
   "read",
   "glob",
@@ -16,6 +17,7 @@ export const PTC_TOOL_NAMES = [
   "artifact_read",
   "work_artifact_inspect",
   "get_continuous_goal",
+  ...PTC_MUTATION_ONLY_TOOL_NAMES,
 ] as const
 export type PtcToolName = (typeof PTC_TOOL_NAMES)[number]
 

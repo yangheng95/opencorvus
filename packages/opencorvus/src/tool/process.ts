@@ -1,6 +1,8 @@
+import path from "node:path"
 import z from "zod"
 import { Tool } from "./tool"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
+import { PersistentShellRegistry, type PersistentShellSnapshot } from "@/shell/persistent-shell"
 
 export const LIVE_PROCESS_POLL_SOFT_THRESHOLD = 25
 export const LIVE_PROCESS_POLL_HARD_THRESHOLD = 30
@@ -32,6 +34,8 @@ interface ProcessToolMetadata {
   [key: string]: unknown
   count?: number
   processes?: BackgroundProcessSnapshot[]
+  persistentShells?: PersistentShellSnapshot[]
+  stoppedPersistentShellID?: string
   snapshot?: BackgroundProcessSnapshot
   nextCursor?: number
   pageChars?: number
@@ -42,7 +46,9 @@ interface ProcessToolMetadata {
 const ProcessParams = z.discriminatedUnion("action", [
   z
     .object({
-      action: z.literal("list").describe("List active and recently exited background processes for this session."),
+      action: z
+        .literal("list")
+        .describe("List active/exited background processes and active persistent shell_id sessions."),
     })
     .strict(),
   z
@@ -114,17 +120,17 @@ const ProcessParams = z.discriminatedUnion("action", [
     .object({
       action: z
         .literal("stop")
-        .describe("Terminate a running background process tree cleanly via ProcessSupervisor and return its final output."),
+        .describe("Terminate a running background process tree or persistent shell (`shell:<shell_id>`)."),
       process_id: z
         .union([z.string().min(1), z.number().int().positive()])
-        .describe("Background process ID (e.g. bg_...) or numeric PID."),
+        .describe("Background process ID (bg_...), numeric PID, or persistent shell ID (`shell:<shell_id>`)."),
     })
     .strict(),
 ])
 
 export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata>("process", {
   description:
-    "Inspect, stream incremental logs from, write interactive stdin input to, or cleanly stop background shell processes launched with bash(background: true) in the current session.",
+    "Inspect, stream incremental logs from, write interactive stdin input to, or cleanly stop background shell processes (`bash(background: true)`) and persistent shell sessions (`shell:<shell_id>`) in the current session.",
   parameters: ProcessParams,
   repeatCallPolicy({ sessionID, toolName, args }) {
     if (args && typeof args === "object" && "action" in args && args.action === "input") {
@@ -156,17 +162,25 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
   async execute(params, ctx) {
     if (params.action === "list") {
       const items = BackgroundProcessRegistry.list(ctx.sessionID)
+      const shells = PersistentShellRegistry.list(ctx.sessionID)
+      const totalCount = items.length + shells.length
       const lines =
-        items.length === 0
-          ? ["No background processes recorded in this session."]
-          : items.map(
-              (item) =>
-                `- ${item.id} (pid=${item.pid ?? "unknown"}, tty=${item.tty}, status=${item.status}, exit=${item.exitCode ?? "n/a"}, bytes=${item.outputBytes}): ${item.description} [${item.command}]`,
-            )
+        totalCount === 0
+          ? ["No background processes or persistent shells recorded in this session."]
+          : [
+              ...items.map(
+                (item) =>
+                  `- ${item.id} (pid=${item.pid ?? "unknown"}, tty=${item.tty}, status=${item.status}, exit=${item.exitCode ?? "n/a"}, bytes=${item.outputBytes}): ${item.description} [${item.command}]`,
+              ),
+              ...shells.map(
+                (sh) =>
+                  `- shell:${sh.shellID} (pid=${sh.pid ?? "unknown"}, shell=${path.basename(sh.shell)}, busy=${sh.busy}, commands=${sh.commandCount}, cwd=${sh.cwd}, sandbox=${sh.sandboxBackend ?? "none"})`,
+              ),
+            ]
       return {
-        title: `Background processes (${items.length})`,
+        title: `Background processes (${totalCount})`,
         output: lines.join("\n"),
-        metadata: { count: items.length, processes: items },
+        metadata: { count: totalCount, processes: items, persistentShells: shells },
       }
     }
 
@@ -219,11 +233,34 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       }
     }
 
+    if (typeof params.process_id === "string" && params.process_id.startsWith("shell:")) {
+      const shellID = params.process_id.slice("shell:".length).trim()
+      if (!shellID || !(await PersistentShellRegistry.reset(ctx.sessionID, shellID))) {
+        throw new Error(`Persistent shell '${shellID || params.process_id}' was not found in session ${ctx.sessionID}.`)
+      }
+      return {
+        title: `Stopped shell:${shellID}`,
+        output: `Stopped persistent shell shell:${shellID}.`,
+        metadata: {
+          stoppedPersistentShellID: shellID,
+        },
+      }
+    }
+
     const stopped = await BackgroundProcessRegistry.stop({
       sessionID: ctx.sessionID,
       processID: params.process_id,
     })
     if (!stopped) {
+      if (typeof params.process_id === "string" && (await PersistentShellRegistry.reset(ctx.sessionID, params.process_id))) {
+        return {
+          title: `Stopped shell:${params.process_id}`,
+          output: `Stopped persistent shell shell:${params.process_id}.`,
+          metadata: {
+            stoppedPersistentShellID: params.process_id,
+          },
+        }
+      }
       throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
     }
     const { snapshot } = stopped

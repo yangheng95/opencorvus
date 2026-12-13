@@ -1,4 +1,5 @@
 import { PermissionAuthority } from "@/permission/authority"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
@@ -26,17 +27,30 @@ export const PermissionRoutes = lazy(() =>
       async (c) => {
         const requestID = c.req.valid("param").requestID
         const input = c.req.valid("json")
-        return c.json(
-          await PermissionAuthority.replyUser({
-            requestID,
-            ...input,
-            userInput: {
-              surface: "http.permission",
-              text: input.message?.trim() || `Permission decision: ${input.decision}`,
-              structured: { decision: input.decision },
-            },
-          }),
-        )
+        const userInput = {
+          surface: "http.permission",
+          text: input.message?.trim() || `Permission decision: ${input.decision}`,
+          structured: { decision: input.decision },
+        }
+        const target = PermissionAuthority.getRequest(requestID)
+        if (!target) {
+          return c.json(
+            await PermissionAuthority.replyUser({
+              requestID,
+              ...input,
+              userInput,
+            }),
+          )
+        }
+        const receipt = await SessionHarnessDriver.open(target.sessionID).submit({
+          type: "permission_reply",
+          requestID,
+          decision: input.decision,
+          ...(input.actorID ? { actorID: input.actorID } : {}),
+          ...(input.message ? { message: input.message } : {}),
+          userInput,
+        })
+        return c.json(receipt.detail?.resolution as PermissionAuthority.Resolution)
       },
     )
     .get(

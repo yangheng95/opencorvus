@@ -303,7 +303,7 @@ export const BashTool = Tool.define("bash", async () => {
         .max(64)
         .regex(/^[A-Za-z0-9_.-]+$/)
         .describe(
-          "Optional persistent POSIX shell session identifier (e.g. 'default', 'venv'). Executes foreground commands inside a live long-running shell process scoped to this Session so shell functions, aliases, unexported variables, virtualenvs, set/shopt flags, and `cd` working directories persist natively across turns.",
+          "Optional persistent shell session ID (e.g. 'default', 'venv') for POSIX (bash/zsh/sh) or Windows PowerShell (pwsh/powershell). Preserves variables, functions, virtualenvs, and working directory across turns.",
         )
         .optional(),
       reset_shell: z
@@ -311,6 +311,19 @@ export const BashTool = Tool.define("bash", async () => {
         .describe(
           "When true alongside `shell_id`, terminates any existing persistent shell process for `shell_id` before executing `command` in a clean shell session.",
         )
+        .optional(),
+      sandbox_permissions: z
+        .enum(["use_default", "require_escalated"])
+        .describe(
+          "Default 'use_default'. Set 'require_escalated' with `justification` to request approval for a single command outside the OS sandbox (e.g. git commit or package install).",
+        )
+        .optional(),
+      justification: z
+        .string()
+        .trim()
+        .min(1)
+        .max(500)
+        .describe("Required concise reason when `sandbox_permissions` is 'require_escalated'.")
         .optional(),
       tty: z
         .boolean()
@@ -350,6 +363,17 @@ export const BashTool = Tool.define("bash", async () => {
       if (params.leaseTimeout !== undefined && params.leaseTimeout < 0) {
         throw new Error(`Invalid leaseTimeout value: ${params.leaseTimeout}. leaseTimeout must be a positive number.`)
       }
+      const sandboxEscalated = params.sandbox_permissions === "require_escalated"
+      if (sandboxEscalated) {
+        if (!params.justification || params.justification.trim().length === 0) {
+          throw new Error("bash parameter 'justification' is required when sandbox_permissions is 'require_escalated'.")
+        }
+        if (params.shell_id) {
+          throw new Error(
+            "bash parameter 'sandbox_permissions: require_escalated' cannot be combined with persistent 'shell_id'.",
+          )
+        }
+      }
       if (params.shell_id && (params.background || params.yield_time_ms !== undefined || params.tty)) {
         throw new Error(
           `bash parameter 'shell_id' cannot be combined with 'background', 'yield_time_ms', or 'tty'. Use 'shell_id' for persistent foreground shell sessions, or omit 'shell_id' to run interactive/background processes managed via the 'process' tool.`,
@@ -377,6 +401,7 @@ export const BashTool = Tool.define("bash", async () => {
             yielded: false,
             tty: Boolean(params.tty),
             shell_id: (params.shell_id ?? null) as string | null,
+            ...(sandboxEscalated ? { sandbox_escalated: true as boolean } : {}),
             description: params.description,
           },
         }
@@ -453,12 +478,19 @@ export const BashTool = Tool.define("bash", async () => {
       const effectiveConfig = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
         .catch(() => EffectiveConfig.effective())
         .catch(() => undefined)
-      const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+      const baseSandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
         config: effectiveConfig?.sandbox,
         permissionMode: effectiveConfig?.permission_mode,
         env: childEnv,
         cwd,
       })
+      const sandboxPolicy = sandboxEscalated
+        ? Sandbox.SandboxPolicySchema.parse({
+            ...baseSandboxPolicy,
+            mode: "full-access",
+            allowNetwork: true,
+          })
+        : baseSandboxPolicy
       let sandboxProxy: SandboxNetworkProxy | undefined
       let bwrapProxyBridge: BwrapProxyBridge | undefined
       const closeSandboxNetwork = async () => {
@@ -556,6 +588,7 @@ export const BashTool = Tool.define("bash", async () => {
       log.info("spawning shell", {
         ...spawnDiagnostics,
         sandboxMode: sandboxPolicy.mode,
+        ...(sandboxEscalated ? { sandboxEscalated: true } : {}),
         sandboxBackend: params.shell_id ? persistentSandboxBackend : (sandboxWrapped?.backend ?? "none"),
         ...(params.shell_id ? { persistentShellReused: reusingPersistentShell } : {}),
         ...(sandboxPolicyDrifted ? { sandboxPolicyDrifted: true } : {}),
@@ -1114,6 +1147,9 @@ export const BashTool = Tool.define("bash", async () => {
         }
         output += liveOutput.end()
         const resultMetadata: string[] = []
+      if (sandboxEscalated) {
+        resultMetadata.push("sandbox_permissions: escalated")
+      }
         if (aborted) resultMetadata.push("User aborted the command")
         output = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
         return {
@@ -1130,6 +1166,7 @@ export const BashTool = Tool.define("bash", async () => {
             yielded: false,
             tty: false,
             shell_id: null as string | null,
+            ...(sandboxEscalated ? { sandbox_escalated: true as boolean } : {}),
             description: params.description,
           },
           output,
@@ -1199,6 +1236,9 @@ export const BashTool = Tool.define("bash", async () => {
       output += liveOutput.end()
 
       const resultMetadata: string[] = []
+      if (sandboxEscalated) {
+        resultMetadata.push("sandbox_permissions: escalated")
+      }
 
       if (shouldAppendForegroundLifecycleHint && canAppendForegroundLifecycleHint(output)) {
         resultMetadata.push(...foregroundLifecycleHint(timeout))
@@ -1228,6 +1268,7 @@ export const BashTool = Tool.define("bash", async () => {
           yielded: false,
           tty: false,
           shell_id: null as string | null,
+          ...(sandboxEscalated ? { sandbox_escalated: true as boolean } : {}),
           description: params.description,
         },
         output,

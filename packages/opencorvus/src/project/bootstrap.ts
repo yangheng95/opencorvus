@@ -59,14 +59,14 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
 
   const registerStudioSubsystem = async (
     id: string,
-    enabled: boolean,
+    featureKey: keyof typeof profile.features,
     mount: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void,
   ) => {
-    if (!enabled || extensionHost.hasExtension(id)) return
+    if (!profile.features[featureKey] || extensionHost.hasExtension(id)) return
     await extensionHost.register({
       id,
       kind: "subsystem",
-      profiles: ["studio-full"],
+      requiredFeatures: [featureKey],
       async register(ctx) {
         const handle = await mount()
         if (handle) {
@@ -131,17 +131,17 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   SchedulerMessageDeliveryService.bindSessionWake(SessionWake)
   SchedulerMessageDeliveryService.bindTaskDeliveryMaterializer(EngineService.materializeClaimedSchedulerMessageToTask)
   configureTaskIngressRunner(runTaskLoop)
-  await registerStudioSubsystem("studio:file-watcher", profile.features.fileWatcher, async () => {
+  await registerStudioSubsystem("studio:file-watcher", "fileWatcher", async () => {
     const { FileWatcher } = await import("../file/watcher")
     await ProjectOpenLifecycle.stage("file-watcher.init", lifecycleContext, () => FileWatcher.init())
     return { subsystem: "file-watcher", FileWatcher }
   })
-  await registerStudioSubsystem("studio:vcs", profile.features.vcs, async () => {
+  await registerStudioSubsystem("studio:vcs", "vcs", async () => {
     const { Vcs } = await import("./vcs")
     await ProjectOpenLifecycle.stage("vcs.init", lifecycleContext, () => Vcs.init())
     return { subsystem: "vcs", Vcs }
   })
-  await registerStudioSubsystem("studio:project-gc", profile.features.backgroundGC, async () => {
+  await registerStudioSubsystem("studio:project-gc", "backgroundGC", async () => {
     // ProjectGC removes only orphan snapshot/session-diff caches. User-owned
     // Project rows and their Task runtime trees require explicit destruction.
     const { ProjectGC } = await import("./gc")
@@ -163,14 +163,14 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
       ...taskArtifactRecovery.error,
     })
   }
-  await registerStudioSubsystem("studio:worktree-gc", profile.features.backgroundGC, async () => {
+  await registerStudioSubsystem("studio:worktree-gc", "backgroundGC", async () => {
     // Periodic sweep of unbound Task dispatch worktrees proven clean, old, and free of
     // in-transit commits.
     const { WorktreeGC } = await import("../worktree/gc")
     WorktreeGC.init()
     return { subsystem: "worktree-gc", WorktreeGC }
   })
-  await registerStudioSubsystem("studio:schedulers", profile.features.schedulers, async () => {
+  await registerStudioSubsystem("studio:schedulers", "schedulers", async () => {
     const [{ AutomationService }, { EventService }] = await Promise.all([
       import("../scheduler/automation-service"),
       import("../scheduler/event-service"),
@@ -179,12 +179,12 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     EventService.init({ sessionWake: SessionWake })
     return { subsystem: "schedulers", AutomationService, EventService }
   })
-  await registerStudioSubsystem("studio:continuous-goals", profile.features.continuousGoals, async () => {
+  await registerStudioSubsystem("studio:continuous-goals", "continuousGoals", async () => {
     const { initializeContinuousGoals } = await import("@/continuous-goal/controller")
     initializeContinuousGoals()
     return { subsystem: "continuous-goals" }
   })
-  await registerStudioSubsystem("studio:memory-organizer", profile.features.memoryOrganizer, async () => {
+  await registerStudioSubsystem("studio:memory-organizer", "memoryOrganizer", async () => {
     const { ProjectMemoryOrganizer } = await import("@/memory/project-memory-organizer")
     ProjectMemoryOrganizer.init()
     return { subsystem: "memory-organizer", ProjectMemoryOrganizer }
@@ -227,7 +227,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   // config, but neither is required to open a Project. Letting either failure
   // propagate would mean an uninstalled shell or a broken channel adapter
   // makes the whole Project permanently unopenable.
-  await registerStudioSubsystem("studio:terminal-profile", profile.features.terminalProfile, async () => {
+  await registerStudioSubsystem("studio:terminal-profile", "terminalProfile", async () => {
     const { TerminalProfile } = await import("@/system-terminal/profile")
     await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
       try {
@@ -246,7 +246,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     })
     return { subsystem: "terminal-profile", TerminalProfile }
   })
-  await registerStudioSubsystem("studio:channel-supervisor", profile.features.channelSupervisor, async () => {
+  await registerStudioSubsystem("studio:channel-supervisor", "channelSupervisor", async () => {
     const { ChannelSupervisor } = await import("@/channel/supervisor")
     await ProjectOpenLifecycle.stage("channel-supervisor.sync", lifecycleContext, async () => {
       try {

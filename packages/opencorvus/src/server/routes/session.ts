@@ -591,7 +591,27 @@ async function executePublicSessionPrompt(
     sessionID,
     messageID,
     fingerprint: expectedIdentity.fingerprint,
-    execute: () => SessionPrompt.prompt({ ...prompt, messageID }),
+    execute: async () => {
+      const receipt = await SessionHarnessDriver.open(sessionID).submit({
+        type: "user_turn",
+        submissionID: messageID,
+        messageID,
+        author: prompt.author,
+        ...(prompt.agent ? { agent: prompt.agent } : {}),
+        ...(prompt.model ? { model: prompt.model } : {}),
+        ...(prompt.variant ? { variant: prompt.variant } : {}),
+        ...(prompt.tools ? { tools: prompt.tools } : {}),
+        ...(prompt.includeMcpTools !== undefined ? { includeMcpTools: prompt.includeMcpTools } : {}),
+        ...(prompt.format ? { format: prompt.format as Record<string, unknown> } : {}),
+        ...(prompt.extra ? { extra: prompt.extra } : {}),
+        ...(prompt.byteMaterializationProjectID
+          ? { byteMaterializationProjectID: prompt.byteMaterializationProjectID }
+          : {}),
+        ...(prompt.noReply !== undefined ? { noReply: prompt.noReply } : {}),
+        parts: prompt.parts as unknown as Record<string, unknown>[],
+      })
+      return receipt.detail?.reply as Message.WithParts
+    },
     converge: () => convergePromptTurn(sessionID, messageID),
   })
 }
@@ -2494,20 +2514,31 @@ export const SessionRoutes = lazy(() =>
           requestedAgentID: runtimeContract?.identity.agentID ?? overlaid.agent,
           config: await EffectiveConfig.effective({ sessionID }),
         })
-        const result = SessionInboxRunner.enqueueAndWake({
-          sessionID,
-          directory: session.directory,
-          requestID: body.requestID,
+        const receipt = await SessionHarnessDriver.open(sessionID).submit({
+          type: "steer",
+          ...(body.requestID ? { submissionID: body.requestID, requestID: body.requestID } : {}),
           lane: body.lane,
           wakeup: body.wakeup,
           sourceKind: "user",
           author: "user",
           agent: identity.agentID,
-          model: body.model,
-          parts: body.parts,
-          metadata: overlaid.extra,
+          ...(body.model ? { model: body.model } : {}),
+          parts: body.parts as unknown as Record<string, unknown>[],
+          ...(overlaid.extra ? { metadata: overlaid.extra } : {}),
         })
-        return c.json({ accepted: true as const, ...result })
+        const detail = receipt.detail as {
+          item: SessionInbox.Entry
+          view: SessionInbox.View
+          deduplicated: boolean
+          position: number
+        }
+        return c.json({
+          accepted: true as const,
+          item: detail.item,
+          view: detail.view,
+          deduplicated: detail.deduplicated,
+          position: detail.position,
+        })
       },
     )
     .post(

@@ -129,7 +129,8 @@ export namespace SessionProcessor {
     hardThreshold: number
     liveProcessPoll: boolean
     message?: string
-    recordCompletion?: (result: ReturnType<typeof normalizeToolResult>) => void
+    recordCompletion?: (result: ReturnType<typeof normalizeToolResult>, completedAt?: number) => void
+    recordSettlementTime?: (settledAt?: number) => void
   }
 
   class RepeatedToolCallSoftWarningError extends Error {
@@ -322,10 +323,16 @@ export namespace SessionProcessor {
     const comparisonOutput = policy?.comparisonOutput
     return {
       action: "allow",
-      recordCompletion: comparisonOutput ? (result) => {
-        const text = comparisonOutput(result)
-        if (text) record.resultKey = sha256Text("repeat-call-output", text)
-      } : undefined,
+      recordCompletion: (result, completedAt = Date.now()) => {
+        record.at = Math.max(record.at, completedAt)
+        if (comparisonOutput) {
+          const text = comparisonOutput(result)
+          if (text) record.resultKey = sha256Text("repeat-call-output", text)
+        }
+      },
+      recordSettlementTime: (settledAt = Date.now()) => {
+        record.at = Math.max(record.at, settledAt)
+      },
       count,
       cycleLength,
       sameStepCount,
@@ -1995,6 +2002,7 @@ export namespace SessionProcessor {
               })
               activeBatchMonitor = batchMonitor
               const completions = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordCompletion"]>>()
+              const settlements = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordSettlementTime"]>>()
               let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
                 batchResult = await executeCollectedToolCalls({
@@ -2036,6 +2044,7 @@ export namespace SessionProcessor {
                       return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
                     }
                     if (doomLoop.recordCompletion) completions.set(call, doomLoop.recordCompletion)
+                    if (doomLoop.recordSettlementTime) settlements.set(call, doomLoop.recordSettlementTime)
                     const mayMutate =
                       mcpAppToolLifecycles.has(call.toolName) || !isWorkspaceReadOnlyBuiltin(call.toolName, call.input)
                     if (mayMutate) {
@@ -2065,6 +2074,7 @@ export namespace SessionProcessor {
                     applyToolResultControl(control)
                   },
                   onError: async (call, error) => {
+                    settlements.get(call)?.()
                     await persistToolCallError({
                       toolCallId: call.toolCallId,
                       toolName: call.toolName,

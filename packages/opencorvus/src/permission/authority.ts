@@ -910,12 +910,32 @@ export namespace PermissionAuthority {
     return waiting
   }
 
+  function isSandboxEscalationDescriptor(descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName" | "scope">): boolean {
+    if (descriptor.providerKind !== "builtin" || descriptor.toolName !== "bash") return false
+    const resource = descriptor.scope.resource as Record<string, unknown> | undefined
+    return resource?.sandbox_permissions === "require_escalated"
+  }
+
+  function requiresExplicitSandboxEscalationApproval(
+    descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName" | "scope">,
+    sessionMode: Mode,
+    currentConfig?: Config.Info,
+  ): boolean {
+    if (!isSandboxEscalationDescriptor(descriptor)) return false
+    if (sessionMode === "ask") return true
+    const envMode = process.env.OPENCORVUS_SANDBOX_MODE?.trim().toLowerCase()
+    if (envMode === "read-only" || envMode === "workspace-write") return true
+    const configMode = currentConfig?.sandbox?.mode
+    return configMode === "read-only" || configMode === "workspace-write"
+  }
+
   async function authorize(
     request: Request,
     ruleContext?: {
       args: unknown
       rules?: PermissionRulesConfig
       precomputedOutcome?: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>
+      escalationRequiresApproval?: boolean
     },
   ): Promise<LedgerRow> {
     const ruleOutcome =
@@ -957,9 +977,9 @@ export namespace PermissionAuthority {
         rejectedReason = settled.settled.reason ?? ruleOutcome.reason
         return settled.settled
       }
-      if (request.mode === "full_access")
+      if (!ruleContext?.escalationRequiresApproval && request.mode === "full_access")
         return settleDecisionInTransaction(db, request, "allowed_once", { actor_id: "full-access-policy" }).settled
-      if (ruleOutcome.decision === "allow") {
+      if (!ruleContext?.escalationRequiresApproval && ruleOutcome.decision === "allow") {
         const settled = settleDecisionInTransaction(db, request, "allowed_once", {
           decision_scope: "invocation",
           actor_id: "permission-rule-policy",
@@ -1112,6 +1132,12 @@ export namespace PermissionAuthority {
       return execute()
     }
     const policy = await policyForSession(input, currentConfig)
+    const escalationRequiresApproval = requiresExplicitSandboxEscalationApproval(descriptor, policy.mode, currentConfig)
+    const effectiveMode: Mode = escalationRequiresApproval ? "ask" : policy.mode
+    const effectiveRevision =
+      effectiveMode === policy.mode
+        ? policy.revision
+        : policyRevision(input.projectID, input.sessionID, effectiveMode)
     const taskID = taskIDForSession(input.sessionID)
     let request = Request.parse({
       id: requestID(input, descriptor),
@@ -1120,8 +1146,8 @@ export namespace PermissionAuthority {
       sessionID: input.sessionID,
       messageID: input.messageID,
       toolCallID: input.toolCallID,
-      mode: policy.mode,
-      policyRevision: policy.revision,
+      mode: effectiveMode,
+      policyRevision: effectiveRevision,
       providerKind: descriptor.providerKind,
       providerID: descriptor.providerID,
       providerDigest: descriptor.providerDigest,
@@ -1173,7 +1199,8 @@ export namespace PermissionAuthority {
       request.providerKind !== "mcp_app" &&
       request.providerKind !== "browser" &&
       request.providerKind !== "computer" &&
-      (ruleOutcome.decision === "deny" || request.mode === "full_access" || ruleOutcome.decision === "allow")
+      (ruleOutcome.decision === "deny" ||
+        (!escalationRequiresApproval && (request.mode === "full_access" || ruleOutcome.decision === "allow")))
 
     if (canUseFastPath) {
       let publication: Bus.Publication | undefined
@@ -1304,6 +1331,7 @@ export namespace PermissionAuthority {
       args: input.args,
       rules: currentConfig?.permission_rules,
       precomputedOutcome: ruleOutcome,
+      escalationRequiresApproval,
     })
     await afterAuthorizationBeforeExecutionStartForTest?.(request)
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())

@@ -76,6 +76,17 @@ export namespace SystemPrompt {
     },
     "session-active-prefix-snapshot",
   )
+  interface FrozenSessionSkillsSnapshot {
+    readonly stableSection: string | undefined
+    readonly baselineNames: ReadonlySet<string>
+  }
+  const sessionSkillsState = createInstanceState(
+    () => new Map<string, FrozenSessionSkillsSnapshot>(),
+    async (snapshots) => {
+      snapshots.clear()
+    },
+    "session-system-skills",
+  )
 
   export function recordActivePrefix(sessionID: string, snapshot: ActivePrefixSnapshot): void {
     const snapshots = sessionActivePrefixState()
@@ -104,6 +115,11 @@ export namespace SystemPrompt {
     }
     for (const { state: prefixes } of sessionActivePrefixState.inspectAll()) {
       prefixes.delete(sessionID)
+    }
+    for (const { state: skillSnapshots } of sessionSkillsState.inspectAll()) {
+      for (const key of Array.from(skillSnapshots.keys())) {
+        if (key.startsWith(prefix)) skillSnapshots.delete(key)
+      }
     }
     MemoryInjection.clearSession(sessionID)
     InstructionPrompt.clearSession(sessionID)
@@ -243,5 +259,57 @@ export namespace SystemPrompt {
       ...skillRows,
       "</available_skills>",
     ].join("\n")
+  }
+
+  /**
+   * Freeze the initial `<available_skills>` section per `(sessionID, agent, tool_id)` inside
+   * immutable `system[0]` so mid-session `@skill(...)` mentions or `capability_search` reveals
+   * never invalidate the conversation's cached prefix; newly mounted skills emit as a compact
+   * volatile tail delta (`runtime:skills-delta`).
+   */
+  export async function sessionSkills(
+    agent: SessionAgentRuntime,
+    input: { sessionID?: string; surface: ResolvedSkillSurface },
+  ): Promise<{ stable?: string; volatileDelta?: string }> {
+    const surface = input.surface
+    if (!surface.tool_available) return {}
+    const compatible = surface.skills
+      .filter((skill) => skill.enabled)
+      .slice()
+      .sort((left, right) => left.name.localeCompare(right.name))
+    if (!input.sessionID) {
+      return { stable: await skills(agent, { surface }) }
+    }
+    const cacheKey = `${input.sessionID}\0${surface.agent}\0${surface.tool_id}`
+    const snapshots = sessionSkillsState()
+    let existing = snapshots.get(cacheKey)
+    if (!existing) {
+      const stableSection = await skills(agent, { surface })
+      existing = {
+        stableSection,
+        baselineNames: new Set(compatible.map((item) => item.name)),
+      }
+      snapshots.set(cacheKey, existing)
+      while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
+        const oldest = snapshots.keys().next().value
+        if (!oldest) break
+        snapshots.delete(oldest)
+      }
+      return { stable: existing.stableSection }
+    }
+    const newlyMounted = compatible.filter((item) => !existing!.baselineNames.has(item.name))
+    if (newlyMounted.length === 0) {
+      return { stable: existing.stableSection }
+    }
+    const volatileDelta = [
+      "<newly-mounted-skills>",
+      `Additional skills mounted during this session (callable via \`${surface.tool_id}\`):`,
+      ...newlyMounted.map((item) => `- ${item.name}: ${item.description}`),
+      "</newly-mounted-skills>",
+    ].join("\n")
+    return {
+      stable: existing.stableSection,
+      volatileDelta,
+    }
   }
 }

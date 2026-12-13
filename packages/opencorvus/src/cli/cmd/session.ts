@@ -4,6 +4,7 @@ import { Session } from "../../session"
 import { SessionContextDiagnostics } from "../../session/context-diagnostics"
 import { SessionEventLog } from "../../session/event-log"
 import { SessionHarnessDriver } from "../../session/harness-driver"
+import { HarnessOpSchema } from "../../runtime/harness-protocol"
 import { SessionRewind } from "../../session/rewind"
 import fs from "node:fs/promises"
 import { bootstrap } from "../bootstrap"
@@ -58,6 +59,7 @@ export const SessionCommand = cmd({
       .command(SessionRewindCommand)
       .command(SessionRolloutCommand)
       .command(SessionEventsCommand)
+      .command(SessionSubmitCommand)
       .demandCommand(),
   async handler() {},
 })
@@ -185,6 +187,36 @@ const SessionEventsCommand = cmd({
       })) {
         process.stdout.write(JSON.stringify(event) + EOL)
       }
+    })
+  },
+})
+
+const SessionSubmitCommand = cmd({
+  command: "submit <sessionID>",
+  describe: "submit a typed HarnessOp JSON payload to a session's HarnessProtocol port",
+  builder: (yargs: Argv) =>
+    yargs
+      .positional("sessionID", {
+        describe: "target session ID",
+        type: "string",
+        demandOption: true,
+      })
+      .option("op", {
+        type: "string",
+        describe: "JSON-encoded HarnessOp payload (e.g. '{\"type\":\"steer\",\"text\":\"continue\"}')",
+        demandOption: true,
+      }),
+  handler: async (args) => {
+    await bootstrap(process.cwd(), async () => {
+      let rawParsed: unknown
+      try {
+        rawParsed = JSON.parse(args.op)
+      } catch (error) {
+        throw new Error(`Invalid --op JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+      }
+      const op = HarnessOpSchema.parse(rawParsed)
+      const receipt = await SessionHarnessDriver.open(args.sessionID).submit(op)
+      process.stdout.write(JSON.stringify(receipt) + EOL)
     })
   },
 })

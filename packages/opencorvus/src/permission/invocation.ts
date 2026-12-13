@@ -74,6 +74,14 @@ const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
  * plugin, write, or shell Tool conservatively returns false.
  */
 export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boolean {
+  if (toolName === "run_script") {
+    return !(
+      args &&
+      typeof args === "object" &&
+      !Array.isArray(args) &&
+      (args as Record<string, unknown>).allow_mutations === true
+    )
+  }
   if (OBSERVATION_ONLY_BUILTINS.has(toolName)) return true
   if (WORKSPACE_READ_ONLY_EXTRA_BUILTINS.has(toolName)) return true
   const action =
@@ -132,6 +140,7 @@ if (missingBuiltinIDs.length > 0 || extraBuiltinIDs.length > 0) {
  */
 export function isWorkspaceSerializedBuiltin(toolName: string, args: unknown): boolean {
   if (isWorkspaceReadOnlyBuiltin(toolName, args)) return false
+  if (toolName === "run_script") return true
   // Validation still needs write_local for receipts and previews. Each call owns
   // a private directory and AttachmentStore coordinates immutable publication.
   if (toolName === WORK_ARTIFACT_VALIDATE_TOOL_ID) return false
@@ -258,6 +267,16 @@ async function shellScope(args: unknown): Promise<Record<string, unknown>> {
   const input = inputRecord(args)
   const workingDirectory = canonicalPath(input.workdir ?? Instance.directory)
   if (!workingDirectory) throw new Error("Permission shell working directory is required")
+  const escalated = input.sandbox_permissions === "require_escalated"
+  const justification = typeof input.justification === "string" ? input.justification.trim() : ""
+  if (escalated) {
+    if (!justification) {
+      throw new Error("bash parameter 'justification' is required when sandbox_permissions is 'require_escalated'.")
+    }
+    if (typeof input.shell_id === "string" && input.shell_id.trim().length > 0) {
+      throw new Error("bash parameter 'sandbox_permissions: require_escalated' cannot be combined with persistent 'shell_id'.")
+    }
+  }
   return {
     ...(await canonicalShellScope({
       command: typeof input.command === "string" ? input.command : "",
@@ -266,6 +285,7 @@ async function shellScope(args: unknown): Promise<Record<string, unknown>> {
     })),
     background: input.background === true,
     timeout: typeof input.timeout === "number" ? input.timeout : undefined,
+    ...(escalated ? { sandbox_permissions: "require_escalated" as const, justification } : {}),
   }
 }
 
@@ -417,6 +437,7 @@ function buildGrantPattern(input: {
         working_directory: workingDirectory,
         prefixes: [...new Set(prefixes)].sort(),
         has_redirects: hasRedirects,
+        ...(input.resource.sandbox_permissions === "require_escalated" ? { sandbox_escalated: true } : {}),
       }
     }
     if (input.toolName === "webfetch" && input.resource.scope_type === "network") {
@@ -528,7 +549,10 @@ export async function permissionDescriptor(input: {
     scopeVersion: "3",
     scope,
     fingerprint: sha256(scope),
-    summary: `${input.toolName} (${effectClass})`,
+    summary:
+      input.toolName === "bash" && resource.sandbox_permissions === "require_escalated"
+        ? `${input.toolName} (${effectClass}) [sandbox-escalated: ${String(resource.justification ?? "")}]`
+        : `${input.toolName} (${effectClass})`,
     projectGrantEligible: permissionProjectGrantEligible({
       providerKind: input.providerKind,
       toolName: input.toolName,

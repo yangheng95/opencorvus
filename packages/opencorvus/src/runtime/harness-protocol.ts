@@ -18,79 +18,118 @@ export const HarnessModelRefSchema = z
 
 export type HarnessModelRef = z.infer<typeof HarnessModelRefSchema>
 
-export const HarnessOpSchema = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("user_turn"),
-      submissionID: z.string().min(1).optional(),
-      text: z.string().min(1),
-      agent: z.string().min(1).optional(),
-      model: HarnessModelRefSchema.optional(),
-      variant: z.string().min(1).optional(),
-      system: z.array(z.string()).optional(),
-      tools: z.record(z.string(), z.boolean()).optional(),
-      noReply: z.boolean().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("steer"),
-      submissionID: z.string().min(1).optional(),
-      text: z.string().min(1),
-      lane: z.enum(["next_step", "next_turn"]).optional(),
-      agent: z.string().min(1).optional(),
-      model: HarnessModelRefSchema.optional(),
-      wakeup: z.boolean().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("interrupt"),
-      submissionID: z.string().min(1).optional(),
-      reason: z.string().min(1).optional(),
-      clearInbox: z.boolean().optional(),
-      surface: z.string().min(1).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("compact"),
-      submissionID: z.string().min(1).optional(),
-      auto: z.boolean().optional(),
-      focus: z.string().min(1).optional(),
-      model: HarnessModelRefSchema.optional(),
-      wait: z.boolean().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("permission_reply"),
-      submissionID: z.string().min(1).optional(),
-      requestID: z.string().min(1),
-      decision: z.enum(["allow_once", "allow_task", "allow_project", "deny"]),
-      actorID: z.string().min(1).optional(),
-      message: z.string().optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("fork"),
-      submissionID: z.string().min(1).optional(),
-      messageID: z.string().min(1).optional(),
-      purpose: z.enum(["fork", "side-chat"]).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal("subagent"),
-      submissionID: z.string().min(1).optional(),
-      action: z.enum(["list", "wait", "cancel"]),
-      sessionID: z.string().min(1).optional(),
-      sessionIDs: z.array(z.string().min(1)).min(1).max(16).optional(),
-      waitMs: z.number().int().min(0).max(120_000).optional(),
-    })
-    .strict(),
-])
+export const HarnessUserInputSchema = z
+  .object({
+    surface: z.string().min(1),
+    text: z.string().min(1),
+    structured: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict()
+
+export const HarnessOpSchema = z
+  .discriminatedUnion("type", [
+    z
+      .object({
+        type: z.literal("user_turn"),
+        submissionID: z.string().min(1).optional(),
+        messageID: z.string().min(1).optional(),
+        author: z.string().min(1).optional(),
+        text: z.string().min(1).optional(),
+        parts: z.array(z.record(z.string(), z.unknown())).min(1).optional(),
+        agent: z.string().min(1).optional(),
+        model: HarnessModelRefSchema.optional(),
+        variant: z.string().min(1).optional(),
+        system: z.array(z.string()).optional(),
+        tools: z.record(z.string(), z.boolean()).optional(),
+        includeMcpTools: z.boolean().optional(),
+        format: z.record(z.string(), z.unknown()).optional(),
+        extra: z.record(z.string(), z.unknown()).optional(),
+        byteMaterializationProjectID: z.string().min(1).optional(),
+        noReply: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("steer"),
+        submissionID: z.string().min(1).optional(),
+        requestID: z.string().min(1).max(200).optional(),
+        text: z.string().min(1).optional(),
+        parts: z.array(z.record(z.string(), z.unknown())).min(1).optional(),
+        lane: z.enum(["next_step", "next_turn"]).optional(),
+        sourceKind: z.enum(["user", "mission"]).optional(),
+        author: z.string().min(1).optional(),
+        agent: z.string().min(1).optional(),
+        model: HarnessModelRefSchema.optional(),
+        metadata: z.record(z.string(), z.unknown()).optional(),
+        wakeup: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("interrupt"),
+        submissionID: z.string().min(1).optional(),
+        reason: z.string().min(1).optional(),
+        clearInbox: z.boolean().optional(),
+        surface: z.string().min(1).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("compact"),
+        submissionID: z.string().min(1).optional(),
+        auto: z.boolean().optional(),
+        focus: z.string().min(1).optional(),
+        model: HarnessModelRefSchema.optional(),
+        wait: z.boolean().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("permission_reply"),
+        submissionID: z.string().min(1).optional(),
+        requestID: z.string().min(1),
+        decision: z.enum(["allow_once", "allow_task", "allow_project", "deny"]),
+        actorID: z.string().min(1).optional(),
+        message: z.string().optional(),
+        autoReply: z.boolean().optional(),
+        userInput: HarnessUserInputSchema.optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("fork"),
+        submissionID: z.string().min(1).optional(),
+        messageID: z.string().min(1).optional(),
+        purpose: z.enum(["fork", "side-chat"]).optional(),
+      })
+      .strict(),
+    z
+      .object({
+        type: z.literal("subagent"),
+        submissionID: z.string().min(1).optional(),
+        action: z.enum(["list", "wait", "cancel"]),
+        sessionID: z.string().min(1).optional(),
+        sessionIDs: z.array(z.string().min(1)).min(1).max(16).optional(),
+        waitMs: z.number().int().min(0).max(120_000).optional(),
+      })
+      .strict(),
+  ])
+  .superRefine((op, ctx) => {
+    if (op.type === "user_turn" && !op.text && (!op.parts || op.parts.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["text"],
+        message: "user_turn requires either non-empty text or parts",
+      })
+    }
+    if (op.type === "steer" && !op.text && (!op.parts || op.parts.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["text"],
+        message: "steer requires either non-empty text or parts",
+      })
+    }
+  })
 
 export type HarnessOp = z.infer<typeof HarnessOpSchema>
 

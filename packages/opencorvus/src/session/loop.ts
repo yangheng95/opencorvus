@@ -912,9 +912,14 @@ export namespace SessionLoop {
               // Keep `system[0]` sections invariant across all steps (including `isLastStep` max-steps
               // synthesis) so the final synthesis request hits the exact cached conversation prefix;
               // `AgentLoop` already strips `tools` and appends `MAX_STEPS` in volatile `system[1]`.
-              const skillsSection = skillSurface
-                ? await SystemPrompt.skills(agent, { surface: skillSurface })
+              const sessionSkillSections = skillSurface
+                ? await SystemPrompt.sessionSkills(agent, {
+                    sessionID: stepInput.sessionID,
+                    surface: skillSurface,
+                  })
                 : undefined
+              const skillsSection = sessionSkillSections?.stable
+              const skillsDeltaSection = sessionSkillSections?.volatileDelta
               const environmentSystem = await SystemPrompt.environment(input.model, {
                 sessionID: stepInput.sessionID,
               })
@@ -976,6 +981,7 @@ export namespace SessionLoop {
                   label: runtimeSystemLabels?.[index] ?? `runtime-system[${index}]`,
                   text,
                 })),
+                ...(skillsDeltaSection ? [{ label: "runtime:skills-delta", text: skillsDeltaSection }] : []),
                 ...(continuedUserSystem ? [{ label: "continued-user-input", text: continuedUserSystem }] : []),
                 ...messageProjectionSystem.map((text, index) => ({
                   label: `message-projection-system[${index}]`,

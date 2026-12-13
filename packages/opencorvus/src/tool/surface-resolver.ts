@@ -150,13 +150,14 @@ interface ResolvedToolSurfaceState {
 const resolvedToolSurfaces = new WeakMap<Record<string, AITool>, ResolvedToolSurfaceState>()
 
 export function visibleChatSkillNames(messages: readonly Message.WithParts[]): string[] {
-  const currentUserMessage = messages.findLast((message) => message.info.role === "user")
-  if (!currentUserMessage) return []
   const names = new Set<string>()
-  for (const part of currentUserMessage.parts) {
-    if (part.type !== "text" || (part.source !== undefined && part.source !== "user")) continue
-    for (const directive of visibleMentionDirectiveRanges(part.text)) {
-      if (directive.kind === "skill") names.add(directive.value)
+  for (const message of messages) {
+    if (message.info.role !== "user") continue
+    for (const part of message.parts) {
+      if (part.type !== "text" || (part.source !== undefined && part.source !== "user")) continue
+      for (const directive of visibleMentionDirectiveRanges(part.text)) {
+        if (directive.kind === "skill") names.add(directive.value)
+      }
     }
   }
   return [...names]

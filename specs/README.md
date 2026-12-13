@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [SOTA Harness 深度对齐与架构收敛重构方案（全类型 KV Cache 尾折叠与技能前缀冻结、跨平台 PowerShell/POSIX 统一持久 Shell、受控可写 PTC `run_script`、沙箱带内单次提权审批、`HarnessPort` 主入口收口与 Cordis 可组合 `RuntimeProfile`）](records/2026-12/2026-12-13-sota-harness-unified-shell-ptc-escalation-protocol-overhaul.md)
+
 - [Harness 深度正确性与前沿对齐加固方案（同前缀热缓存预算、`apply_patch` 工作区授权、持久 Shell 沙箱防漂移、子代理跨重启持久化、`permission_decision` 事件流闭环与微内核二级解耦）](records/2026-12/2026-12-13-harness-correctness-compaction-sandbox-protocol-hardening.md)
 
 - [Harness 架构收敛与做减法深度重构方案（统一执行通道、唤醒中心、持久 Shell 单轨、权限边界与扩展宿主落真）](records/2026-12/2026-12-13-harness-convergence-and-subtraction-refactor.md)

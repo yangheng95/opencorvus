@@ -96,13 +96,29 @@ function currentScopeKey(): string {
   return active ? Filesystem.resolve(active.directory) : STANDALONE_STATE_KEY
 }
 
-export function isPosixPersistentShellSupported(shellPath: string): boolean {
+export type PersistentShellFlavor = "posix" | "powershell" | "unsupported"
+
+export function detectPersistentShellFlavor(shellPath: string): PersistentShellFlavor {
   const base = path.basename(shellPath).replace(/\.exe$/i, "").toLowerCase()
-  return base !== "cmd" && base !== "powershell" && base !== "pwsh"
+  if (!base || base === "cmd") return "unsupported"
+  if (base === "pwsh" || base === "powershell") return "powershell"
+  return "posix"
+}
+
+export function isPosixPersistentShellSupported(shellPath: string): boolean {
+  return detectPersistentShellFlavor(shellPath) === "posix"
+}
+
+export function isPersistentShellSupported(shellPath: string): boolean {
+  return detectPersistentShellFlavor(shellPath) !== "unsupported"
 }
 
 function posixShellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+function powerShellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`
 }
 
 /**
@@ -142,6 +158,70 @@ export function buildPersistentPosixWorkerScript(): string {
     `  \\printf '\\n__OC_OUT_%s__:%d:%s\\n' "$__oc_tok" "$__oc_ec" "$PWD"`,
     `  \\printf '\\n__OC_ERR_%s__\\n' "$__oc_tok" >&2`,
     `done`,
+  ].join("\n")
+}
+
+/**
+ * Native PowerShell (`pwsh` 7+ and Windows PowerShell 5.1) persistent command worker loop:
+ * - Forces UTF-8 without BOM across Console input, output, and native pipeline `$OutputEncoding`;
+ * - Dot-sources each framed command block (`. ([scriptblock]::Create($__oc_cmd)) | Out-Default`)
+ *   inside the persistent session scope so `$env:*`, local variables, functions, aliases,
+ *   virtual environments, and `Set-Location` working directories survive across turns;
+ * - Emits the identical dual-stream `__OC_OUT_<token>__:<exitCode>:<pwd>` and `__OC_ERR_<token>__`
+ *   completion sentinels as the POSIX worker.
+ */
+export function buildPersistentPowerShellWorkerScript(): string {
+  return [
+    `$__oc_utf8 = [System.Text.UTF8Encoding]::new($false)`,
+    `[Console]::InputEncoding = $__oc_utf8`,
+    `[Console]::OutputEncoding = $__oc_utf8`,
+    `$OutputEncoding = $__oc_utf8`,
+    `$ErrorActionPreference = 'Continue'`,
+    `$__oc_in = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), $__oc_utf8)`,
+    `while ($true) {`,
+    `  $__oc_hdr = $__oc_in.ReadLine()`,
+    `  if ($null -eq $__oc_hdr) { break }`,
+    `  if ($__oc_hdr -notmatch '^__OC_BEGIN__ ([A-Za-z0-9]+) (\\d+)$') { continue }`,
+    `  $__oc_tok = $Matches[1]`,
+    `  $__oc_n = [int]$Matches[2]`,
+    `  $__oc_buf = [System.Collections.Generic.List[string]]::new($__oc_n)`,
+    `  $__oc_eof = $false`,
+    `  for ($__oc_i = 0; $__oc_i -lt $__oc_n; $__oc_i++) {`,
+    `    $__oc_ln = $__oc_in.ReadLine()`,
+    `    if ($null -eq $__oc_ln) { $__oc_eof = $true; break }`,
+    `    $__oc_buf.Add($__oc_ln)`,
+    `  }`,
+    `  if ($__oc_eof) { break }`,
+    `  $__oc_cmd = [string]::Join("` + "`n" + `", $__oc_buf)`,
+    `  $__oc_err0 = $global:Error.Count`,
+    `  $global:LASTEXITCODE = $null`,
+    `  $__oc_threw = $false`,
+    `  $__oc_ok = $true`,
+    `  try {`,
+    `    . ([scriptblock]::Create($__oc_cmd)) | Out-Default`,
+    `    $__oc_ok = $?`,
+    `  } catch {`,
+    `    [Console]::Error.WriteLine(($_ | Out-String).TrimEnd())`,
+    `    $__oc_threw = $true`,
+    `  }`,
+    `  if ($__oc_threw) {`,
+    `    $__oc_ec = if ($null -ne $global:LASTEXITCODE -and [int]$global:LASTEXITCODE -ne 0) { [int]$global:LASTEXITCODE } else { 1 }`,
+    `  } elseif ($null -ne $global:LASTEXITCODE) {`,
+    `    $__oc_ec = [int]$global:LASTEXITCODE`,
+    `  } elseif (-not $__oc_ok -or $global:Error.Count -gt $__oc_err0) {`,
+    `    $__oc_ec = 1`,
+    `  } else {`,
+    `    $__oc_ec = 0`,
+    `  }`,
+    `  $__oc_loc = Get-Location`,
+    `  $__oc_pwd = if ($__oc_loc.ProviderPath) { $__oc_loc.ProviderPath } else { $__oc_loc.Path }`,
+    `  [Console]::Out.Flush()`,
+    `  [Console]::Out.Write("` + "`n__OC_OUT_${__oc_tok}__:${__oc_ec}:${__oc_pwd}`n" + `")`,
+    `  [Console]::Out.Flush()`,
+    `  [Console]::Error.Flush()`,
+    `  [Console]::Error.Write("` + "`n__OC_ERR_${__oc_tok}__`n" + `")`,
+    `  [Console]::Error.Flush()`,
+    `}`,
   ].join("\n")
 }
 
@@ -259,7 +339,9 @@ async function ensurePersistentShell(
     await destroyShellEntry(s, idleCandidate, "session shell cap eviction")
   }
 
-  const rawWorker = buildPersistentPosixWorkerScript()
+  const flavor = detectPersistentShellFlavor(spawnInput.shell)
+  const rawWorker =
+    flavor === "powershell" ? buildPersistentPowerShellWorkerScript() : buildPersistentPosixWorkerScript()
   const effectiveWorker = spawnInput.wrapCommand ? spawnInput.wrapCommand(rawWorker) : rawWorker
   const supervisor = await spawnInput.spawn({
     command: effectiveWorker,
@@ -356,12 +438,14 @@ async function runFrameOnEntry(
   const outMarkerPrefix = `\n__OC_OUT_${token}__:`
   const errMarker = `\n__OC_ERR_${token}__\n`
 
-  const preamble = input.explicitWorkdir
-    ? `cd -- ${posixShellQuote(
-        process.platform === "win32" ? input.explicitWorkdir.replace(/\\/g, "/") : input.explicitWorkdir,
-      )}`
-    : ""
-  const combinedCommand = preamble ? `${preamble} && {\n${input.command}\n}` : input.command
+  const flavor = detectPersistentShellFlavor(entry.shell)
+  const combinedCommand = input.explicitWorkdir
+    ? flavor === "powershell"
+      ? `Set-Location -LiteralPath ${powerShellSingleQuote(input.explicitWorkdir)}; if ($?) {\n${input.command}\n}`
+      : `cd -- ${posixShellQuote(
+          process.platform === "win32" ? input.explicitWorkdir.replace(/\\/g, "/") : input.explicitWorkdir,
+        )} && {\n${input.command}\n}`
+    : input.command
   const normalizedLines = combinedCommand.replace(/\r\n/g, "\n").split("\n")
   const wirePayload = `__OC_BEGIN__ ${token} ${normalizedLines.length}\n${normalizedLines.join("\n")}\n`
 
@@ -556,9 +640,9 @@ async function execute(input: {
   spawnInput: PersistentShellSpawnInput
   onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
 }): Promise<PersistentShellExecuteResult> {
-  if (!isPosixPersistentShellSupported(input.spawnInput.shell)) {
+  if (!isPersistentShellSupported(input.spawnInput.shell)) {
     throw new Error(
-      `Persistent shell sessions (shell_id='${input.shellID}') require a POSIX-compatible shell (bash/zsh/sh), but current shell is '${input.spawnInput.shell}'.`,
+      `Persistent shell sessions (shell_id='${input.shellID}') require a POSIX shell (bash/zsh/sh) or PowerShell (pwsh/powershell), but current shell is '${input.spawnInput.shell}'.`,
     )
   }
   const s = registryState()
@@ -654,5 +738,7 @@ export const PersistentShellRegistry = {
   reset,
   disposeSession,
   disposeAll,
+  detectPersistentShellFlavor,
+  isPersistentShellSupported,
   isPosixPersistentShellSupported,
 }

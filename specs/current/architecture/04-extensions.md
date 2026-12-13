@@ -86,9 +86,11 @@ Zod cause 返回。执行仍使用 schema 解析后的值，原 Tool request、�
 在每次调用独占的 `node:worker_threads` 线程内运行纯内存 QuickJS WebAssembly 沙箱（`quickjs-emscripten-core` +
 `@jitl/quickjs-singlefile-cjs-release-sync`）中执行，在 Windows、macOS 与 Linux 上保持
 一致的最小能力隔离：沙箱内不暴露文件系统、子进程、环境变量、网络或模块加载器，仅注入
-冻结的动态只读 `tools`（按当前调用方 `ToolExecutionSurface` 动态投影全部已授权的只读宿主内置工具——含 `read`、`glob`、`search_code`、`list`、`code_intel`、仅限 `action: "read"` 的 `todo`、仅限只读观察动作的 `memory`、`webfetch`、`websearch`、`external_code_search`、仅限 `list`/`output` 的 `process`、仅限 `list`/`wait` 的 `delegate_agent`、`artifact_search`、`artifact_read`、`work_artifact_inspect`、`get_continuous_goal`——以及当前执行面已激活且显式声明 `annotations.readOnlyHint === true` 的只读 MCP 工具与只读扩展工具，同时提供非枚举的 `tools.call(name, args)` 动态分发与 `tools.available()` 运行时自省）、冻结的 `console` 与
-有界 `setTimeout`/`clearTimeout`，并受 64 MiB 内存上限、1 MiB 栈上限与 `setInterruptHandler`
-CPU 中断保护。调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
+冻结的动态 `tools`、冻结的 `console` 与有界 `setTimeout`/`clearTimeout`，并受 64 MiB 内存上限、1 MiB 栈上限与 `setInterruptHandler`
+CPU 中断保护。`run_script` 采用显式双模式契约：
+- **默认纯观察模式（`allow_mutations` 省略或为 `false`）**：保持零开销只读观察属性（`isWorkspaceReadOnlyBuiltin === true`，免除前置 Git 快照与 `ask` 弹窗），仅按当前 `ToolExecutionSurface` 投影已授权的只读宿主内置工具（含 `read`、`glob`、`search_code`、`list`、`code_intel`、仅限 `action: "read"` 的 `todo`、仅限只读观察动作的 `memory`、`webfetch`、`websearch`、`external_code_search`、仅限 `list`/`output` 的 `process`、仅限 `list`/`wait` 的 `delegate_agent`、`artifact_search`、`artifact_read`、`work_artifact_inspect`、`get_continuous_goal`）以及当前执行面已激活且显式声明 `annotations.readOnlyHint === true` 的只读 MCP 工具与只读扩展工具；
+- **显式受控变更模式（`allow_mutations: true`）**：对标完整 PTC（Programmatic Tool Calling，程序化工具调用）编排，`isWorkspaceReadOnlyBuiltin` 返回 `false` 并作为序列化本地写工具自动触发按需前置 Git `Snapshot.track()`，在当前 `ToolExecutionSurface` 已授权边界内额外解锁 `apply_patch`、`edit`、`write`、`todo` 写入与 `memory` 写入等宿主工具（只读调用在脚本内可并发扇出，写操作按调用序 FIFO（First-In, First-Out，先进先出）串行提交，且每次桥接调用均逐一穿过 `executionSurface` 角色能力校验、`PermissionAuthority.authorizeAndExecute`、`Sandbox.assertFileWriteAllowed` 与前后置插件钩子，只读子代理无法借此越权）。
+两种模式均提供非枚举的 `tools.call(name, args)` 动态分发与 `tools.available()` 运行时自省。调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
 正常路径先释放虚拟机并交付完整结果，再等待线程退出。已发起的宿主调用也必须结算后才释放工具所有者。
 `read` 单文件和批量读取共用文本区块格式。`<content>` 与 `</content>` 各占一行，
 首行和续读的起始行均从行首输出原始行号，脚本读取与直接调用使用相同正文。
@@ -1625,15 +1627,16 @@ ACP 文件输入从文件 URI 的最后一个路径段解码显示名，Zed 的�
 
 Task 根负责者生产的验收缺口在现有 Mission acceptance ledger 中使用 `responsibility.kind=task_owner`，其身份由 ledger 的 Task 与精确 reviewed terminal occurrence 绑定，不虚构 worker lineage。根负责者修复后，由真实声明的审查者消费该义务并写入现有 checkpoint；已选 workflow/package binding、epoch、证据角色和责任不可变校验继续适用。根级缺口保守使当前 workflow 的保证失效；更细的专业成员问题继续引用其真实 node 或 direct dispatch。
 
-## 可逆扩展容器（`ExtensionHost`）与统一钩子生命周期
+## 可逆扩展容器（`ExtensionHost`）、可组合 `RuntimeProfile` 与统一钩子生命周期
 
 `src/runtime/extension-host.ts` 提供业务无关的单一可逆扩展容器 `ExtensionHost`（经 `check:module-topology` 机械禁止导入任何编排/引擎/任务/专家团模块并列入 `cleanImportEntrypoints`）：
 
-- **可逆注册与 LIFO（Last-In, First-Out，后进先出）回收**：所有内置 Auth Plugin、项目 JS Plugin、`Plugin.services()`、`builtin:tool-registry`、`builtin:shell-runtime`、`builtin:harness-protocol`、`builtin:mcp-connector`、`builtin:skill-source`（均注册真实服务句柄而非空占位桩）、`builtin:event-log`、`builtin:declarative-hooks`、`builtin:plugin-bus-bridge` 以及 `studio-full` 专属的 `studio:*` 子系统（`studio:file-watcher`、`studio:vcs`、`studio:project-gc`、`studio:worktree-gc`、`studio:schedulers`、`studio:continuous-goals`、`studio:memory-organizer`、`studio:terminal-profile`、`studio:channel-supervisor`）统一通过 `ExtensionDescriptor.register(ctx)`（含 `ctx.registerService`）挂入当前 `Instance` 的 `ExtensionHost`。任一扩展注册中途抛错时自动按 LIFO 逆序回滚其已登记的全部副作用；调用 `unregister`、`reload` 或 `Instance.dispose()` 时，按注册逆序自动释放所有 hook、service、tool provider、Bus 监听与 `DeclarativeHooks` 文件缓存，杜绝跨实例泄漏。
+- **Cordis 风格可组合 `RuntimeProfile` 与能力位（`requiredFeatures`）装配**：内置冻结 `"cli-minimal"` 与 `"studio-full"` 两套基础画像，同时暴露 `composeRuntimeProfile`、`registerRuntimeProfile`、`unregisterRuntimeProfile`、`listRuntimeProfiles` 与 `ExtensionHost.create({ profile, featureOverrides })`，支持按 17 个正交布尔能力位派生并注册自定义运行画像（内置画像锁定不可覆写）。`ExtensionDescriptor` 同时支持 `profiles` 名单过滤与 `requiredFeatures` 能力位过滤，`project/bootstrap.ts` 中的 `studio:*` 子系统按各自精确的 `requiredFeatures` 挂载而不再硬编码绑定 `"studio-full"`。
+- **可逆注册与 LIFO（Last-In, First-Out，后进先出）回收**：所有内置 Auth Plugin、项目 JS Plugin、`Plugin.services()`、`builtin:tool-registry`、`builtin:shell-runtime`、`builtin:harness-protocol`、`builtin:mcp-connector`、`builtin:skill-source`（均注册真实服务句柄而非空占位桩）、`builtin:event-log`、`builtin:declarative-hooks`、`builtin:plugin-bus-bridge` 以及由能力位驱动的 `studio:*` 子系统（`studio:file-watcher`、`studio:vcs`、`studio:project-gc`、`studio:worktree-gc`、`studio:schedulers`、`studio:continuous-goals`、`studio:memory-organizer`、`studio:terminal-profile`、`studio:channel-supervisor`）统一通过 `ExtensionDescriptor.register(ctx)`（含 `ctx.registerService`）挂入当前 `Instance` 的 `ExtensionHost`。任一扩展注册中途抛错时自动按 LIFO 逆序回滚其已登记的全部副作用；调用 `unregister`、`reload` 或 `Instance.dispose()` 时，按注册逆序自动释放所有 hook、service、tool provider、Bus 监听与 `DeclarativeHooks` 文件缓存，杜绝跨实例泄漏。
 - **统一生命周期总线**：`Plugin.trigger`、`Plugin.dispatchLifecycleHook` 与 `src/hooks/runtime.ts`（`registerExtensionHostHookDispatcher` / `dispatchLifecycleHook`）将全部运行期生命周期事件（`session.created`、`session.idle`、`session.compacted`、`tool.execute.before/after`、`permission.asked/replied`、`subagent.start/stop`）收敛至当前实例 `ExtensionHost.triggerHook`，不再存在绕过 `ExtensionHost` 直调声明式钩子的旁路。
 
-## 默认工具面收敛与 `EditTool` 契约
+## 默认工具面收敛与 `EditTool` / `ApplyPatchTool` 契约
 
-- **`conversation:coding` 核心 14 工具常驻面（`src/capability/routine-tools.ts`）**：`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS` 将 `coding` 对话常驻工具面收口为 14 个核心通用工具（`bash`、`capability_search`、`delegate_agent`、`edit`、`glob`、`process`、`question`、`read`、`search_code`、`skill`、`todo`、`webfetch`、`websearch`、`write`）；其余授权专有/扩展工具继续保持 `discover_execute`，通过 `capability_search` 按需单调追加激活。
+- **`conversation:coding` 核心 18 工具常驻面（`src/capability/routine-tools.ts`）**：`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS` 将 `coding` 对话常驻工具面收口为 18 个核心通用工具（`apply_patch`、`bash`、`capability_search`、`code_intel`、`delegate_agent`、`edit`、`glob`、`memory`、`process`、`question`、`read`、`run_script`、`search_code`、`skill`、`todo`、`webfetch`、`websearch`、`write`）；其余授权专有/扩展工具继续保持 `discover_execute`，通过 `capability_search` 按需单调追加激活。
 - **规划工具收敛**：重复的 `planner` 工具已下线，规划任务统一使用 `todo`；`TaskPlanTable`、只读 `TaskPlan.list/toMarkdown` 与 `TaskPlan.Event.Updated` 保留以兼容历史数据库记录与只读 OpenAPI/SDK 投影。
 - **`EditTool` 有界统一 diff 回显**：`src/tool/edit.ts` 保持精确字面匹配编辑契约，并在返回给模型的 `output` 中附加有界统一 diff 片段（上限 40 行 / 4,000 字符），避免模型盲猜编辑结果。

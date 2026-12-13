@@ -325,6 +325,20 @@ export namespace ProviderTransform {
             content: lastMsg.content.map((entry, idx) => (idx === index ? updatedPart : entry)),
           }
         }
+        if (output.type === "json" || output.type === "error-json") {
+          const serialized = JSON.stringify(output.value ?? null) ?? "null"
+          const updatedPart = {
+            ...part,
+            output: {
+              type: output.type === "error-json" ? ("error-text" as const) : ("text" as const),
+              value: `${serialized}\n\n${reminder}`,
+            },
+          }
+          return {
+            ...lastMsg,
+            content: lastMsg.content.map((entry, idx) => (idx === index ? updatedPart : entry)),
+          }
+        }
         if (output.type === "content") {
           const updatedPart = {
             ...part,

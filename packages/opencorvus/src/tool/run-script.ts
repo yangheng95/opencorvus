@@ -9,11 +9,14 @@ import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { NamedError } from "@opencorvus-ai/util/error"
+import { ApplyPatchTool } from "./apply_patch"
 import { ArtifactReadTool, ArtifactSearchTool } from "./artifact-catalog"
 import { CodeIntelTool } from "./code-intel"
 import { ExternalCodeSearchTool } from "./codesearch"
 import { ContinuousGoalTools } from "./continuous-goal"
 import { DelegateAgentTool } from "./delegate-agent"
+import { dispatchPostToolFailureHook } from "./dispatcher"
+import { EditTool } from "./edit"
 import { readOnlySurfaceToolsOf } from "./execution-surface"
 import { GlobTool } from "./glob"
 import { SearchCodeTool } from "./grep"
@@ -26,9 +29,11 @@ import { Tool } from "./tool"
 import { WebFetchTool } from "./webfetch"
 import { WebSearchTool } from "./websearch"
 import { WorkArtifactInspectTool } from "./work-artifact"
+import { WriteTool } from "./write"
 
 import {
   MAX_RPC_CALLS,
+  PTC_MUTATION_ONLY_TOOL_NAMES,
   PTC_TOOL_NAMES,
   type PtcToolDescriptor,
   type PtcToolName,
@@ -70,7 +75,12 @@ const PTC_ALLOWED_TOOLS = {
   artifact_read: ArtifactReadTool,
   work_artifact_inspect: WorkArtifactInspectTool,
   get_continuous_goal: GetContinuousGoalTool,
+  apply_patch: ApplyPatchTool,
+  edit: EditTool,
+  write: WriteTool,
 } as const satisfies Record<PtcToolName, Tool.Info>
+
+const PTC_MUTATION_ONLY_SET = new Set<string>(PTC_MUTATION_ONLY_TOOL_NAMES)
 
 const RunScriptParams = z.object({
   code: z
@@ -78,6 +88,12 @@ const RunScriptParams = z.object({
     .min(1)
     .describe(
       "Async JavaScript/TypeScript body. Await tools.name(args) or tools.call(name, args) to receive {title, output, metadata}. The output is text. Return a JSON-serializable value or use console.log().",
+    ),
+  allow_mutations: z
+    .boolean()
+    .optional()
+    .describe(
+      "Default false (zero-overhead read-only observation mode). Set true to enable programmatic workspace edits/patches (`apply_patch`, `edit`, `write`, `todo` updates, `memory` writes) authorized on the current execution surface under PermissionAuthority and Sandbox governance.",
     ),
   timeout_ms: z
     .number()
@@ -104,10 +120,15 @@ function isToolPermittedOnExecutionSurface(toolName: string, ctx: Tool.Context):
   return false
 }
 
-export function resolveAvailablePtcTools(ctx: Tool.Context): PtcToolDescriptor[] {
+export function resolveAvailablePtcTools(
+  ctx: Tool.Context,
+  options?: { allowMutations?: boolean },
+): PtcToolDescriptor[] {
+  const allowMutations = options?.allowMutations === true
   const descriptors: PtcToolDescriptor[] = []
   const seen = new Set<string>()
   for (const name of PTC_TOOL_NAMES) {
+    if (!allowMutations && PTC_MUTATION_ONLY_SET.has(name)) continue
     if (!isToolPermittedOnExecutionSurface(name, ctx)) continue
     seen.add(name)
     descriptors.push({ name, source: "builtin" })
@@ -135,7 +156,9 @@ async function invokeBridgedTool(
   rawArgs: unknown,
   ctx: Tool.Context,
   rpcIndex: number,
+  options?: { allowMutations?: boolean },
 ): Promise<BridgedInvocationOutcome> {
+  const allowMutations = options?.allowMutations === true
   if (CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
     throw new Error(`Tool '${toolName}' is denied by the current execution surface`)
   }
@@ -159,21 +182,25 @@ async function invokeBridgedTool(
   if (!Object.hasOwn(PTC_ALLOWED_TOOLS, toolName)) {
     throw new Error(`Tool '${toolName}' is not permitted inside run_script`)
   }
+  const builtinName = toolName as PtcToolName
+  const isReadOnlyPtcAction = (candidateArgs: unknown) =>
+    isWorkspaceReadOnlyBuiltin(builtinName, candidateArgs) &&
+    (builtinName !== "todo" || (candidateArgs as { action?: unknown })?.action === "read")
+  const assertReadOnlyPtcAction = (candidateArgs: unknown) => {
+    if (!isReadOnlyPtcAction(candidateArgs)) {
+      throw new Error(
+        `Tool '${builtinName}' only permits read-only observation actions inside run_script unless allow_mutations: true is passed`,
+      )
+    }
+  }
+  if (!allowMutations) {
+    assertReadOnlyPtcAction(rawArgs)
+  }
   if (!isToolPermittedOnExecutionSurface(toolName, ctx)) {
     throw new Error(`Tool '${toolName}' is not available on the current execution surface`)
   }
-  const builtinName = toolName as PtcToolName
   const toolInfo = PTC_ALLOWED_TOOLS[builtinName]
   const initialized = await toolInfo.init({ agentID: ctx.agent, resultConsumer: "script" })
-  const assertReadOnlyPtcAction = (candidateArgs: unknown) => {
-    if (
-      !isWorkspaceReadOnlyBuiltin(builtinName, candidateArgs) ||
-      (builtinName === "todo" && (candidateArgs as { action?: unknown })?.action !== "read")
-    ) {
-      throw new Error(`Tool '${builtinName}' only permits read-only observation actions inside run_script`)
-    }
-  }
-  assertReadOnlyPtcAction(rawArgs)
   const parsedArgs = initialized.parameters.parse(rawArgs)
   const beforeHookOutput = await Plugin.trigger(
     "tool.execute.before",
@@ -186,38 +213,51 @@ async function invokeBridgedTool(
     },
   )
   const effectiveArgs = initialized.parameters.parse(beforeHookOutput.args)
-  assertReadOnlyPtcAction(effectiveArgs)
+  if (!allowMutations) {
+    assertReadOnlyPtcAction(effectiveArgs)
+  }
   const bridgedCtx: Tool.Context = {
     ...ctx,
     callID: bridgedCallID,
   }
   const run = async () => initialized.execute(effectiveArgs as never, bridgedCtx)
-  const executed = await PermissionAuthority.authorizeAndExecute(
-    {
-      projectID: Instance.project.id,
+  try {
+    const executed = await PermissionAuthority.authorizeAndExecute(
+      {
+        projectID: Instance.project.id,
+        sessionID: ctx.sessionID,
+        messageID: ctx.messageID,
+        toolCallID: bridgedCallID,
+        providerKind: "builtin",
+        providerID: "builtin",
+        toolName: builtinName,
+        args: effectiveArgs,
+      },
+      run,
+    )
+    await Plugin.trigger(
+      "tool.execute.after",
+      { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs },
+      executed,
+    )
+    return executed
+  } catch (error) {
+    throw await dispatchPostToolFailureHook({
+      tool: builtinName,
       sessionID: ctx.sessionID,
-      messageID: ctx.messageID,
-      toolCallID: bridgedCallID,
-      providerKind: "builtin",
-      providerID: "builtin",
-      toolName: builtinName,
+      callID: bridgedCallID,
       args: effectiveArgs,
-    },
-    run,
-  )
-  await Plugin.trigger(
-    "tool.execute.after",
-    { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID, args: effectiveArgs },
-    executed,
-  )
-  return executed
+      error,
+      abortSignal: ctx.abort,
+    })
+  }
 }
 
 export const RunScriptTool = Tool.define("run_script", {
   description: [
-    "Programmatic Tool Calling (PTC) Code Mode runs parallel or chained read-only tools in a QuickJS WebAssembly sandbox without direct file, shell, environment or network access.",
+    "Programmatic Tool Calling (PTC) Code Mode runs parallel or chained host tools in an isolated QuickJS WebAssembly sandbox without ambient file, shell, environment or network access.",
     `Built-ins subject to the current execution surface: ${PTC_TOOL_NAMES.map((name) => `tools.${name}`).join(", ")}.`,
-    "Use only observation actions (todo: read, process: list/output, delegate_agent: list/wait). tools.available() lists active names and sources, including read-only MCP and extension tools.",
+    "Default mode (`allow_mutations: false`) permits observation actions only (`todo: read`, `process: list/output`, `delegate_agent: list/wait`). Set `allow_mutations: true` to orchestrate multi-file reads + structured mutations (`apply_patch`, `edit`, `write`, `todo` updates, `memory` writes) in one turn under PermissionAuthority and Sandbox governance. `tools.available()` lists active callable tools.",
     "Each awaited call returns {title, output, metadata}. For a single file snapshot, read metadata.source.filename, .size and .url. For a batch, metadata.snapshots lists the original indices and sources.",
     "For Office calculations use const {output} = await tools.work_artifact_inspect({profile, source_url: source.url, source_filename: source.filename}), then const report = JSON.parse(output). Read report.content.data and report.inspection in that same call.",
     "The host attaches media and original source references from snapshot reads in call order, even for a compact script summary.",
@@ -226,10 +266,12 @@ export const RunScriptTool = Tool.define("run_script", {
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
-    const availableTools = resolveAvailablePtcTools(ctx)
+    const allowMutations = params.allow_mutations === true
+    const availableTools = resolveAvailablePtcTools(ctx, { allowMutations })
     const logs: string[] = []
     const stderrLogs: string[] = []
     const pendingHostRpcs = new Set<Promise<void>>()
+    let mutationRpcQueue: Promise<void> = Promise.resolve()
     const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources">[] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     let rpcCount = 0
@@ -285,7 +327,21 @@ export const RunScriptTool = Tool.define("run_script", {
           try {
             if (rpcIndex > MAX_RPC_CALLS) throw new Error(`PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})`)
             const args: unknown = JSON.parse(message.argsJson)
-            const result = await invokeBridgedTool(message.tool, args, ctx, rpcIndex)
+            const serializeMutation =
+              allowMutations &&
+              (!isWorkspaceReadOnlyBuiltin(message.tool, args) ||
+                (message.tool === "todo" && (args as { action?: unknown })?.action !== "read"))
+            const runBridged = () => invokeBridgedTool(message.tool, args, ctx, rpcIndex, { allowMutations })
+            const result = serializeMutation
+              ? await (() => {
+                  const next = mutationRpcQueue.then(runBridged, runBridged)
+                  mutationRpcQueue = next.then(
+                    () => undefined,
+                    () => undefined,
+                  )
+                  return next
+                })()
+              : await runBridged()
             if (exited || outcome) return
             const { title, output, metadata, attachments, sources } = result
             respond(true, JSON.stringify({ title, output, metadata }))
@@ -360,6 +416,7 @@ export const RunScriptTool = Tool.define("run_script", {
       metadata: {
         rpcCalls: rpcCount,
         availableToolCount: availableTools.length,
+        allowMutations,
         hasResult: true,
       },
     }

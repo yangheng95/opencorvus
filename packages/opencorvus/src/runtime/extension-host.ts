@@ -1,7 +1,9 @@
 import z from "zod"
 
-export const RuntimeProfileIDSchema = z.enum(["cli-minimal", "studio-full"])
-export type RuntimeProfileID = z.infer<typeof RuntimeProfileIDSchema>
+export const BuiltinRuntimeProfileIDSchema = z.enum(["cli-minimal", "studio-full"])
+export type BuiltinRuntimeProfileID = z.infer<typeof BuiltinRuntimeProfileIDSchema>
+export const RuntimeProfileIDSchema = z.string().trim().min(1)
+export type RuntimeProfileID = BuiltinRuntimeProfileID | (string & {})
 
 export interface RuntimeProfileFeatures {
   readonly agentLoop: boolean
@@ -29,7 +31,7 @@ export interface RuntimeProfile {
   readonly features: Readonly<RuntimeProfileFeatures>
 }
 
-export const RUNTIME_PROFILES: Readonly<Record<RuntimeProfileID, RuntimeProfile>> = Object.freeze({
+export const RUNTIME_PROFILES: Readonly<Record<BuiltinRuntimeProfileID, RuntimeProfile>> = Object.freeze({
   "cli-minimal": Object.freeze({
     id: "cli-minimal",
     description:
@@ -80,23 +82,74 @@ export const RUNTIME_PROFILES: Readonly<Record<RuntimeProfileID, RuntimeProfile>
   }),
 })
 
+const customRuntimeProfiles = new Map<string, RuntimeProfile>()
+
+export function listRuntimeProfiles(): readonly RuntimeProfile[] {
+  return [...Object.values(RUNTIME_PROFILES), ...customRuntimeProfiles.values()]
+}
+
 export class UnknownRuntimeProfileError extends Error {
   override readonly name = "UnknownRuntimeProfileError"
   constructor(readonly rawProfile: string) {
-    super(
-      `Unknown OpenCorvus runtime profile ${JSON.stringify(rawProfile)}. Valid profiles: ${Object.keys(RUNTIME_PROFILES).join(", ")}`,
-    )
+    const valid = [...Object.keys(RUNTIME_PROFILES), ...customRuntimeProfiles.keys()].join(", ")
+    super(`Unknown OpenCorvus runtime profile ${JSON.stringify(rawProfile)}. Valid profiles: ${valid}`)
   }
+}
+
+export function composeRuntimeProfile(input: {
+  id: string
+  base?: RuntimeProfile | RuntimeProfileID
+  description?: string
+  features?: Partial<RuntimeProfileFeatures>
+}): RuntimeProfile {
+  const id = RuntimeProfileIDSchema.parse(input.id)
+  const baseProfile =
+    typeof input.base === "string"
+      ? resolveRuntimeProfile(input.base)
+      : (input.base ?? RUNTIME_PROFILES["cli-minimal"])
+  const mergedFeatures: RuntimeProfileFeatures = Object.freeze({
+    ...baseProfile.features,
+    ...(input.features ?? {}),
+  })
+  return Object.freeze({
+    id,
+    description:
+      input.description?.trim() ||
+      `Composed runtime profile '${id}' derived from '${baseProfile.id}'.`,
+    features: mergedFeatures,
+  })
+}
+
+export function registerRuntimeProfile(profile: RuntimeProfile): RuntimeProfile {
+  const id = RuntimeProfileIDSchema.parse(profile.id)
+  if (Object.hasOwn(RUNTIME_PROFILES, id)) {
+    throw new Error(`Cannot overwrite built-in OpenCorvus runtime profile '${id}'.`)
+  }
+  const frozen: RuntimeProfile = Object.freeze({
+    id,
+    description: profile.description,
+    features: Object.freeze({ ...profile.features }),
+  })
+  customRuntimeProfiles.set(id, frozen)
+  return frozen
+}
+
+export function unregisterRuntimeProfile(id: string): boolean {
+  if (Object.hasOwn(RUNTIME_PROFILES, id)) {
+    throw new Error(`Cannot unregister built-in OpenCorvus runtime profile '${id}'.`)
+  }
+  return customRuntimeProfiles.delete(id)
 }
 
 export function resolveRuntimeProfile(raw?: string): RuntimeProfile {
   const candidate = (raw ?? process.env.OPENCORVUS_RUNTIME_PROFILE ?? "studio-full").trim()
   if (!candidate) return RUNTIME_PROFILES["studio-full"]
-  const parsed = RuntimeProfileIDSchema.safeParse(candidate)
-  if (!parsed.success) {
-    throw new UnknownRuntimeProfileError(candidate)
+  if (Object.hasOwn(RUNTIME_PROFILES, candidate)) {
+    return RUNTIME_PROFILES[candidate as BuiltinRuntimeProfileID]
   }
-  return RUNTIME_PROFILES[parsed.data]
+  const custom = customRuntimeProfiles.get(candidate)
+  if (custom) return custom
+  throw new UnknownRuntimeProfileError(candidate)
 }
 
 export type ExtensionKind =
@@ -147,6 +200,8 @@ export interface ExtensionDescriptor {
   readonly kind: ExtensionKind
   /** Profiles eligible to load this extension; omit to load on all profiles. */
   readonly profiles?: readonly RuntimeProfileID[]
+  /** Capability feature flags required on `profile.features` to mount this extension. */
+  readonly requiredFeatures?: readonly (keyof RuntimeProfileFeatures)[]
   register(ctx: ExtensionContext): ExtensionDisposer | void | Promise<ExtensionDisposer | void>
 }
 
@@ -218,11 +273,22 @@ export namespace ExtensionHost {
    * callback is tracked per extension and unwound in strict LIFO reverse order
    * on partial registration failure, `unregister`, `reload`, or `dispose`.
    */
-  export function create(options?: { profile?: RuntimeProfile | RuntimeProfileID }): ExtensionHostInstance {
-    const profile =
+  export function create(options?: {
+    profile?: RuntimeProfile | RuntimeProfileID
+    featureOverrides?: Partial<RuntimeProfileFeatures>
+  }): ExtensionHostInstance {
+    const resolvedBase =
       typeof options?.profile === "string"
         ? resolveRuntimeProfile(options.profile)
         : (options?.profile ?? resolveRuntimeProfile())
+    const profile = options?.featureOverrides
+      ? composeRuntimeProfile({
+          id: resolvedBase.id,
+          base: resolvedBase,
+          description: resolvedBase.description,
+          features: options.featureOverrides,
+        })
+      : resolvedBase
 
     const extensions: ActiveExtensionRecord[] = []
     const skipped = new Map<string, ExtensionRegistrationSummary>()
@@ -308,7 +374,9 @@ export namespace ExtensionHost {
           `Extension ${JSON.stringify(descriptor.id)} is already registered`,
         )
       }
-      if (descriptor.profiles && !descriptor.profiles.includes(profile.id)) {
+      const missingFeature =
+        descriptor.requiredFeatures?.some((featureKey) => !profile.features[featureKey]) ?? false
+      if ((descriptor.profiles && !descriptor.profiles.includes(profile.id)) || missingFeature) {
         const summary: ExtensionRegistrationSummary = {
           id: descriptor.id,
           kind: descriptor.kind,
