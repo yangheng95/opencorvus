@@ -148,6 +148,10 @@ context-derived prompt budget 为 `context - reserved_output`。同时存在独�
 Provider 的未知物理容量保持未知；配置窗口提供已知的运行预算，不冒充 Provider 上限。
 估算器在同一单位中计算 system blocks、可见 messages、Tool schemas、附件/媒体
 估算与 output reservation。禁止动态学习第二阈值或自动换模型。
+原生文件内容部件（消息的 `file` 与工具结果内容中的 `file-data`）按媒体类别计量。
+除图片、PDF、音频和视频外的原生文件记入 `file`，沿用文档的逐件预算。
+传输编码不作为正文计量。文件名、媒体类型、普通文本、工具参数和结构化结果
+仍按其实际内容估算。文档预算是本地估计，实际用量以服务商回执为准。
 
 例如，在现有 `opencorvus.jsonc` 配置中允许最多 512k 的 prompt context：
 

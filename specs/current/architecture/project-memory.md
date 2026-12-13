@@ -268,6 +268,11 @@ Project memory has three explicitly scoped authorities:
    precede it. The source parent and explicit tail bound coverage; uncovered tail
    inputs and later or queued inputs remain after it. Ordinary continuation and
    repeated compaction share this ordering without mutating canonical sources.
+   When the checkpoint covers the full turn, the compaction request identifies
+   the source user message and its latest reply step, including how that step
+   ended. The transcript preserves assistant-to-user parent identifiers. This
+   distinguishes a delivered tool result from a final answer and keeps earlier
+   answered requests historical even when their initial text remains verbatim.
    This is prompt/data provenance, not a new host-owned authority snapshot or a
    message-role rewrite. Summary success still proves completion and reduction,
    not perfect semantic retention. The bound read map currently scales with the

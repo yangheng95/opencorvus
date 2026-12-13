@@ -20,7 +20,7 @@ for (const [start, end, expected] of [
 function fieldFromTranscript(part: Message.Part, tag: string, role: "user" | "assistant" = "assistant") {
   const history = [
     {
-      info: { id: "msg_unicode", role, agent: "work", author: "work" },
+      info: { id: "msg_unicode", role, agent: "work", author: "work", ...(role === "assistant" ? { parentID: "msg_request" } : {}) },
       parts: [part],
     },
   ] as Message.WithParts[]

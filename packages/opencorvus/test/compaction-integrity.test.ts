@@ -195,7 +195,7 @@ describe("compaction request and continuation contracts", () => {
       config: Config.Info.parse({}),
       model: limitModel({ context: 2_000, output: 500 }),
     })
-    expect(estimate.mediaCounts).toEqual({ image: 1, pdf: 0, audio: 0, video: 0 })
+    expect(estimate.mediaCounts).toEqual({ image: 1, pdf: 0, file: 0, audio: 0, video: 0 })
     expect(estimate.messagePayloadChars).toBeLessThan(500)
     expect(capacity).toEqual({ status: "known", tokens: 1_500 })
     expect(estimate.totalTokensEst).toBeGreaterThan(capacity.tokens)
@@ -292,7 +292,7 @@ describe("compaction request and continuation contracts", () => {
       },
     } as Message.ToolPart
     const history = [
-      { info: { id: "msg_result", role: "assistant", agent: "work", author: "work" }, parts: [part] },
+      { info: { id: "msg_result", parentID: "msg_request", role: "assistant", agent: "work", author: "work" }, parts: [part] },
     ] as Message.WithParts[]
     const rendered = SessionCompaction.TestHooks.createCompactionTranscript(history).render({
       system: [],
@@ -586,6 +586,11 @@ describe("real local streaming compaction transport", () => {
             await assistant(session.id, source.id, "Verified execution evidence ".repeat(1_000))
             const next = await user(session.id, "Continue the same task after compaction.")
             const retained: Message.Assistant[] = []
+            if (expected === "completed") {
+              const delivery = await assistant(session.id, next.id, "Reviewing the newly delivered file.", true, false, "Delivered", false)
+              await Session.updateMessage({ ...delivery, finish: "tool-calls", time: { ...delivery.time, completed: Date.now() } })
+              retained.push(delivery)
+            }
             if (expected === "retained" || expected === "retained_input")
               retained.push(await assistant(session.id, next.id, "Read the source.", true))
             if (expected === "retained")
@@ -652,6 +657,16 @@ describe("real local streaming compaction transport", () => {
               expect(SessionControl.get(control.id)?.status).toBe("consumed")
             } else if (expected === "completed") {
               expect(outcome).toBe("continue")
+              const messages = requests[0]!.messages as Array<{ content: string }>
+              const transcript = messages.map((message) => message.content).join("\n")
+              const covered = transcript.match(/<covered-request>([^<]+)<\/covered-request>/)
+              expect(JSON.parse(covered?.[1] ?? "null")).toEqual({
+                userMessageID: next.id,
+                lastMessageID: retained[0]!.id,
+                lastFinish: "tool-calls",
+              })
+              const replies = [...transcript.matchAll(/<message id="([^"]+)"[^>]+ parent_id="([^"]+)"/g)]
+              expect(replies.map(([, id, parent]) => [id, parent])).toContainEqual([retained[0]!.id, next.id])
               expect(summary.info).toMatchObject({ finish: "stop", summary: true })
               expect(SessionControl.get(control.id)?.status).toBe("consumed")
               const checker = Bun.spawn(

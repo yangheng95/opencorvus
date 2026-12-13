@@ -52,7 +52,7 @@ export namespace RequestBudget {
     return { chars, tokensEst }
   }
 
-  type MediaKind = "image" | "pdf" | "audio" | "video"
+  type MediaKind = "image" | "pdf" | "audio" | "video" | "file"
 
   export type ModelMessagePayloadEstimate = {
     messagePayloadChars: number
@@ -63,9 +63,11 @@ export namespace RequestBudget {
     mediaTokensEst: number
   }
 
+  const DOCUMENT_TOKENS_PER_PART = 3_200
   const MEDIA_TOKENS_PER_PART: Record<MediaKind, number> = {
     image: 1_600,
-    pdf: 3_200,
+    pdf: DOCUMENT_TOKENS_PER_PART,
+    file: DOCUMENT_TOKENS_PER_PART,
     audio: 1_600,
     video: 1_600,
   }
@@ -108,17 +110,30 @@ export namespace RequestBudget {
 
   /**
    * Estimate text-token pressure without treating inline media bytes as text.
-   * AI SDK model messages carry image/PDF/audio/video parts as data URLs, but
-   * provider tokenization charges those as media inputs, not as base64 prose.
-   * Predictive compaction must therefore sanitize media payload fields before
-   * `JSON.stringify(...).length / 4`, then add a bounded per-media budget.
+   * Native file and media inputs may carry bytes as data URLs or raw base64.
+   * Preserve their metadata and budget the content separately from prose.
    */
   export function estimateModelMessagePayload(messages: ModelMessage[]): ModelMessagePayloadEstimate {
     const mediaCounts: Record<MediaKind, number> = {
       image: 0,
       pdf: 0,
+      file: 0,
       audio: 0,
       video: 0,
+    }
+
+    // Only SDK content parts are file transports. Arbitrary tool arguments and
+    // JSON results can have the same type/data fields and still cost text tokens.
+    const files = new Set<object>()
+    for (const message of messages) {
+      if (typeof message.content === "string") continue
+      for (const part of message.content) {
+        if (part.type === "file") files.add(part)
+        if (part.type !== "tool-result" || part.output.type !== "content") continue
+        for (const item of part.output.value) {
+          if (item.type === "file-data") files.add(item)
+        }
+      }
     }
 
     const sanitize = (value: unknown): unknown => {
@@ -126,7 +141,7 @@ export namespace RequestBudget {
 
       if (value && typeof value === "object") {
         const record = value as Record<string, unknown>
-        const mediaKind = mediaKindFromPart(record)
+        const mediaKind = mediaKindFromPart(record) ?? (files.has(record) ? "file" : undefined)
         if (mediaKind) mediaCounts[mediaKind]++
 
         const out: Record<string, unknown> = {}

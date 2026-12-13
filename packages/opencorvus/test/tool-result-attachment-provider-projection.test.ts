@@ -453,6 +453,31 @@ describe("tool-result attachment provider projection", () => {
     })
   })
 
+  test.each([
+    ["slides.pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ["table.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+    ["brief.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+  ])("budgets %s as a native document while preserving delivered bytes and ordinary tool data", async (filename, mime) => {
+    const data = Buffer.alloc(768_000, 42).toString("base64")
+    const output = await Message.toolResultToModelOutput({
+      text: "Original ready",
+      attachments: [{ mime, filename, url: `data:${mime};base64,${data}` }],
+    }, openAIModel)
+    if (output.type !== "content") throw new Error("Expected typed document content")
+    const file = { type: "file-data", mediaType: mime, filename, data }
+    expect(output.value[1]).toEqual(file)
+    const budget = RequestBudget.estimate({ messages: [{
+      role: "tool", content: [{ type: "tool-result", toolCallId: "delivered", toolName: "work_artifact_deliver", output }],
+    }] })
+    expect(budget.mediaCounts.file).toBe(1)
+    expect(budget.mediaTokensEst).toBe(3_200)
+    expect(budget.totalTokensEst).toBeLessThan(4_000)
+    const literal = RequestBudget.estimateModelMessagePayload([{
+      role: "assistant", content: [{ type: "tool-call", toolCallId: "save", toolName: "write", input: file }],
+    }])
+    expect(literal.messagePayloadChars).toBeGreaterThan(data.length)
+  })
+
   test("projects a real zero-byte CSV attachment with its exact byte count and original result", async () => {
     await using tmp = await tmpdir({ git: true })
     await Instance.provide({
