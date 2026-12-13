@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [新一代 Browser Use 与 Computer Use 架构调查与设计方案（摆脱 Legacy MCP 自环与 45 工具上下文税，升级为 ExtensionHost 原生能力、ARIA Ref 增量快照与 Window/UIA 后台优先控制）](2026-12-13-next-gen-browser-and-computer-use-architecture.md)
+
 - [Harness 可预测性与一致性四阶段重构方案（子代理隔离与成果保全、能力授权与实时技能目录、角色提示词解耦与按能力装配、可继承运行档案与三轴策略拆解）](2026-12-13-harness-predictability-and-consistency-plan.md)
 
 - [Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）](2026-12-13-harness-runtime-context-truthfulness.md)
