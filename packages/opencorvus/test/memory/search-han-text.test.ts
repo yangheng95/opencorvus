@@ -1,6 +1,9 @@
 import { afterEach, expect, test } from "bun:test"
 import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/context-tools"
 import { Memory } from "../../src/memory"
+import { ProjectMemory } from "../../src/memory/project-memory"
+import { insertEntry } from "../../src/memory/project-memory-entry"
+import { projectDocumentExcerpt } from "../../src/memory/search-text"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
 import { Database, sql } from "../../src/storage/db"
@@ -172,6 +175,89 @@ test("a keyed production update keeps its identity and serves the current Han in
           content,
         })),
       ).toEqual([{ fileId: first.id, fileTitle: "当前结算", content }])
+    },
+  })
+})
+
+test("project evidence locates distinct words, reports further sections and preserves original offsets", () => {
+  const prefix = "# Shipping cart\n\n## Artist\n\nCartography\n\n"
+  const first = "## Art\n\nOriginal handling instructions."
+  const markdown = prefix + first + "\n\n## Revised art\n\nSigned and received."
+  expect(projectDocumentExcerpt(markdown, "art")).toMatchObject({
+    offset: prefix.length, excerpt: first, matchingSections: 2, partialSection: false,
+  })
+  expect(projectDocumentExcerpt(markdown, "art signed")).toMatchObject({
+    offset: markdown.indexOf("## Revised"), excerpt: "## Revised art\n\nSigned and received.", matchingSections: 1,
+  })
+})
+
+test("document matches are located before clipping even across distant words or a partial lookalike", () => {
+  const paired = "结转" + "○".repeat(456) + "印章核验"
+  const text = "空".repeat(326) + paired + "余".repeat(400)
+  const distant = projectDocumentExcerpt(text, "结转 印章核验")
+  expect(distant?.excerpt).toContain(paired)
+  expect(distant?.excerpt.length).toBeLessThanOrEqual(700)
+  const similar = "a ".repeat(348) + " artist" + " ... ".repeat(31) + " art accepted."
+  expect(projectDocumentExcerpt(similar, "art")?.excerpt).toContain("art accepted.")
+})
+
+test("an open conversation reads the current Project handoff alongside the original keyed note", async () => {
+  await using project = await memoryProject("handoff")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const reader = await Session.create({ kind: "assistant", title: "Open conversation" })
+      const writer = await Session.create({ kind: "assistant", title: "Progress report" })
+      const tool = await MemoryTool.init()
+      const search = async (query: string) => {
+        const result = await tool.execute({ action: "search", query }, {
+          sessionID: reader.id, messageID: "", agent: "work", abort: new AbortController().signal,
+          messages: [], metadata() {}, executionSurface: Tool.executionSurface(["memory"], []),
+        })
+        return JSON.parse(result.output)
+      }
+      const old = "海岬清册由松林组负责，等待回单。"
+      const note = Memory.writeFile({
+        projectId: projectID, source: "agent", title: "海岬清册", content: old, key: "handoff", kind: "fact",
+      })
+      const result = { fileId: note.id, textCoverage: "full_file", snippet: old }
+      expect((await search("海岬清册")).results).toMatchObject([result])
+      const publish = (revision: number, markdown: string) => Database.immediateTransaction((db) => {
+        const occurrenceID = `handoff-${revision}`
+        insertEntry(db, {
+          version: 1, projectID, occurrenceKind: "message", occurrenceID,
+          ownerKind: "conversation", ownerID: writer.id, sessionID: writer.id,
+          ownerNameAtCapture: writer.title, surface: "session.prompt", timeCreated: Date.now(),
+          text: markdown, attachments: [], context: [],
+        })
+        ProjectMemory.beginOrganizerAttemptInTransaction(db, { projectID, leaseID: occurrenceID, expectedRevision: revision })
+        ProjectMemory.commitOrganizationInTransaction(db, {
+          projectID, leaseID: occurrenceID, baseRevision: revision, coveredOccurrenceIDs: [occurrenceID], markdown,
+        })
+      })
+      const handoff = "## 海岬清册\n\n回单已到。只剩装订，青禾组等封签。"
+      const prefix = "# 记忆\n\n## 原始资料\n\n其他项目记录。\n\n"
+      publish(0, prefix + handoff + "\n\n## 另一事项\n\n北台。")
+      expect(await search("海岬清册")).toMatchObject({
+        results: [result],
+        projectDocument: { filename: "MEMORY.MD", revision: 1, offset: prefix.length, excerpt: handoff },
+      })
+      const latest = "## 海岬清册\n\n装订已完成，已结案。"
+      const evidence = "𠮷野港交割单 re\u0301sume\u0301.xlsx 已签收。"
+      const markdown = prefix + latest + "\n\n## 清单\n" + "🙂".repeat(800) + evidence
+      publish(1, markdown)
+      expect(await search("海岬清册")).toMatchObject({
+        results: [result], projectDocument: { revision: 2, excerpt: latest },
+      })
+      const page = await search("𠮷野港 RÉSUMÉ.xlsx")
+      expect(page.projectDocument).toMatchObject({ scope: "project", revision: 2, matchingSections: 1, partialSection: true })
+      expect(page.projectDocument.excerpt).toContain(evidence)
+      expect(page.projectDocument.excerpt.length).toBeLessThanOrEqual(700)
+      const stored = ProjectMemory.read(projectID).content
+      const { offset, excerpt } = page.projectDocument
+      expect(stored.slice(offset, offset + excerpt.length)).toBe(excerpt)
+      expect(Buffer.from(excerpt, "utf8").toString("utf8")).toBe(excerpt)
     },
   })
 })

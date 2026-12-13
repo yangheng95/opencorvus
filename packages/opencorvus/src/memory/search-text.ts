@@ -1,3 +1,5 @@
+import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
+
 const HAN_BOUNDARY = /\p{Script=Han}/gu
 const HAN_CHARACTER = /\p{Script=Han}/u
 const EXCERPT_CONTEXT_CODE_UNITS = 80
@@ -20,6 +22,60 @@ export function memoryFtsQuery(raw: string, maxTerms?: number) {
     ftsQuery: tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" "),
     tokenCount: tokens.length,
   }
+}
+
+/** A verbatim window in the committed Markdown, separate from ranked note hits.
+ * Fold only for matching. Offsets refer to the unmodified UTF-16 source. */
+export function projectDocumentExcerpt(markdown: string, query: string) {
+  const limit = 700
+  // Retain original indices while splitting Han code points as in memoryIndexTextV1.
+  const word = /\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}_])+/gu
+  const terms = [...new Set(memoryQueryTerms(query).map((term) => term.toLowerCase()))]
+  if (!terms.length) return
+  const endings = new Map<string, string[][]>()
+  for (const term of terms) {
+    const tokens = memoryQueryTerms(memoryIndexTextV1(term))
+    const last = tokens.at(-1)!
+    const phrases = endings.get(last) ?? []
+    phrases.push(tokens)
+    endings.set(last, phrases)
+  }
+  let base = 0
+  let matchingSections = 0
+  let first: { offset: number; excerpt: string; partialSection: boolean } | undefined
+  for (const section of markdown.split(/^(?=## )/m)) {
+    const text = section.trim()
+    const offset = base + section.indexOf(text)
+    base += section.length
+    const tokens = [...text.matchAll(word)]
+    const folded = tokens.map((token) => token[0].normalize("NFC").toLowerCase())
+    const starts = new Map<string[], number>()
+    for (const [i, token] of tokens.entries()) {
+      const candidates = endings.get(folded[i]!)
+      if (!candidates) continue
+      for (const phrase of candidates) {
+        const start = i + 1 - phrase.length
+        if (start >= 0 && phrase.every((value, j) => folded[start + j] === value)) {
+          starts.set(phrase, tokens[start]!.index)
+        }
+      }
+      if (starts.size !== terms.length) continue
+      // At this end position the latest occurrence of each phrase gives the tightest span.
+      const left = Math.min(...starts.values())
+      const right = token.index + token[0].length
+      if (right - left > limit) continue
+      matchingSections++
+      if (!first) {
+        const margin = Math.floor((limit - (right - left)) / 2)
+        let from = Math.max(0, Math.min(text.length - limit, left - margin))
+        if (splitsSurrogatePair(text, from)) from++
+        const excerpt = sliceUtf16(text, from, from + limit)
+        first = { offset: offset + from, excerpt, partialSection: excerpt.length < text.length }
+      }
+      break
+    }
+  }
+  if (first) return { ...first, matchingSections }
 }
 
 export class MemorySearchExcerptError extends Error {
@@ -77,23 +133,7 @@ export function memorySourceExcerpt(
   if (left === undefined || right === undefined) throw new MemorySearchExcerptError()
   left = Math.max(0, left - EXCERPT_CONTEXT_CODE_UNITS)
   right = Math.min(source.length, right + EXCERPT_CONTEXT_CODE_UNITS)
-  if (
-    left > 0 &&
-    source.charCodeAt(left) >= 0xdc00 &&
-    source.charCodeAt(left) <= 0xdfff &&
-    source.charCodeAt(left - 1) >= 0xd800 &&
-    source.charCodeAt(left - 1) <= 0xdbff
-  ) {
-    left -= 1
-  }
-  if (
-    right < source.length &&
-    source.charCodeAt(right - 1) >= 0xd800 &&
-    source.charCodeAt(right - 1) <= 0xdbff &&
-    source.charCodeAt(right) >= 0xdc00 &&
-    source.charCodeAt(right) <= 0xdfff
-  ) {
-    right += 1
-  }
+  if (splitsSurrogatePair(source, left)) left--
+  if (splitsSurrogatePair(source, right)) right++
   return `${left ? "…" : ""}${source.slice(left, right)}${right < source.length ? "…" : ""}`
 }

@@ -6,6 +6,7 @@ import { ProjectMemoryOrganizer } from "@/memory/project-memory-organizer"
 import { MemoryInjection } from "@/memory/injection"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { Instance } from "@/project/instance"
+import { Database } from "@/storage/db"
 import { Tool } from "./tool"
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
@@ -51,7 +52,7 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("search"),
-      query: z.string().describe(Memory.searchQueryDescription),
+      query: z.string().describe(Memory.searchQueryDescription + " Also returns a matching excerpt of the current Project MEMORY.MD separately from notes."),
       maxResults: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
@@ -185,13 +186,16 @@ export const MemoryTool = Tool.define("memory", {
       }
 
       case "search": {
-        const results = Memory.search({
-          query: params.query,
-          passageExcerpts: true,
-          projectId,
-          limit: params.maxResults,
-          minScore: params.minScore,
-        })
+        const { results, projectDocument } = Database.transaction((db) => ({
+          results: Memory.search({
+            query: params.query,
+            passageExcerpts: true,
+            projectId,
+            limit: params.maxResults,
+            minScore: params.minScore,
+          }),
+          projectDocument: ProjectMemory.readExcerptInTransaction(db, projectId, params.query),
+        }))
         const formatted = results.map((result) => ({
           fileId: result.fileId,
           fileTitle: result.fileTitle,
@@ -206,8 +210,8 @@ export const MemoryTool = Tool.define("memory", {
           citation: `memory:${result.fileId}`,
         }))
         return {
-          title: formatted.length > 0 ? `${formatted.length} memories found` : "No memories found",
-          output: JSON.stringify({ results: formatted, query: params.query }),
+          title: formatted.length > 0 ? `${formatted.length} memories found` : projectDocument?.filename ?? "No memories found",
+          output: JSON.stringify({ results: formatted, query: params.query, projectDocument }),
           metadata: {},
         }
       }

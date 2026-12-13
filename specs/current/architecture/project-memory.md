@@ -611,6 +611,20 @@ exposes the file update time. Both timestamps describe storage in UTC and do
 not establish when a decision takes effect. The existing project-scoped Tool
 remains responsible for these reads and writes.
 
+The main Memory Tool has read access to both sources. Its `search` response
+keeps ranked semantic notes in `results` and can also return `projectDocument`
+with the current committed revision, a verbatim excerpt and its UTF-16 offset.
+Both reads share one database snapshot. The excerpt contains all query terms
+within a bounded window of the same section, independent of note ranking.
+The response identifies how many sections matched and whether the returned
+section was clipped. Both permit a reader to identify when more context is needed.
+It can contain a correction made in another Session after a note was written.
+The notes can also be newer than the organized text. Only an applicable
+correction establishes which fact supersedes another. A complete note alone
+does not establish that it is current. The full document remains available
+through `project_read`. Stage readers and the notes panel keep their semantic
+scope. The protected document and inbox stay outside the semantic index.
+
 ## Capacity and availability
 
 When the document cannot incorporate pending meaning within the configured ceiling, the system persists `capacity_reached` and emits a durable user-facing attention event asking the user to organize/review memory. Oversized evidence and model-context incompatibility use the same visible, reconnect-safe notice contract.

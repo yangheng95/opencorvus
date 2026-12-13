@@ -4,6 +4,7 @@ import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, and, asc, desc, eq, inArray, lt, or, sql } from "@/storage/db"
 import { MemoryChunkTable, MemoryFileTable } from "./memory.sql"
+import { projectDocumentExcerpt } from "./search-text"
 import { UserInputProvenance } from "./user-input-provenance"
 import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
@@ -153,7 +154,7 @@ function initialEnvelope(now = Date.now()): DocumentEnvelope {
   })
 }
 
-function envelopeInTransaction(db: Database.TxOrDb, projectID: string): DocumentEnvelope {
+function storedEnvelope(db: Database.TxOrDb, projectID: string): DocumentEnvelope | undefined {
   const id = documentFileID(projectID)
   const cid = documentChunkID(projectID)
   const file = db.select().from(MemoryFileTable).where(eq(MemoryFileTable.id, id)).get()
@@ -168,6 +169,13 @@ function envelopeInTransaction(db: Database.TxOrDb, projectID: string): Document
   })
   assertChunkOwnership(chunk, { id: cid, fileID: id, projectID, occurrenceID: "project-context" })
   if (chunk) return DocumentEnvelope.parse(JSON.parse(chunk.content))
+}
+
+function envelopeInTransaction(db: Database.TxOrDb, projectID: string): DocumentEnvelope {
+  const current = storedEnvelope(db, projectID)
+  if (current) return current
+  const id = documentFileID(projectID)
+  const cid = documentChunkID(projectID)
   const envelope = initialEnvelope()
   const content = JSON.stringify(envelope)
   db.insert(MemoryFileTable)
@@ -544,6 +552,13 @@ export namespace ProjectMemory {
   /** A new prefix needs only the committed document and its current notice. */
   export function readForPrompt(projectID: string) {
     return Database.transaction((db) => promptDocument(envelopeInTransaction(db, projectID)))
+  }
+
+  export function readExcerptInTransaction(db: Database.TxOrDb, projectID: string, query: string) {
+    const document = storedEnvelope(db, projectID)
+    if (!document?.markdown) return
+    const match = projectDocumentExcerpt(document.markdown, query)
+    if (match) return { scope, filename, revision: document.revision, ...match }
   }
 
   export function read(projectID: string, input: { unresolvedOffset?: number } = {}) {
