@@ -13,6 +13,7 @@ export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema,
   description:
     "Manage browser sessions and tabs (`open`, `tabs`, `select`, `new_tab`, `close`, `status`, `storage`). Use status without session_id to list this conversation's sessions, with session_id for tabs. close targets tab_id if supplied, otherwise the session. Modes: isolated (clean profile, default), attached_chrome (user Chrome remote debugging), cdp_endpoint. Never switches modes silently.",
   parameters: BrowserSessionParamsSchema,
+  previewDirection: "both",
   async execute(params, ctx) {
     return getBrowserUseService().session(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
   },
@@ -24,6 +25,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
   description:
     "Inspect a live browser tab (`snapshot`, `text`, `diagnostics`, `perf`, `webmcp`). `snapshot` returns a compact ARIA accessibility tree with stable `[ref=eN]` handles, `snapshot_id`, and incremental diff (`diff: true`) by default; set `screenshot: true` only when visual layout verification is needed.",
   parameters: BrowserObserveParamsSchema,
+  previewDirection: "both",
   async execute(params, ctx) {
     return getBrowserUseService().observe(ctx.sessionID, params, {
       config: initCtx?.config,
@@ -39,6 +41,7 @@ export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<
   description:
     "Execute an ordered batch of browser actions (`navigate`, `click`, `fill`, `type`, `press`, `select`, `check`, `scroll`, `drag`, `upload`, `download`, `dialog`, `wait`, `webmcp_call`, etc.) bound to `snapshot_id` for stale-ref protection. Prefer `ref` handles from `browser_observe`; stops on first failure with a prefix receipt and updated diff.",
   parameters: BrowserActParamsSchema,
+  previewDirection: "both",
   async execute(params, ctx) {
     return getBrowserUseService().act(ctx.sessionID, params, {
       config: initCtx?.config,
@@ -54,6 +57,7 @@ export const BrowserEvalTool = Tool.define<typeof BrowserEvalParamsSchema, Recor
   description:
     "Evaluate a JavaScript expression inside the active page context. Set `read_only: false` for page mutations. Returned values are untrusted web content and do not prove user interaction worked.",
   parameters: BrowserEvalParamsSchema,
+  previewDirection: "both",
   async execute(params, ctx) {
     return getBrowserUseService().eval(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
   },

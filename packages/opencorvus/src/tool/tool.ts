@@ -58,6 +58,7 @@ export namespace Tool {
       parameters: Parameters
       executionMode?: ToolExecutionModeDeclaration
       repeatCallPolicy?: ToolRepeatCallPolicyResolver
+      previewDirection?: Truncate.Options["direction"]
       execute(
         args: z.infer<Parameters>,
         ctx: Context,
@@ -131,7 +132,7 @@ export namespace Tool {
           }
           const truncated = await Truncate.output(
             result.output,
-            { sessionID: ctx.sessionID, executionAuthority: ctx.executionAuthority },
+            { sessionID: ctx.sessionID, executionAuthority: ctx.executionAuthority, direction: toolInfo.previewDirection },
             ctx.executionSurface,
           )
           return {

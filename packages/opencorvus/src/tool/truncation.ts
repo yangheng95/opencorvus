@@ -29,7 +29,7 @@ export namespace Truncate {
   export interface Options {
     maxLines?: number
     maxBytes?: number
-    direction?: "head" | "tail"
+    direction?: "head" | "tail" | "both"
     sessionID?: string
     executionAuthority?: SessionExecutionAuthority
   }
@@ -181,7 +181,8 @@ export namespace Truncate {
     return encoded.subarray(start).toString("utf8")
   }
 
-  function buildLossyHeadTailPreview(input: {
+  function buildHeadTailPreview(input: {
+    recoverable?: boolean
     lines: readonly string[]
     totalBytes: number
     maxLines: number
@@ -260,9 +261,10 @@ export namespace Truncate {
     const keptBytes = Buffer.byteLength(headText, "utf8") + Buffer.byteLength(tailText, "utf8")
     const omittedBytes = Math.max(0, totalBytes - keptBytes)
     const omittedLines = Math.max(0, lines.length - (headConsumedLines + tailConsumedLines))
-    const notice =
-      `...truncated (${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${lines.length} lines; ` +
-      `active execution surface cannot read a saved copy — narrow your query, filter, or range if you need the omitted middle)...`
+    const counts = `${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${lines.length} lines`
+    const notice = input.recoverable
+      ? `...truncated (${counts})...`
+      : `...truncated (${counts}; active execution surface cannot read a saved copy — narrow your query, filter, or range if you need the omitted middle)...`
 
     return [headText, notice, tailText].filter((section) => section.length > 0).join("\n\n")
   }
@@ -277,7 +279,7 @@ export namespace Truncate {
    *
    * `direction` defaults to "tail" because the most useful piece of a long
    * tool output (build log, test failure, error trace) is almost always at
-   * the END. Callers that genuinely want the head can override.
+   * the END. Structured tools can retain the receipt and closing boundary with "both".
    */
   export async function output(text: string, options: Options = {}, surface?: ToolExecutionSurface): Promise<Result> {
     const maxLines = options.maxLines ?? MAX_LINES
@@ -298,7 +300,7 @@ export namespace Truncate {
 
     if (!surface || !hasRecoveryTool(surface)) {
       return {
-        content: buildLossyHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
+        content: buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
         truncated: true,
       }
     }
@@ -325,9 +327,17 @@ export namespace Truncate {
     const filepath = path.join(outputDir, id)
     if (CapabilityRules.evaluate("read", filepath, surface.permission).action === "deny") {
       return {
-        content: buildLossyHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
+        content: buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
         truncated: true,
       }
+    }
+
+    await Filesystem.write(filepath, text)
+
+    const hint = `The tool output was truncated. Full output saved to: ${filepath}\nUse Read with offset/limit to view the required sections.`
+    if (direction === "both") {
+      const preview = buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes, recoverable: true })
+      return { content: `${preview}\n\n${hint}`, truncated: true, outputPath: filepath }
     }
 
     const out: string[] = []
@@ -374,9 +384,6 @@ export namespace Truncate {
     const unit = hitBytes ? "bytes" : "lines"
     const preview = out.join("\n")
 
-    await Filesystem.write(filepath, text)
-
-    const hint = `The tool output was truncated. Full output saved to: ${filepath}\nUse Read with offset/limit to view the required sections.`
     const message =
       direction === "head"
         ? `${preview}\n\n...${removed} ${unit} truncated...\n\n${hint}`

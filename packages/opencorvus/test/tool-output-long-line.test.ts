@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
+import z from "zod"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -8,6 +9,43 @@ import { Truncate } from "@/tool/truncation"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
+
+test("a structured tool keeps the receipt and both content boundaries before the recovery hint", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Structured receipt" })
+    const executionAuthority = await resolveSessionExecutionAuthority({
+      sessionID: session.id, projectID: Instance.project.id, expected: { kind: "conversation" },
+    })
+    const start = '{"completed_actions":[{"index":0}],"snapshot_id":"snapshot-2"}\n\n<external>'
+    const end = "最后一行\n</external>"
+    const output = [start, ...Array.from({ length: 3100 }, (_, i) => `item ${i} 🍀`), end].join("\n")
+    const tool = Tool.define("structured_report", {
+      description: "Report a completed operation and its observation",
+      parameters: z.object({}),
+      previewDirection: "both",
+      async execute() {
+        return { title: "Report", output, metadata: {} as { outputPath?: string; truncated?: boolean } }
+      },
+    })
+    const ctx: Tool.Context = {
+      sessionID: session.id, messageID: "message", agent: "work", messages: [], metadata() {},
+      abort: new AbortController().signal, executionAuthority, executionSurface: Tool.executionSurface(["read"], []),
+    }
+    const result = await (await tool.init()).execute({}, ctx)
+    const filepath = result.metadata.outputPath
+    if (!filepath) throw new Error("Expected the full report to be saved")
+    expect(result.metadata.truncated).toBe(true)
+    expect(result.output.split("\n").slice(0, 4)).toEqual([...start.split("\n"), "item 0 🍀"])
+    expect(result.output.split("\n").slice(-6)).toEqual([
+      "item 3099 🍀", "最后一行", "</external>", "",
+      `The tool output was truncated. Full output saved to: ${filepath}`,
+      "Use Read with offset/limit to view the required sections.",
+    ])
+    expect(await fs.readFile(filepath, "utf8")).toBe(output)
+    expect((await (await tool.init({ resultConsumer: "script" })).execute({}, ctx)).output).toBe(output)
+  } })
+})
 
 for (const example of [
   { direction: "head", input: "BEGIN🙂甲_END", budget: 10, preview: "BEGIN🙂", removed: 7 },
