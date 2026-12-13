@@ -767,7 +767,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   childCount 将 tc 的 path、type、text 放入行的 children，保留空格位置和空单元格。
   重复、缺失或归属不明的单元格按检查失败处理。行内 runs 保留文字边界的空白，
   整段合并后须有正文。该读取沿同一 profile 剩余时间和输出预算与取消信号。
-  三格式inspect均返回缩进JSON，超长正文仍通过既有Tool结果文件/read分页恢复。
+  三格式 inspect 均返回完整的多行 JSON，短记录同行、长结构分层缩进。超长正文仍通过既有 Tool 结果文件和 read 分页恢复。
   PPTX每页可选notes纯文本与presentation@1共用50,000字符上限，XML1.0字符验证、CR/CRLF规范为LF，
   由同一原生batch set slide notes写入，再set notes lang保留作者locale；原件query notes逐页读回后才保存附件。
   原生备注页/母版/其关系及母版主题沿同一受限部件与公共包安全检查；不写自定义XML。
@@ -798,7 +798,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   全部原XML/解压/关系/可执行边界保持，不引入自定义OOXML或备用绘图库。
   元数据仍沿XML实际展开量/UTF-8/DTD与实体、内部关系及可执行内容边界检查，不增加任意部件或外部关系授权。
   原生 Harness 仍只接受规范附件，沿同一包安全检查和原生内容读取，不增加本地路径或隐藏工具调用入口。
-  DOCX/XLSX inspect正文将同一完整结构序列化为带缩进JSON；超限仍经既有Tool结果文件和read物理行分页恢复，
+  DOCX/XLSX inspect 沿用三格式同一排版和 read 物理行分页，单个超长字符串可按列续读，
   不以摘要替换单元格/段落，原件字节及JSON字段/类型保持，页内继续遵守通用读取边界。
   新PPTX/DOCX/XLSX作者filename复用同一名称builder和Windows名称组件分类，支持安全Unicode名称，
   保留额外的首点/空白及扩展名限制；不维护独立ASCII白名单，

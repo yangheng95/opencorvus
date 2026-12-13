@@ -1,3 +1,4 @@
+import stringify from "json-stringify-pretty-compact"
 import { publishInteractiveArtifact } from "@/interactive-artifact/persist"
 import { WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE } from "@/prompt/fragments/interactive-artifact-guidance"
 import {
@@ -29,6 +30,11 @@ import z from "zod"
 const AuthorWorkArtifactInput = z.union([AuthorPresentationInput, AuthorOfficeInput])
 const DeliverWorkArtifactInput = z.union([DeliverPresentationInput, DeliverOfficeInput])
 
+// Keep small records together and large inspections addressable by physical line with read.
+function formatInspection(value: unknown) {
+  return stringify(value, { indent: 1, maxLength: 512 })
+}
+
 export function createWorkArtifactTools(
   dependencies: WorkArtifactPresentationDependencies = defaultWorkArtifactPresentationDependencies,
 ) {
@@ -48,15 +54,11 @@ export function createWorkArtifactTools(
         return {
           title: `Inspected ${inspected.source.filename}`,
           metadata: { profile: args.profile, sourceSha: inspected.source.sha, ...inspected.inspection },
-          output: JSON.stringify(
-            {
-              ...inspected,
-              profile: args.profile,
-              next: "Validate this exact source.url and source.filename before delivery.",
-            },
-            null,
-            2,
-          ),
+          output: formatInspection({
+            ...inspected,
+            profile: args.profile,
+            next: "Validate this exact source.url and source.filename before delivery.",
+          }),
         }
       }
       const inspected = await inspectWorkArtifactPresentation({
@@ -75,15 +77,11 @@ export function createWorkArtifactTools(
           entryCount: inspected.inspection.entryCount,
           uncompressedBytes: inspected.inspection.uncompressedBytes,
         },
-        output: JSON.stringify(
-          {
-            profile: args.profile,
-            ...inspected,
-            next: "For a newly authored presentation, call work_artifact_validate with this exact source.url and source.filename.",
-          },
-          null,
-          2,
-        ),
+        output: formatInspection({
+          profile: args.profile,
+          ...inspected,
+          next: "For a newly authored presentation, call work_artifact_validate with this exact source.url and source.filename.",
+        }),
       }
     },
   })

@@ -366,9 +366,19 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               dependencies,
             })
             expect(inspected.content).toEqual(result.content)
-            const inspectedTool = await (
-              await createWorkArtifactTools(dependencies).inspect.init()
-            ).execute({ profile, source_url: snapshot.metadata.source.url }, readContext)
+            const inspect = await createWorkArtifactTools(dependencies).inspect.init()
+            const inline = await inspect.execute({ profile, source_url: literalSource.reference.url }, readContext)
+            expect(JSON.parse(inline.output)).toMatchObject({
+              source: { sha: literalSource.reference.sha },
+              content: literalInspection.content,
+              inspection: literalInspection.inspection,
+              profile,
+            })
+            // A complete short cell record is readable on a single physical line.
+            expect(inline.output.split("\n").some(line =>
+              line.includes('"address": "D10"') && line.includes('"computedValue": "0.03298291721419185"'),
+            )).toBe(true)
+            const inspectedTool = await inspect.execute({ profile, source_url: snapshot.metadata.source.url }, readContext)
             expect(inspectedTool.metadata.truncated).toBe(true)
             expect(typeof inspectedTool.metadata.outputPath).toBe("string")
             const recoveredLines: string[] = []
