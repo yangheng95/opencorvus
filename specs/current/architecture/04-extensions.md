@@ -92,6 +92,8 @@ CPU 中断保护。`run_script` 采用显式双模式契约：
 - **显式受控变更模式（`allow_mutations: true`）**：对标完整 PTC（Programmatic Tool Calling，程序化工具调用）编排，`isWorkspaceReadOnlyBuiltin` 返回 `false` 并作为序列化本地写工具自动触发按需前置 Git `Snapshot.track()`，在当前 `ToolExecutionSurface` 已授权边界内额外解锁 `apply_patch`、`edit`、`write`、`todo` 写入与 `memory` 写入等宿主工具（只读调用在脚本内可并发扇出，写操作按调用序 FIFO（First-In, First-Out，先进先出）串行提交，且每次桥接调用均逐一穿过 `executionSurface` 角色能力校验、`PermissionAuthority.authorizeAndExecute`、`Sandbox.assertFileWriteAllowed` 与前后置插件钩子，只读子代理无法借此越权）。
 两种模式均提供非枚举的 `tools.call(name, args)` 动态分发与 `tools.available()` 运行时自省。调用者线程保持服务、取消与定时器响应；取消/超时终止计算线程并等待其实际退出，
 正常路径先释放虚拟机并交付完整结果，再等待线程退出。已发起的宿主调用也必须结算后才释放工具所有者。
+脚本调用内置工具时，先核对执行面，再用调用者模型与原始工具定义按直接调用的规则还原参数。
+根联合结构的 `operation` 在判定读写属性前还原。插件执行前后都以规范操作校验只读范围。
 `read` 单文件和批量读取共用文本区块格式。`<content>` 与 `</content>` 各占一行，
 首行和续读的起始行均从行首输出原始行号，脚本读取与直接调用使用相同正文。
 宿主工具始终在调用者原有异步上下文和项目 authority 内逐次通过当前 `PermissionAuthority`，

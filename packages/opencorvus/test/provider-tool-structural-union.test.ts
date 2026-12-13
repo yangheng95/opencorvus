@@ -89,7 +89,7 @@ test("strict workspace reads retain ordered media paths and a paged text entry",
   })
 })
 
-test("Office source tools expose the same flat input to strict models and canonical execution", async () => {
+test("Office source tools materialize named and unnamed flat inputs from the strict provider schema", async () => {
   const model = {
     id: "gpt-6.2-sol",
     providerID: "openai",
@@ -104,9 +104,13 @@ test("Office source tools expose the same flat input to strict models and canoni
       { profile: "office.spreadsheet@1", source_url: "/attachment/project/records.xlsx" },
       { profile: "office.presentation@1", source_url: "/attachment/project/briefing.pptx" },
     ]) {
-      expect(validate(value), JSON.stringify(validate.errors)).toBe(true)
-      expect(await prepared.validate!(value)).toEqual({ success: true, value })
-      expect(parameters.parse(value)).toEqual(value)
+      for (const source_filename of [null, value.source_url.split("/").at(-1)!]) {
+        const wire = { ...value, source_filename }
+        const canonical = source_filename === null ? value : wire
+        expect(validate(wire), JSON.stringify(validate.errors)).toBe(true)
+        expect(await prepared.validate!(wire)).toEqual({ success: true, value: canonical })
+        expect(parameters.parse(canonical)).toEqual(canonical)
+      }
     }
   }
 })

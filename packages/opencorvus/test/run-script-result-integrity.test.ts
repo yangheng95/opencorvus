@@ -3,6 +3,7 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import sharp from "sharp"
 import { Identifier } from "@/id/id"
+import { Memory } from "@/memory"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
@@ -50,6 +51,36 @@ test("scripts aggregate a full structured tool result while the direct preview r
     expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([todos[0]!.content, 160, todos[479]!.content])
   })
 })
+
+test("script tools consume the active provider's root union arguments before classifying read actions", async () => {
+  await inProject(async (tool, ctx) => {
+    const note = Memory.writeFile({
+      projectId: Instance.project.id,
+      title: "周期口径",
+      content: "每周四完成盘点",
+      key: "盘点约定",
+      kind: "fact",
+      source: "user",
+    })
+    const scope = {
+      ...ctx,
+      extra: { model: { id: "gpt-6.2-sol", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } },
+      executionSurface: Tool.executionSurface(["run_script", "memory", "todo"], []),
+    }
+    const result = await tool.execute({
+      code: `const [search, todos] = await Promise.all([
+        tools.memory({operation:{action:"search",query:"盘点",maxResults:3,minScore:null}}),
+        tools.todo({operation:{action:"read"}})
+      ])
+      const [match] = JSON.parse(search.output).results
+      return [match.fileId, match.key, match.snippet, JSON.parse(todos.output)]`,
+    }, scope)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([note.id, "盘点约定", "每周四完成盘点", []])
+    await expect(tool.execute({
+      code: `return tools.memory({operation:{action:"delete",fileId:"mem_readonly_probe"}})`,
+    }, scope)).rejects.toThrow("only permits read-only observation actions inside run_script")
+  })
+}, 30_000)
 
 test("script snapshots keep original source order across Office, text and mixed batch reads", async () => {
   await inProject(async (tool, ctx) => {

@@ -8,6 +8,7 @@ import { PermissionAuthority } from "@/permission/authority"
 import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
+import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { ApplyPatchTool } from "./apply_patch"
 import { ArtifactReadTool, ArtifactSearchTool } from "./artifact-catalog"
@@ -193,15 +194,16 @@ async function invokeBridgedTool(
       )
     }
   }
-  if (!allowMutations) {
-    assertReadOnlyPtcAction(rawArgs)
-  }
   if (!isToolPermittedOnExecutionSurface(toolName, ctx)) {
     throw new Error(`Tool '${toolName}' is not available on the current execution surface`)
   }
   const toolInfo = PTC_ALLOWED_TOOLS[builtinName]
   const initialized = await toolInfo.init({ agentID: ctx.agent, resultConsumer: "script" })
-  const parsedArgs = initialized.parameters.parse(rawArgs)
+  // A script may use the same strict root union it sees in the model's tool definitions.
+  const model = ctx.extra?.model
+  const args = model ? ProviderSchema.materializeInput(model, initialized.parameters, rawArgs) : rawArgs
+  if (!allowMutations) assertReadOnlyPtcAction(args)
+  const parsedArgs = initialized.parameters.parse(args)
   const beforeHookOutput = await Plugin.trigger(
     "tool.execute.before",
     { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID },
