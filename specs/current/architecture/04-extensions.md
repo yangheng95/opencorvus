@@ -1338,7 +1338,8 @@ Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/exte
   - `browser_observe`（`snapshot` 官方 Playwright `page.ariaSnapshot({ mode: "ai" })` + `aria-ref=eN` + 增量 Diff / `text` / `diagnostics` / `perf` / `webmcp`，默认不回传截图，按需 `include_screenshot: true`）
   - `browser_act`（单次有序动作批处理 + `snapshot_id` 过期校验 `STALE_SNAPSHOT` + `aria-ref=eN` 优先定位 + 表单/对话框/上传下载/WebMCP 调用）
   - `browser_eval`（受控页面只读或可写 JavaScript 执行）
-- **单一常驻 Node.js Playwright Sidecar（`BrowserRuntimeHost`）**：在 Windows 上强制由 Node.js 托管（源码模式自动编译缓存 `worker-entry.ts`，发行包使用 `browser-runtime-node/worker.mjs`），经 NDJSON-RPC 复用单一常驻工作进程并按 Conversation 严格隔离会话所有权；会话销毁时通过 `disposeConversation` 自动关闭对应上下文与页面。
+- **项目生命周期**。Browser Use 和 Computer Use 由 `createInstanceState` 分别管理。扩展注册、工具、控制路由和会话删除在当前项目内使用同一服务。释放项目或重载扩展只结束对应实例的资源。不同项目仍可能操作同一台物理桌面。
+- **浏览器工作进程**。每个使用浏览器的项目实例按需启动一个常驻 Node.js 进程（`BrowserRuntimeHost`）。源码模式编译缓存 `worker-entry.ts`，发行包使用 `browser-runtime-node/worker.mjs`。项目内按对话隔离所有权，`disposeConversation` 只关闭该对话对应的上下文与页面。
 - **实时画面**跟随会话活动标签，共享采集和最新一帧。每位订阅者先收到 `ready`，再接收 `frame`。连接写入期间只保留一个最新待发帧。最后一名订阅者离开时释放采集，关闭会话或工作进程退出时结束相关订阅。
 - **显式浏览器身份边界（禁止跨身份静默降级）**：默认 `config.browser.mode = "isolated"`（干净临时配置、零个人凭据暴露、默认开启 SSRF/Loopback/私网/云元数据拦截与 Origin 白/黑名单，可经 `config.browser.allow_private_network` 显式放行本地开发服务）。操作者需复用已有 Chrome 登录态时显式选择 `attached_chrome`（读取 `DevToolsActivePort` 经 CDP 附着，仅操作自有 Page，禁止导出 `storageState`，未授权时返回 `chrome://inspect/#remote-debugging` 指引，绝不静默降级到隔离浏览器）或 `cdp_endpoint`。
 - **提示注入防线与 Overlay 协同接管**：页面快照与文本输出均包裹在 `<untrusted_web_data>` 边界标签中；Overlay 通过 `GET /browser/sessions`、`GET /browser/:browserSessionID/stream`（基于 CDP `Page.startScreencast` 的 SSE 实时画面流）与 `POST /browser/:browserSessionID/{takeover,return}` 提供内嵌实时画面与一键协同接管/交还（接管立即锁定 Agent 写动作返回 `BROWSER_HUMAN_TAKEOVER`，交还时作废旧 `snapshot_id` 并写入 `SessionEventLog` `session_control` 事件）。

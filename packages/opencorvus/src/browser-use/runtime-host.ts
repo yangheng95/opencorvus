@@ -110,15 +110,18 @@ export class BrowserRuntimeHost {
   private readonly sessionToOwnerKey = new Map<string, string>()
   private disposed = false
 
+  private assertActive(): void {
+    if (this.disposed) throw new BrowserUseError("BROWSER_WORKER_ERROR", "BrowserRuntimeHost has been disposed.")
+  }
+
   private async ensureWorker(): Promise<ProcessSupervisor.Handle> {
-    if (this.disposed) {
-      throw new BrowserUseError("BROWSER_WORKER_ERROR", "BrowserRuntimeHost has been disposed.")
-    }
+    this.assertActive()
     if (this.child) return this.child
     if (this.starting) return this.starting
 
     this.starting = (async () => {
       const { node, bundle, packaged } = await resolveWorkerBundle()
+      this.assertActive()
       const packageRoot = path.resolve(import.meta.dir, "../..")
       const env: Record<string, string> = {
         ...Object.fromEntries(
@@ -235,6 +238,7 @@ export class BrowserRuntimeHost {
     timeoutMs = DEFAULT_RPC_TIMEOUT_MS,
   ): Promise<Record<string, unknown>> {
     const worker = await this.ensureWorker()
+    this.assertActive()
     const id = randomUUID()
     const message: BrowserWorkerRequest = {
       type: "request",
@@ -421,6 +425,7 @@ export class BrowserRuntimeHost {
   async dispose(): Promise<void> {
     this.disposed = true
     for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
+    await this.starting?.catch(() => {})
     const current = this.child
     this.child = null
     if (!current) return
@@ -429,17 +434,4 @@ export class BrowserRuntimeHost {
     } catch {}
     await ProcessSupervisor.disposeAndWaitForExit(current, "browser runtime host worker").catch(() => {})
   }
-}
-
-let sharedHost: BrowserRuntimeHost | null = null
-
-export function getBrowserRuntimeHost(): BrowserRuntimeHost {
-  sharedHost ??= new BrowserRuntimeHost()
-  return sharedHost
-}
-
-export async function disposeBrowserRuntimeHost(): Promise<void> {
-  const current = sharedHost
-  sharedHost = null
-  if (current) await current.dispose()
 }

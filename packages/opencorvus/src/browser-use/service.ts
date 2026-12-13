@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import path from "node:path"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { createInstanceState } from "@/project/instance-state"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { builtinGuidance } from "@/skill/builtin-guidance"
 import {
@@ -20,7 +21,7 @@ import {
   type BrowserUseConfig,
 } from "./protocol"
 import { assertBrowserUrlAllowed, normalizeOrigin, wrapUntrustedWebContent } from "./security"
-import { getBrowserRuntimeHost, type BrowserOwnershipState, type BrowserRuntimeHost } from "./runtime-host"
+import { BrowserRuntimeHost, type BrowserOwnershipState } from "./runtime-host"
 
 export interface BrowserScreenshotMaterialized {
   attachmentUrl: string
@@ -76,7 +77,7 @@ async function persistScreenshot(
 }
 
 export class BrowserUseService {
-  constructor(private readonly host: BrowserRuntimeHost = getBrowserRuntimeHost()) {}
+  constructor(readonly host: BrowserRuntimeHost = new BrowserRuntimeHost()) {}
 
   private assertEnabled(config: BrowserUseConfig): void {
     if (!config.enabled) {
@@ -509,9 +510,8 @@ export class BrowserUseService {
   }
 }
 
-let sharedService: BrowserUseService | null = null
-
-export function getBrowserUseService(): BrowserUseService {
-  sharedService ??= new BrowserUseService(getBrowserRuntimeHost())
-  return sharedService
-}
+export const getBrowserUseService = createInstanceState(
+  () => new BrowserUseService(),
+  (service) => service.host.dispose(),
+  "browser-use",
+)

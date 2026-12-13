@@ -1,6 +1,6 @@
 import type { ExtensionDescriptor } from "@/runtime/extension-host"
 import { COMPUTER_USE_TOOL_IDS } from "./protocol"
-import { disposeComputerUseService, getComputerUseService } from "./service"
+import { getComputerUseService } from "./service"
 import { ComputerUseTools } from "./tools"
 
 export const COMPUTER_USE_EXTENSION_ID = "builtin:computer-use" as const
@@ -24,8 +24,6 @@ export const ComputerUseExtension: ExtensionDescriptor = Object.freeze({
         resolveTools: () => ComputerUseTools,
       }),
     )
-    ctx.onDispose(async () => {
-      await disposeComputerUseService()
-    })
+    ctx.onDispose(getComputerUseService.reset)
   },
 })

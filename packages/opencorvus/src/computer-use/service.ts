@@ -2,6 +2,7 @@ import crypto, { randomUUID } from "node:crypto"
 import { PNG } from "pngjs"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { createInstanceState } from "@/project/instance-state"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { SessionEventLog } from "@/session/event-log"
 import { builtinGuidance } from "@/skill/builtin-guidance"
@@ -822,25 +823,19 @@ export class ComputerUseService {
   }
 
   async disposeAll(): Promise<void> {
-    const ids = [...this.sessions.keys()]
+    const entries = [...this.sessions.values()]
     this.sessions.clear()
     this.ownerToSession.clear()
-    for (const id of ids) {
-      await this.backend.endSession(id).catch(() => {})
+    for (const entry of entries) entry.abortController.abort()
+    for (const entry of entries) {
+      await this.backend.endSession(entry.sessionId).catch(() => {})
     }
     await this.backend.dispose()
   }
 }
 
-let sharedComputerService: ComputerUseService | null = null
-
-export function getComputerUseService(): ComputerUseService {
-  sharedComputerService ??= new ComputerUseService()
-  return sharedComputerService
-}
-
-export async function disposeComputerUseService(): Promise<void> {
-  const current = sharedComputerService
-  sharedComputerService = null
-  if (current) await current.disposeAll()
-}
+export const getComputerUseService = createInstanceState(
+  () => new ComputerUseService(),
+  (service) => service.disposeAll(),
+  "computer-use",
+)

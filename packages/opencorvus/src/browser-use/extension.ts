@@ -1,6 +1,5 @@
 import type { ExtensionDescriptor } from "@/runtime/extension-host"
 import { BROWSER_USE_TOOL_IDS } from "./protocol"
-import { disposeBrowserRuntimeHost, getBrowserRuntimeHost } from "./runtime-host"
 import { getBrowserUseService } from "./service"
 import { BrowserUseTools } from "./tools"
 
@@ -11,13 +10,8 @@ export const BrowserUseExtension: ExtensionDescriptor = Object.freeze({
   kind: "subsystem",
   requiredFeatures: ["browserUse"] as const,
   register(ctx) {
-    ctx.registerService(
-      BROWSER_USE_EXTENSION_ID,
-      Object.freeze({
-        host: getBrowserRuntimeHost(),
-        service: getBrowserUseService(),
-      }),
-    )
+    const service = getBrowserUseService()
+    ctx.registerService(BROWSER_USE_EXTENSION_ID, Object.freeze({ host: service.host, service }))
     ctx.registerToolProvider(
       BROWSER_USE_EXTENSION_ID,
       Object.freeze({
@@ -26,8 +20,6 @@ export const BrowserUseExtension: ExtensionDescriptor = Object.freeze({
         resolveTools: () => BrowserUseTools,
       }),
     )
-    ctx.onDispose(async () => {
-      await disposeBrowserRuntimeHost()
-    })
+    ctx.onDispose(getBrowserUseService.reset)
   },
 })

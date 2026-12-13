@@ -2027,3 +2027,15 @@
 - 15655 已核对项目、凭据就绪和 openai/gpt-6.2-sol 真实投影。可见 Work 任务 47 秒。持久化回执 157、158、159 为无编号查询空集、打开原始标签、无编号查询得到正确的会话及其模式、所有权。160 至 162 新建、列举、关闭第二张，关闭回执包括原标签和原 URL。163 再用完全相同的已关闭 tab_id 得到指定标签不可用的错误，164 用原编号取得唯一原标签，165 回传实际截图。已打开聊天里的图片链接审图，1280 × 800 的页面为 itertools.pairwise(iterable)。订阅分别在 72、49 毫秒收到 ready，150、52 毫秒收到首帧，第一次连接经历从 PEP 8 关页回到原页。只记录实测值。
 - 运行仓库 copyRuntimeNodeModules、validatePackagedRuntimeNodeModules，隔离目录实际复制和检查了八组 Playwright 和六组桌面驱动依赖，范围只含这两套子系统。用 file 核对 18 个动态库和 Node 原生模块的实际二进制格式与架构。Windows x64 分离目录中 buildArtifactBrowserNodeBundle 编译的 worker.mjs 用 Node 启动并成功回答 ping，驱动加载 0.12.2 并列出 49 个工具。修正 04-extensions 指向旧工作进程文件名的记录。平台边界参考 https://cua.ai/docs/cua-driver/concepts/platform-support ，Linux 的 X11 与 Wayland 环境和授权条件不同。没有验证其他系统实机、浏览器可执行文件在所有目标的可用性或完整安装包。
 - browser-use-contract 7 项、driver-payload 5 项通过。opencorvus、overlay 类型检查通过。其他并行改动仍存在，按用户要求继续保留工作区、暂缓推送。
+
+## 第一百六十八轮 Recall 与实施方案（12 月 14 日）
+
+- 延续复杂场景、跨平台和稳定性要求。项目 A、B 同时激活，关闭其中之一后，另一个项目的浏览器和桌面驱动是否仍能工作。查阅 04-extensions、project/instance-state、project/state、project/instance、plugin/index、runtime/extension-host、task-api 会话树删除、server/app 的 browser 和 computer 路由、两套工具与扩展及全仓服务调用。未委托。会话删除已在关联目录内执行 disposeConversation；任务、Mission 及独立对话均共用工具和项目扩展生命周期。项目释放、同目录重新打开、扩展热重载、并行实例共用宿主是需验证的交界。无持久浏览器资源或对数据库的更改。
+- 可观察风险是任一项目卸载后，其他项目丢失桌面或浏览器会话，随后浏览器可能一直报 BrowserRuntimeHost has been disposed。Plugin.loadState 按项目创建和释放扩展，但两套服务和 BrowserRuntimeHost 为进程全局，扩展释放时销毁整个全局对象；浏览器 service 仍引用已销毁的 host。拦截旧进程退出回调无法修复这个身份错误。现存测试逐个独立创建宿主，未经过项目扩展注册和重载。
+- 先在隔离测试中经真实项目插件容器注册两个项目，运行浏览器进程 ping，释放一方、复用另一方及重新进入原目录，读取进程身份、注册的工具服务与实际访问器。只发进程协议，不启动网页或桌面应用。复现后用现有 createInstanceState 绑定单一服务及其宿主，项目级释放与重载走同一状态释放路径，确保正在启动的进程也被回收。检查独立项目、快速释放和同项目重入，再在可见开发实例经真实 Work 工具核对浏览器与桌面状态。
+
+### 第一百六十八轮结果
+
+- 修改前两个临时项目实际并行注册 Plugin.extensionHost 并各自调用 ping，释放 A 后 B 仍持有旧 ComputerUseService，工具已重新创建服务。将浏览器探测提前后，相同操作报 BROWSER_WORKER_ERROR / BrowserRuntimeHost has been disposed。两个独立证据均经真实项目容器和实际 Node 进程取得。项目级 service 使用 createInstanceState，BrowserUseService 直接持有唯一宿主。移除两个全局服务和独立全局宿主。桌面解除所有会话时先通知各动作组，工作进程启动和退出相遇时等待完成并明确结算。
+- 修改后复跑双项目，B 在 A 释放、A 再打开、A 热重载浏览器和桌面扩展前后使用相同的工作进程与服务；A 重新进入和重载均取得本轮服务。初始化并发销毁使用 Promise.allSettled 同时取得原请求失败和释放成功，避免先等待匹配器结算才触发释放。浏览器 9 项、桌面 5 项聚焦测试通过，opencorvus 类型检查通过。未使用网页自动化。
+- 15656 再次核实项目与 openai/gpt-6.2-sol 后，独立 Work 盲读 37 秒，未提供目标数值，169 打开隔离会话，171 无编号找回同一会话，172 绑定窗口级桌面服务，173、174 分别回传网页和 Windows 计算器截图。人工查看两张原图及投屏，页面 width=70，指定窗口显示 695 + 70 = 765。项目级隔离保护服务生命周期，不保证物理桌面同窗口并发输入互不影响。

@@ -14,7 +14,11 @@ import {
 } from "@/browser-use/security"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
-import { BrowserUseService } from "@/browser-use/service"
+import { BrowserUseExtension } from "@/browser-use/extension"
+import { BrowserUseService, getBrowserUseService } from "@/browser-use/service"
+import { ComputerUseExtension } from "@/computer-use/extension"
+import { getComputerUseService, type ComputerUseService } from "@/computer-use/service"
+import { Plugin } from "@/plugin"
 import { isWorkspaceReadOnlyBuiltin, permissionDescriptor } from "@/permission/invocation"
 import { builtInToolProviderState } from "@/tool/global-tools"
 import { Instance } from "@/project/instance"
@@ -191,6 +195,62 @@ describe("Next-Gen Native Browser Use contract", () => {
       },
     })
   })
+  test("project disposal keeps peer automation services live and reopening binds the current worker", async () => {
+    await using a = await tmpdir()
+    await using b = await tmpdir()
+    const inspect = (directory: string) => Instance.provide({
+      directory,
+      async fn() {
+        const container = await Plugin.extensionHost()
+        const browser = container.getService<{ host: BrowserRuntimeHost; service: BrowserUseService }>("builtin:browser-use")
+        const computer = container.getService<{ service: ComputerUseService }>("builtin:computer-use")
+        if (!browser || !computer) throw new Error("Project automation extensions missing")
+        const { pid } = await browser.host.request("lifecycle", "ping")
+        expect(pid).toBeNumber()
+        expect(browser.service).toBe(getBrowserUseService())
+        expect(computer.service).toBe(getComputerUseService())
+        return { ...browser, computer: computer.service, pid }
+      },
+    })
+    const dispose = (directory: string) => Instance.provide({ directory, fn: () => Instance.dispose() })
+    try {
+      const [first, peer] = await Promise.all([inspect(a.path), inspect(b.path)])
+      await dispose(a.path)
+      const active = await inspect(b.path)
+      expect(active.pid).toBe(peer.pid)
+      expect(active.computer).toBe(peer.computer)
+      expect(active.service).toBe(peer.service)
+      const reopened = await inspect(a.path)
+      await Instance.provide({
+        directory: a.path,
+        async fn() {
+          const container = await Plugin.extensionHost()
+          await container.reload(BrowserUseExtension)
+          await container.reload(ComputerUseExtension)
+        },
+      })
+      const reloaded = await inspect(a.path)
+      const generations = [first, peer, reopened, reloaded]
+      expect(new Set(generations.map((entry) => entry.host)).size).toBe(4)
+      expect(new Set(generations.map((entry) => entry.service)).size).toBe(4)
+      expect(new Set(generations.map((entry) => entry.computer)).size).toBe(4)
+      expect((await inspect(b.path)).pid).toBe(peer.pid)
+    } finally {
+      await Promise.all([dispose(a.path), dispose(b.path)])
+    }
+  }, 60_000)
+
+  test("disposing during worker startup settles the request on the retired host", async () => {
+    const host = new BrowserRuntimeHost()
+    const pending = host.request("starting", "ping")
+    const [request, disposal] = await Promise.allSettled([pending, host.dispose()])
+    expect(request).toMatchObject({
+      status: "rejected",
+      reason: { code: "BROWSER_WORKER_ERROR", message: "BrowserRuntimeHost has been disposed." },
+    })
+    expect(disposal.status).toBe("fulfilled")
+  })
+
   test("status discovers only the requesting conversation's sessions with their actual ownership", async () => {
     const host = new BrowserRuntimeHost()
     const service = new BrowserUseService(host)
