@@ -43,7 +43,7 @@ import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
 import type { ContextKind } from "../utils/message-origin"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
 import { SourceParts } from "./SourceParts"
-import { isConversationSourcePart, type ConversationSourcePart } from "../utils/conversation-source"
+import { conversationSourceIdentity, isConversationSourcePart, type ConversationSourcePart } from "../utils/conversation-source"
 import { InlineToolPart } from "./InlineToolPart"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
 import { ToolPayload } from "./ToolPayload"
@@ -476,11 +476,34 @@ function ExecutionEventRun(props: PartCollectionProps) {
 }
 
 function ExecutionOverview(props: PartCollectionProps) {
+  const key = createMemo(() => executionDisclosureKey(props.parts))
+  const summary = createMemo(() => {
+    if (cardExpanded(key(), false)) return
+    const seen = new Set<string>()
+    const repeated: string[] = []
+    const sources = sourceParts(props.parts).filter((source) => {
+      // A repeated read of the same file is one location in the overview.
+      // Excerpts and individual events keep their own historical identities.
+      if (source.type !== "source-file" || !source.sessionID || !source.sourceId || !source.path || source.snippet !== undefined) return true
+      const location = JSON.stringify([
+        source.sessionID, source.sourceId, source.path, source.range, source.origin, source.provider, source.title,
+      ])
+      if (seen.has(location)) {
+        repeated.push(conversationSourceIdentity(source))
+        return false
+      }
+      seen.add(location)
+      return true
+    })
+    return { sources, repeated }
+  })
   return (
-    <div class="msg-execution-overview">
+    <div class="msg-execution-overview"
+      data-turn-process-key={summary()?.repeated.length ? key() : undefined}
+      data-turn-process-source-identities={summary()?.repeated.length ? JSON.stringify(summary()?.repeated) : undefined}>
       <ExecutionEventRun {...props} />
-      <Show when={sourceParts(props.parts).length > 0 && !cardExpanded(executionDisclosureKey(props.parts), false)}>
-        <SourceParts sources={sourceParts(props.parts)} contextSources={props.contextSources} />
+      <Show when={summary()?.sources.length}>
+        <SourceParts sources={summary()!.sources} contextSources={props.contextSources} />
       </Show>
     </div>
   )

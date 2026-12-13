@@ -4059,6 +4059,11 @@ native Disclosure, initially collapsed with an explicit remaining count;
 both collapse controls explicitly refer to the additional sources, leaving the
 first citation visible. The expanded group explains in the current locale that
 read or referenced sources and file changes are counted separately.
+Within a collapsed execution, repeated reads of the same file location with
+the same Session, source identity, origin, provider and title share the first
+entry and one copied location. Saved excerpts retain individual entries.
+Opening execution details reveals every original read. Navigating to a
+subsequent occurrence opens those details at the exact Message and source.
 Operator expansion state and exact source links remain available. Both portions
 use the same identity-keyed source entry renderer. Individual
 excerpt disclosure remains scoped to the real source. Citation identity uses body

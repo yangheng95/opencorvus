@@ -1,4 +1,4 @@
-import { setCardExpanded } from "../store/conversation-ui"
+import { cardExpanded, setCardExpanded } from "../store/conversation-ui"
 import type { ConversationCardScrollRequest } from "../services/conversation-scroll"
 
 /** Expand any folded turn-process wrapper that contains the requested message or source. */
@@ -9,7 +9,7 @@ function expandFoldedTurnProcessIfNeeded(
   const wrappers = container.querySelectorAll<HTMLElement>("[data-turn-process-key]")
   for (const wrapper of wrappers) {
     const key = wrapper.dataset.turnProcessKey
-    if (!key) continue
+    if (!key || cardExpanded(key, false)) continue
     if (request.sourceIdentity && wrapper.dataset.turnProcessSourceIdentities) {
       const identities = JSON.parse(wrapper.dataset.turnProcessSourceIdentities) as string[]
       if (identities.includes(request.sourceIdentity)) {
@@ -51,6 +51,9 @@ export function conversationNavigationTarget(
     }
     return () => {
       if (!container.isConnected) return null
+      // Opening the outer turn can mount a still-folded execution containing
+      // a second read. Reveal the original event before resolving its identity.
+      expandFoldedTurnProcessIfNeeded(container, request)
       for (const group of container.querySelectorAll<HTMLElement>("[data-source-group-key][data-source-identities]")) {
         const identities: string[] = JSON.parse(group.dataset.sourceIdentities!)
         if (!identities.includes(identity)) continue
