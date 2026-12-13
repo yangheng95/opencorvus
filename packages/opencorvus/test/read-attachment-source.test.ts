@@ -270,6 +270,54 @@ test("mixed workspace reads keep Office snapshots, ordered image bytes, text and
   } })
 })
 
+test("read preserves the upload name for each source while identical bytes retain one published identity", async () => {
+  await using project = await memoryProject("attachment-upload-source")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const reader = await ReadTool.init(), ctx = await context()
+    const bytes = await fs.readFile(path.resolve(import.meta.dir, "../../overlay/src-tauri/icons/128x128.png"))
+    const image = await AttachmentStore.write(Instance.project.id, bytes, "image/png", "capture.png")
+    const sheet = await AttachmentStore.write(Instance.project.id, Buffer.from("first,second"), "text/csv", "source.csv")
+    const renamed = await AttachmentStore.write(Instance.project.id, bytes, image.mime, "本次（东区）.png")
+    const csv = await AttachmentStore.write(Instance.project.id, Buffer.from("first,second"), sheet.mime, "数据.csv")
+    const upload = (...refs: AttachmentStore.Reference[]): Message.WithParts => {
+      const id = "msg_upload_" + ctx.messages.length, sessionID = ctx.sessionID
+      return {
+        info: {
+          id, sessionID, role: "user", author: "user", agent: "work", time: { created: Date.now() },
+          model: { providerID: "test", modelID: "upload" },
+        },
+        parts: refs.map((ref, index) => ({
+          id: id + "_" + index, sessionID, messageID: id, type: "file", presentation: "attachment-index",
+          url: ref.url, mime: ref.mime, filename: ref.filename,
+        })),
+      }
+    }
+    ctx.messages.push(upload(image), upload(renamed, csv))
+    const single = await reader.execute({ filePath: image.url }, ctx)
+    expect(single).toMatchObject({
+      title: renamed.filename, sources: [{ title: renamed.filename, origin: "attachment" }],
+      attachments: [{ filename: renamed.filename, url: image.url }],
+    })
+    const batch = await reader.execute({ files: [sheet.url, image.url] }, ctx)
+    expect(batch.sources?.map(source => source.title)).toEqual([csv.filename, renamed.filename])
+    expect(batch.sources?.[1]?.sourceId).toBe(single.sources![0].sourceId)
+    expect(batch.attachments).toEqual(single.attachments)
+    expect(batch.metadata).toMatchObject({ snapshots: [{ index: 1, source: renamed }] })
+    const download = await reader.execute({ filePath: image.url, asAttachment: true }, ctx)
+    expect(download.metadata).toMatchObject({ source: renamed })
+    const { downloadUrl } = JSON.parse(download.output.slice(download.output.indexOf("{")))
+    expect(new URL(downloadUrl, "http://localhost").searchParams.get("download")).toBe(renamed.filename)
+    expect(await AttachmentStore.readVerifiedReference({
+      projectID: Instance.project.id, url: image.url, mime: image.mime,
+    })).toEqual({ reference: image, bytes })
+    const other = await context()
+    other.messages = ctx.messages
+    expect((await reader.execute({ filePath: image.url }, other)).title).toBe(image.filename!)
+    ctx.messages.push(upload(renamed, { ...renamed, filename: "第二份.png" }))
+    expect((await reader.execute({ filePath: image.url }, ctx)).title).toBe(image.filename!)
+  } })
+}, 30_000)
+
 test("binary attachment read results carry the canonical filename and original bytes", async () => {
   await using project = await memoryProject("attachment-source-image")
   await Instance.provide({ directory: project.path, fn: async () => {

@@ -148,6 +148,30 @@ async function assertBatchWorkspaceContained(filepath: string): Promise<void> {
   }
 }
 
+// A blob is shared by byte identity. The name for a particular read belongs
+// to the latest matching upload in this conversation. A path alone cannot
+// distinguish two names for the same blob in one message.
+async function readAttachmentReference(ctx: Tool.Context, location: ReturnType<typeof resolveAttachmentPath>) {
+  if (!location) return
+  const stored = await AttachmentStore.readReference(location.projectID, location.name)
+  for (let i = ctx.messages.length - 1; i >= 0; i--) {
+    const { info, parts } = ctx.messages[i]!
+    if (info.role !== "user" || info.sessionID !== ctx.sessionID || info.pendingDelivery) continue
+    let filename: string | undefined
+    for (const part of parts) {
+      if (part.type !== "file" || part.presentation !== "attachment-index" || part.url !== stored.url) continue
+      if (part.mime !== stored.mime || !part.filename || (filename && filename !== part.filename)) return stored
+      filename = part.filename
+    }
+    if (!filename) continue
+    // Re-publishing a snapshot must address the same original, even if a
+    // supplied display name has a different extension.
+    if (AttachmentStore.extensionFor(stored.mime, filename) !== path.extname(location.name).slice(1)) return stored
+    return { ...stored, filename }
+  }
+  return stored
+}
+
 async function readSnapshot(ctx: Tool.Context, input: {
   files: ReturnType<typeof executionFiles>
   filepath: string
@@ -315,9 +339,7 @@ export const ReadTool = Tool.define("read", {
           continue
         }
 
-        const original = viaAttachment
-          ? await AttachmentStore.readReference(viaAttachment.projectID, viaAttachment.name)
-          : undefined
+        const original = await readAttachmentReference(ctx, viaAttachment)
         const entryTitle = original
           ? (original.filename ?? AttachmentStore.displayFilename(original))
           : path.relative(Instance.worktree, filepath)
@@ -499,13 +521,8 @@ export const ReadTool = Tool.define("read", {
       }
     }
 
-    const original = viaAttachment
-      ? await AttachmentStore.readReference(viaAttachment.projectID, viaAttachment.name)
-      : undefined
-    if (original) {
-      const reference = original
-      title = reference.filename ?? AttachmentStore.displayFilename(reference)
-    }
+    const original = await readAttachmentReference(ctx, viaAttachment)
+    if (original) title = original.filename ?? AttachmentStore.displayFilename(original)
     const source = {
       path: filepath,
       title,

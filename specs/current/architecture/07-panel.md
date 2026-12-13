@@ -445,10 +445,16 @@ Structured inline tool attachments carry their declared original filename into
 first canonical materialization, using the same byte store. String-only binary
 output retains its anonymous publication contract; existing canonical receipts
 and caller-owned display aliases keep their separate provenance meanings.
-Read sources resolved from canonical attachments carry origin=attachment and
-the exact original filename from AttachmentStore metadata, including Unicode and
-punctuation. Only unnamed uploads use the existing generated-name policy;
-staging-filename safety rules do not filter display labels. URL,
+Read sources resolved from canonical attachments carry origin=attachment. The
+latest visible user message in the same session that indexes this exact project
+URL may identify a single upload name, including Unicode and punctuation. The
+declared media type and storage extension must agree with the published blob.
+Single and batch reads use that name for the source, snapshot, image result
+and named download. If the message identifies several names for the same URL
+or the upload cannot be identified, the stored reference is authoritative.
+The original publication metadata is immutable. Only unnamed uploads use the
+existing generated-name policy. Staging-filename safety rules do not filter
+display labels. URL,
 shorthand and the current Project store's physical blob paths use that same
 authority; metadata is read after physical-path permission admission. The store
 recognizes its own database-scoped directory and blob names, not arbitrary hash
