@@ -137,13 +137,39 @@ export function assertDesktopPointAllowed(
   assertWindowAllowed({ pid: hit.pid, appName: hit.app_name, title: hit.title }, config, selfPids)
 }
 
-function intersectionArea(a: WindowBounds, b: WindowBounds): number {
+interface ClippedArea {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+function intersection(a: WindowBounds, b: WindowBounds): ClippedArea | undefined {
   const x1 = Math.max(a.x, b.x)
   const y1 = Math.max(a.y, b.y)
   const x2 = Math.min(a.x + a.width, b.x + b.width)
   const y2 = Math.min(a.y + a.height, b.y + b.height)
-  if (x2 <= x1 || y2 <= y1) return 0
-  return (x2 - x1) * (y2 - y1)
+  if (x2 <= x1 || y2 <= y1) return
+  return { x1, y1, x2, y2 }
+}
+
+// Between consecutive x edges the same rectangles are present. Merge their
+// vertical spans so overlapping windows only contribute each pixel once.
+function coveredArea(rectangles: ClippedArea[]): number {
+  const edges = [...new Set(rectangles.flatMap(({ x1, x2 }) => [x1, x2]))].sort((a, b) => a - b)
+  rectangles.sort((a, b) => a.y1 - b.y1)
+  let area = 0
+  for (let i = 1; i < edges.length; i++) {
+    const left = edges[i - 1]!
+    const right = edges[i]!
+    let bottom = -Infinity
+    for (const rect of rectangles) {
+      if (rect.x1 >= right || rect.x2 <= left || rect.y2 <= bottom) continue
+      area += (right - left) * (rect.y2 - Math.max(rect.y1, bottom))
+      bottom = rect.y2
+    }
+  }
+  return area
 }
 
 export interface WindowOcclusionReport {
@@ -161,15 +187,15 @@ export function computeWindowOcclusion(
   }
   const targetArea = Math.max(1, target.bounds.width * target.bounds.height)
   const covering: WindowOcclusionReport["covering_windows"] = []
-  let coveredArea = 0
+  const rectangles: ClippedArea[] = []
 
   for (const candidate of allWindows) {
     if (candidate.window_id === target.window_id) continue
     if (candidate.minimized || !candidate.is_on_screen) continue
     if (candidate.z_index >= target.z_index) continue
-    const overlap = intersectionArea(target.bounds, candidate.bounds)
-    if (overlap > 0) {
-      coveredArea += overlap
+    const overlap = intersection(target.bounds, candidate.bounds)
+    if (overlap) {
+      rectangles.push(overlap)
       covering.push({
         window_id: candidate.window_id,
         pid: candidate.pid,
@@ -180,7 +206,7 @@ export function computeWindowOcclusion(
     }
   }
 
-  const ratio = Math.min(1, Number((coveredArea / targetArea).toFixed(3)))
+  const ratio = Math.min(1, Number((coveredArea(rectangles) / targetArea).toFixed(3)))
   const state: WindowOcclusionReport["state"] = ratio >= 0.85 ? "occluded" : ratio > 0.05 ? "partial" : "clear"
   return { state, covered_ratio: ratio, covering_windows: covering }
 }

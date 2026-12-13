@@ -181,6 +181,41 @@ describe("Desktop execution lifetime", () => {
     }
   }
 
+  function minimize(backend: ComputerBackend) {
+    const list = backend.listWindows
+    const read = backend.getWindowState
+    backend.listWindows = async () => (await list()).map((row) => ({ ...row, minimized: true, is_on_screen: false }))
+    backend.getWindowState = async () => ({ ...target, app_name: "Editor", title: "Document", elements: [], tree_markdown: "" })
+    return () => { backend.getWindowState = read }
+  }
+
+  test("minimized targets require usable observation data before publishing a snapshot", async () => {
+    const { service, backend, request, observe } = await attached()
+    const restoreControls = minimize(backend)
+    await expect(observe()).rejects.toMatchObject({ code: "COMPUTER_TARGET_OCCLUDED", details: { minimized: true } })
+    expect(service.statusForConversation(owner)).toMatchObject({ freshObservationRequired: true })
+    await expect(service.act(owner, request, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    restoreControls()
+    expect((await observe()).snapshot_kind).toBe("full")
+  })
+
+  test("an unavailable readback reports the completed action and a separate observation error", async () => {
+    const { service, backend, request } = await attached()
+    const dispatch = backend.executeAction
+    backend.executeAction = async (input) => {
+      const receipt = await dispatch(input)
+      minimize(backend)
+      return receipt
+    }
+    const result = await service.act(owner, { ...request, return_observe: "screenshot" }, options)
+    expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
+      ok: true,
+      completed_actions: [{ index: 0, kind: "set_value" }],
+      observe_error: { code: "COMPUTER_TARGET_OCCLUDED" },
+    })
+    expect(service.statusForConversation(owner)).toMatchObject({ freshObservationRequired: true })
+  })
+
   test("handoff during target enumeration retires the old group before its first dispatch", async () => {
     const { service, backend, request, observe } = await attached()
     const wait = holdNext(backend.listWindows)
@@ -406,6 +441,12 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
 
     expect(computeWindowOcclusion(target, [target])).toMatchObject({ state: "clear", covered_ratio: 0 })
     expect(computeWindowOcclusion(target, [target, partialCover])).toMatchObject({ state: "partial", covered_ratio: 0.5 })
+    const overlapping = { ...partialCover, window_id: 13, bounds: { x: 50, y: -50, width: 100, height: 200 } }
+    expect(computeWindowOcclusion(target, [target, partialCover, overlapping])).toMatchObject({
+      state: "partial", covered_ratio: 0.688, covering_windows: [{ window_id: 11 }, { window_id: 13 }],
+    })
+    expect(computeWindowOcclusion(target, [partialCover, { ...partialCover, window_id: 14 }]))
+      .toMatchObject({ state: "partial", covered_ratio: 0.5 })
     expect(computeWindowOcclusion(target, [target, fullCover])).toMatchObject({ state: "occluded", covered_ratio: 1 })
 
     const prev = ["line1", "line2", "line3", "line4", "line5"].join("\n")

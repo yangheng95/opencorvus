@@ -34,7 +34,7 @@ import {
   evaluateWindowPolicy,
   wrapUntrustedDesktopContent,
 } from "./safety"
-import { NativeCuaComputerBackend, type ComputerBackend } from "./backend"
+import { NativeCuaComputerBackend, type ComputerBackend, type RawWindowRecord, type RawWindowState } from "./backend"
 
 export interface ComputerOwnershipStatus {
   sessionId: string
@@ -171,10 +171,31 @@ export class ComputerUseService {
 
   private revoke(entry: ComputerSessionEntry, message: string): void {
     entry.abortController.abort(new ComputerUseError("COMPUTER_RUN_REVOKED", message))
+    this.invalidateObservations(entry)
+  }
+
+  private invalidateObservations(entry: ComputerSessionEntry): void {
     entry.latestSnapshotId = undefined
     entry.latestDesktopObservation = undefined
     entry.latestWindowSnapshots.clear()
     entry.freshObservationRequired = true
+  }
+
+  private validateWindowObservation(
+    entry: ComputerSessionEntry,
+    target: RawWindowRecord | undefined,
+    state: RawWindowState,
+  ): void {
+    // Some apps expose background controls even while minimized. An empty
+    // filtered search in a visible window is also a legitimate result.
+    if (state.elements.length || state.screenshotBase64 || !target || (target.is_on_screen && !target.minimized)) return
+    this.invalidateObservations(entry)
+    const visibility = target.minimized ? "minimized" : "off screen"
+    throw new ComputerUseError(
+      "COMPUTER_TARGET_OCCLUDED",
+      `The target window is ${visibility}. No controls or screenshot were available. Observe it again when visible.`,
+      { pid: target.pid, window_id: target.window_id, minimized: target.minimized, is_on_screen: target.is_on_screen },
+    )
   }
 
   private recordOwnershipEvent(entry: ComputerSessionEntry): void {
@@ -519,6 +540,7 @@ export class ComputerUseService {
       const appName = state.app_name || targetWindow?.app_name || "unknown"
       const title = state.title || targetWindow?.title || ""
       assertWindowAllowed({ pid: params.pid, appName, title }, config)
+      this.validateWindowObservation(entry, targetWindow, state)
 
       const occlusion = targetWindow
         ? computeWindowOcclusion(targetWindow, discovered)
@@ -705,6 +727,7 @@ export class ComputerUseService {
       if (hasDesktopAction) entry.latestDesktopObservation = undefined
 
       let postObserveHeader: Record<string, unknown> | undefined
+      let postObserveError: { code: string; message: string } | undefined
       let postObserveBody = ""
       let postObserveAttachment:
         | { type: "file"; mime: string; filename: string; url: string }
@@ -720,6 +743,12 @@ export class ComputerUseService {
             includeScreenshot: params.return_observe === "screenshot",
           })
           signal.throwIfAborted()
+          if (!postState.elements.length && !postState.screenshotBase64) {
+            const windows = await this.backend.listWindows({ pid: target.pid })
+            signal.throwIfAborted()
+            const current = windows.find((win) => win.pid === target.pid && win.window_id === target.windowId)
+            this.validateWindowObservation(entry, current, postState)
+          }
           const key = windowKey(target.pid, target.windowId)
           const previous = entry.latestWindowSnapshots.get(key)
           const diffResult = computeAxTreeDiff(previous?.treeMarkdown, postState.tree_markdown, {
@@ -764,8 +793,13 @@ export class ComputerUseService {
             kind: `ax_${diffResult.kind}`,
             body: diffResult.content,
           })
-        } catch {
-          // Best-effort post-action observation; action receipt stays truthful even if the window closed
+        } catch (error) {
+          if (!signal.aborted) {
+            // A failed readback must not turn an already dispatched action into a retry.
+            this.invalidateObservations(entry)
+            const failure = normalizeComputerError(error)
+            postObserveError = { code: failure.code, message: failure.message }
+          }
         }
       }
 
@@ -775,6 +809,7 @@ export class ComputerUseService {
         completed_actions: completed,
         ...(failed ? { failed_action: failed } : {}),
         ...(postObserveHeader ? { observe: postObserveHeader } : {}),
+        ...(postObserveError ? { observe_error: postObserveError } : {}),
       }
       const output = postObserveBody
         ? `${JSON.stringify(receipt, null, 2)}\n\n${postObserveBody}`
@@ -792,6 +827,7 @@ export class ComputerUseService {
             ...this.toStatus(entry),
             completedCount: completed.length,
             ...(postObserveHeader ? { snapshotId: postObserveHeader.snapshot_id } : {}),
+            ...(postObserveError ? { observeError: postObserveError } : {}),
             ...(failed ? { failed } : {}),
           },
         },
