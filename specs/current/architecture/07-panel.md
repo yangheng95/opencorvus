@@ -5299,11 +5299,13 @@ While Side Chat is visible, the main conversation defers its automatic
 question and permission dialogs so that both columns keep their inline
 controls available. Leaving Side Chat restores the oldest eligible pending
 dialog with its existing draft and dismissal state.
-An explicit buffer also keeps directional scroll/idle overscan changes
-from repeatedly rebuilding offscreen Markdown during streaming pauses. Focused
-controls and a pending history restoration keep their existing mounted-item
-pins. The buffer owns neither a second follow state nor a scroll writer;
-Session, Task, and Mission use the same Conversation policy.
+The main list maps its four-card pixel buffer on each side of the viewport
+to item indexes using Virtua's measured geometry on scroll and layout changes.
+These indexes join the existing focus and history pins in keepMounted.
+Virtua owns the visible range with its directional extra buffer disabled.
+Changing scroll direction or viewport height therefore keeps nearby readers
+mounted across scrolling and idle frames. Session, Task and Mission share this
+policy and the existing follow controller remains the sole scroll writer.
 
 Agent list/detail visibility is local presentation state; it does not own
 Session identity. Returning to the list or choosing another Session is an

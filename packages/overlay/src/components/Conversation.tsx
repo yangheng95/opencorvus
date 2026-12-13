@@ -263,11 +263,29 @@ function VirtualizedConversationCards(props: {
     return { itemID: topLevelID, cardID, transcriptTarget: false }
   }
 
+  // Virtua drops the trailing buffer while scrolling. A resize at the live
+  // edge would then retire a nearby delivery and remeasure its loading state.
+  // Keep both sides of the same pixel budget using the list's own geometry.
+  const [bufferedRange, setBufferedRange] = createSignal<readonly [number, number]>([0, -1], {
+    equals: (a, b) => a[0] === b[0] && a[1] === b[1],
+  })
+  function syncBufferedRange() {
+    const list = virtualizer
+    if (!list || !list.viewportSize || !list.scrollSize) return
+    const top = Math.max(0, list.scrollOffset)
+    setBufferedRange([
+      list.findItemIndex(Math.max(0, top - VIRTUAL_BUFFER_PIXELS)),
+      list.findItemIndex(top + list.viewportSize + VIRTUAL_BUFFER_PIXELS),
+    ])
+  }
+
   const pinnedIndexes = createMemo(() => {
     const pinID = props.pinnedCardID()
     const ids = order()
     const target = pinID ? scrollTarget(pinID) : null
     const indexes = new Set<number>()
+    const [first, last] = bufferedRange()
+    for (let i = Math.max(0, first); i <= last && i < ids.length; i++) indexes.add(i)
     for (const itemID of [target?.itemID, focusedItemID()]) {
       const index = itemID ? ids.indexOf(itemID) : -1
       if (index >= 0) indexes.add(index)
@@ -290,6 +308,7 @@ function VirtualizedConversationCards(props: {
   }
 
   function convergeMeasuredContent(): void {
+    syncBufferedRange()
     props.onMeasuredContentChanged()
   }
 
@@ -424,7 +443,10 @@ function VirtualizedConversationCards(props: {
       {() => {
         let ownedHandle: VirtualizerHandle | undefined
         onCleanup(() => {
-          if (virtualizer === ownedHandle) virtualizer = undefined
+          if (virtualizer === ownedHandle) {
+            virtualizer = undefined
+            setBufferedRange([0, -1])
+          }
         })
         return (
           <Virtualizer
@@ -439,7 +461,8 @@ function VirtualizedConversationCards(props: {
             }}
             data={order()}
             scrollRef={props.container}
-            bufferSize={VIRTUAL_BUFFER_PIXELS}
+            bufferSize={0}
+            onScroll={syncBufferedRange}
             itemSize={ESTIMATED_CARD_HEIGHT}
             keepMounted={pinnedIndexes()}
             as={VirtualWindowShell}
