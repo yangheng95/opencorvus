@@ -9,6 +9,7 @@ import { Bus } from "../bus"
 import { FileTime } from "../file/time"
 import { Instance } from "../project/instance"
 import { Snapshot } from "@/snapshot"
+import { replaceExact } from "@/util/replace-exact"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { EffectiveConfig } from "@/config/effective"
@@ -155,7 +156,7 @@ export const EditTool = Tool.define("edit", {
         const old = convertToLineEnding(normalizeLineEndings(hunk.oldString), ending)
         const next = convertToLineEnding(normalizeLineEndings(hunk.newString), ending)
         try {
-          working = replace(working, old, next, hunk.replaceAll)
+          working = replaceExact(working, old, next, hunk.replaceAll)
         } catch (error) {
           if (hasBatchEdits) {
             const detail = error instanceof Error ? error.message : String(error)
@@ -297,23 +298,4 @@ export function trimDiff(diff: string): string {
   })
 
   return trimmedLines.join("\n")
-}
-
-export function replace(content: string, oldString: string, newString: string, replaceAll = false): string {
-  if (oldString === newString) {
-    throw new Error("No changes to apply: oldString and newString are identical.")
-  }
-
-  const index = content.indexOf(oldString)
-  if (index === -1 || !oldString) {
-    throw new Error(
-      "Could not find oldString in the file. Read the file to verify the exact lines and surrounding context.",
-    )
-  }
-  // A string replacement template would interpret $&, $$ and related sequences.
-  if (replaceAll) return content.replaceAll(oldString, () => newString)
-  if (content.lastIndexOf(oldString) !== index) {
-    throw new Error("Found multiple matches for oldString. Provide more surrounding context to make the match unique.")
-  }
-  return content.substring(0, index) + newString + content.substring(index + oldString.length)
 }

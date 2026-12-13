@@ -1448,6 +1448,39 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
             content: original.content, revision: 2, pendingCount: 0, status: "idle", tokenCount: original.tokenCount,
           })
+          const correction = "Correct the limit to 8,500 and retain the label 𠮷野 $&."
+          await Session.persistMessage(userMessage(
+            session.id, correction, 20_004,
+            ProjectMemory.userInputExtra({ surface: "test.organizer", literalText: correction }),
+          ))
+          const batch = ProjectMemory.pending(Instance.project.id).map((entry) => entry.occurrenceID)
+          const edit = (oldString: string) => JSON.stringify({
+            baseRevision: 2,
+            coveredOccurrenceIDs: batch,
+            disposition: "edited",
+            edits: [
+              { oldString: "10,000", newString: "8,500" },
+              { oldString, newString: "8,500 estimated tokens.\n\nLabel: 𠮷野 $&" },
+            ],
+          })
+          for (const [anchor, reason] of [
+            ["Project context", "Found multiple matches"],
+            ["absent passage", "Could not find oldString"],
+          ] as const) {
+            candidate = edit(anchor)
+            await expect(ProjectMemoryOrganizer.run()).rejects.toThrow(reason)
+            expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
+              content: original.content, revision: 2, pendingCount: 1, status: "retry_wait",
+            })
+          }
+          candidate = edit("8,500 estimated tokens.")
+          expect(await ProjectMemoryOrganizer.run()).toMatchObject({
+            status: "idle", revision: 3, coveredOccurrenceIDs: batch,
+          })
+          expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
+            content: "# Project context\n\nThe dedicated Memory Organizer maintains complete intended meaning rather than a quotation ledger. Project context is capped at 8,500 estimated tokens.\n\nLabel: 𠮷野 $&\n",
+            revision: 3, pendingCount: 0, status: "idle",
+          })
           automaticDrain[Symbol.dispose]()
           Bus.resumeDurablePublications()
           await waitFor(() => Bus.TestHooks.outbox().length === 0, "Organizer publication receipt did not settle")

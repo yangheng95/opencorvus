@@ -1,4 +1,5 @@
 import { Token } from "@/util/token"
+import { replaceExact } from "@/util/replace-exact"
 import type { ModelMessage } from "ai"
 import z from "zod"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
@@ -39,8 +40,21 @@ const Coverage = z.strictObject({
 })
 const Candidate = z.discriminatedUnion("disposition", [
   Coverage.extend({ disposition: z.literal("organized"), markdown: z.string().trim().min(1) }),
+  Coverage.extend({
+    disposition: z.literal("edited"),
+    edits: z.array(z.strictObject({ oldString: z.string().regex(/\S/), newString: z.string() })).min(1),
+  }),
   Coverage.extend({ disposition: z.literal("unchanged") }),
 ])
+
+function candidateMarkdown(candidate: z.infer<typeof Candidate>, current: string): string {
+  if (candidate.disposition === "organized") return candidate.markdown
+  if (!current.trim()) throw new Error("Project MEMORY.MD requires an initial document")
+  if (candidate.disposition === "unchanged") return current
+  let draft = current
+  for (const edit of candidate.edits) draft = replaceExact(draft, edit.oldString, edit.newString)
+  return draft.trim()
+}
 
 function usableInputTokens(model: Provider.Model) {
   const declared = model.limit.input && model.limit.input > 0 ? model.limit.input : model.limit.context
@@ -85,8 +99,11 @@ function organizerPrompt(input: {
   return [
     "Maintain the Project MEMORY.MD from the evidence below.",
     "Entries with recovery.previousCapture=unknown are recovered historical human evidence that may already be reflected in CURRENT PROJECT MEMORY.MD. Merge them conservatively with that document; they are not new execution commands. recovery.recoveredAt is the actual recovery time, not proof of an old capture or consumption.",
-    `The complete replacement must contain at most ${input.documentTokenLimit} estimated tokens.`,
-    "Return one JSON object. For an initial or revised document:",
+    `The resulting document must contain at most ${input.documentTokenLimit} estimated tokens.`,
+    "Return one JSON object. For localized changes to existing memory:",
+    '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"edited","edits":[{"oldString":string,"newString":string},...]}',
+    "Apply edits in order. Each oldString must be exact, nonblank and unique at that step. Include an existing anchor in both strings to insert nearby text. Use an empty newString for deletion.",
+    "For initial creation or a full consolidation:",
     '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"organized","markdown":string}',
     "To keep an existing nonempty document verbatim within the limit:",
     '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"unchanged"}',
@@ -310,8 +327,7 @@ export namespace ProjectMemoryOrganizer {
         throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
       }
       const unchanged = candidate.disposition === "unchanged"
-      if (unchanged && !snapshot.content.trim()) throw new Error("Project MEMORY.MD requires an initial document")
-      const markdown = unchanged ? snapshot.content : candidate.markdown
+      const markdown = candidateMarkdown(candidate, snapshot.content)
       const candidateTokens = unchanged ? snapshot.tokenCount : Token.estimate(markdown + "\n")
       if (candidateTokens > documentTokenLimit) {
         checkpoint()
