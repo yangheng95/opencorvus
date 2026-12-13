@@ -434,6 +434,13 @@ their own output bounds. Task image/PDF/ZIP signature guidance and specialized m
 their roles. Literal backslash escapes, numeric zero and the word NUL are original
 text; the host neither strips control bytes nor invents replacement file content.
 
+A native browser or computer screenshot in an expanded tool result uses the
+same authenticated FilePart thumbnail as other image attachments. Its caption
+identifies the capture kind, occurrence filename and available page or window
+facts. Page addresses are shown once. Opening a thumbnail uses its canonical
+original, and a failed rendition exposes the shared localized retry action.
+The raw input and output remain independently readable and copyable.
+
 Structured inline tool attachments carry their declared original filename into
 first canonical materialization, using the same byte store. String-only binary
 output retains its anonymous publication contract; existing canonical receipts

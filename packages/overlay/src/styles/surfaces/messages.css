@@ -346,47 +346,48 @@
   color: var(--text-muted);
 }
 
-.msg-browser-evidence {
-  margin: var(--ui-gap-sm) 0 var(--ui-gap-md) 0;
-  display: grid;
-  grid-template-columns: minmax(calc(120px * var(--ui-scale)), calc(220px * var(--ui-scale))) minmax(0, 1fr);
-  gap: var(--ui-gap-lg);
-  align-items: start;
-}
-
-.msg-browser-evidence__image {
-  width: auto;
-  height: auto;
-  max-width: 100%;
-  max-height: calc(160px * var(--ui-scale));
-  object-fit: contain;
-  border-radius: var(--oc-radius-soft);
-  border: var(--oc-border-width) solid color-mix(in srgb, var(--text-muted) 18%, transparent);
-  background: var(--surface-inset);
-}
-
-.msg-browser-evidence__trigger {
-  justify-self: start;
-  align-self: start;
-}
-
-.msg-browser-evidence__meta {
+.msg-tool-evidence {
   min-width: 0;
-  display: grid;
-  gap: var(--ui-gap-xs);
-  color: var(--text);
-  font-size: var(--ui-font-body);
-  line-height: var(--ui-line-height-tight);
+  margin: var(--ui-gap-md) 0;
 }
 
-.msg-browser-evidence__title {
+.msg-tool-evidence[data-capture="true"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-gap-lg);
+  padding: var(--ui-gap-md);
+  background: var(--surface-inset);
+  border: var(--oc-border-width) solid var(--border);
+  border-radius: var(--oc-radius-soft);
+}
+
+.msg-tool-evidence__meta {
+  flex: 1 1 calc(180px * var(--ui-scale));
+  display: grid;
+  min-width: 0;
+  gap: var(--ui-gap-xs);
+  color: var(--text-soft);
+  line-height: var(--ui-line-height-tight);
+  font-size: var(--ui-font-body);
+  overflow-wrap: anywhere;
+}
+
+.msg-tool-evidence__kind {
+  font-size: var(--ui-font-caption);
+  color: var(--text-muted);
   font-weight: var(--ui-font-weight-strong);
 }
 
-.msg-browser-evidence__url,
-.msg-browser-evidence__facts {
+.msg-tool-evidence__name {
+  color: var(--text);
+  font-weight: var(--ui-font-weight-strong);
+}
+
+.msg-tool-evidence__facts {
   color: var(--text-muted);
-  overflow-wrap: anywhere;
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 .msg-tool-attachments {

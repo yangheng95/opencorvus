@@ -563,16 +563,17 @@
 }
 
 .msg-image-attachment {
+  --msg-image-available: 100%;
   display: flex;
   flex: 0 0 auto;
   min-width: min(100%, calc(96px * var(--ui-scale)));
-  max-width: 100%;
+  max-width: min(var(--msg-image-available), calc(176px * var(--ui-scale)));
   margin: 0;
 }
 
 @container message-images (width >= 18em) {
   .chat-bubble__image-strip > .msg-image-attachment:not(:only-child) {
-    max-width: calc((100% - var(--ui-gap-md)) / 2);
+    --msg-image-available: calc((100% - var(--ui-gap-md)) / 2);
   }
 }
 
@@ -586,7 +587,7 @@
 
   width: fit-content;
   min-width: min(100%, calc(96px * var(--ui-scale)));
-  max-width: min(100%, calc(176px * var(--ui-scale)));
+  max-width: 100%;
   height: calc(96px * var(--ui-scale));
   overflow: hidden;
   border-radius: var(--oc-radius-soft);

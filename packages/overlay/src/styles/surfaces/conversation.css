@@ -4048,7 +4048,7 @@
   gap: var(--ui-gap-xs);
   padding: var(--ui-gap-sm) var(--ui-gap-md);
   border-radius: var(--oc-radius-soft);
-  background: var(--surface-subtle, var(--surface));
+  background: var(--surface);
   min-width: 0;
 }
 
@@ -4099,7 +4099,7 @@
   position: absolute;
   right: var(--ui-gap-sm);
   bottom: var(--ui-gap-sm);
-  padding: calc(2px * var(--ui-scale)) var(--ui-gap-sm);
+  padding: var(--ui-gap-3xs) var(--ui-gap-sm);
   border-radius: var(--oc-radius-soft);
   background: color-mix(in srgb, var(--surface) 84%, transparent);
   color: var(--text-muted);

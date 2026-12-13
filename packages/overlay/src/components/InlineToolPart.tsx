@@ -19,20 +19,16 @@ import { extToLang, renderCodeBlock } from "../utils/markdown"
 import { toolAttachments } from "../utils/message-part"
 import { boardStore, selectedConversationDirectory } from "../store/board"
 import { TodoListPart, extractTodos } from "./TodoListPart"
-import { FilePart } from "./FilePart"
+import { FilePart, isImageFilePart } from "./FilePart"
 import { toolFileChangesFromState, type ToolFileChange } from "../utils/tool-file-changes"
 import { STREAMING_ACTIVE_TEXT_LIMIT, visibleStreamingText } from "./text-part-model"
 import {
   captureApiAuthority,
   isApiAuthorityCurrent,
-  fetchResourceAsObjectUrl,
-  peekResourceObjectUrl,
-  resolveResourceUrl,
 } from "../services/api"
 import { readToolPart } from "../services/tool-part"
 import { fileEditorReserved, openSourceFileEditor } from "../services/file-workbench"
 import { formatErrorDetails } from "../services/diagnostics"
-import { PreviewableImage } from "./ImagePreview"
 import { Icon } from "./ui/Icon"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
@@ -61,37 +57,6 @@ function hasToolPayloadValue(value: unknown): boolean {
   return true
 }
 
-function BrowserEvidenceImage(props: { url: string; alt: string }) {
-  const authed = () => props.url.startsWith("/")
-  const [objectUrl] = createResource(
-    () => (authed() ? { url: props.url, authority: captureApiAuthority() } : null),
-    (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
-    { initialValue: authed() ? (peekResourceObjectUrl(props.url) ?? null) : null },
-  )
-  const resolved = () => (authed() ? !objectUrl.loading && objectUrl() : resolveResourceUrl(props.url))
-
-  return (
-    <Show when={!objectUrl.error}>
-      <Show when={resolved()}>
-        {(src) => (
-          <PreviewableImage
-            src={src()}
-            resourceUrl={authed() ? props.url : undefined}
-            imageClass="msg-browser-evidence__image"
-            triggerClass="msg-browser-evidence__trigger"
-            alt={props.alt}
-          />
-        )}
-      </Show>
-    </Show>
-  )
-}
-
-function browserEvidenceAlt(evidence: { title: string; url: string; viewport: string }): string {
-  const label = evidence.title || evidence.url || evidence.viewport
-  return label ? t("tool.browser_observation_alt_with_label", { label }) : t("tool.browser_observation_alt")
-}
-
 function firstString(...values: unknown[]): string {
   for (const value of values) {
     if (typeof value === "string" && value.trim()) return value.trim()
@@ -107,19 +72,11 @@ type ToolAttachment = {
   filename?: string
 }
 
-function browserEvidenceScreenshotUrlFromState(state: Record<string, any>): string {
-  const metadata = isRecord(state.metadata) ? state.metadata : {}
-  const browser = isRecord(metadata.browser) ? metadata.browser : {}
-  const screenshot = isRecord(browser.screenshot) ? browser.screenshot : {}
-  return firstString(screenshot.attachmentUrl)
-}
-
-function visibleToolAttachments(part: any, browserScreenshotUrl = ""): ToolAttachment[] {
+function visibleToolAttachments(part: any): ToolAttachment[] {
   return toolAttachments(part).flatMap((attachment: unknown): ToolAttachment[] => {
     if (!isRecord(attachment)) return []
     const url = firstString(attachment.url)
     if (!url) return []
-    if (browserScreenshotUrl && url === browserScreenshotUrl) return []
     const mime = firstString(attachment.mime)
     const mediaType = firstString(attachment.mediaType)
     const filename = firstString(attachment.filename, attachment.name)
@@ -376,39 +333,44 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     const changes = toolFileChangesFromState(state(), selectedConversationDirectory(), context)
     return changes.length > 0 ? changes : null
   })
-  const browserEvidenceScreenshotUrl = createMemo(() =>
-    status() === "completed" ? browserEvidenceScreenshotUrlFromState(state()) : "",
-  )
-  const attachments = createMemo(() =>
-    status() === "completed" ? visibleToolAttachments(part(), browserEvidenceScreenshotUrl()) : [],
-  )
-  const showStructuredOutput = createMemo(() => (toolDiffs()?.length ?? 0) > 0)
-  const browserEvidence = createMemo(() => {
-    if (status() !== "completed") return null
+  const attachments = createMemo(() => status() === "completed" ? visibleToolAttachments(part()) : [])
+  const evidence = createMemo(() => {
+    if (status() !== "completed") return
     const metadata = isRecord(state().metadata) ? state().metadata : {}
-    const browser = isRecord(metadata.browser) ? metadata.browser : null
-    if (!browser) return null
-    const viewport = isRecord(browser.viewport) ? browser.viewport : {}
-    const diagnostics = isRecord(browser.diagnostics) ? browser.diagnostics : {}
-    const diagnosticText = [
-      ["console", diagnostics.consoleErrors],
-      ["page", diagnostics.pageErrors],
-      ["network", diagnostics.failedRequests],
-      ["http", diagnostics.httpErrors],
-    ]
-      .flatMap(([label, value]) => (typeof value === "number" && value > 0 ? [`${label} ${value}`] : []))
-      .join(" · ")
-    return {
-      url: typeof browser.url === "string" ? browser.url : "",
-      title: typeof browser.title === "string" ? browser.title : "",
-      viewport:
-        typeof viewport.width === "number" && typeof viewport.height === "number"
-          ? `${viewport.width}x${viewport.height}`
-          : "",
-      screenshotUrl: browserEvidenceScreenshotUrl(),
-      diagnosticText,
-    }
+    const browser = isRecord(metadata.browser) ? metadata.browser : undefined
+    const computer = isRecord(metadata.computer) ? metadata.computer : undefined
+    const image = browser
+      ? attachments().find((file) => file.url === browser.screenshot?.attachmentUrl && isImageFilePart(file))
+      : computer ? attachments().find(isImageFilePart) : undefined
+    if (!browser && !image) return
+
+    const target = computer?.activeTarget
+    const label = browser ? t("tool.capture.browser")
+      : computer?.mode === "zoom" ? t("tool.capture.region")
+      : computer?.mode === "desktop" ? t("tool.capture.desktop")
+      : t("tool.capture.window")
+    const location = browser
+      ? firstString(browser.url)
+      : firstString(target?.title, target?.appName)
+    const title = firstString(browser?.title)
+    const size = browser?.screenshot ?? browser?.viewport ?? computer
+    const format = new Intl.NumberFormat(localeTag())
+    const dimensions = typeof size?.width === "number" && typeof size?.height === "number"
+      ? `${format.format(size.width)} × ${format.format(size.height)} px`
+      : ""
+    const diagnostics = browser?.diagnostics
+    const facts = [
+      dimensions,
+      diagnostics?.consoleErrors > 0 && t("tool.capture.console", { count: format.format(diagnostics.consoleErrors) }),
+      diagnostics?.pageErrors > 0 && t("tool.capture.page", { count: format.format(diagnostics.pageErrors) }),
+      diagnostics?.failedRequests > 0 && t("tool.capture.network", { count: format.format(diagnostics.failedRequests) }),
+      diagnostics?.httpErrors > 0 && t("tool.capture.http", { count: format.format(diagnostics.httpErrors) }),
+    ].filter(Boolean).join(" · ")
+    if (!image && !location && !title && !facts) return
+    return { image, label, location, title: title === location ? "" : title, facts }
   })
+  const otherAttachments = createMemo(() => attachments().filter((file) => file !== evidence()?.image))
+  const showStructuredOutput = createMemo(() => (toolDiffs()?.length ?? 0) > 0)
   const browserLiveView = createMemo(() => {
     if (status() !== "completed" || key() !== "browsersession") return null
     const metadata = isRecord(state().metadata) ? state().metadata : {}
@@ -469,7 +431,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
         codeResult() ||
         readView()?.note ||
         readView()?.reminder ||
-        browserEvidence() ||
+        evidence() ||
         browserLiveView() ||
         computerControl() ||
         attachments().length > 0 ||
@@ -714,23 +676,25 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     </Show>
                   </section>
                 </Show>
-                <Show when={browserEvidence()}>
-                  {(evidence) => (
-                    <section class="msg-browser-evidence">
-                      <Show when={evidence().screenshotUrl}>
-                        <BrowserEvidenceImage url={evidence().screenshotUrl} alt={browserEvidenceAlt(evidence())} />
+                <Show when={evidence()}>
+                  {(result) => (
+                    <section class="msg-tool-evidence" data-capture={result().image ? "true" : "false"}>
+                      <Show when={result().image}>
+                        {(image) => <FilePart part={image()} presentation="thumbnail" />}
                       </Show>
-                      <div class="msg-browser-evidence__meta">
-                        <Show when={evidence().title || evidence().url}>
-                          <div class="msg-browser-evidence__title">{evidence().title || evidence().url}</div>
+                      <div class="msg-tool-evidence__meta">
+                        <Show when={result().image}>
+                          <div class="msg-tool-evidence__kind">{result().label}</div>
+                          <div class="msg-tool-evidence__name">{result().image?.filename}</div>
                         </Show>
-                        <Show when={evidence().url}>
-                          <div class="msg-browser-evidence__url">{evidence().url}</div>
+                        <Show when={result().title}>
+                          <div class="msg-tool-evidence__name">{result().title}</div>
                         </Show>
-                        <Show when={evidence().viewport || evidence().diagnosticText}>
-                          <div class="msg-browser-evidence__facts">
-                            {[evidence().viewport, evidence().diagnosticText].filter(Boolean).join(" · ")}
-                          </div>
+                        <Show when={result().location}>
+                          <div class="msg-tool-evidence__location">{result().location}</div>
+                        </Show>
+                        <Show when={result().facts}>
+                          <div class="msg-tool-evidence__facts">{result().facts}</div>
                         </Show>
                       </div>
                     </section>
@@ -738,9 +702,9 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                 </Show>
                 <Show when={browserLiveView()}>{(live) => <BrowserLiveViewSurface {...live()} />}</Show>
                 <Show when={computerControl()}>{(identity) => <ComputerControlSurface {...identity()} />}</Show>
-                <Show when={attachments().length > 0}>
+                <Show when={otherAttachments().length > 0}>
                   <section class="msg-tool-attachments">
-                    <For each={attachments()}>{(attachment) => <FilePart part={attachment} />}</For>
+                    <For each={otherAttachments()}>{(attachment) => <FilePart part={attachment} />}</For>
                   </section>
                 </Show>
                 <Show when={showPlainOutput()}>
