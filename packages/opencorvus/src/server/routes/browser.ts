@@ -2,7 +2,7 @@ import { Hono } from "hono"
 import { streamSSE } from "hono/streaming"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
-import { BrowserUseError } from "@/browser-use/protocol"
+import { BrowserUseError, type BrowserScreencastFrameEvent } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { badRequestBody, errors } from "../error"
 
@@ -114,22 +114,39 @@ export function BrowserRoutes() {
           return c.json(badRequestBody(`Browser session ${browserSessionID} not found`), 400)
         }
         return streamSSE(c, async (stream) => {
+          const done = Promise.withResolvers<void>()
           let closed = false
-          let finish!: () => void
-          const done = new Promise<void>((resolve) => {
-            finish = () => {
-              closed = true
-              resolve()
-            }
-          })
+          const finish = () => {
+            closed = true
+            done.resolve()
+          }
           stream.onAbort(finish)
-          const unsubscribe = await service.subscribeScreencast(browserSessionID, (frame) => {
-            if (closed) return
-            void stream.writeSSE({ event: "frame", data: JSON.stringify(frame) }).catch(finish)
-          }, finish)
+          // A late subscriber can receive the current frame immediately. Keep one
+          // latest frame while writing ready or waiting on a slow connection.
+          let pending: BrowserScreencastFrameEvent["payload"] | undefined
+          let writing = true
+          async function flush() {
+            writing = true
+            while (!closed && pending) {
+              const frame = pending
+              pending = undefined
+              await stream.writeSSE({ event: "frame", data: JSON.stringify(frame) })
+            }
+            writing = false
+          }
+          const unsubscribe = await service.subscribeScreencast(
+            browserSessionID,
+            (frame) => {
+              if (closed) return
+              pending = frame
+              if (!writing) void flush().catch(finish)
+            },
+            finish,
+          )
           try {
             if (!closed) await stream.writeSSE({ event: "ready", data: JSON.stringify(existing) })
-            await done
+            void flush().catch(finish)
+            await done.promise
           } finally {
             await unsubscribe()
           }

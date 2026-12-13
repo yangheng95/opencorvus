@@ -1334,11 +1334,12 @@ rejection 后会 best-effort clear 仍由自己 revision 拥有的 pending state
 Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/extension.ts`，`id: "builtin:browser-use"`）挂载，受声明式 `RuntimeProfileFeatures.browserUse`（`studio-full: true`、`cli-minimal: false`）与 `config.browser.enabled` 门控，已彻底删除遗留 `src/mcp/browser/*`（45 工具伪 MCP 包装）与 `opencorvus mcp browser` CLI 子命令。
 
 - **4 个正交原生工具**（均注册在 `GLOBAL_TOOL_IDS` / `codingGlobal`，默认在 Revision 0 进入零 Schema `deferredRoutineToolNames`，经 `capability_search` 单步激活）：
-  - `browser_session`（`open` / `tabs` / `new_tab` / `select` / `storage` / `status` / `close`）。指定 `tab_id` 关闭单页时，只要还有标签就保留同一会话、所有权和投屏订阅。投屏跟随会话的活动标签，共享采集和最近一帧，最后一名订阅者离开时释放。关闭会话或工作进程退出时结束相关订阅。
+  - `browser_session`（`open` / `tabs` / `new_tab` / `select` / `storage` / `status` / `close`）。无编号的 `status` 只返回本对话的会话编号、模式和控制权，指定 `session_id` 查询具体标签。`close` 指定 `tab_id` 时先验证身份，过期编号返回 `BROWSER_TAB_NOT_FOUND`。只要还有标签就保留会话、所有权和投屏订阅。
   - `browser_observe`（`snapshot` 官方 Playwright `page.ariaSnapshot({ mode: "ai" })` + `aria-ref=eN` + 增量 Diff / `text` / `diagnostics` / `perf` / `webmcp`，默认不回传截图，按需 `include_screenshot: true`）
   - `browser_act`（单次有序动作批处理 + `snapshot_id` 过期校验 `STALE_SNAPSHOT` + `aria-ref=eN` 优先定位 + 表单/对话框/上传下载/WebMCP 调用）
   - `browser_eval`（受控页面只读或可写 JavaScript 执行）
-- **单一常驻 Node.js Playwright Sidecar（`BrowserRuntimeHost`）**：在 Windows 上强制由 Node.js 托管（源码模式自动编译缓存 `worker-entry.ts`，发行包使用同路径 `browser-mcp-node/browser.mjs`），经 NDJSON-RPC 复用单一常驻工作进程并按 Conversation 严格隔离会话所有权；会话销毁时通过 `disposeConversation` 自动关闭对应上下文与页面。
+- **单一常驻 Node.js Playwright Sidecar（`BrowserRuntimeHost`）**：在 Windows 上强制由 Node.js 托管（源码模式自动编译缓存 `worker-entry.ts`，发行包使用 `browser-runtime-node/worker.mjs`），经 NDJSON-RPC 复用单一常驻工作进程并按 Conversation 严格隔离会话所有权；会话销毁时通过 `disposeConversation` 自动关闭对应上下文与页面。
+- **实时画面**跟随会话活动标签，共享采集和最新一帧。每位订阅者先收到 `ready`，再接收 `frame`。连接写入期间只保留一个最新待发帧。最后一名订阅者离开时释放采集，关闭会话或工作进程退出时结束相关订阅。
 - **显式浏览器身份边界（禁止跨身份静默降级）**：默认 `config.browser.mode = "isolated"`（干净临时配置、零个人凭据暴露、默认开启 SSRF/Loopback/私网/云元数据拦截与 Origin 白/黑名单，可经 `config.browser.allow_private_network` 显式放行本地开发服务）。操作者需复用已有 Chrome 登录态时显式选择 `attached_chrome`（读取 `DevToolsActivePort` 经 CDP 附着，仅操作自有 Page，禁止导出 `storageState`，未授权时返回 `chrome://inspect/#remote-debugging` 指引，绝不静默降级到隔离浏览器）或 `cdp_endpoint`。
 - **提示注入防线与 Overlay 协同接管**：页面快照与文本输出均包裹在 `<untrusted_web_data>` 边界标签中；Overlay 通过 `GET /browser/sessions`、`GET /browser/:browserSessionID/stream`（基于 CDP `Page.startScreencast` 的 SSE 实时画面流）与 `POST /browser/:browserSessionID/{takeover,return}` 提供内嵌实时画面与一键协同接管/交还（接管立即锁定 Agent 写动作返回 `BROWSER_HUMAN_TAKEOVER`，交还时作废旧 `snapshot_id` 并写入 `SessionEventLog` `session_control` 事件）。
 

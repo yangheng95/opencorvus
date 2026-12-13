@@ -2021,3 +2021,9 @@
 
 - 继续用户要求的复杂场景和多平台共用机制验证。真实 15654 工具请求 154 在原会话有一页时只传 action=status，持久化失败原文为 session_id is required for action=status.。全仓核对 BrowserSessionParamsSchema、工具、内置技能、权限映射、服务、worker、04-extensions、测试和历史记录。status 没有 session_id 时服务只在列表为空时直接返回，非空时落入必须持有编号的单会话工作进程调用，长链路遗失编号后无法找回。另见 close 仅在标签数大于一时校验 tab_id，已关闭的编号被重复提交可能关闭另一张仅存的标签。真实用户标签无需复现此危险操作。
 - 无编号 status 统一按会话所有者索引返回匹配的会话标识和模式、控制状态，由同一服务处理空集和非空集，有编号状态继续读实际标签。显式指定关闭标签总是先解析真实身份，单页关闭后带回存活的活动页信息。订阅后加入可观察到 frame 比 ready 早，需固定实际事件顺序并限制慢消费者的帧积压。更新对应声明与正向契约测试，在新隔离页面检验新建、列举、切换、关闭、重复提交无效标识及剩余页续用。无数据库迁移、发布或额外工作树。
+
+### 第一百六十七轮结果
+
+- 15655 已核对项目、凭据就绪和 openai/gpt-6.2-sol 真实投影。可见 Work 任务 47 秒。持久化回执 157、158、159 为无编号查询空集、打开原始标签、无编号查询得到正确的会话及其模式、所有权。160 至 162 新建、列举、关闭第二张，关闭回执包括原标签和原 URL。163 再用完全相同的已关闭 tab_id 得到指定标签不可用的错误，164 用原编号取得唯一原标签，165 回传实际截图。已打开聊天里的图片链接审图，1280 × 800 的页面为 itertools.pairwise(iterable)。订阅分别在 72、49 毫秒收到 ready，150、52 毫秒收到首帧，第一次连接经历从 PEP 8 关页回到原页。只记录实测值。
+- 运行仓库 copyRuntimeNodeModules、validatePackagedRuntimeNodeModules，隔离目录实际复制和检查了八组 Playwright 和六组桌面驱动依赖，范围只含这两套子系统。用 file 核对 18 个动态库和 Node 原生模块的实际二进制格式与架构。Windows x64 分离目录中 buildArtifactBrowserNodeBundle 编译的 worker.mjs 用 Node 启动并成功回答 ping，驱动加载 0.12.2 并列出 49 个工具。修正 04-extensions 指向旧工作进程文件名的记录。平台边界参考 https://cua.ai/docs/cua-driver/concepts/platform-support ，Linux 的 X11 与 Wayland 环境和授权条件不同。没有验证其他系统实机、浏览器可执行文件在所有目标的可用性或完整安装包。
+- browser-use-contract 7 项、driver-payload 5 项通过。opencorvus、overlay 类型检查通过。其他并行改动仍存在，按用户要求继续保留工作区、暂缓推送。

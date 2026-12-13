@@ -100,8 +100,12 @@ export class BrowserUseService {
     const ownerKey = ownerKeyForSession(ownerSessionID)
     const resolvedMode: BrowserMode = params.mode ?? config.mode
 
-    if (params.action === "close" || params.action === "select" || params.action === "new_tab" ||
-        (params.action === "storage" && params.storage_op === "import")) {
+    if (
+      params.action === "close" ||
+      params.action === "select" ||
+      params.action === "new_tab" ||
+      (params.action === "storage" && params.storage_op === "import")
+    ) {
       const existing = params.session_id ? this.host.getOwnership(params.session_id) : undefined
       if (!existing || existing.ownerSessionID !== ownerSessionID) {
         throw new BrowserUseError(
@@ -123,12 +127,16 @@ export class BrowserUseService {
             metadata: { browser: { sessionId: params.session_id, action: "status", found: false } },
           }
         }
-      } else if (this.host.listSessionsForConversation(ownerSessionID).length === 0) {
-        const payload = { sessions: [] }
+      } else {
+        const sessions = this.host.listSessionsForConversation(ownerSessionID).map(({ sessionId, mode, ownership }) => ({
+          session_id: sessionId,
+          mode,
+          ownership,
+        }))
         return {
           title: "Browser session status",
-          output: JSON.stringify(payload, null, 2),
-          metadata: { browser: { action: "status", count: 0 } },
+          output: JSON.stringify({ sessions }, null, 2),
+          metadata: { browser: { action: "status", count: sessions.length } },
         }
       }
     }
@@ -143,7 +151,7 @@ export class BrowserUseService {
     if (params.action === "close" && params.session_id && result.closed === true) {
       this.host.unregisterSessionOwnership(params.session_id)
     }
-    if (params.session_id && (params.action === "new_tab" || params.action === "select")) {
+    if (params.session_id && (params.action === "new_tab" || params.action === "select" || result.closed_tab_id)) {
       this.host.updateSessionMetadata(params.session_id, {
         url: typeof result.url === "string" ? result.url : undefined,
         title: typeof result.title === "string" ? result.title : undefined,
@@ -200,15 +208,15 @@ export class BrowserUseService {
     const ownerKey = ownerKeyForSession(ownerSessionID)
     const before = this.host.getOwnership(params.session_id)
     const raw = await this.host.request(ownerKey, "observe", params)
-    if (before && before === this.host.getOwnership(params.session_id) && before.freshObservationRequired) {
-      this.host.updateSessionMetadata(params.session_id, { freshObservationRequired: false })
-    }
 
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)
     this.host.updateSessionMetadata(params.session_id, {
       url,
       ...(typeof raw.title === "string" ? { title: raw.title } : {}),
+      ...(before?.freshObservationRequired && before === this.host.getOwnership(params.session_id)
+        ? { freshObservationRequired: false as const }
+        : {}),
     })
 
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined

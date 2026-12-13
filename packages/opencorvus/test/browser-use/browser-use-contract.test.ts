@@ -191,11 +191,31 @@ describe("Next-Gen Native Browser Use contract", () => {
       },
     })
   })
+  test("status discovers only the requesting conversation's sessions with their actual ownership", async () => {
+    const host = new BrowserRuntimeHost()
+    const service = new BrowserUseService(host)
+    const status = async () => service.session("owner", { action: "status" }, { config: {} })
+    host.registerSessionOwnership("bs_c", "other", "session:other", { mode: "isolated" })
+    expect(JSON.parse((await status()).output)).toEqual({ sessions: [] })
+    host.registerSessionOwnership("bs_a", "owner", "session:owner", { mode: "isolated" })
+    host.registerSessionOwnership("bs_b", "owner", "session:owner", { mode: "attached_chrome" })
+    await service.takeover("bs_b")
+    const result = await status()
+    expect(result.metadata).toEqual({ browser: { action: "status", count: 2 } })
+    expect(JSON.parse(result.output)).toEqual({
+      sessions: [
+        { session_id: "bs_a", mode: "isolated", ownership: "agent" },
+        { session_id: "bs_b", mode: "attached_chrome", ownership: "human" },
+      ],
+    })
+    await host.dispose()
+  })
+
   test("closing one tab preserves control and the remaining session's subscriptions", async () => {
     const host = new class extends BrowserRuntimeHost {
       override async request(_owner: string, method: string, params: Record<string, unknown> = {}) {
         if (method === "session" && params.action === "close" && params.tab_id) {
-          return { closed_tab_id: params.tab_id, remaining_tabs: 1 }
+          return { closed_tab_id: params.tab_id, remaining_tabs: 1, active_tab_id: "first", title: "One page" }
         }
         if (method === "session" && params.action === "close") return { closed: true }
         if (method === "observe") return { session_id: "bs_a", tab_id: "first", url: "https://example.org" }
@@ -214,7 +234,8 @@ describe("Next-Gen Native Browser Use contract", () => {
     await leave()
     const close = { session_id: "bs_a", action: "close" } as const
     const receipt = await service.session("owner", { ...close, tab_id: "second" }, options)
-    expect(JSON.parse(receipt.output)).toEqual({ closed_tab_id: "second", remaining_tabs: 1 })
+    expect(JSON.parse(receipt.output)).toMatchObject({ closed_tab_id: "second", remaining_tabs: 1, active_tab_id: "first" })
+    expect(service.getOwnership("bs_a")).toMatchObject({ title: "One page" })
     expect(await service.takeover("bs_a")).toMatchObject({ ownership: "human" })
     await expect(service.session("owner", { ...close, action: "select", tab_id: "first" }, options))
       .rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })

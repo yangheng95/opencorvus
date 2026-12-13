@@ -954,11 +954,20 @@ async function handleSession(ownerKey: string, rawParams: Record<string, unknown
     throw new BrowserUseError("BROWSER_ACTION_FAILED", "storage action requires storage_op: export | import.")
   }
 
-  // close
-  if (params.tab_id && session.tabs.size > 1) {
-    const tab = requireTab(session, params.tab_id)
-    await tab.page.close()
-    return { session_id: session.sessionId, closed_tab_id: tab.tabId, remaining_tabs: session.tabs.size }
+  // Resolve explicit identity even for the last tab. Retrying a stale close must
+  // not turn a targeted close into a close of the entire remaining session.
+  const target = params.tab_id ? requireTab(session, params.tab_id) : undefined
+  if (target && session.tabs.size > 1) {
+    await target.page.close()
+    const active = requireTab(session)
+    return {
+      session_id: session.sessionId,
+      closed_tab_id: target.tabId,
+      remaining_tabs: session.tabs.size,
+      active_tab_id: active.tabId,
+      url: active.page.url(),
+      title: await active.page.title().catch(() => ""),
+    }
   }
   await closeSession(session, "closed_by_tool")
   return { session_id: session.sessionId, closed: true }

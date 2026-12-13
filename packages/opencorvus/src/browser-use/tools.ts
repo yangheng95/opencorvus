@@ -11,7 +11,7 @@ export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema,
   "browser_session",
   async (initCtx) => ({
   description:
-    "Manage native OpenCorvus browser sessions and tabs (`open`, `tabs`, `select`, `new_tab`, `close`, `status`, `storage`). Modes: `isolated` (clean ephemeral profile, default), `attached_chrome` (user Chrome remote debugging), or `cdp_endpoint`. Never switches modes silently.",
+    "Manage browser sessions and tabs (`open`, `tabs`, `select`, `new_tab`, `close`, `status`, `storage`). Use status without session_id to list this conversation's sessions, with session_id for tabs. close targets tab_id if supplied, otherwise the session. Modes: isolated (clean profile, default), attached_chrome (user Chrome remote debugging), cdp_endpoint. Never switches modes silently.",
   parameters: BrowserSessionParamsSchema,
   async execute(params, ctx) {
     return getBrowserUseService().session(ctx.sessionID, params, { config: initCtx?.config })
