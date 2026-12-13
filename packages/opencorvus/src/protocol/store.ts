@@ -635,6 +635,32 @@ export namespace ProtocolStore {
     return listTaskEventsAfter(taskID, 0)
   }
 
+  /** A live global projection spans Tasks with independent sequence spaces.
+   * Read only the append range since this connection last delivered events.
+   * The physical cursor never crosses a database reopen or goes on the wire. */
+  export function createTaskEventReader() {
+    const row = sql<number>`rowid`
+    const tip = () => Database.use((db) =>
+      db.select({ position: row }).from(ProtocolEventTable).orderBy(desc(row)).limit(1).get()?.position ?? 0,
+    )
+    const epoch = Database.physicalConnectionEpoch()
+    let position = tip()
+    return () => {
+      if (epoch !== Database.physicalConnectionEpoch()) throw new Error("Task event database changed")
+      const end = tip()
+      if (end < position) throw new Error("Task event cursor invalidated")
+      if (end === position) return []
+      // Filtering by aggregate in this query can make SQLite scan the
+      // aggregate index for the complete history of every Task.
+      const rows = Database.use((db) =>
+        db.select().from(ProtocolEventTable).where(and(gt(row, position), lte(row, end))).orderBy(asc(row)).all(),
+      )
+      const events = rows.filter((event) => event.aggregate_type === "task").map(eventView)
+      position = end
+      return events
+    }
+  }
+
   function compareTextBinary(a: string, b: string): number {
     return a < b ? -1 : a > b ? 1 : 0
   }
@@ -834,6 +860,13 @@ export namespace ProtocolStore {
 
   export function currentTaskLiveSequence(taskID: string) {
     return taskLiveSequences.get(taskID) ?? 0
+  }
+
+  /** A peer's committed Messages are outside this runtime's replay window.
+   * Discard the stale payloads before directing readers to the durable tail. */
+  export function expireTaskLiveReplayForPeer(taskID: string) {
+    retireTaskLiveReplay(taskID)
+    return taskLiveReplayExpiredEvent(taskID, "selected task conversation changed in another runtime")
   }
 
   export function listTaskLiveEventsAfter(

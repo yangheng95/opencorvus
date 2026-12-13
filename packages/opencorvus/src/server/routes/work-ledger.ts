@@ -27,6 +27,7 @@ import { FileWatcher } from "@/file/watcher"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { AutomationDefinitionChanged, AutomationExecutionChanged } from "@/scheduler/automation-service"
 import { Session, SessionStatus } from "@/session"
+import { SessionWakeHub } from "@/session/wake-hub"
 import { EngineService } from "@/task-api"
 import { Event as EngineEvent } from "@/engine/model"
 import { isMailboxChangeEventType } from "@/engine/mailbox"
@@ -516,25 +517,37 @@ export function WorkLedgerRoutes() {
               })
           })
           try {
+            const readTaskEvents = ProtocolStore.createTaskEventReader()
+            const projectTaskEvent = (event: ProtocolEventView) => {
+              if (isMailboxChangeEventType(event.type, event.payload)) {
+                writeWorkLedgerEventData(writeData, mailboxNotificationEvent(event))
+              }
+              // A durable event can invalidate both projections (for example Task completion).
+              if (!isTaskListProjectionEventType(event.type)) return
+              const taskEvent = taskListProtocolEvent(event)
+              writeWorkLedgerEventData(writeData, {
+                type: "work-ledger.changed",
+                sourceType: taskEvent.type,
+                taskID: taskEvent.taskID,
+                sequence: taskEvent.sequence,
+              })
+            }
+            const deliverCommitted = bind(() => {
+              if (closed) return
+              try {
+                for (const event of readTaskEvents()) projectTaskEvent(event)
+              } catch {
+                cleanup({ closeStream: true })
+              }
+            })
             GlobalBus.on("event", globalBusListener)
             const protocolSubscription = ProtocolStore.subscribeEvents(
-              bind((event) => {
-                if (isMailboxChangeEventType(event.type, event.payload)) {
-                  writeWorkLedgerEventData(writeData, mailboxNotificationEvent(event))
-                }
-                // A durable event can invalidate both projections (for example Task completion).
-                if (!isTaskListProjectionEventType(event.type)) return
-                const taskEvent = taskListProtocolEvent(event)
-                writeWorkLedgerEventData(writeData, {
-                  type: "work-ledger.changed",
-                  sourceType: taskEvent.type,
-                  taskID: taskEvent.taskID,
-                  sequence: taskEvent.sequence,
-                })
-              }),
+              bind((event) => event.sequence === 0 ? projectTaskEvent(event) : deliverCommitted()),
               { aggregate: "task" },
             )
+            const stopExternal = SessionWakeHub.subscribeExternalDatabase(deliverCommitted)
             stop = () => {
+              stopExternal()
               GlobalBus.off("event", globalBusListener)
               protocolSubscription()
             }
@@ -543,6 +556,7 @@ export function WorkLedgerRoutes() {
               sourceType: "work-ledger.connected",
               sequence: 0,
             })
+            deliverCommitted()
             if (!closed) {
               heartbeat = setInterval(
                 bind(() => {

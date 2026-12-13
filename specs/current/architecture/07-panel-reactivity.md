@@ -532,6 +532,21 @@ for tail recovery. Only zero without an epoch denotes a fresh subscription after
 hydration. Task completion, failure and cancellation preserve this distinction
 when retiring their retained payloads; reopening preserves the live cursor domain.
 
+An open Task stream binds to the durable Task's Project generation and Session
+lineage, including when the route runs without a Project instance. A committed
+peer Message or Part change falls outside local live replay. The stream retires
+its stale payloads, sends the existing replay-expired event and closes so that
+the selected client reads the durable tail. Sequenced Task events, including
+settlement after the final Message, catch up from the stream's durable cursor
+on external database commits. A local delivery that overtakes a peer commit
+first reads the intervening sequence range. Neither operation reruns the Task.
+
+The global Work Ledger has no single Task sequence. It consumes newly
+committed Task protocol records in database append order for its connection.
+Local notifications and external database wakes advance the same physical
+cursor. The existing mailbox and ledger projections retain each event's own
+Task identity and sequence. The cursor expires with the database connection.
+
 Text and reasoning `message.part.delta` events require `field: "text"`, the
 original `delta` fragment and the complete current `value` from the processor's
 existing accumulator. Command-line and Agent Client Protocol consumers output

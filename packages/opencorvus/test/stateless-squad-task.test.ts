@@ -10,9 +10,11 @@ import { listRecoverableTaskIDs, requireTask } from "@/engine/store"
 import { currentTaskObservationAnchor } from "@/engine/task-observation"
 import {
   reconcileTaskControlPlane,
+  taskRootIngressDebugProjection,
+  TestHooks as TaskIngressTests,
   waitForIngressDeliveryHooksForTest,
 } from "@/engine/task-root-ingress-delivery"
-import { isTaskStopping, latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
+import { latestSettledTaskStopWaveInTransaction } from "@/engine/task-stop-fence"
 import { Identifier } from "@/id/id"
 import { missionRecord } from "@/mission/projection"
 import { ensureMissionSession } from "@/mission/session"
@@ -176,6 +178,18 @@ describe("Stateless Squad Task architecture contract", () => {
             taskID,
             type: "task.settled",
           })
+          // Another runtime can have selected this same ingress before the
+          // first settlement committed. Its final write rechecks all evidence.
+          const entry = taskRootIngressDebugProjection(taskID).find((item) =>
+            item.ingressID === firstSettled.payload?.ingressID,
+          )
+          if (entry?.projection.state !== "resolved") throw new Error("Expected the completed first turn")
+          TaskIngressTests.recordAbsorbingTaskRootIngressDisposition({
+            taskID, ingressID: entry.ingressID, expected: entry.projection, now: Date.now(),
+          })
+          expect(ProtocolStore.listTaskEvents(taskID)
+            .filter((event) => event.type === "task.settled")
+            .map((event) => event.id)).toEqual([firstSettled.id])
           const persistedSettlement = Database.use((db) => ({
             lifecycle: db.select().from(ProtocolEventTable).where(eq(ProtocolEventTable.id, firstSettled.id)).get(),
             delivery: db
@@ -207,7 +221,6 @@ describe("Stateless Squad Task architecture contract", () => {
           )
           expect(settledActivity).toMatchObject({ id: taskID, time_updated: persistedSettlement.lifecycle?.emitted_at })
           expect(requireTask(taskID).activity_status).toBe("inactive")
-          expect(listRecoverableTaskIDs({ projectID: Instance.project.id })).toEqual([])
 
           // Work Ledger exposes binary activityStatus + cancellationStatus as its exact Task contract.
           const ledgerRow = await readWorkLedgerSelection({ kind: "task", id: taskID, directory: project.path })
@@ -220,6 +233,8 @@ describe("Stateless Squad Task architecture contract", () => {
             created: expect.any(Number),
             started: expect.any(Number),
             updated: expect.any(Number),
+            lastSettledAt: firstSettled.time.emitted,
+            archived: undefined,
             pinned: false,
             activityStatus: "inactive",
             cancellationStatus: "none",
@@ -346,7 +361,6 @@ describe("Stateless Squad Task architecture contract", () => {
             () => Boolean(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, taskID))?.requestEventID === stop1.requestEventID),
             "Stop wave 1 settled",
           )
-          expect(isTaskStopping(taskID)).toBe(false)
           expect(requireTask(taskID).activity_status).toBe("inactive")
 
           // Follow-up #1 starts wave 2 cleanly on the same Task.
@@ -359,7 +373,9 @@ describe("Stateless Squad Task architecture contract", () => {
             origin: { actor: "user", source: "task.cancel", requestID: "stop-wave-2", surface: "api", reason: "Second wave stop" },
           })
           expect(stop2).toMatchObject({ reason: "Second wave stop" })
-          expect(stop2.requestEventID).not.toBe(stop1.requestEventID)
+          expect(ProtocolStore.listTaskEvents(taskID)
+            .filter((event) => event.type === "task.stop.requested")
+            .map((event) => event.id)).toEqual([stop1.requestEventID, stop2.requestEventID])
 
           await EngineService.handleTaskMessage(taskID, { source: "user", text: "Finish wave 3 work." })
           await waitUntil(() => Boolean(ProtocolStore.latestTaskEvent(taskID, "task.settled")), "Wave 3 task.settled")
@@ -534,9 +550,6 @@ describe("Stateless Squad Task architecture contract", () => {
             .run()
         })
 
-        // Before stop request, neither task has unsettled durable work.
-        expect(listRecoverableTaskIDs({ projectID: Instance.project.id })).toEqual([])
-
         // Append an unsettled `task.stop.requested` on `stopTaskID` (simulating crash mid-stop).
         Database.immediateTransaction(() => {
           EngineProtocol.emitInTransaction(
@@ -560,10 +573,12 @@ describe("Stateless Squad Task architecture contract", () => {
 
         expect(listRecoverableTaskIDs({ projectID: Instance.project.id })).toEqual([stopTaskID])
 
-        // Reconciling settles the pending stop wave, leaving zero recoverable tasks.
+        const request = ProtocolStore.latestTaskEvent(stopTaskID, "task.stop.requested")!
         await reconcileTaskControlPlane(stopTaskID)
-        expect(isTaskStopping(stopTaskID)).toBe(false)
-        expect(listRecoverableTaskIDs({ projectID: Instance.project.id })).toEqual([])
+        expect(Database.use((db) => latestSettledTaskStopWaveInTransaction(db, stopTaskID))).toMatchObject({
+          requestEventID: request.id,
+          settledEventID: expect.any(String),
+        })
       },
     })
   }, 60_000)

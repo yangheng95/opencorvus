@@ -1,14 +1,17 @@
 import { afterEach, expect, test } from "bun:test"
 import path from "node:path"
 import { Identifier } from "@/id/id"
+import { requireTask } from "@/engine/store"
+import { ProtocolStore } from "@/protocol/store"
 import { Database } from "@/storage/db"
 import { createRightSidebarConversationSession } from "@/chat/session"
-import { Instance } from "@/project/instance"
+import { Instance, runOutsideInstanceContext } from "@/project/instance"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
 import { SessionSummary } from "@/session/summary"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { createEngineGitCheckpointTask } from "../fixture/engine-git"
 
 afterEach(async () => {
   SessionEventStreamTestHooks.afterConversationSnapshotRead = undefined
@@ -54,9 +57,84 @@ function eventReader(response: Response) {
   }
 }
 
-test("an open Session stream follows a peer's queued input and its exact assistant acceptance", async () => {
+async function publishFromPeer(
+  directory: string, sessionID: string, messageID: string, operation: "send" | "accept" | "settle",
+) {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!root) throw new Error("The repository test runtime is required")
+  const child = Bun.spawn([
+    process.execPath, `--config=${path.resolve(import.meta.dir, "../empty-bunfig.toml")}`,
+    path.resolve(import.meta.dir, "../fixture/peer-session-publication.ts"),
+    root, Database.Path(), directory, sessionID, messageID, operation,
+  ], { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdout: "ignore", stderr: "pipe" })
+  const [code, diagnostic] = await Promise.all([child.exited, new Response(child.stderr).text()])
+  expect(code, diagnostic).toBe(0)
+}
+
+test("active Task replay directs a reader to the committed peer input for the selected Task", async () => {
+  await using project = await memoryProject("peer-task-stream")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const taskID = await createEngineGitCheckpointTask({ projectPath: project.path, title: "Cross-process handoff" })
+      const sessionID = requireTask(taskID).session_id!
+      const messageID = Identifier.ascending("message")
+      const headers = { "x-opencorvus-directory": project.path }
+      const abort = new AbortController()
+      const response = await runOutsideInstanceContext(() =>
+        Server.App().request(`/task/${taskID}/events?after_live=0`, { signal: abort.signal }),
+      )
+      expect(response.status).toBe(200)
+      const events = eventReader(response)
+      try {
+        expect((await events.next("task.connected")).task_id).toBe(taskID)
+        await publishFromPeer(project.path, sessionID, messageID, "send")
+        const tail = await Server.App().request(`/task/${taskID}/conversation`, { headers })
+        expect(tail.status).toBe(200)
+        expect((await tail.json()).transcript).toContainEqual(expect.objectContaining({
+          info: expect.objectContaining({ id: messageID, sessionID }),
+          parts: expect.arrayContaining([expect.objectContaining({ text: "Please verify the transfer." })]),
+        }))
+        const expired = await events.next("task.live_replay_expired")
+        expect(expired).toMatchObject({ task_id: taskID, payload: { taskID } })
+        const cursor = ProtocolStore.latestTaskSequence(taskID)
+        const resumed = eventReader(await runOutsideInstanceContext(() =>
+          Server.App().request(`/task/${taskID}/events?after=${cursor}`, { signal: abort.signal }),
+        ))
+        const ledger = eventReader(await runOutsideInstanceContext(() =>
+          Server.App().request("/work-ledger/events", { signal: abort.signal }),
+        ))
+        try {
+          expect((await resumed.next("task.connected")).task_id).toBe(taskID)
+          await ledger.next("work-ledger.connected")
+          await publishFromPeer(project.path, sessionID, messageID, "settle")
+          const settled = ProtocolStore.latestTaskEvent(taskID, "task.settled")!
+          expect(await resumed.next("task.settled")).toMatchObject({
+            task_id: taskID, event_id: settled.id, sequence: settled.sequence,
+            payload: { dispositionID: settled.payload?.dispositionID, summary: "Peer completed the transfer" },
+          })
+          // The fixture releases the pending ingress with a recorded
+          // infrastructure disposition before it publishes the idle receipt.
+          const release = ProtocolStore.latestTaskEvent(taskID, "task.infrastructure.failed")!
+          expect(await ledger.next("work-ledger.changed")).toMatchObject({
+            sourceType: "task.infrastructure.failed", taskID, sequence: release.sequence,
+          })
+          expect(await ledger.next("work-ledger.changed")).toMatchObject({
+            sourceType: "task.settled", taskID, sequence: settled.sequence,
+          })
+        } finally {
+          await ledger.close()
+          await resumed.close()
+        }
+      } finally {
+        abort.abort()
+        await events.close()
+      }
+    },
+  })
+}, 60_000)
+
+test("an open Session stream follows a peer's queued input and its exact assistant acceptance", async () => {
   await using project = await memoryProject("peer-stream")
   await Instance.provide({
     directory: project.path,
@@ -71,22 +149,13 @@ test("an open Session stream follows a peer's queued input and its exact assista
       const events = eventReader(response)
       try {
         expect((await events.next("session.connected")).payload.sessionID).toBe(session.id)
-        const publish = async (operation: "send" | "accept") => {
-          const child = Bun.spawn([
-            process.execPath, `--config=${path.resolve(import.meta.dir, "../empty-bunfig.toml")}`,
-            path.resolve(import.meta.dir, "../fixture/peer-session-publication.ts"),
-            root, Database.Path(), project.path, session.id, messageID, operation,
-          ], { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdout: "ignore", stderr: "pipe" })
-          const [code, diagnostic] = await Promise.all([child.exited, new Response(child.stderr).text()])
-          expect(code, diagnostic).toBe(0)
-        }
-        await publish("send")
+        await publishFromPeer(project.path, session.id, messageID, "send")
         const update = await events.next("session.connected")
         expect(update.payload.conversationSnapshot.transcript).toMatchObject([{
           info: { id: messageID, sessionID: session.id, pendingDelivery: true },
           parts: expect.arrayContaining([expect.objectContaining({ type: "text", text: "Please verify the transfer." })]),
         }])
-        await publish("accept")
+        await publishFromPeer(project.path, session.id, messageID, "accept")
         for (;;) {
           const { transcript } = (await events.next("session.connected")).payload.conversationSnapshot
           if (transcript.length === 1) continue

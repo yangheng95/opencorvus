@@ -113,7 +113,7 @@ export function settleEstablishedTaskIdle(taskID: string, now = Date.now()) {
         context: { ingressID: ingress.id, state: "exhausted", gateReason: "fixture_settled" },
         now,
       })
-      const dispositionID = recordTaskRootIngressDispositionInTransaction(db, {
+      const { id: dispositionID } = recordTaskRootIngressDispositionInTransaction(db, {
         taskID,
         ingressID: ingress.id,
         executionEpoch: ingress.executionEpoch,

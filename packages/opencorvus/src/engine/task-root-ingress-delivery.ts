@@ -1546,7 +1546,7 @@ function recordAbsorbingTaskRootIngressDisposition(input: {
       evidenceIDs,
       now: input.now,
     }
-    const dispositionID =
+    const disposition =
       current.state === "resolved"
         ? recordTaskRootIngressDispositionInTransaction(db, {
             ...common,
@@ -1557,11 +1557,13 @@ function recordAbsorbingTaskRootIngressDisposition(input: {
             ...common,
             disposition: current.state === "host_fault" ? "operator_abandoned" : current.state,
           })
-    if (current.state !== "terminal_inapplicable") {
+    // A stale scan can reach this write after another runtime has already
+    // released the ingress. Only that first write owns the idle transition.
+    if (disposition.created && current.state !== "terminal_inapplicable") {
       notifyMissionOnTaskIdleSettlementInTransaction(db, {
         taskID: input.taskID,
         ingressID: input.ingressID,
-        dispositionID,
+        dispositionID: disposition.id,
         assistantMessageID: decisionOccurrence?.assistant_message_id,
         now: input.now,
       })
@@ -2979,6 +2981,7 @@ export async function waitForIngressDeliveryHooksForTest(): Promise<void> {
 }
 
 export const TestHooks = {
+  recordAbsorbingTaskRootIngressDisposition,
   recoverTaskRootActivationOwner(ingressID: string, now: number, observe?: RuntimeProcessOccurrenceObserver) {
     const facts = Database.use((db) => taskRootIngressFactsInTransaction(db, ingressID, readTaskRootIngressEvidence))
     return recoverTaskRootActivationOwner(facts, now, observe)

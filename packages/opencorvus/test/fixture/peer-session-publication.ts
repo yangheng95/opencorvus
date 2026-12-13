@@ -4,6 +4,10 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
 import { Bus } from "@/bus"
+import { taskIDForSession } from "@/engine/task-session-lineage"
+import { settleEstablishedTaskIdle } from "./engine-task"
+import { EngineProtocol } from "@/engine/protocol"
+import { Event } from "@/engine/model"
 
 const [root, dbPath, directory, sessionID, messageID, operation] = process.argv.slice(2)
 if (!root || root !== process.env.OPENCORVUS_TEST_PROCESS_ROOT || Database.Path() !== dbPath ||
@@ -33,6 +37,14 @@ try {
           path: { cwd: directory, root: directory }, cost: 0, time: { created: Date.now() },
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+      } else if (operation === "settle") {
+        const taskID = taskIDForSession(sessionID)
+        if (!taskID) throw new Error("Missing Task for settlement")
+        const [settlement] = settleEstablishedTaskIdle(taskID)
+        if (!settlement) throw new Error("Missing pending Task ingress")
+        await EngineProtocol.emit(Event.TaskSettled, {
+          taskID, ...settlement, summary: "Peer completed the transfer",
+        }, { taskID, source: "test.peer" })
       } else throw new Error("Expected a Session stream operation")
       const deadline = Date.now() + 10_000
       while (Bus.TestHooks.outbox().length) {

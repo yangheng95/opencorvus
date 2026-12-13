@@ -431,6 +431,9 @@ Task 仅通过实时运行活动态 `activity_status`（`running` / `inactive`�
 Orchestrator 的自然回复或调度决策结算当前 `task_root_ingress` 后，若当前无未结清
 ingress、dispatch、wait、interaction 或 stop 围栏，则在同事务中发出 `task.settled`
 协议事件，将 Task 恢复为 `inactive` 空闲态并可直接受理后续多轮对话。
+并发扫描命中同一入口时，处置写入方在同一事务内区分新建与经过完整证据校验的重放。
+只有新建处置的事务可以为这个入口发布空闲事件、释放工作区归属和通知上级 Mission。
+后续独立入口保留各自的结算身份。
 历史数据库经版本化迁移 `0020-stateless-squad-task` 升级时，保留全部历史消息与产物，
 并为历史终态之前尚未落盘的旧 ingress 补记不可变 `task_root_ingress_disposition`，
 使旧任务静默恢复为空闲可读且可直接续聊。

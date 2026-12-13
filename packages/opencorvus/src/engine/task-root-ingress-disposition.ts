@@ -103,7 +103,7 @@ export function recordTaskRootIngressDispositionInTransaction(
     | { disposition: "resolved"; decisionOccurrence: TaskRootDecisionOccurrence }
     | { disposition: "terminal_inapplicable" | "exhausted" | "operator_abandoned" | "input_rejected" }
   ),
-): string {
+): { id: string; created: boolean } {
   const evidenceIDs = [...new Set(input.evidenceIDs)].toSorted()
   if (evidenceIDs.length === 0) throw new Error("Task-root ingress disposition requires exact evidence")
   const stable = {
@@ -131,7 +131,7 @@ export function recordTaskRootIngressDispositionInTransaction(
     if (!isDeepStrictEqual(priorStable, stable)) {
       throw new Error(`Task-root ingress ${input.ingressID} disposition drift`)
     }
-    return existing.id
+    return { id: existing.id, created: false }
   }
   const artifactID = Identifier.deterministic(
     "artifact",
@@ -145,7 +145,7 @@ export function recordTaskRootIngressDispositionInTransaction(
     payload: { ...stable, time_created: input.now },
     timeCreated: input.now,
   })
-  return artifactID
+  return { id: artifactID, created: true }
 }
 
 export type TaskRootIngressFrontierCursor = { sequence: number; ingressID: string }

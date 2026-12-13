@@ -66,6 +66,7 @@ import { EngineService, PlannerFailureError } from "@/task-api"
 import { GlobalTaskService } from "@/task-api/global-task-service"
 import { GlobalTaskCreateInput } from "@/task-api/global-task-request"
 import { ProtocolStore } from "@/protocol/store"
+import { SessionWakeHub } from "@/session/wake-hub"
 import { ChannelIngress } from "@/channel/ingress"
 import { Identifier } from "@/id/id"
 import { Session } from "@/session"
@@ -91,7 +92,9 @@ import { sessionBelongsToTask, sessionRole, taskIDForSession, taskSession } from
 import { ensureTaskMessageProtocolBridge, projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
 import { BusEvent } from "@/bus/bus-event"
 import { Instance } from "@/project/instance"
-import { taskPrimaryProjectRoot } from "@/project/task-runtime-root"
+import { taskRootDirectory } from "@/engine/task-directory"
+import { ProjectTable } from "@/project/project.sql"
+import { Database, eq } from "@/storage/db"
 import { compareTimelineOrderKeys, requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
 import { TaskArchiveRequestBody, TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
 import { TaskCancellationProjection } from "@/engine/cancellation-origin"
@@ -572,7 +575,14 @@ export const EngineRoutes = lazy(() =>
       ),
       async (c) => {
         const taskID = c.req.valid("param").taskID
-        taskPrimaryProjectRoot(taskID, { activeProjectID: Instance.current()?.project.id })
+        // Task record reads are independent of a live Project instance.
+        const task = requireRouteTaskInCurrentProject(taskID)
+        taskRootDirectory(task)
+        const project = Database.use((db) =>
+          db.select({ projectID: ProjectTable.id, projectGeneration: ProjectTable.generation })
+            .from(ProjectTable).where(eq(ProjectTable.id, task.project_id)).get(),
+        )
+        if (!project) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
         const cursors = c.req.valid("query")
         const after = Math.max(0, parseInt(cursors.after ?? "0", 10) || 0)
         const afterLiveRaw = cursors.after_live
@@ -591,14 +601,17 @@ export const EngineRoutes = lazy(() =>
           let cursor = after
           let liveCursor = afterLive
           let ready = false
+          let peerChanged = false
           let heartbeat: ReturnType<typeof setInterval> | undefined
           let stop = () => {}
+          let stopPeer = () => {}
           let finishStream = () => {}
           let closed = false
           const cleanup = (input?: { closeStream?: boolean; error?: unknown }) => {
             if (closed) return
             closed = true
             if (heartbeat) clearInterval(heartbeat)
+            stopPeer()
             stop()
             if (input?.error) {
               log.warn("task event stream write failed", {
@@ -626,7 +639,13 @@ export const EngineRoutes = lazy(() =>
               })
             return writes
           }
-          const enqueueProtocolEvent = bind((event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) => {
+          const expireForPeer = async () => {
+            const event = ProtocolStore.expireTaskLiveReplayForPeer(taskID)
+            await writeData(JSON.stringify(protocolTaskEvent(event)))
+            cleanup()
+          }
+          const forwardEvent = (event: ReturnType<typeof ProtocolStore.listTaskEventsAfter>[number]) => {
+            if (peerChanged || closed) return
             if (!event.taskID || event.taskID !== taskID) return
             const isEphemeral = event.sequence === 0
             // Ephemeral events (sequence=0) always pass through — they're not sequenced
@@ -646,12 +665,36 @@ export const EngineRoutes = lazy(() =>
             if (!isEphemeral) cursor = Math.max(cursor, event.sequence)
             else liveCursor = Math.max(liveCursor, event.liveSequence ?? 0)
             void writeData(data)
+          }
+          const catchUp = (until?: number) => {
+            if (!ready || closed || peerChanged) return
+            for (const event of ProtocolStore.listTaskEventsAfter(taskID, cursor, { until })) forwardEvent(event)
+          }
+          const enqueueProtocolEvent = bind((event: Parameters<typeof forwardEvent>[0]) => {
+            // A local notification can overtake an external commit signal.
+            // Fill the durable gap before advancing this connection's cursor.
+            if (event.sequence > cursor + 1) catchUp(event.sequence - 1)
+            forwardEvent(event)
           })
           try {
             stop = ProtocolStore.subscribeEvents(enqueueProtocolEvent, {
               aggregate: "task",
               taskID,
             })
+            const fail = (error: unknown) => cleanup({ closeStream: true, error })
+            stopPeer = SessionWakeHub.subscribePeerConversation({
+              ...project,
+              ownsSession: (candidate) => sessionBelongsToTask(candidate, taskID),
+              onExternalCommit: bind(() => catchUp()),
+              onWake: bind(() => {
+                if (closed || peerChanged) return
+                peerChanged = true
+                if (ready) void expireForPeer().catch(fail)
+              }),
+              onError: fail,
+            })
+            if (closed) stopPeer()
+            stream.onAbort(() => cleanup())
           const replayed = ProtocolStore.listTaskEventsAfter(taskID, after)
           for (const event of replayed) {
             const data = JSON.stringify(protocolTaskEvent(event))
@@ -677,7 +720,12 @@ export const EngineRoutes = lazy(() =>
             await writes
             return
           }
+          if (peerChanged) {
+            await expireForPeer()
+            return
+          }
           ready = true
+          catchUp()
           buffered.forEach((item) => {
             if (item.sequence > 0) {
               if (item.sequence <= cursor) return
@@ -718,9 +766,6 @@ export const EngineRoutes = lazy(() =>
               10_000,
             )
             heartbeat.unref?.()
-            stream.onAbort(() => {
-              cleanup()
-            })
             await finished
             await writes
           } finally {

@@ -43,6 +43,7 @@ export namespace SessionWakeHub {
     projectGeneration: string
     ownsSession: (sessionID: string) => boolean
     onWake: () => void
+    onExternalCommit?: () => void
     onError: (error: unknown) => void
   }) {
     const receipt = BusPublicationDeliveryReceiptTable
@@ -57,6 +58,9 @@ export namespace SessionWakeHub {
     const check = () => {
       try {
         if (Database.physicalConnectionEpoch() !== epoch) throw new Error("Session stream database changed")
+        // Durable protocol events (including terminal Task receipts) can
+        // commit independently of any Message or Part publication.
+        input.onExternalCommit?.()
         const end = tip()
         if (end === position) return
         if (end < position) throw new Error("Session stream receipt cursor invalidated")
