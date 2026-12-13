@@ -112,7 +112,7 @@ const PROJECT_IDENTITY_CONVERSATION_ROUTE_PATTERNS = [
   /^GET \/session\/[^/]+\/message$/,
   /^GET \/session\/[^/]+\/message\/[^/]+$/,
   /^GET \/session\/[^/]+\/message\/[^/]+\/part\/[^/]+$/,
-  /^GET \/session\/[^/]+\/events$/,
+  /^GET \/session\/[^/]+\/(?:events|native-control-events)$/,
   /^(?:GET|POST) \/session\/[^/]+\/side-chat$/,
   /^POST \/session\/[^/]+\/fork$/,
   /^GET \/export\/session\/[^/]+$/,

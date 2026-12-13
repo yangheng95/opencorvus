@@ -523,7 +523,7 @@ export function mergeSessionConnectionSnapshot(
   })
   historySource = source
   setHistoryState(history)
-  publishSubagentConversationUpdate({ kind: "snapshot", source })
+  publishSubagentConversationUpdate({ kind: "snapshot", transcript, source })
   if (source.sessionKind === "mission") {
     void refreshConversationTurnArtifacts().catch((error) => {
       logConversationAsyncError("session snapshot turn artifacts refresh failed", error, { sessionID: source.id })
@@ -810,7 +810,7 @@ export async function hydrateConversation(
     historySource = source
     historyAuthority = authority
     setHistoryState(history)
-    publishSubagentConversationUpdate({ kind: "snapshot", source })
+    publishSubagentConversationUpdate({ kind: "snapshot", transcript, source })
     if (source.kind === "task") {
       recordHydratedSelectedTaskActivity({
         board,
@@ -926,7 +926,7 @@ export async function mergeLatestConversationTail(
       transcript,
       taskID: selectedTaskID,
     })
-    publishSubagentConversationUpdate({ kind: "snapshot", source: { kind: "task", id: selectedTaskID } })
+    publishSubagentConversationUpdate({ kind: "snapshot", transcript, source: { kind: "task", id: selectedTaskID } })
   } finally {
     if (tailMergeAbort === controller) tailMergeAbort = null
   }

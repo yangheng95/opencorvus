@@ -6,6 +6,11 @@ import { z } from "zod"
 import { BrowserUseError, type BrowserScreencastFrameEvent } from "@/browser-use/protocol"
 import { getBrowserUseService } from "@/browser-use/service"
 import { badRequestBody, errors } from "../error"
+import { validator } from "../validator"
+
+const BrowserScope = z.object({
+  sessionID: z.string().trim().min(1).optional().describe("Conversation owning the browser, including on another local service. Omit for this instance only."),
+})
 
 const BrowserOwnershipResponse = z
   .object({
@@ -25,8 +30,7 @@ const BrowserSessionListResponse = z
   })
   .strict()
 
-async function control(c: Context, browserSessionID: string, action: "takeover" | "return" | "stream") {
-  const sessionID = c.req.query("sessionID")?.trim()
+async function control(c: Context, browserSessionID: string, action: "takeover" | "return" | "stream", sessionID?: string) {
   if (!sessionID) return
   const result = await nativeControlPeer(c.req.raw, { kind: "browser", action, sessionID, browserSessionID })
   if (result) return result
@@ -50,8 +54,9 @@ export function BrowserRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", BrowserScope),
       async (c) => {
-        const sessionID = c.req.query("sessionID")?.trim() ?? ""
+        const { sessionID } = c.req.valid("query")
         if (sessionID) {
           const result = await nativeControlPeer(c.req.raw, { kind: "list", sessionID })
           if (result) return result
@@ -76,9 +81,10 @@ export function BrowserRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", BrowserScope),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
-        const result = await control(c, browserSessionID, "takeover")
+        const result = await control(c, browserSessionID, "takeover", c.req.valid("query").sessionID)
         if (result) return result
         try {
           return c.json(await getBrowserUseService().takeover(browserSessionID))
@@ -101,9 +107,10 @@ export function BrowserRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", BrowserScope),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
-        const result = await control(c, browserSessionID, "return")
+        const result = await control(c, browserSessionID, "return", c.req.valid("query").sessionID)
         if (result) return result
         try {
           return c.json(await getBrowserUseService().returnControl(browserSessionID))
@@ -125,9 +132,10 @@ export function BrowserRoutes() {
           ...errors(400, 500),
         },
       }),
+      validator("query", BrowserScope),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
-        const result = await control(c, browserSessionID, "stream")
+        const result = await control(c, browserSessionID, "stream", c.req.valid("query").sessionID)
         if (result) return result
         const service = getBrowserUseService()
         const existing = service.getOwnership(browserSessionID)

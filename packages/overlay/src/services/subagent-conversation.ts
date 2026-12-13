@@ -57,7 +57,7 @@ export interface SubagentConversationLiveProjection {
 
 export type SubagentConversationUpdate =
   | { kind: "live"; event: unknown }
-  | { kind: "snapshot"; source: BoardSource }
+  | { kind: "snapshot"; source: BoardSource; transcript: readonly Pick<SubagentTranscriptMessage, "info" | "parts">[] }
 
 type SubagentConversationListener = (update: SubagentConversationUpdate) => void
 
@@ -72,15 +72,32 @@ export function listenSubagentConversationUpdates(listener: SubagentConversation
   return () => subagentConversationListeners.delete(listener)
 }
 
-/** Control cards use the same event envelope as the live transcript. The
- * tool receipt invalidates the status, while the host owns its current value. */
-export function listenCompletedConversationTools(sessionID: () => string, notify: (tool: string) => void): () => void {
+/** Local tools arrive as live parts. A peer commit replaces the selected
+ * transcript tail. In either case the host owns the actual control state. */
+export function listenCompletedConversationTools(sessionID: string, tools: readonly string[], notify: () => void): () => void {
+  let receipts = new Set<string>()
+  function matches(part: any) {
+    return part?.type === "tool" && part.state?.status === "completed" && tools.includes(part.tool)
+  }
   return listenSubagentConversationUpdates((update) => {
-    if (update.kind !== "live" || liveEventType(update.event) !== "message.part.updated") return
+    if (update.kind === "snapshot") {
+      const next = new Set<string>()
+      let changed = false
+      for (const message of update.transcript) {
+        if (message.info?.sessionID !== sessionID) continue
+        for (const part of message.parts) {
+          if (!matches(part)) continue
+          next.add(part.id)
+          if (!receipts.has(part.id)) changed = true
+        }
+      }
+      receipts = next
+      if (changed) notify()
+      return
+    }
+    if (liveEventType(update.event) !== "message.part.updated") return
     const identity = liveEventIdentity(update.event)
-    const part = identity.properties.part
-    if (part?.type !== "tool" || part.state?.status !== "completed" || identity.sessionID !== sessionID()) return
-    notify(part.tool)
+    if (identity.sessionID === sessionID && matches(identity.properties.part)) notify()
   })
 }
 

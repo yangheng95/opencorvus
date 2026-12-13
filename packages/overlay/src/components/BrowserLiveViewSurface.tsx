@@ -11,6 +11,7 @@ import {
   type BrowserScreencastFrame,
 } from "../services/browser"
 import { listenCompletedConversationTools } from "../services/subagent-conversation"
+import { listenNativeControlChanges } from "../services/native-control-events"
 import { t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -42,11 +43,9 @@ function createBrowserSessions(sessionID: () => string) {
   createEffect(() => {
     const key = scope()
     if (!key) return
-    onCleanup(listenCompletedConversationTools(() => key.id, (tool) => {
-      if (tool === "browser_session" || tool === "browser_act" || tool === "browser_observe" || tool === "browser_eval") {
-        void refetch()
-      }
-    }))
+    onCleanup(listenCompletedConversationTools(
+      key.id, ["browser_session", "browser_act", "browser_observe", "browser_eval"], refetch,
+    ))
   })
   function update(state: BrowserOwnership) {
     mutate((current) => current && current.key === scope() && current.key.id === state.ownerSessionID
@@ -97,6 +96,10 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const ownership = createMemo(() => sessions().items().find((item) => item.sessionId === props.browserSessionID))
   const refetch = () => sessions().refetch()
   const sessionActive = createMemo(() => Boolean(ownership()))
+  createEffect(() => {
+    if (!sessionActive()) return
+    onCleanup(listenNativeControlChanges(props.sessionID, { kind: "browser", refresh: sessions().refetch }))
+  })
   const [operation, setOperation] = createSignal<"takeover" | "return">()
   const [operationError, setOperationError] = createSignal("")
   const [liveEnabled, setLiveEnabled] = createSignal(false)

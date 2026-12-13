@@ -7641,6 +7641,10 @@ export type BrowserSessionsData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
   }
   url: "/browser/sessions"
 }
@@ -7687,6 +7691,10 @@ export type BrowserReturnData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
   }
   url: "/browser/{browserSessionID}/return"
 }
@@ -7731,6 +7739,10 @@ export type BrowserStreamData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
   }
   url: "/browser/{browserSessionID}/stream"
 }
@@ -7765,6 +7777,10 @@ export type BrowserTakeoverData = {
      * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
      */
     directory?: string
+    /**
+     * Conversation owning the browser, including on another local service. Omit for this instance only.
+     */
+    sessionID?: string
   }
   url: "/browser/{browserSessionID}/takeover"
 }
@@ -33046,6 +33062,33 @@ export type PartUpdateResponses = {
 }
 
 export type PartUpdateResponse = PartUpdateResponses[keyof PartUpdateResponses]
+
+export type SessionNativeControlEventsData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/native-control-events"
+}
+
+export type SessionNativeControlEventsResponses = {
+  /**
+   * Refresh the indicated ownership records, including on connection
+   */
+  200: {
+    browser: boolean
+    computer: boolean
+  }
+}
+
+export type SessionNativeControlEventsResponse =
+  SessionNativeControlEventsResponses[keyof SessionNativeControlEventsResponses]
 
 export type SessionRewindData = {
   body: {

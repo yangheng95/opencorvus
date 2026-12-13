@@ -548,6 +548,8 @@ import type {
   SessionMessageResponses,
   SessionMessagesErrors,
   SessionMessagesResponses,
+  SessionNativeControlEventsResponse,
+  SessionNativeControlEventsResponses,
   SessionPromptErrors,
   SessionPromptResponses,
   SessionRewindErrors,
@@ -1074,10 +1076,21 @@ export class Browser extends HeyApiClient {
   public sessions<ThrowOnError extends boolean = false>(
     parameters?: {
       directory?: string
+      sessionID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
-    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "query", key: "directory" },
+            { in: "query", key: "sessionID" },
+          ],
+        },
+      ],
+    )
     return (options?.client ?? this.client).get<BrowserSessionsResponses, BrowserSessionsErrors, ThrowOnError>({
       url: "/browser/sessions",
       ...options,
@@ -1092,6 +1105,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       browserSessionID: string
       directory?: string
+      sessionID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1102,6 +1116,7 @@ export class Browser extends HeyApiClient {
           args: [
             { in: "path", key: "browserSessionID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "sessionID" },
           ],
         },
       ],
@@ -1120,6 +1135,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       browserSessionID: string
       directory?: string
+      sessionID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1130,6 +1146,7 @@ export class Browser extends HeyApiClient {
           args: [
             { in: "path", key: "browserSessionID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "sessionID" },
           ],
         },
       ],
@@ -1148,6 +1165,7 @@ export class Browser extends HeyApiClient {
     parameters: {
       browserSessionID: string
       directory?: string
+      sessionID?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -1158,6 +1176,7 @@ export class Browser extends HeyApiClient {
           args: [
             { in: "path", key: "browserSessionID" },
             { in: "query", key: "directory" },
+            { in: "query", key: "sessionID" },
           ],
         },
       ],
@@ -13678,6 +13697,34 @@ export class Session4 extends HeyApiClient {
     )
     return (options?.client ?? this.client).get<SessionMessagePartResponses, SessionMessagePartErrors, ThrowOnError>({
       url: "/session/{sessionID}/message/{messageID}/part/{partID}",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Subscribe to browser and desktop control changes for a session
+   */
+  public nativeControlEvents<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError, SessionNativeControlEventsResponse>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).sse.get<SessionNativeControlEventsResponses, unknown, ThrowOnError>({
+      url: "/session/{sessionID}/native-control-events",
       ...options,
       ...params,
     })

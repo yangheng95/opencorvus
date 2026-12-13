@@ -57,11 +57,27 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
         mismatch: [400, { data: { message: "Browser session not found in this conversation." } }],
         computer: [400, { error: [{ code: "COMPUTER_SESSION_NOT_FOUND" }] }],
         frame: "event: ready\ndata: first\n\n",
+        initial: { browser: true, computer: true },
+        remoteChange: { browser: true, computer: false },
+        localChange: { browser: false, computer: true },
       })
       await cancelled.promise
       expect(host.listAllSessions().map(item => [item.sessionId, item.ownership])).toEqual([
         ["bs_alpha", "human"], ["bs_other", "agent"],
       ])
+      const retired = SessionPromptOwner.observeCurrent(reply.retiredSessionID)
+      expect(retired?.observation).toBe("dead_or_reused")
+      const replacement = SessionPromptOwner.acquire({ ...scope, sessionID: reply.retiredSessionID })
+      if (!replacement.acquired) throw new Error("Expected the replacement process to acquire the session")
+      try {
+        host.registerSessionOwnership("bs_reopened", reply.retiredSessionID, "session:" + reply.retiredSessionID)
+        const current = await routes.request("/browser/sessions?sessionID=" + reply.retiredSessionID)
+        expect(await current.json()).toEqual({
+          sessions: [{ sessionId: "bs_reopened", ownership: "agent", ownerSessionID: reply.retiredSessionID }],
+        })
+      } finally {
+        SessionPromptOwner.release(replacement.authority)
+      }
       const stale = await routes.request("/browser/sessions?sessionID=" + session.id, {
         headers: { "x-opencorvus-native-generation": "retired" },
       })

@@ -228,6 +228,7 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 | DELETE | `/session/{sessionID}/message/{messageID}/part/{partID}` | （无说明） 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `part.delete` |
 | GET | `/session/{sessionID}/message/{messageID}/part/{partID}` | Get message part 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.messagePart` |
 | PATCH | `/session/{sessionID}/message/{messageID}/part/{partID}` | （无说明） 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `part.update` |
+| GET | `/session/{sessionID}/native-control-events` | Subscribe to browser and desktop control changes for a session | `session.nativeControlEvents` |
 | POST | `/session/{sessionID}/rewind` | Preview or apply session file rewind and conversation fork 请求体: `applyFiles`, `forkConversation`, `targetMessageID`; 错误: `BadRequestError`, `LogFileNotFoundError`, `NotFoundError`. | `session.rewind` |
 | POST | `/session/{sessionID}/shell` | Run shell command 请求体: `agent`, `command`, `messageID`, `model`; 错误: `BadRequestError`, `LogFileNotFoundError`, `MissionSessionAuthorityError`, `NotFoundError`, `PublicSessionExecutionBusyError`, `PublicSessionPromptIdentityConflictError`. | `session.shell` |
 | GET | `/session/{sessionID}/side-chat` | List side conversations 错误: `LogFileNotFoundError`, `NotFoundError`. | `session.sideChats` |

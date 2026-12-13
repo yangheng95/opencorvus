@@ -29,6 +29,7 @@ import { SessionLoop } from "../../session/loop"
 import { SessionHarnessDriver } from "../../session/harness-driver"
 import { SessionInbox } from "../../session/inbox"
 import { SessionWakeHub } from "../../session/wake-hub"
+import { SessionEventLog } from "../../session/event-log"
 import { SessionInboxRunner } from "../../session/inbox-runner"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { SessionShell } from "../../session/shell-exec"
@@ -1216,6 +1217,74 @@ export const SessionRoutes = lazy(() =>
           events: sessionConversationExecutionEvents(view).map(protocolSessionEvent),
           view,
           history,
+        })
+      },
+    )
+    .get(
+      "/:sessionID/native-control-events",
+      describeRoute({
+        summary: "Subscribe to browser and desktop control changes for a session",
+        operationId: "session.nativeControlEvents",
+        responses: {
+          200: {
+            description: "Refresh the indicated ownership records, including on connection",
+            content: { "text/event-stream": { schema: resolver(z.object({ browser: z.boolean(), computer: z.boolean() })) } },
+          },
+        },
+      }),
+      validator("param", z.object({ sessionID: z.string().min(1) })),
+      async (c) => {
+        const { sessionID } = c.req.valid("param")
+        await assertActiveProjectSession(sessionID)
+        return streamGlobalSSE(c, async (stream, bind) => {
+          const done = Promise.withResolvers<void>()
+          let closed = false
+          let writing = false
+          // A new subscriber can have a status read in flight. Refresh once
+          // after subscribing, then only for committed ownership changes.
+          let browser = true
+          let computer = true
+          let cursor = SessionEventLog.latestSeq(sessionID)
+          const finish = (error?: unknown) => {
+            closed = true
+            if (error) done.reject(error)
+            else done.resolve()
+          }
+          async function flush() {
+            if (writing) return
+            writing = true
+            while (!closed && (browser || computer)) {
+              const data = JSON.stringify({ browser, computer })
+              browser = computer = false
+              await stream.writeSSE({ data })
+            }
+            writing = false
+          }
+          const check = bind(() => {
+            if (closed) return
+            try {
+              const latest = SessionEventLog.latestSeq(sessionID)
+              if (latest <= cursor) return
+              for (const row of SessionEventLog.list(sessionID, { afterSeq: cursor, kinds: ["session_control"] })) {
+                if (row.payload.control === "browser_ownership_changed") browser = true
+                if (row.payload.control === "computer_ownership_changed") computer = true
+                cursor = Math.max(cursor, row.seq)
+              }
+              cursor = Math.max(cursor, latest)
+              if (browser || computer) void flush().catch(finish)
+            } catch (error) {
+              finish(error)
+            }
+          })
+          const unsubscribe = SessionWakeHub.subscribe({ sessionID, sources: ["event_log", "external_db"], onWake: check })
+          try {
+            stream.onAbort(() => finish())
+            check()
+            void flush().catch(finish)
+            await done.promise
+          } finally {
+            unsubscribe()
+          }
         })
       },
     )

@@ -1,4 +1,4 @@
-import { createMemo, createRoot, createResource, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createRoot, createResource, createSignal, onCleanup, Show } from "solid-js"
 import {
   getComputerOwnership,
   returnComputerControl,
@@ -7,6 +7,7 @@ import {
 } from "../services/computer"
 import { captureApiAuthority } from "../services/api-state"
 import { listenCompletedConversationTools } from "../services/subagent-conversation"
+import { listenNativeControlChanges } from "../services/native-control-events"
 import { t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -22,13 +23,17 @@ function createControl(identity: ComputerIdentity) {
   const [operationError, setOperationError] = createSignal("")
   let refreshPending = false
 
-  onCleanup(
-    listenCompletedConversationTools(() => identity.sessionID, (tool) => {
-      if (tool !== "computer_session" && tool !== "computer_observe" && tool !== "computer_act") return
-      if (operation()) refreshPending = true
-      else if (ownership() !== null) void refetch()
-    }),
-  )
+  function invalidate() {
+    if (operation()) refreshPending = true
+    else if (ownership() !== null) void refetch()
+  }
+  const active = createMemo(() => Boolean(ownership()))
+  createEffect(() => {
+    if (active()) onCleanup(listenNativeControlChanges(identity.sessionID, { kind: "computer", refresh: invalidate }))
+  })
+  onCleanup(listenCompletedConversationTools(
+    identity.sessionID, ["computer_session", "computer_observe", "computer_act"], invalidate,
+  ))
 
   async function run(kind: "takeover" | "return") {
     if (operation() || status.loading || !ownership()) return

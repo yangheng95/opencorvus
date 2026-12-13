@@ -26150,6 +26150,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -26252,6 +26261,15 @@
             }
           },
           {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "browserSessionID",
             "required": true,
@@ -26348,6 +26366,15 @@
             }
           },
           {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "browserSessionID",
             "required": true,
@@ -26400,6 +26427,15 @@
             "name": "directory",
             "required": false,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Conversation owning the browser, including on another local service. Omit for this instance only.",
+            "in": "query",
+            "name": "sessionID",
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -114673,6 +114709,62 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.part.update({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/native-control-events": {
+      "get": {
+        "operationId": "session.nativeControlEvents",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "properties": {
+                    "browser": {
+                      "type": "boolean"
+                    },
+                    "computer": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "browser",
+                    "computer"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refresh the indicated ownership records, including on connection"
+          }
+        },
+        "summary": "Subscribe to browser and desktop control changes for a session",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.nativeControlEvents({\n  ...\n})"
           }
         ]
       }

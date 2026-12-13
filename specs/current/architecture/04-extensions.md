@@ -1349,6 +1349,7 @@ Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/exte
 - **提示注入防线与 Overlay 协同接管**：页面快照与文本输出均包裹在 `<untrusted_web_data>` 边界标签中；Overlay 通过 `GET /browser/sessions`、`GET /browser/:browserSessionID/stream`（基于 CDP `Page.startScreencast` 的 SSE 实时画面流）与 `POST /browser/:browserSessionID/{takeover,return}` 提供内嵌实时画面与一键协同接管/交还（接管立即锁定 Agent 写动作返回 `BROWSER_HUMAN_TAKEOVER`，交还时作废旧 `snapshot_id` 并写入 `SessionEventLog` `session_control` 事件）。
 - **跨进程控制**。多个服务共享运行根时，同一对话可由原进程持续待命。界面为浏览器列表、实时画面、接管和交还携带所属 `sessionID`，桌面状态、接管与交还也绑定该对话。未指定对话范围的浏览器接口只面向当前实例。带范围的请求按 `SessionPromptOwner` 精确物理进程和代次到达持有者，浏览器编号还需匹配对话。已知在另一进程但无法确认或联通时返回 `NATIVE_CONTROL_UNAVAILABLE`，禁止在当前进程重放写请求。
 - 每个物理服务进程的监听器共用一条本地进程间通信（Interprocess Communication，IPC）通道，Windows 使用命名管道，其他系统使用 Unix 域套接字。地址绑定运行根和进程实例。仅受理上述控制操作，请求校验一次性挑战、访问域、项目与执行代次，回到持有者的应用路由执行。画面按原始流传递，取消释放上游订阅。最后一个监听器关闭时释放通道。连接、控制权及观察有效性只由原生服务持有，进程退出后不会复活。
+- **多页面同步**。挂载的活跃控制卡按服务连接和对话共享 `GET /session/:sessionID/native-control-events`。订阅建立、重新连接及已提交的控制权变化只通知应重新查询的控制类别。会话日志以当前序号和已有跨进程提交唤醒驱动，不将历史控制权或页面缓存当作当前状态。工具打开、操作与关闭以实时完成部件或会话快照中新出现的完成部件为刷新依据。菜单收起时仍能发现真实连接的创建与释放，普通聊天不订阅控制通知。
 
 ### Computer Use（进程内原生 `builtin:computer-use` 扩展子系统）
 
