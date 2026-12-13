@@ -310,12 +310,12 @@ export const BashTool = Tool.define("bash", async () => {
       .replaceAll("${defaultBackgroundLease}", String(DEFAULT_BASH_BACKGROUND_LEASE_MS)),
     parameters: z.object({
       command: z.string().describe("Command to run"),
-      timeout: z.number().describe("Timeout ms").optional(),
+      timeout: z.coerce.number().describe("Timeout ms").optional(),
       workdir: z.string().describe(`Working dir (default ${Instance.directory})`).optional(),
       description: z.string().describe("5-10 word summary"),
       background: z.boolean().describe("Run in background (manage via `process`)").optional(),
-      leaseTimeout: z.number().describe("Background lease ms (default 3600000)").optional(),
-      yield_time_ms: z
+      leaseTimeout: z.coerce.number().describe("Background lease ms (default 3600000)").optional(),
+      yield_time_ms: z.coerce
         .number()
         .int()
         .min(100)
@@ -343,8 +343,8 @@ export const BashTool = Tool.define("bash", async () => {
         .describe("Required reason for 'require_escalated'")
         .optional(),
       tty: z.boolean().describe("Allocate PTY for REPLs/TUIs").optional(),
-      cols: z.number().int().min(20).max(500).describe("PTY cols (default 120)").optional(),
-      rows: z.number().int().min(5).max(200).describe("PTY rows (default 40)").optional(),
+      cols: z.coerce.number().int().min(20).max(500).describe("PTY cols (default 120)").optional(),
+      rows: z.coerce.number().int().min(5).max(200).describe("PTY rows (default 40)").optional(),
     }),
     async execute(params, ctx) {
       // Workdir from the LLM can arrive in Git Bash / Cygwin / WSL form

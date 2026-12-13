@@ -7,7 +7,7 @@ import { compareTimelineOrderKeys, timelineOrderKey } from "@/timeline/order"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Message } from "./message"
 import { VISIBLE_PART_TYPE } from "./part-types"
-import { projectToolPartInTransaction } from "./tool-part-facts"
+import { projectToolPartInTransaction, projectToolPartsInTransaction } from "./tool-part-facts"
 import {
   CONVERSATION_AGENT_ACTIVITY_LIMIT,
   projectConversationAgentActivityPart,
@@ -94,6 +94,7 @@ type ConversationActivityMessageScope = {
 }
 
 const CONVERSATION_ACTIVITY_QUERY_SCOPE_CHUNK_SIZE = 64
+const MESSAGE_STORE_QUERY_CHUNK_SIZE = 200
 
 function conversationActivityChunks<T>(items: T[]): T[][] {
   const chunks: T[][] = []
@@ -105,11 +106,17 @@ function conversationActivityChunks<T>(items: T[]): T[][] {
 
 function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[]): LoadedPartRow[] {
   if (messageIDs.length === 0) return []
-  const parts = db.select().from(PartTable).where(inArray(PartTable.message_id, [...messageIDs])).all()
-    .map((row) => ({ kind: "part" as const, row }))
-  const tools = db.select().from(ToolPartRequestTable)
-    .where(inArray(ToolPartRequestTable.message_id, [...messageIDs])).all()
-    .map((row) => ({ kind: "tool" as const, row }))
+  const parts: LoadedPartRow[] = []
+  const tools: LoadedPartRow[] = []
+  for (let index = 0; index < messageIDs.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
+    const chunk = messageIDs.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
+    for (const row of db.select().from(PartTable).where(inArray(PartTable.message_id, chunk)).all()) {
+      parts.push({ kind: "part", row })
+    }
+    for (const row of db.select().from(ToolPartRequestTable).where(inArray(ToolPartRequestTable.message_id, chunk)).all()) {
+      tools.push({ kind: "tool", row })
+    }
+  }
   return [...parts, ...tools].sort((left, right) =>
     compareCanonicalStrings(left.row.message_id, right.row.message_id) ||
     left.row.time_created - right.row.time_created ||
@@ -117,9 +124,9 @@ function loadPartRows(db: Database.TxOrDb, messageIDs: readonly string[]): Loade
   )
 }
 
-function loadedPart(db: Database.TxOrDb, loaded: LoadedPartRow): Message.Part {
-  if (loaded.kind === "part") return persistedPart(db, loaded.row)
-  const projected = projectToolPartInTransaction(db, loaded.row)
+function loadedPart(db: Database.TxOrDb, loaded: LoadedPartRow, knownSessionID?: string): Message.Part {
+  if (loaded.kind === "part") return persistedPart(db, loaded.row, knownSessionID)
+  const projected = projectToolPartInTransaction(db, loaded.row, knownSessionID)
   if (!projected) throw new Error(`Tool request Part ${loaded.row.id} could not be projected`)
   return {
     ...projected,
@@ -127,17 +134,79 @@ function loadedPart(db: Database.TxOrDb, loaded: LoadedPartRow): Message.Part {
   }
 }
 
-function partsByMessageIDs(messageIDs: readonly string[]): Map<string, Message.Part[]> {
-  return Database.use((db) => {
-    const result = new Map<string, Message.Part[]>()
-    for (const loaded of loadPartRows(db, messageIDs)) {
-      const part = loadedPart(db, loaded)
-      const list = result.get(loaded.row.message_id)
-      if (list) list.push(part)
-      else result.set(loaded.row.message_id, [part])
+function resolveSessionIDsForMessageIDs(
+  db: Database.TxOrDb,
+  messageIDs: readonly string[],
+  knownSessionIDByMessageID?: ReadonlyMap<string, string>,
+): Map<string, string> {
+  const sessionIDByMessageID = new Map<string, string>(knownSessionIDByMessageID)
+  const missing: string[] = []
+  const seen = new Set<string>()
+  for (const id of messageIDs) {
+    if (!sessionIDByMessageID.has(id) && !seen.has(id)) {
+      seen.add(id)
+      missing.push(id)
     }
-    return result
-  })
+  }
+  for (let index = 0; index < missing.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
+    const chunk = missing.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
+    const rows = db
+      .select({ id: MessageTable.id, sessionID: MessageTable.session_id })
+      .from(MessageTable)
+      .where(inArray(MessageTable.id, chunk))
+      .all()
+    for (const row of rows) {
+      sessionIDByMessageID.set(row.id, row.sessionID)
+    }
+  }
+  return sessionIDByMessageID
+}
+
+function partsByMessageIDsInTransaction(
+  db: Database.TxOrDb,
+  messageIDs: readonly string[],
+  knownSessionIDByMessageID?: ReadonlyMap<string, string>,
+): Map<string, Message.Part[]> {
+  const result = new Map<string, Message.Part[]>()
+  if (messageIDs.length === 0) return result
+  const loadedRows = loadPartRows(db, messageIDs)
+  if (loadedRows.length === 0) return result
+
+  const sessionIDByMessageID = resolveSessionIDsForMessageIDs(
+    db,
+    loadedRows.map((entry) => entry.row.message_id),
+    knownSessionIDByMessageID,
+  )
+  const toolRows = loadedRows
+    .filter((entry): entry is Extract<LoadedPartRow, { kind: "tool" }> => entry.kind === "tool")
+    .map((entry) => entry.row)
+  const projectedTools = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID)
+
+  for (const loaded of loadedRows) {
+    const part: Message.Part =
+      loaded.kind === "part"
+        ? persistedPart(db, loaded.row, sessionIDByMessageID.get(loaded.row.message_id))
+        : (() => {
+            const projected = projectedTools.get(loaded.row.id)
+            if (!projected) throw new Error(`Tool request Part ${loaded.row.id} could not be projected`)
+            return {
+              ...projected,
+              orderKey: timelineOrderKey({ domain: "part", time: loaded.row.time_created, id: loaded.row.id }),
+            }
+          })()
+    const list = result.get(loaded.row.message_id)
+    if (list) list.push(part)
+    else result.set(loaded.row.message_id, [part])
+  }
+  return result
+}
+
+function partsByMessageIDs(
+  messageIDs: readonly string[],
+  knownSessionIDByMessageID?: ReadonlyMap<string, string>,
+): Map<string, Message.Part[]> {
+  if (messageIDs.length === 0) return new Map()
+  return Database.use((db) => partsByMessageIDsInTransaction(db, messageIDs, knownSessionIDByMessageID))
 }
 
 function conversationActivityMessageScopes(
@@ -268,16 +337,44 @@ function projectConversationActivityRows(
   rows: ConversationActivityQueryRow[],
   type: string,
 ): Array<{ executionID: string; activity: ConversationAgentActivityItem | null }> {
-  return Database.use((db) => rows.map((row) => {
-    const data = typeof row.data === "string" ? JSON.parse(row.data) : row.data
-    const part = type === VISIBLE_PART_TYPE.tool
-      ? loadedPart(db, { kind: "tool", row: { ...row, data } as typeof ToolPartRequestTable.$inferSelect })
-      : persistedPart(db, { ...row, data } as typeof PartTable.$inferSelect, row.sessionID)
-    return {
-      executionID: row.executionID,
-      activity: part ? projectConversationAgentActivityPart(part) : null,
+  if (rows.length === 0) return []
+  return Database.use((db) => {
+    if (type === VISIBLE_PART_TYPE.tool) {
+      const parsedRows = rows.map((row) => ({
+        executionID: row.executionID,
+        toolRow: {
+          ...row,
+          data: typeof row.data === "string" ? JSON.parse(row.data) : row.data,
+        } as typeof ToolPartRequestTable.$inferSelect,
+      }))
+      const sessionIDByMessageID = new Map(rows.map((row) => [row.message_id, row.sessionID]))
+      const projectedTools = projectToolPartsInTransaction(
+        db,
+        parsedRows.map((entry) => entry.toolRow),
+        sessionIDByMessageID,
+      )
+      return parsedRows.map(({ executionID, toolRow }) => {
+        const projected = projectedTools.get(toolRow.id)
+        if (!projected) throw new Error(`Tool request Part ${toolRow.id} could not be projected`)
+        const part: Message.Part = {
+          ...projected,
+          orderKey: timelineOrderKey({ domain: "part", time: toolRow.time_created, id: toolRow.id }),
+        }
+        return {
+          executionID,
+          activity: projectConversationAgentActivityPart(part),
+        }
+      })
     }
-  }))
+    return rows.map((row) => {
+      const data = typeof row.data === "string" ? JSON.parse(row.data) : row.data
+      const part = persistedPart(db, { ...row, data } as typeof PartTable.$inferSelect, row.sessionID)
+      return {
+        executionID: row.executionID,
+        activity: part ? projectConversationAgentActivityPart(part) : null,
+      }
+    })
+  })
 }
 
 export namespace MessageStore {
@@ -332,16 +429,28 @@ export namespace MessageStore {
   export async function byIDs(input: { sessionID: string; messageIDs: string[] }): Promise<Message.WithParts[]> {
     const messageIDs = [...new Set(input.messageIDs.map((id) => String(id || "").trim()).filter(Boolean))]
     if (messageIDs.length === 0) return []
-    const rows = Database.use((db) =>
-      db
-        .select()
-        .from(MessageTable)
-        .where(and(eq(MessageTable.session_id, input.sessionID), inArray(MessageTable.id, messageIDs)))
-        .orderBy(MessageTable.time_created, MessageTable.id)
-        .all(),
-    )
+    const rows = Database.use((db) => {
+      const fetched: (typeof MessageTable.$inferSelect)[] = []
+      for (let index = 0; index < messageIDs.length; index += MESSAGE_STORE_QUERY_CHUNK_SIZE) {
+        const chunk = messageIDs.slice(index, index + MESSAGE_STORE_QUERY_CHUNK_SIZE)
+        fetched.push(
+          ...db
+            .select()
+            .from(MessageTable)
+            .where(and(eq(MessageTable.session_id, input.sessionID), inArray(MessageTable.id, chunk)))
+            .all(),
+        )
+      }
+      return fetched.sort(
+        (left, right) => left.time_created - right.time_created || compareCanonicalStrings(left.id, right.id),
+      )
+    })
     if (rows.length === 0) return []
-    const partsByMessage = partsByMessageIDs(rows.map((row) => row.id))
+    const sessionIDByMessageID = new Map(rows.map((row) => [row.id, row.session_id]))
+    const partsByMessage = partsByMessageIDs(
+      rows.map((row) => row.id),
+      sessionIDByMessageID,
+    )
     return rows.map((row) => ({
       info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
       parts: partsByMessage.get(row.id) ?? [],
@@ -373,7 +482,7 @@ export namespace MessageStore {
       if (rows.length === 0) break
 
       const ids = rows.map((row) => row.id)
-      const partsByMessage = partsByMessageIDs(ids)
+      const partsByMessage = partsByMessageIDs(ids, new Map(rows.map((row) => [row.id, row.session_id])))
 
       for (const row of rows) {
         const info = { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info
@@ -407,7 +516,7 @@ export namespace MessageStore {
           .all(),
       )
       const ids = rows.map((row) => row.id)
-      const partsByMessage = partsByMessageIDs(ids)
+      const partsByMessage = partsByMessageIDs(ids, new Map(rows.map((row) => [row.id, row.session_id])))
       return rows
         .map((row) => ({
           info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
@@ -443,7 +552,7 @@ export namespace MessageStore {
           .all(),
       )
       const ids = rows.map((row) => row.id)
-      const partsByMessage = partsByMessageIDs(ids)
+      const partsByMessage = partsByMessageIDs(ids, new Map(rows.map((row) => [row.id, row.session_id])))
       return rows
         .map((row) => ({
           info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
@@ -597,14 +706,14 @@ export namespace MessageStore {
           .from(PartTable)
           .where(and(eq(PartTable.id, input.partID), eq(PartTable.message_id, input.messageID)))
           .get()
-        if (persisted) return loadedPart(db, { kind: "part", row: persisted })
+        if (persisted) return loadedPart(db, { kind: "part", row: persisted }, input.sessionID)
 
         const tool = db
           .select()
           .from(ToolPartRequestTable)
           .where(and(eq(ToolPartRequestTable.id, input.partID), eq(ToolPartRequestTable.message_id, input.messageID)))
           .get()
-        if (tool) return loadedPart(db, { kind: "tool", row: tool })
+        if (tool) return loadedPart(db, { kind: "tool", row: tool }, input.sessionID)
 
         throw new NotFoundError({
           message: `Part not found: ${input.partID} in message ${input.messageID}`,
@@ -617,9 +726,10 @@ export namespace MessageStore {
     const row = db.select().from(MessageTable)
       .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
     if (!row) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
+    const parts = partsByMessageIDsInTransaction(db, [row.id], new Map([[row.id, row.session_id]])).get(row.id) ?? []
     return {
       info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
-      parts: loadPartRows(db, [row.id]).map((part) => loadedPart(db, part)),
+      parts,
     }
   }
 

@@ -3,10 +3,23 @@ import { HostProcessingFaultError } from "@/llm/host-fault"
 import { resultFromDurable } from "@/permission/execution-result"
 import { PermissionExecutionResultTable, PermissionLedgerTable } from "@/permission/permission.sql"
 import type { Database } from "@/storage/db"
-import { and, eq } from "drizzle-orm"
+import { and, eq, inArray } from "drizzle-orm"
 import { MessageTable, SessionTable, ToolPartRequestTable, type ToolOutcomePartData } from "./session.sql"
 import type { Message } from "./message"
 import { normalizeToolResult } from "./tool-result-normalization"
+
+const PERMISSION_RESULT_QUERY_CHUNK_SIZE = 200
+
+function resolveDurableOutcomeOutput(
+  stored: { kind?: string; value?: unknown } | undefined,
+  attemptID: string,
+  describe: () => string,
+): string {
+  if (!stored) {
+    throw new Error(`${describe()} references missing Permission result ${attemptID}`)
+  }
+  return normalizeToolResult(resultFromDurable(stored)).output
+}
 
 /**
  * The canonical string output of a completed tool outcome. A completed outcome
@@ -28,10 +41,55 @@ export function completedToolOutcomeOutput(
     .from(PermissionExecutionResultTable)
     .where(eq(PermissionExecutionResultTable.attempt_id, outcome.resultAttemptID))
     .get()?.result as { kind?: string; value?: unknown } | undefined
-  if (!stored) {
-    throw new Error(`${describe()} references missing Permission result ${outcome.resultAttemptID}`)
+  return resolveDurableOutcomeOutput(stored, outcome.resultAttemptID, describe)
+}
+
+/** Batch-resolve canonical outputs for many Tool outcomes without per-row Permission lookups. */
+export function completedToolOutcomeOutputs(
+  db: Database.TxOrDb,
+  outcomes: readonly { id: string; data: ToolOutcomePartData }[],
+): Map<string, string> {
+  const outputs = new Map<string, string>()
+  if (outcomes.length === 0) return outputs
+  const deferredAttemptIDs = new Set<string>()
+  for (const entry of outcomes) {
+    if (entry.data.outcome !== "completed") continue
+    if ("resultAttemptID" in entry.data && entry.data.resultAttemptID) {
+      deferredAttemptIDs.add(entry.data.resultAttemptID)
+    } else if ("output" in entry.data && typeof entry.data.output === "string") {
+      outputs.set(entry.id, entry.data.output)
+    }
   }
-  return normalizeToolResult(resultFromDurable(stored)).output
+  if (deferredAttemptIDs.size === 0) return outputs
+  const storedByAttemptID = new Map<string, { kind?: string; value?: unknown }>()
+  const attemptIDList = [...deferredAttemptIDs]
+  for (let index = 0; index < attemptIDList.length; index += PERMISSION_RESULT_QUERY_CHUNK_SIZE) {
+    const chunk = attemptIDList.slice(index, index + PERMISSION_RESULT_QUERY_CHUNK_SIZE)
+    const rows = db
+      .select({
+        attemptID: PermissionExecutionResultTable.attempt_id,
+        result: PermissionExecutionResultTable.result,
+      })
+      .from(PermissionExecutionResultTable)
+      .where(inArray(PermissionExecutionResultTable.attempt_id, chunk))
+      .all()
+    for (const row of rows) {
+      storedByAttemptID.set(row.attemptID, row.result as { kind?: string; value?: unknown })
+    }
+  }
+  for (const entry of outcomes) {
+    if (entry.data.outcome !== "completed") continue
+    if (!("resultAttemptID" in entry.data) || !entry.data.resultAttemptID) continue
+    outputs.set(
+      entry.id,
+      resolveDurableOutcomeOutput(
+        storedByAttemptID.get(entry.data.resultAttemptID),
+        entry.data.resultAttemptID,
+        () => `Tool outcome Part ${entry.id}`,
+      ),
+    )
+  }
+  return outputs
 }
 
 /** A successful receipt belongs to this exact accepted invocation, even when

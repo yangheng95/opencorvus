@@ -42,6 +42,11 @@ interface PendingRequest {
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
+  cleanup?: () => void
+}
+
+function abortErrorFromSignal(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException("LSP request aborted", "AbortError")
 }
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
@@ -276,14 +281,43 @@ export class LspClient {
     this.writeMessage({ method, params })
   }
 
-  sendRequest<T = unknown>(method: string, params: unknown, timeoutMs = this.requestTimeoutMs): Promise<T> {
+  sendRequest<T = unknown>(
+    method: string,
+    params: unknown,
+    timeoutMs = this.requestTimeoutMs,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (signal?.aborted) {
+      return Promise.reject(abortErrorFromSignal(signal))
+    }
     if (this.closed) {
       return Promise.reject(new Error(`LSP server ${this.id} is closed`))
     }
     this.lastActivityAt = Date.now()
     const id = this.nextID++
     return new Promise<T>((resolve, reject) => {
+      let settled = false
+      const onAbort = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        this.pending.delete(id)
+        if (!this.closed && !this.exited) {
+          try {
+            this.sendNotification("$/cancelRequest", { id })
+          } catch {
+            // Best-effort JSON-RPC cancellation notice.
+          }
+        }
+        reject(abortErrorFromSignal(signal!))
+      }
+      const cleanup = () => {
+        settled = true
+        signal?.removeEventListener("abort", onAbort)
+      }
       const timer = setTimeout(() => {
+        if (settled) return
+        cleanup()
         this.pending.delete(id)
         this.lastActivityAt = Date.now()
         reject(new Error(`LSP request '${method}' timed out after ${timeoutMs}ms`))
@@ -292,10 +326,13 @@ export class LspClient {
         resolve: resolve as (v: unknown) => void,
         reject,
         timer,
+        cleanup,
       })
+      signal?.addEventListener("abort", onAbort, { once: true })
       try {
         this.writeMessage({ id, method, params })
       } catch (error) {
+        cleanup()
         clearTimeout(timer)
         this.pending.delete(id)
         reject(error instanceof Error ? error : new Error(String(error)))
@@ -336,6 +373,7 @@ export class LspClient {
       const pending = this.pending.get(message.id)
       if (!pending) return
       this.pending.delete(message.id)
+      pending.cleanup?.()
       clearTimeout(pending.timer)
       if ("error" in message && message.error) {
         const errObj = message.error as { message?: string; code?: number }
@@ -367,6 +405,7 @@ export class LspClient {
     if (this.closed) return
     this.closed = true
     for (const [, pending] of this.pending) {
+      pending.cleanup?.()
       clearTimeout(pending.timer)
       pending.reject(reason)
     }
@@ -405,27 +444,40 @@ export class LspClient {
     return uri
   }
 
-  async waitForDiagnostics(uri: string, timeoutMs = 400): Promise<LspDiagnostic[]> {
+  async waitForDiagnostics(uri: string, timeoutMs = 400, signal?: AbortSignal): Promise<LspDiagnostic[]> {
+    signal?.throwIfAborted()
     if (this.closed) return []
-    const receivedTarget = await new Promise<boolean>((resolve) => {
+    const receivedTarget = await new Promise<boolean>((resolve, reject) => {
       const waiters = this.diagnosticWaiters.get(uri) ?? new Set<() => void>()
       this.diagnosticWaiters.set(uri, waiters)
       let settled = false
-      const finish = (hit: boolean) => {
-        if (settled) return
-        settled = true
+      const cleanup = () => {
         clearTimeout(timer)
         waiters.delete(onDiagnostic)
         if (waiters.size === 0) this.diagnosticWaiters.delete(uri)
+        signal?.removeEventListener("abort", onAbort)
+      }
+      const finish = (hit: boolean) => {
+        if (settled) return
+        settled = true
+        cleanup()
         this.lastActivityAt = Date.now()
         resolve(hit)
+      }
+      const onAbort = () => {
+        if (settled) return
+        settled = true
+        cleanup()
+        reject(abortErrorFromSignal(signal!))
       }
       const onDiagnostic = () => finish(true)
       const timer = setTimeout(() => finish(false), timeoutMs)
       waiters.add(onDiagnostic)
+      signal?.addEventListener("abort", onAbort, { once: true })
     })
     // Allow trailing cross-file publishDiagnostics frames in the next stdio turn to arrive.
     if (receivedTarget && !this.closed && timeoutMs >= 40) {
+      signal?.throwIfAborted()
       await new Promise<void>((resolve) => setTimeout(resolve, 15))
     }
     return this.diagnosticsByUri.get(uri) ?? []
@@ -455,33 +507,49 @@ export class LspClient {
     return out
   }
 
-  async definition(filePath: string, text: string, position: LspPosition): Promise<unknown> {
+  async definition(filePath: string, text: string, position: LspPosition, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted()
     const uri = await this.syncDocument(filePath, text)
-    return this.sendRequest("textDocument/definition", { textDocument: { uri }, position })
+    return this.sendRequest("textDocument/definition", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 
-  async references(filePath: string, text: string, position: LspPosition, includeDeclaration = true): Promise<unknown> {
+  async references(
+    filePath: string,
+    text: string,
+    position: LspPosition,
+    includeDeclaration = true,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    signal?.throwIfAborted()
     const uri = await this.syncDocument(filePath, text)
-    return this.sendRequest("textDocument/references", {
-      textDocument: { uri },
-      position,
-      context: { includeDeclaration },
-    })
+    return this.sendRequest(
+      "textDocument/references",
+      {
+        textDocument: { uri },
+        position,
+        context: { includeDeclaration },
+      },
+      this.requestTimeoutMs,
+      signal,
+    )
   }
 
-  async hover(filePath: string, text: string, position: LspPosition): Promise<unknown> {
+  async hover(filePath: string, text: string, position: LspPosition, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted()
     const uri = await this.syncDocument(filePath, text)
-    return this.sendRequest("textDocument/hover", { textDocument: { uri }, position })
+    return this.sendRequest("textDocument/hover", { textDocument: { uri }, position }, this.requestTimeoutMs, signal)
   }
 
-  async documentSymbols(filePath: string, text: string): Promise<unknown> {
+  async documentSymbols(filePath: string, text: string, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted()
     const uri = await this.syncDocument(filePath, text)
-    return this.sendRequest("textDocument/documentSymbol", { textDocument: { uri } })
+    return this.sendRequest("textDocument/documentSymbol", { textDocument: { uri } }, this.requestTimeoutMs, signal)
   }
 
-  async workspaceSymbols(query: string): Promise<unknown> {
+  async workspaceSymbols(query: string, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted()
     await this.ready()
-    return this.sendRequest("workspace/symbol", { query })
+    return this.sendRequest("workspace/symbol", { query }, this.requestTimeoutMs, signal)
   }
 
   dispose(): Promise<void> {

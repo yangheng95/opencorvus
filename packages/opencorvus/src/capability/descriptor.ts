@@ -266,9 +266,9 @@ export type CapabilityCatalogContext = z.infer<typeof CapabilityCatalogContext>
 export const CapabilitySearchInput = z
   .object({
     queries: z.array(z.string().max(500)).max(4).default([""]),
-    kinds: z.array(CapabilityKind).max(20).optional().describe("Kind filters (AND-combined)"),
-    next_owner_kinds: z.array(CapabilityNextOwnerKind).max(20).optional().describe("Next-step owner filters"),
-    owner_refs: z.array(z.string().trim().min(1).max(320)).max(20).optional().describe("Owner refs from prior results"),
+    kinds: z.array(CapabilityKind).max(20).optional().describe("Kind filters"),
+    next_owner_kinds: z.array(CapabilityNextOwnerKind).max(20).optional().describe("Next-owner filters"),
+    owner_refs: z.array(z.string().trim().min(1).max(320)).max(20).optional().describe("Owner refs"),
     exact_refs: z
       .array(
         CapabilityRef.refine((ref) => ref.kind !== "capability_set", {
@@ -278,8 +278,8 @@ export const CapabilitySearchInput = z
       .max(5)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
-    auto_reveal: z.boolean().optional().describe("Auto-activate matched extensions (default true for non-empty queries)"),
-    limit: z.number().int().min(1).max(5).default(5),
+    auto_reveal: z.boolean().optional().describe("Auto-activate matches (default true)"),
+    limit: z.coerce.number().int().min(1).max(5).default(5),
   })
   .strict()
   .superRefine((input, context) => {

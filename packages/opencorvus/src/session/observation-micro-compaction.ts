@@ -8,6 +8,7 @@ import { Token } from "@/util/token"
 import { ContextBudget } from "./context-budget"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import type { Message } from "./message"
+import { RequestBudget } from "./request-budget"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { toolResultControl } from "./tool-result-control"
 
@@ -98,8 +99,9 @@ export namespace SessionObservationMicroCompactor {
   }
 
   export function loadLatchedReceipts(sessionID: string): Map<string, ToolContextPruning.Receipt> {
-    const events = SessionEventLog.list(sessionID, {
-      kinds: ["compaction_checkpoint", "session_control"],
+    const events = SessionEventLog.listAfterLatestKind(sessionID, {
+      checkpointKind: "compaction_checkpoint",
+      kinds: ["session_control"],
     })
     return loadLatchedReceiptsFromEvents(events)
   }
@@ -148,8 +150,11 @@ export namespace SessionObservationMicroCompactor {
     if (part.type === "text" || part.type === "reasoning") {
       return Token.estimate(part.text)
     }
+    if (part.type === "file") {
+      return RequestBudget.estimateMediaPartTokens(part as unknown as Record<string, unknown>)
+    }
     if (part.type === "tool") {
-      const inputTokens = Token.estimate(JSON.stringify(part.state.input ?? {}))
+      const inputTokens = RequestBudget.estimateJsonValueTokens(part.state.input ?? {})
       if (part.state.status === "completed") {
         const receipt = part.contextPruning ?? latchedReceipts.get(part.id)
         if (receipt) {
@@ -158,7 +163,7 @@ export namespace SessionObservationMicroCompactor {
         return inputTokens + Token.estimate(part.state.output)
       }
       if (part.state.status === "error") {
-        return inputTokens + Token.estimate(JSON.stringify(part.state.failure ?? {}))
+        return inputTokens + RequestBudget.estimateJsonValueTokens(part.state.failure ?? {})
       }
       return inputTokens
     }

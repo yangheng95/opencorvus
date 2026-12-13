@@ -1,8 +1,8 @@
 import { Identifier } from "@/id/id"
-import { Database, desc, eq } from "@/storage/db"
+import { Database, inArray, sql } from "@/storage/db"
 import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
-import { completedToolOutcomeOutput } from "./tool-outcome-facts"
+import { completedToolOutcomeOutputs } from "./tool-outcome-facts"
 import {
   MessageTable,
   ToolPartRequestTable,
@@ -12,46 +12,29 @@ import {
   type ToolRequestPartData,
 } from "./session.sql"
 
-export function isToolRequestPartData(value: unknown): value is ToolRequestPartData {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false
-  const data = value as Partial<ToolRequestPartData>
-  return data.type === "tool-request" && typeof data.callID === "string" && typeof data.tool === "string"
+const TOOL_PART_QUERY_CHUNK_SIZE = 200
+
+type LatestToolProgressSnapshot = {
+  request_part_id: string
+  title: string | null
+  metadata: Record<string, unknown> | null
 }
 
-export function toolOutcomePartIdentity(requestPartID: string): string {
-  return Identifier.deterministic("part", `tool-outcome\0${requestPartID}`)
-}
-
-export function projectToolPartInTransaction(
-  db: Database.TxOrDb,
-  row: typeof ToolPartRequestTable.$inferSelect,
-): Message.ToolPart | undefined {
-  if (!isToolRequestPartData(row.data)) return undefined
-  const request = row.data
-  const message = db.select({ sessionID: MessageTable.session_id }).from(MessageTable)
-    .where(eq(MessageTable.id, row.message_id)).get()
-  if (!message) throw new Error(`Tool request Part ${row.id} has no parent Message`)
-  const outcome = db
-    .select()
-    .from(ToolPartOutcomeTable)
-    .where(eq(ToolPartOutcomeTable.request_part_id, row.id))
-    .get()
-  const progress = outcome?.data.outcome !== "completed"
-    ? db
-        .select()
-        .from(ToolPartProgressTable)
-        .where(eq(ToolPartProgressTable.request_part_id, row.id))
-        .orderBy(desc(ToolPartProgressTable.time_created), desc(ToolPartProgressTable.id))
-        .get()
-    : undefined
-  const output = outcome
-    ? completedToolOutcomeOutput(db, outcome.data, () => `Tool outcome Part ${outcome.id}`)
-    : undefined
+function assembleToolPart(input: {
+  row: typeof ToolPartRequestTable.$inferSelect
+  request: ToolRequestPartData
+  sessionID: string
+  outcome?: typeof ToolPartOutcomeTable.$inferSelect
+  progress?: LatestToolProgressSnapshot
+  output?: string
+}): Message.ToolPart {
+  const { row, request, sessionID, outcome, progress, output } = input
   const liveTitle = progress?.title ?? request.title
   const liveMetadata = progress?.metadata ?? request.metadata
-  const failureMetadata = outcome?.data.outcome === "failed" && (liveMetadata || outcome.data.metadata)
-    ? { ...liveMetadata, ...outcome.data.metadata }
-    : undefined
+  const failureMetadata =
+    outcome?.data.outcome === "failed" && (liveMetadata || outcome.data.metadata)
+      ? { ...liveMetadata, ...outcome.data.metadata }
+      : undefined
   const state: Message.ToolPart["state"] = !outcome
     ? {
         status: "running",
@@ -79,7 +62,7 @@ export function projectToolPartInTransaction(
         }
   return Message.ToolPart.parse({
     id: row.id,
-    sessionID: message.sessionID,
+    sessionID,
     messageID: row.message_id,
     type: "tool",
     callID: request.callID,
@@ -87,6 +70,152 @@ export function projectToolPartInTransaction(
     state,
     ...(request.metadata ? { metadata: request.metadata } : {}),
   })
+}
+
+export function isToolRequestPartData(value: unknown): value is ToolRequestPartData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false
+  const data = value as Partial<ToolRequestPartData>
+  return data.type === "tool-request" && typeof data.callID === "string" && typeof data.tool === "string"
+}
+
+export function toolOutcomePartIdentity(requestPartID: string): string {
+  return Identifier.deterministic("part", `tool-outcome\0${requestPartID}`)
+}
+
+/**
+ * Batch-project persisted `ToolPartRequestTable` rows in a constant number of
+ * chunked SQLite queries, avoiding per-part `MessageTable`, `ToolPartOutcomeTable`,
+ * `PermissionExecutionResultTable`, and `ToolPartProgressTable` N+1 lookups.
+ */
+export function projectToolPartsInTransaction(
+  db: Database.TxOrDb,
+  rows: readonly (typeof ToolPartRequestTable.$inferSelect)[],
+  knownSessionIDByMessageID?: ReadonlyMap<string, string>,
+): Map<string, Message.ToolPart> {
+  const projected = new Map<string, Message.ToolPart>()
+  if (rows.length === 0) return projected
+
+  const validRows: Array<{ row: typeof ToolPartRequestTable.$inferSelect; request: ToolRequestPartData }> = []
+  for (const row of rows) {
+    if (!isToolRequestPartData(row.data)) continue
+    validRows.push({ row, request: row.data })
+  }
+  if (validRows.length === 0) return projected
+
+  const sessionIDByMessageID = new Map<string, string>(knownSessionIDByMessageID)
+  const missingMessageIDs: string[] = []
+  const seenMissing = new Set<string>()
+  for (const { row } of validRows) {
+    if (!sessionIDByMessageID.has(row.message_id) && !seenMissing.has(row.message_id)) {
+      seenMissing.add(row.message_id)
+      missingMessageIDs.push(row.message_id)
+    }
+  }
+  for (let index = 0; index < missingMessageIDs.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
+    const chunk = missingMessageIDs.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE)
+    const messages = db
+      .select({ id: MessageTable.id, sessionID: MessageTable.session_id })
+      .from(MessageTable)
+      .where(inArray(MessageTable.id, chunk))
+      .all()
+    for (const message of messages) {
+      sessionIDByMessageID.set(message.id, message.sessionID)
+    }
+  }
+  for (const { row } of validRows) {
+    if (!sessionIDByMessageID.has(row.message_id)) {
+      throw new Error(`Tool request Part ${row.id} has no parent Message`)
+    }
+  }
+
+  const requestIDs = validRows.map(({ row }) => row.id)
+  const outcomesByRequestID = new Map<string, typeof ToolPartOutcomeTable.$inferSelect>()
+  for (let index = 0; index < requestIDs.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
+    const chunk = requestIDs.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE)
+    const outcomes = db
+      .select()
+      .from(ToolPartOutcomeTable)
+      .where(inArray(ToolPartOutcomeTable.request_part_id, chunk))
+      .all()
+    for (const outcome of outcomes) {
+      outcomesByRequestID.set(outcome.request_part_id, outcome)
+    }
+  }
+
+  const outputsByOutcomeID = completedToolOutcomeOutputs(db, [...outcomesByRequestID.values()])
+
+  const progressRequestIDs = requestIDs.filter((id) => outcomesByRequestID.get(id)?.data.outcome !== "completed")
+  const progressByRequestID = new Map<string, LatestToolProgressSnapshot>()
+  for (let index = 0; index < progressRequestIDs.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
+    const chunk = progressRequestIDs.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE)
+    const idList = sql.join(
+      chunk.map((id) => sql`${id}`),
+      sql`, `,
+    )
+    const latestProgressRows = db.all<{
+      request_part_id: string
+      title: string | null
+      metadata: string | Record<string, unknown> | null
+    }>(sql`
+      WITH ranked AS (
+        SELECT
+          request_part_id,
+          title,
+          metadata,
+          ROW_NUMBER() OVER (
+            PARTITION BY request_part_id
+            ORDER BY time_created DESC, id DESC
+          ) AS rn
+        FROM ${ToolPartProgressTable}
+        WHERE request_part_id IN (${idList})
+      )
+      SELECT request_part_id, title, metadata
+      FROM ranked
+      WHERE rn = 1
+    `)
+    for (const progressRow of latestProgressRows) {
+      let metadata: Record<string, unknown> | null = null
+      if (typeof progressRow.metadata === "string") {
+        metadata = JSON.parse(progressRow.metadata) as Record<string, unknown>
+      } else if (progressRow.metadata && typeof progressRow.metadata === "object") {
+        metadata = progressRow.metadata
+      }
+      progressByRequestID.set(progressRow.request_part_id, {
+        request_part_id: progressRow.request_part_id,
+        title: progressRow.title,
+        metadata,
+      })
+    }
+  }
+
+  for (const { row, request } of validRows) {
+    const outcome = outcomesByRequestID.get(row.id)
+    projected.set(
+      row.id,
+      assembleToolPart({
+        row,
+        request,
+        sessionID: sessionIDByMessageID.get(row.message_id)!,
+        outcome,
+        progress: progressByRequestID.get(row.id),
+        output: outcome ? outputsByOutcomeID.get(outcome.id) : undefined,
+      }),
+    )
+  }
+
+  return projected
+}
+
+export function projectToolPartInTransaction(
+  db: Database.TxOrDb,
+  row: typeof ToolPartRequestTable.$inferSelect,
+  knownSessionID?: string,
+): Message.ToolPart | undefined {
+  return projectToolPartsInTransaction(
+    db,
+    [row],
+    knownSessionID ? new Map([[row.message_id, knownSessionID]]) : undefined,
+  ).get(row.id)
 }
 
 export function toolRequestData(part: Message.ToolPart): ToolRequestPartData {

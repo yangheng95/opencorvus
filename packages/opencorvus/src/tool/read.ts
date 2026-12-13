@@ -116,54 +116,36 @@ export async function taskFileStatOrMissing<T>(read: () => Promise<T>): Promise<
 
 const READ_TOOL_DESCRIPTION = DESCRIPTION
 const BatchReadFileEntry = z.object({
-  filePath: z
-    .string()
-    .describe("Workspace-relative or absolute path"),
-  offset: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .describe("1-based start line or entry")
-    .optional(),
+  filePath: z.string().describe("File or dir path"),
+  offset: z.coerce.number().int().min(1).describe("1-based start line/entry").optional(),
   column: z.coerce
     .number()
     .int()
     .positive()
     .max(Number.MAX_SAFE_INTEGER)
-    .describe("1-based UTF-16 column (text only)")
+    .describe("1-based UTF-16 column")
     .optional(),
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .describe("Max lines or entries")
-    .optional(),
+  limit: z.coerce.number().int().min(1).describe("Max lines/entries").optional(),
 })
 
 const ReadToolParameters = z.object({
-  filePath: z
-    .string()
-    .describe("File or directory path (provide `filePath` or `files`)")
-    .optional(),
+  filePath: z.string().describe("Single path (use `filePath` or `files`)").optional(),
   files: z
     .array(z.union([z.string().min(1), BatchReadFileEntry]))
     .min(1)
     .max(16)
-    .describe("Batch read 1..16 workspace paths (provide `filePath` or `files`)")
+    .describe("Batch 1..16 paths (use `filePath` or `files`)")
     .optional(),
-  asAttachment: z
-    .boolean()
-    .describe("Store raw file as project attachment and return downloadUrl (single `filePath` only)")
-    .optional(),
-  offset: z.coerce.number().int().min(1).describe("1-based start line or entry (`filePath` only)").optional(),
+  asAttachment: z.boolean().describe("Save as project attachment (`filePath` only)").optional(),
+  offset: z.coerce.number().int().min(1).describe("1-based start line/entry (`filePath` only)").optional(),
   column: z.coerce
     .number()
     .int()
     .positive()
     .max(Number.MAX_SAFE_INTEGER)
-    .describe("1-based UTF-16 column in offset line (text only)")
+    .describe("1-based UTF-16 column (`filePath` only)")
     .optional(),
-  limit: z.coerce.number().int().min(1).describe("Max lines or entries, default 2000 (`filePath` only)").optional(),
+  limit: z.coerce.number().int().min(1).describe("Max lines/entries, default 2000 (`filePath` only)").optional(),
 })
 
 async function resolveThroughAncestorRealpath(target: string): Promise<string> {

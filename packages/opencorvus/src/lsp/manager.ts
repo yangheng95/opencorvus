@@ -348,7 +348,9 @@ async function queryCodeIntelligence(input: {
   character?: number
   query?: string
   config?: LspConfigInput | false
+  signal?: AbortSignal
 }): Promise<{ serverID: string; result: unknown }> {
+  input.signal?.throwIfAborted()
   if (input.action === "workspace_symbols") {
     const prefix = `${canonicalWorkspaceKey(input.workspaceRoot)}\0`
     const existing = [...activeClients.entries()].find(
@@ -363,12 +365,13 @@ async function queryCodeIntelligence(input: {
             config: input.config,
           })
         : undefined)
+    input.signal?.throwIfAborted()
     if (!client) {
       throw new Error(
         "No active LSP server for workspace_symbols. Pass a representative filePath (e.g. a .ts/.py/.rs/.go file) or configure config.lsp.servers.",
       )
     }
-    const raw = await client.workspaceSymbols(input.query ?? "")
+    const raw = await client.workspaceSymbols(input.query ?? "", input.signal)
     return { serverID: client.id, result: raw }
   }
 
@@ -383,12 +386,14 @@ async function queryCodeIntelligence(input: {
     filePath: absPath,
     config: input.config,
   })
+  input.signal?.throwIfAborted()
   if (!client) {
     throw new Error(
       `No Language Server available for ${path.basename(absPath)}. Install the language server (e.g. typescript-language-server, basedpyright-langserver, rust-analyzer, gopls) or configure config.lsp.servers.`,
     )
   }
-  const text = await readFile(absPath, "utf8")
+  const text = await readFile(absPath, { encoding: "utf8", signal: input.signal })
+  input.signal?.throwIfAborted()
   const pos: LspPosition = {
     line: Math.max(0, (input.line ?? 1) - 1),
     character: Math.max(0, (input.character ?? 1) - 1),
@@ -396,20 +401,20 @@ async function queryCodeIntelligence(input: {
 
   switch (input.action) {
     case "definition":
-      return { serverID: client.id, result: await client.definition(absPath, text, pos) }
+      return { serverID: client.id, result: await client.definition(absPath, text, pos, input.signal) }
     case "references":
-      return { serverID: client.id, result: await client.references(absPath, text, pos, true) }
+      return { serverID: client.id, result: await client.references(absPath, text, pos, true, input.signal) }
     case "hover":
-      return { serverID: client.id, result: await client.hover(absPath, text, pos) }
+      return { serverID: client.id, result: await client.hover(absPath, text, pos, input.signal) }
     case "document_symbols":
-      return { serverID: client.id, result: await client.documentSymbols(absPath, text) }
+      return { serverID: client.id, result: await client.documentSymbols(absPath, text, input.signal) }
     case "diagnostics": {
       const uri = await client.syncDocument(absPath, text)
       const timeoutMs =
         input.config && typeof input.config === "object" && input.config.diagnostics_timeout_ms
           ? input.config.diagnostics_timeout_ms
           : 800
-      const diagnostics = await client.waitForDiagnostics(uri, timeoutMs)
+      const diagnostics = await client.waitForDiagnostics(uri, timeoutMs, input.signal)
       return {
         serverID: client.id,
         result: {

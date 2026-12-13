@@ -38,54 +38,54 @@ const DelegateAgentParameters = z
     action: z
       .enum(["spawn", "resume", "wait", "cancel", "discard", "list"])
       .optional()
-      .describe("Action: spawn (default), resume, wait, cancel, discard, or list."),
+      .describe("Action (default 'spawn')"),
     instruction: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe("Self-contained brief for spawn or follow-up prompt for resume."),
+      .describe("Brief for spawn or follow-up for resume"),
     session_id: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe("Child session ID for resume, wait, cancel, or discard."),
+      .describe("Child session ID (resume/wait/cancel/discard)"),
     session_ids: z
       .array(z.string().trim().min(1))
       .min(1)
       .max(16)
       .optional()
-      .describe("Batch of child session IDs for wait."),
+      .describe("Batch child session IDs for wait"),
     read_only: z
       .boolean()
       .optional()
-      .describe("Restrict child to read-only inspection tools (no writes/shell)."),
+      .describe("Read-only child (no writes/shell)"),
     fork_context: z
       .boolean()
       .optional()
-      .describe("On spawn, fork parent transcript into child instead of starting empty."),
+      .describe("Fork parent transcript on spawn"),
     background: z
       .boolean()
       .optional()
-      .describe("On spawn/resume, run asynchronously and return session_id immediately."),
-    wait_ms: z
+      .describe("Run asynchronously and return session_id immediately"),
+    wait_ms: z.coerce
       .number()
       .int()
       .min(0)
       .max(MAX_SUBAGENT_WAIT_MS)
       .optional()
-      .describe("Max wait ms on action='wait' (default 30000, max 120000)."),
+      .describe("Wait ms (default 30000, max 120000)"),
     model: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe("Optional model override (`providerID/modelID`); omit to inherit parent."),
+      .describe("Optional `providerID/modelID` override"),
     isolation: z
       .enum(["shared", "worktree"])
       .optional()
-      .describe("On spawn: 'shared' (default) or 'worktree' (detached Git worktree)."),
+      .describe("Workspace mode on spawn: 'shared' (default) or detached Git 'worktree'"),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -350,7 +350,7 @@ async function settleManagedSubagentRun(input: {
 
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
   description:
-    "Manage session-local child agents for the current Coding, Chat, or Work request (`action`: `spawn` | `resume` | `wait` | `cancel` | `discard` | `list`). Use `spawn` (optionally with `read_only: true`, `isolation: 'worktree'` for parallel writable Git worktree isolation, `fork_context: true` to inherit parent context, `background: true` for non-blocking parallel work, or `model` override), `resume` to send follow-up instructions to an existing `session_id` in its original execution directory, `wait` (`session_id` / `session_ids`, `wait_ms`) to collect background results, `cancel` to stop a running child while preserving its worktree artifacts, `discard` to explicitly abandon and remove an isolated worktree, and `list` to inspect owned child sessions.",
+    "Manage session-local child agents (`spawn` | `resume` | `wait` | `cancel` | `discard` | `list`). Supports `read_only`, `isolation: 'worktree'`, `fork_context`, `background`, and `model` override; `cancel` keeps worktree artifacts, `discard` removes an isolated worktree.",
   parameters: DelegateAgentParameters,
   async execute(input, ctx) {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)

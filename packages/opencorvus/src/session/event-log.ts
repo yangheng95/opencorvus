@@ -278,6 +278,41 @@ export namespace SessionEventLog {
     })
   }
 
+  /**
+   * Lists events strictly after the latest `checkpointKind` event in a single
+   * SQLite snapshot, using `session_event_kind_idx` to avoid replaying pre-checkpoint history.
+   */
+  export function listAfterLatestKind(
+    sessionID: string,
+    options: {
+      checkpointKind: SessionEventKind
+      kinds: readonly SessionEventKind[]
+      limit?: number
+    },
+  ): SessionEventRecord[] {
+    return Database.use((db) => {
+      const checkpoint = db
+        .select({ seq: SessionEventTable.seq })
+        .from(SessionEventTable)
+        .where(and(eq(SessionEventTable.session_id, sessionID), eq(SessionEventTable.kind, options.checkpointKind)))
+        .orderBy(desc(SessionEventTable.seq))
+        .limit(1)
+        .get()
+      const afterSeq = checkpoint?.seq ?? 0
+      const conditions = [eq(SessionEventTable.session_id, sessionID), gt(SessionEventTable.seq, afterSeq)]
+      if (options.kinds.length > 0) {
+        conditions.push(inArray(SessionEventTable.kind, [...options.kinds]))
+      }
+      const query = db
+        .select()
+        .from(SessionEventTable)
+        .where(and(...conditions))
+        .orderBy(asc(SessionEventTable.seq))
+      const rows = options.limit !== undefined ? query.limit(options.limit).all() : query.all()
+      return rows.map(mapRow)
+    })
+  }
+
   /** Exports a Session's ordered append-only event log as JSONL Rollout text. */
   export function exportJsonl(sessionID: string): string {
     const events = list(sessionID)
@@ -322,23 +357,33 @@ export namespace SessionEventLog {
     return parsed
   }
 
+  const IMPORT_BATCH_SIZE = 100
+
   /** Imports validated JSONL Rollout lines into `targetSessionID` atomically. */
   export function importJsonl(targetSessionID: string, jsonl: string): SessionEventRecord[] {
     const lines = parseJsonl(jsonl)
     if (lines.length === 0) return []
     return Database.immediateTransaction((db) => {
-      const inserted: SessionEventRecord[] = []
-      for (const line of lines) {
-        inserted.push(
-          appendInTransaction(db, {
-            sessionID: targetSessionID,
-            kind: line.kind,
-            refID: line.ref_id,
-            payload: line.payload,
-            timeCreated: line.time_created,
-          }),
-        )
+      const latest = db
+        .select({ seq: SessionEventTable.seq })
+        .from(SessionEventTable)
+        .where(eq(SessionEventTable.session_id, targetSessionID))
+        .orderBy(desc(SessionEventTable.seq))
+        .limit(1)
+        .get()
+      let nextSeq = (latest?.seq ?? 0) + 1
+      const inserted: SessionEventRecord[] = lines.map((line) => ({
+        session_id: targetSessionID,
+        seq: nextSeq++,
+        kind: line.kind,
+        ref_id: line.ref_id,
+        payload: line.payload,
+        time_created: line.time_created,
+      }))
+      for (let index = 0; index < inserted.length; index += IMPORT_BATCH_SIZE) {
+        db.insert(SessionEventTable).values(inserted.slice(index, index + IMPORT_BATCH_SIZE)).run()
       }
+      Database.effect(() => notifyWake(targetSessionID))
       return inserted
     })
   }

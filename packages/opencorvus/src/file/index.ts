@@ -30,12 +30,16 @@ import { hostGit } from "../util/git"
 import { Vcs } from "../project/vcs"
 import { AttachmentStore } from "../storage/attachment-store"
 import { Format } from "../format"
+import { FileWatcher } from "./watcher"
 import { contentResourceID, contentRevision, FileWriteConflictError } from "./content-revision"
 
 export namespace File {
   const log = Log.create({ service: "file" })
   const uploadLocks = new Map<string, Promise<unknown>>()
   const writeLocks = new Map<string, Promise<unknown>>()
+  /** Upper bound for inline JSON/base64 payloads returned by `File.read` / `File.readSource`; larger files stay binary metadata and stream via `/file/download`. */
+  export const MAX_INLINE_READ_BYTES = 16 * 1024 * 1024
+  const FILE_INDEX_CACHE_TTL_MS = 5_000
 
   export const Info = z
     .object({
@@ -751,14 +755,32 @@ export namespace File {
 
   const state = createInstanceState(
     async () => {
-      let cache: ProjectIndex = { files: [], dirs: [] }
+      let cache: ProjectIndex | undefined
+      let cachedAt = 0
+      let dirty = true
+      let generation = 0
       let fetching: Promise<ProjectIndex> | undefined
+      let fetchingGeneration = -1
+
+      const markDirty = () => {
+        dirty = true
+        generation += 1
+      }
+
+      const unsubscribeWatcher = Bus.subscribe(FileWatcher.Event.Updated, (event) => {
+        if (event.properties.event !== "change") {
+          markDirty()
+        }
+      })
+      const unsubscribeEdited = Bus.subscribe(Event.Edited, () => {
+        markDirty()
+      })
 
       const isHomeDirectory = Filesystem.resolve(Instance.directory) === Filesystem.resolve(Global.Path.home)
 
       const scan = async (): Promise<ProjectIndex> => {
         // Disable scanning if in root of file system
-        if (Instance.directory === path.parse(Instance.directory).root) return cache
+        if (Instance.directory === path.parse(Instance.directory).root) return cache ?? { files: [], dirs: [] }
 
         if (isHomeDirectory) {
           const dirs = new Set<string>()
@@ -797,26 +819,34 @@ export namespace File {
             }
           }
 
-          cache = { files: [], dirs: Array.from(dirs).toSorted() }
-          return cache
+          return { files: [], dirs: Array.from(dirs).toSorted() }
         }
 
         const result = await readProjectIndex(Instance.directory)
         // Enumeration order must not decide equal-score search windows.
         result.files.sort()
         result.dirs.sort()
-        cache = result
-        return cache
+        return result
       }
       const refresh = () => {
-        const request = scan()
+        const startGeneration = generation
+        const request = scan().then((result) => {
+          cache = result
+          cachedAt = Date.now()
+          if (generation === startGeneration) {
+            dirty = false
+          }
+          return result
+        })
         let tracked: Promise<ProjectIndex>
         tracked = request.finally(() => {
           if (fetching === tracked) {
             fetching = undefined
+            fetchingGeneration = -1
           }
         })
         fetching = tracked
+        fetchingGeneration = startGeneration
         return tracked
       }
       await refresh().catch((error) => {
@@ -825,11 +855,23 @@ export namespace File {
 
       return {
         async files() {
-          return fetching ?? refresh()
+          if (fetching && fetchingGeneration === generation) {
+            return fetching
+          }
+          if (cache && !dirty && Date.now() - cachedAt < FILE_INDEX_CACHE_TTL_MS) {
+            return cache
+          }
+          return refresh()
+        },
+        dispose() {
+          unsubscribeWatcher()
+          unsubscribeEdited()
         },
       }
     },
-    undefined,
+    async (entry) => {
+      entry.dispose()
+    },
     "file-index",
   )
 
@@ -864,6 +906,9 @@ export namespace File {
           ? getImageMimeType(file)
           : undefined
     if (previewMimeType) {
+      if (stat.size > MAX_INLINE_READ_BYTES) {
+        return { type: "binary", content: "", sizeBytes: stat.size, mimeType: previewMimeType }
+      }
       const buffer = await readFileBytes(file, full)
       const content = buffer.toString("base64")
       return { type: "text", content, mimeType: previewMimeType, encoding: "base64" }
@@ -883,9 +928,16 @@ export namespace File {
     }
 
     if (encode) {
+      if (stat.size > MAX_INLINE_READ_BYTES) {
+        return { type: "binary", content: "", sizeBytes: stat.size, mimeType }
+      }
       const buffer = await readFileBytes(file, full)
       const content = buffer.toString("base64")
       return { type: "text", content, mimeType, encoding: "base64" }
+    }
+
+    if (stat.size > MAX_INLINE_READ_BYTES) {
+      return { type: "binary", content: "", sizeBytes: stat.size, mimeType }
     }
 
     const bytes = await readFileBytes(file, full)

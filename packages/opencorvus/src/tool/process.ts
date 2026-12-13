@@ -47,47 +47,47 @@ interface ProcessToolMetadata {
 const ProcessParams = z.discriminatedUnion("action", [
   z
     .object({
-      action: z.literal("list").describe("List background processes and persistent shell_id sessions."),
+      action: z.literal("list").describe("List background processes and `shell_id` sessions"),
     })
     .strict(),
   z
     .object({
-      action: z.literal("output").describe("Read stdout/stderr page from cursor."),
-      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (bg_...) or PID."),
-      cursor: z.number().int().nonnegative().optional().describe("UTF-16 offset from prior next_cursor."),
-      max_chars: z.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)."),
-      wait_ms: z
+      action: z.literal("output").describe("Read stdout/stderr page from cursor"),
+      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (`bg_...`) or PID"),
+      cursor: z.coerce.number().int().nonnegative().optional().describe("UTF-16 offset from prior `next_cursor`"),
+      max_chars: z.coerce.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)"),
+      wait_ms: z.coerce
         .number()
         .int()
         .min(0)
         .max(30_000)
         .optional()
-        .describe("Wait ms at EOF (0-30000; prefer 15000-30000 for long runs)."),
+        .describe("Wait ms at EOF (0-30000; prefer 15000-30000)"),
     })
     .strict(),
   z
     .object({
-      action: z.literal("input").describe("Write UTF-8 text to stdin of a running background process."),
-      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (bg_...) or PID."),
-      input: z.string().describe("UTF-8 stdin text (include '\\n' for lines)."),
-      eof: z.boolean().optional().describe("Close stdin after writing."),
-      wait_ms: z.number().int().min(0).max(30_000).optional().describe("Wait ms for output after write (default 1000)."),
-      max_chars: z.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)."),
+      action: z.literal("input").describe("Write UTF-8 stdin to a running process"),
+      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (`bg_...`) or PID"),
+      input: z.string().describe("UTF-8 stdin text (include '\\n' for lines)"),
+      eof: z.boolean().optional().describe("Close stdin after writing"),
+      wait_ms: z.coerce.number().int().min(0).max(30_000).optional().describe("Wait ms after write (default 1000)"),
+      max_chars: z.coerce.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)"),
     })
     .strict(),
   z
     .object({
-      action: z.literal("stop").describe("Terminate background process or persistent shell (`shell:<id>`)."),
+      action: z.literal("stop").describe("Terminate process or `shell:<id>`"),
       process_id: z
         .union([z.string().min(1), z.number().int().positive()])
-        .describe("Process ID, PID, or `shell:<id>`."),
+        .describe("Process ID, PID, or `shell:<id>`"),
     })
     .strict(),
 ])
 
 export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata>("process", {
   description:
-    "Inspect, stream incremental logs from, write interactive stdin input to, or cleanly stop background shell processes (`bash(background: true)`) and persistent shell sessions (`shell:<shell_id>`) in the current session.",
+    "List, stream output from, send stdin to, or stop session background processes (`bash(background: true)`) and persistent shells (`shell:<shell_id>`).",
   parameters: ProcessParams,
   repeatCallPolicy({ sessionID, toolName, args }) {
     if (args && typeof args === "object" && "action" in args && args.action === "input") {
