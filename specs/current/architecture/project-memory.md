@@ -407,6 +407,13 @@ chunks from the same database snapshot. The writer assigns ascending
 chunk identifiers in source order within each whole-file replacement.
 The panel, Memory Tool and stage reader use that order for the complete
 text, including when all sections have the same timestamp.
+
+Keyed writes, chunk replacements and deletions reserve the SQLite writer
+before looking up the target. Each whole-file replacement commits the file
+metadata, ordered chunks and search index together. Concurrent writers of
+the same Project, kind and stable key therefore see the same file identity.
+Separate Projects keep independent files even when their keys are identical.
+
 Semantic search, historical search and task prefetch compose query text into
 Unicode Normalization Form C before extracting words, retaining combining
 marks within words. Indexed text, stored filenames and excerpts preserve
@@ -652,6 +659,12 @@ When a successful commit consumes only a prefix of the eligible Project
 inbox, that transaction publishes the next durable organization request.
 Each batch resolves the next owner's model afresh. This also drains a backlog
 after restart when the original input publications have already settled.
+
+An existing Project document and the requested inbox projection are read
+in one snapshot. First access to a missing document acquires the writer
+and checks its canonical identity again before initialization. The Organizer
+reserves the writer for its short lease, status and settlement transactions,
+as does notice acknowledgement. Model streaming runs outside those transactions.
 
 The one per-Project background driver coalesces a request that arrives during an
 active Organizer attempt into the same scheduled slot. When a configuration

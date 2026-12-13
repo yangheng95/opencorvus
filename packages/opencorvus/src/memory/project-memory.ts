@@ -214,6 +214,20 @@ function envelopeInTransaction(db: Database.TxOrDb, projectID: string): Document
   return DocumentEnvelope.parse(JSON.parse(stored.content))
 }
 
+/** Keep established documents on a read snapshot. Only first access needs
+ * a writer, and the creator must check again after acquiring that reservation. */
+function withDocument<T>(
+  projectID: string,
+  select: (db: Database.TxOrDb, envelope: DocumentEnvelope) => T,
+): T {
+  const existing = Database.transaction((db) => {
+    const envelope = storedEnvelope(db, projectID)
+    if (envelope) return { value: select(db, envelope) }
+  })
+  if (existing) return existing.value
+  return Database.immediateTransaction((db) => ({ value: select(db, envelopeInTransaction(db, projectID)) })).value
+}
+
 function writeEnvelope(db: Database.TxOrDb, projectID: string, envelope: DocumentEnvelope) {
   const parsed = DocumentEnvelope.parse(envelope)
   db.update(MemoryChunkTable)
@@ -551,7 +565,7 @@ export namespace ProjectMemory {
 
   /** A new prefix needs only the committed document and its current notice. */
   export function readForPrompt(projectID: string) {
-    return Database.transaction((db) => promptDocument(envelopeInTransaction(db, projectID)))
+    return withDocument(projectID, (_, envelope) => promptDocument(envelope))
   }
 
   export function readExcerptInTransaction(db: Database.TxOrDb, projectID: string, query: string) {
@@ -562,16 +576,24 @@ export namespace ProjectMemory {
   }
 
   export function read(projectID: string, input: { unresolvedOffset?: number } = {}) {
-    return Database.transaction((db) => readInTransaction(db, projectID, input))
+    return withDocument(projectID, (db, envelope) => documentView(db, projectID, envelope, input))
   }
 
   export function readInTransaction(db: Database.TxOrDb, projectID: string, input: { unresolvedOffset?: number } = {}) {
+    return documentView(db, projectID, envelopeInTransaction(db, projectID), input)
+  }
+
+  function documentView(
+    db: Database.TxOrDb,
+    projectID: string,
+    envelope: DocumentEnvelope,
+    input: { unresolvedOffset?: number },
+  ) {
     const unresolvedOffset = z
       .number()
       .int()
       .nonnegative()
       .parse(input.unresolvedOffset ?? 0)
-    const envelope = envelopeInTransaction(db, projectID)
     const inbox = inboxRows(db, projectID)
     const unresolved = inbox.filter((row) => row.unresolved)
     const pendingCount = inbox.length - unresolved.length
@@ -606,8 +628,8 @@ export namespace ProjectMemory {
   }
 
   export function readForOrganization(projectID: string) {
-    return Database.transaction((db) => ({
-      snapshot: envelopeInTransaction(db, projectID),
+    return withDocument(projectID, (db, snapshot) => ({
+      snapshot,
       pending: pendingEntries(db, projectID),
     }))
   }

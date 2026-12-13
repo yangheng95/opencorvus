@@ -202,7 +202,7 @@ export namespace ProjectMemoryOrganizer {
 
     const leaseID = randomUUID()
     checkpoint()
-    const lease = Database.transaction((db) =>
+    const lease = Database.immediateTransaction((db) =>
       ProjectMemory.beginOrganizerAttemptInTransaction(db, {
         projectID,
         leaseID,
@@ -211,7 +211,7 @@ export namespace ProjectMemoryOrganizer {
     )
     if (!lease) throw new Error("Project MEMORY.MD changed before the Organizer attempt began")
     const releaseLease = () =>
-      Database.transaction((db) => ProjectMemory.releaseOrganizerAttemptInTransaction(db, { projectID, leaseID }))
+      Database.immediateTransaction((db) => ProjectMemory.releaseOrganizerAttemptInTransaction(db, { projectID, leaseID }))
     try {
       let owner!: ReturnType<typeof organizerOwner>
       let config: Awaited<ReturnType<typeof EffectiveConfig.effective>> | undefined
@@ -237,7 +237,7 @@ export namespace ProjectMemoryOrganizer {
         const expectedOccurrenceIDs = pending.map((entry) => entry.occurrenceID)
         const pendingAvailabilityLimit = config?.experimental?.memory?.pending_availability_limit ?? 500
         checkpoint()
-        const unavailable = Database.transaction((db) =>
+        const unavailable = Database.immediateTransaction((db) =>
           ProjectMemory.markUnavailableAndTrimInTransaction(db, {
             projectID,
             leaseID,
@@ -271,7 +271,7 @@ export namespace ProjectMemoryOrganizer {
             ? "The configured Memory Organizer model cannot fit the complete current MEMORY.MD plus one pending input. Configure a model with a larger context window or organize MEMORY.MD."
             : "The oldest pending input cannot fit the Memory Organizer input budget. Organize MEMORY.MD or increase the configured Organizer input budget."
         checkpoint()
-        const applied = Database.transaction((db) =>
+        const applied = Database.immediateTransaction((db) =>
           ProjectMemory.setStatusInTransaction(db, {
             projectID,
             leaseID,
@@ -330,7 +330,7 @@ export namespace ProjectMemoryOrganizer {
       const candidateTokens = unchanged ? snapshot.tokenCount : Token.estimate(markdown + "\n")
       if (candidateTokens > documentTokenLimit) {
         checkpoint()
-        const applied = Database.transaction((db) =>
+        const applied = Database.immediateTransaction((db) =>
           ProjectMemory.setStatusInTransaction(db, {
             projectID,
             leaseID,
@@ -346,7 +346,7 @@ export namespace ProjectMemoryOrganizer {
         return { status: "capacity_reached" as const, revision: snapshot.revision, tokenCount: candidateTokens }
       }
       checkpoint()
-      const committed = Database.transaction((db) =>
+      const committed = Database.immediateTransaction((db) =>
         ProjectMemory.commitOrganizationInTransaction(db, {
           projectID,
           leaseID,

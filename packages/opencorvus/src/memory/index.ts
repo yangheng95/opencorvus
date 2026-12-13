@@ -368,7 +368,7 @@ export namespace Memory {
     const chunks: MemoryChunk[] = []
     const now = Date.now()
 
-    Database.transaction((db) => {
+    Database.immediateTransaction((db) => {
       const file = db
         .select({ kind: MemoryFileTable.kind, title: MemoryFileTable.title })
         .from(MemoryFileTable)
@@ -431,7 +431,7 @@ export namespace Memory {
     importance?: number
     confidence?: number
   }) {
-    return Database.transaction(() => {
+    return Database.immediateTransaction(() => {
       const kind = input.kind ?? "note"
       if (isHostOwnedMemoryKind(kind)) throw new Error(`${kind} memory is host-owned`)
       const key = input.key === undefined ? undefined : normalizeKey(input.key)
@@ -671,7 +671,7 @@ export namespace Memory {
   }
 
   export function deleteFileInProject(input: { fileId: string; projectId: string }) {
-    const deletedFile = Database.transaction((db) => {
+    const deletedFile = Database.immediateTransaction((db) => {
       const file = db
         .select()
         .from(MemoryFileTable)

@@ -518,7 +518,7 @@ export const ExperimentalRoutes = lazy(() =>
       validator("json", z.object({ generation: z.string().min(1) })),
       async (c) => {
         const { generation } = c.req.valid("json")
-        const acknowledged = Database.transaction((db) =>
+        const acknowledged = Database.immediateTransaction((db) =>
           ProjectMemory.acknowledgeNoticeInTransaction(db, { projectID: Instance.project.id, generation }),
         )
         return c.json({ acknowledged })
