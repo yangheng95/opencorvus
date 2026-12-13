@@ -29,6 +29,8 @@ export namespace Format {
   const state = createInstanceState(
     async () => {
       const enabled = new Map<string, Map<string, boolean>>()
+      const inFlight = new Map<string, Promise<boolean>>()
+      const byExtension = new Map<string, Formatter.Info[]>()
       const cfg = await Config.get()
 
       const formatters = new Map<string, Formatter.Info>()
@@ -36,7 +38,9 @@ export namespace Format {
         log.info("all formatters are disabled")
         return {
           enabled,
+          inFlight,
           formatters,
+          byExtension,
         }
       }
 
@@ -67,12 +71,31 @@ export namespace Format {
         formatters.set(name, result)
       }
 
+      for (const item of formatters.values()) {
+        for (const ext of item.extensions) {
+          const normalized = ext.toLowerCase()
+          let bucket = byExtension.get(normalized)
+          if (!bucket) {
+            bucket = []
+            byExtension.set(normalized, bucket)
+          }
+          bucket.push(item)
+        }
+      }
+
       return {
         enabled,
+        inFlight,
         formatters,
+        byExtension,
       }
     },
-    undefined,
+    async (current) => {
+      current.enabled.clear()
+      current.inFlight.clear()
+      current.formatters.clear()
+      current.byExtension.clear()
+    },
     "format",
   )
 
@@ -98,23 +121,34 @@ export namespace Format {
       s.enabled.set(item.name, statuses)
     }
     const key = authorityKey(authority)
-    let status = statuses.get(key)
-    if (status === undefined) {
-      status = await item.enabled(formatterTimeout(item.timeout), authority)
-      setBoundedEnabled(statuses, key, status)
-    } else {
-      setBoundedEnabled(statuses, key, status)
+    const cached = statuses.get(key)
+    if (cached !== undefined) {
+      setBoundedEnabled(statuses, key, cached)
+      return cached
     }
-    return status
+    const flightKey = `${item.name}\0${key}`
+    const pending = s.inFlight.get(flightKey)
+    if (pending) return pending
+    const probe = Promise.resolve()
+      .then(() => item.enabled(formatterTimeout(item.timeout), authority))
+      .then((status) => {
+        setBoundedEnabled(statuses!, key, status)
+        return status
+      })
+      .finally(() => {
+        if (s.inFlight.get(flightKey) === probe) s.inFlight.delete(flightKey)
+      })
+    s.inFlight.set(flightKey, probe)
+    return probe
   }
 
   async function getFormatter(ext: string, authority: FormatterProcessAuthority) {
-    const formatters = await state().then((x) => x.formatters)
     const normalizedExt = ext.toLowerCase()
+    if (!normalizedExt) return []
+    const candidates = (await state()).byExtension.get(normalizedExt)
+    if (!candidates || candidates.length === 0) return []
     const result: Formatter.Info[] = []
-    for (const item of formatters.values()) {
-      log.info("checking", { name: item.name, ext: normalizedExt })
-      if (!item.extensions.some((candidate) => candidate.toLowerCase() === normalizedExt)) continue
+    for (const item of candidates) {
       if (!(await isEnabled(item, authority))) continue
       log.info("enabled", { name: item.name, ext: normalizedExt })
       result.push(item)

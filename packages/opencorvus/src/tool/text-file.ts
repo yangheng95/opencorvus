@@ -29,7 +29,15 @@ export type TextFilePage = {
   maxBytes?: number
 }
 
-type TextFilePageInput = { offset?: number; limit?: number; column?: number; maxBytes?: number; signal?: AbortSignal }
+type TextFilePageInput = {
+  offset?: number
+  limit?: number
+  column?: number
+  maxBytes?: number
+  mime?: string
+  signal?: AbortSignal
+  onBytes?: (bytes: Uint8Array) => void
+}
 
 export class BinaryTextFileError extends Error {
   readonly code = "BINARY_TEXT_FILE"
@@ -236,6 +244,63 @@ function abortReason(signal: AbortSignal): Error {
   return error
 }
 
+function createLineChunkScanner(page: ReturnType<typeof textFilePageCollector>) {
+  let pendingCR = false
+  let hasContentInLine = false
+  let currentLine = ""
+
+  return {
+    consume(text: string) {
+      if (!text) return
+      let segStart = 0
+      for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i)
+        if (pendingCR) {
+          pendingCR = false
+          if (code === 10) {
+            // Consume LF of a CRLF pair split across chunks or characters.
+            segStart = i + 1
+            continue
+          }
+        }
+        if (code === 10 || code === 13) {
+          if (page.needsNextLine()) {
+            const piece = i > segStart ? text.slice(segStart, i) : ""
+            page.add(currentLine ? currentLine + piece : piece)
+            currentLine = ""
+          } else {
+            page.skipLine()
+            if (currentLine) currentLine = ""
+          }
+          hasContentInLine = false
+          pendingCR = code === 13
+          segStart = i + 1
+        } else {
+          hasContentInLine = true
+        }
+      }
+      if (segStart < text.length) {
+        if (page.needsNextLine()) {
+          currentLine += segStart === 0 ? text : text.slice(segStart)
+        } else if (currentLine) {
+          currentLine = ""
+        }
+      }
+    },
+    finish() {
+      if (hasContentInLine) {
+        if (page.needsNextLine()) {
+          page.add(currentLine)
+        } else {
+          page.skipLine()
+        }
+        currentLine = ""
+        hasContentInLine = false
+      }
+    },
+  }
+}
+
 export async function readTextFilePage(
   filepath: string,
   input: TextFilePageInput,
@@ -243,71 +308,24 @@ export async function readTextFilePage(
   const signal = input.signal
   if (signal?.aborted) throw abortReason(signal)
   const page = textFilePageCollector(input)
+  const scanner = createLineChunkScanner(page)
   const source = createReadStream(filepath)
-  const decode = createTextFileDecoder(filepath)
+  const decode = createTextFileDecoder(filepath, { mime: input.mime })
   const onAbort = () => {
     source.destroy(abortReason(signal!))
   }
   signal?.addEventListener("abort", onAbort, { once: true })
 
-  let pendingCR = false
-  let hasContentInLine = false
-  let currentLine = ""
-
-  const consumeChunk = (text: string) => {
-    if (!text) return
-    let segStart = 0
-    for (let i = 0; i < text.length; i++) {
-      const code = text.charCodeAt(i)
-      if (pendingCR) {
-        pendingCR = false
-        if (code === 10) {
-          // Consume LF of a CRLF pair split across chunks or characters.
-          segStart = i + 1
-          continue
-        }
-      }
-      if (code === 10 || code === 13) {
-        if (page.needsNextLine()) {
-          const piece = i > segStart ? text.slice(segStart, i) : ""
-          page.add(currentLine ? currentLine + piece : piece)
-          currentLine = ""
-        } else {
-          page.skipLine()
-          if (currentLine) currentLine = ""
-        }
-        hasContentInLine = false
-        pendingCR = code === 13
-        segStart = i + 1
-      } else {
-        hasContentInLine = true
-      }
-    }
-    if (segStart < text.length) {
-      if (page.needsNextLine()) {
-        currentLine += segStart === 0 ? text : text.slice(segStart)
-      } else if (currentLine) {
-        currentLine = ""
-      }
-    }
-  }
-
   try {
     for await (const bytes of source) {
       if (signal?.aborted) throw abortReason(signal)
-      consumeChunk(decode(bytes as Uint8Array, true))
+      const chunk = bytes as Uint8Array
+      input.onBytes?.(chunk)
+      scanner.consume(decode(chunk, true))
     }
     if (signal?.aborted) throw abortReason(signal)
-    consumeChunk(decode())
-    if (hasContentInLine) {
-      if (page.needsNextLine()) {
-        page.add(currentLine)
-      } else {
-        page.skipLine()
-      }
-      currentLine = ""
-      hasContentInLine = false
-    }
+    scanner.consume(decode())
+    scanner.finish()
   } finally {
     signal?.removeEventListener("abort", onAbort)
     source.destroy()
@@ -323,11 +341,11 @@ export function readTextFilePageContent(
   mime?: string,
 ): TextFilePage {
   const page = textFilePageCollector(input)
+  const scanner = createLineChunkScanner(page)
   if (typeof content === "string") assertTextFileBytes(Buffer.from(content, "utf8"), filepath)
   const text = typeof content === "string" ? content : createTextFileDecoder(filepath, { mime })(content)
-  const lines = text.length === 0 ? [] : text.split(/\r\n|[\r\n]/)
-  if (/[\r\n]$/.test(text)) lines.pop()
-  for (const line of lines) page.add(line)
+  scanner.consume(text)
+  scanner.finish()
   return page.finish()
 }
 

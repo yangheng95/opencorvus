@@ -20,6 +20,8 @@ import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
 import { Filesystem } from "../util/filesystem"
 
+export const MAX_EDIT_INLINE_DIFF_CHARS = 256 * 1024
+
 function normalizeLineEndings(text: string): string {
   return text.replaceAll("\r\n", "\n")
 }
@@ -134,7 +136,6 @@ export const EditTool = Tool.define("edit", {
         }
         contentNew = Buffer.from(afterBytes).toString("utf8")
         formatting = formattingFeedback(filePath, creationContent, contentNew)
-        diff = trimDiff(createTwoFilesPatch(filePath, filePath, contentOld, contentNew))
         await Bus.publish(File.Event.Edited, {
           file: filePath,
           processAuthority,
@@ -190,9 +191,6 @@ export const EditTool = Tool.define("edit", {
       }
       contentNew = Buffer.from(afterBytes).toString("utf8")
       formatting = formattingFeedback(filePath, submitted, contentNew)
-      diff = trimDiff(
-        createTwoFilesPatch(filePath, filePath, normalizeLineEndings(contentOld), normalizeLineEndings(contentNew)),
-      )
       await Bus.publish(File.Event.Edited, {
         file: filePath,
         processAuthority,
@@ -220,17 +218,29 @@ export const EditTool = Tool.define("edit", {
       config: cfg?.lsp,
     }).catch(() => "")
 
+    const computeInlineDiff = contentOld.length + contentNew.length <= MAX_EDIT_INLINE_DIFF_CHARS
     const filediff: Snapshot.FileDiff = {
       file: filePath,
-      before: contentOld,
-      after: contentNew,
+      before: computeInlineDiff ? contentOld : "",
+      after: computeInlineDiff ? contentNew : "",
       status,
       additions: 0,
       deletions: 0,
     }
-    for (const change of diffLines(contentOld, contentNew)) {
-      if (change.added) filediff.additions += change.count || 0
-      if (change.removed) filediff.deletions += change.count || 0
+    if (computeInlineDiff) {
+      const normalizedOld = normalizeLineEndings(contentOld)
+      const normalizedNew = normalizeLineEndings(contentNew)
+      diff = trimDiff(createTwoFilesPatch(filePath, filePath, normalizedOld, normalizedNew))
+      for (const change of diffLines(normalizedOld, normalizedNew)) {
+        if (change.added) filediff.additions += change.count || 0
+        if (change.removed) filediff.deletions += change.count || 0
+      }
+    } else {
+      const oldLines = contentOld ? contentOld.split("\n").length : 0
+      const newLines = contentNew ? contentNew.split("\n").length : 0
+      filediff.additions = Math.max(0, newLines - oldLines)
+      filediff.deletions = Math.max(0, oldLines - newLines)
+      diff = `[Inline diff omitted for large file (${contentOld.length} -> ${contentNew.length} chars)]`
     }
 
     ctx.metadata({
@@ -247,7 +257,9 @@ export const EditTool = Tool.define("edit", {
         filediff,
       },
       title: `${path.relative(Instance.worktree, filePath)}`,
-      output: ["Edit applied successfully.", diffSnippet, formatting, lspDiagnostics].filter(Boolean).join("\n\n"),
+      // When a configured formatter rewrote the file, `formatting` already provides the authoritative
+      // unified diff from submitted -> committed text; avoid emitting two overlapping unified patches.
+      output: ["Edit applied successfully.", formatting || diffSnippet, lspDiagnostics].filter(Boolean).join("\n\n"),
     }
   },
 })

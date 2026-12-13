@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 第十一轮根因治理（`ReadTool` 流式分页与流式 `FileTime` 修订哈希、`EditTool` 大文件有界 Diff 单遍计算、`Format` 扩展名倒排索引与单飞探测、`BashTool` 零重复预览扫描与零数组计行、`tool-output-authority` 有界读与并发 `stat` / `normalizeToolResult` 安全序列化、`Truncate` 快速零切分与异步预筛、`ProviderTransform.schema` `WeakMap` 缓存及 `system.txt`/高频工具参数瘦身）与第十二轮深度审计方案](2026-12-14-harness-round11-read-edit-format-bash-authority-truncate-transform-fixes.md)
+
 - [Harness 第十轮根因治理（`FileCheckpoints`/`SessionRewind` 原子锁回退与基线刷新、`BackgroundProcessRegistry` 全局上限与分块环形缓冲、`PersistentShellRegistry` 全局壳上限与迟滞截断/锁保护、`text-file` 静态扩展名集合与直扫取消、`canonicalWireSha256` 流式直算、`ApplyPatchTool` 有界 Diff 与锁内落盘及剩余内置工具瘦身）与第十一轮深度审计方案](2026-12-14-harness-round10-checkpoint-shell-textfile-digest-patch-schemas-fixes.md)
 
 - [Harness 第九轮根因治理（`FileTime` 有界真 LRU 与删除清理、`Snapshot` 有界批读/跳过二进制解码与宿主中立原子 `syncExclude`、`SubagentRuntime` 父会话上限与窗口函数 SQL 查最新消息、`context-tools` 数值强转与静态停用词、`TodoStore` 脱敏去重读、`Question` 零 JSON 映射键及 Top-6 常驻工具瘦身）与第十轮深度审计方案](2026-12-14-harness-round9-filetime-snapshot-subagent-todo-question-schemas-fixes.md)

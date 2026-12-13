@@ -46,7 +46,11 @@ export namespace FileTime {
     if (sessionFiles.size === 0) read.delete(sessionID)
   }
 
-  export function read(sessionID: string, file: string, bytes: Uint8Array) {
+  export function revisionKey(file: string) {
+    return fileKey(file)
+  }
+
+  export function recordRevision(sessionID: string, file: string, revision: string) {
     log.info("read", { sessionID, file })
     const { read } = state()
     let sessionFiles = read.get(sessionID)
@@ -67,7 +71,11 @@ export namespace FileTime {
       const oldestFile = sessionFiles.keys().next().value
       if (oldestFile !== undefined) sessionFiles.delete(oldestFile)
     }
-    sessionFiles.set(key, contentRevision(key, bytes))
+    sessionFiles.set(key, revision)
+  }
+
+  export function read(sessionID: string, file: string, bytes: Uint8Array) {
+    recordRevision(sessionID, file, contentRevision(fileKey(file), bytes))
   }
 
   export function get(sessionID: string, file: string) {

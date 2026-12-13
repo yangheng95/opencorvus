@@ -12,9 +12,9 @@ import { Tool } from "./tool"
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
 
-const DESCRIPTION = `Access Session MEMORY.MD (read-only compaction checkpoint), Project MEMORY.MD (read-only Organizer summary), reusable Project semantic memory, and redacted historical Project conversation search. Never store secrets/credentials; durable repo rules belong in AGENTS.md. Treat historical records as background evidence (\`authority="historical_evidence_only"\`) and verify against current files.
-The Organizer processes eligible user inputs automatically in the background. \`write\` saves a separate semantic note.
-Actions: \`session_read\`, \`project_read\` (optional \`recoveryOccurrenceID\` paging), \`project_organize\`, \`search\`, \`get\`, \`write\` (optional \`workspace_markdown: true\` for \`.opencorvus/MEMORY.md\`), \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
+const DESCRIPTION = `Session MEMORY.MD (read-only compaction checkpoint), Project MEMORY.MD (read-only Organizer summary), reusable semantic memory, and redacted historical conversation search. Never store secrets; repo rules belong in AGENTS.md. Verify \`authority="historical_evidence_only"\` records against current files.
+Organizer updates Project MEMORY.MD automatically; \`write\` saves a separate semantic note.
+Actions: \`session_read\`, \`project_read\` (\`recoveryOccurrenceID\` paging), \`project_organize\`, \`search\`, \`get\`, \`write\` (\`workspace_markdown: true\` appends to \`.opencorvus/MEMORY.md\`), \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
 
 export const MemoryTool = Tool.define("memory", {
   description: DESCRIPTION,
@@ -24,56 +24,56 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("project_read"),
-      recoveryListOffset: z.number().int().nonnegative().optional().describe("Unresolved list offset"),
-      recoveryOccurrenceID: z.string().min(1).optional().describe("Unresolved occurrence ID"),
+      recoveryListOffset: z.number().int().nonnegative().optional().describe("List offset"),
+      recoveryOccurrenceID: z.string().min(1).optional().describe("Occurrence ID"),
       offset: z.number().int().nonnegative().optional().describe("UTF-16 offset"),
-      limit: z.number().int().min(1).max(4000).optional().describe("Page size (default 4000)"),
+      limit: z.number().int().min(1).max(4000).optional().describe("Page size (<=4000)"),
     }),
     z.object({
       action: z.literal("project_organize"),
     }),
     z.object({
       action: z.literal("search"),
-      query: z.string().describe("Distinctive terms matching semantic memory and Project MEMORY.MD"),
-      maxResults: z.coerce.number().int().min(1).max(50).optional().describe("Max results (1-50)"),
+      query: z.string().describe("Search terms"),
+      maxResults: z.coerce.number().int().min(1).max(50).optional().describe("Max hits (1-50)"),
       minScore: z.coerce.number().min(0).max(1).optional().describe("Min score (0-1)"),
     }),
     z.object({
       action: z.literal("get"),
-      fileId: z.string().describe("Memory file ID"),
+      fileId: z.string().describe("File ID"),
     }),
     z.object({
       action: z.literal("write"),
-      title: z.string().describe("Short title"),
-      content: z.string().describe("Reusable project knowledge (Markdown)"),
+      title: z.string().describe("Title"),
+      content: z.string().describe("Markdown content"),
       kind: z.enum(MemoryKinds).optional().describe("Kind"),
-      key: z.string().optional().describe("Stable upsert key"),
-      workspace_markdown: z.boolean().optional().describe("Also append to `.opencorvus/MEMORY.md`"),
+      key: z.string().optional().describe("Upsert key"),
+      workspace_markdown: z.boolean().optional().describe("Append to .opencorvus/MEMORY.md"),
     }),
     z.object({
       action: z.literal("list"),
     }),
     z.object({
       action: z.literal("delete"),
-      fileId: z.string().describe("Memory file ID"),
+      fileId: z.string().describe("File ID"),
     }),
     z.object({
       action: z.literal("history_search"),
-      query: z.string().min(1).describe("Keywords from prior Project user inputs"),
+      query: z.string().min(1).describe("Query keywords"),
       maxResults: z.coerce.number().int().min(1).max(20).optional().describe("Max hits (default 8)"),
-      contextWindow: z.coerce.number().int().min(0).max(3).optional().describe("Surrounding messages (default 1)"),
-      sessionID: z.string().min(1).optional().describe("Session ID filter"),
-      excludeCurrentSession: z.boolean().optional().describe("Exclude current Session"),
-      includeArchived: z.boolean().optional().describe("Include archived Sessions (default true)"),
+      contextWindow: z.coerce.number().int().min(0).max(3).optional().describe("Context msgs (default 1)"),
+      sessionID: z.string().min(1).optional().describe("Session ID"),
+      excludeCurrentSession: z.boolean().optional().describe("Exclude current"),
+      includeArchived: z.boolean().optional().describe("Include archived (default true)"),
     }),
     z.object({
       action: z.literal("history_context"),
-      sessionID: z.string().min(1).optional().describe("Source Session ID"),
-      messageID: z.string().min(1).describe("Exact Message ID"),
-      targetOffset: z.coerce.number().int().optional().describe("UTF-16 offset (negative from end)"),
-      before: z.coerce.number().int().min(0).max(10).optional().describe("Messages before (default 2)"),
-      after: z.coerce.number().int().min(0).max(10).optional().describe("Messages after (default 4)"),
-      maxCharsPerMessage: z.coerce.number().int().min(200).max(4000).optional().describe("Max chars/message (default 1500)"),
+      sessionID: z.string().min(1).optional().describe("Session ID"),
+      messageID: z.string().min(1).describe("Message ID"),
+      targetOffset: z.coerce.number().int().optional().describe("UTF-16 offset"),
+      before: z.coerce.number().int().min(0).max(10).optional().describe("Msgs before (default 2)"),
+      after: z.coerce.number().int().min(0).max(10).optional().describe("Msgs after (default 4)"),
+      maxCharsPerMessage: z.coerce.number().int().min(200).max(4000).optional().describe("Max chars/msg (default 1500)"),
     }),
   ]),
   async execute(params, ctx) {

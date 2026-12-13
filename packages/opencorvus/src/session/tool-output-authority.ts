@@ -17,10 +17,26 @@ export function materializedToolOutputPath(part: CompletedToolPart): string | un
   return outputPath
 }
 
-export async function authoritativeToolOutput(part: CompletedToolPart) {
+export const MAX_AUTHORITATIVE_TOOL_OUTPUT_BYTES = 16 * 1024 * 1024
+const ASSERT_OUTPUT_STAT_CONCURRENCY = 16
+
+export async function authoritativeToolOutput(
+  part: CompletedToolPart,
+  options?: { maxBytes?: number },
+) {
   const outputPath = materializedToolOutputPath(part)
   if (outputPath === undefined) {
     return { source: "message-part-output" as const, output: part.state.output }
+  }
+  const maxBytes = options?.maxBytes ?? MAX_AUTHORITATIVE_TOOL_OUTPUT_BYTES
+  const info = await stat(outputPath)
+  if (!info.isFile()) {
+    throw new Error(`Tool result ${part.id} outputPath is not a file: ${outputPath}`)
+  }
+  if (info.size > maxBytes) {
+    throw new Error(
+      `Tool result ${part.id} authoritative output (${info.size} bytes) exceeds maximum readable limit (${maxBytes} bytes): ${outputPath}`,
+    )
   }
   return {
     source: "truncation-file" as const,
@@ -29,15 +45,26 @@ export async function authoritativeToolOutput(part: CompletedToolPart) {
 }
 
 export async function assertToolOutputFiles(messages: readonly Message.WithParts[]) {
+  const seen = new Set<string>()
+  const targets: Array<{ partID: string; outputPath: string }> = []
   for (const message of messages) {
     for (const part of message.parts) {
       if (part.type !== "tool" || part.state.status !== "completed") continue
       const outputPath = materializedToolOutputPath(part as CompletedToolPart)
-      if (outputPath === undefined) continue
-      const info = await stat(outputPath)
-      if (!info.isFile()) {
-        throw new Error(`Tool result ${part.id} outputPath is not a file: ${outputPath}`)
-      }
+      if (outputPath === undefined || seen.has(outputPath)) continue
+      seen.add(outputPath)
+      targets.push({ partID: part.id, outputPath })
     }
+  }
+  for (let start = 0; start < targets.length; start += ASSERT_OUTPUT_STAT_CONCURRENCY) {
+    const batch = targets.slice(start, start + ASSERT_OUTPUT_STAT_CONCURRENCY)
+    await Promise.all(
+      batch.map(async ({ partID, outputPath }) => {
+        const info = await stat(outputPath)
+        if (!info.isFile()) {
+          throw new Error(`Tool result ${partID} outputPath is not a file: ${outputPath}`)
+        }
+      }),
+    )
   }
 }

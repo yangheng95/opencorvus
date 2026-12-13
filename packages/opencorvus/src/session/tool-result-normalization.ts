@@ -7,6 +7,29 @@ export type CanonicalToolResult = {
   sources?: unknown
 }
 
+function safeJsonStringify(value: unknown): string {
+  try {
+    const fast = JSON.stringify(value)
+    if (fast !== undefined) return fast
+  } catch {
+    // Fall through to cycle- and BigInt-safe serializer.
+  }
+  const seen = new WeakSet<object>()
+  try {
+    const safe = JSON.stringify(value, (_key, current: unknown) => {
+      if (typeof current === "bigint") return current.toString()
+      if (current && typeof current === "object") {
+        if (seen.has(current)) return "[Circular]"
+        seen.add(current)
+      }
+      return current
+    })
+    return safe ?? String(value ?? "")
+  } catch {
+    return String(value ?? "")
+  }
+}
+
 /** Canonicalize every successful provider-stream Tool result at the Session
  * persistence boundary. */
 export function normalizeToolResult(input: unknown): CanonicalToolResult {
@@ -17,11 +40,11 @@ export function normalizeToolResult(input: unknown): CanonicalToolResult {
     const output = (() => {
       if (typeof result.output === "string") return result.output
       if (typeof result.text === "string") return result.text
-      if (result.output !== undefined) return JSON.stringify(result.output)
+      if (result.output !== undefined) return safeJsonStringify(result.output)
       if (result.attachments !== undefined) {
         throw new Error("Tool returned attachments without string output/text")
       }
-      return JSON.stringify(result)
+      return safeJsonStringify(result)
     })()
     return {
       ...result,

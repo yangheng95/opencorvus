@@ -1534,9 +1534,21 @@ export namespace ProviderTransform {
     }
   }
 
+  const schemaTransformCache = new WeakMap<object, Map<string, JSONSchema7>>()
+
   export function schema(model: ProviderModel, schema: JSONSchema.BaseSchema | JSONSchema7): JSONSchema7 {
+    const isGemini = model.providerID === "google" || model.api.id.includes("gemini")
+    const isOpenAIStrict = requiresOpenAIStrictToolSchema(model)
+    const modeKey = `${isGemini ? "g" : ""}|${isOpenAIStrict ? "s" : ""}`
+    const cacheKey = schema !== null && typeof schema === "object" ? (schema as object) : undefined
+    if (cacheKey) {
+      const hit = schemaTransformCache.get(cacheKey)?.get(modeKey)
+      if (hit) return hit
+    }
+
+    let current: JSONSchema.BaseSchema | JSONSchema7 = schema
     // Convert integer enums to string enums for Google/Gemini
-    if (model.providerID === "google" || model.api.id.includes("gemini")) {
+    if (isGemini) {
       const sanitizeGemini = (obj: any): any => {
         if (obj === null || typeof obj !== "object") {
           return obj
@@ -1594,7 +1606,7 @@ export namespace ProviderTransform {
         return result
       }
 
-      schema = sanitizeGemini(schema)
+      current = sanitizeGemini(current)
     }
 
     // OpenAI Responses and Gemini require tool parameters to be a root object.
@@ -1602,13 +1614,22 @@ export namespace ProviderTransform {
     // while the original Zod union remains the execution validator. Repeated
     // properties are joined by their actual value domains rather than using
     // whichever branch happened to be listed first.
-    schema = flattenRootObjectUnionSchema(schema) as JSONSchema7
+    current = flattenRootObjectUnionSchema(current) as JSONSchema7
 
-    if (requiresOpenAIStrictToolSchema(model)) {
-      return normalizeOpenAIStrictToolSchema(schema as JSONSchema7) as JSONSchema7
+    const transformed = (
+      isOpenAIStrict ? normalizeOpenAIStrictToolSchema(current as JSONSchema7) : current
+    ) as JSONSchema7
+
+    if (cacheKey) {
+      let byMode = schemaTransformCache.get(cacheKey)
+      if (!byMode) {
+        byMode = new Map()
+        schemaTransformCache.set(cacheKey, byMode)
+      }
+      byMode.set(modeKey, transformed)
     }
 
-    return schema as JSONSchema7
+    return transformed
   }
 
   function normalizeOpenAIStrictToolSchema(schema: JSONSchema7): JSONSchema7 {

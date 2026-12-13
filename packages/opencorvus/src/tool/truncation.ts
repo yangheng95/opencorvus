@@ -1,4 +1,5 @@
 import { statSync, unlinkSync } from "node:fs"
+import { stat as statAsync } from "node:fs/promises"
 import { setImmediate } from "node:timers/promises"
 import path from "path"
 import { Identifier } from "../id/id"
@@ -47,6 +48,26 @@ export namespace Truncate {
 
   function isMissingFile(error: unknown): boolean {
     return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"
+  }
+
+  async function statExistingFileAsync(filepath: string) {
+    try {
+      return await statAsync(filepath)
+    } catch (error) {
+      if (isMissingFile(error)) return undefined
+      throw error
+    }
+  }
+
+  function exceedsLineLimit(text: string, maxLines: number): boolean {
+    let lines = 1
+    for (let i = 0; i < text.length; i++) {
+      if (text.charCodeAt(i) === 10) {
+        lines += 1
+        if (lines > maxLines) return true
+      }
+    }
+    return false
   }
 
   function statExistingFile(filepath: string) {
@@ -119,12 +140,18 @@ export namespace Truncate {
     const retained: string[] = []
     for (let start = 0; start < entries.length; start += CLEANUP_BATCH_SIZE) {
       signal?.throwIfAborted()
+      const batch = entries.slice(start, start + CLEANUP_BATCH_SIZE)
       const candidates: string[] = []
-      for (const entry of entries.slice(start, start + CLEANUP_BATCH_SIZE)) {
-        const filepath = path.join(root, entry)
-        if (!Filesystem.contains(root, filepath))
-          throw new Error(`Tool output cleanup escaped its runtime root: ${filepath}`)
-        const stat = statExistingFile(filepath)
+      const inspected = await Promise.all(
+        batch.map(async (entry) => {
+          const filepath = path.join(root, entry)
+          if (!Filesystem.contains(root, filepath))
+            throw new Error(`Tool output cleanup escaped its runtime root: ${filepath}`)
+          const stat = await statExistingFileAsync(filepath)
+          return { filepath, stat }
+        }),
+      )
+      for (const { filepath, stat } of inspected) {
         if (!stat || stat.mtimeMs >= cutoff) continue
         if (initiallyReferenced.has(Filesystem.normalizeForCompare(filepath))) retained.push(filepath)
         else candidates.push(filepath)
@@ -291,12 +318,13 @@ export namespace Truncate {
       throw new RangeError(`Truncate.output: maxBytes must be a positive integer, got ${maxBytes}`)
     }
     const direction = options.direction ?? "tail"
-    const lines = text.split("\n")
     const totalBytes = Buffer.byteLength(text, "utf-8")
 
-    if (lines.length <= maxLines && totalBytes <= maxBytes) {
+    if (totalBytes <= maxBytes && !exceedsLineLimit(text, maxLines)) {
       return { content: text, truncated: false }
     }
+
+    const lines = text.split("\n")
 
     if (!surface || !hasRecoveryTool(surface)) {
       return {

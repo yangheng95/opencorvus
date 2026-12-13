@@ -63,8 +63,15 @@ function foregroundLifecycleHint(timeout: number) {
 
 function canAppendForegroundLifecycleHint(output: string) {
   if (output.length >= Truncate.MAX_BYTES) return false
-  const lineCount = output.length === 0 ? 0 : output.split(/\r?\n/).length
-  return lineCount < Truncate.MAX_LINES
+  if (output.length === 0) return true
+  let lineCount = 1
+  for (let i = 0; i < output.length; i++) {
+    if (output.charCodeAt(i) === 10) {
+      lineCount += 1
+      if (lineCount >= Truncate.MAX_LINES) return false
+    }
+  }
+  return true
 }
 
 function bashMetadataOutput(output: string): string {
@@ -91,27 +98,42 @@ export function bashLiveProgressMetadata(preview: string, outputBytes: number, d
 
 export class BashLiveOutputAccumulator extends ShellOutputAccumulator {
   private previewValue = ""
+  private previewBytes = 0
+  private previewFull = false
   private previewDetached = false
+
+  private appendPreview(text: string): void {
+    if (!text || this.previewDetached || this.previewFull) return
+    const nextRaw = this.previewValue + text
+    const nextBytes = this.previewBytes + Buffer.byteLength(text, "utf8")
+    if (nextBytes <= BASH_LIVE_PREVIEW_LENGTH) {
+      this.previewValue = nextRaw
+      this.previewBytes = nextBytes
+      if (nextBytes >= BASH_LIVE_PREVIEW_LENGTH) this.previewFull = true
+      return
+    }
+    this.previewValue = decodeUtf8Prefix(Buffer.from(nextRaw, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
+    this.previewBytes = Buffer.byteLength(this.previewValue, "utf8")
+    this.previewFull = true
+  }
 
   override append(stream: "stdout" | "stderr", chunk: Buffer): string {
     const text = super.append(stream, chunk)
-    if (!this.previewDetached && Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
-      this.previewValue = decodeUtf8Prefix(Buffer.from(this.previewValue + text, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
-    }
+    this.appendPreview(text)
     return text
   }
 
   override detach(): void {
     this.previewDetached = true
+    this.previewFull = true
+    this.previewBytes = 0
     this.previewValue = ""
     super.detach()
   }
 
   override end(): string {
     const text = super.end()
-    if (!this.previewDetached && Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
-      this.previewValue = decodeUtf8Prefix(Buffer.from(this.previewValue + text, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
-    }
+    this.appendPreview(text)
     return text
   }
 
@@ -287,18 +309,18 @@ export const BashTool = Tool.define("bash", async () => {
       .replaceAll("${defaultTimeout}", String(DEFAULT_TIMEOUT))
       .replaceAll("${defaultBackgroundLease}", String(DEFAULT_BASH_BACKGROUND_LEASE_MS)),
     parameters: z.object({
-      command: z.string().describe("Terminal command to run"),
-      timeout: z.number().describe("Timeout in ms (optional)").optional(),
-      workdir: z.string().describe(`Working directory (defaults to ${Instance.directory})`).optional(),
-      description: z.string().describe("Concise 5-10 word summary of what this command does"),
-      background: z.boolean().describe("Start as background process managed via `process` tool").optional(),
-      leaseTimeout: z.number().describe("Background process lease in ms (default 3600000)").optional(),
+      command: z.string().describe("Command to run"),
+      timeout: z.number().describe("Timeout ms").optional(),
+      workdir: z.string().describe(`Working dir (default ${Instance.directory})`).optional(),
+      description: z.string().describe("5-10 word summary"),
+      background: z.boolean().describe("Run in background (manage via `process`)").optional(),
+      leaseTimeout: z.number().describe("Background lease ms (default 3600000)").optional(),
       yield_time_ms: z
         .number()
         .int()
         .min(100)
         .max(300_000)
-        .describe("Inline wait window (100-300000ms) before handing off to background with open stdin")
+        .describe("Inline wait ms (100-300000) before background handoff")
         .optional(),
       shell_id: z
         .string()
@@ -306,23 +328,23 @@ export const BashTool = Tool.define("bash", async () => {
         .min(1)
         .max(64)
         .regex(/^[A-Za-z0-9_.-]+$/)
-        .describe("Persistent shell session ID (preserves env, vars, functions, cwd across turns)")
+        .describe("Persistent shell ID (keeps env/vars/cwd)")
         .optional(),
-      reset_shell: z.boolean().describe("Restart existing `shell_id` session cleanly before running").optional(),
+      reset_shell: z.boolean().describe("Restart `shell_id` cleanly first").optional(),
       sandbox_permissions: z
         .enum(["use_default", "require_escalated"])
-        .describe("Use 'require_escalated' with `justification` to request host execution outside OS sandbox")
+        .describe("'require_escalated' + `justification` for host execution")
         .optional(),
       justification: z
         .string()
         .trim()
         .min(1)
         .max(500)
-        .describe("Reason required when `sandbox_permissions` is 'require_escalated'")
+        .describe("Required reason for 'require_escalated'")
         .optional(),
-      tty: z.boolean().describe("Allocate pseudo-terminal (PTY) for REPLs/TUIs/isatty checks").optional(),
-      cols: z.number().int().min(20).max(500).describe("PTY columns when `tty: true` (default 120)").optional(),
-      rows: z.number().int().min(5).max(200).describe("PTY rows when `tty: true` (default 40)").optional(),
+      tty: z.boolean().describe("Allocate PTY for REPLs/TUIs").optional(),
+      cols: z.number().int().min(20).max(500).describe("PTY cols (default 120)").optional(),
+      rows: z.number().int().min(5).max(200).describe("PTY rows (default 40)").optional(),
     }),
     async execute(params, ctx) {
       // Workdir from the LLM can arrive in Git Bash / Cygwin / WSL form

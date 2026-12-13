@@ -5,6 +5,7 @@ import * as path from "path"
 import { realpath } from "node:fs/promises"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
+import { createContentRevisionHasher } from "../file/content-revision"
 import { File } from "../file"
 import DESCRIPTION from "./read.txt"
 import { Instance } from "../project/instance"
@@ -17,6 +18,7 @@ import { redactInlinePayloads } from "../util/inline-base64"
 import {
   DEFAULT_TEXT_FILE_LIMIT,
   MAX_TEXT_FILE_PAGE_BYTES,
+  readTextFilePage,
   readTextFilePageContent,
   renderTextFilePage,
   type TextFilePage,
@@ -29,6 +31,52 @@ const DEFAULT_READ_LIMIT = DEFAULT_TEXT_FILE_LIMIT
 
 function renderReadTextBlock(filepath: string, page: TextFilePage): string {
   return [`<path>${filepath}</path>`, "<type>file</type>", "<content>", renderTextFilePage(page), "</content>"].join("\n")
+}
+
+async function readObservedTextPage(input: {
+  ctx: Tool.Context
+  files: ReturnType<typeof executionFiles>
+  filepath: string
+  offset?: number
+  column?: number
+  limit: number
+  maxBytes?: number
+  mime?: string
+}): Promise<{ page: TextFilePage; recordFileTime: () => void }> {
+  const authority = Tool.requireExecutionAuthority(input.ctx)
+  if (authority.kind !== "task") {
+    const hasher = createContentRevisionHasher(FileTime.revisionKey(input.filepath))
+    const page = await readTextFilePage(input.filepath, {
+      offset: input.offset,
+      column: input.column,
+      limit: input.limit,
+      maxBytes: input.maxBytes,
+      mime: input.mime,
+      signal: input.ctx.abort,
+      onBytes: (chunk) => hasher.update(chunk),
+    })
+    const revision = hasher.digest()
+    return {
+      page,
+      recordFileTime: () => FileTime.recordRevision(input.ctx.sessionID, input.filepath, revision),
+    }
+  }
+  const bytes = await input.files.readFile(input.filepath)
+  const page = readTextFilePageContent(
+    bytes,
+    {
+      offset: input.offset,
+      column: input.column,
+      limit: input.limit,
+      maxBytes: input.maxBytes,
+    },
+    input.filepath,
+    input.mime,
+  )
+  return {
+    page,
+    recordFileTime: () => FileTime.read(input.ctx.sessionID, input.filepath, bytes),
+  }
 }
 
 /**
@@ -366,18 +414,16 @@ export const ReadTool = Tool.define("read", {
           }))
           continue
         }
-        const bytes = await fsAdapter.readFile(filepath)
-        const page = readTextFilePageContent(
-          bytes,
-          {
-            offset: entry.offset,
-            column: entry.column,
-            limit: effectiveLimit,
-            maxBytes: entryMaxBytes,
-          },
+        const { page, recordFileTime } = await readObservedTextPage({
+          ctx,
+          files: fsAdapter,
           filepath,
-          original?.mime,
-        )
+          offset: entry.offset,
+          column: entry.column,
+          limit: effectiveLimit,
+          maxBytes: entryMaxBytes,
+          mime: original?.mime,
+        })
         if (page.truncated || (entry.limit !== undefined && effectiveLimit < entry.limit && page.lastReadLine < page.totalLines)) {
           anyTruncated = true
         }
@@ -389,7 +435,7 @@ export const ReadTool = Tool.define("read", {
         sections.push(block)
         const snippet = redactInlinePayloads(page.raw.slice(0, 5).join("\n"))
         previewParts.push(`${entryTitle} (${page.lines}/${page.totalLines} lines)`)
-        FileTime.read(ctx.sessionID, filepath, bytes)
+        recordFileTime()
         sources.push(
           fileSource({
             path: filepath,
@@ -549,12 +595,15 @@ export const ReadTool = Tool.define("read", {
         sources: [fileSource(source)],
       }
     }
-    const bytes = await files.readFile(filepath)
-    const page = readTextFilePageContent(bytes, {
+    const { page, recordFileTime } = await readObservedTextPage({
+      ctx,
+      files,
+      filepath,
       offset: params.offset,
       column: params.column,
       limit: params.limit ?? DEFAULT_READ_LIMIT,
-    }, filepath, original?.mime)
+      mime: original?.mime,
+    })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
     let output = renderReadTextBlock(filepath, page)
@@ -563,7 +612,7 @@ export const ReadTool = Tool.define("read", {
       output += `\n\n<system-reminder>\n${instructions.map((i) => i.content).join("\n\n")}\n</system-reminder>`
     }
     output = redactInlinePayloads(output)
-    FileTime.read(ctx.sessionID, filepath, bytes)
+    recordFileTime()
 
     return {
       title,
