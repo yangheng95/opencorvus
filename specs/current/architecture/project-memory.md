@@ -23,6 +23,12 @@ Project memory has three explicitly scoped authorities:
    it preserves the existing Message and activation identities. A small recent
    tail remains verbatim when an earlier prefix can actually be replaced.
 
+   When the retained region starts with a user request, the compaction
+   request identifies that input by message ID. The checkpoint describes
+   earlier results as history and leaves the current goal, status and next
+   actions to the retained messages. Completed earlier tasks alone cannot
+   establish that the session has no pending work.
+
    When the retained region starts inside an assistant reply, the compaction
    request identifies that reply's parent and first and last retained steps,
    the last finish reason, and tool outcome counts. The checkpoint summarizes
