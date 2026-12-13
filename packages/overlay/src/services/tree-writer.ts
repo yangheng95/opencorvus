@@ -141,7 +141,9 @@ function assistantMessageSettlement(info: any): ProjectedSessionStatus | undefin
       ...(completedAt > 0 ? { timeCompleted: completedAt } : {}),
     }
   }
-  if (completedAt > 0) {
+  // A tool step can finish while the same input is still running. The
+  // occurrence lifecycle owns terminal transitions for park and handoff.
+  if (completedAt > 0 && info.finish !== "tool-calls") {
     return {
       cardStatus: "completed",
       terminalReason: "completed",

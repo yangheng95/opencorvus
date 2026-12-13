@@ -5306,6 +5306,11 @@ Virtua owns the visible range with its directional extra buffer disabled.
 Changing scroll direction or viewport height therefore keeps nearby readers
 mounted across scrolling and idle frames. Session, Task and Mission share this
 policy and the existing follow controller remains the sole scroll writer.
+An assistant message ending in `tool-calls` completes a step. Its timestamp
+alone cannot settle the input or fold the live transcript. An actual error,
+cancellation or terminal lifecycle event still settles the owning occurrence,
+including a committed park or handoff. Each displayed group uses its first
+message run's stable key so folding earlier steps preserves an open reader.
 
 Agent list/detail visibility is local presentation state; it does not own
 Session identity. Returning to the list or choosing another Session is an

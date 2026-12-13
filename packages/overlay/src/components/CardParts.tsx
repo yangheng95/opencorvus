@@ -587,7 +587,7 @@ function RenderDisplayGroupList(props: PartCollectionProps & {
   structuredResponses?: CardNode["structuredResponses"]
 }) {
   return (
-    <Index each={props.groups}>
+    <Key each={props.groups} by={(group) => group.runs[0]!.key}>
       {(group) => (
         <Show
           when={group().execution}
@@ -628,7 +628,7 @@ function RenderDisplayGroupList(props: PartCollectionProps & {
           </div>
         </Show>
       )}
-    </Index>
+    </Key>
   )
 }
 
