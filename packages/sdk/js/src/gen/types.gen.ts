@@ -33148,6 +33148,7 @@ export type SessionRewindResponses = {
     messagesAfterTarget: number
     patchCount: number
     sessionID: string
+    skippedFiles?: Array<string>
     targetMessageID: string
   }
 }

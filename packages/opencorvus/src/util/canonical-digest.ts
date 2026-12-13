@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, type Hash } from "node:crypto"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod"
 
@@ -45,6 +45,106 @@ export function canonicalDigestSource(domain: string, payload: unknown): Canonic
 
 export function sha256Text(domain: string, value: string): string {
   return canonicalDigestSource(domain, value).sha256
+}
+
+function resolveWireValue(value: unknown, key: string): unknown {
+  if (value !== null && (typeof value === "object" || typeof value === "bigint")) {
+    const toJSON = (value as { toJSON?: unknown }).toJSON
+    if (typeof toJSON === "function") {
+      value = toJSON.call(value, key)
+    }
+  }
+  if (value instanceof Number) return Number(value)
+  if (value instanceof String) return String(value)
+  if (value instanceof Boolean) return value.valueOf()
+  return value
+}
+
+function writeCanonicalWireJSON(hash: Hash, value: unknown, active: Set<object>): void {
+  if (value === null) {
+    hash.update("null")
+    return
+  }
+  if (typeof value === "boolean") {
+    hash.update(value ? "true" : "false")
+    return
+  }
+  if (typeof value === "number") {
+    hash.update(Number.isFinite(value) ? JSON.stringify(value) : "null")
+    return
+  }
+  if (typeof value === "string") {
+    hash.update(JSON.stringify(value))
+    return
+  }
+  if (typeof value === "bigint") {
+    throw new TypeError("Do not know how to serialize a BigInt")
+  }
+  if (Array.isArray(value)) {
+    if (active.has(value)) throw new TypeError("Converting circular structure to JSON")
+    active.add(value)
+    try {
+      hash.update("[")
+      for (let index = 0; index < value.length; index++) {
+        if (index > 0) hash.update(",")
+        const resolved = resolveWireValue(value[index], String(index))
+        if (resolved === undefined || typeof resolved === "function" || typeof resolved === "symbol") {
+          hash.update("null")
+        } else {
+          writeCanonicalWireJSON(hash, resolved, active)
+        }
+      }
+      hash.update("]")
+    } finally {
+      active.delete(value)
+    }
+    return
+  }
+  if (typeof value === "object") {
+    if (active.has(value)) throw new TypeError("Converting circular structure to JSON")
+    active.add(value)
+    try {
+      const object = value as Record<string, unknown>
+      const keys = Object.keys(object).sort(compareCanonicalStrings)
+      hash.update("{")
+      let written = 0
+      for (const key of keys) {
+        const resolved = resolveWireValue(object[key], key)
+        if (resolved === undefined || typeof resolved === "function" || typeof resolved === "symbol") {
+          continue
+        }
+        if (written > 0) hash.update(",")
+        written++
+        hash.update(JSON.stringify(key))
+        hash.update(":")
+        writeCanonicalWireJSON(hash, resolved, active)
+      }
+      hash.update("}")
+    } finally {
+      active.delete(value)
+    }
+    return
+  }
+  hash.update("null")
+}
+
+/**
+ * Stream canonical JSON-wire bytes directly into SHA-256 without round-tripping
+ * through `JSON.parse(JSON.stringify(payload))` or assembling an intermediate
+ * canonical string in heap memory. Bit-for-bit identical to
+ * `canonicalDigestSource(domain, JSON.parse(JSON.stringify(payload))).sha256`.
+ */
+export function canonicalWireSha256(domain: string, payload: unknown): string {
+  const resolved = resolveWireValue(payload, "")
+  if (resolved === undefined || typeof resolved === "function" || typeof resolved === "symbol") {
+    throw contractError(domain, `unsupported ${typeof resolved}`)
+  }
+  const hash = createHash("sha256")
+  const active = new Set<object>()
+  hash.update(`{"domain":${JSON.stringify(domain)},"payload":`)
+  writeCanonicalWireJSON(hash, resolved, active)
+  hash.update("}")
+  return hash.digest("hex")
 }
 
 /** Serialize one JSON value with recursively sorted object keys. */

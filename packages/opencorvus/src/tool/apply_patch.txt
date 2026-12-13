@@ -1,22 +1,17 @@
-Apply a multi-file or multi-hunk V4A patch atomically. All sections are pre-verified (UTF-8 encoding, permissions, target existence, and context lines) before any disk mutation occurs.
+Apply a multi-file or multi-hunk V4A patch atomically. All sections pre-verify UTF-8, permissions, target existence, and context lines before writing; any mismatch aborts with zero partial writes.
 
-Grammar:
 ```
 *** Begin Patch
 *** Add File: path/to/new.ts
 +export const added = true
 *** Update File: path/to/existing.ts
 *** Move to: path/to/renamed.ts
-@@ optional anchor line
- unchanged context line
+@@ optional anchor
+ context line
 -removed line
-+replacement line
++added line
 *** Delete File: path/to/obsolete.ts
 *** End Patch
 ```
 
-Rules:
-- Wrap every patch in `*** Begin Patch` and `*** End Patch`.
-- Prefix every line under `*** Add File:` with `+`. `Add File` and optional `*** Move to:` require a destination path that does not already exist.
-- Group all hunks for one file under a single `*** Update File:` section using `@@` headers, ` ` context lines, `-` removals, and `+` additions (use actual current lines from `read`).
-- All sections validate against current files prior to writing; any mismatch aborts with zero partial writes.
+Group all hunks for one file under one `*** Update File:` section. `Add File` and `Move to` require a non-existent destination.

@@ -21,7 +21,7 @@ function livePollProgress(sessionID: string, args: unknown): string | undefined 
     const entry = BackgroundProcessRegistry.find(sessionID, processID)
     if (entry?.status !== "running") return
     // Include the absolute cursor even when the retained ring is full.
-    return JSON.stringify([entry.id, entry.startedAt, entry.bufferStartCursor + entry.buffer.length])
+    return JSON.stringify([entry.id, entry.startedAt, entry.bufferStartCursor + entry.retainedChars])
   }
   if (record.action === "list") {
     const items = BackgroundProcessRegistry.list(sessionID)

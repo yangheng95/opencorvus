@@ -114855,6 +114855,12 @@
                     "sessionID": {
                       "type": "string"
                     },
+                    "skippedFiles": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "targetMessageID": {
                       "type": "string"
                     }

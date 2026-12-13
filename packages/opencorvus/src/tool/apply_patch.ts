@@ -18,6 +18,8 @@ import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { EffectiveConfig } from "@/config/effective"
 
+export const MAX_PATCH_INLINE_DIFF_CHARS = 256 * 1024
+
 const PatchParams = z.object({
   patchText: z.string().describe("Complete V4A patch envelope (`*** Begin Patch` ... `*** End Patch`)."),
 })
@@ -150,19 +152,30 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }
 
     function comparison(change: (typeof fileChanges)[number]) {
+      const computeInlineDiff = change.oldContent.length + change.newContent.length <= MAX_PATCH_INLINE_DIFF_CHARS
       let additions = 0
       let deletions = 0
-      for (const part of diffLines(change.oldContent, change.newContent)) {
-        if (part.added) additions += part.count || 0
-        if (part.removed) deletions += part.count || 0
+      let diff = ""
+      if (computeInlineDiff) {
+        for (const part of diffLines(change.oldContent, change.newContent)) {
+          if (part.added) additions += part.count || 0
+          if (part.removed) deletions += part.count || 0
+        }
+        diff = trimDiff(createTwoFilesPatch(change.filePath, change.filePath, change.oldContent, change.newContent))
+      } else {
+        const oldLines = change.oldContent ? change.oldContent.split("\n").length : 0
+        const newLines = change.newContent ? change.newContent.split("\n").length : 0
+        additions = Math.max(0, newLines - oldLines)
+        deletions = Math.max(0, oldLines - newLines)
+        diff = `[Inline diff omitted for large file ${change.filePath} (${change.oldContent.length} -> ${change.newContent.length} chars)]`
       }
       return {
         filePath: change.filePath,
         relativePath: path.relative(Instance.worktree, change.movePath ?? change.filePath).replaceAll("\\", "/"),
         type: change.type,
-        diff: trimDiff(createTwoFilesPatch(change.filePath, change.filePath, change.oldContent, change.newContent)),
-        before: change.oldContent,
-        after: change.newContent,
+        diff,
+        before: computeInlineDiff ? change.oldContent : "",
+        after: computeInlineDiff ? change.newContent : "",
         additions,
         deletions,
         movePath: change.movePath,
@@ -170,6 +183,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     }
 
     let metadata = { files: [] as ReturnType<typeof comparison>[], diff: "" }
+    const comparedFiles: ReturnType<typeof comparison>[] = []
     const formatting: string[] = []
     const checkpointEntries: Array<{
       filePath: string
@@ -185,8 +199,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     // mutations in reverse order before rethrowing so the workspace never splits.
     const pendingEditedEvents: string[] = []
     const pendingWatcherEvents: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
-    try {
-      await FileTime.withLocks(allLockPaths, async () => {
+    await FileTime.withLocks(allLockPaths, async () => {
         ctx.abort.throwIfAborted()
         for (const change of fileChanges) {
           if (change.oldBytes) {
@@ -299,8 +312,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               })
             }
 
-            const files = [...metadata.files, comparison(change)]
-            metadata = { files, diff: files.map((file) => file.diff + "\n").join("") }
+            comparedFiles.push(comparison(change))
             if (edited) pendingEditedEvents.push(edited)
             pendingWatcherEvents.push(...updates)
           }
@@ -308,12 +320,17 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           for (let index = rollbacks.length - 1; index >= 0; index -= 1) {
             await rollbacks[index]!().catch(() => undefined)
           }
+          comparedFiles.length = 0
           checkpointEntries.length = 0
           pendingEditedEvents.length = 0
           pendingWatcherEvents.length = 0
           throw commitError
         }
 
+        metadata = {
+          files: comparedFiles,
+          diff: comparedFiles.map((file) => file.diff + "\n").join(""),
+        }
         ctx.metadata({ metadata })
         for (const editedFile of pendingEditedEvents) {
           await Bus.publish(File.Event.Edited, {
@@ -324,17 +341,15 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         for (const update of pendingWatcherEvents) {
           await Bus.publish(FileWatcher.Event.Updated, update)
         }
+        if (checkpointEntries.length > 0) {
+          await FileCheckpoints.record({
+            sessionID: ctx.sessionID,
+            messageID: ctx.messageID,
+            tool: "apply_patch",
+            files: checkpointEntries,
+          }).catch(() => undefined)
+        }
       })
-    } finally {
-      if (checkpointEntries.length > 0) {
-        await FileCheckpoints.record({
-          sessionID: ctx.sessionID,
-          messageID: ctx.messageID,
-          tool: "apply_patch",
-          files: checkpointEntries,
-        }).catch(() => undefined)
-      }
-    }
 
     const cfg = await EffectiveConfig.effective({ sessionID: ctx.sessionID })
       .catch(() => EffectiveConfig.effective())

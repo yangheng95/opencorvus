@@ -1,7 +1,5 @@
 import { createReadStream } from "node:fs"
 import path from "node:path"
-import { createInterface } from "node:readline"
-import { Readable } from "node:stream"
 import { finished } from "node:stream/promises"
 import { createTextDecoder, textEncoding } from "@opencorvus-ai/util/text-decoding"
 
@@ -31,7 +29,7 @@ export type TextFilePage = {
   maxBytes?: number
 }
 
-type TextFilePageInput = { offset?: number; limit?: number; column?: number; maxBytes?: number }
+type TextFilePageInput = { offset?: number; limit?: number; column?: number; maxBytes?: number; signal?: AbortSignal }
 
 export class BinaryTextFileError extends Error {
   readonly code = "BINARY_TEXT_FILE"
@@ -49,13 +47,16 @@ export class BinaryTextFileError extends Error {
   }
 }
 
+const BINARY_TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
+  ".zip", ".tar", ".gz", ".exe", ".dll", ".so", ".class", ".jar", ".war", ".7z",
+  ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".bin",
+  ".dat", ".obj", ".o", ".a", ".lib", ".wasm", ".pyc", ".pyo",
+])
+
 function assertTextFileExtension(filepath?: string) {
-  const binaryExtension = filepath !== undefined && [
-    ".zip", ".tar", ".gz", ".exe", ".dll", ".so", ".class", ".jar", ".war", ".7z",
-    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".bin",
-    ".dat", ".obj", ".o", ".a", ".lib", ".wasm", ".pyc", ".pyo",
-  ].includes(path.extname(filepath).toLowerCase())
-  if (binaryExtension) throw new BinaryTextFileError("extension", filepath)
+  if (filepath !== undefined && BINARY_TEXT_EXTENSIONS.has(path.extname(filepath).toLowerCase())) {
+    throw new BinaryTextFileError("extension", filepath)
+  }
 }
 
 function textFileByteGuard(filepath?: string, encoding: "utf-8" | "utf-16le" | "utf-16be" = "utf-8") {
@@ -64,12 +65,10 @@ function textFileByteGuard(filepath?: string, encoding: "utf-8" | "utf-16le" | "
   let nonPrintable = 0
   let leadingByte: number | undefined
   function checkSample() {
-    assertTextFileExtension(filepath)
     if (sampled > 0 && nonPrintable / sampled > 0.3) throw new BinaryTextFileError("control-bytes", filepath)
   }
   return {
     add(bytes: Uint8Array) {
-      assertTextFileExtension(filepath)
       if (encoding !== "utf-8") {
         for (const value of bytes) {
           if (leadingByte === undefined) {
@@ -105,12 +104,14 @@ function textFileByteGuard(filepath?: string, encoding: "utf-8" | "utf-16le" | "
 }
 
 function assertTextFileBytes(bytes: Uint8Array, filepath?: string) {
+  assertTextFileExtension(filepath)
   const guard = textFileByteGuard(filepath)
   guard.add(bytes)
   guard.finish()
 }
 
 export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: boolean; mime?: string } = {}) {
+  let extensionChecked = false
   let prefix = new Uint8Array(0)
   let guard: ReturnType<typeof textFileByteGuard>
   let decoder: ReturnType<typeof createTextDecoder> | undefined
@@ -120,7 +121,10 @@ export function createTextFileDecoder(filepath?: string, options: { ignoreBOM?: 
     return decoder!.decode(bytes, stream)
   }
   return (bytes?: Uint8Array, stream = false): string => {
-    assertTextFileExtension(filepath)
+    if (!extensionChecked) {
+      assertTextFileExtension(filepath)
+      extensionChecked = true
+    }
     if (decoder) return consume(bytes, stream)
     const input = bytes ?? new Uint8Array(0)
     const taken = Math.min(3 - prefix.length, input.length)
@@ -155,6 +159,19 @@ function textFilePageCollector(input: TextFilePageInput) {
   let lastReadColumn = 0
   let lineContinues = false
   return {
+    needsNextLine() {
+      const nextLine = lines + 1
+      return !(
+        nextLine <= start ||
+        raw.length >= limit ||
+        truncatedByBytes ||
+        lineContinues ||
+        (column > 1 && raw.length > 0)
+      )
+    },
+    skipLine() {
+      lines += 1
+    },
     add(text: string) {
       lines += 1
       // Count the whole input while keeping one contiguous, bounded page.
@@ -211,42 +228,90 @@ function textFilePageCollector(input: TextFilePageInput) {
   }
 }
 
+function abortReason(signal: AbortSignal): Error {
+  const reason = signal.reason
+  if (reason instanceof Error) return reason
+  const error = new Error(typeof reason === "string" && reason ? reason : "The operation was aborted.")
+  error.name = "AbortError"
+  return error
+}
+
 export async function readTextFilePage(
   filepath: string,
   input: TextFilePageInput,
 ): Promise<TextFilePage> {
+  const signal = input.signal
+  if (signal?.aborted) throw abortReason(signal)
   const page = textFilePageCollector(input)
   const source = createReadStream(filepath)
   const decode = createTextFileDecoder(filepath)
-  async function* decodedChunks() {
-    for await (const bytes of source) yield decode(bytes, true)
-    yield decode()
+  const onAbort = () => {
+    source.destroy(abortReason(signal!))
   }
-  const stream = Readable.from(decodedChunks())
-  const reader = createInterface({
-    input: stream,
-    // CR LF means Carriage Return + Line Feed. Treat the pair as one line ending.
-    crlfDelay: Infinity,
-  })
-  try {
-    // readline's async iterator does not forward every input-stream error.
-    await new Promise<void>((resolve, reject) => {
-      reader.on("line", (text) => {
-        try {
-          page.add(text)
-        } catch (cause) {
-          reject(cause)
+  signal?.addEventListener("abort", onAbort, { once: true })
+
+  let pendingCR = false
+  let hasContentInLine = false
+  let currentLine = ""
+
+  const consumeChunk = (text: string) => {
+    if (!text) return
+    let segStart = 0
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i)
+      if (pendingCR) {
+        pendingCR = false
+        if (code === 10) {
+          // Consume LF of a CRLF pair split across chunks or characters.
+          segStart = i + 1
+          continue
         }
-      })
-      reader.once("close", resolve)
-      reader.once("error", reject)
-      stream.once("error", reject)
-    })
+      }
+      if (code === 10 || code === 13) {
+        if (page.needsNextLine()) {
+          const piece = i > segStart ? text.slice(segStart, i) : ""
+          page.add(currentLine ? currentLine + piece : piece)
+          currentLine = ""
+        } else {
+          page.skipLine()
+          if (currentLine) currentLine = ""
+        }
+        hasContentInLine = false
+        pendingCR = code === 13
+        segStart = i + 1
+      } else {
+        hasContentInLine = true
+      }
+    }
+    if (segStart < text.length) {
+      if (page.needsNextLine()) {
+        currentLine += segStart === 0 ? text : text.slice(segStart)
+      } else if (currentLine) {
+        currentLine = ""
+      }
+    }
+  }
+
+  try {
+    for await (const bytes of source) {
+      if (signal?.aborted) throw abortReason(signal)
+      consumeChunk(decode(bytes as Uint8Array, true))
+    }
+    if (signal?.aborted) throw abortReason(signal)
+    consumeChunk(decode())
+    if (hasContentInLine) {
+      if (page.needsNextLine()) {
+        page.add(currentLine)
+      } else {
+        page.skipLine()
+      }
+      currentLine = ""
+      hasContentInLine = false
+    }
   } finally {
-    reader.close()
-    stream.destroy()
+    signal?.removeEventListener("abort", onAbort)
     source.destroy()
-    await Promise.allSettled([finished(stream, { cleanup: true }), finished(source, { cleanup: true })])
+    await Promise.allSettled([finished(source, { cleanup: true })])
   }
   return page.finish()
 }

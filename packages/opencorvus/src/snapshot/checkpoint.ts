@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { Global } from "@/global"
+import { FileTime } from "@/file/time"
+import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 
 const MAX_CHECKPOINTS_PER_SESSION = 100
@@ -194,10 +196,23 @@ async function checkpointsForMessages(
   return records.filter((record) => messageIDs.has(record.messageID))
 }
 
+async function writeFileAtomic(filePath: string, bytes: Uint8Array): Promise<void> {
+  const dir = path.dirname(filePath)
+  await mkdir(dir, { recursive: true })
+  const temp = path.join(dir, `.oc-revert-${randomUUID()}.tmp`)
+  try {
+    await writeFile(temp, bytes)
+    await Filesystem.renameAfterTransientContention(temp, filePath)
+  } catch (error) {
+    await unlink(temp).catch(() => undefined)
+    throw error
+  }
+}
+
 async function revertCheckpoints(
   sessionID: string,
   records: readonly FileCheckpointRecord[],
-): Promise<{ revertedFiles: string[] }> {
+): Promise<{ revertedFiles: string[]; skippedFiles: string[] }> {
   sessionCheckpointRoot(sessionID)
   // Replay in strict reverse chronological order (using manifest append index as tiebreaker
   // when multiple edits occur within the same millisecond) so the earliest pre-change state wins.
@@ -213,23 +228,41 @@ async function revertCheckpoints(
       earliestByFile.set(compareKey, file)
     }
   }
-  const revertedFiles: string[] = []
-  for (const entry of earliestByFile.values()) {
-    const filePath = path.resolve(entry.filePath)
-    if (!entry.existedBefore) {
-      await unlink(filePath).catch((err: NodeJS.ErrnoException) => {
-        if (err.code !== "ENOENT") throw err
-      })
-      revertedFiles.push(filePath)
-      continue
+  const entries = [...earliestByFile.values()]
+  for (const entry of entries) {
+    if (entry.existedBefore && entry.beforeHash) {
+      blobPath(sessionID, entry.beforeHash)
     }
-    if (!entry.beforeHash) continue
-    const bytes = await readFile(blobPath(sessionID, entry.beforeHash))
-    await mkdir(path.dirname(filePath), { recursive: true })
-    await writeFile(filePath, bytes)
-    revertedFiles.push(filePath)
   }
-  return { revertedFiles: revertedFiles.sort() }
+  return withSessionWriteLock(sessionID, async () => {
+    const hasInstance = Boolean(ProjectInstanceContext.tryUse())
+    const targetPaths = entries.map((entry) => path.resolve(entry.filePath))
+    const applyMutations = async () => {
+      const revertedFiles: string[] = []
+      const skippedFiles: string[] = []
+      for (const entry of entries) {
+        const filePath = path.resolve(entry.filePath)
+        if (!entry.existedBefore) {
+          await unlink(filePath).catch((err: NodeJS.ErrnoException) => {
+            if (err.code !== "ENOENT") throw err
+          })
+          if (hasInstance) FileTime.forget(sessionID, filePath)
+          revertedFiles.push(filePath)
+          continue
+        }
+        if (!entry.beforeHash) {
+          skippedFiles.push(filePath)
+          continue
+        }
+        const bytes = await readFile(blobPath(sessionID, entry.beforeHash))
+        await writeFileAtomic(filePath, bytes)
+        if (hasInstance) FileTime.read(sessionID, filePath, bytes)
+        revertedFiles.push(filePath)
+      }
+      return { revertedFiles: revertedFiles.sort(), skippedFiles: skippedFiles.sort() }
+    }
+    return hasInstance && targetPaths.length > 0 ? FileTime.withLocks(targetPaths, applyMutations) : applyMutations()
+  })
 }
 
 async function clearSessionCheckpoints(sessionID: string): Promise<void> {

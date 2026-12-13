@@ -38,6 +38,14 @@ export namespace FileTime {
     }
   }
 
+  export function forget(sessionID: string, file: string) {
+    const { read } = state()
+    const sessionFiles = read.get(sessionID)
+    if (!sessionFiles) return
+    sessionFiles.delete(fileKey(file))
+    if (sessionFiles.size === 0) read.delete(sessionID)
+  }
+
   export function read(sessionID: string, file: string, bytes: Uint8Array) {
     log.info("read", { sessionID, file })
     const { read } = state()

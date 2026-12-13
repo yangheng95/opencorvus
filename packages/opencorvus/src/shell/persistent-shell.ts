@@ -12,7 +12,9 @@ import { ProcessSupervisor } from "./process-supervisor"
 const log = Log.create({ service: "persistent-shell" })
 
 const MAX_SHELLS_PER_SESSION = 8
+const MAX_TOTAL_SHELLS = 32
 const MAX_RETAINED_STREAM_CHARS = 512 * 1024
+const STREAM_TRIM_HIGH_WATER = MAX_RETAINED_STREAM_CHARS + 128 * 1024
 const DEFAULT_IDLE_LEASE_MS = 60 * 60 * 1_000
 const STANDALONE_STATE_KEY = "__standalone_persistent_shell_registry__"
 
@@ -283,7 +285,8 @@ async function disposeAllInState(s: PersistentShellRegistryState, reason: string
   const entries = [...s.byKey.values()]
   s.byKey.clear()
   s.bySession.clear()
-  s.keyQueues.clear()
+  // Keep in-flight `keyQueues` chains intact so concurrent callers finish serializing
+  // and self-clean via `.finally()` instead of racing past an active cold start.
   await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, reason)))
 }
 
@@ -361,6 +364,18 @@ async function ensurePersistentShell(
       )
     }
     await destroyShellEntry(s, idleCandidate, "session shell cap eviction")
+  }
+
+  if (s.byKey.size >= MAX_TOTAL_SHELLS) {
+    const globalIdleCandidate = [...s.byKey.values()]
+      .filter((item) => !item.busy && !item.closed)
+      .sort((a, b) => a.lastUsedAt - b.lastUsedAt)[0]
+    if (!globalIdleCandidate) {
+      throw new Error(
+        `Persistent shell registry already has ${MAX_TOTAL_SHELLS} active shells across sessions; wait for one to finish or reset an existing shell before opening '${shellID}'.`,
+      )
+    }
+    await destroyShellEntry(s, globalIdleCandidate, "global shell cap eviction")
   }
 
   const flavor = detectPersistentShellFlavor(spawnInput.shell)
@@ -523,8 +538,22 @@ async function runFrameOnEntry(
     }
   }
 
-  const trimBoundedBuffer = (stream: "stdout" | "stderr") => {
-    if (stream === "stdout" && !stdoutDone && stdoutBuf.length > MAX_RETAINED_STREAM_CHARS) {
+  const clampTailToRetainedCap = (
+    body: string,
+    droppedBytes: number,
+  ): { body: string; droppedBytes: number } => {
+    if (body.length <= MAX_RETAINED_STREAM_CHARS) return { body, droppedBytes }
+    let overflow = body.length - MAX_RETAINED_STREAM_CHARS
+    if (splitsSurrogatePair(body, overflow)) overflow++
+    return {
+      body: body.slice(overflow),
+      droppedBytes: droppedBytes + Buffer.byteLength(body.slice(0, overflow), "utf8"),
+    }
+  }
+
+  const trimBoundedBuffer = (stream: "stdout" | "stderr", force = false) => {
+    const threshold = force ? MAX_RETAINED_STREAM_CHARS : STREAM_TRIM_HIGH_WATER
+    if (stream === "stdout" && !stdoutDone && stdoutBuf.length > threshold) {
       let overflow = stdoutBuf.length - MAX_RETAINED_STREAM_CHARS
       if (splitsSurrogatePair(stdoutBuf, overflow)) overflow++
       stdoutDroppedBytes += Buffer.byteLength(stdoutBuf.slice(0, overflow), "utf8")
@@ -532,7 +561,7 @@ async function runFrameOnEntry(
       stdoutBufStart += overflow
       if (stdoutEmittedCursor < stdoutBufStart) stdoutEmittedCursor = stdoutBufStart
       if (stdoutScanCursor < stdoutBufStart) stdoutScanCursor = stdoutBufStart
-    } else if (stream === "stderr" && !stderrDone && stderrBuf.length > MAX_RETAINED_STREAM_CHARS) {
+    } else if (stream === "stderr" && !stderrDone && stderrBuf.length > threshold) {
       let overflow = stderrBuf.length - MAX_RETAINED_STREAM_CHARS
       if (splitsSurrogatePair(stderrBuf, overflow)) overflow++
       stderrDroppedBytes += Buffer.byteLength(stderrBuf.slice(0, overflow), "utf8")
@@ -568,6 +597,8 @@ async function runFrameOnEntry(
           reject(outcome.error)
           return
         }
+        if (!stdoutDone) trimBoundedBuffer("stdout", true)
+        if (!stderrDone) trimBoundedBuffer("stderr", true)
         resolve({
           stdout: stdoutDone ? cleanStdout : formatRetainedStream(stdoutBuf, stdoutDroppedBytes, "stdout"),
           stderr: stderrDone ? cleanStderr : formatRetainedStream(stderrBuf, stderrDroppedBytes, "stderr"),
@@ -609,7 +640,9 @@ async function runFrameOnEntry(
                 stdoutEmittedCursor = cleanEndCursor
               }
             }
-            cleanStdout = formatRetainedStream(rawCleanBody, stdoutDroppedBytes, "stdout")
+            const boundedStdout = clampTailToRetainedCap(rawCleanBody, stdoutDroppedBytes)
+            stdoutDroppedBytes = boundedStdout.droppedBytes
+            cleanStdout = formatRetainedStream(boundedStdout.body, stdoutDroppedBytes, "stdout")
             stdoutDone = true
           }
         } else {
@@ -631,7 +664,9 @@ async function runFrameOnEntry(
               stderrEmittedCursor = cleanEndCursor
             }
           }
-          cleanStderr = formatRetainedStream(rawCleanBody, stderrDroppedBytes, "stderr")
+          const boundedStderr = clampTailToRetainedCap(rawCleanBody, stderrDroppedBytes)
+          stderrDroppedBytes = boundedStderr.droppedBytes
+          cleanStderr = formatRetainedStream(boundedStderr.body, stderrDroppedBytes, "stderr")
           stderrDone = true
         } else {
           stderrScanCursor = Math.max(stderrScanCursor, stderrBufStart + stderrBuf.length - errMarkerMaxLen)
@@ -782,10 +817,13 @@ function list(sessionID: string): PersistentShellSnapshot[] {
 
 async function reset(sessionID: string, shellID: string): Promise<boolean> {
   const s = registryState()
-  const entry = s.byKey.get(shellKey(sessionID, shellID))
-  if (!entry) return false
-  await destroyShellEntry(s, entry, "explicit reset")
-  return true
+  const key = shellKey(sessionID, shellID)
+  return serializeKeyOperation(s, key, async () => {
+    const entry = s.byKey.get(key)
+    if (!entry) return false
+    await destroyShellEntry(s, entry, "explicit reset")
+    return true
+  })
 }
 
 async function disposeSession(sessionID: string): Promise<void> {
@@ -807,6 +845,8 @@ async function disposeAll(reason = "explicit disposeAll"): Promise<void> {
 }
 
 export const PersistentShellRegistry = {
+  MAX_SHELLS_PER_SESSION,
+  MAX_TOTAL_SHELLS,
   execute,
   list,
   reset,

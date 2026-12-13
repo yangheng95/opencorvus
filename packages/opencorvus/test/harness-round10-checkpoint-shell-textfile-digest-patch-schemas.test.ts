@@ -1,0 +1,390 @@
+import { afterAll, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { PassThrough } from "node:stream"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { Identifier } from "@/id/id"
+import { FileTime } from "@/file/time"
+import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry, type PersistentShellSpawnInput } from "@/shell/persistent-shell"
+import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { readTextFilePage, readTextFilePageContent } from "@/tool/text-file"
+import { canonicalDigestSource, canonicalWireSha256 } from "@/util/canonical-digest"
+import { ApplyPatchTool, MAX_PATCH_INLINE_DIFF_CHARS } from "@/tool/apply_patch"
+import { WriteTool } from "@/tool/write"
+import { WebFetchTool } from "@/tool/webfetch"
+import { TodoTool } from "@/tool/todo"
+import { Tool } from "@/tool/tool"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterAll(resetMemoryDatabase)
+
+function toolContext(sessionID: string, tools: string[]): Tool.Context {
+  return {
+    sessionID,
+    messageID: Identifier.ascending("message"),
+    callID: Identifier.ascending("call"),
+    agent: "coding",
+    abort: new AbortController().signal,
+    messages: [],
+    metadata() {},
+    executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID },
+    executionSurface: Tool.executionSurface(tools, []),
+  }
+}
+
+function createFakePersistentShellSpawn(events: string[]): PersistentShellSpawnInput["spawn"] {
+  let seq = 0
+  return async (options) => {
+    const id = ++seq
+    const stdin = new PassThrough()
+    const stdout = new PassThrough()
+    const stderr = new PassThrough()
+    let resolveExit!: (code: number | null) => void
+    const exited = new Promise<number | null>((resolve) => {
+      resolveExit = resolve
+    })
+    let lineBuf = ""
+    let awaitingToken: string | null = null
+    let remainingLines = 0
+    const bodyLines: string[] = []
+    stdin.on("data", (chunk: Buffer) => {
+      lineBuf += chunk.toString("utf8")
+      let idx = lineBuf.indexOf("\n")
+      while (idx !== -1) {
+        const line = lineBuf.slice(0, idx)
+        lineBuf = lineBuf.slice(idx + 1)
+        if (awaitingToken === null) {
+          const match = /^__OC_BEGIN__ ([A-Za-z0-9]+) (\d+)$/.exec(line)
+          if (match) {
+            awaitingToken = match[1]!
+            remainingLines = Number.parseInt(match[2]!, 10)
+            bodyLines.length = 0
+          }
+        } else {
+          bodyLines.push(line)
+          remainingLines -= 1
+          if (remainingLines === 0) {
+            const tok = awaitingToken
+            const cmd = bodyLines.join("\n")
+            awaitingToken = null
+            if (cmd === "EMIT_LARGE_700K") {
+              const unit = "0123456789abcdef\n"
+              for (let i = 0; i < 45; i++) {
+                stdout.write(unit.repeat(1024))
+              }
+            } else {
+              stdout.write(`ok:${id}:${cmd}\n`)
+            }
+            stdout.write(`\n__OC_OUT_${tok}__:0:${options.cwd}\n`)
+            stderr.write(`\n__OC_ERR_${tok}__\n`)
+          }
+        }
+        idx = lineBuf.indexOf("\n")
+      }
+    })
+    let terminated = false
+    const handle = {
+      pid: 90_000 + id,
+      stdin,
+      stdout,
+      stderr,
+      exited,
+      unref() {},
+      terminate: async () => {
+        if (terminated) return
+        terminated = true
+        events.push(`terminated:${id}`)
+        stdout.end()
+        stderr.end()
+        stdin.end()
+        resolveExit(0)
+      },
+    } as unknown as ProcessSupervisor.Handle
+    return handle
+  }
+}
+
+describe("Harness Round 10: Atomic Checkpoints, Bounded Shell Registries, Streaming Text-File/Digest, Bounded ApplyPatch & Slimmed Tool Prompts", () => {
+  test("R10-1: FileCheckpoints.revert refreshes FileTime for immediate re-write, forgets unlinked files, and reports skipped >10MiB entries", async () => {
+    await using project = await memoryProject("round10-checkpoint-revert-filetime")
+    const existingFile = path.join(project.path, "existing.txt")
+    const createdFile = path.join(project.path, "created.txt")
+    const giantFile = path.join(project.path, "giant.bin")
+    await fs.writeFile(existingFile, "v1-before\n", "utf8")
+    await fs.writeFile(giantFile, "giant-after\n", "utf8")
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Round 10 Checkpoint Revert" })
+        try {
+          await fs.writeFile(existingFile, "v2-mutated\n", "utf8")
+          await fs.writeFile(createdFile, "new-file\n", "utf8")
+          FileTime.read(session.id, existingFile, Buffer.from("v2-mutated\n", "utf8"))
+          FileTime.read(session.id, createdFile, Buffer.from("new-file\n", "utf8"))
+
+          const record = await FileCheckpoints.record({
+            sessionID: session.id,
+            messageID: Identifier.ascending("message"),
+            tool: "edit",
+            files: [
+              {
+                filePath: existingFile,
+                existedBefore: true,
+                beforeBytes: Buffer.from("v1-before\n", "utf8"),
+                afterBytes: Buffer.from("v2-mutated\n", "utf8"),
+              },
+              {
+                filePath: createdFile,
+                existedBefore: false,
+                afterBytes: Buffer.from("new-file\n", "utf8"),
+              },
+              {
+                // Simulates >10 MiB prior file whose blob exceeded MAX_SINGLE_FILE_BYTES
+                filePath: giantFile,
+                existedBefore: true,
+                beforeBytes: Buffer.alloc(10 * 1024 * 1024 + 8, 65),
+              },
+            ],
+          })
+          expect(record).toBeDefined()
+
+          const reverted = await FileCheckpoints.revert(session.id, [record!])
+          expect(reverted.revertedFiles).toEqual([path.resolve(createdFile), path.resolve(existingFile)].sort())
+          expect(reverted.skippedFiles).toEqual([path.resolve(giantFile)])
+          expect(await fs.readFile(existingFile, "utf8")).toBe("v1-before\n")
+          expect(await fs.stat(createdFile).catch((err: NodeJS.ErrnoException) => err.code)).toBe("ENOENT")
+          expect(FileTime.get(session.id, createdFile)).toBeUndefined()
+
+          // Because FileCheckpoints.revert refreshed FileTime.read(v1-before), an immediate WriteTool call succeeds.
+          const writer = await WriteTool.init()
+          const written = await writer.execute(
+            { filePath: existingFile, content: "v3-after-rewind\n" },
+            toolContext(session.id, ["write"]),
+          )
+          expect(written.output).toContain("Wrote file successfully.")
+          expect(await fs.readFile(existingFile, "utf8")).toBe("v3-after-rewind\n")
+        } finally {
+          await FileCheckpoints.clearSession(session.id)
+        }
+      },
+    })
+  }, 20_000)
+
+  test("R10-2: BackgroundProcessRegistry enforces global MAX_TOTAL_ENTRIES and preserves exact ring-buffer bytes, cursors & surrogate pairs", async () => {
+    await using project = await memoryProject("round10-bg-registry-ring-cap")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        try {
+          // 1. Register MAX_TOTAL_ENTRIES + 12 settled processes across distinct sessions.
+          const total = BackgroundProcessRegistry.MAX_TOTAL_ENTRIES + 12
+          for (let i = 0; i < total; i++) {
+            const handle = BackgroundProcessRegistry.register({
+              id: `bg_r10_${i}`,
+              sessionID: `ses_r10_bg_${i}`,
+              pid: 40_000 + i,
+              command: `echo ${i}`,
+              description: `bg ${i}`,
+              cwd: project.path,
+              stop: async () => 0,
+            })
+            handle.append(`line-${i}\n`)
+            handle.markExited(0)
+          }
+          expect(BackgroundProcessRegistry.find("ses_r10_bg_0", "bg_r10_0")).toBeUndefined()
+          expect(BackgroundProcessRegistry.find(`ses_r10_bg_${total - 1}`, `bg_r10_${total - 1}`)).toBeDefined()
+
+          // 2. Chunked ring buffer handles >512 KiB multi-chunk UTF-8 + emoji without splitting surrogate pairs.
+          const sessionID = "ses_r10_ring"
+          const stream = BackgroundProcessRegistry.register({
+            id: "bg_r10_ring",
+            sessionID,
+            pid: 50_001,
+            command: "stream",
+            description: "ring test",
+            cwd: project.path,
+            stop: async () => 0,
+          })
+          const chunk = "A".repeat(4_094) + "😀" // 4096 UTF-16 code units, 4098 UTF-8 bytes
+          const chunkCount = 150 // 614,400 chars > 524,288 MAX_RETAINED_CHARS
+          for (let i = 0; i < chunkCount; i++) {
+            stream.append(chunk)
+          }
+          const page1 = await BackgroundProcessRegistry.readOutput({
+            sessionID,
+            processID: "bg_r10_ring",
+            cursor: 0,
+            maxChars: 4_095,
+          })
+          expect(page1).toBeDefined()
+          expect(page1!.truncated).toBe(true)
+          expect(page1!.hasMore).toBe(true)
+          expect(page1!.snapshot.retainedBytes).toBeGreaterThan(500_000)
+          expect(page1!.snapshot.droppedBytes).toBeGreaterThan(80_000)
+          expect(page1!.snapshot.outputBytes).toBe(chunkCount * Buffer.byteLength(chunk, "utf8"))
+          // Ensure page boundary did not leave a lone high surrogate at end of output.
+          const lastCode = page1!.output.charCodeAt(page1!.output.length - 1)
+          expect(lastCode >= 0xd800 && lastCode <= 0xdbff).toBe(false)
+
+          const tail = await BackgroundProcessRegistry.stop({
+            sessionID,
+            processID: "bg_r10_ring",
+            reason: "done",
+          })
+          expect(tail!.snapshot.status).toBe("stopped")
+          expect(tail!.output.endsWith("😀")).toBe(true)
+        } finally {
+          await BackgroundProcessRegistry.disposeAll("r10 test cleanup")
+        }
+      },
+    })
+  }, 20_000)
+
+  test("R10-3: PersistentShellRegistry enforces global MAX_TOTAL_SHELLS cap, bounds >700KiB stdout via hysteresis, and serializes reset", async () => {
+    await using project = await memoryProject("round10-persistent-shell-global-cap")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const events: string[] = []
+        const fakeSpawn = createFakePersistentShellSpawn(events)
+        const baseSpawn: PersistentShellSpawnInput = {
+          shell: "/bin/bash",
+          cwd: project.path,
+          env: process.env,
+          spawn: fakeSpawn,
+        }
+        try {
+          // 1. Open MAX_TOTAL_SHELLS + 3 distinct sessions; oldest idle shells must be evicted globally.
+          const total = PersistentShellRegistry.MAX_TOTAL_SHELLS + 3
+          for (let i = 0; i < total; i++) {
+            const res = await PersistentShellRegistry.execute({
+              sessionID: `ses_r10_ps_${i}`,
+              shellID: "default",
+              command: `ping_${i}`,
+              timeoutMs: 5_000,
+              abort: new AbortController().signal,
+              spawnInput: baseSpawn,
+            })
+            expect(res.exitCode).toBe(0)
+            expect(res.stdout).toContain(`ping_${i}`)
+          }
+          expect(PersistentShellRegistry.list("ses_r10_ps_0")).toHaveLength(0)
+          expect(PersistentShellRegistry.list("ses_r10_ps_1")).toHaveLength(0)
+          expect(PersistentShellRegistry.list("ses_r10_ps_2")).toHaveLength(0)
+          expect(PersistentShellRegistry.list("ses_r10_ps_3")).toHaveLength(1)
+          expect(PersistentShellRegistry.list(`ses_r10_ps_${total - 1}`)).toHaveLength(1)
+          expect(events).toEqual(["terminated:1", "terminated:2", "terminated:3"])
+
+          // 2. >700 KiB stdout is trimmed cleanly back within the 512 KiB retained cap with truncation header.
+          const large = await PersistentShellRegistry.execute({
+            sessionID: "ses_r10_ps_large",
+            shellID: "large",
+            command: "EMIT_LARGE_700K",
+            timeoutMs: 5_000,
+            abort: new AbortController().signal,
+            spawnInput: baseSpawn,
+          })
+          expect(large.exitCode).toBe(0)
+          expect(large.stdout).toContain("bytes truncated from earlier persistent shell stdout")
+          expect(large.stdout.length).toBeLessThan(512 * 1024 + 256)
+
+          // 3. Reset serializes cleanly and returns true when present, false once closed.
+          expect(await PersistentShellRegistry.reset("ses_r10_ps_large", "large")).toBe(true)
+          expect(await PersistentShellRegistry.reset("ses_r10_ps_large", "large")).toBe(false)
+        } finally {
+          await PersistentShellRegistry.disposeAll("r10 test cleanup")
+        }
+      },
+    })
+  }, 20_000)
+
+  test("R10-4: readTextFilePage honors AbortSignal and matches readTextFilePageContent across CRLF/CR/LF and offset pagination", async () => {
+    await using project = await memoryProject("round10-textfile-abort-scanner")
+    const mixedFile = path.join(project.path, "mixed.txt")
+    const content = ["first\r\n", "second\r", "third\n", "fourth😀tail\r\n", "fifth"].join("")
+    await fs.writeFile(mixedFile, content, "utf8")
+
+    const preAborted = new AbortController()
+    preAborted.abort(new Error("caller cancelled"))
+    await expect(readTextFilePage(mixedFile, { signal: preAborted.signal })).rejects.toThrow("caller cancelled")
+
+    for (const opts of [
+      {},
+      { offset: 1, limit: 2 },
+      { offset: 3, limit: 2 },
+      { offset: 4, column: 7 },
+      { offset: 5, limit: 1 },
+    ]) {
+      const streamed = await readTextFilePage(mixedFile, opts)
+      const inMemory = readTextFilePageContent(content, opts, mixedFile)
+      expect(streamed).toEqual(inMemory)
+    }
+  })
+
+  test("R10-5: canonicalWireSha256 matches canonicalDigestSource(JSON.parse(JSON.stringify)) bit-for-bit across wire edge cases", () => {
+    const cases: unknown[] = [
+      [undefined, "write", { b: 1, a: 2, omitted: undefined, fn: () => 1, nested: { z: true, y: null, x: [1, undefined, Number.NaN, Number.POSITIVE_INFINITY] } }, undefined],
+      { date: new Date("2026-12-14T00:00:00.000Z"), boxed: [new Number(42), new String("hi"), new Boolean(false)] },
+      ["msg_1", "apply_patch", { patchText: "x".repeat(300_000), meta: { k2: "v2", k1: "v1" } }, "progress_1"],
+    ]
+    for (const sample of cases) {
+      const expected = canonicalDigestSource("repeat-tool-call", JSON.parse(JSON.stringify(sample))).sha256
+      expect(canonicalWireSha256("repeat-tool-call", sample)).toBe(expected)
+    }
+
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    expect(() => canonicalWireSha256("repeat-tool-call", circular)).toThrow(TypeError)
+  })
+
+  test("R10-6 & R10-7: ApplyPatchTool bounds large inline diffs/metadata and slimmed tool descriptions retain core contracts", async () => {
+    await using project = await memoryProject("round10-patch-bounds-and-schemas")
+    const largeFile = path.join(project.path, "large.txt")
+    const initialBody = `${"0123456789abcdef\n".repeat(Math.ceil((MAX_PATCH_INLINE_DIFF_CHARS + 2048) / 17))}TAIL_LINE\n`
+    await fs.writeFile(largeFile, initialBody, "utf8")
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Round 10 Patch & Schemas" })
+        FileTime.read(session.id, largeFile, Buffer.from(initialBody, "utf8"))
+
+        const applyPatch = await ApplyPatchTool.init()
+        const patchText = [
+          "*** Begin Patch",
+          "*** Update File: large.txt",
+          "@@",
+          "-TAIL_LINE",
+          "+TAIL_LINE_UPDATED",
+          "*** End Patch",
+        ].join("\n")
+
+        const res = await applyPatch.execute({ patchText }, toolContext(session.id, ["apply_patch"]))
+        expect(await fs.readFile(largeFile, "utf8")).toContain("TAIL_LINE_UPDATED")
+        expect(res.metadata.files).toHaveLength(1)
+        expect(res.metadata.files[0]!.diff).toContain("Inline diff omitted for large file")
+        expect(res.metadata.files[0]!.before).toBe("")
+        expect(res.metadata.files[0]!.after).toBe("")
+
+        const checkpoints = await FileCheckpoints.list(session.id)
+        expect(checkpoints.length).toBeGreaterThanOrEqual(1)
+
+        const [webfetch, write, todo] = await Promise.all([WebFetchTool.init(), WriteTool.init(), TodoTool.init()])
+        expect(webfetch.description.length).toBeLessThan(500)
+        expect(webfetch.description).toContain("markdown")
+        expect(write.description.length).toBeLessThan(650)
+        expect(write.description).toContain("attachmentUrl")
+        expect(write.description).toContain("INVALID_TEXT_ENCODING")
+        expect(applyPatch.description.length).toBeLessThan(650)
+        expect(applyPatch.description).toContain("*** Begin Patch")
+        expect(todo.description.length).toBeLessThan(450)
+        expect(todo.description).toContain('action: "write"')
+        await FileCheckpoints.clearSession(session.id)
+      },
+    })
+  }, 20_000)
+})

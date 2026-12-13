@@ -65,7 +65,7 @@ import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "
 import { persistMessageSources } from "./source-persistence"
 import { normalizeToolResult } from "./tool-result-normalization"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
-import { canonicalDigestSource, canonicalJSONValue, sha256Text } from "@/util/canonical-digest"
+import { canonicalDigestSource, canonicalJSONValue, canonicalWireSha256, sha256Text } from "@/util/canonical-digest"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
 import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
@@ -170,12 +170,6 @@ export namespace SessionProcessor {
 
   export function createToolLoopState(sessionID: string): ToolLoopState {
     return { sessionID, calls: [] }
-  }
-
-  function canonicalWireSha256(domain: string, payload: unknown): string {
-    // Preserve JSON wire semantics for omitted optional fields. Canonicalize
-    // object keys without retaining potentially large tool inputs in history.
-    return canonicalDigestSource(domain, JSON.parse(JSON.stringify(payload))).sha256
   }
 
   function computeRepeatCallSignature(

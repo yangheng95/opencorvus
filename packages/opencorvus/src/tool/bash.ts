@@ -781,6 +781,7 @@ export const BashTool = Tool.define("bash", async () => {
         }
         if (backgroundHandle) {
           backgroundHandle.append(text)
+          if (outputObserver) appendBoundedPreHandoff(text)
         } else if (canYieldToBackground || outputObserver) {
           appendBoundedPreHandoff(text)
         }

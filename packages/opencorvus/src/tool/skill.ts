@@ -198,6 +198,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
             offset: params.offset,
             column: params.column,
             limit: params.limit,
+            signal: ctx.abort,
           })
           const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
           return {

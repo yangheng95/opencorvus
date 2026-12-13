@@ -1,6 +1,8 @@
 import fs from "node:fs"
+import { readFile } from "node:fs/promises"
 import path from "node:path"
 import z from "zod"
+import { FileTime } from "@/file/time"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { Snapshot } from "@/snapshot"
 import { FileCheckpoints, type FileCheckpointRecord } from "@/snapshot/checkpoint"
@@ -15,6 +17,7 @@ const SessionRewindResultSchema = z.object({
   patchCount: z.number().int().nonnegative(),
   checkpointCount: z.number().int().nonnegative().optional(),
   affectedFiles: z.array(z.string()),
+  skippedFiles: z.array(z.string()).optional(),
   filesReverted: z.boolean(),
   forkedSession: Session.Info.optional(),
 })
@@ -94,12 +97,43 @@ function normalizedPathKeys(file: string, baseDir: string): string[] {
   }
 }
 
-async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
+async function refreshRevertedFileTimes(sessionID: string, filePaths: readonly string[]): Promise<void> {
+  if (!ProjectInstanceContext.tryUse() || filePaths.length === 0) return
+  for (const filePath of filePaths) {
+    try {
+      const bytes = await readFile(filePath)
+      FileTime.read(sessionID, filePath, bytes)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+        FileTime.forget(sessionID, filePath)
+      }
+    }
+  }
+}
+
+async function applyRewindPlan(plan: SessionRewindPlan): Promise<{ applied: boolean; skippedFiles: string[] }> {
   let applied = false
-  const worktree = ProjectInstanceContext.tryUse()?.worktree ?? process.cwd()
+  const skippedFiles: string[] = []
+  const activeInstance = ProjectInstanceContext.tryUse()
+  const worktree = activeInstance?.worktree ?? process.cwd()
   const gitCoveredFiles = new Set<string>()
   if (plan.patches.length > 0) {
-    await Snapshot.revert(plan.patches)
+    const gitAbsPaths = [
+      ...new Set(
+        plan.patches.flatMap((patch) =>
+          patch.files.map((file) => (path.isAbsolute(file) ? path.resolve(file) : path.resolve(worktree, file))),
+        ),
+      ),
+    ]
+    const revertGit = async () => {
+      await Snapshot.revert(plan.patches)
+      await refreshRevertedFileTimes(plan.sessionID, gitAbsPaths)
+    }
+    if (activeInstance && gitAbsPaths.length > 0) {
+      await FileTime.withLocks(gitAbsPaths, revertGit)
+    } else {
+      await revertGit()
+    }
     for (const patch of plan.patches) {
       for (const file of patch.files) {
         for (const key of normalizedPathKeys(file, worktree)) {
@@ -124,20 +158,21 @@ async function applyRewindPlan(plan: SessionRewindPlan): Promise<boolean> {
             }))
             .filter((record) => record.files.length > 0)
     if (uncoveredCheckpoints.length > 0) {
-      await FileCheckpoints.revert(plan.sessionID, uncoveredCheckpoints)
+      const reverted = await FileCheckpoints.revert(plan.sessionID, uncoveredCheckpoints)
+      skippedFiles.push(...reverted.skippedFiles)
       applied = true
     }
   }
-  return applied
+  return { applied, skippedFiles: [...new Set(skippedFiles)].sort() }
 }
 
 async function rewindFiles(
   sessionID: string,
   targetMessageID: string,
-): Promise<SessionRewindPlan & { applied: boolean }> {
+): Promise<SessionRewindPlan & { applied: boolean; skippedFiles: string[] }> {
   const plan = await preview(sessionID, targetMessageID)
-  const applied = await applyRewindPlan(plan)
-  return { ...plan, applied }
+  const outcome = await applyRewindPlan(plan)
+  return { ...plan, applied: outcome.applied, skippedFiles: outcome.skippedFiles }
 }
 
 async function rewindAndFork(input: {
@@ -147,7 +182,8 @@ async function rewindAndFork(input: {
   forkConversation?: boolean
 }) {
   const plan = await preview(input.sessionID, input.targetMessageID)
-  const filesReverted = input.applyFiles === true ? await applyRewindPlan(plan) : false
+  const outcome = input.applyFiles === true ? await applyRewindPlan(plan) : { applied: false, skippedFiles: [] }
+  const filesReverted = outcome.applied
   const forkedSession =
     input.forkConversation === true
       ? await Session.fork({ sessionID: input.sessionID, messageID: input.targetMessageID })
@@ -159,6 +195,7 @@ async function rewindAndFork(input: {
     patchCount: plan.patchCount,
     checkpointCount: plan.checkpointCount,
     affectedFiles: plan.affectedFiles,
+    ...(outcome.skippedFiles.length > 0 ? { skippedFiles: outcome.skippedFiles } : {}),
     filesReverted,
     ...(forkedSession ? { forkedSession } : {}),
   }
