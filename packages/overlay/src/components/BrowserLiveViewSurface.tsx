@@ -7,7 +7,6 @@ import {
   type BrowserOwnership,
   type BrowserScreencastFrame,
 } from "../services/browser"
-import type { StreamHandle } from "../services/host-transport"
 import { t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -40,41 +39,41 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const [streamError, setStreamError] = createSignal("")
   const [latestFrame, setLatestFrame] = createSignal<BrowserScreencastFrame | null>(null)
 
-  let streamHandle: StreamHandle | null = null
-
-  function stopStream() {
-    if (streamHandle) {
-      streamHandle.close("consumer-dispose")
-      streamHandle = null
-    }
-    setStreamState("idle")
-  }
-
   createEffect(() => {
     const enabled = liveEnabled()
     const id = props.browserSessionID
+    setLatestFrame(null)
     if (!enabled || !id) {
-      stopStream()
+      setStreamState("idle")
       return
     }
     setStreamState("connecting")
     setStreamError("")
-    streamHandle = openBrowserScreencastStream(id, {
-      onOpen: () => setStreamState("streaming"),
+    let disposed = false
+    let failed = false
+    const handle = openBrowserScreencastStream(id, {
       onFrame: (frame) => {
+        if (disposed) return
         setStreamState("streaming")
         setLatestFrame(frame)
       },
       onError: (err) => {
+        if (disposed) return
+        failed = true
+        setLatestFrame(null)
         setStreamState("error")
         setStreamError(errorMessage(err))
       },
       onClose: () => {
-        streamHandle = null
-        if (liveEnabled()) setStreamState("idle")
+        if (disposed || failed) return
+        setLiveEnabled(false)
+        void refetch()
       },
     })
-    onCleanup(stopStream)
+    onCleanup(() => {
+      disposed = true
+      handle.close("consumer-dispose")
+    })
   })
 
   async function run(kind: "takeover" | "return", action: () => Promise<BrowserOwnership>) {

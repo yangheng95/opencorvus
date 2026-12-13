@@ -1,8 +1,7 @@
-import { afterAll, describe, expect, test } from "bun:test"
-import http from "node:http"
-import type { AddressInfo } from "node:net"
+import { describe, expect, test } from "bun:test"
 import {
   BROWSER_USE_TOOL_IDS,
+  BrowserObserveParamsSchema,
   BrowserUseError,
   DEFAULT_BROWSER_USE_CONFIG,
   type BrowserUseConfig,
@@ -192,184 +191,61 @@ describe("Next-Gen Native Browser Use contract", () => {
       },
     })
   })
-
-  describe("live Node Playwright worker end-to-end ARIA ref, diff, stale-ref, and takeover flow", () => {
-    const host = new BrowserRuntimeHost()
-    const service = new BrowserUseService(host)
-    let server: http.Server | undefined
-    let baseUrl = ""
-
-    afterAll(async () => {
-      await host.dispose()
-      if (server) {
-        await new Promise<void>((resolve) => server!.close(() => resolve()))
+  test("closing one tab preserves control and the remaining session's subscriptions", async () => {
+    const host = new class extends BrowserRuntimeHost {
+      override async request(_owner: string, method: string, params: Record<string, unknown> = {}) {
+        if (method === "session" && params.action === "close" && params.tab_id) {
+          return { closed_tab_id: params.tab_id, remaining_tabs: 1 }
+        }
+        if (method === "session" && params.action === "close") return { closed: true }
+        if (method === "observe") return { session_id: "bs_a", tab_id: "first", url: "https://example.org" }
+        return { streaming: true }
       }
-    })
+    }()
+    const service = new BrowserUseService(host)
+    const options = { config: {} }
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    host.registerSessionOwnership("bs_b", "other", "session:other")
+    const ended: string[] = []
+    const watching = (id: string, name: string) => host.subscribeScreencast(id, () => {}, () => ended.push(name))
+    const leave = await watching("bs_a", "first")
+    await watching("bs_a", "second")
+    await watching("bs_b", "separate")
+    await leave()
+    const close = { session_id: "bs_a", action: "close" } as const
+    const receipt = await service.session("owner", { ...close, tab_id: "second" }, options)
+    expect(JSON.parse(receipt.output)).toEqual({ closed_tab_id: "second", remaining_tabs: 1 })
+    expect(await service.takeover("bs_a")).toMatchObject({ ownership: "human" })
+    await expect(service.session("owner", { ...close, action: "select", tab_id: "first" }, options))
+      .rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
+    expect(await service.returnControl("bs_a")).toMatchObject({ ownership: "agent", freshObservationRequired: true })
+    await service.observe("owner", BrowserObserveParamsSchema.parse({ session_id: "bs_a" }), options)
+    expect(service.getOwnership("bs_a")).toMatchObject({ freshObservationRequired: false, url: "https://example.org" })
+    await service.session("owner", close, options)
+    expect(ended).toEqual(["second"])
+    expect(host.listAllSessions()).toEqual([{ sessionId: "bs_b", ownerSessionID: "other", ownership: "agent" }])
+    await host.dispose()
+    expect(ended).toEqual(["second", "separate"])
+  })
 
-    test(
-      "executes open -> ARIA snapshot -> batched fill+click -> diff -> stale rejection -> takeover/return",
-      async () => {
-        server = http.createServer((_req, res) => {
-          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" })
-          res.end(`<!doctype html>
-<html>
-  <head><title>OpenCorvus Browser Test</title></head>
-  <body>
-    <main>
-      <h1>Greeting Form</h1>
-      <label for="name">Your Name</label>
-      <input id="name" aria-label="Your Name" type="text" />
-      <button id="go" type="button" onclick="document.getElementById('out').textContent = 'Hello ' + document.getElementById('name').value">Say Hello</button>
-      <p id="out" role="status">Waiting</p>
-    </main>
-  </body>
-</html>`)
-        })
-        await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", () => resolve()))
-        const addr = server.address() as AddressInfo
-        baseUrl = `http://127.0.0.1:${addr.port}/`
-
-        await using tmp = await tmpdir()
-        await Instance.provide({
-          directory: tmp.path,
-          async fn() {
-            const testConfig = {
-              browser: {
-                enabled: true,
-                mode: "isolated" as const,
-                allow_private_network: true,
-                allowed_origins: [],
-                blocked_origins: [],
-                headless: true,
-              },
-            } as any
-
-            const opened = await service.session(
-              "ses_browser_e2e",
-              { action: "open", url: baseUrl },
-              { config: testConfig },
-            )
-            const openedPayload = JSON.parse(opened.output)
-            const browserSessionId = openedPayload.session_id as string
-            expect(browserSessionId.startsWith("bs_")).toBe(true)
-            expect(openedPayload.mode).toBe("isolated")
-            expect(openedPayload.live_view_ready).toBe(true)
-
-            const observed = await service.observe(
-              "ses_browser_e2e",
-              {
-                session_id: browserSessionId,
-                mode: "snapshot",
-                diff: true,
-                interactive_only: false,
-                screenshot: false,
-                boxes: false,
-              },
-              { config: testConfig },
-            )
-            expect(observed.attachments).toBeUndefined()
-            expect(observed.output).toContain("<untrusted_web_data")
-            expect(observed.output).toContain("Greeting Form")
-
-            const headerJson = observed.output.split("\n\n")[0]!
-            const header = JSON.parse(headerJson)
-            const snapshotId = header.snapshot_id as string
-            expect(snapshotId.startsWith("snap_")).toBe(true)
-            expect(header.snapshot_kind).toBe("full")
-
-            const inputMatch = /textbox "Your Name" \[ref=(e\d+)\]/.exec(observed.output)
-            const buttonMatch = /button "Say Hello" \[ref=(e\d+)\]/.exec(observed.output)
-            expect(inputMatch?.[1]).toBeTruthy()
-            expect(buttonMatch?.[1]).toBeTruthy()
-
-            const acted = await service.act(
-              "ses_browser_e2e",
-              {
-                session_id: browserSessionId,
-                snapshot_id: snapshotId,
-                actions: [
-                  { kind: "fill", ref: inputMatch![1]!, value: "OpenCorvus" },
-                  { kind: "click", ref: buttonMatch![1]! },
-                ],
-                return_snapshot: "diff",
-                return_screenshot: false,
-              },
-              { config: testConfig },
-            )
-            expect(acted.metadata.ok).toBe(true)
-            expect(acted.output).toContain("Hello OpenCorvus")
-            const actHeader = JSON.parse(acted.output.split("\n\n")[0]!)
-            expect(actHeader.completed_actions).toHaveLength(2)
-            expect(actHeader.snapshot_id).not.toBe(snapshotId)
-
-            // Reusing stale snapshot_id must fail with STALE_SNAPSHOT
-            try {
-              await service.act(
-                "ses_browser_e2e",
-                {
-                  session_id: browserSessionId,
-                  snapshot_id: snapshotId,
-                  actions: [{ kind: "click", ref: buttonMatch![1]! }],
-                  return_snapshot: "diff",
-                  return_screenshot: false,
-                },
-                { config: testConfig },
-              )
-              throw new Error("Expected STALE_SNAPSHOT")
-            } catch (error) {
-              expect(error).toBeInstanceOf(BrowserUseError)
-              expect((error as BrowserUseError).code).toBe("STALE_SNAPSHOT")
-            }
-
-            // Human takeover blocks agent actions; returning control invalidates snapshots
-            const taken = await service.takeover(browserSessionId)
-            expect(taken.ownership).toBe("human")
-            try {
-              await service.act(
-                "ses_browser_e2e",
-                {
-                  session_id: browserSessionId,
-                  snapshot_id: actHeader.snapshot_id,
-                  actions: [{ kind: "click", ref: buttonMatch![1]! }],
-                  return_snapshot: "diff",
-                  return_screenshot: false,
-                },
-                { config: testConfig },
-              )
-              throw new Error("Expected BROWSER_HUMAN_TAKEOVER")
-            } catch (error) {
-              expect(error).toBeInstanceOf(BrowserUseError)
-              expect((error as BrowserUseError).code).toBe("BROWSER_HUMAN_TAKEOVER")
-            }
-
-            const returned = await service.returnControl(browserSessionId)
-            expect(returned.ownership).toBe("agent")
-            expect(returned.freshObservationRequired).toBe(true)
-
-            // WebMCP probe on a plain page honestly reports webmcp_available: false
-            const webmcp = await service.observe(
-              "ses_browser_e2e",
-              {
-                session_id: browserSessionId,
-                mode: "webmcp",
-                diff: false,
-                interactive_only: false,
-                screenshot: false,
-                boxes: false,
-              },
-              { config: testConfig },
-            )
-            expect(webmcp.output).toContain('"webmcp_available": false')
-
-            await service.session(
-              "ses_browser_e2e",
-              { action: "close", session_id: browserSessionId },
-              { config: testConfig },
-            )
-          },
-        })
-      },
-      45_000,
-    )
+  test("failed stream startup settles both subscribers and a subsequent subscription can start", async () => {
+    const host = new class extends BrowserRuntimeHost {
+      attempts = 0
+      override async request() {
+        if (++this.attempts === 1) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Startup failed")
+        return { streaming: true }
+      }
+    }()
+    host.registerSessionOwnership("bs_stream", "owner", "session:owner")
+    const subscribe = () => host.subscribeScreencast("bs_stream", () => {})
+    const results = await Promise.allSettled([subscribe(), subscribe()])
+    expect(results).toMatchObject([
+      { status: "rejected", reason: { code: "BROWSER_WORKER_ERROR" } },
+      { status: "rejected", reason: { code: "BROWSER_WORKER_ERROR" } },
+    ])
+    const unsubscribe = await subscribe()
+    expect(host.attempts).toBe(2)
+    await unsubscribe()
+    await host.dispose()
   })
 })

@@ -69,13 +69,17 @@ interface ManagedTab {
   latestSnapshot?: SnapshotState
   previousDeliveredAria?: string
   previousDeliveredUrl?: string
-  screencastCdp?: PlaywrightCdpSession
-  screencastActive: boolean
-  lastFrameAt: number
   opQueue: Promise<void>
 }
 
+interface Screencast {
+  tab: ManagedTab
+  cdp?: PlaywrightCdpSession
+  timer?: ReturnType<typeof setTimeout>
+}
+
 interface ManagedSession {
+  screencast?: Screencast
   sessionId: string
   ownerKey: string
   mode: BrowserMode
@@ -209,11 +213,12 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
     } catch {}
   })
   page.on("close", () => {
-    void stopTabScreencast(tab)
-    session.tabs.delete(tab.tabId)
-    if (session.activeTabId === tab.tabId) {
-      const next = session.tabs.keys().next().value
-      session.activeTabId = next ?? ""
+    if (!session.tabs.delete(tab.tabId) || !sessionsById.has(session.sessionId)) return
+    const next = session.tabs.values().next().value
+    if (!next) {
+      void closeSession(session, "last_tab_closed")
+    } else if (session.activeTabId === tab.tabId) {
+      activateTab(session, next)
     }
   })
 }
@@ -236,13 +241,11 @@ async function createManagedTab(
     dialogPolicy: { decision: "dismiss" },
     dialogs: [],
     downloads: [],
-    screencastActive: false,
-    lastFrameAt: 0,
     opQueue: Promise.resolve(),
   }
   attachTabListeners(session, tab)
   session.tabs.set(tabId, tab)
-  session.activeTabId = tabId
+  activateTab(session, tab)
   return tab
 }
 
@@ -664,69 +667,98 @@ async function executeSingleAction(
   }
 }
 
-async function stopTabScreencast(tab: ManagedTab): Promise<void> {
-  if (!tab.screencastActive && !tab.screencastCdp) return
-  tab.screencastActive = false
-  const cdp = tab.screencastCdp
-  tab.screencastCdp = undefined
-  if (!cdp) return
-  try {
-    await cdp.send("Page.stopScreencast").catch(() => {})
-    await cdp.detach().catch(() => {})
-  } catch {}
+function activateTab(session: ManagedSession, tab: ManagedTab): void {
+  session.activeTabId = tab.tabId
+  if (!session.screencast || session.screencast.tab === tab) return
+  // A live view failure must not fail the tool action that selected the tab.
+  void startScreencast(session, tab).catch(() => {
+    writeMessage({ type: "event", event: "screencast.closed", payload: { sessionId: session.sessionId } })
+  })
 }
 
-async function startTabScreencast(
-  tab: ManagedTab,
-  options: { quality?: number; maxWidth?: number; maxHeight?: number; everyNthFrame?: number } = {},
-): Promise<void> {
-  if (tab.screencastActive && tab.screencastCdp) return
-  const cdp = await tab.page.context().newCDPSession(tab.page)
-  tab.screencastCdp = cdp
-  tab.screencastActive = true
-  cdp.on("Page.screencastFrame", async (frame: { data: string; metadata: any; sessionId: number }) => {
-    try {
-      await cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {})
-    } catch {}
-    if (!tab.screencastActive) return
-    const now = Date.now()
-    if (now - tab.lastFrameAt < 150) return
-    tab.lastFrameAt = now
-    const viewport = tab.page.viewportSize?.() ?? tab.viewport
-    const title = await tab.page.title?.().catch(() => "")
-    writeMessage({
-      type: "event",
-      event: "screencast.frame",
-      payload: {
-        sessionId: tab.sessionId,
-        tabId: tab.tabId,
-        mimeType: "image/jpeg",
-        dataBase64: frame.data,
-        width: frame.metadata?.deviceWidth ?? viewport.width,
-        height: frame.metadata?.deviceHeight ?? viewport.height,
-        url: String(tab.page.url?.() ?? "about:blank"),
-        title: String(title ?? ""),
-        timestamp: now,
-      },
+async function stopScreencast(session: ManagedSession): Promise<void> {
+  const current = session.screencast
+  if (!current) return
+  session.screencast = undefined
+  clearTimeout(current.timer)
+  if (current.cdp) {
+    await current.cdp.send("Page.stopScreencast").catch(() => {})
+    await current.cdp.detach().catch(() => {})
+  }
+}
+
+async function startScreencast(session: ManagedSession, tab: ManagedTab): Promise<void> {
+  const stopped = stopScreencast(session)
+  const cast: Screencast = { tab }
+  session.screencast = cast
+  await stopped
+  if (session.screencast !== cast) return
+  try {
+    const cdp = await tab.page.context().newCDPSession(tab.page)
+    if (session.screencast !== cast) {
+      await cdp.detach().catch(() => {})
+      return
+    }
+    cast.cdp = cdp
+    type Frame = { data: string; metadata: { deviceWidth?: number; deviceHeight?: number }; sessionId: number }
+    let latest: Frame | undefined
+    let lastSent = 0
+    let sending = false
+    // Coalesce bursts, but always publish the last change of a now-static page.
+    const flush = async () => {
+      cast.timer = undefined
+      if (!latest || session.screencast !== cast) return
+      sending = true
+      const title = await tab.page.title().catch(() => "")
+      if (session.screencast !== cast) return
+      const frame = latest
+      latest = undefined
+      const viewport = tab.page.viewportSize() ?? tab.viewport
+      lastSent = Date.now()
+      writeMessage({
+        type: "event",
+        event: "screencast.frame",
+        payload: {
+          sessionId: session.sessionId,
+          tabId: tab.tabId,
+          mimeType: "image/jpeg",
+          dataBase64: frame.data,
+          width: frame.metadata.deviceWidth ?? viewport.width,
+          height: frame.metadata.deviceHeight ?? viewport.height,
+          url: tab.page.url(),
+          title,
+          timestamp: lastSent,
+        },
+      })
+      sending = false
+    }
+    cdp.on("Page.screencastFrame", (frame: Frame) => {
+      void cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {})
+      if (session.screencast !== cast) return
+      latest = frame
+      if (sending || cast.timer) return
+      const delay = lastSent + 150 - Date.now()
+      if (delay > 0) cast.timer = setTimeout(flush, delay)
+      else void flush()
     })
-  })
-  await cdp.send("Page.startScreencast", {
-    format: "jpeg",
-    quality: options.quality ?? 70,
-    maxWidth: options.maxWidth ?? 1280,
-    maxHeight: options.maxHeight ?? 800,
-    everyNthFrame: options.everyNthFrame ?? 2,
-  })
+    await cdp.send("Page.startScreencast", {
+      format: "jpeg", quality: 70, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1,
+    })
+  } catch (error) {
+    if (session.screencast !== cast) return
+    await stopScreencast(session)
+    throw error
+  }
 }
 
 async function closeSession(session: ManagedSession, reason: string): Promise<void> {
-  sessionsById.delete(session.sessionId)
+  if (!sessionsById.delete(session.sessionId)) return
+  await stopScreencast(session)
   const bucket = ownerSessions.get(session.ownerKey)
   bucket?.delete(session.sessionId)
   if (bucket && bucket.size === 0) ownerSessions.delete(session.ownerKey)
 
   for (const tab of session.tabs.values()) {
-    await stopTabScreencast(tab)
     if (!tab.page.isClosed?.()) {
       await tab.page.close().catch(() => {})
     }
@@ -885,8 +917,8 @@ async function handleSession(ownerKey: string, rawParams: Record<string, unknown
 
   if (params.action === "select") {
     const tab = requireTab(session, params.tab_id)
-    session.activeTabId = tab.tabId
-    await tab.page.bringToFront?.().catch(() => {})
+    await tab.page.bringToFront()
+    activateTab(session, tab)
     return {
       session_id: session.sessionId,
       active_tab_id: tab.tabId,
@@ -925,12 +957,7 @@ async function handleSession(ownerKey: string, rawParams: Record<string, unknown
   // close
   if (params.tab_id && session.tabs.size > 1) {
     const tab = requireTab(session, params.tab_id)
-    await stopTabScreencast(tab)
-    await tab.page.close().catch(() => {})
-    session.tabs.delete(tab.tabId)
-    if (session.activeTabId === tab.tabId) {
-      session.activeTabId = session.tabs.keys().next().value ?? ""
-    }
+    await tab.page.close()
     return { session_id: session.sessionId, closed_tab_id: tab.tabId, remaining_tabs: session.tabs.size }
   }
   await closeSession(session, "closed_by_tool")
@@ -1182,12 +1209,8 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
       case "start_screencast": {
         const sessionId = String(req.params?.session_id ?? "")
         const session = requireSession(req.ownerKey, sessionId)
-        const tab = requireTab(session, typeof req.params?.tab_id === "string" ? req.params.tab_id : undefined)
-        await startTabScreencast(tab, {
-          quality: typeof req.params?.quality === "number" ? req.params.quality : undefined,
-          maxWidth: typeof req.params?.max_width === "number" ? req.params.max_width : undefined,
-          maxHeight: typeof req.params?.max_height === "number" ? req.params.max_height : undefined,
-        })
+        const tab = requireTab(session)
+        await startScreencast(session, tab)
         result = { streaming: true, session_id: session.sessionId, tab_id: tab.tabId }
         break
       }
@@ -1195,9 +1218,7 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
         const sessionId = String(req.params?.session_id ?? "")
         const session = sessionsById.get(sessionId)
         if (session && session.ownerKey === req.ownerKey) {
-          for (const tab of session.tabs.values()) {
-            await stopTabScreencast(tab)
-          }
+          await stopScreencast(session)
         }
         result = { streaming: false }
         break

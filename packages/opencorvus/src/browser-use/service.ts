@@ -100,7 +100,8 @@ export class BrowserUseService {
     const ownerKey = ownerKeyForSession(ownerSessionID)
     const resolvedMode: BrowserMode = params.mode ?? config.mode
 
-    if (params.action === "close") {
+    if (params.action === "close" || params.action === "select" || params.action === "new_tab" ||
+        (params.action === "storage" && params.storage_op === "import")) {
       const existing = params.session_id ? this.host.getOwnership(params.session_id) : undefined
       if (!existing || existing.ownerSessionID !== ownerSessionID) {
         throw new BrowserUseError(
@@ -109,6 +110,7 @@ export class BrowserUseService {
           { sessionId: params.session_id },
         )
       }
+      this.host.assertAgentOwned(existing.sessionId)
     }
     if (params.action === "status") {
       if (params.session_id) {
@@ -138,8 +140,14 @@ export class BrowserUseService {
       ...(typeof config.headless === "boolean" ? { _headless: config.headless } : {}),
     })
 
-    if (params.action === "close" && params.session_id) {
+    if (params.action === "close" && params.session_id && result.closed === true) {
       this.host.unregisterSessionOwnership(params.session_id)
+    }
+    if (params.session_id && (params.action === "new_tab" || params.action === "select")) {
+      this.host.updateSessionMetadata(params.session_id, {
+        url: typeof result.url === "string" ? result.url : undefined,
+        title: typeof result.title === "string" ? result.title : undefined,
+      })
     }
 
     if (params.action === "open" && typeof result.session_id === "string") {
@@ -190,7 +198,11 @@ export class BrowserUseService {
     this.assertEnabled(config)
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
+    const before = this.host.getOwnership(params.session_id)
     const raw = await this.host.request(ownerKey, "observe", params)
+    if (before && before === this.host.getOwnership(params.session_id) && before.freshObservationRequired) {
+      this.host.updateSessionMetadata(params.session_id, { freshObservationRequired: false })
+    }
 
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)

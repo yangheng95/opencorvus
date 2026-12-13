@@ -295,7 +295,10 @@ export interface BrowserSessionClosedEvent {
   }
 }
 
-export type BrowserWorkerEvent = BrowserScreencastFrameEvent | BrowserSessionClosedEvent
+export type BrowserWorkerEvent =
+  | BrowserScreencastFrameEvent
+  | { type: "event"; event: "screencast.closed"; payload: { sessionId: string } }
+  | BrowserSessionClosedEvent
 
 export interface BrowserWorkerRequest {
   type: "request"

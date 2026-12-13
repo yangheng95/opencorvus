@@ -25,6 +25,12 @@ type PendingCall = {
 
 export type BrowserScreencastListener = (frame: BrowserScreencastFrameEvent["payload"]) => void
 
+interface SessionScreencast {
+  started: Promise<Record<string, unknown>>
+  consumers: Set<{ frame: BrowserScreencastListener; close?: () => void }>
+  latest?: BrowserScreencastFrameEvent["payload"]
+}
+
 export interface BrowserOwnershipState {
   sessionId: string
   ownerSessionID: string
@@ -99,7 +105,7 @@ export class BrowserRuntimeHost {
   private starting: Promise<ProcessSupervisor.Handle> | null = null
   private stdoutBuffer = ""
   private readonly pending = new Map<string, PendingCall>()
-  private readonly screencastListeners = new Map<string, Set<BrowserScreencastListener>>()
+  private readonly screencasts = new Map<string, SessionScreencast>()
   private readonly ownership = new Map<string, BrowserOwnershipState>()
   private readonly sessionToOwnerKey = new Map<string, string>()
   private disposed = false
@@ -145,7 +151,9 @@ export class BrowserRuntimeHost {
       })
 
       void handle.exited.finally(() => {
-        if (this.child === handle) this.child = null
+        if (this.child && this.child !== handle) return
+        this.child = null
+        for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
         this.stdoutBuffer = ""
         for (const [id, entry] of this.pending.entries()) {
           clearTimeout(entry.timer)
@@ -203,18 +211,19 @@ export class BrowserRuntimeHost {
     }
     if (parsed.type === "event") {
       if (parsed.event === "screencast.frame") {
-        const listeners = this.screencastListeners.get(parsed.payload.sessionId)
-        if (listeners) {
-          for (const listener of listeners) {
+        const stream = this.screencasts.get(parsed.payload.sessionId)
+        if (stream) {
+          stream.latest = parsed.payload
+          for (const consumer of stream.consumers) {
             try {
-              listener(parsed.payload)
+              consumer.frame(parsed.payload)
             } catch {}
           }
         }
+      } else if (parsed.event === "screencast.closed") {
+        this.finishScreencast(parsed.payload.sessionId)
       } else if (parsed.event === "session.closed") {
-        this.ownership.delete(parsed.payload.sessionId)
-        this.sessionToOwnerKey.delete(parsed.payload.sessionId)
-        this.screencastListeners.delete(parsed.payload.sessionId)
+        this.unregisterSessionOwnership(parsed.payload.sessionId)
       }
     }
   }
@@ -267,20 +276,21 @@ export class BrowserRuntimeHost {
     })
   }
 
-  updateSessionMetadata(browserSessionId: string, meta: { url?: string; title?: string }): void {
+  updateSessionMetadata(browserSessionId: string, meta: { url?: string; title?: string; freshObservationRequired?: false }): void {
     const current = this.ownership.get(browserSessionId)
     if (!current) return
     this.ownership.set(browserSessionId, {
       ...current,
       ...(meta.url !== undefined ? { url: meta.url } : {}),
       ...(meta.title !== undefined ? { title: meta.title } : {}),
+      ...(meta.freshObservationRequired === false ? { freshObservationRequired: false } : {}),
     })
   }
 
   unregisterSessionOwnership(browserSessionId: string): void {
     this.ownership.delete(browserSessionId)
     this.sessionToOwnerKey.delete(browserSessionId)
-    this.screencastListeners.delete(browserSessionId)
+    this.finishScreencast(browserSessionId)
   }
 
   listAllSessions(): BrowserOwnershipState[] {
@@ -323,7 +333,10 @@ export class BrowserRuntimeHost {
     if (!state || !ownerKey) {
       throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
     }
-    await this.request(ownerKey, "invalidate_snapshot", { session_id: browserSessionId }).catch(() => {})
+    await this.request(ownerKey, "invalidate_snapshot", { session_id: browserSessionId })
+    if (!this.ownership.has(browserSessionId)) {
+      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
+    }
     const next: BrowserOwnershipState = { ...state, ownership: "agent", freshObservationRequired: true }
     this.ownership.set(browserSessionId, next)
     this.recordOwnershipEvent(next)
@@ -348,40 +361,49 @@ export class BrowserRuntimeHost {
     }
   }
 
+  private finishScreencast(browserSessionId: string): void {
+    const stream = this.screencasts.get(browserSessionId)
+    if (!stream) return
+    this.screencasts.delete(browserSessionId)
+    for (const consumer of stream.consumers) consumer.close?.()
+    stream.consumers.clear()
+  }
+
   async subscribeScreencast(
     browserSessionId: string,
     listener: BrowserScreencastListener,
-    options: { tabId?: string; quality?: number; maxWidth?: number; maxHeight?: number } = {},
+    onClose?: () => void,
   ): Promise<() => Promise<void>> {
     const ownerKey = this.sessionToOwnerKey.get(browserSessionId)
     if (!ownerKey) {
       throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
     }
-    let set = this.screencastListeners.get(browserSessionId)
-    const first = !set || set.size === 0
-    if (!set) {
-      set = new Set()
-      this.screencastListeners.set(browserSessionId, set)
+    let stream = this.screencasts.get(browserSessionId)
+    if (!stream) {
+      stream = {
+        consumers: new Set(),
+        started: this.request(ownerKey, "start_screencast", { session_id: browserSessionId }),
+      }
+      this.screencasts.set(browserSessionId, stream)
     }
-    set.add(listener)
-    if (first) {
-      await this.request(ownerKey, "start_screencast", {
-        session_id: browserSessionId,
-        ...(options.tabId ? { tab_id: options.tabId } : {}),
-        ...(options.quality ? { quality: options.quality } : {}),
-        ...(options.maxWidth ? { max_width: options.maxWidth } : {}),
-        ...(options.maxHeight ? { max_height: options.maxHeight } : {}),
-      })
+    const consumer = { frame: listener, close: onClose }
+    stream.consumers.add(consumer)
+    try {
+      if (stream.latest) listener(stream.latest)
+      await stream.started
+    } catch (error) {
+      stream.consumers.delete(consumer)
+      if (this.screencasts.get(browserSessionId) === stream && stream.consumers.size === 0) {
+        this.screencasts.delete(browserSessionId)
+      }
+      throw error
     }
     return async () => {
-      const current = this.screencastListeners.get(browserSessionId)
-      if (!current) return
-      current.delete(listener)
-      if (current.size === 0) {
-        this.screencastListeners.delete(browserSessionId)
-        if (this.child) {
-          await this.request(ownerKey, "stop_screencast", { session_id: browserSessionId }).catch(() => {})
-        }
+      if (this.screencasts.get(browserSessionId) !== stream || !stream.consumers.delete(consumer)) return
+      if (stream.consumers.size > 0) return
+      this.screencasts.delete(browserSessionId)
+      if (this.child) {
+        await this.request(ownerKey, "stop_screencast", { session_id: browserSessionId }).catch(() => {})
       }
     }
   }
@@ -398,6 +420,7 @@ export class BrowserRuntimeHost {
 
   async dispose(): Promise<void> {
     this.disposed = true
+    for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
     const current = this.child
     this.child = null
     if (!current) return

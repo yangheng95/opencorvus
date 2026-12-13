@@ -1334,7 +1334,7 @@ rejection 后会 best-effort clear 仍由自己 revision 拥有的 pending state
 Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/extension.ts`，`id: "builtin:browser-use"`）挂载，受声明式 `RuntimeProfileFeatures.browserUse`（`studio-full: true`、`cli-minimal: false`）与 `config.browser.enabled` 门控，已彻底删除遗留 `src/mcp/browser/*`（45 工具伪 MCP 包装）与 `opencorvus mcp browser` CLI 子命令。
 
 - **4 个正交原生工具**（均注册在 `GLOBAL_TOOL_IDS` / `codingGlobal`，默认在 Revision 0 进入零 Schema `deferredRoutineToolNames`，经 `capability_search` 单步激活）：
-  - `browser_session`（`open` / `tabs` / `new_tab` / `switch_tab` / `close_tab` / `storage` / `status` / `close`）
+  - `browser_session`（`open` / `tabs` / `new_tab` / `select` / `storage` / `status` / `close`）。指定 `tab_id` 关闭单页时，只要还有标签就保留同一会话、所有权和投屏订阅。投屏跟随会话的活动标签，共享采集和最近一帧，最后一名订阅者离开时释放。关闭会话或工作进程退出时结束相关订阅。
   - `browser_observe`（`snapshot` 官方 Playwright `page.ariaSnapshot({ mode: "ai" })` + `aria-ref=eN` + 增量 Diff / `text` / `diagnostics` / `perf` / `webmcp`，默认不回传截图，按需 `include_screenshot: true`）
   - `browser_act`（单次有序动作批处理 + `snapshot_id` 过期校验 `STALE_SNAPSHOT` + `aria-ref=eN` 优先定位 + 表单/对话框/上传下载/WebMCP 调用）
   - `browser_eval`（受控页面只读或可写 JavaScript 执行）

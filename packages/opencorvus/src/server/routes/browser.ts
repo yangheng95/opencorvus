@@ -115,24 +115,24 @@ export function BrowserRoutes() {
         }
         return streamSSE(c, async (stream) => {
           let closed = false
-          const unsubscribe = await service.subscribeScreencast(browserSessionID, (frame) => {
-            if (closed) return
-            void stream.writeSSE({
-              event: "frame",
-              data: JSON.stringify(frame),
-            })
-          })
-          await stream.writeSSE({
-            event: "ready",
-            data: JSON.stringify(existing),
-          })
-          await new Promise<void>((resolve) => {
-            stream.onAbort(() => {
+          let finish!: () => void
+          const done = new Promise<void>((resolve) => {
+            finish = () => {
               closed = true
               resolve()
-            })
+            }
           })
-          await unsubscribe()
+          stream.onAbort(finish)
+          const unsubscribe = await service.subscribeScreencast(browserSessionID, (frame) => {
+            if (closed) return
+            void stream.writeSSE({ event: "frame", data: JSON.stringify(frame) }).catch(finish)
+          }, finish)
+          try {
+            if (!closed) await stream.writeSSE({ event: "ready", data: JSON.stringify(existing) })
+            await done
+          } finally {
+            await unsubscribe()
+          }
         })
       },
     )
