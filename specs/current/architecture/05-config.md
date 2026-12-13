@@ -40,9 +40,9 @@ inline 和 managed 的覆盖语义保持。
 
 ```
 顶层：      $schema · logLevel · server · share · autoupdate · snapshot · watcher
-           disabled_providers · enabled_providers · tool_permissions
+           disabled_providers · enabled_providers · permission_mode
            provider · model · small_model · default_agent · agent · mcp ·
-           browser · computer · formatter · permission · compaction · preview · terminal
+           browser · computer · formatter · compaction · preview · terminal
            channel · command · skills · plugin · prompt · instructions ·
            username · locale · prompt_profile · runtime_templates · expert_squads
 
@@ -55,7 +55,7 @@ experimental: auto_question · disable_paste_summary
              memory{} · mcp_timeout · primary_tools · openTelemetry
 ```
 
-> 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `autoupdate` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `tool_permissions`（任务级权限默认值） / `small_model` / `default_agent` / `preview` / `terminal` —— 全部以 `config.ts` 现状为准。
+> 文档此前未列出的顶级 key：`$schema` / `logLevel` / `server` / `share` / `autoupdate` / `snapshot` / `watcher`（含 `watcher.ignore`） / `disabled_providers` / `enabled_providers` / `permission_mode` / `small_model` / `default_agent` / `preview` / `terminal` —— 全部以 `config.ts` 现状为准。
 >
 > **Locale contract**：顶级 `locale: "en-US" | "zh-CN"` 是 operator-selected system language，用于 assistant replies 和 Prompt 语言策略。**这是行为类设置**（影响 LLM 回复语言 + SDK 透传），属 Layer 1，**不**属 Overlay UI 偏好的 `locale`（后者由当前 host 的 Overlay Settings 文档持久化，仅控制前端 UI 文案）。
 >
@@ -148,7 +148,7 @@ Overlay 的配置投影按当前实际目录选择读取范围：项目读取 `/
 不用核对结果推断原请求身份，不重发写入。匹配时将读取接受的配置作为新基线；不同或读取失败保留草稿。
 
 - **单一协议**：`OverlayPersistedSettings` 是唯一持久化文档结构。必填字段、可选字段、枚举、数值范围与非空约束由 `@opencorvus-ai/transport-protocol` 定义；部分文档和未知字段都是无效输入。
-- **Browser host**：在本浏览器来源的 IndexedDB（Indexed Database，索引数据库）中保存单一完整文档。首次打开新版数据库事务从旧键 `oc_settings` 导入，完成后退休旧键。
+- **Browser host**：在本浏览器来源的 IndexedDB（Indexed Database，索引数据库）中保存单一完整文档。
 - **Browser host 初始连接**：缺少持久文档时，`DEFAULT_SERVER` 以同源发布模块的 `/ui/assets/` 目录确定服务 origin 和部署前缀。网页路径可含任意层级，部署前缀也可含 `ui`。独立宿主使用共享环回默认，有完整持久文档时采用已保存的地址。
 - **Tauri host**：在应用配置目录的 `overlay.jsonc` 中存放同一文档，写入使用同目录临时文件原子替换。
 - **加载边界**：Browser 直接使用 TypeScript 严格 parser；Tauri 先用 Rust 的同构严格 schema 拒绝未知或无效字段，返回 Overlay 后再经过 TypeScript parser。文档不存在时，由 TypeScript `DEFAULT_SETTINGS` 唯一提供默认值。
@@ -257,9 +257,9 @@ parser 必须消费生成该 digest 的同一份 snapshot；完成层级合并�
 业务配置拆成第二个 schema generation。
 
 普通 schema-less 文件读取保留完整 authored 文本；`$schema` 由 Project/global 和 MCP 显式
-writer 在同一次 canonical 提交中补齐。旧 `permission` / `tool_permissions` 的 version 1
-自动迁移保留既有模式映射和审计字段，但持久化必须取得同一个 canonical-file owner，
-在锁内重读当前物理文本后修改权限字段，保留其他声明、注释及 env/file 字面引用。
+writer 在同一次 canonical 提交中补齐。对存量 `primary_assistant_capabilities` 旧数组键的
+自动迁移保留既有选择，持久化必须取得同一个 canonical-file owner，
+在锁内重读当前物理文本后修改对应字段，保留其他声明、注释及 env/file 字面引用。
 每个 writer 入锁后先迁移自身目标，再运行任何域 callback；迁移准备只解析和替换该文件，
 不进入 Config/cache/catalog owner 或另一文件锁。活跃 exact-file owner 内的 reader
 复用已完成的迁移准备，不能因此重入 mutation；退出 scope 后的继承 context 必须重新

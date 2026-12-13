@@ -26,9 +26,12 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-for (const scope of ["project", "global"] as const) {
-  for (const representation of ["schema", "legacy-permission"] as const) {
-    test(`${scope} ${representation} reader retains a real peer's accepted fields`, async () => {
+for (const [scope, representation] of [
+  ["project", "schema"],
+  ["project", "legacy-capabilities"],
+  ["global", "schema"],
+] as const) {
+  test(`${scope} ${representation} reader retains a real peer's accepted fields`, async () => {
       await using project = await memoryProject()
       const projectFile = path.join(project.path, ".opencorvus", ConfigPaths.CANONICAL_FILE_NAME)
       await fs.mkdir(path.dirname(projectFile), { recursive: true })
@@ -38,7 +41,13 @@ for (const scope of ["project", "global"] as const) {
       const initial =
         representation === "schema"
           ? { username: "reader-before", permission_mode: "full_access", prompt_profile: { active: "base" } }
-          : { $schema: schema, username: "reader-before", permission: "allow", prompt_profile: { active: "base" } }
+          : {
+              $schema: schema,
+              username: "reader-before",
+              permission_mode: "full_access",
+              primary_assistant_capabilities: { chat: { skill_refs: [] } },
+              prompt_profile: { active: "base" },
+            }
       await fs.writeFile(target, JSON.stringify(initial))
       Config.global.reset()
       await Config.state.resetAll()
@@ -90,7 +99,6 @@ for (const scope of ["project", "global"] as const) {
         Config.TestHooks.afterSourceSnapshotRead = undefined
       }
     }, 60000)
-  }
 }
 
 test("ordinary reads retain the complete authored schema-less source", async () => {
@@ -106,7 +114,7 @@ test("ordinary reads retain the complete authored schema-less source", async () 
   })
 })
 
-test("legacy migration retains comments and literal references with its version-one audit", async () => {
+test("legacy conversation capability migration retains comments and literal references", async () => {
   await using project = await memoryProject()
   const target = path.join(project.path, ".opencorvus", ConfigPaths.CANONICAL_FILE_NAME)
   await fs.mkdir(path.dirname(target), { recursive: true })
@@ -115,68 +123,45 @@ test("legacy migration retains comments and literal references with its version-
     "// Keep this authored comment\n" +
     JSON.stringify({
       username: "{file:../public-name.txt}",
-      permission: { read: "allow", bash: "ask" },
+      permission_mode: "ask",
+      primary_assistant_capabilities: { chat: { skill_refs: [] } },
       prompt_profile: { active: "base" },
     })
   await fs.writeFile(target, authored)
   const read = await Instance.provideProjectIdentity({ directory: project.path, fn: () => Config.get() })
   const text = await fs.readFile(target, "utf8")
-  const audit = { version: 1, source_fields: ["permission"], permission_mode: "ask", reason: "restricted_or_mixed" }
-  expect({ username: read.username, mode: read.permission_mode, audit: read.permission_migration }).toEqual({
+  expect({
+    username: read.username,
+    mode: read.permission_mode,
+    chatSkills: read.primary_assistant_capabilities?.chat?.skills,
+  }).toEqual({
     username: "reference-name",
     mode: "ask",
-    audit,
+    chatSkills: { policy: "explicit" },
   })
   expect(text).toContain("// Keep this authored comment")
   expect(parse(text)).toEqual({
     username: "{file:../public-name.txt}",
     permission_mode: "ask",
-    permission_migration: audit,
+    primary_assistant_capabilities: { chat: { skills: { policy: "explicit" } } },
     prompt_profile: { active: "base" },
   })
 })
 
-test("legacy migration resolves the configured environment value before persisting its canonical mode", async () => {
-  await using project = await memoryProject()
-  const target = path.join(project.path, ".opencorvus", ConfigPaths.CANONICAL_FILE_NAME)
-  const key = "OPENCORVUS_TEST_CONFIG_MIGRATION_PERMISSION"
-  const previous = process.env[key]
-  process.env[key] = '"allow"'
-  try {
-    await fs.mkdir(path.dirname(target), { recursive: true })
-    await fs.writeFile(target, '{ "permission": {env:' + key + '}, "username": "expanded-public" }')
-    const read = await Instance.provideProjectIdentity({ directory: project.path, fn: () => Config.get() })
-    expect({
-      username: read.username,
-      mode: read.permission_mode,
-      source: parse(await fs.readFile(target, "utf8")),
-    }).toEqual({
-      username: "expanded-public",
-      mode: "full_access",
-      source: {
-        username: "expanded-public",
-        permission_mode: "full_access",
-        permission_migration: {
-          version: 1,
-          source_fields: ["permission"],
-          permission_mode: "full_access",
-          reason: "all_allow",
-        },
-      },
-    })
-  } finally {
-    if (previous === undefined) delete process.env[key]
-    else process.env[key] = previous
-  }
-})
-
 for (const scope of ["project", "global"] as const) {
-  test(`${scope} atomic owner settles legacy source reads within its callback`, async () => {
+  test(`${scope} atomic owner settles source reads within its callback`, async () => {
     await using project = await memoryProject()
     const projectFile = path.join(project.path, ".opencorvus", ConfigPaths.CANONICAL_FILE_NAME)
     await fs.mkdir(path.dirname(projectFile), { recursive: true })
-    await fs.writeFile(projectFile, JSON.stringify({ permission: "allow", prompt_profile: { active: "base" } }))
-    await fs.writeFile(globalFile, JSON.stringify({ permission: { bash: "ask" }, prompt_profile: { active: "base" } }))
+    await fs.writeFile(
+      projectFile,
+      JSON.stringify({
+        permission_mode: "full_access",
+        primary_assistant_capabilities: { chat: { skill_refs: [] } },
+        prompt_profile: { active: "base" },
+      }),
+    )
+    await fs.writeFile(globalFile, JSON.stringify({ permission_mode: "ask", prompt_profile: { active: "base" } }))
     const observed: string[] = []
     const saved = await Instance.provideProjectIdentity({
       directory: project.path,
@@ -204,12 +189,19 @@ for (const scope of ["project", "global"] as const) {
   }, 30000)
 }
 
-test("project and global peer owners converge from both legacy sources", async () => {
+test("project and global peer owners converge cleanly", async () => {
   await using project = await memoryProject()
   const projectFile = path.join(project.path, ".opencorvus", ConfigPaths.CANONICAL_FILE_NAME)
   await fs.mkdir(path.dirname(projectFile), { recursive: true })
-  await fs.writeFile(projectFile, JSON.stringify({ permission: { bash: "ask" }, prompt_profile: { active: "base" } }))
-  await fs.writeFile(globalFile, JSON.stringify({ permission: "allow", prompt_profile: { active: "base" } }))
+  await fs.writeFile(
+    projectFile,
+    JSON.stringify({
+      permission_mode: "ask",
+      primary_assistant_capabilities: { chat: { skill_refs: [] } },
+      prompt_profile: { active: "base" },
+    }),
+  )
+  await fs.writeFile(globalFile, JSON.stringify({ permission_mode: "full_access", prompt_profile: { active: "base" } }))
   const results = await Promise.allSettled(
     (["project", "global"] as const).map((scope) =>
       Process.runHost(
@@ -256,7 +248,12 @@ test("MCP owner commits the current metadata and preserves migrated authored fie
   await fs.mkdir(path.dirname(target), { recursive: true })
   await fs.writeFile(
     target,
-    "// Preserve MCP settings\n" + JSON.stringify({ username: "mcp-author", permission: "allow" }),
+    "// Preserve MCP settings\n" +
+      JSON.stringify({
+        username: "mcp-author",
+        permission_mode: "full_access",
+        primary_assistant_capabilities: { chat: { skill_refs: [] } },
+      }),
   )
   expect(
     await Config.writeMcpConfigEntry("public", { type: "local", command: ["echo", "ready"], enabled: false }, target),
@@ -267,12 +264,7 @@ test("MCP owner commits the current metadata and preserves migrated authored fie
     $schema: schema,
     username: "mcp-author",
     permission_mode: "full_access",
-    permission_migration: {
-      version: 1,
-      source_fields: ["permission"],
-      permission_mode: "full_access",
-      reason: "all_allow",
-    },
+    primary_assistant_capabilities: { chat: { skills: { policy: "explicit" } } },
     mcp: { public: { type: "local", command: ["echo", "ready"], enabled: false } },
   })
 })

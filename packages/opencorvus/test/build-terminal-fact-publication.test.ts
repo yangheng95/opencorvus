@@ -93,83 +93,40 @@ beforeEach(() => {
   restoreHelperLanguage = () => language.mockRestore()
 })
 
-for (const family of ["build", "partial", "cleanup", "evolution"] as const) {
-  test(family === "evolution" ? "the current writer reports the typed error for an invalid legacy mutation receipt" : `startup reports the typed migration contract for legacy ${family} terminal identity`, async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        using _spies = await installPhysicalBuildSpies()
-        const fixture = await createProductionFixture(project.path, `Legacy ${family} identity`)
-        const id = `art_${family === "evolution" ? "evolution_mutation" : "build_terminal"}_${"a".repeat(64)}`
-        if (family === "build" || family === "cleanup") {
-          beginBuildObservationCleanup({
-            observationID: id,
-            taskID: fixture.taskID,
-            gitDir: await resolveBuildObservationGitDir(project.path),
-            activate: false,
-          })
-          if (family === "build")
-            recordTaskLevelBuildHostObservation({
-            id,
-            taskID: fixture.taskID,
-            executionMode: "current_project",
-            diffs: [],
-          })
-        } else if (family === "partial") {
-          recordTaskInfrastructureError({
-            id,
-            taskID: fixture.taskID,
-            component: "build-host-observation",
-            operation: "collect-git-workspace",
-            reason: "legacy partial observation",
-            context: { observation_id: id },
-          })
-        } else {
-          const error = (() => {
-            try {
-              recordEngineArtifact({
-                id,
-                taskID: fixture.taskID,
-                kind: "expert_output",
-                label: "evolution-lab/promotion-receipt",
-                payload: {
-                  artifact_type: "evolution-lab/promotion-receipt",
-                  schema_version: 1,
-                  producer: { owner_kind: "core", component_id: "expert-squad-package-manager", operation_id: "legacy" },
-                  payload: {},
-                  resources: [],
-                  observed_artifact_locators: [],
-                  source_artifact_locators: [],
-                },
-              })
-            } catch (error) {
-              return error
-            }
-          })()
-          expect(error).toBeInstanceOf(EvolutionMutationReceiptIdentityConflictError)
-          expect(error).toMatchObject({ data: { artifactID: id } })
-          return
-        }
-        await Database.awaitEffectIdle(30_000)
-        Database.close()
-        let observed: unknown
+test("the current writer reports the typed error for an invalid legacy mutation receipt", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      using _spies = await installPhysicalBuildSpies()
+      const fixture = await createProductionFixture(project.path, "Legacy evolution identity")
+      const id = `art_evolution_mutation_${"a".repeat(64)}`
+      const error = (() => {
         try {
-          Database.Client()
+          recordEngineArtifact({
+            id,
+            taskID: fixture.taskID,
+            kind: "expert_output",
+            label: "evolution-lab/promotion-receipt",
+            payload: {
+              artifact_type: "evolution-lab/promotion-receipt",
+              schema_version: 1,
+              producer: { owner_kind: "core", component_id: "expert-squad-package-manager", operation_id: "legacy" },
+              payload: {},
+              resources: [],
+              observed_artifact_locators: [],
+              source_artifact_locators: [],
+            },
+          })
         } catch (error) {
-          observed = error
+          return error
         }
-        expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
-          code: "DATA_MIGRATION_REQUIRED",
-          operation: "Database.Client.dataIntegrity.compactTerminalArtifactIdentity",
-          message: expect.stringContaining(id),
-        })
-        await Database.resetFiles(Database.Path())
-        Database.Client()
-      },
-    })
-  }, 60_000)
-}
+      })()
+      expect(error).toBeInstanceOf(EvolutionMutationReceiptIdentityConflictError)
+      expect(error).toMatchObject({ data: { artifactID: id } })
+    },
+  })
+}, 60_000)
 
 function providerModel(): ProviderType.Model {
   return {
@@ -564,7 +521,7 @@ describe.serial("Build terminal-fact publication", () => {
       await using project = await memoryProject()
       await withBootstrappedProject(project.path, async () => {
         using _spies = await installPhysicalBuildSpies({ realProcessor: true })
-        await Config.updateProjectPatch({ permission: { "*": "allow" } })
+        await Config.updateProjectPatch({ permission_mode: "full_access" })
         const fixture = await createProductionFixture(project.path, "Coordinated file observation", "base-developer")
         const content = "Saved before coordination\n"
         const calls = coordinatingFileStream()
@@ -627,7 +584,7 @@ describe.serial("Build terminal-fact publication", () => {
     const calls = coordinatingFileStream(contentFor)
     const results = await Promise.all(projects.map((project) => withBootstrappedProject(project.path, async () => {
         using _spies = await installPhysicalBuildSpies({ realProcessor: true, mockProvider: false })
-        await Config.updateProjectPatch({ permission: { "*": "allow" } })
+        await Config.updateProjectPatch({ permission_mode: "full_access" })
         const fixture = await createProductionFixture(project.path, "Independent coordinated file", "base-developer")
         const settled = await executeProductionBuild({ fixture })
         expect(settled.outcome).toMatchObject({ kind: "coordination", session_id: fixture.context.newSessionID })

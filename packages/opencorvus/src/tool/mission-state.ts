@@ -1,6 +1,6 @@
 import z from "zod"
 import path from "node:path"
-import { readFile, rm } from "node:fs/promises"
+import { readFile } from "node:fs/promises"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Tool } from "./tool"
 import { Truncate } from "./truncation"
@@ -62,7 +62,6 @@ function uniqueCanonicalEntries<T extends { file: MissionFile }>(entries: readon
 const MissionStateDocument = z
   .object({
     schema_version: z.literal(1),
-    legacy_retired: z.boolean(),
     files: z.array(MissionStateUpdate).max(MISSION_FILES.length),
   })
   .strict()
@@ -72,9 +71,6 @@ const MissionStateDocument = z
 type MissionStateDocument = z.infer<typeof MissionStateDocument>
 
 const missionStateLocks = new Map<string, Promise<unknown>>()
-let afterLegacyDocumentPublicationForTest:
-  | ((input: { missionID: string; filepath: string }) => void | Promise<void>)
-  | undefined
 
 export const MissionStateRevisionConflictError = NamedError.create(
   "MissionStateRevisionConflictError",
@@ -94,23 +90,6 @@ export const MissionStateSnapshotLimitError = NamedError.create(
   }),
 )
 
-export const MissionStateLegacyMigrationRequiredError = NamedError.create(
-  "MissionStateLegacyMigrationRequiredError",
-  z.object({
-    mission_id: MissionID,
-    recovery_directory: z.string().min(1),
-    files: z.array(
-      z.object({
-        file: z.enum(MISSION_FILES),
-        bytes: z.number().int().nonnegative(),
-      }),
-    ),
-    output_bytes: z.number().int().nonnegative(),
-    output_limit_bytes: z.number().int().positive(),
-    message: z.string(),
-  }),
-)
-
 function runtimeBase() {
   return path.resolve(ProjectRuntimePaths.projectRuntimeRoot(Instance.directory), "missions")
 }
@@ -123,10 +102,6 @@ function missionDir(missionID: string) {
     throw new Error(`missionID path traversal blocked: ${parsedMissionID}`)
   }
   return resolved
-}
-
-function missionFilePath(missionID: string, file: MissionFile) {
-  return path.join(missionDir(missionID), file)
 }
 
 function missionStatePath(missionID: string) {
@@ -210,57 +185,13 @@ async function readDocumentIfExists(filepath: string): Promise<MissionStateDocum
   return document
 }
 
-async function retireLegacyFiles(missionID: string): Promise<void> {
-  const directory = missionDir(missionID)
-  for (const file of MISSION_FILES) await rm(missionFilePath(missionID, file), { force: true })
-  await Filesystem.syncDirectoryMetadata(directory)
-}
-
-async function initializeDocument(missionID: string, filepath: string): Promise<MissionStateDocument> {
-  const files = new Map<MissionFile, string>()
-  for (const file of MISSION_FILES) {
-    const content = await readIfExists(missionFilePath(missionID, file))
-    if (content !== undefined) files.set(file, content)
-  }
+async function initializeDocument(filepath: string): Promise<MissionStateDocument> {
   const document = MissionStateDocument.parse({
     schema_version: 1,
-    legacy_retired: files.size === 0,
-    files: orderedFiles(files),
+    files: [],
   })
-  try {
-    snapshotOutput(document)
-  } catch (error) {
-    if (!(error instanceof MissionStateSnapshotLimitError)) throw error
-    throw new MissionStateLegacyMigrationRequiredError({
-      mission_id: missionID,
-      recovery_directory: missionDir(missionID),
-      files: document.files.map((entry) => ({
-        file: entry.file,
-        bytes: Buffer.byteLength(entry.content, "utf8"),
-      })),
-      output_bytes: error.data.output_bytes,
-      output_limit_bytes: error.data.output_limit_bytes,
-      message:
-        `Mission ${missionID} has a valid legacy four-file state whose complete snapshot is ${error.data.output_bytes} bytes, ` +
-        `above the ${error.data.output_limit_bytes}-byte current Tool boundary. The legacy files remain authoritative and unchanged at ` +
-        `${missionDir(missionID)}. An operator must archive or trim them below the boundary, then retry snapshot to complete the one-time migration.`,
-    })
-  }
   await Filesystem.writeDurableAtomic(filepath, canonicalJSONValue(document))
-  if (document.legacy_retired) return document
-  await afterLegacyDocumentPublicationForTest?.({ missionID, filepath })
-  return completeLegacyRetirement(missionID, filepath, document)
-}
-
-async function completeLegacyRetirement(
-  missionID: string,
-  filepath: string,
-  document: MissionStateDocument,
-): Promise<MissionStateDocument> {
-  await retireLegacyFiles(missionID)
-  const retired = MissionStateDocument.parse({ ...document, legacy_retired: true })
-  await Filesystem.writeDurableAtomic(filepath, canonicalJSONValue(retired))
-  return retired
+  return document
 }
 
 async function withMissionState<T>(
@@ -276,9 +207,7 @@ async function withMissionState<T>(
     empty: "{}",
     run: async () => {
       abort.throwIfAborted()
-      let document = await readDocumentIfExists(filepath)
-      if (!document) document = await initializeDocument(missionID, filepath)
-      else if (!document.legacy_retired) document = await completeLegacyRetirement(missionID, filepath, document)
+      const document = (await readDocumentIfExists(filepath)) ?? (await initializeDocument(filepath))
       abort.throwIfAborted()
       return operation({ filepath, document })
     },
@@ -364,7 +293,6 @@ export const MissionStateTool = Tool.define("mission_state", {
           for (const update of params.updates) files.set(update.file, update.content)
           const next = MissionStateDocument.parse({
             schema_version: 1,
-            legacy_retired: true,
             files: orderedFiles(files),
           })
           const committed = snapshotOutput(next)
@@ -393,19 +321,3 @@ export const MissionStateTool = Tool.define("mission_state", {
     })
   },
 })
-
-export const MissionStateTestHooks = {
-  installAfterLegacyDocumentPublication(
-    hook: (input: { missionID: string; filepath: string }) => void | Promise<void>,
-  ): Disposable {
-    if (afterLegacyDocumentPublicationForTest) {
-      throw new Error("Mission state legacy-publication test hook is already installed")
-    }
-    afterLegacyDocumentPublicationForTest = hook
-    return {
-      [Symbol.dispose]() {
-        if (afterLegacyDocumentPublicationForTest === hook) afterLegacyDocumentPublicationForTest = undefined
-      },
-    }
-  },
-}

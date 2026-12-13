@@ -3,23 +3,22 @@ import z from "zod"
 
 /**
  * Receipt versions select the exact marker bytes, so a latched receipt replays
- * the same projection across steps, turns and restarts. Version 1 is replayed
- * read-only from pre-existing receipts; new receipts use the current version.
+ * the same projection across steps, turns and restarts.
  */
 export namespace ToolContextPruning {
-  export const MARKER = "\n\n[... tool result middle pruned ...]\n\n"
   export const CURRENT_VERSION = 2 as const
-  export const Version = z.union([z.literal(1), z.literal(CURRENT_VERSION)])
+  export const Version = z.literal(CURRENT_VERSION)
   export type Version = z.infer<typeof Version>
 
   /** States what was removed and how to recover it, like Anthropic's cleared tool-result placeholder. */
-  export function marker(version: Version, omittedChars: number, totalChars: number): string {
-    if (version === 1) return MARKER
+  export function marker(_version: Version, omittedChars: number, totalChars: number): string {
     return (
       `\n\n[... ${omittedChars} of ${totalChars} characters omitted from this earlier tool result to save context. ` +
       "Call the tool again, narrowing the range when possible, if the omitted content is needed. ...]\n\n"
     )
   }
+
+  const MIN_MARKER_CHARS = Array.from(marker(CURRENT_VERSION, 1, 1)).length
 
   /** Character count of a pruned projection of `charsBefore` text characters. */
   export function projectedChars(policy: Policy, charsBefore: number, version: Version): number {
@@ -33,7 +32,7 @@ export namespace ToolContextPruning {
     tail_chars: z.number().int().nonnegative(),
   }
   const fits = (policy: z.infer<z.ZodObject<typeof fields>>) =>
-    policy.head_chars + Array.from(MARKER).length + policy.tail_chars <= policy.threshold_chars
+    policy.head_chars + MIN_MARKER_CHARS + policy.tail_chars <= policy.threshold_chars
   const constraint = { message: "head_chars + marker + tail_chars must fit threshold_chars" }
   export const Policy = z.object(fields).strict().refine(fits, constraint)
   export type Policy = z.infer<typeof Policy>

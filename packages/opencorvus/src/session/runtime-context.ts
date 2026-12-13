@@ -556,33 +556,6 @@ export namespace SessionRuntimeContext {
     readonly baselineEntries: readonly SkillCatalogSnapshotEntry[]
   }
 
-  function parseLegacyBaselineEntriesFromStableSection(
-    stableSection: string | undefined,
-    fallbackNames: readonly string[],
-  ): SkillCatalogSnapshotEntry[] {
-    if (stableSection) {
-      const match = stableSection.match(/<available_skills>\r?\n([\s\S]*?)\r?\n<\/available_skills>/)
-      if (match?.[1]) {
-        const entries: SkillCatalogSnapshotEntry[] = []
-        for (const line of match[1].split(/\r?\n/)) {
-          const trimmed = line.trim()
-          if (!trimmed.startsWith("- ")) continue
-          const body = trimmed.slice(2)
-          const colon = body.indexOf(":")
-          if (colon <= 0) continue
-          const name = body.slice(0, colon).trim()
-          const description = body.slice(colon + 1).trim()
-          if (name === "none" && description.startsWith("No enabled skills")) continue
-          entries.push({ name, description })
-        }
-        if (entries.length > 0 || fallbackNames.length === 0) {
-          return normalizeSkillCatalogEntries(entries)
-        }
-      }
-    }
-    return normalizeSkillCatalogEntries(fallbackNames.map((name) => ({ name, description: "" })))
-  }
-
   function extractSkillBaselineFromEvents(
     events: readonly SessionEventRecord[],
     agent: string,
@@ -612,7 +585,7 @@ export namespace SessionRuntimeContext {
               return [{ name: obj.name, description: typeof obj.description === "string" ? obj.description : "" }]
             }),
           )
-        : parseLegacyBaselineEntriesFromStableSection(stable, cleanNames)
+        : normalizeSkillCatalogEntries(cleanNames.map((name) => ({ name, description: "" })))
       return {
         stableSection: stable,
         baselineNames: new Set(cleanNames),

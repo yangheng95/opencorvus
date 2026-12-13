@@ -2766,50 +2766,6 @@
             ],
             "type": "object"
           },
-          "permission_migration": {
-            "additionalProperties": false,
-            "description": "Durable, idempotent audit record for the one-time legacy permission configuration cutover.",
-            "properties": {
-              "permission_mode": {
-                "enum": [
-                  "full_access",
-                  "workspace_auto",
-                  "ask"
-                ],
-                "type": "string"
-              },
-              "reason": {
-                "enum": [
-                  "all_allow",
-                  "restricted_or_mixed",
-                  "explicit_mode"
-                ],
-                "type": "string"
-              },
-              "source_fields": {
-                "items": {
-                  "enum": [
-                    "permission",
-                    "tool_permissions"
-                  ],
-                  "type": "string"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              "version": {
-                "const": 1,
-                "type": "number"
-              }
-            },
-            "required": [
-              "version",
-              "source_fields",
-              "permission_mode",
-              "reason"
-            ],
-            "type": "object"
-          },
           "permission_mode": {
             "default": "full_access",
             "description": "Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.",
@@ -22580,16 +22536,8 @@
             "type": "integer"
           },
           "version": {
-            "anyOf": [
-              {
-                "const": 1,
-                "type": "number"
-              },
-              {
-                "const": 2,
-                "type": "number"
-              }
-            ]
+            "const": 2,
+            "type": "number"
           }
         },
         "required": [

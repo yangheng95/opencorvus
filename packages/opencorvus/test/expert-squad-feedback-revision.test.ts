@@ -131,66 +131,6 @@ afterAll(async () => {
 })
 
 describe("revising an installed expert squad from operator feedback", () => {
-  test("startup reports the typed migration contract for a prior-format feedback candidate", async () => {
-    await using project = await memoryProject()
-    const sourceDirectory = path.join(project.path, "feedback-source")
-    await writeExpertSquadPackage({ directory: sourceDirectory, definition: packageDefinition("2026.08.13.1") })
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        configureTaskIngressRunner(async () => {})
-        const installed = await ExpertSquadPackageManager.importDirectory({
-          projectDirectory: project.path,
-          sourceDirectory,
-          installationScope: "project",
-        })
-        const task = await createTask({
-          namespace: "evolution-test", id: SQUAD_ID, version: "2026.08.13.1", packageDigest: installed.after.packageDigest,
-        })
-        const prefix = `feedback-revision\0${task.taskID}\0`
-        const deterministic = Identifier.deterministic
-        const legacyIssuer = spyOn(Identifier, "deterministic").mockImplementation((kind, material) =>
-          kind === "artifact" && material.startsWith(prefix)
-            ? `art_feedback_revision_${createHash("sha256").update(material.slice(prefix.length)).digest("hex")}`
-            : deterministic(kind, material),
-        )
-        let artifactID: string
-        try {
-          const revision = await reviseInstalledExpertSquadFromFeedback({
-            taskID: task.taskID,
-            sessionID: task.session.id,
-            request: {
-              target_squad_id: SQUAD_ID, feedback: FEEDBACK, source_read_refs: [],
-              hypothesis: "Use tables and charts to show the requested evidence.",
-              edits: [exactEdit(PROMPT_PATH, BASELINE_PROMPT, REVISED_PROMPT)],
-            },
-          })
-          artifactID = revision.locator.artifact_id
-        } finally {
-          legacyIssuer.mockRestore()
-        }
-        await Database.awaitEffectIdle(30_000)
-        Database.close()
-        let observed: unknown
-        try {
-          Database.Client()
-        } catch (error) {
-          observed = error
-        }
-        try {
-          expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
-            code: "DATA_MIGRATION_REQUIRED",
-            operation: "Database.Client.dataIntegrity.compactArtifactIdentity",
-            message: expect.stringContaining(artifactID),
-          })
-        } finally {
-          await Database.resetFiles(Database.Path())
-          Database.Client()
-        }
-      },
-    })
-  }, 60_000)
-
   test("derives the next daily revision so the author never restates the version", () => {
     const noon = Date.UTC(2026, 7, 18, 12)
     expect(nextExpertSquadVersion({ current: "2026.08.13.1", now: noon })).toBe("2026.08.18.1")

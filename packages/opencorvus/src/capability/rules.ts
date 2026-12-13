@@ -75,20 +75,14 @@ export namespace CapabilityRules {
     return Wildcard.match(permission, rule.permission) && Wildcard.match(pattern, rule.pattern)
   }
 
-  const EDIT_TOOLS = new Set(["edit", "write", "patch", "apply_patch", "multiedit"])
+  const EDIT_TOOLS = new Set(["edit", "write", "apply_patch"])
 
   /**
    * The permission a Tool ID draws on; identity for every other subject.
    *
-   * `Config.Permission` has one `edit` key and no `write` / `patch` /
-   * `multiedit` keys, so those three Tools can only ever be denied through
-   * `edit`. The mapping used to live inside `disabled` alone, which meant
-   * `{ edit: "deny" }` produced opposite verdicts depending on who asked:
-   * `disabled(["write"])` denied, while `evaluate("write", "*")` — the form
-   * `tool/execution-surface.ts` and `skill/eligibility.ts` call, and the one
-   * that actually removes a Tool from the model-visible table — matched no
-   * rule and fell back to allow. It belongs in the single matching entry
-   * point so every caller asks the same question.
+   * `Config.Permission` has one `edit` key covering file mutation tools
+   * (`edit`, `write`, `apply_patch`), so every caller asks the same single
+   * entry point rather than diverging between `disabled` and `evaluate`.
    */
   function permissionSubject(subject: string): string {
     return EDIT_TOOLS.has(subject) ? "edit" : subject

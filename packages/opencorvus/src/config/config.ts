@@ -101,29 +101,6 @@ export namespace Config {
   }
 
   const CONFIG_SCHEMA_URL = "https://opencorvus.ai/config.json"
-  const LEGACY_PERMISSION_FIELDS = ["permission", "tool_permissions"] as const
-
-  function legacyPermissionFields(input: unknown) {
-    if (!input || typeof input !== "object" || Array.isArray(input)) return []
-    return LEGACY_PERMISSION_FIELDS.filter((key) => Object.prototype.hasOwnProperty.call(input, key))
-  }
-
-  export type LegacyPermissionMigration = Readonly<{
-    sourceFields: readonly ("permission" | "tool_permissions")[]
-    permissionMode: "full_access" | "workspace_auto" | "ask"
-    reason: "all_allow" | "restricted_or_mixed" | "explicit_mode"
-  }>
-
-  function legacyPermissionActions(value: unknown, path: string): ("allow" | "ask" | "deny")[] {
-    if (value === undefined) return []
-    if (value === "allow" || value === "ask" || value === "deny") return [value]
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error(`Legacy permission configuration at ${path} is malformed`)
-    }
-    return Object.entries(value as Record<string, unknown>).flatMap(([key, item]) =>
-      legacyPermissionActions(item, `${path}.${key}`),
-    )
-  }
 
   export type LegacyConversationCapabilitiesMigration = {
     agents: ("chat" | "work")[]
@@ -179,54 +156,6 @@ export namespace Config {
         primary_assistant_capabilities: nextCaps,
       },
       migration: { agents: migratedAgents },
-    }
-  }
-
-  /** One-time cutover transform. Callers must persist the returned canonical object. */
-  export function migrateLegacyPermissionConfig(input: unknown): {
-    config: unknown
-    migration?: LegacyPermissionMigration
-  } {
-    if (!input || typeof input !== "object" || Array.isArray(input)) return { config: input }
-    const source = input as Record<string, unknown>
-    const sourceFields = legacyPermissionFields(source)
-    if (sourceFields.length === 0) return { config: input }
-    const explicit = source.permission_mode
-    if (explicit !== undefined && explicit !== "full_access" && explicit !== "workspace_auto" && explicit !== "ask") {
-      throw new Error("permission_mode must be full_access, workspace_auto, or ask")
-    }
-    const actions = sourceFields.flatMap((field) => legacyPermissionActions(source[field], field))
-    const permissionMode: "full_access" | "workspace_auto" | "ask" =
-      explicit === "full_access" || explicit === "workspace_auto" || explicit === "ask"
-        ? explicit
-        : actions.every((action) => action === "allow")
-          ? "full_access"
-          : "ask"
-    const migration: LegacyPermissionMigration = {
-      sourceFields,
-      permissionMode,
-      reason:
-        explicit !== undefined
-          ? ("explicit_mode" as const)
-          : actions.every((action) => action === "allow")
-            ? ("all_allow" as const)
-            : ("restricted_or_mixed" as const),
-    }
-    const config: Record<string, unknown> = {
-      ...source,
-      permission_mode: permissionMode,
-      permission_migration: {
-        version: 1,
-        source_fields: [...sourceFields],
-        permission_mode: permissionMode,
-        reason: migration.reason,
-      },
-    }
-    delete config.permission
-    delete config.tool_permissions
-    return {
-      config,
-      migration,
     }
   }
 
@@ -1851,16 +1780,6 @@ export namespace Config {
         ])
         .optional()
         .describe("On-demand Language Server Protocol (LSP) configuration for code intelligence and post-edit diagnostics."),
-      permission_migration: z
-        .object({
-          version: z.literal(1),
-          source_fields: z.array(z.enum(["permission", "tool_permissions"])).min(1),
-          permission_mode: z.enum(["full_access", "workspace_auto", "ask"]),
-          reason: z.enum(["all_allow", "restricted_or_mixed", "explicit_mode"]),
-        })
-        .strict()
-        .optional()
-        .describe("Durable, idempotent audit record for the one-time legacy permission configuration cutover."),
       terminal: Terminal.optional().describe("Server-owned Overlay terminal configuration."),
       compaction: z
         .object({
@@ -2156,15 +2075,14 @@ export namespace Config {
       "path" in options ? options.path : { source: options.source, dir: options.dir },
     )
 
-    const legacy = migrateLegacyPermissionConfig(data)
-    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(legacy.config)
-    if ((legacy.migration || legacyCaps.migration) && "path" in options && loadOptions?.persistMigrations !== false) {
-      await ensurePermissionMigration(options.path)
+    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(data)
+    assertProjectOwnedConfigSource(legacyCaps.config, source, loadOptions)
+    if (legacyCaps.migration && "path" in options && loadOptions?.persistMigrations !== false) {
+      await ensureCanonicalConfigMigration(options.path)
     }
 
     // Parse this exact snapshot, even if its migration just changed the file.
     // The enclosing source-revision check reloads any changed generation.
-    assertProjectOwnedConfigSource(legacyCaps.config, source, loadOptions)
     return parseSourceLayer(legacyCaps.config, source, loadOptions?.base)
   }
   export const { JsonError, InvalidError } = ConfigPaths
@@ -2885,47 +2803,23 @@ export namespace Config {
   }
 
   function parseConfig(text: string, filepath: string): Source {
-    const afterPerm = migrateLegacyPermissionConfig(parseConfigData(text, filepath)).config
-    return migrateLegacyConversationCapabilitiesConfig(afterPerm).config as Source
+    return migrateLegacyConversationCapabilitiesConfig(parseConfigData(text, filepath)).config as Source
   }
 
-  async function migratePermissionText(text: string, filepath: string) {
+  async function migrateCanonicalConfigText(text: string, filepath: string) {
     const parsed = await ConfigPaths.parseText(text, filepath)
-    const legacy = migrateLegacyPermissionConfig(parsed)
-    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(legacy.config)
-    if (!legacy.migration && !legacyCaps.migration) return { text, source: legacyCaps.config }
+    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(parsed)
+    if (!legacyCaps.migration) return { text, source: legacyCaps.config }
     const canonical = legacyCaps.config as Record<string, unknown>
-    let updated = text
-    if (legacy.migration) {
-      for (const field of ["permission_mode", "permission_migration"] as const) {
-        updated = applyEdits(
-          updated,
-          modify(updated, [field], canonical[field], {
-            formattingOptions: { insertSpaces: true, tabSize: 2 },
-          }),
-        )
-      }
-      for (const field of legacy.migration.sourceFields) {
-        updated = applyEdits(
-          updated,
-          modify(updated, [field], undefined, {
-            formattingOptions: { insertSpaces: true, tabSize: 2 },
-          }),
-        )
-      }
-    }
-    if (legacyCaps.migration) {
-      updated = applyEdits(
-        updated,
-        modify(updated, ["primary_assistant_capabilities"], canonical.primary_assistant_capabilities, {
-          formattingOptions: { insertSpaces: true, tabSize: 2 },
-        }),
-      )
-    }
+    const updated = applyEdits(
+      text,
+      modify(text, ["primary_assistant_capabilities"], canonical.primary_assistant_capabilities, {
+        formattingOptions: { insertSpaces: true, tabSize: 2 },
+      }),
+    )
     return {
       text: updated,
       source: legacyCaps.config,
-      migration: legacy.migration,
       capabilityMigration: legacyCaps.migration,
     }
   }
@@ -2983,7 +2877,7 @@ export namespace Config {
   type ConfigFileOwner = { key: string; active: boolean; parent?: ConfigFileOwner }
   const configFileOwner = new AsyncLocalStorage<ConfigFileOwner | undefined>()
 
-  async function ensurePermissionMigration(filepath: string) {
+  async function ensureCanonicalConfigMigration(filepath: string) {
     const key = Filesystem.normalizeForCompare(filepath)
     for (let owner = configFileOwner.getStore(); owner; owner = owner.parent) {
       if (owner.active && owner.key === key) return
@@ -3020,23 +2914,13 @@ export namespace Config {
               // substitution. Reader-triggered migration has the reader's
               // expanded syntax contract, including unquoted env values.
               if (sourceSyntax === "literal") parseConfigData(current, filepath)
-              const migrated = await migratePermissionText(current, filepath)
-              if (migrated.migration || migrated.capabilityMigration) {
+              const migrated = await migrateCanonicalConfigText(current, filepath)
+              if (migrated.capabilityMigration) {
                 await Filesystem.writeAtomic(filepath, migrated.text)
-                if (migrated.migration) {
-                  log.info("legacy permission configuration migrated", {
-                    source: filepath,
-                    sourceFields: migrated.migration.sourceFields,
-                    permissionMode: migrated.migration.permissionMode,
-                    reason: migrated.migration.reason,
-                  })
-                }
-                if (migrated.capabilityMigration) {
-                  log.info("legacy conversation capabilities configuration migrated", {
-                    source: filepath,
-                    agents: migrated.capabilityMigration.agents,
-                  })
-                }
+                log.info("legacy conversation capabilities configuration migrated", {
+                  source: filepath,
+                  agents: migrated.capabilityMigration.agents,
+                })
               }
             }
             return await run()
@@ -3082,7 +2966,7 @@ export namespace Config {
           )[literalField]
       const prepare = async (text: string) => {
         // The projected source drives both the text migration and runtime settlement.
-        const candidate = await migratePermissionText(text, filepath).catch((cause) => {
+        const candidate = await migrateCanonicalConfigText(text, filepath).catch((cause) => {
           if (literalField !== undefined) throw new LiteralPatchProjectionError({ cause })
           throw cause
         })

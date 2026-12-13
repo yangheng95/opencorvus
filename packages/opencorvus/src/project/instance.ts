@@ -219,22 +219,6 @@ function createDiscoveredCacheEntry(directory: string, key: string): CacheEntry 
     created.projectID = project.id
     settleIdentity()
     assertEntryProjectAdmissionOpen(created)
-    const legacy = (
-      await Promise.all(
-        ProjectRuntimePaths.legacyRuntimeRelativePaths.map(async (relative) => ({
-          relative,
-          exists: await Filesystem.exists(path.join(project.worktree, ...relative.split("/"))),
-        })),
-      )
-    )
-      .filter((candidate) => candidate.exists)
-      .map((candidate) => candidate.relative)
-    if (legacy.length > 0) {
-      throw new Error(
-        `Legacy OpenCorvus runtime paths exist under ${project.worktree}: ${legacy.join(", ")}. ` +
-          `Move or delete these runtime directories before starting; new task/session state lives under ${ProjectRuntimePaths.relativeRuntimeRoot()}.`,
-      )
-    }
     return refreshedContext(directory, { project, sandbox, generation })
   }).catch((error) => {
     settleIdentity()

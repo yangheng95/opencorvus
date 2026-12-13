@@ -15,10 +15,10 @@ export function openBrowserRecord<RecordValue>(options: {
   name: string
   store: string
   key: string
-  migration: { read: () => RecordValue; retire: () => void }
+  initialValue: () => RecordValue
   upgrade?: { version: number; migrate: (records: RecordValue) => RecordValue }
 }): Promise<BrowserRecord<RecordValue>> {
-  const { name, store, key, migration, upgrade } = options
+  const { name, store, key, initialValue, upgrade } = options
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(name, upgrade?.version ?? 1)
     request.onupgradeneeded = ({ oldVersion }) => {
@@ -30,7 +30,7 @@ export function openBrowserRecord<RecordValue>(options: {
         const objectStore = oldVersion === 0
           ? request.result.createObjectStore(store)
           : request.transaction!.objectStore(store)
-        const writeMigrated = (read: () => RecordValue) => {
+        const writeInitial = (read: () => RecordValue) => {
           try {
             const records = read()
             objectStore.put(upgrade ? upgrade.migrate(records) : records, key)
@@ -39,10 +39,10 @@ export function openBrowserRecord<RecordValue>(options: {
           }
         }
         if (oldVersion === 0) {
-          writeMigrated(migration.read)
+          writeInitial(initialValue)
         } else {
           const read = objectStore.get(key)
-          read.onsuccess = () => writeMigrated(() => read.result)
+          read.onsuccess = () => writeInitial(() => read.result)
         }
       } catch (error) {
         abort(error)
@@ -52,7 +52,6 @@ export function openBrowserRecord<RecordValue>(options: {
     request.onsuccess = () => {
       const database = request.result
       database.onversionchange = () => database.close()
-      migration.retire()
       resolve({
         read: () => readBrowserRecord(database, store, key),
         write: (mutate) => writeBrowserRecord(database, store, key, mutate),

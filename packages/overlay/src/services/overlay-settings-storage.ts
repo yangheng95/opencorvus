@@ -1,5 +1,4 @@
 import {
-  OVERLAY_SETTINGS_STORAGE_KEY,
   parsePersistedOverlaySettings,
   replaceProjectComposerIntent,
   type PersistedOverlaySettings,
@@ -8,38 +7,15 @@ import { joinServerBaseUrl, type OverlaySettingsField, type ProjectComposerInten
 import { openBrowserRecord, type BrowserRecord } from "./browser-record-storage"
 import { t } from "../utils/i18n"
 
-export const BROWSER_OVERLAY_SETTINGS_KEY = OVERLAY_SETTINGS_STORAGE_KEY
-
-function requireStorage(): Storage {
-  const value = (globalThis as any).window?.localStorage ?? (globalThis as any).localStorage
-  if (!value) throw new Error("browser overlay settings storage is unavailable")
-  return value as Storage
-}
-
-function readLegacySettings(): PersistedOverlaySettings | null {
-  const text = requireStorage().getItem(BROWSER_OVERLAY_SETTINGS_KEY)
-  if (text === null) return null
-  return parsePersistedOverlaySettings(JSON.parse(text))
-}
-
 let settingsRecord: Promise<BrowserRecord<PersistedOverlaySettings | null>> | undefined
 
 function browserSettingsRecord(): Promise<BrowserRecord<PersistedOverlaySettings | null>> {
   if (settingsRecord) return settingsRecord
-  const opening = openBrowserRecord({
+  const opening = openBrowserRecord<PersistedOverlaySettings | null>({
     name: "opencorvus-settings",
     store: "settings",
     key: "overlay",
-    migration: {
-      read: readLegacySettings,
-      retire: () => {
-        try {
-          requireStorage().removeItem(BROWSER_OVERLAY_SETTINGS_KEY)
-        } catch (error) {
-          console.warn("[settings] could not remove the migrated browser settings entry", error)
-        }
-      },
-    },
+    initialValue: () => null,
   })
   settingsRecord = opening
   void opening.catch(() => {

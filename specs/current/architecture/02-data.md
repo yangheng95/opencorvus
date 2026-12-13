@@ -271,8 +271,6 @@ Git template、子进程和第三方临时写入均在该树内嵌套，结束�
 
 项目级 `session-diffs` 保存同一会话的历史比较，公开会话和差异端点统一通过
 `SessionSummary` 读取。当前文件为版本 2 容器，每条比较包含文本、二进制或未知的证据分类。
-旧数组首次读取时在同一路径加锁并原子升级，保留前后正文、状态、计数及原有额外字段，
-比较分类记为未知。迁移与当前写入共用同一锁，重读后升级以保留并发写入的新证据。
 无法识别的版本和无效数据保留原文件并反馈读取错误。
 
 运行时不得扫描、读取或复制历史 XDG（Cross-Desktop Group，跨桌面规范组织）、AppData
@@ -330,45 +328,41 @@ kind 或 subject 独立推进。队列不改变 immutable phase、terminal recei
 `src/id/id.ts` 的默认新签发路径为每个 canonical identity family 生成总长度不超过 24 个字符的
 标识；读取或重放历史 caller-supplied 标识仍保持原值。需要稳定重放的业务身份只能在它的存储
 迁移或明确 epoch 边界内切换到紧凑派生键。完整 SHA-256 继续保存在其所属 payload、目录或完整性
-列中，作为字节相等和防冲突事实；紧凑业务 ID 不是截断后冒充的密码学摘要。Project ID 由完整
-normalized repository identity material 经 `Identifier.deterministic("project", material)` 生成不超过
-24 字符的 `prj_*` 身份；包含旧 expanded Project primary key 的 pre-release Database 在 bootstrap
-返回 `DATA_MIGRATION_REQUIRED`，不创建第二个 Project。Task wait 由 exact Tool Part 确定性派生一个 native
-Task-control registration identity；due ingress 与该 wait 的 `due_ingress_accepted` settlement 在同一事务提交，
-因此 restart 只重放一个 durable ingress。Automation `cal_*` fire identity 只属于 Session delay、recurring 与
-manual Automation occurrence，不再承担 Task wait 业务身份。其他手工或
-caller-supplied 新落盘身份尚未迁入该默认签发面，属于后续迁移契约。Project Memory 的 pending
-user-input file/chunk 与 Project `MEMORY.MD` envelope file/chunk 分别使用 domain-separated 的 compact
-`memory` / `memchunk` identity；完整 Project、occurrence、content 和 provenance 仍在关系与 payload 中。
-包含 expanded Project Memory file 或 chunk primary key 的 pre-release Database 返回 `DATA_MIGRATION_REQUIRED`，不
-双读或原位改写其外键图。Permission request、execution attempt 和 ledger event 分别使用 domain-separated
-deterministic `per_*` identity 与 ordered `per_*` occurrence identity，均不超过 24 字符；policy revision、
-provider digest、scope fingerprint 和 execution-result SHA-256 继续保持完整。Permission ledger/result 中
-任一 prior-epoch expanded identity 或关系镜像会在 bootstrap 返回 `DATA_MIGRATION_REQUIRED`，不会进入恢复重放。
-Scheduler delivery 的 protocol event/inbox 与目标 Message/Part/Session-control 五个 occurrence identity 由同一
-invocation 分别 domain-separate 后确定性派生，全部不超过 24 字符。event/inbox 在 enqueue transaction 原子
-发行；目标 Message/Part/Session-control 在后续 materialization transaction 与 inbox settlement 原子提交。
-prior-epoch expanded scheduler occurrence graph 会在 bootstrap 返回 `DATA_MIGRATION_REQUIRED`，不允许跨 epoch
-拼接 replay。
-Orchestrator 的 terminal lifecycle/infrastructure wake 使用同一 wake identity 分别 domain-separate 派生 compact
-Message/Part identity；完整 wake/fact provenance 保留在 Message extra 与 Part metadata。旧 expanded control
-Message/Part graph 在 bootstrap 返回 `DATA_MIGRATION_REQUIRED`，compact identity 被不同语义占用时返回 typed conflict。
-Mission terminal caller receipt 使用 Mission Session identity 分别 domain-separate 派生 compact Message/Part；caller、
-Mission、terminal reason 与正式 receipt pointer 继续在同一事务持久化。旧 expanded receipt graph 在 bootstrap 返回
-`DATA_MIGRATION_REQUIRED`，不同语义占用 compact Message/Part 时在通用 Session upsert 前返回 typed conflict。
+列中，作为字节相等和防冲突事实；紧凑业务 ID 不是截断后冒充的密码学摘要。前 `OCV2` 纪元数据库
+（`application_id = 0`）已在开库阶段整体归档并按当前 `OCV2` 基线重建，不再保留启动期的逐表
+expanded-ID 扫描。Project ID 由完整 normalized repository identity material 经
+`Identifier.deterministic("project", material)` 生成不超过 24 字符的 `prj_*` 身份。Task wait 由
+exact Tool Part 确定性派生一个 native Task-control registration identity；due ingress 与该 wait 的
+`due_ingress_accepted` settlement 在同一事务提交，因此 restart 只重放一个 durable ingress。
+Automation `cal_*` fire identity 只属于 Session delay、recurring 与 manual Automation occurrence，
+不再承担 Task wait 业务身份。其他手工或 caller-supplied 新落盘身份尚未迁入该默认签发面，属于
+后续迁移契约。Project Memory 的 pending user-input file/chunk 与 Project `MEMORY.MD` envelope
+file/chunk 分别使用 domain-separated 的 compact `memory` / `memchunk` identity；完整 Project、
+occurrence、content 和 provenance 仍在关系与 payload 中。Permission request、execution attempt
+和 ledger event 分别使用 domain-separated deterministic `per_*` identity 与 ordered `per_*` occurrence
+identity，均不超过 24 字符；policy revision、provider digest、scope fingerprint 和
+execution-result SHA-256 继续保持完整。Scheduler delivery 的 protocol event/inbox 与目标
+Message/Part/Session-control 五个 occurrence identity 由同一 invocation 分别 domain-separate 后
+确定性派生，全部不超过 24 字符。event/inbox 在 enqueue transaction 原子发行；目标
+Message/Part/Session-control 在后续 materialization transaction 与 inbox settlement 原子提交。
+Orchestrator 的 terminal lifecycle/infrastructure wake 使用同一 wake identity 分别 domain-separate
+派生 compact Message/Part identity；完整 wake/fact provenance 保留在 Message extra 与 Part
+metadata，compact identity 被不同语义占用时返回 typed conflict。Mission terminal caller receipt
+使用 Mission Session identity 分别 domain-separate 派生 compact Message/Part；caller、Mission、
+terminal reason 与正式 receipt pointer 继续在同一事务持久化，不同语义占用 compact Message/Part
+时在通用 Session upsert 前返回 typed conflict。
 
 Build terminal observation 与 Evolution mutation receipt 使用同一 `Identifier.deterministic` Artifact
 生成器，业务 ID 最长 24 字符。Build 使用 Task/dispatch occurrence，Evolution 使用完整授权、目标修订与证据
-摘要作为 domain-separated 输入；完整 SHA-256 继续保存在事实和精确 locator 中。旧 expanded Build publication、
-尚未 publication 的 cleanup owner 或 Evolution receipt 在 bootstrap 返回 `DATA_MIGRATION_REQUIRED`。
-Evolution 重放按完整 receipt identity 验证后才执行 Manager reconcile；不同语义占用同一短 ID 返回
+摘要作为 domain-separated 输入；完整 SHA-256 继续保存在事实和精确 locator 中。Evolution 重放按完整
+receipt identity 验证后才执行 Manager reconcile；不同语义占用同一短 ID 返回
 `EvolutionMutationReceiptIdentityConflictError`，不增加 alias store 或双读。
 
 反馈修订 candidate 使用 Task 与完整 envelope 派生 compact Artifact ID，完整 package/payload digest
 保留；同 ID 的 Task、kind 或 envelope 冲突返回 `FeedbackRevisionIdentityConflictError`。
-旧 expanded candidate 由既有 compact Artifact bootstrap admission 拒绝。Goal Workload publication
-使用 Task/dispatch 派生 compact Artifact ID，publisher、store 与启动关系完整性校验复用同一生成器；
-旧 expanded Workload 由既有 `goalWorkloadCoverage` 启动校验返回 `DATA_INTEGRITY_ERROR`，不增设第二套检查。
+Goal Workload publication 使用 Task/dispatch 派生 compact Artifact ID，publisher、store 与启动关系
+完整性校验复用同一生成器；损坏的 Workload 由 `goalWorkloadCoverage` 启动校验返回
+`DATA_INTEGRITY_ERROR`，不增设第二套检查。
 
 所有表定义在 `src/engine/engine.sql.ts`，命名前缀 `engine_`（历史文档里的
 `orchestrator_*` 已全部重命名为 `engine_*`）。旧的多张过程表已合并为单一

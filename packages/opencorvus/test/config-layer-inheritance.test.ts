@@ -299,19 +299,6 @@ describe.serial("declared configuration layers and effective defaults", () => {
     })
   })
 
-  test("legacy explicit permission migration remains an authored source decision", async () => {
-    await using project = await memoryProject()
-    await source(project.path, { permission: "allow", username: "legacy-public" })
-    const config = await Config.snapshotForProject(project.path)
-    expect(selected(config)).toEqual({ profile: "base", mode: "full_access" })
-    expect(config.permission_migration).toEqual({
-      version: 1,
-      source_fields: ["permission"],
-      permission_mode: "full_access",
-      reason: "all_allow",
-    })
-  })
-
   test("Skill path installation, policy update and removal preserve the canonical source contract", async () => {
     await using project = await memoryProject()
     const skillPath = path.join(project.path, "public-skill")

@@ -15,7 +15,7 @@ import {
 } from "../../src/memory/project-memory"
 import { Memory } from "../../src/memory"
 import { MemoryChunkTable, MemoryFileTable } from "../../src/memory/memory.sql"
-import { Database, DatabaseUnavailableError, eq } from "../../src/storage/db"
+import { Database, eq } from "../../src/storage/db"
 import type { Message } from "../../src/session/message"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { MemoryTool } from "../../src/tool/memory"
@@ -395,61 +395,6 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
       },
     })
   })
-
-  for (const legacyKind of ["file", "chunk"] as const) test(`reports a typed data migration requirement for an expanded Project Memory ${legacyKind} identity`, async () => {
-      await using project = await memoryProject()
-      await Instance.provide({
-        directory: project.path,
-        fn: async () => {
-          const now = Date.now()
-          const legacyFileID = legacyKind === "file" ? `mem_user_${"a".repeat(64)}` : Identifier.ascending("memory")
-          const legacyChunkID = `mck_user_${"b".repeat(64)}`
-          Database.use((db) => {
-            db.insert(MemoryFileTable)
-              .values({
-                id: legacyFileID,
-                project_id: Instance.project.id,
-                title: "Legacy Project Memory",
-                source: "user",
-                kind: "user_message",
-                importance: 100,
-                confidence: 100,
-                time_created: now,
-                time_updated: now,
-              })
-              .run()
-            if (legacyKind === "chunk") {
-              db.insert(MemoryChunkTable)
-                .values({
-                  id: legacyChunkID,
-                  file_id: legacyFileID,
-                  project_id: Instance.project.id,
-                  content: "{}",
-                  token_count: 1,
-                  time_created: now,
-                  time_updated: now,
-                })
-                .run()
-            }
-          })
-          await Database.awaitEffectIdle(30_000)
-          Database.close()
-
-          let observed: unknown
-          try {
-            Database.Client()
-          } catch (error) {
-            observed = error
-          }
-          expect(DatabaseUnavailableError.isInstance(observed) ? observed.data : undefined).toMatchObject({
-            code: "DATA_MIGRATION_REQUIRED",
-            operation: "Database.Client.dataIntegrity.compactProjectMemoryIdentity",
-          })
-          await Database.resetFiles(Database.Path())
-          Database.Client()
-        },
-      })
-  }, 60_000)
 
   test("keeps general Memory outside the Project Memory identity epoch", async () => {
     await using project = await memoryProject()

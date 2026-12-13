@@ -1306,8 +1306,6 @@ export const OVERLAY_THEME_IDS = ["dark", "light", "system"] as const
 
 export type OverlayThemeID = (typeof OVERLAY_THEME_IDS)[number]
 
-export const OVERLAY_SETTINGS_STORAGE_KEY = "oc_settings"
-
 export const WORK_LEDGER_ORGANIZATIONS = ["by-project", "one-list"] as const
 export type WorkLedgerOrganization = (typeof WORK_LEDGER_ORGANIZATIONS)[number]
 

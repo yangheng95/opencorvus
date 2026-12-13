@@ -143,21 +143,7 @@ export namespace McpAuth {
     revision: z.string().optional(),
     runtimeDefinition: RuntimeDefinition.optional(),
   })
-  const LegacyCredentialArchive = CredentialEntry.pick({
-    tokens: true,
-    clientInfo: true,
-    tokenClientInfo: true,
-    staticCredential: true,
-    stagedStaticCredential: true,
-    serverUrl: true,
-    credentialIdentity: true,
-    clientCallbackGeneration: true,
-    clientCallbackRedirectUrl: true,
-  })
-  export const Entry = CredentialEntry.extend({
-    legacyOwnerRetired: z.literal(true).optional(),
-    legacyCredentialArchive: LegacyCredentialArchive.optional(),
-  })
+  export const Entry = CredentialEntry
   export type Entry = z.infer<typeof Entry>
 
   function filepath() {
@@ -261,12 +247,6 @@ export namespace McpAuth {
     const separator = authKey.indexOf(":", SCOPED_KEY_VERSION.length)
     if (separator <= SCOPED_KEY_VERSION.length) return undefined
     return { projectID: authKey.slice(SCOPED_KEY_VERSION.length, separator), mcpName: authKey.slice(separator + 1) }
-  }
-
-  function parseLegacyScopedKey(authKey: string): { projectID: string; mcpName: string } | undefined {
-    const separator = authKey.indexOf(":")
-    if (separator <= 0 || separator === authKey.length - 1) return undefined
-    return { projectID: authKey.slice(0, separator), mcpName: authKey.slice(separator + 1) }
   }
 
   function isMissingAuthFileError(error: unknown): boolean {
@@ -413,73 +393,9 @@ export namespace McpAuth {
       revision: _revision,
       runtimeDefinition: _runtimeDefinition,
       oauthCallbackTerminals: _oauthCallbackTerminals,
-      legacyOwnerRetired: _legacyOwnerRetired,
       ...material
     } = entry
     return Object.values(material).some((value) => value !== undefined)
-  }
-
-  type ScopedCredentialDefinition = { mcpName: string; serverUrl: string; credentialIdentity: string }
-
-  function matchesCredentialBinding(
-    stored: Pick<Entry, "serverUrl" | "credentialIdentity">,
-    definition: ScopedCredentialDefinition,
-  ): boolean {
-    return stored.serverUrl === definition.serverUrl && stored.credentialIdentity === definition.credentialIdentity
-  }
-
-  export async function migrateProjectNames(
-    projectID: string,
-    definitions: readonly ScopedCredentialDefinition[],
-    assertAdmission: () => Promise<void>,
-  ): Promise<void> {
-    const legacyEntries = (data: Record<string, Entry>) =>
-      Object.entries(data).flatMap(([authKey, entry]) => {
-        const scope = parseLegacyScopedKey(authKey)
-        if (scope?.projectID !== projectID || entry.legacyOwnerRetired) return []
-        return [{ authKey, entry, normalizedName: scope.mcpName }]
-      })
-    if (!legacyEntries(await all()).length) return
-    for (let attempt = 0; attempt < EXACT_MUTATION_ATTEMPTS; attempt += 1) {
-      await waitForExactMutationRetry(attempt)
-      try {
-        await mutate(async () => {
-          await assertAdmission()
-          const data = await all()
-          const entries = legacyEntries(data)
-          if (!entries.length) return
-          const now = Date.now()
-          for (const { authKey, entry, normalizedName } of entries) {
-            const { stagedStaticCredential, ...active } = entry
-            const hasActiveMaterial = hasCredentialOrFlowMaterial(active)
-            const matches = definitions.filter((definition) =>
-              definition.mcpName.trim() === normalizedName &&
-              (!hasActiveMaterial || matchesCredentialBinding(active, definition)) &&
-              (!stagedStaticCredential || matchesCredentialBinding(stagedStaticCredential, definition)),
-            )
-            const targetKey = matches.length === 1 ? scopedKey({ projectID, mcpName: matches[0].mcpName }) : undefined
-            if (targetKey && !Object.hasOwn(data, targetKey)) {
-              data[targetKey] = entry
-              delete data[authKey]
-              continue
-            }
-            const archive = LegacyCredentialArchive.parse(entry)
-            terminalizeActiveFlow(entry, now, "revoked")
-            data[authKey] = {
-              legacyOwnerRetired: true,
-              ...(Object.keys(archive).length ? { legacyCredentialArchive: archive } : {}),
-              oauthCallbackTerminals: retainCallbackTerminals(entry, now),
-              revision: crypto.randomUUID(),
-            }
-          }
-          await Filesystem.writeAtomic(filepath(), JSON.stringify(data, null, 2), 0o600)
-        })
-        return
-      } catch (error) {
-        if (!legacyEntries(await all()).length) return
-        if (attempt === EXACT_MUTATION_ATTEMPTS - 1) throw error
-      }
-    }
   }
 
   export async function set(
@@ -586,7 +502,7 @@ export namespace McpAuth {
           await afterProjectRemovalReadForTest?.()
           const now = Date.now()
           for (const [authKey, current] of Object.entries(data)) {
-            const scope = parseScopedKey(authKey) ?? parseLegacyScopedKey(authKey)
+            const scope = parseScopedKey(authKey)
             if (scope?.projectID !== projectID) continue
             const entry = structuredClone(current)
             terminalizeActiveFlow(entry, now, "revoked")
@@ -598,7 +514,6 @@ export namespace McpAuth {
             data[authKey] = Entry.parse({
               oauthCallbackTerminals: terminals,
               revision: crypto.randomUUID(),
-              ...(parseLegacyScopedKey(authKey) ? { legacyOwnerRetired: true } : {}),
             })
           }
           await Filesystem.writeAtomic(filepath(), JSON.stringify(data, null, 2), 0o600)
@@ -619,7 +534,7 @@ export namespace McpAuth {
         }
         const residue = Object.entries(current).some(
           ([authKey, entry]) =>
-            (parseScopedKey(authKey) ?? parseLegacyScopedKey(authKey))?.projectID === projectID &&
+            parseScopedKey(authKey)?.projectID === projectID &&
             hasCredentialOrFlowMaterial(entry),
         )
         if (!residue) return
@@ -1203,8 +1118,7 @@ export namespace McpAuth {
             ? ("finishing" as const)
             : undefined
       if (!phase || entry.callbackGeneration !== callbackGeneration) continue
-      // The legacy key can only route to the Project that will migrate it.
-      const scope = parseScopedKey(authKey) ?? parseLegacyScopedKey(authKey)
+      const scope = parseScopedKey(authKey)
       if (!scope) continue
       return { authKey, projectID: scope.projectID, phase, entry }
     }
@@ -1225,7 +1139,7 @@ export namespace McpAuth {
     for (const [authKey, entry] of Object.entries(await all())) {
       const terminal = entry.oauthCallbackTerminals?.[oauthState]
       if (!terminal || terminal.callbackGeneration !== callbackGeneration) continue
-      if (parseScopedKey(authKey) || parseLegacyScopedKey(authKey)) return terminal
+      if (parseScopedKey(authKey)) return terminal
     }
     return undefined
   }

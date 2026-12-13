@@ -250,49 +250,6 @@ async function nextRequest(run: () => Promise<unknown>) {
 }
 
 describe("two-mode permission authority", () => {
-  test("one-time legacy permission config migration emits the canonical Full access or Ask me choice", () => {
-    expect(Config.migrateLegacyPermissionConfig({ permission: "allow" })).toEqual({
-      config: {
-        permission_mode: "full_access",
-        permission_migration: {
-          version: 1,
-          source_fields: ["permission"],
-          permission_mode: "full_access",
-          reason: "all_allow",
-        },
-      },
-      migration: {
-        sourceFields: ["permission"],
-        permissionMode: "full_access",
-        reason: "all_allow",
-      },
-    })
-    expect(
-      Config.migrateLegacyPermissionConfig({
-        permission: { read: "allow", bash: "ask" },
-        tool_permissions: { webfetch: "deny" },
-      }),
-    ).toEqual({
-      config: {
-        permission_mode: "ask",
-        permission_migration: {
-          version: 1,
-          source_fields: ["permission", "tool_permissions"],
-          permission_mode: "ask",
-          reason: "restricted_or_mixed",
-        },
-      },
-      migration: {
-        sourceFields: ["permission", "tool_permissions"],
-        permissionMode: "ask",
-        reason: "restricted_or_mixed",
-      },
-    })
-    expect(() => Config.migrateLegacyPermissionConfig({ permission: { bash: "sometimes" } })).toThrow(
-      "Legacy permission configuration at permission.bash is malformed",
-    )
-  })
-
   test("uses Full access when permission mode is omitted", async () => {
     expect(Config.Info.parse({}).permission_mode).toBe("full_access")
     await using project = await memoryProject()
@@ -329,19 +286,13 @@ describe("two-mode permission authority", () => {
     })
   })
 
-  test("legacy configuration is captured once by the Session permission policy fact", async () => {
+  test("explicit permission_mode configuration is captured once by the Session permission policy fact", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         await Config.updateProjectPatch({
           permission_mode: "full_access",
-          permission_migration: {
-            version: 1,
-            source_fields: ["permission"],
-            permission_mode: "full_access",
-            reason: "all_allow",
-          },
         })
         const session = await Session.create({ kind: "assistant", title: "Migrated permission config" })
         await PermissionAuthority.authorizeAndExecute(invocation(session.id, "migration-first"), async () => "one")

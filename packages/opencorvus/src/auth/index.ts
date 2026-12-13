@@ -102,7 +102,7 @@ export namespace Auth {
     return Object.hasOwn(auth, providerID) ? auth[providerID] : undefined
   }
 
-  async function readEntries(): Promise<{ entries: Record<string, Entry>; legacyKeys: Set<string> }> {
+  async function readEntries(): Promise<Record<string, Entry>> {
     let data: Record<string, unknown>
     try {
       data = await Filesystem.readJson<Record<string, unknown>>(filepath)
@@ -133,8 +133,7 @@ export namespace Auth {
         { cause: file.error },
       )
     }
-    const legacyKeys = new Set<string>()
-    const entries = Object.entries(file.data).reduce(
+    return Object.entries(file.data).reduce(
       (acc, [key, value]) => {
         if (UNSAFE_PROVIDER_KEYS.has(key)) {
           throw new ReadError({
@@ -144,12 +143,7 @@ export namespace Auth {
           })
         }
         const entry = Entry.safeParse(value)
-        if (entry.success) {
-          acc[key] = entry.data
-          return acc
-        }
-        const legacy = Info.safeParse(value)
-        if (!legacy.success) {
+        if (!entry.success) {
           throw new ReadError(
             {
               operation: "read_saved_credentials",
@@ -159,13 +153,11 @@ export namespace Auth {
             { cause: entry.error },
           )
         }
-        legacyKeys.add(key)
-        acc[key] = { generation: crypto.randomUUID(), info: legacy.data }
+        acc[key] = entry.data
         return acc
       },
       Object.create(null) as Record<string, Entry>,
     )
-    return { entries, legacyKeys }
   }
 
   async function writeEntries(entries: Record<string, Entry>): Promise<void> {
@@ -173,7 +165,7 @@ export namespace Auth {
   }
 
   export async function all(): Promise<Record<string, Info>> {
-    const { entries } = await readEntries()
+    const entries = await readEntries()
     return Object.fromEntries(
       Object.entries(entries).flatMap(([key, entry]) => (entry.info ? [[key, entry.info] as const] : [])),
     )
@@ -196,7 +188,7 @@ export namespace Auth {
   export async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
     assertSafeProviderKey(key)
     await mutate(async () => {
-      const { entries } = await readEntries()
+      const entries = await readEntries()
       entries[key] = Entry.parse({ generation, info })
       await writeEntries(entries)
     })
@@ -210,22 +202,21 @@ export namespace Auth {
   export async function observe(key: string): Promise<Observation> {
     assertSafeProviderKey(key)
     return mutate(async () => {
-      const { entries, legacyKeys } = await readEntries()
+      const entries = await readEntries()
       let entry = Object.hasOwn(entries, key) ? entries[key] : undefined
       if (!entry) {
         entry = { generation: crypto.randomUUID() }
         entries[key] = entry
       }
-      if (legacyKeys.size > 0 || !entry.info) await writeEntries(entries)
+      if (!entry.info) await writeEntries(entries)
       return { generation: entry.generation, info: entry.info }
     })
   }
 
-  /** Read the current durable generation without creating or migrating one. */
+  /** Read the current durable generation without creating one. */
   export async function inspect(key: string): Promise<Observation | undefined> {
     if (!key || UNSAFE_PROVIDER_KEYS.has(key)) return undefined
-    const { entries, legacyKeys } = await readEntries()
-    if (legacyKeys.has(key)) return undefined
+    const entries = await readEntries()
     const entry = Object.hasOwn(entries, key) ? entries[key] : undefined
     return entry ? { generation: entry.generation, info: entry.info } : undefined
   }
@@ -239,7 +230,7 @@ export namespace Auth {
   ): Promise<boolean> {
     assertSafeProviderKey(key)
     return mutate(async () => {
-      const { entries } = await readEntries()
+      const entries = await readEntries()
       const current = Object.hasOwn(entries, key) ? entries[key] : undefined
       if (current?.generation !== expectedGeneration) return false
       entries[key] = Entry.parse({ generation, info })
@@ -260,7 +251,7 @@ export namespace Auth {
   ): Promise<void> {
     assertSafeProviderKey(key)
     await mutate(async () => {
-      const { entries } = await readEntries()
+      const entries = await readEntries()
       const latest = Object.hasOwn(entries, key) ? entries[key]?.info : undefined
       if (latest?.type !== "api" || latest.key !== current.key) return
       const updated: Extract<Info, { type: "api" }> = {
@@ -276,7 +267,7 @@ export namespace Auth {
   export async function remove(key: string) {
     assertSafeProviderKey(key)
     await mutate(async () => {
-      const { entries } = await readEntries()
+      const entries = await readEntries()
       entries[key] = { generation: crypto.randomUUID() }
       await writeEntries(entries)
     })

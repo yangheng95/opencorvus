@@ -17,7 +17,6 @@ export type ComposerDraftRecords = Record<string, ComposerDraftEntry>
 type DraftMutationResult<T> = BrowserRecordMutation<ComposerDraftRecords, T>
 type DraftMutation<T> = (records: ComposerDraftRecords) => DraftMutationResult<T>
 
-const LEGACY_DRAFT_STORAGE_KEY = "oc_composer_drafts_v1"
 const DRAFT_CHANNEL_NAME = "opencorvus-composer-drafts"
 export const MAX_COMPOSER_DRAFTS = 120
 
@@ -192,18 +191,6 @@ export function nextComposerDraftRecords(input: {
   return pruneComposerDraftRecords(next, input.maxEntries ?? MAX_COMPOSER_DRAFTS)
 }
 
-function readLegacyDrafts(): ComposerDraftRecords {
-  return pruneComposerDraftRecords(parseComposerDraftRecords(localStorage.getItem(LEGACY_DRAFT_STORAGE_KEY)))
-}
-
-function retireLegacyDrafts(): void {
-  try {
-    localStorage.removeItem(LEGACY_DRAFT_STORAGE_KEY)
-  } catch (err) {
-    console.warn("[composer-draft] could not remove the migrated draft entry", err)
-  }
-}
-
 export const [composerDraftStore, setComposerDraftStore] = createStore<{ drafts: ComposerDraftRecords }>({
   drafts: {},
 })
@@ -247,7 +234,7 @@ export function startComposerDraftStorage(): () => void {
       name: "opencorvus-composer-drafts",
       store: "drafts",
       key: "records",
-      migration: { read: readLegacyDrafts, retire: retireLegacyDrafts },
+      initialValue: () => ({}),
       upgrade: { version: 2, migrate: migrateProjectComposerDrafts },
     }),
   }

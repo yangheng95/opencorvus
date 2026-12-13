@@ -853,15 +853,6 @@ export type Config = {
     server_url: string
   }
   /**
-   * Durable, idempotent audit record for the one-time legacy permission configuration cutover.
-   */
-  permission_migration?: {
-    permission_mode: "full_access" | "workspace_auto" | "ask"
-    reason: "all_allow" | "restricted_or_mixed" | "explicit_mode"
-    source_fields: Array<"permission" | "tool_permissions">
-    version: 1
-  }
-  /**
    * Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.
    */
   permission_mode?: "full_access" | "workspace_auto" | "ask"
@@ -6493,7 +6484,7 @@ export type ToolContextPruningReceipt = {
   providerID: string
   sourceMessageID: string
   timeCreated: number
-  version: 1 | 2
+  version: 2
 }
 
 export type ToolFailureCause = {

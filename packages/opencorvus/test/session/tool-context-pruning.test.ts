@@ -14,10 +14,11 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
-const policy: ToolContextPruning.Policy = { threshold_chars: 64, head_chars: 8, tail_chars: 8 }
+const policy: ToolContextPruning.Policy = { threshold_chars: 300, head_chars: 8, tail_chars: 8 }
 const defaultReplayPolicy: ToolContextPruning.Policy = { threshold_chars: 8192, head_chars: 4096, tail_chars: 1024 }
-const text = "甲🙂".repeat(50)
-const expected = "甲🙂".repeat(4) + ToolContextPruning.MARKER + "甲🙂".repeat(4)
+const text = "甲🙂".repeat(200)
+const markerForText = ToolContextPruning.marker(ToolContextPruning.CURRENT_VERSION, 384, 400)
+const expected = "甲🙂".repeat(4) + markerForText + "甲🙂".repeat(4)
 const model = {
   id: "context-pruning",
   providerID: "test",
@@ -43,7 +44,7 @@ const model = {
 for (const length of [0, 1, 8192]) {
   test(`replay policy preserves the complete ${length}-code-point result at or under threshold`, () => {
     const output = { type: "text" as const, value: "🙂".repeat(length) }
-    expect(ToolContextPruning.project(output, defaultReplayPolicy, 1)).toEqual({
+    expect(ToolContextPruning.project(output, defaultReplayPolicy, ToolContextPruning.CURRENT_VERSION)).toEqual({
       output,
       charsBefore: length,
       charsAfter: length,
@@ -54,10 +55,10 @@ for (const length of [0, 1, 8192]) {
 for (const type of ["text", "error-text"] as const) {
   test(`${type} retains Unicode head and tail with one explicit middle marker`, () => {
     const output = { type, value: text, providerOptions: { test: { marker: "original" } } }
-    expect(ToolContextPruning.project(output, policy, 1)).toEqual({
+    expect(ToolContextPruning.project(output, policy, ToolContextPruning.CURRENT_VERSION)).toEqual({
       output: { ...output, value: expected },
-      charsBefore: 100,
-      charsAfter: 55,
+      charsBefore: 400,
+      charsAfter: 16 + Array.from(markerForText).length,
     })
   })
 }
@@ -66,29 +67,38 @@ test("one shared text budget preserves binary block identity and original block 
   const media = { type: "image-data" as const, data: "original-image", mediaType: "image/png" }
   const output: ToolResultOutput = {
     type: "content",
-    value: [{ type: "text", text: "甲🙂".repeat(25) }, media, { type: "text", text: "AB".repeat(25) }],
+    value: [{ type: "text", text: "甲🙂".repeat(100) }, media, { type: "text", text: "AB".repeat(100) }],
   }
-  const projected = ToolContextPruning.project(output, policy, 1)
+  const projected = ToolContextPruning.project(output, policy, ToolContextPruning.CURRENT_VERSION)
   expect(projected).toEqual({
     output: {
       type: "content",
       value: [
-        { type: "text", text: "甲🙂".repeat(4) + ToolContextPruning.MARKER },
+        { type: "text", text: "甲🙂".repeat(4) + markerForText },
         media,
         { type: "text", text: "AB".repeat(4) },
       ],
     },
-    charsBefore: 100,
-    charsAfter: 55,
+    charsBefore: 400,
+    charsAfter: 16 + Array.from(markerForText).length,
   })
   if (projected.output.type !== "content") throw Error("Expected rich result")
   expect(projected.output.value[1]).toBe(media)
 })
 
 test("zero head and tail retain the explicit compression marker", () => {
+  const zeroMarker = ToolContextPruning.marker(ToolContextPruning.CURRENT_VERSION, 400, 400)
   expect(
-    ToolContextPruning.project({ type: "text", value: text }, { threshold_chars: 64, head_chars: 0, tail_chars: 0 }, 1),
-  ).toEqual({ output: { type: "text", value: ToolContextPruning.MARKER }, charsBefore: 100, charsAfter: 39 })
+    ToolContextPruning.project(
+      { type: "text", value: text },
+      { threshold_chars: 300, head_chars: 0, tail_chars: 0 },
+      ToolContextPruning.CURRENT_VERSION,
+    ),
+  ).toEqual({
+    output: { type: "text", value: zeroMarker },
+    charsBefore: 400,
+    charsAfter: Array.from(zeroMarker).length,
+  })
 })
 
 test("current receipts state the omitted size and how to recover it", () => {
@@ -129,29 +139,34 @@ test("an omitted middle text block is represented by the shared marker between r
     value: [
       { type: "text", text: "HEAD".repeat(5) },
       first,
-      { type: "text", text: "middle".repeat(20) },
+      { type: "text", text: "middle".repeat(60) },
       second,
       { type: "text", text: "TAIL".repeat(5) },
     ],
   }
-  expect(ToolContextPruning.project(output, policy, 1)).toEqual({
+  const middleMarker = ToolContextPruning.marker(ToolContextPruning.CURRENT_VERSION, 384, 400)
+  expect(ToolContextPruning.project(output, policy, ToolContextPruning.CURRENT_VERSION)).toEqual({
     output: {
       type: "content",
       value: [
-        { type: "text", text: "HEADHEAD" + ToolContextPruning.MARKER },
+        { type: "text", text: "HEADHEAD" + middleMarker },
         first,
         second,
         { type: "text", text: "TAILTAIL" },
       ],
     },
-    charsBefore: 160,
-    charsAfter: 55,
+    charsBefore: 400,
+    charsAfter: 16 + Array.from(middleMarker).length,
   })
 })
 
 test("structured JSON remains a complete typed result", () => {
   const output: ToolResultOutput = { type: "json", value: { original: text } }
-  expect(ToolContextPruning.project(output, policy, 1)).toEqual({ output, charsBefore: 0, charsAfter: 0 })
+  expect(ToolContextPruning.project(output, policy, ToolContextPruning.CURRENT_VERSION)).toEqual({
+    output,
+    charsBefore: 0,
+    charsAfter: 0,
+  })
 })
 
 test("policy schema reports the exact text-budget constraint", () => {

@@ -2406,15 +2406,6 @@ export namespace MCP {
     async () => {
       const cfg = await Config.get()
       const config = (cfg.mcp ?? {}) as NonNullable<Config.Info["mcp"]>
-      await McpAuth.migrateProjectNames(
-        Instance.project.id,
-        Object.entries(config).flatMap(([mcpName, definition]) => {
-          const credentialIdentity = configuredCredentialIdentity(definition)
-          if (!credentialIdentity || !("url" in definition)) return []
-          return [{ mcpName, serverUrl: definition.url, credentialIdentity }]
-        }),
-        () => assertProjectOccurrenceCurrent("migrating MCP credential names"),
-      )
       // A configure that died between its definition commit and its promotion
       // left a staged secret; settling it here is what makes startup — not an
       // arbitrary later config commit — the crash owner, and it runs before

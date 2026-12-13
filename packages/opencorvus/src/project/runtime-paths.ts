@@ -424,24 +424,4 @@ export namespace ProjectRuntimePaths {
   export function projectGitLock(projectDir: string): string {
     return path.join(projectRuntimeRoot(projectDir), "project", "locks", "project-git.lock")
   }
-
-  export const legacyRuntimeRelativePaths = [
-    path.posix.join(".opencorvus", ".r", "t"),
-    path.posix.join(".opencorvus", ".r", "s"),
-    path.posix.join(".opencorvus", ".r", "sx"),
-    path.posix.join(".opencorvus", ".r", "b"),
-    path.posix.join(".opencorvus", ".r", "m"),
-    path.posix.join(".opencorvus", ".r", "w"),
-    path.posix.join(".opencorvus", ".r", "o"),
-    path.posix.join(".opencorvus", ".r", "c"),
-    path.posix.join(".opencorvus", ".r", "l"),
-    path.posix.join(".opencorvus", ".r", "a"),
-    path.posix.join(".opencorvus", "runtime"),
-    path.posix.join(".opencorvus", "intent"),
-    path.posix.join(".opencorvus", "frontend-design"),
-    path.posix.join(".opencorvus", "decision-log.md"),
-    path.posix.join(".opencorvus", "worktrees"),
-    path.posix.join(".opencorvus", "ownership"),
-    path.posix.join(".opencorvus", "trace"),
-  ] as const
 }

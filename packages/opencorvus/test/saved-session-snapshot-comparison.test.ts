@@ -52,33 +52,26 @@ test("saved Git trees establish both sides of text and binary comparisons", asyn
   })
 })
 
-test("saved session comparison upgrades existing data and retains a concurrent current write", async () => {
+test("saved session comparison persists version-2 records and reads them back atomically", async () => {
   await using directory = await tmpdir({ git: true })
   await Instance.provide({
     directory: directory.path,
     fn: async () => {
-      const previous = {
-        file: "review.txt", before: "Previous review.\n", after: "Updated review.\n",
-        additions: 1, deletions: 1, status: "modified" as const,
+      const current = {
+        file: "review.txt",
+        before: "Previous review.\n",
+        after: "Verified review.\n",
+        additions: 1,
+        deletions: 1,
+        status: "modified" as const,
+        comparisonKind: "text" as const,
       }
-      const originalFile = "brief-字-😀\t.txt"
-      const legacy = { ...previous, file: '"brief-字-😀\\t.txt"', retained: { source: "original record" } }
-      const quotedWithOctal = { ...legacy, file: '"brief-\\345\\255\\227-\\360\\237\\230\\200\\t.txt"' }
-      const migrated = { ...legacy, file: originalFile, comparisonKind: "unknown" }
-      const current = { ...previous, after: "Verified review.\n", comparisonKind: "text" as const }
       const recordPath = (id: string) => ProjectRuntimePaths.sessionDiffPath(directory.path, Instance.project.id, id)
-      const sessionID = "ses_saved_snapshot_migration"
-      const concurrentID = "ses_saved_snapshot_concurrent"
+      const sessionID = "ses_saved_snapshot_current"
       expect(await SessionSummary.readDiff(sessionID)).toEqual([])
-      await Filesystem.writeAtomic(recordPath(sessionID), JSON.stringify([legacy, quotedWithOctal]))
-      expect(await SessionSummary.readDiff(sessionID)).toEqual([migrated, migrated])
-      expect(await Filesystem.readJson(recordPath(sessionID))).toEqual({ version: 2, changes: [migrated, migrated] })
-      expect(await SessionSummary.readDiff(sessionID)).toEqual([migrated, migrated])
-
-      await Filesystem.writeAtomic(recordPath(concurrentID), JSON.stringify([legacy]))
-      await Promise.all([SessionSummary.readDiff(concurrentID), SessionSummary.writeDiff(concurrentID, [current])])
-      expect(await SessionSummary.readDiff(concurrentID)).toEqual([current])
-      expect(await Filesystem.readJson(recordPath(concurrentID))).toEqual({ version: 2, changes: [current] })
+      await SessionSummary.writeDiff(sessionID, [current])
+      expect(await SessionSummary.readDiff(sessionID)).toEqual([current])
+      expect(await Filesystem.readJson(recordPath(sessionID))).toEqual({ version: 2, changes: [current] })
     },
   })
 })

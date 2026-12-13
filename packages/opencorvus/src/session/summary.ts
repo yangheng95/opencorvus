@@ -1,5 +1,4 @@
 import { fn } from "@/util/fn"
-import { isUtf8 } from "node:buffer"
 import z from "zod"
 import { Log } from "@/util/log"
 import { Session } from "."
@@ -7,7 +6,7 @@ import { Session } from "."
 import { Message } from "./message"
 import { Identifier } from "@/id/id"
 import { Snapshot } from "@/snapshot"
-import { FileDiff, SavedSnapshotFileDiff } from "@/snapshot/types"
+import { SavedSnapshotFileDiff } from "@/snapshot/types"
 
 import { Bus } from "@/bus"
 import { Filesystem } from "@/util/filesystem"
@@ -17,16 +16,12 @@ import { ProjectRuntimePaths } from "@/project/runtime-paths"
 
 export namespace SessionSummary {
   const log = Log.create({ service: "session.summary" })
-  const legacyDiff = FileDiff.omit({ comparisonKind: true }).loose().array()
   const storedDiff = z.strictObject({
     version: z.literal(2),
     changes: SavedSnapshotFileDiff.loose().array(),
   })
   const emptyDiff: z.infer<typeof storedDiff> = { version: 2, changes: [] }
   const diffLocks = new Map<string, Promise<unknown>>()
-  const gitPathEscapes: Record<string, string> = {
-    a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\",
-  }
 
   function diffPath(sessionID: string) {
     return ProjectRuntimePaths.sessionDiffPath(Instance.directory, Instance.project.id, sessionID)
@@ -58,19 +53,7 @@ export namespace SessionSummary {
   export async function readDiff(sessionID: string): Promise<SavedSnapshotFileDiff[]> {
     const target = diffPath(sessionID)
     const stored = await readStoredDiff(target)
-    if (!Array.isArray(stored)) return storedDiff.parse(stored).changes
-
-    return withDiffLock(target, async () => {
-      const current = await readStoredDiff(target)
-      if (!Array.isArray(current)) return storedDiff.parse(current).changes
-      const changes = legacyDiff.parse(current).map((item) => ({
-        ...item,
-        file: unquoteGitPath(item.file),
-        comparisonKind: "unknown" as const,
-      }))
-      await writeStoredDiff(target, changes)
-      return changes
-    })
+    return storedDiff.parse(stored).changes
   }
 
   export async function writeDiff(sessionID: string, diff: SavedSnapshotFileDiff[]): Promise<void> {
@@ -103,23 +86,6 @@ export namespace SessionSummary {
       diff: input.diff,
     })
     return { stored: true }
-  }
-
-  function unquoteGitPath(input: string) {
-    if (input.length < 2 || !input.startsWith('"') || !input.endsWith('"')) return input
-    // Git can quote a control character while emitting adjacent Unicode as literal UTF-8.
-    const parts = input.slice(1, -1).split(/\\([0-3][0-7]{2}|[abtnvfr"\\])/u)
-    const bytes: Buffer[] = []
-    for (const [index, part] of parts.entries()) {
-      if (index % 2 === 0) {
-        if (/[\\"]/u.test(part)) return input
-        bytes.push(Buffer.from(part))
-      } else {
-        bytes.push(part.length === 3 ? Buffer.from([parseInt(part, 8)]) : Buffer.from(gitPathEscapes[part]!))
-      }
-    }
-    const decoded = Buffer.concat(bytes)
-    return isUtf8(decoded) && !decoded.includes(0) ? decoded.toString() : input
   }
 
   export const summarize = fn(

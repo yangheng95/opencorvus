@@ -421,9 +421,6 @@ export async function materializeUserMessage(
     id: part.id ?? Identifier.ascending("part"),
   })
 
-  // Legacy spec/plan mode reminders were removed with the spec/plan agents
-  // and spec_enter / plan_enter / *_exit tools. Nothing else injects into
-  // this slot today, so we skip straight to the user-supplied parts.
   const parts = [
     ...(
       await Promise.all(
