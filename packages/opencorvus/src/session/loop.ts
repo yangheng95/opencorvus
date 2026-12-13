@@ -28,6 +28,8 @@ import { InstanceLifecycleContext } from "../project/instance-lifecycle-context"
 import { Bus } from "../bus"
 import { ProviderTransform } from "../provider/transform"
 import { ProviderSchema } from "../provider/schema"
+import { ConversationCapability } from "@/conversation/capability"
+import { RuntimeContextMetadataSchema, type RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { SystemPrompt } from "./system"
 import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
@@ -821,6 +823,9 @@ export namespace SessionLoop {
               sessionID: stepInput.sessionID,
             })
 
+        let resolveMidTurnSkillCatalogUpdate:
+          | (() => Promise<{ text: string; metadata: RuntimeContextMetadata } | undefined>)
+          | undefined
         const processor = SessionProcessor.create({
           assistantMessage,
           toolLoop: input.toolLoop,
@@ -830,6 +835,7 @@ export namespace SessionLoop {
           retainAssistantOnToolContinuation: taskRootPrepared.retainAssistantOnToolContinuation,
           stopAfterAssistantCompletion: taskRootPrepared.stopAfterAssistantCompletion,
           allowMidStreamToolContinuation: true,
+          resolvePendingSkillCatalogUpdate: async () => resolveMidTurnSkillCatalogUpdate?.(),
           beforeAssistantCompletion(message) {
             if (localStructured !== undefined) {
               message.structured = localStructured
@@ -904,9 +910,12 @@ export namespace SessionLoop {
           }
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
           let cachedAssembledSystem: string[] | undefined
+          let cachedCapabilitySurface:
+            | { readonly permanentToolIDs: readonly string[]; readonly deferredToolIDs: readonly string[] }
+            | undefined
           let pendingSkillBaselineCommit: (() => void) | undefined
           let pendingRuntimeContextParts: Array<{
-            kind: "calendar" | "skills_delta"
+            kind: "calendar" | "skills_catalog"
             snapshot: string
             text: string
           }> = []
@@ -985,7 +994,7 @@ export namespace SessionLoop {
               const previewRuntimeParts: Message.TextPart[] = []
               const nextPendingRuntimeParts: typeof pendingRuntimeContextParts = []
               const lastUserWithParts = stepInput.msgs.find((msg) => msg.info.id === stepInput.lastUser.id)
-              const hasExistingRuntimePart = (kind: "calendar" | "skills_delta", snapshot: string) =>
+              const hasExistingRuntimePart = (kind: "calendar" | "skills_catalog", snapshot: string) =>
                 Boolean(
                   lastUserWithParts?.parts.some((part) => {
                     if (part.type !== "text") return false
@@ -993,7 +1002,10 @@ export namespace SessionLoop {
                     return meta?.kind === kind && meta.snapshot === snapshot
                   }),
                 )
-              if (!Session.isTaskRootCausalMessage(stepInput.lastUser.id)) {
+              const lastUserHasAssistantReply = stepInput.msgs.some(
+                (msg) => msg.info.role === "assistant" && msg.info.parentID === stepInput.lastUser.id,
+              )
+              if (!Session.isTaskRootCausalMessage(stepInput.lastUser.id) && !lastUserHasAssistantReply) {
                 const pendingCalendar = SessionRuntimeContext.pendingCalendarUpdate(stepInput.sessionID)
                 if (pendingCalendar && !hasExistingRuntimePart("calendar", pendingCalendar.calendar)) {
                   nextPendingRuntimeParts.push({
@@ -1011,19 +1023,34 @@ export namespace SessionLoop {
                     }),
                   )
                 }
-                if (skillSurface && sessionSkillSections && sessionSkillSections.newlyMounted.length > 0) {
-                  const announced = SessionRuntimeContext.announcedSkillNamesFromMessages(stepInput.msgs)
-                  const unannounced = sessionSkillSections.newlyMounted.filter((item) => !announced.has(item.name))
-                  if (unannounced.length > 0) {
-                    const snapshot = JSON.stringify(unannounced.map((item) => item.name).sort())
-                    const text = SessionRuntimeContext.formatSkillsDeltaText(unannounced, skillSurface.tool_id)
-                    if (!hasExistingRuntimePart("skills_delta", snapshot)) {
-                      nextPendingRuntimeParts.push({ kind: "skills_delta", snapshot, text })
+                if (skillSurface && sessionSkillSections) {
+                  const lastVisibleCatalog = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
+                    toolID: skillSurface.tool_id,
+                    messages: stepInput.msgs,
+                    baselineEntries: sessionSkillSections.baselineEntries,
+                  })
+                  const diff = SessionRuntimeContext.diffSkillCatalog(
+                    lastVisibleCatalog,
+                    sessionSkillSections.currentEntries,
+                  )
+                  if (diff.changed) {
+                    const snapshot = SessionRuntimeContext.serializeSkillCatalogSnapshot(
+                      skillSurface.tool_id,
+                      sessionSkillSections.currentEntries,
+                    )
+                    const text = SessionRuntimeContext.formatSkillCatalogUpdateText({
+                      toolID: skillSurface.tool_id,
+                      entries: sessionSkillSections.currentEntries,
+                      diff,
+                      toolAvailable: sessionSkillSections.toolAvailable,
+                    })
+                    if (!hasExistingRuntimePart("skills_catalog", snapshot)) {
+                      nextPendingRuntimeParts.push({ kind: "skills_catalog", snapshot, text })
                       previewRuntimeParts.push(
                         SessionRuntimeContext.buildContextPart({
                           sessionID: stepInput.sessionID,
                           messageID: stepInput.lastUser.id,
-                          kind: "skills_delta",
+                          kind: "skills_catalog",
                           snapshot,
                           text,
                         }),
@@ -1069,29 +1096,105 @@ export namespace SessionLoop {
                 permission: CapabilityRules.merge(agent.permission, input.session.permission),
                 switches: toolSwitches,
               })
-              const activeRuntimeProfileID = resolveRuntimeProfile().id
+              const activeRuntimeProfile = resolveRuntimeProfile()
               const permanentRefs =
                 permanentToolRefsForResolvedTools(tools) ??
                 routineToolRefs({
                   harness: occurrenceGrants,
                   visibleToolIDs: policyVisibleGrantIDs,
                   model: input.model,
-                  runtimeProfileID: activeRuntimeProfileID,
+                  runtimeProfile: activeRuntimeProfile,
                 })
+              if (
+                skillSurface &&
+                sessionSkillSections &&
+                !runtimeContract?.identity &&
+                ConversationCapability.isAgentID(agentID)
+              ) {
+                let latestVisibleMidTurn =
+                  nextPendingRuntimeParts.some((item) => item.kind === "skills_catalog")
+                    ? sessionSkillSections.currentEntries
+                    : SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
+                        toolID: skillSurface.tool_id,
+                        messages: stepInput.msgs,
+                        baselineEntries: sessionSkillSections.baselineEntries,
+                      })
+                const midTurnToolNames = new Set<string>([
+                  ...policyVisibleGrantIDs,
+                  ...Object.keys(tools),
+                  ...(structuredOutputTool ? ["StructuredOutput"] : []),
+                ])
+                const skillLoaderPermitted =
+                  permanentRefs.some((ref) => ref.local_ref === skillSurface.tool_id) ||
+                  Object.prototype.hasOwnProperty.call(tools, skillSurface.tool_id)
+                const skillRuntime = {
+                  ...agent,
+                  permission: CapabilityRules.merge(agent.permission, input.session.permission),
+                }
+                resolveMidTurnSkillCatalogUpdate = async () => {
+                  const liveConfig = await EffectiveConfig.effective({ sessionID: stepInput.sessionID })
+                  const liveSurface = await ConversationCapability.resolveSkillSurface({
+                    agentID,
+                    config: liveConfig,
+                    runtime: skillRuntime,
+                    scope: "session",
+                    availableToolNames: midTurnToolNames,
+                  })
+                  const loaderExposed = liveSurface.tool_available && skillLoaderPermitted
+                  const liveEntries = loaderExposed
+                    ? SessionRuntimeContext.normalizeSkillCatalogEntries(
+                        liveSurface.skills
+                          .filter((item) => item.enabled)
+                          .map((item) => ({ name: item.name, description: item.description })),
+                      )
+                    : []
+                  const midTurnDiff = SessionRuntimeContext.diffSkillCatalog(latestVisibleMidTurn, liveEntries)
+                  if (!midTurnDiff.changed) return undefined
+                  latestVisibleMidTurn = liveEntries
+                  const snapshot = SessionRuntimeContext.serializeSkillCatalogSnapshot(liveSurface.tool_id, liveEntries)
+                  const text = SessionRuntimeContext.formatSkillCatalogUpdateText({
+                    toolID: liveSurface.tool_id,
+                    entries: liveEntries,
+                    diff: midTurnDiff,
+                    toolAvailable: loaderExposed,
+                  })
+                  return {
+                    text,
+                    metadata: RuntimeContextMetadataSchema.parse({
+                      version: 1,
+                      kind: "skills_catalog",
+                      snapshot,
+                    }),
+                  }
+                }
+              } else {
+                resolveMidTurnSkillCatalogUpdate = undefined
+              }
+              const permanentToolIDs = permanentRefs.map((ref) => ref.local_ref)
+              const hasCapabilitySearch = permanentToolIDs.includes("capability_search")
+              const deferredToolNames = hasCapabilitySearch
+                ? deferredRoutineToolNames({
+                    harness: occurrenceGrants,
+                    visibleToolIDs: policyVisibleGrantIDs,
+                    permanentRefs,
+                    model: input.model,
+                    runtimeProfile: activeRuntimeProfile,
+                  })
+                : []
+              const capabilitySurface = {
+                permanentToolIDs,
+                deferredToolIDs: deferredToolNames,
+              }
               const routineSystem = routineToolPrompt(permanentRefs, {
-                deferredToolNames: deferredRoutineToolNames({
-                  harness: occurrenceGrants,
-                  visibleToolIDs: policyVisibleGrantIDs,
-                  permanentRefs,
-                  model: input.model,
-                  runtimeProfileID: activeRuntimeProfileID,
-                }),
+                deferredToolNames,
               })
               const projectMemoryText = await projectMemoryContext({
                 projectID: Instance.project.id,
                 sessionID: stepInput.sessionID,
                 memoryToolAvailable:
-                  policyVisibleGrantIDs.includes("memory") || Object.prototype.hasOwnProperty.call(tools, "memory"),
+                  permanentToolIDs.includes("memory") ||
+                  deferredToolNames.includes("memory") ||
+                  Object.prototype.hasOwnProperty.call(tools, "memory"),
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
@@ -1137,6 +1240,7 @@ export namespace SessionLoop {
                 msgs: microCompacted.messages,
                 model: input.model,
               })
+              cachedCapabilitySurface = capabilitySurface
               cachedAssembledSystem = await assembleRequestSystemPrompt({
                 agentID,
                 agent,
@@ -1146,6 +1250,7 @@ export namespace SessionLoop {
                 user: stepInput.lastUser,
                 sessionID: stepInput.sessionID,
                 runtimeSystemMode,
+                capabilitySurface,
               })
               if (cachedAssembledSystem[0]?.trim()) {
                 SystemPrompt.recordActivePrefix(stepInput.sessionID, {
@@ -1176,6 +1281,7 @@ export namespace SessionLoop {
                   user: stepInput.lastUser,
                   sessionID: stepInput.sessionID,
                   runtimeSystemMode,
+                  capabilitySurface: cachedCapabilitySurface,
                 }))
               const disposition = await processor.process(
                 {

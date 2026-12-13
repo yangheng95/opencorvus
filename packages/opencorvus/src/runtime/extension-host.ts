@@ -25,10 +25,38 @@ export interface RuntimeProfileFeatures {
   readonly memoryOrganizer: boolean
 }
 
+export type RuntimeToolSurfaceMode = "role-default" | "core-minimal" | "allowlist"
+
+export interface RuntimeProfileToolSurface {
+  readonly mode: RuntimeToolSurfaceMode
+  readonly allowlist?: readonly string[]
+  readonly includeTools?: readonly string[]
+  readonly excludeTools?: readonly string[]
+}
+
 export interface RuntimeProfile {
   readonly id: RuntimeProfileID
   readonly description: string
   readonly features: Readonly<RuntimeProfileFeatures>
+  readonly toolSurface: Readonly<RuntimeProfileToolSurface>
+}
+
+function freezeToolList(values?: readonly string[]): readonly string[] | undefined {
+  if (!values) return undefined
+  const unique = [...new Set(values.map((item) => item.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  return Object.freeze(unique)
+}
+
+function freezeToolSurface(surface: RuntimeProfileToolSurface): Readonly<RuntimeProfileToolSurface> {
+  const allowlist = freezeToolList(surface.allowlist)
+  const includeTools = freezeToolList(surface.includeTools)
+  const excludeTools = freezeToolList(surface.excludeTools)
+  return Object.freeze({
+    mode: surface.mode,
+    ...(allowlist !== undefined ? { allowlist } : {}),
+    ...(includeTools !== undefined ? { includeTools } : {}),
+    ...(excludeTools !== undefined ? { excludeTools } : {}),
+  })
 }
 
 export const RUNTIME_PROFILES: Readonly<Record<BuiltinRuntimeProfileID, RuntimeProfile>> = Object.freeze({
@@ -55,6 +83,7 @@ export const RUNTIME_PROFILES: Readonly<Record<BuiltinRuntimeProfileID, RuntimeP
       continuousGoals: false,
       memoryOrganizer: false,
     }),
+    toolSurface: Object.freeze({ mode: "core-minimal" }),
   }),
   "studio-full": Object.freeze({
     id: "studio-full",
@@ -79,6 +108,7 @@ export const RUNTIME_PROFILES: Readonly<Record<BuiltinRuntimeProfileID, RuntimeP
       continuousGoals: true,
       memoryOrganizer: true,
     }),
+    toolSurface: Object.freeze({ mode: "role-default" }),
   }),
 })
 
@@ -101,6 +131,7 @@ export function composeRuntimeProfile(input: {
   base?: RuntimeProfile | RuntimeProfileID
   description?: string
   features?: Partial<RuntimeProfileFeatures>
+  toolSurface?: Partial<RuntimeProfileToolSurface>
 }): RuntimeProfile {
   const id = RuntimeProfileIDSchema.parse(input.id)
   const baseProfile =
@@ -111,12 +142,26 @@ export function composeRuntimeProfile(input: {
     ...baseProfile.features,
     ...(input.features ?? {}),
   })
+  const mergedToolSurface = freezeToolSurface({
+    mode: input.toolSurface?.mode ?? baseProfile.toolSurface.mode,
+    allowlist:
+      input.toolSurface?.allowlist !== undefined ? input.toolSurface.allowlist : baseProfile.toolSurface.allowlist,
+    includeTools:
+      input.toolSurface?.includeTools !== undefined
+        ? input.toolSurface.includeTools
+        : baseProfile.toolSurface.includeTools,
+    excludeTools:
+      input.toolSurface?.excludeTools !== undefined
+        ? input.toolSurface.excludeTools
+        : baseProfile.toolSurface.excludeTools,
+  })
   return Object.freeze({
     id,
     description:
       input.description?.trim() ||
       `Composed runtime profile '${id}' derived from '${baseProfile.id}'.`,
     features: mergedFeatures,
+    toolSurface: mergedToolSurface,
   })
 }
 
@@ -129,6 +174,7 @@ export function registerRuntimeProfile(profile: RuntimeProfile): RuntimeProfile 
     id,
     description: profile.description,
     features: Object.freeze({ ...profile.features }),
+    toolSurface: freezeToolSurface(profile.toolSurface),
   })
   customRuntimeProfiles.set(id, frozen)
   return frozen

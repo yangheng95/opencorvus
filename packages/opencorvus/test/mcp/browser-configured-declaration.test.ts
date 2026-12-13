@@ -43,16 +43,19 @@ describe("the reserved Browser server identity", () => {
         const config = Config.Info.parse({
           mcp: { [BrowserMCPBuiltin.ServerName]: { enabled: false } },
           primary_assistant_capabilities: {
-            chat: { skill_refs: [], mcp_server_refs: [BrowserMCPBuiltin.ServerName] },
+            chat: {
+              skills: { policy: "explicit", enabled: [] },
+              mcp_servers: { policy: "explicit", enabled: [BrowserMCPBuiltin.ServerName] },
+            },
           },
         })
 
         const catalog = await prepareConversationMcpCatalog(config, "chat", "session-disabled-browser")
         expect({
-          assignment: ConversationCapability.assignment(config, "chat"),
+          declared: ConversationCapability.declared(config, "chat").mcp_servers,
           toolNames: catalog.names,
         }).toEqual({
-          assignment: { skill_refs: [], mcp_server_refs: [BrowserMCPBuiltin.ServerName] },
+          declared: { policy: "explicit", enabled: [BrowserMCPBuiltin.ServerName], disabled: [] },
           toolNames: [],
         })
       },

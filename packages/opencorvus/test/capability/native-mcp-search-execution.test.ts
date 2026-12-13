@@ -94,7 +94,10 @@ async function fixtureConfig(projectPath: string, statePath: string, callLogPath
       },
     },
     primary_assistant_capabilities: {
-      work: { skill_refs: [], mcp_server_refs: [SERVER_ID] },
+      work: {
+        skills: { policy: "explicit", enabled: [] },
+        mcp_servers: { policy: "explicit", enabled: [SERVER_ID] },
+      },
     },
   })
   return Config.get()

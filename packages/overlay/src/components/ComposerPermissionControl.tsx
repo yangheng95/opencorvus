@@ -20,6 +20,7 @@ interface PermissionModeOption {
 
 const MODE_ICON: Record<PermissionMode, IconName> = {
   ask: "interaction-permission",
+  workspace_auto: "permission-workspace-auto",
   full_access: "permission-full-access",
 }
 
@@ -35,6 +36,12 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
       label: t("permissions.mode_ask"),
       hint: t("chat.permission_ask_hint"),
       icon: MODE_ICON.ask,
+    },
+    {
+      value: "workspace_auto",
+      label: t("permissions.mode_workspace_auto"),
+      hint: t("chat.permission_workspace_auto_hint"),
+      icon: MODE_ICON.workspace_auto,
     },
     {
       value: "full_access",
@@ -53,7 +60,7 @@ export function ComposerPermissionControl(props: ComposerPermissionControlProps)
 
   function pickMode(value: string): void {
     if (!mode()) return
-    if (value !== "ask" && value !== "full_access") return
+    if (value !== "ask" && value !== "workspace_auto" && value !== "full_access") return
     if (value === mode()) return
     setPermissionMode(value)
   }

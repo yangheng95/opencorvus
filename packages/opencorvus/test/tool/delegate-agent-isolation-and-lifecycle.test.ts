@@ -1,0 +1,448 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import fsSync from "node:fs"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
+import http from "node:http"
+import type { AddressInfo } from "node:net"
+import path from "node:path"
+import { Identifier } from "@/id/id"
+import { permissionDescriptor } from "@/permission/invocation"
+import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
+import { Session } from "@/session"
+import { SessionHarnessDriver } from "@/session/harness-driver"
+import { DelegateAgentTool } from "@/tool/delegate-agent"
+import { hostGit } from "@/util/git"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+function startControlledStreamingServer(
+  handler: (body: Record<string, unknown>, step: number) => {
+    toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }>
+    text?: string
+  },
+) {
+  let step = 0
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(Buffer.from(c))
+    step += 1
+    const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>
+    const plan = handler(body, step)
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    })
+    const writeSse = (obj: unknown) => res.write(`data: ${JSON.stringify(obj)}\n\n`)
+    if (plan.toolCalls && plan.toolCalls.length > 0) {
+      writeSse({
+        id: `cmpl_${step}`,
+        object: "chat.completion.chunk",
+        choices: [
+          {
+            index: 0,
+            delta: {
+              role: "assistant",
+              tool_calls: plan.toolCalls.map((call, index) => ({
+                index,
+                id: call.id,
+                type: "function",
+                function: {
+                  name: call.name,
+                  arguments: JSON.stringify(call.args),
+                },
+              })),
+            },
+            finish_reason: null,
+          },
+        ],
+      })
+      writeSse({
+        id: `cmpl_${step}`,
+        object: "chat.completion.chunk",
+        choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+        usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+      })
+    } else {
+      writeSse({
+        id: `cmpl_${step}`,
+        object: "chat.completion.chunk",
+        choices: [{ index: 0, delta: { role: "assistant", content: plan.text ?? "ok" }, finish_reason: null }],
+      })
+      writeSse({
+        id: `cmpl_${step}`,
+        object: "chat.completion.chunk",
+        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 120, completion_tokens: 20, total_tokens: 140 },
+      })
+    }
+    res.write("data: [DONE]\n\n")
+    res.end()
+  })
+  return {
+    server,
+    reset() {
+      step = 0
+    },
+    async listen(): Promise<number> {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      return (server.address() as AddressInfo).port
+    },
+    async close(): Promise<void> {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
+
+async function writeProviderConfig(projectPath: string, port: number) {
+  await mkdir(path.join(projectPath, ".opencorvus"), { recursive: true })
+  await writeFile(
+    path.join(projectPath, ".opencorvus", "opencorvus.jsonc"),
+    JSON.stringify({
+      permission_mode: "full_access",
+      provider: {
+        "local-p1": {
+          name: "Local Phase 1 Provider",
+          npm: "@ai-sdk/openai-compatible",
+          api: `http://127.0.0.1:${port}/v1`,
+          options: { apiKey: "test-key", baseURL: `http://127.0.0.1:${port}/v1` },
+          models: {
+            coder: {
+              id: "coder",
+              name: "Coder",
+              attachment: false,
+              reasoning: false,
+              temperature: true,
+              tool_call: true,
+              release_date: "2026-12-13",
+              cost: { input: 0, output: 0 },
+              limit: { context: 128000, output: 16000 },
+              modalities: { input: ["text"], output: ["text"] },
+            },
+          },
+        },
+      },
+      model: "local-p1/coder",
+    }),
+    "utf8",
+  )
+}
+
+function makeDelegateCtx(parentSessionID: string, projectPath: string, model: Provider.Model, callID: string) {
+  return {
+    sessionID: parentSessionID,
+    messageID: Identifier.ascending("message"),
+    agent: "coding",
+    callID,
+    abort: new AbortController().signal,
+    messages: [],
+    executionAuthority: {
+      kind: "conversation" as const,
+      sessionID: parentSessionID,
+      projectID: Instance.project.id,
+      directory: projectPath,
+    },
+    extra: { model },
+    metadata: () => {},
+    ask: async () => {},
+  } as any
+}
+
+describe("Phase 1 execution safety: fork_context + worktree isolation and Cancel/Resume/Discard separation", () => {
+  test("P0-1: fork_context=true with isolation='worktree' persists isolated directory, inherits history, and reads/writes strictly in worktree across spawn and resume", async () => {
+    let phase: "spawn" | "resume" = "spawn"
+    const observedReadResults: string[] = []
+    const stream = startControlledStreamingServer((body, step) => {
+      const messages = (body.messages as Array<{ role?: string; content?: unknown }>) ?? []
+      for (const msg of messages) {
+        if (msg.role === "tool" && typeof msg.content === "string") {
+          observedReadResults.push(msg.content)
+        }
+      }
+      if (phase === "spawn") {
+        if (step === 1) {
+          return {
+            toolCalls: [
+              { id: "call_read_1", name: "read", args: { filePath: "marker.txt" } },
+              {
+                id: "call_write_1",
+                name: "write",
+                args: { filePath: "marker.txt", content: "WRITTEN_IN_WORKTREE_TURN1\n" },
+              },
+            ],
+          }
+        }
+        return { text: "Verified inherited context and wrote marker.txt inside isolated worktree." }
+      }
+      if (step === 1) {
+        return {
+          toolCalls: [{ id: "call_read_2", name: "read", args: { filePath: "marker.txt" } }],
+        }
+      }
+      return { text: "Confirmed marker.txt retained turn-1 isolated edit on resume." }
+    })
+    const port = await stream.listen()
+    try {
+      await using project = await memoryProject("p0-1-fork-worktree")
+      await writeFile(path.join(project.path, "marker.txt"), "COMMITTED_BASE_MARKER\n", "utf8")
+      await hostGit(["add", "marker.txt"], { cwd: project.path })
+      await hostGit(["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "init"], {
+        cwd: project.path,
+      })
+      // Modify parent workspace ONLY (uncommitted): isolated detached worktree gets COMMITTED_BASE_MARKER,
+      // whereas parent root has OWNER_ROOT_UNCOMMITTED!
+      await writeFile(path.join(project.path, "marker.txt"), "OWNER_ROOT_UNCOMMITTED\n", "utf8")
+      await writeProviderConfig(project.path, port)
+
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const parent = await Session.create({
+            kind: "assistant",
+            title: "Parent with history",
+            permission: [{ permission: "*", pattern: "*", action: "allow" }],
+          })
+          // Persist real parent conversation turn so fork_context has history to copy
+          const u1 = Identifier.ascending("message")
+          const a1 = Identifier.ascending("message")
+          await Session.persistMessage({
+            info: {
+              id: u1,
+              sessionID: parent.id,
+              role: "user",
+              author: "user",
+              agent: "coding",
+              time: { created: Date.now() - 2000 },
+              model: { providerID: "local-p1", modelID: "coder" },
+            },
+            parts: [{ id: Identifier.ascending("part"), sessionID: parent.id, messageID: u1, type: "text", text: "PARENT_FACT_TOKEN_987" }],
+          })
+          await Session.persistMessage({
+            info: {
+              id: a1,
+              sessionID: parent.id,
+              parentID: u1,
+              role: "assistant",
+              author: "coding",
+              agent: "coding",
+              finish: "stop",
+              providerID: "local-p1",
+              modelID: "coder",
+              cost: 0,
+              tokens: { total: 10, input: 5, output: 5, reasoning: 0, cache: { read: 0, write: 0 } },
+              path: { cwd: project.path, root: project.path },
+              time: { created: Date.now() - 1000, completed: Date.now() - 500 },
+            },
+            parts: [{ id: Identifier.ascending("part"), sessionID: parent.id, messageID: a1, type: "text", text: "Acknowledged PARENT_FACT_TOKEN_987." }],
+          })
+
+          const model = await Provider.getModel("local-p1", "coder")
+          const delegate = await DelegateAgentTool.init()
+          const spawned = JSON.parse(
+            (
+              await delegate.execute(
+                {
+                  action: "spawn",
+                  fork_context: true,
+                  isolation: "worktree",
+                  instruction: "Read marker.txt and update it inside your isolated worktree.",
+                },
+                makeDelegateCtx(parent.id, project.path, model, "call_spawn_fork_wt"),
+              )
+            ).output,
+          )
+
+          expect(spawned.kind).toBe("terminal_success")
+          expect(spawned.worktree.state).toBe("active")
+          expect(spawned.worktree.changed_files).toEqual(["marker.txt"])
+          const worktreePath = spawned.worktree.worktree_path as string
+          expect(typeof worktreePath).toBe("string")
+
+          // Verify child persisted directory === worktreePath (NOT parent root)
+          const childSession = await Session.get(spawned.session_id)
+          expect(childSession.directory).toBe(worktreePath)
+
+          // Verify forked transcript retained parent history
+          const childMsgs = await Session.messages({ sessionID: childSession.id })
+          const childTexts = childMsgs.flatMap((m) =>
+            m.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text),
+          )
+          expect(childTexts.some((t) => t.includes("PARENT_FACT_TOKEN_987"))).toBe(true)
+
+          // Verify turn 1 read saw COMMITTED_BASE_MARKER (worktree), parent file stays untouched OWNER_ROOT_UNCOMMITTED
+          expect(observedReadResults.some((txt) => txt.includes("COMMITTED_BASE_MARKER"))).toBe(true)
+          expect(await readFile(path.join(project.path, "marker.txt"), "utf8")).toBe("OWNER_ROOT_UNCOMMITTED\n")
+          expect(await readFile(path.join(worktreePath, "marker.txt"), "utf8")).toBe("WRITTEN_IN_WORKTREE_TURN1\n")
+
+          // Resume child -> must continue strictly in the same worktree and read WRITTEN_IN_WORKTREE_TURN1
+          phase = "resume"
+          stream.reset()
+          const resumed = JSON.parse(
+            (
+              await delegate.execute(
+                {
+                  action: "resume",
+                  session_id: childSession.id,
+                  instruction: "Re-read marker.txt to verify persistence.",
+                },
+                makeDelegateCtx(parent.id, project.path, model, "call_resume_fork_wt"),
+              )
+            ).output,
+          )
+          expect(resumed.kind).toBe("terminal_success")
+          expect(observedReadResults.some((txt) => txt.includes("WRITTEN_IN_WORKTREE_TURN1"))).toBe(true)
+
+          // Discard cleans up worktree cleanly
+          const discarded = JSON.parse(
+            (
+              await delegate.execute(
+                { action: "discard", session_id: childSession.id },
+                makeDelegateCtx(parent.id, project.path, model, "call_discard_fork_wt"),
+              )
+            ).output,
+          )
+          expect(discarded.kind).toBe("discarded")
+          expect(discarded.worktree_cleaned_up).toBe(true)
+          expect(fsSync.existsSync(worktreePath)).toBe(false)
+        },
+      })
+    } finally {
+      await stream.close()
+    }
+  }, 60_000)
+
+  test("P0-2: cancel preserves committed detached-HEAD worktree, reports already_settled accurately, HarnessProtocol matches delegate_agent, and discard is destructive + blocks resume", async () => {
+    const stream = startControlledStreamingServer((_body, step) => {
+      if (step === 1) {
+        return {
+          toolCalls: [
+            {
+              id: "call_write_commit",
+              name: "write",
+              args: { filePath: "feature.ts", content: "export const feature = 42\n" },
+            },
+          ],
+        }
+      }
+      return { text: "Created feature.ts in isolated worktree." }
+    })
+    const port = await stream.listen()
+    try {
+      await using project = await memoryProject("p0-2-cancel-commit-discard")
+      await writeFile(path.join(project.path, "README.md"), "# Base\n", "utf8")
+      await hostGit(["add", "README.md"], { cwd: project.path })
+      await hostGit(["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "init"], {
+        cwd: project.path,
+      })
+      await writeProviderConfig(project.path, port)
+
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          // Verify permissionDescriptor classifies delegate_agent(action='discard') as destructive
+          const discardPerm = await permissionDescriptor({
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "delegate_agent",
+            args: { action: "discard", session_id: "ses_123" },
+          })
+          expect(discardPerm?.effectClass).toBe("destructive")
+          expect(discardPerm?.projectGrantEligible).toBe(false)
+
+          const parent = await Session.create({
+            kind: "assistant",
+            title: "Parent worktree safety",
+            permission: [{ permission: "*", pattern: "*", action: "allow" }],
+          })
+          const model = await Provider.getModel("local-p1", "coder")
+          const delegate = await DelegateAgentTool.init()
+
+          const spawned = JSON.parse(
+            (
+              await delegate.execute(
+                {
+                  action: "spawn",
+                  isolation: "worktree",
+                  instruction: "Create feature.ts",
+                },
+                makeDelegateCtx(parent.id, project.path, model, "call_spawn_commit"),
+              )
+            ).output,
+          )
+          const worktreePath = spawned.worktree.worktree_path as string
+          expect(fsSync.existsSync(path.join(worktreePath, "feature.ts"))).toBe(true)
+
+          // Simulate subagent committing its work to detached HEAD (working tree becomes clean!)
+          await hostGit(["add", "feature.ts"], { cwd: worktreePath })
+          await hostGit(
+            ["-c", "user.name=Subagent", "-c", "user.email=sub@example.com", "commit", "-m", "feat: add feature.ts"],
+            { cwd: worktreePath },
+          )
+
+          // Calling cancel on an already-completed child MUST report already_settled=true and PRESERVE the worktree & commits
+          const cancelReceipt = JSON.parse(
+            (
+              await delegate.execute(
+                { action: "cancel", session_id: spawned.session_id },
+                makeDelegateCtx(parent.id, project.path, model, "call_cancel_settled"),
+              )
+            ).output,
+          )
+          expect(cancelReceipt.kind).toBe("cancelled")
+          expect(cancelReceipt.cancelled).toBe(false)
+          expect(cancelReceipt.already_settled).toBe(true)
+          expect(cancelReceipt.status).toBe("completed")
+          expect(cancelReceipt.worktree.state).toBe("active")
+          expect(cancelReceipt.worktree.cleaned_up).toBe(false)
+          expect(cancelReceipt.worktree.has_changes).toBe(true)
+          expect(cancelReceipt.worktree.commits).toHaveLength(1)
+          expect(cancelReceipt.worktree.commits[0].subject).toBe("feat: add feature.ts")
+          expect(cancelReceipt.worktree.changed_files).toContain("feature.ts")
+          expect(cancelReceipt.worktree.diff_preview).toContain("export const feature = 42")
+          expect(fsSync.existsSync(worktreePath)).toBe(true)
+
+          // HarnessProtocol subagent cancel must expose identical preservation semantics
+          const driver = SessionHarnessDriver.open(parent.id)
+          const protoCancel = await driver.submit({
+            type: "subagent",
+            action: "cancel",
+            sessionID: spawned.session_id,
+          })
+          expect(protoCancel.detail?.alreadySettled).toBe(true)
+          expect((protoCancel.detail?.worktree as { state: string; commits: unknown[] }).state).toBe("active")
+          expect((protoCancel.detail?.worktree as { commits: unknown[] }).commits).toHaveLength(1)
+          expect(fsSync.existsSync(worktreePath)).toBe(true)
+
+          // HarnessProtocol subagent discard explicitly reclaims the worktree and records discarded commits/files
+          const protoDiscard = await driver.submit({
+            type: "subagent",
+            action: "discard",
+            sessionID: spawned.session_id,
+          })
+          expect(protoDiscard.detail?.worktreeCleanedUp).toBe(true)
+          expect((protoDiscard.detail?.discardedCommits as unknown[]).length).toBe(1)
+          expect(protoDiscard.detail?.discardedFiles).toContain("feature.ts")
+          expect(fsSync.existsSync(worktreePath)).toBe(false)
+
+          // Resuming a discarded worktree child must fail explicitly (never silently fall back to parent.directory)
+          await expect(
+            delegate.execute(
+              {
+                action: "resume",
+                session_id: spawned.session_id,
+                instruction: "Try continuing after discard",
+              },
+              makeDelegateCtx(parent.id, project.path, model, "call_resume_after_discard"),
+            ),
+          ).rejects.toThrow("worktree was discarded and cannot be resumed")
+        },
+      })
+    } finally {
+      await stream.close()
+    }
+  }, 60_000)
+})

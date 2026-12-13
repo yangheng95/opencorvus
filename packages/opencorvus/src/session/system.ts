@@ -71,6 +71,7 @@ export namespace SystemPrompt {
   interface FrozenSessionSkillsSnapshot {
     readonly stableSection: string | undefined
     readonly baselineNames: ReadonlySet<string>
+    readonly baselineEntries: readonly SessionRuntimeContext.SkillCatalogSnapshotEntry[]
   }
   const sessionSkillsState = createInstanceState(
     () => new Map<string, FrozenSessionSkillsSnapshot>(),
@@ -271,27 +272,39 @@ export namespace SystemPrompt {
 
   /**
    * Freeze the initial `<available_skills>` section per `(sessionID, agent, tool_id)` inside
-   * immutable `system[0]` (and persist the baseline into `SessionEventLog` so it survives
-   * process restarts until the next compaction checkpoint). Returns newly mounted skills
-   * separately so `SessionLoop` persists them once as visible `runtime_context` history
-   * rather than injecting a wire-only volatile system block.
+   * immutable `system[0]` (and persist the structured baseline into `SessionEventLog` so it
+   * survives process restarts until the next compaction checkpoint). Returns both `baselineEntries`
+   * and live `currentEntries` so `SessionLoop` compares against the latest visible catalog in
+   * conversation history and emits a full-replacement `<available_skills_update>` whenever skills
+   * are added, removed, disabled, re-enabled, updated, or emptied.
    */
   export async function sessionSkills(
     agent: SessionAgentRuntime,
     input: { sessionID?: string; surface: ResolvedSkillSurface; deferPersistBaseline?: boolean },
   ): Promise<{
     stable?: string
+    baselineEntries: readonly SessionRuntimeContext.SkillCatalogSnapshotEntry[]
+    currentEntries: readonly SessionRuntimeContext.SkillCatalogSnapshotEntry[]
+    toolAvailable: boolean
     newlyMounted: Array<{ name: string; description: string }>
     commitBaseline?: () => void
   }> {
     const surface = input.surface
-    if (!surface.tool_available) return { newlyMounted: [] }
-    const compatible = surface.skills
-      .filter((skill) => skill.enabled)
-      .slice()
-      .sort((left, right) => left.name.localeCompare(right.name))
+    const compatible = surface.tool_available
+      ? SessionRuntimeContext.normalizeSkillCatalogEntries(
+          surface.skills
+            .filter((skill) => skill.enabled)
+            .map((skill) => ({ name: skill.name, description: skill.description })),
+        )
+      : []
     if (!input.sessionID) {
-      return { stable: await skills(agent, { surface }), newlyMounted: [] }
+      return {
+        stable: surface.tool_available ? await skills(agent, { surface }) : undefined,
+        baselineEntries: compatible,
+        currentEntries: compatible,
+        toolAvailable: surface.tool_available,
+        newlyMounted: [],
+      }
     }
     const cacheKey = `${input.sessionID}\0${surface.agent}\0${surface.tool_id}`
     const snapshots = sessionSkillsState()
@@ -307,11 +320,12 @@ export namespace SystemPrompt {
           snapshots.delete(oldest)
         }
       } else {
-        const stableSection = await skills(agent, { surface })
+        const stableSection = surface.tool_available ? await skills(agent, { surface }) : undefined
         const baselineList = compatible.map((item) => item.name)
-        const nextBaseline = {
+        const nextBaseline: FrozenSessionSkillsSnapshot = {
           stableSection,
           baselineNames: new Set(baselineList),
+          baselineEntries: compatible,
         }
         const sessionID = input.sessionID
         const commitBaseline = () => {
@@ -320,6 +334,7 @@ export namespace SystemPrompt {
             agent: surface.agent,
             toolID: surface.tool_id,
             baselineNames: baselineList,
+            baselineEntries: compatible,
             stableSection,
           })
           snapshots.set(cacheKey, nextBaseline)
@@ -332,6 +347,9 @@ export namespace SystemPrompt {
         if (input.deferPersistBaseline) {
           return {
             stable: stableSection,
+            baselineEntries: compatible,
+            currentEntries: compatible,
+            toolAvailable: surface.tool_available,
             newlyMounted: [],
             commitBaseline,
           }
@@ -345,6 +363,9 @@ export namespace SystemPrompt {
       .map((item) => ({ name: item.name, description: item.description }))
     return {
       stable: existing.stableSection,
+      baselineEntries: existing.baselineEntries,
+      currentEntries: compatible,
+      toolAvailable: surface.tool_available,
       newlyMounted,
     }
   }

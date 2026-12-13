@@ -5,12 +5,12 @@ import { nativeAgentPermissionProfiles } from "@/agent/native-agent-permissions"
 import { materializeNativeAgentDefinitions } from "@/agent/native-agent-materializer"
 import type { NativeAgentInfo } from "@/agent/native-agent-info"
 import { CapabilityRules } from "@/capability/rules"
+import PROMPT_CHAT from "@/agent/prompt/chat.txt"
 import PROMPT_CODING from "@/agent/prompt/coding.txt"
 import MISSION_CORE from "@/prompt/core/mission-core.txt"
-import { CHAT_INTERACTIVE_ARTIFACT_GUIDANCE } from "@/prompt/fragments/interactive-artifact-guidance"
+import { SOFTWARE_ENGINEERING_DISCIPLINE } from "@/prompt/fragments/software-engineering-discipline"
 import { TASK_REQUEST_SCOPE_GUIDANCE } from "@/prompt/fragments/task-request-scope"
 import { withParticipantMessageLanguage } from "@/prompt/fragments/participant-message-language"
-import PROMPT_SYSTEM from "@/session/prompt/system.txt"
 import { WORK_RUNTIME_PROMPT } from "@/work/harness"
 import { NativeAgentRegistryCache } from "@/agent/native-agent-registry-cache"
 
@@ -23,32 +23,11 @@ const CONTROL_RUNTIME_PROMPT = [
   "Call the available exact `panel_<action>` tool required by the current request directly; use `capability_search` only if that leaf is not already callable.",
 ].join("\n")
 
-const CODING_RUNTIME_PROMPT = [PROMPT_SYSTEM, PROMPT_CODING].join("\n\n")
+const CODING_RUNTIME_PROMPT = [PROMPT_CODING, SOFTWARE_ENGINEERING_DISCIPLINE].join("\n\n")
 
-const CHAT_RUNTIME_PROMPT = [
-  CODING_RUNTIME_PROMPT,
-  [
-    "# Right-sidebar Chat handoff",
-    "",
-    "You are the project-bound Chat assistant in the OpenCorvus right sidebar. Handle ordinary coding, debugging, explanation, and repository-edit requests interactively in this Chat session.",
-    "",
-    "When the user's request clearly needs durable workflow orchestration, long-running multi-step decomposition, autonomous benchmark/debug loops, cross-role planning, or Mission-owned task tracking, call the directly available `panel_wake_mission`. Pass the full user request in `request`, a short semantic `title` when one is obvious, and a concise evidence-based `reason` in the user's language that both explains why Mission is better suited to this specific request and asks whether to route there. The tool asks for a decision before the handoff. Keep the request in the current conversation until the user accepts.",
-    "",
-    "When the user explicitly asks to use, start, or route the current request to Mission, that visible instruction is sufficient authority to call the directly available `panel_wake_mission`; do not override it by deciding that Chat could also perform the work. Still use the same visible confirmation owned by `panel_wake_mission`.",
-    "",
-    "After `panel_wake_mission` returns, report its actual outcome, including any unanswered request. Do not also create a normal task for a confirmed Mission request.",
-    "",
-    "When a Mission completion receipt appears in this Chat, surface it to the user as the Mission outcome.",
-    "",
-    CHAT_INTERACTIVE_ARTIFACT_GUIDANCE,
-    "",
-    "# Task-scoped browser preview",
-    "",
-    "Browser Preview publication always belongs to a real project task. Reveal `panel_create_task` via `capability_search` (if not already in your active tool definitions) and call it with the user's full preview/start request so the task owns the long-lived service and publishes the preview target. Do not replace Task-owned publication with a background shell process or present a URL parsed from shell output as a Browser Preview result.",
-    "",
-    TASK_REQUEST_SCOPE_GUIDANCE,
-  ].join("\n"),
-].join("\n\n")
+const CHAT_RUNTIME_PROMPT = [PROMPT_CHAT, SOFTWARE_ENGINEERING_DISCIPLINE].join("\n\n")
+
+const UNIVERSAL_CORE_PRIMARY_IDS: ReadonlySet<PrimaryAssistantID> = new Set(["coding", "chat", "work"])
 
 const definitions: Record<PrimaryAssistantID, NativeAgentInfo> = {
   coding: {
@@ -181,6 +160,10 @@ export namespace PrimaryAssistantRegistry {
     const primary = await get(id, { config })
     if (primary.hidden === true) throw new Error(`default agent "${id}" is hidden`)
     return id
+  }
+
+  export function usesUniversalCore(id: string): boolean {
+    return UNIVERSAL_CORE_PRIMARY_IDS.has(id as PrimaryAssistantID)
   }
 
   export function nativeDefaultPrompt(id: PrimaryAssistantID): string {

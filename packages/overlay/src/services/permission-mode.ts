@@ -11,12 +11,12 @@ import { patchConfig, patchGlobalConfig } from "./config"
 import { activeProjectDirectory } from "./project-directory"
 import { formatErrorDetails, reportError } from "./diagnostics"
 
-export type PermissionMode = "ask" | "full_access"
+export type PermissionMode = "ask" | "workspace_auto" | "full_access"
 
 /** Only an accepted configuration can identify the current authorization mode. */
 export function currentPermissionMode(): PermissionMode | undefined {
   const mode = (appStore.config as { permission_mode?: unknown } | null)?.permission_mode
-  return mode === "ask" || mode === "full_access" ? mode : undefined
+  return mode === "ask" || mode === "workspace_auto" || mode === "full_access" ? mode : undefined
 }
 
 function errorMessage(error: unknown): string {

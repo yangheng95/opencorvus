@@ -2,6 +2,7 @@ import type { Argv } from "yargs"
 import { EOL } from "node:os"
 import path from "node:path"
 import { cmd } from "./cmd"
+import { Config } from "../../config/config"
 import { Sandbox, type SandboxMode } from "../../sandbox"
 
 const SandboxCheckCommand = cmd({
@@ -36,6 +37,7 @@ const SandboxCheckCommand = cmd({
   handler: async (args) => {
     const workspaceRoot = path.resolve(args.workspace ?? process.cwd())
     const securityPreset = args.preset as "read-only" | "auto" | "full-access" | undefined
+    const resolvedPreset = securityPreset ? Config.resolveSecurityPreset(securityPreset) : undefined
     const envPolicy = Sandbox.resolvePolicy(workspaceRoot, { securityPreset })
     const mode: SandboxMode = (args.mode as SandboxMode | undefined) ?? envPolicy.mode
     const modeSource = args.mode ? "explicit" : envPolicy.modeSource
@@ -65,7 +67,7 @@ const SandboxCheckCommand = cmd({
       ...(backend.landlockSupported !== undefined ? { landlockSupported: backend.landlockSupported } : {}),
       detail: backend.detail,
       ...(backend.hint ? { hint: backend.hint } : {}),
-      ...(securityPreset ? { securityPreset } : {}),
+      ...(securityPreset ? { securityPreset, presetPermissionMode: resolvedPreset?.permission_mode } : {}),
       policy,
       enforcement,
     }
@@ -81,6 +83,9 @@ const SandboxCheckCommand = cmd({
     process.stdout.write(`OS Sandbox Backend:     ${backend.backend} (${backend.platform})${EOL}`)
     process.stdout.write(`Kernel FS Isolation:    ${backend.kernelFilesystemIsolation ? "yes" : "no"}${EOL}`)
     process.stdout.write(`Network Isolation:      ${backend.networkIsolation ? "yes" : "no"}${EOL}`)
+    if (resolvedPreset) {
+      process.stdout.write(`Preset Permission Mode: ${resolvedPreset.permission_mode}${EOL}`)
+    }
     process.stdout.write(`Requested Policy Mode:  ${policy.mode} (${policy.modeSource}, network=${policy.allowNetwork ? "allow" : "deny"})${EOL}`)
     process.stdout.write(`File-Write Enforcement: ${enforcement.fileWriteEnforcement}${EOL}`)
     process.stdout.write(`Shell FS Enforcement:   ${enforcement.shellFilesystemEnforcement}${EOL}`)

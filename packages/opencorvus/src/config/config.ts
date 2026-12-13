@@ -110,7 +110,7 @@ export namespace Config {
 
   export type LegacyPermissionMigration = Readonly<{
     sourceFields: readonly ("permission" | "tool_permissions")[]
-    permissionMode: "full_access" | "ask"
+    permissionMode: "full_access" | "workspace_auto" | "ask"
     reason: "all_allow" | "restricted_or_mixed" | "explicit_mode"
   }>
 
@@ -125,6 +125,63 @@ export namespace Config {
     )
   }
 
+  export type LegacyConversationCapabilitiesMigration = {
+    agents: ("chat" | "work")[]
+  }
+
+  /** One-time cutover transform for legacy `{ skill_refs, mcp_server_refs }` arrays. */
+  export function migrateLegacyConversationCapabilitiesConfig(input: unknown): {
+    config: unknown
+    migration?: LegacyConversationCapabilitiesMigration
+  } {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return { config: input }
+    const source = input as Record<string, unknown>
+    const rawCaps = source.primary_assistant_capabilities
+    if (!rawCaps || typeof rawCaps !== "object" || Array.isArray(rawCaps)) return { config: input }
+    const caps = rawCaps as Record<string, unknown>
+    const migratedAgents: ("chat" | "work")[] = []
+    const nextCaps: Record<string, unknown> = { ...caps }
+    for (const agentID of ["chat", "work"] as const) {
+      const entry = caps[agentID]
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
+      const record = entry as Record<string, unknown>
+      const hasLegacySkills = Object.hasOwn(record, "skill_refs")
+      const hasLegacyMcp = Object.hasOwn(record, "mcp_server_refs")
+      if (!hasLegacySkills && !hasLegacyMcp) continue
+      migratedAgents.push(agentID)
+      const nextEntry: Record<string, unknown> = { ...record }
+      if (hasLegacySkills) {
+        const refs = Array.isArray(record.skill_refs) ? record.skill_refs : []
+        if (!Object.hasOwn(nextEntry, "skills")) {
+          nextEntry.skills = {
+            policy: "explicit",
+            ...(refs.length > 0 ? { enabled: refs } : {}),
+          }
+        }
+        delete nextEntry.skill_refs
+      }
+      if (hasLegacyMcp) {
+        const refs = Array.isArray(record.mcp_server_refs) ? record.mcp_server_refs : []
+        if (!Object.hasOwn(nextEntry, "mcp_servers")) {
+          nextEntry.mcp_servers = {
+            policy: "explicit",
+            ...(refs.length > 0 ? { enabled: refs } : {}),
+          }
+        }
+        delete nextEntry.mcp_server_refs
+      }
+      nextCaps[agentID] = nextEntry
+    }
+    if (migratedAgents.length === 0) return { config: input }
+    return {
+      config: {
+        ...source,
+        primary_assistant_capabilities: nextCaps,
+      },
+      migration: { agents: migratedAgents },
+    }
+  }
+
   /** One-time cutover transform. Callers must persist the returned canonical object. */
   export function migrateLegacyPermissionConfig(input: unknown): {
     config: unknown
@@ -135,12 +192,12 @@ export namespace Config {
     const sourceFields = legacyPermissionFields(source)
     if (sourceFields.length === 0) return { config: input }
     const explicit = source.permission_mode
-    if (explicit !== undefined && explicit !== "full_access" && explicit !== "ask") {
-      throw new Error("permission_mode must be either full_access or ask")
+    if (explicit !== undefined && explicit !== "full_access" && explicit !== "workspace_auto" && explicit !== "ask") {
+      throw new Error("permission_mode must be full_access, workspace_auto, or ask")
     }
     const actions = sourceFields.flatMap((field) => legacyPermissionActions(source[field], field))
-    const permissionMode: "full_access" | "ask" =
-      explicit === "full_access" || explicit === "ask"
+    const permissionMode: "full_access" | "workspace_auto" | "ask" =
+      explicit === "full_access" || explicit === "workspace_auto" || explicit === "ask"
         ? explicit
         : actions.every((action) => action === "allow")
           ? "full_access"
@@ -222,7 +279,7 @@ export namespace Config {
   export type SecurityPreset = "read-only" | "auto" | "full-access"
 
   export function resolveSecurityPreset(preset: SecurityPreset): Readonly<{
-    permission_mode: "full_access" | "ask"
+    permission_mode: "full_access" | "workspace_auto" | "ask"
     sandbox: Readonly<{
       mode: "read-only" | "workspace-write" | "full-access"
       allow_network: boolean
@@ -232,7 +289,7 @@ export namespace Config {
       case "read-only":
         return { permission_mode: "ask", sandbox: { mode: "read-only", allow_network: false } }
       case "auto":
-        return { permission_mode: "ask", sandbox: { mode: "workspace-write", allow_network: false } }
+        return { permission_mode: "workspace_auto", sandbox: { mode: "workspace-write", allow_network: false } }
       case "full-access":
         return { permission_mode: "full_access", sandbox: { mode: "full-access", allow_network: true } }
     }
@@ -1136,22 +1193,30 @@ export namespace Config {
     })
   export type Overlay = z.output<typeof Overlay>
 
+  export const ConversationCapabilityDomainPolicy = z.enum(["auto", "explicit"])
+  export type ConversationCapabilityDomainPolicy = z.output<typeof ConversationCapabilityDomainPolicy>
+
+  export const ConversationCapabilityDomainConfig = z
+    .object({
+      policy: ConversationCapabilityDomainPolicy.optional(),
+      enabled: z.array(z.string().trim().min(1)).optional(),
+      disabled: z.array(z.string().trim().min(1)).optional(),
+    })
+    .strict()
+  export type ConversationCapabilityDomainConfig = z.output<typeof ConversationCapabilityDomainConfig>
+
+  export const PrimaryAssistantAgentCapabilities = z
+    .object({
+      skills: ConversationCapabilityDomainConfig.optional(),
+      mcp_servers: ConversationCapabilityDomainConfig.optional(),
+    })
+    .strict()
+  export type PrimaryAssistantAgentCapabilities = z.output<typeof PrimaryAssistantAgentCapabilities>
+
   export const PrimaryAssistantCapabilities = z
     .object({
-      chat: z
-        .object({
-          skill_refs: z.array(z.string().trim().min(1)).default([]),
-          mcp_server_refs: z.array(z.string().trim().min(1)).default([]),
-        })
-        .strict()
-        .optional(),
-      work: z
-        .object({
-          skill_refs: z.array(z.string().trim().min(1)).default([]),
-          mcp_server_refs: z.array(z.string().trim().min(1)).default([]),
-        })
-        .strict()
-        .optional(),
+      chat: PrimaryAssistantAgentCapabilities.optional(),
+      work: PrimaryAssistantAgentCapabilities.optional(),
     })
     .strict()
   export type PrimaryAssistantCapabilities = z.output<typeof PrimaryAssistantCapabilities>
@@ -1673,13 +1738,13 @@ export namespace Config {
         .enum(["read-only", "auto", "full-access"])
         .optional()
         .describe(
-          "Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (ask + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset.",
+          "Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (workspace_auto + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset. Never alters skill or MCP capability grants.",
         ),
       permission_mode: z
-        .enum(["full_access", "ask"])
+        .enum(["full_access", "workspace_auto", "ask"])
         .default("full_access")
         .describe(
-          "Operator authorization mode. Full access is the default; Ask me pauses permission-bearing invocations for an operator decision.",
+          "Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.",
         ),
       permission_rules: z
         .object({
@@ -1771,7 +1836,7 @@ export namespace Config {
         .object({
           version: z.literal(1),
           source_fields: z.array(z.enum(["permission", "tool_permissions"])).min(1),
-          permission_mode: z.enum(["full_access", "ask"]),
+          permission_mode: z.enum(["full_access", "workspace_auto", "ask"]),
           reason: z.enum(["all_allow", "restricted_or_mixed", "explicit_mode"]),
         })
         .strict()
@@ -2095,14 +2160,15 @@ export namespace Config {
     )
 
     const legacy = migrateLegacyPermissionConfig(data)
-    if (legacy.migration && "path" in options && loadOptions?.persistMigrations !== false) {
+    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(legacy.config)
+    if ((legacy.migration || legacyCaps.migration) && "path" in options && loadOptions?.persistMigrations !== false) {
       await ensurePermissionMigration(options.path)
     }
 
     // Parse this exact snapshot, even if its migration just changed the file.
     // The enclosing source-revision check reloads any changed generation.
-    assertProjectOwnedConfigSource(legacy.config, source, loadOptions)
-    return parseSourceLayer(legacy.config, source, loadOptions?.base)
+    assertProjectOwnedConfigSource(legacyCaps.config, source, loadOptions)
+    return parseSourceLayer(legacyCaps.config, source, loadOptions?.base)
   }
   export const { JsonError, InvalidError } = ConfigPaths
 
@@ -2822,31 +2888,49 @@ export namespace Config {
   }
 
   function parseConfig(text: string, filepath: string): Source {
-    return migrateLegacyPermissionConfig(parseConfigData(text, filepath)).config as Source
+    const afterPerm = migrateLegacyPermissionConfig(parseConfigData(text, filepath)).config
+    return migrateLegacyConversationCapabilitiesConfig(afterPerm).config as Source
   }
 
   async function migratePermissionText(text: string, filepath: string) {
-    const legacy = migrateLegacyPermissionConfig(await ConfigPaths.parseText(text, filepath))
-    if (!legacy.migration) return { text, source: legacy.config }
-    const canonical = legacy.config as Record<string, unknown>
+    const parsed = await ConfigPaths.parseText(text, filepath)
+    const legacy = migrateLegacyPermissionConfig(parsed)
+    const legacyCaps = migrateLegacyConversationCapabilitiesConfig(legacy.config)
+    if (!legacy.migration && !legacyCaps.migration) return { text, source: legacyCaps.config }
+    const canonical = legacyCaps.config as Record<string, unknown>
     let updated = text
-    for (const field of ["permission_mode", "permission_migration"] as const) {
+    if (legacy.migration) {
+      for (const field of ["permission_mode", "permission_migration"] as const) {
+        updated = applyEdits(
+          updated,
+          modify(updated, [field], canonical[field], {
+            formattingOptions: { insertSpaces: true, tabSize: 2 },
+          }),
+        )
+      }
+      for (const field of legacy.migration.sourceFields) {
+        updated = applyEdits(
+          updated,
+          modify(updated, [field], undefined, {
+            formattingOptions: { insertSpaces: true, tabSize: 2 },
+          }),
+        )
+      }
+    }
+    if (legacyCaps.migration) {
       updated = applyEdits(
         updated,
-        modify(updated, [field], canonical[field], {
+        modify(updated, ["primary_assistant_capabilities"], canonical.primary_assistant_capabilities, {
           formattingOptions: { insertSpaces: true, tabSize: 2 },
         }),
       )
     }
-    for (const field of legacy.migration.sourceFields) {
-      updated = applyEdits(
-        updated,
-        modify(updated, [field], undefined, {
-          formattingOptions: { insertSpaces: true, tabSize: 2 },
-        }),
-      )
+    return {
+      text: updated,
+      source: legacyCaps.config,
+      migration: legacy.migration,
+      capabilityMigration: legacyCaps.migration,
     }
-    return { text: updated, source: legacy.config, migration: legacy.migration }
   }
 
   // RFC 7396-compatible deep merge: null values in the source delete the
@@ -2940,14 +3024,22 @@ export namespace Config {
               // expanded syntax contract, including unquoted env values.
               if (sourceSyntax === "literal") parseConfigData(current, filepath)
               const migrated = await migratePermissionText(current, filepath)
-              if (migrated.migration) {
+              if (migrated.migration || migrated.capabilityMigration) {
                 await Filesystem.writeAtomic(filepath, migrated.text)
-                log.info("legacy permission configuration migrated", {
-                  source: filepath,
-                  sourceFields: migrated.migration.sourceFields,
-                  permissionMode: migrated.migration.permissionMode,
-                  reason: migrated.migration.reason,
-                })
+                if (migrated.migration) {
+                  log.info("legacy permission configuration migrated", {
+                    source: filepath,
+                    sourceFields: migrated.migration.sourceFields,
+                    permissionMode: migrated.migration.permissionMode,
+                    reason: migrated.migration.reason,
+                  })
+                }
+                if (migrated.capabilityMigration) {
+                  log.info("legacy conversation capabilities configuration migrated", {
+                    source: filepath,
+                    agents: migrated.capabilityMigration.agents,
+                  })
+                }
               }
             }
             return await run()

@@ -5,6 +5,8 @@ import { deferredRoutineToolNames, routineToolPrompt } from "@/capability/routin
 import { createHarnessGrantSet } from "@/capability/harness-projection"
 import { Config } from "@/config/config"
 import { PromptCatalog } from "@/config/prompt-catalog"
+import { activeCapabilityGuidanceSectionIDs, renderCapabilityBoundGuidance } from "@/prompt/capability-guidance"
+import { SOFTWARE_ENGINEERING_DISCIPLINE } from "@/prompt/fragments/software-engineering-discipline"
 import PROMPT_SYSTEM from "@/session/prompt/system.txt"
 
 const platformTool = (local_ref: string) =>
@@ -16,31 +18,47 @@ const platformTool = (local_ref: string) =>
   })
 
 describe("System prompt and routine tool prompt contracts", () => {
-  test("universal system prompt declares target-repo conventions and unified file tool guidance", () => {
+  test("universal system prompt is role-neutral and tool-agnostic while software-engineering and tool guidance live in dedicated layers", () => {
     const headings = PROMPT_SYSTEM.split("\n").filter((line) => line.startsWith("# "))
     expect(headings).toEqual([
-      "# External evidence",
+      "# Evidence and honesty",
       "# Autonomy and scope",
       "# Tone and style",
       "# Professional objectivity",
-      "# Task management",
       "# Doing tasks",
-      "# Following conventions",
+    ])
+    const seHeadings = SOFTWARE_ENGINEERING_DISCIPLINE.split("\n").filter((line) => line.startsWith("# "))
+    expect(seHeadings).toEqual([
+      "# Software engineering conventions",
       "# Code quality",
-      "# Tool usage policy",
       "# Git and workspace",
       "# Code references",
     ])
-    expect(PROMPT_SYSTEM).toContain(
+    expect(SOFTWARE_ENGINEERING_DISCIPLINE).toContain(
       "Follow the target repository's compatibility, migration, and error-handling conventions. Prefer explicit errors over silent fallback paths that hide root causes.",
     )
-    expect(PROMPT_SYSTEM).toContain(
+    expect(SOFTWARE_ENGINEERING_DISCIPLINE).toContain(
       "Match the file's existing language, encoding, and style conventions when writing prompts, comments, documentation, or user-facing strings.",
     )
-    expect(PROMPT_SYSTEM).toContain(
-      "Use the available file tools instead of shell commands for file operations (`read` instead of `cat`/`head`/`tail`, and the available file-editing/patching or write tools instead of `sed`/`awk`/heredocs).",
-    )
-    expect(PROMPT_SYSTEM).toContain('isolation: "worktree"')
+    const minimalGuidance = renderCapabilityBoundGuidance({
+      agentID: "coding",
+      permanentToolIDs: ["bash", "edit", "glob", "process", "read", "search_code", "write"],
+    })
+    expect(
+      activeCapabilityGuidanceSectionIDs({
+        agentID: "coding",
+        permanentToolIDs: ["bash", "edit", "glob", "process", "read", "search_code", "write"],
+      }),
+    ).toEqual(["file-tools", "shell-tools", "parallel-reads"])
+    expect(minimalGuidance).toContain("Prefer dedicated file tools over shell commands for file operations")
+    expect(minimalGuidance).toContain("Use `edit` for file modifications")
+
+    const delegatedGuidance = renderCapabilityBoundGuidance({
+      agentID: "coding",
+      permanentToolIDs: ["read", "edit", "delegate_agent"],
+    })
+    expect(delegatedGuidance).toContain('isolation: "worktree"')
+    expect(delegatedGuidance).toContain('action: "discard"')
   })
 
   test("PromptCatalog exposes the universal system prompt as the core_header default", async () => {

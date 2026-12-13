@@ -193,8 +193,14 @@ function directDecision(row: Row, request: PermissionRequest): PermissionDecisio
     return "deny"
   }
   if (row.event_type === "allowed_once") {
-    if (row.decision_scope === "invocation" ||
-      (row.decision_scope === null && request.mode === "full_access" && row.actor_id === "full-access-policy")) return "allow_once"
+    if (
+      row.decision_scope === "invocation" ||
+      (row.decision_scope === null &&
+        ((request.mode === "full_access" && row.actor_id === "full-access-policy") ||
+          (request.mode === "workspace_auto" && row.actor_id === "workspace-auto-policy")))
+    ) {
+      return "allow_once"
+    }
     fail("decision_scope_invalid", request.id, [row])
   }
   if (row.decision_scope === "task" && request.taskID && request.choices.includes("allow_task")) return "allow_task"

@@ -60,7 +60,10 @@ describe("a Conversation owns the Browser runtime it creates", () => {
             ...base,
             primary_assistant_capabilities: {
               ...base.primary_assistant_capabilities,
-              chat: { skill_refs: [], mcp_server_refs: [BrowserMCPBuiltin.ServerName] },
+              chat: {
+                skills: { policy: "explicit", enabled: [] },
+                mcp_servers: { policy: "explicit", enabled: [BrowserMCPBuiltin.ServerName] },
+              },
             },
           }
           const first = await exactConversationMcpTools(config, "chat", "session-browser-owner-first")
@@ -148,8 +151,11 @@ describe("a Conversation owns the Browser runtime it creates", () => {
             primary_assistant_capabilities: {
               ...base.primary_assistant_capabilities,
               chat: {
-                skill_refs: [],
-                mcp_server_refs: [BrowserMCPBuiltin.ServerName, ComputerMCPBuiltin.ServerName],
+                skills: { policy: "explicit", enabled: [] },
+                mcp_servers: {
+                  policy: "explicit",
+                  enabled: [BrowserMCPBuiltin.ServerName, ComputerMCPBuiltin.ServerName],
+                },
               },
             },
           }

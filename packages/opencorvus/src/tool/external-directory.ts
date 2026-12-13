@@ -90,7 +90,6 @@ export async function assertBuildWriteDirectory(
       const basePolicy = Sandbox.resolvePolicy(workspaceRoot, {
         config: cfg?.sandbox,
         securityPreset: cfg?.security_preset,
-        permissionMode: cfg?.permission_mode,
       })
       const policy =
         session?.kind === "build" && session.directory !== workspaceRoot

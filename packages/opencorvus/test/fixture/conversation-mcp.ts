@@ -7,7 +7,7 @@ export async function prepareConversationMcpCatalog(
   agentID: ConversationAgentID,
   sessionID: string,
 ) {
-  const refs = ConversationCapability.assignment(config, agentID).mcp_server_refs
+  const refs = await ConversationCapability.effectiveMcpServerRefs(config, agentID)
   await HostSessionMcpRuntime.prepareCatalog(config, sessionID, refs)
   const names = HostSessionMcpRuntime.catalogSnapshots(sessionID)
     .flatMap((snapshot) => Object.keys(snapshot.tool_bindings))

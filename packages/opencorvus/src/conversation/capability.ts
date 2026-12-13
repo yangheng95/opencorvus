@@ -9,56 +9,97 @@ import { skillDisabledReason, skillLoaderAvailable } from "@/skill/eligibility"
 import { SkillManager } from "@/skill/manager"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
 import type { ResolvedSkillSurface } from "@/skill/surface"
-import { WORK_DEFAULT_CAPABILITY_ASSIGNMENT } from "@/work/harness"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { createHarnessGrantSet, harnessLeafAccess } from "@/capability/harness-projection"
 import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { isConversationMcpRef } from "@opencorvus-ai/util/conversation-mcp-ref"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 
-const CHAT_AGENT_ID = "chat" as const
 const CONVERSATION_AGENT_IDS = ["chat", "work"] as const
 export type ConversationAgentID = (typeof CONVERSATION_AGENT_IDS)[number]
-const DEFAULT_ASSIGNMENTS: Readonly<Record<ConversationAgentID, Readonly<AssignmentSeed>>> = Object.freeze({
-  chat: Object.freeze({
-    skill_refs: ["design-taste-frontend", "web-artifacts-builder", "research-report"] as readonly string[],
-    mcp_server_refs: [],
-  }),
-  work: WORK_DEFAULT_CAPABILITY_ASSIGNMENT,
-})
-
-type AssignmentSeed = {
-  skill_refs: readonly string[]
-  mcp_server_refs: readonly string[]
-}
 
 export namespace ConversationCapability {
   export function isAgentID(value: string): value is ConversationAgentID {
     return CONVERSATION_AGENT_IDS.includes(value as ConversationAgentID)
   }
-  export const Assignment = z
+
+  export const OverrideState = z.enum(["enabled", "disabled", "inherit"])
+  export type OverrideState = z.output<typeof OverrideState>
+
+  export const SkillCapabilitySource = z.enum([
+    "default_inherited",
+    "explicit_enabled",
+    "explicit_disabled",
+    "unassigned",
+    "policy_denied",
+    "incompatible",
+  ])
+  export type SkillCapabilitySource = z.output<typeof SkillCapabilitySource>
+
+  export const McpCapabilitySource = z.enum([
+    "default_inherited",
+    "explicit_enabled",
+    "explicit_disabled",
+    "unassigned",
+    "needs_auth",
+    "disabled_in_mcp_config",
+    "failed",
+  ])
+  export type McpCapabilitySource = z.output<typeof McpCapabilitySource>
+
+  export const SkillCapabilityItem = z
     .object({
-      skill_refs: z.array(z.string().trim().min(1)),
-      mcp_server_refs: z.array(z.string().trim().min(1)),
+      ref: z.string(),
+      effective: z.boolean(),
+      override: OverrideState,
+      source: SkillCapabilitySource,
     })
     .strict()
-  export type Assignment = z.output<typeof Assignment>
+  export type SkillCapabilityItem = z.output<typeof SkillCapabilityItem>
+
+  export const McpCapabilityItem = z
+    .object({
+      ref: z.string(),
+      effective: z.boolean(),
+      override: OverrideState,
+      source: McpCapabilitySource,
+    })
+    .strict()
+  export type McpCapabilityItem = z.output<typeof McpCapabilityItem>
+
   export const Update = z
     .discriminatedUnion("kind", [
-      z.object({ kind: z.literal("skill"), ref: z.string().trim().min(1), assigned: z.boolean() }).strict(),
-      z.object({
-        kind: z.literal("mcp_server"),
-        ref: z.string()
-          .min(1, { abort: true })
-          .refine(isConversationMcpRef, {
-            message: "An MCP assignment requires a connection name without leading or trailing whitespace.",
-          })
-          .describe("Exact connection name without leading or trailing whitespace."),
-        assigned: z.boolean(),
-      }).strict(),
+      z
+        .object({
+          kind: z.literal("skill"),
+          ref: z.string().trim().min(1),
+          state: OverrideState,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("mcp_server"),
+          ref: z
+            .string()
+            .min(1, { abort: true })
+            .refine(isConversationMcpRef, {
+              message: "An MCP assignment requires a connection name without leading or trailing whitespace.",
+            })
+            .describe("Exact connection name without leading or trailing whitespace."),
+          state: OverrideState,
+        })
+        .strict(),
+      z
+        .object({
+          kind: z.literal("policy"),
+          domain: z.enum(["skills", "mcp_servers"]),
+          policy: Config.ConversationCapabilityDomainPolicy,
+        })
+        .strict(),
     ])
     .meta({ ref: "ConversationCapabilityUpdate" })
   export type Update = z.output<typeof Update>
+
   export const InvalidAssignmentError = NamedError.create(
     "ConversationCapabilityInvalidAssignmentError",
     z.object({ message: z.string() }),
@@ -75,19 +116,24 @@ export namespace ConversationCapability {
         .strict(),
       skills: z
         .object({
-          assigned_refs: z.array(z.string()),
+          policy: Config.ConversationCapabilityDomainPolicy,
+          effective_refs: z.array(z.string()),
+          items: z.array(SkillCapabilityItem),
           installed: z.array(SkillManager.Installed),
         })
         .strict(),
       mcp: z
         .object({
-          assigned_server_refs: z.array(z.string()),
+          policy: Config.ConversationCapabilityDomainPolicy,
+          effective_server_refs: z.array(z.string()),
+          items: z.array(McpCapabilityItem),
           configured_server_refs: z.array(z.string()),
         })
         .strict(),
     })
     .strict()
     .meta({ ref: "ConversationCapabilitySettings" })
+  export type Settings = z.output<typeof Settings>
 
   export function settingsSchema(agentID: ConversationAgentID) {
     const label = agentID === "chat" ? "Chat" : "Work"
@@ -102,115 +148,223 @@ export namespace ConversationCapability {
     return result
   }
 
-  export function assignment(
+  function assertDisjoint(enabled: readonly string[], disabled: readonly string[], label: string) {
+    const disabledSet = new Set(disabled)
+    for (const ref of enabled) {
+      if (disabledSet.has(ref)) {
+        throw new InvalidAssignmentError({
+          message: `${label} cannot both enable and disable reference: ${ref}`,
+        })
+      }
+    }
+  }
+
+  export interface DeclaredDomainPolicy {
+    readonly policy: Config.ConversationCapabilityDomainPolicy
+    readonly enabled: readonly string[]
+    readonly disabled: readonly string[]
+  }
+
+  export interface DeclaredAgentCapabilities {
+    readonly skills: DeclaredDomainPolicy
+    readonly mcp_servers: DeclaredDomainPolicy
+  }
+
+  export function declared(
     config: Pick<Config.Source, "primary_assistant_capabilities">,
-    agentID: ConversationAgentID = CHAT_AGENT_ID,
-  ): Assignment {
+    agentID: ConversationAgentID,
+  ): DeclaredAgentCapabilities {
     const configured = config.primary_assistant_capabilities?.[agentID]
-    const defaults = DEFAULT_ASSIGNMENTS[agentID]
-    return Assignment.parse({
-      skill_refs: configured?.skill_refs ?? defaults.skill_refs,
-      mcp_server_refs: configured?.mcp_server_refs ?? defaults.mcp_server_refs,
-    })
+    return {
+      skills: {
+        policy: configured?.skills?.policy ?? "auto",
+        enabled: configured?.skills?.enabled ?? [],
+        disabled: configured?.skills?.disabled ?? [],
+      },
+      mcp_servers: {
+        policy: configured?.mcp_servers?.policy ?? "auto",
+        enabled: configured?.mcp_servers?.enabled ?? [],
+        disabled: configured?.mcp_servers?.disabled ?? [],
+      },
+    }
   }
 
-  function isFullAccessAutoGrantEnabled(config: Pick<Config.Info, "permission_mode">): boolean {
-    return config.permission_mode === "full_access"
-  }
-
-  function autoAuthorizedSkillRefs(input: {
-    config: Config.Info
+  function resolveEffectiveSkills(input: {
+    config: Pick<Config.Info, "primary_assistant_capabilities">
     agentID: ConversationAgentID
     runtime: SessionAgentRuntime
     allowedToolIDs: ReadonlySet<string>
     availableToolNames?: ReadonlySet<string>
     installed: readonly SkillManager.Installed[]
-    selectedSkillRefs: readonly string[]
-  }): string[] {
-    const explicitOverride = input.config.primary_assistant_capabilities?.[input.agentID]?.skill_refs !== undefined
-    if (explicitOverride || !isFullAccessAutoGrantEnabled(input.config)) {
-      return [...input.selectedSkillRefs]
+  }): {
+    policy: Config.ConversationCapabilityDomainPolicy
+    effective_refs: string[]
+    items: SkillCapabilityItem[]
+  } {
+    const domain = declared(input.config, input.agentID).skills
+    const enabledSet = new Set(domain.enabled)
+    const disabledSet = new Set(domain.disabled)
+    const sorted = [...input.installed].sort((a, b) => compareCanonicalStrings(a.name, b.name))
+    const items: SkillCapabilityItem[] = []
+    const effectiveRefs: string[] = []
+
+    for (const skill of sorted) {
+      const override: OverrideState = enabledSet.has(skill.name)
+        ? "enabled"
+        : disabledSet.has(skill.name)
+          ? "disabled"
+          : "inherit"
+      let effective = false
+      let source: SkillCapabilitySource
+      if (skill.policy === "deny") {
+        effective = false
+        source = "policy_denied"
+      } else if (
+        skillDisabledReason({
+          skill,
+          runtime: input.runtime,
+          allowedToolIDs: input.allowedToolIDs,
+          toolAvailable: true,
+          availableToolNames: input.availableToolNames,
+        }) !== undefined
+      ) {
+        effective = false
+        source = "incompatible"
+      } else if (override === "disabled") {
+        effective = false
+        source = "explicit_disabled"
+      } else if (override === "enabled") {
+        effective = true
+        source = "explicit_enabled"
+      } else if (domain.policy === "auto") {
+        effective = true
+        source = "default_inherited"
+      } else {
+        effective = false
+        source = "unassigned"
+      }
+      if (effective) effectiveRefs.push(skill.name)
+      items.push({ ref: skill.name, effective, override, source })
     }
-    const granted = new Set(input.selectedSkillRefs)
-    const extras = input.installed
-      .filter((skill) => {
-        if (granted.has(skill.name) || skill.policy === "deny") return false
-        return (
-          skillDisabledReason({
-            skill,
-            runtime: input.runtime,
-            allowedToolIDs: input.allowedToolIDs,
-            toolAvailable: true,
-            availableToolNames: input.availableToolNames,
-          }) === undefined
-        )
-      })
-      .map((skill) => skill.name)
-      .sort(compareCanonicalStrings)
-    return [...input.selectedSkillRefs, ...extras]
+
+    return {
+      policy: domain.policy,
+      effective_refs: effectiveRefs,
+      items,
+    }
   }
 
-  async function autoAuthorizedMcpServerRefs(input: {
+  async function resolveEffectiveMcpServers(input: {
     config: Config.Info
     agentID: ConversationAgentID
-    selectedMcpServerRefs: readonly string[]
-  }): Promise<string[]> {
-    const explicitOverride = input.config.primary_assistant_capabilities?.[input.agentID]?.mcp_server_refs !== undefined
-    if (explicitOverride || !isFullAccessAutoGrantEnabled(input.config)) {
-      return [...input.selectedMcpServerRefs]
-    }
+  }): Promise<{
+    policy: Config.ConversationCapabilityDomainPolicy
+    effective_server_refs: string[]
+    items: McpCapabilityItem[]
+    configured_server_refs: string[]
+  }> {
+    const domain = declared(input.config, input.agentID).mcp_servers
+    const enabledSet = new Set(domain.enabled)
+    const disabledSet = new Set(domain.disabled)
     const configuredMcp = input.config.mcp ?? {}
     const serverIDs = Object.keys(configuredMcp).sort(compareCanonicalStrings)
-    if (serverIDs.length === 0) return [...input.selectedMcpServerRefs]
-    const observed = await MCP.observedCatalogSnapshot(input.config)
-    const granted = new Set(input.selectedMcpServerRefs)
-    const extras = serverIDs.filter((serverID) => {
-      if (granted.has(serverID)) return false
+    const observed = serverIDs.length > 0 ? await MCP.observedCatalogSnapshot(input.config) : undefined
+
+    const items: McpCapabilityItem[] = []
+    const effectiveRefs: string[] = []
+
+    for (const serverID of serverIDs) {
       const entry = configuredMcp[serverID]
-      if (!entry || entry.enabled === false) return false
-      const status = observed.statuses[serverID]?.status
-      if (
-        status === "needs_auth" ||
-        status === "needs_client_registration" ||
-        status === "disabled" ||
-        status === "failed"
-      ) {
-        return false
+      const override: OverrideState = enabledSet.has(serverID)
+        ? "enabled"
+        : disabledSet.has(serverID)
+          ? "disabled"
+          : "inherit"
+      const status = observed?.statuses[serverID]?.status
+      let effective = false
+      let source: McpCapabilitySource
+
+      if (!entry || entry.enabled === false) {
+        effective = false
+        source = "disabled_in_mcp_config"
+      } else if (override === "disabled") {
+        effective = false
+        source = "explicit_disabled"
+      } else if (override === "enabled") {
+        effective = true
+        source = "explicit_enabled"
+      } else if (domain.policy === "explicit") {
+        effective = false
+        source = "unassigned"
+      } else if (status === "needs_auth" || status === "needs_client_registration") {
+        effective = false
+        source = "needs_auth"
+      } else if (status === "disabled") {
+        effective = false
+        source = "disabled_in_mcp_config"
+      } else if (status === "failed") {
+        effective = false
+        source = "failed"
+      } else {
+        effective = true
+        source = "default_inherited"
       }
-      return true
-    })
-    return [...input.selectedMcpServerRefs, ...extras]
+
+      if (effective) effectiveRefs.push(serverID)
+      items.push({ ref: serverID, effective, override, source })
+    }
+
+    return {
+      policy: domain.policy,
+      effective_server_refs: effectiveRefs,
+      items,
+      configured_server_refs: serverIDs,
+    }
+  }
+
+  export async function effectiveMcpServerRefs(
+    config: Config.Info,
+    agentID: ConversationAgentID,
+  ): Promise<string[]> {
+    const resolved = await resolveEffectiveMcpServers({ config, agentID })
+    return resolved.effective_server_refs
   }
 
   export async function assertConfig(config: Config.Info, loadSkills: () => Promise<readonly { name: string }[]>) {
-    const assignments = CONVERSATION_AGENT_IDS.map((agentID) => ({
+    const perAgent = CONVERSATION_AGENT_IDS.map((agentID) => ({
       agentID,
-      selected: assignment(config, agentID),
+      declared: declared(config, agentID),
     }))
-    const skillAssignments = assignments.flatMap(({ agentID, selected }) =>
-      unique(selected.skill_refs, `${agentID} skill_refs`).map((ref) => ({ agentID, ref })),
-    )
-    if (skillAssignments.length) {
+    const skillRefsToCheck: Array<{ agentID: ConversationAgentID; ref: string }> = []
+    for (const { agentID, declared: caps } of perAgent) {
+      const enabledSkills = unique(caps.skills.enabled, `${agentID} skills.enabled`)
+      const disabledSkills = unique(caps.skills.disabled, `${agentID} skills.disabled`)
+      assertDisjoint(enabledSkills, disabledSkills, `${agentID} skills`)
+      for (const ref of [...enabledSkills, ...disabledSkills]) {
+        skillRefsToCheck.push({ agentID, ref })
+      }
+      const enabledMcp = unique(caps.mcp_servers.enabled, `${agentID} mcp_servers.enabled`)
+      const disabledMcp = unique(caps.mcp_servers.disabled, `${agentID} mcp_servers.disabled`)
+      assertDisjoint(enabledMcp, disabledMcp, `${agentID} mcp_servers`)
+      for (const ref of [...enabledMcp, ...disabledMcp]) {
+        if (!Object.hasOwn(config.mcp ?? {}, ref)) {
+          throw new InvalidAssignmentError({
+            message: `${agentID} mcp_servers references an unknown MCP server: ${ref}`,
+          })
+        }
+      }
+    }
+    if (skillRefsToCheck.length > 0) {
       await withSkillCatalogReferenceRead(async () => {
         const installed = new Set((await loadSkills()).map((skill) => skill.name))
-        for (const { agentID, ref } of skillAssignments) {
+        for (const { agentID, ref } of skillRefsToCheck) {
           if (!installed.has(ref)) {
             throw new InvalidAssignmentError({
-              message: `${agentID} skill_refs references an uninstalled Skill: ${ref}`,
+              message: `${agentID} skills references an uninstalled Skill: ${ref}`,
             })
           }
         }
       })
-    }
-    for (const { agentID, selected } of assignments) {
-      const mcpRefs = unique(selected.mcp_server_refs, `${agentID} mcp_server_refs`)
-      for (const ref of mcpRefs) {
-        if (!Object.hasOwn(config.mcp ?? {}, ref)) {
-          throw new InvalidAssignmentError({
-            message: `${agentID} mcp_server_refs references an unknown MCP server: ${ref}`,
-          })
-        }
-      }
     }
   }
 
@@ -237,20 +391,18 @@ export namespace ConversationCapability {
       })
       const installed = await SkillManager.installed()
       const installedByName = new Map(installed.map((skill) => [skill.name, skill]))
-      const selected = assignment(input.config, input.agentID)
       const explicitSkillNames = unique([...(input.explicitSkillNames ?? [])], `${input.agentID} explicit Skill names`)
       const activeSkillNames = input.activeSkillNames
         ? unique([...input.activeSkillNames], `${input.agentID} active Skill names`)
         : undefined
-      const effectiveBaseSkills = autoAuthorizedSkillRefs({
+      const effectiveBaseSkills = resolveEffectiveSkills({
         config: input.config,
         agentID: input.agentID,
         runtime: input.runtime,
         allowedToolIDs,
         availableToolNames,
         installed,
-        selectedSkillRefs: selected.skill_refs,
-      })
+      }).effective_refs
       const effectiveSkillNames = activeSkillNames
         ? [...new Set([...activeSkillNames, ...explicitSkillNames])]
         : [...new Set([...effectiveBaseSkills, ...explicitSkillNames])]
@@ -290,25 +442,39 @@ export namespace ConversationCapability {
     })
   }
 
-  export async function settings(agentID: ConversationAgentID, inputConfig?: Config.Info) {
+  export async function settings(agentID: ConversationAgentID, inputConfig?: Config.Info): Promise<Settings> {
     return withSkillCatalogReferenceRead(async () => {
       const config = inputConfig ?? (await Config.get())
       await assertConfig(config, () => SkillManager.installed())
       const agent = await PrimaryAssistantRegistry.get(agentID, { config })
-      const selected = assignment(config, agentID)
-      const installed = await SkillManager.installed()
-      const declared = [...AgentToolPool.visibleToolIDs(agent.tools)].sort()
+      const allowedToolIDs = AgentToolPool.visibleToolIDs(agent.tools)
+      const [installed, effectiveMcp] = await Promise.all([
+        SkillManager.installed(),
+        resolveEffectiveMcpServers({ config, agentID }),
+      ])
+      const effectiveSkills = resolveEffectiveSkills({
+        config,
+        agentID,
+        runtime: agent,
+        allowedToolIDs,
+        installed,
+      })
+      const declaredTools = [...allowedToolIDs].sort()
       return Settings.parse({
         scope: { kind: "project", directory: Instance.project.worktree },
         agent_id: agentID,
-        tools: { declared },
+        tools: { declared: declaredTools },
         skills: {
-          assigned_refs: selected.skill_refs,
+          policy: effectiveSkills.policy,
+          effective_refs: effectiveSkills.effective_refs,
+          items: effectiveSkills.items,
           installed,
         },
         mcp: {
-          assigned_server_refs: selected.mcp_server_refs,
-          configured_server_refs: Object.keys(config.mcp ?? {}).sort(),
+          policy: effectiveMcp.policy,
+          effective_server_refs: effectiveMcp.effective_server_refs,
+          items: effectiveMcp.items,
+          configured_server_refs: effectiveMcp.configured_server_refs,
         },
       })
     })
@@ -326,15 +492,8 @@ export namespace ConversationCapability {
   ) {
     const config = input?.config ?? (await Config.get())
     const agent = await PrimaryAssistantRegistry.get(agentID, { config })
-    const selected = assignment(config, agentID)
     const selectedMcpServerRefs =
-      input?.includeMcpTools === false
-        ? []
-        : await autoAuthorizedMcpServerRefs({
-            config,
-            agentID,
-            selectedMcpServerRefs: selected.mcp_server_refs,
-          })
+      input?.includeMcpTools === false ? [] : (await resolveEffectiveMcpServers({ config, agentID })).effective_server_refs
     const mcpToolRefs = [...(input?.executionMcpToolRefs ?? [])]
     for (const ref of mcpToolRefs) {
       if (ref.kind !== "mcp_tool") throw new Error(`Conversation MCP Tool Harness received ${ref.kind} reference.`)
@@ -348,15 +507,14 @@ export namespace ConversationCapability {
     const skillRefs = [
       ...new Set(
         input?.skillRefs ??
-          autoAuthorizedSkillRefs({
+          resolveEffectiveSkills({
             config,
             agentID,
             runtime: agent,
             allowedToolIDs: AgentToolPool.visibleToolIDs(agent.tools),
             availableToolNames: new Set(toolIDs),
             installed: installedSkills.skills,
-            selectedSkillRefs: selected.skill_refs,
-          }),
+          }).effective_refs,
       ),
     ]
     const skillCapabilityRefs = skillRefs.map((name) => {
@@ -371,7 +529,7 @@ export namespace ConversationCapability {
     })
     return createHarnessGrantSet({
       context: { kind: "conversation", agent_id: agentID },
-      owner_revision: canonicalDigestSource("conversation-harness-grants-v2", {
+      owner_revision: canonicalDigestSource("conversation-harness-grants-v3", {
         agent_id: agentID,
         tool_ids: [...toolIDs].sort(compareCanonicalStrings),
         skill_refs: skillCapabilityRefs.map(CapabilityRefCodec.encode).sort(compareCanonicalStrings),
@@ -394,28 +552,66 @@ export namespace ConversationCapability {
     })
   }
 
+  function buildDomainItemPatch(
+    existing: Config.ConversationCapabilityDomainConfig | undefined,
+    ref: string,
+    state: OverrideState,
+  ): Record<string, unknown> | null {
+    const enabled = new Set(existing?.enabled ?? [])
+    const disabled = new Set(existing?.disabled ?? [])
+    enabled.delete(ref)
+    disabled.delete(ref)
+    if (state === "enabled") enabled.add(ref)
+    if (state === "disabled") disabled.add(ref)
+    const nextEnabled = [...enabled].sort(compareCanonicalStrings)
+    const nextDisabled = [...disabled].sort(compareCanonicalStrings)
+    if (existing?.policy === undefined && nextEnabled.length === 0 && nextDisabled.length === 0) {
+      return null
+    }
+    const patch: Record<string, unknown> = {}
+    if (nextEnabled.length > 0) patch.enabled = nextEnabled
+    else if (existing?.enabled !== undefined) patch.enabled = null
+    if (nextDisabled.length > 0) patch.disabled = nextDisabled
+    else if (existing?.disabled !== undefined) patch.disabled = null
+    return patch
+  }
+
   export async function update(agentID: ConversationAgentID, raw: z.input<typeof Update>) {
     const mutation = Update.parse(raw)
-    const apply = () =>
-      Config.updateProjectPatchAtomic((currentProject) => {
-        const selected = assignment(currentProject, agentID)
-        const skillRefs = new Set(selected.skill_refs)
-        const mcpRefs = new Set(selected.mcp_server_refs)
-        if (mutation.kind === "skill") {
-          mutation.assigned ? skillRefs.add(mutation.ref) : skillRefs.delete(mutation.ref)
-        } else {
-          mutation.assigned ? mcpRefs.add(mutation.ref) : mcpRefs.delete(mutation.ref)
-        }
+    await Config.updateProjectPatchAtomic((currentProject) => {
+      const existingAgent = currentProject.primary_assistant_capabilities?.[agentID]
+      if (mutation.kind === "policy") {
+        const existingDomain = existingAgent?.[mutation.domain]
+        const nextDomain: Record<string, unknown> = { policy: mutation.policy }
+        // Keep existing explicit lists untouched when toggling domain policy.
+        if (existingDomain?.enabled) nextDomain.enabled = existingDomain.enabled
+        if (existingDomain?.disabled) nextDomain.disabled = existingDomain.disabled
         return {
           primary_assistant_capabilities: {
             [agentID]: {
-              skill_refs: [...skillRefs],
-              mcp_server_refs: [...mcpRefs],
+              [mutation.domain]: nextDomain,
             },
           },
         }
-      })
-    await apply()
+      }
+      const targetDomain = mutation.kind === "skill" ? "skills" : "mcp_servers"
+      const otherDomain = mutation.kind === "skill" ? "mcp_servers" : "skills"
+      const domainPatch = buildDomainItemPatch(existingAgent?.[targetDomain], mutation.ref, mutation.state)
+      if (domainPatch === null && existingAgent?.[otherDomain] === undefined) {
+        return {
+          primary_assistant_capabilities: {
+            [agentID]: null,
+          },
+        }
+      }
+      return {
+        primary_assistant_capabilities: {
+          [agentID]: {
+            [targetDomain]: domainPatch,
+          },
+        },
+      }
+    })
     return settings(agentID)
   }
 }

@@ -52,6 +52,7 @@ function permissionProviderLabel(owner: PermissionLedgerEvent | undefined): stri
 function modeOptions(): SegmentedControlOption<PermissionMode>[] {
   return [
     { value: "ask", label: t("permissions.mode_ask"), tone: "warn" },
+    { value: "workspace_auto", label: t("permissions.mode_workspace_auto"), tone: "accent" },
     { value: "full_access", label: t("permissions.mode_full_access"), tone: "bad" },
   ]
 }
@@ -87,6 +88,8 @@ const effectLabels: Record<string, string> = {
 function eventLabel(event: PermissionLedgerEvent): string {
   if (event.event_type === "allowed_once" && event.actor_id === "full-access-policy")
     return t("permissions.auto_allowed")
+  if (event.event_type === "allowed_once" && event.actor_id === "workspace-auto-policy")
+    return t("permissions.workspace_auto_allowed")
   return eventLabels[event.event_type] ? t(eventLabels[event.event_type]) : event.event_type
 }
 function effectLabel(effect: string | null | undefined): string {
@@ -319,7 +322,9 @@ export function PermissionsSettingsGroup() {
             ? t("permissions.mode_unavailable_desc")
             : mode() === "full_access"
               ? t("permissions.full_access_warning")
-              : t("permissions.ask_desc")
+              : mode() === "workspace_auto"
+                ? t("permissions.workspace_auto_desc")
+                : t("permissions.ask_desc")
         }
         meta={t("permissions.intro")}
         actions={
@@ -485,6 +490,10 @@ export function PermissionsSettingsGroup() {
                         (event) => event.event_type === "revoked" || event.event_type === "expired",
                       )
                       if (retiredGrant) return eventLabel(retiredGrant)
+                      const decidedByWorkspaceAuto = operation.events.some(
+                        (event) => event.event_type === "allowed_once" && event.actor_id === "workspace-auto-policy",
+                      )
+                      if (decidedByWorkspaceAuto) return t("permissions.mode_workspace_auto")
                       return operation.owner?.mode === "full_access"
                         ? t("permissions.mode_full_access")
                         : scopeLabel(

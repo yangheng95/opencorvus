@@ -19,8 +19,8 @@ describe("companion tools and full_access capability auto-authorization", () => 
     expect(AgentToolPool.assignment("orchestrator").global).toContain("process")
   })
 
-  test("auto-authorizes installed compatible local skills and enabled non-auth MCP servers under full_access while preserving OAuth and ask boundaries", async () => {
-    await using project = await memoryProject("full-access-auto-grant")
+  test("auto-authorizes installed compatible local skills and ready MCP servers independently of permission_mode while preserving OAuth and explicit overrides", async () => {
+    await using project = await memoryProject("capability-auto-grant")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
@@ -45,6 +45,8 @@ describe("companion tools and full_access capability auto-authorization", () => 
         )
         try {
           const mcp = {
+            browser: { enabled: false as const },
+            computer: { enabled: false as const },
             local_ready: { type: "local" as const, command: ["echo", "ok"] },
             oauth_gated: { type: "remote" as const, transport: "streamable-http" as const, url: "https://oauth.example.invalid/mcp" },
             broken_srv: { type: "remote" as const, transport: "streamable-http" as const, url: "https://broken.example.invalid/mcp" },
@@ -62,23 +64,25 @@ describe("companion tools and full_access capability auto-authorization", () => 
           expect(grantedMcpServers).toEqual(["local_ready"])
           expect(grantedSkills).toContain(sampleSkill.name)
 
-          // Under ask mode, grants match the exact declared ConversationCapability assignment
+          // Under ask mode, capability authorization is strictly identical to full_access (decoupled from permission_mode)
           const askConfig = Config.Info.parse({ permission_mode: "ask", mcp })
-          const askAssignment = ConversationCapability.assignment(askConfig, "work")
           const askGrants = await ConversationCapability.harnessGrants("work", { config: askConfig })
           expect(askGrants.grants.filter((grant) => grant.ref.kind === "mcp_server").map((g) => g.ref.local_ref)).toEqual(
-            askAssignment.mcp_server_refs,
+            grantedMcpServers,
           )
           expect(askGrants.grants.filter((grant) => grant.ref.kind === "skill").map((g) => g.ref.local_ref)).toEqual(
-            [...askAssignment.skill_refs].sort(),
+            grantedSkills,
           )
 
-          // Explicit per-agent primary_assistant_capabilities override wins even under full_access
+          // Explicit per-agent domain policies restrict to only the declared enabled lists
           const explicitConfig = Config.Info.parse({
             permission_mode: "full_access",
             mcp,
             primary_assistant_capabilities: {
-              work: { skill_refs: [sampleSkill.name], mcp_server_refs: ["local_ready"] },
+              work: {
+                skills: { policy: "explicit", enabled: [sampleSkill.name] },
+                mcp_servers: { policy: "explicit", enabled: ["local_ready"] },
+              },
             },
           })
           const explicitGrants = await ConversationCapability.harnessGrants("work", { config: explicitConfig })
@@ -88,6 +92,24 @@ describe("companion tools and full_access capability auto-authorization", () => 
           expect(explicitGrants.grants.filter((grant) => grant.ref.kind === "skill").map((g) => g.ref.local_ref)).toEqual([
             sampleSkill.name,
           ])
+
+          // Disabling a single skill under auto policy leaves all other skills and ready MCP servers intact
+          const disabledOneConfig = Config.Info.parse({
+            permission_mode: "ask",
+            mcp,
+            primary_assistant_capabilities: {
+              work: {
+                skills: { disabled: [sampleSkill.name] },
+              },
+            },
+          })
+          const disabledOneGrants = await ConversationCapability.harnessGrants("work", { config: disabledOneConfig })
+          expect(disabledOneGrants.grants.filter((grant) => grant.ref.kind === "mcp_server").map((g) => g.ref.local_ref)).toEqual([
+            "local_ready",
+          ])
+          expect(disabledOneGrants.grants.filter((grant) => grant.ref.kind === "skill").map((g) => g.ref.local_ref)).toEqual(
+            grantedSkills.filter((name) => name !== sampleSkill.name),
+          )
         } finally {
           observed.mockRestore()
         }

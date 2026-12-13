@@ -16,9 +16,11 @@ import { workLedgerProject } from "../../services/work-ledger"
 import { t } from "../../utils/i18n"
 import { formatErrorDetails } from "../../utils/error-details"
 import { revealRenderedListRow } from "../../utils/rendered-list-navigation"
+import { Badge, type BadgeTone } from "../ui/Badge"
 import { Disclosure } from "../ui/Disclosure"
 import { Checkbox } from "../ui/Checkbox"
 import { Button } from "../ui/Button"
+import { SegmentedControl } from "../ui/SegmentedControl"
 import { createSearchResultNavigation, SearchField } from "../ui/SearchField"
 import { SettingsProjectScope } from "./SettingsProjectScope"
 import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
@@ -179,7 +181,15 @@ export default function ConversationCapabilityPanel(props: {
     void mutateAssignment({
       kind: "skill",
       ref: name,
-      assigned: checked,
+      state: checked ? "enabled" : "disabled",
+    })
+  }
+
+  function resetSkill(name: string) {
+    void mutateAssignment({
+      kind: "skill",
+      ref: name,
+      state: "inherit",
     })
   }
 
@@ -187,8 +197,47 @@ export default function ConversationCapabilityPanel(props: {
     void mutateAssignment({
       kind: "mcp_server",
       ref: serverID,
-      assigned: checked,
+      state: checked ? "enabled" : "disabled",
     })
+  }
+
+  function resetMcp(serverID: string) {
+    void mutateAssignment({
+      kind: "mcp_server",
+      ref: serverID,
+      state: "inherit",
+    })
+  }
+
+  function setDomainPolicy(domain: "skills" | "mcp_servers", policy: "auto" | "explicit") {
+    void mutateAssignment({
+      kind: "policy",
+      domain,
+      policy,
+    })
+  }
+
+  function sourceBadge(source: string): { label: string; tone: BadgeTone } {
+    switch (source) {
+      case "default_inherited":
+        return { label: t("settings.product.source_default_inherited"), tone: "muted" }
+      case "explicit_enabled":
+        return { label: t("settings.product.source_explicit_enabled"), tone: "ok" }
+      case "explicit_disabled":
+        return { label: t("settings.product.source_explicit_disabled"), tone: "warn" }
+      case "policy_denied":
+        return { label: t("settings.product.source_policy_denied"), tone: "bad" }
+      case "incompatible":
+        return { label: t("settings.product.source_incompatible"), tone: "warn" }
+      case "needs_auth":
+        return { label: t("settings.product.source_needs_auth"), tone: "warn" }
+      case "disabled_in_mcp_config":
+        return { label: t("settings.product.source_disabled_in_mcp_config"), tone: "muted" }
+      case "failed":
+        return { label: t("settings.product.source_failed"), tone: "bad" }
+      default:
+        return { label: t("settings.product.source_unassigned"), tone: "neutral" }
+    }
   }
 
   return (
@@ -288,20 +337,32 @@ export default function ConversationCapabilityPanel(props: {
                       </>
                     }
                     actions={
-                      <Show when={installedSkills().length > 0}>
-                        <SearchField
-                          clearable
-                          dataUI="conversation-capability-skill-search"
-                          value={skillQuery()}
-                          ariaLabel={t("settings.product.skills_search_label")}
-                          ariaDescribedBy={hasFilteredSkillResults() ? skillSearchHintID : undefined}
-                          ariaKeyShortcuts={hasSkillResults() ? "ArrowUp ArrowDown" : undefined}
-                          placeholder={t("settings.product.skills_search")}
-                          inputRef={(element) => { skillSearchInput = element }}
-                          onValueChange={setSkillQuery}
-                          resultFocusTarget={skillDetailNavigation.resultFocusTarget}
+                      <div class="conversation-capability-header-actions" style={{ display: "flex", "align-items": "center", gap: "8px", "flex-wrap": "wrap" }}>
+                        <SegmentedControl
+                          size="sm"
+                          value={current().skills.policy}
+                          ariaLabel={t("settings.product.policy_skills_aria", { product: productLabel() })}
+                          options={[
+                            { value: "auto", label: t("settings.product.policy_auto"), disabled: assignmentLocked() },
+                            { value: "explicit", label: t("settings.product.policy_explicit"), disabled: assignmentLocked() },
+                          ]}
+                          onChange={(policy) => setDomainPolicy("skills", policy)}
                         />
-                      </Show>
+                        <Show when={installedSkills().length > 0}>
+                          <SearchField
+                            clearable
+                            dataUI="conversation-capability-skill-search"
+                            value={skillQuery()}
+                            ariaLabel={t("settings.product.skills_search_label")}
+                            ariaDescribedBy={hasFilteredSkillResults() ? skillSearchHintID : undefined}
+                            ariaKeyShortcuts={hasSkillResults() ? "ArrowUp ArrowDown" : undefined}
+                            placeholder={t("settings.product.skills_search")}
+                            inputRef={(element) => { skillSearchInput = element }}
+                            onValueChange={setSkillQuery}
+                            resultFocusTarget={skillDetailNavigation.resultFocusTarget}
+                          />
+                        </Show>
+                      </div>
                     }
                   >
                     <SettingsSurface class="conversation-capability-skill-results" ref={skillResults}>
@@ -313,11 +374,19 @@ export default function ConversationCapabilityPanel(props: {
                       >
                         <Key each={filteredSkills()} by="name">
                           {(skill) => {
-                            const assigned = () => current().skills.assigned_refs.includes(skill().name)
+                            const item = () => current().skills.items.find((entry) => entry.ref === skill().name)
+                            const effective = () => item()?.effective ?? current().skills.effective_refs.includes(skill().name)
+                            const override = () => item()?.override ?? "inherit"
+                            const badge = () => sourceBadge(item()?.source ?? (effective() ? "default_inherited" : "unassigned"))
                             let description: HTMLDetailsElement | undefined
                             return (
                               <SettingsRow
-                                title={skill().name}
+                                title={
+                                  <span style={{ display: "inline-flex", "align-items": "center", gap: "6px", "flex-wrap": "wrap" }}>
+                                    <span>{skill().name}</span>
+                                    <Badge size="sm" tone={badge().tone}>{badge().label}</Badge>
+                                  </span>
+                                }
                                 children={
                                   <Disclosure.Root
                                     ref={description}
@@ -347,17 +416,32 @@ export default function ConversationCapabilityPanel(props: {
                                   </Disclosure.Root>
                                 }
                                 actions={
-                                  <Checkbox
-                                    checked={assigned()}
-                                    readOnly={assignmentLocked()}
-                                    aria-keyshortcuts={skillResultKeyShortcuts()}
-                                    aria-label={t("settings.product.skill_toggle", {
-                                      name: skill().name,
-                                      product: productLabel(),
-                                    })}
-                                    onKeyDown={skillAssignmentNavigation.handleResultKeyDown}
-                                    onChange={(checked) => toggleSkill(skill().name, checked)}
-                                  />
+                                  <div style={{ display: "inline-flex", "align-items": "center", gap: "8px" }}>
+                                    <Show when={override() !== "inherit"}>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        tone="neutral"
+                                        size="sm"
+                                        disabled={assignmentLocked()}
+                                        aria-label={t("settings.product.reset_default_aria", { name: skill().name })}
+                                        onClick={() => resetSkill(skill().name)}
+                                      >
+                                        {t("settings.product.reset_default")}
+                                      </Button>
+                                    </Show>
+                                    <Checkbox
+                                      checked={effective()}
+                                      readOnly={assignmentLocked()}
+                                      aria-keyshortcuts={skillResultKeyShortcuts()}
+                                      aria-label={t("settings.product.skill_toggle", {
+                                        name: skill().name,
+                                        product: productLabel(),
+                                      })}
+                                      onKeyDown={skillAssignmentNavigation.handleResultKeyDown}
+                                      onChange={(checked) => toggleSkill(skill().name, checked)}
+                                    />
+                                  </div>
                                 }
                               />
                             )
@@ -384,6 +468,18 @@ export default function ConversationCapabilityPanel(props: {
                         </Show>
                       </>
                     }
+                    actions={
+                      <SegmentedControl
+                        size="sm"
+                        value={current().mcp.policy}
+                        ariaLabel={t("settings.product.policy_mcp_aria", { product: productLabel() })}
+                        options={[
+                          { value: "auto", label: t("settings.product.policy_auto"), disabled: assignmentLocked() },
+                          { value: "explicit", label: t("settings.product.policy_explicit"), disabled: assignmentLocked() },
+                        ]}
+                        onChange={(policy) => setDomainPolicy("mcp_servers", policy)}
+                      />
+                    }
                   >
                     <SettingsSurface>
                       <Show
@@ -394,27 +490,50 @@ export default function ConversationCapabilityPanel(props: {
                           {(serverID) => {
                             const assignable = isConversationMcpRef(serverID)
                             const name = displayMcpName(serverID)
-                            const assigned = () => current().mcp.assigned_server_refs.includes(serverID)
+                            const item = () => current().mcp.items.find((entry) => entry.ref === serverID)
+                            const effective = () => item()?.effective ?? current().mcp.effective_server_refs.includes(serverID)
+                            const override = () => item()?.override ?? "inherit"
+                            const badge = () => sourceBadge(item()?.source ?? (effective() ? "default_inherited" : "unassigned"))
                             return (
                               <SettingsRow
-                                title={<span class="mcp-connection-name">{name}</span>}
+                                title={
+                                  <span style={{ display: "inline-flex", "align-items": "center", gap: "6px", "flex-wrap": "wrap" }}>
+                                    <span class="mcp-connection-name">{name}</span>
+                                    <Badge size="sm" tone={badge().tone}>{badge().label}</Badge>
+                                  </span>
+                                }
                                 desc={
                                   !assignable ? t("settings.product.mcp_name_unassignable")
-                                    : assigned() ? t("settings.product.mcp_assigned_runtime", { product: productLabel() })
+                                    : effective() ? t("settings.product.mcp_assigned_runtime", { product: productLabel() })
                                       : t("settings.product.mcp_unassigned", { product: productLabel() })
                                 }
                                 actions={assignable && (
-                                  <Checkbox
-                                    checked={assigned()}
-                                    readOnly={assignmentLocked()}
-                                    aria-label={t("settings.product.mcp_toggle", {
-                                      name,
-                                      product: productLabel(),
-                                    })}
-                                    aria-keyshortcuts={canBrowseMcpAssignments() ? "ArrowUp ArrowDown PageUp PageDown" : undefined}
-                                    onKeyDown={mcpAssignmentNavigation.handleResultKeyDown}
-                                    onChange={(checked) => toggleMcp(serverID, checked)}
-                                  />
+                                  <div style={{ display: "inline-flex", "align-items": "center", gap: "8px" }}>
+                                    <Show when={override() !== "inherit"}>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        tone="neutral"
+                                        size="sm"
+                                        disabled={assignmentLocked()}
+                                        aria-label={t("settings.product.reset_default_aria", { name })}
+                                        onClick={() => resetMcp(serverID)}
+                                      >
+                                        {t("settings.product.reset_default")}
+                                      </Button>
+                                    </Show>
+                                    <Checkbox
+                                      checked={effective()}
+                                      readOnly={assignmentLocked()}
+                                      aria-label={t("settings.product.mcp_toggle", {
+                                        name,
+                                        product: productLabel(),
+                                      })}
+                                      aria-keyshortcuts={canBrowseMcpAssignments() ? "ArrowUp ArrowDown PageUp PageDown" : undefined}
+                                      onKeyDown={mcpAssignmentNavigation.handleResultKeyDown}
+                                      onChange={(checked) => toggleMcp(serverID, checked)}
+                                    />
+                                  </div>
                                 )}
                               />
                             )

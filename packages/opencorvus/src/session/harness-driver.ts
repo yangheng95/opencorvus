@@ -23,6 +23,13 @@ import { SessionInboxRunner } from "./inbox-runner"
 import type { Message } from "./message"
 import { SessionPrompt } from "./prompt"
 import { createExecutionCancellationOrigin } from "./prompt/cancellation"
+import {
+  assertOwnedChildSession,
+  cancelManagedSubagent,
+  discardManagedSubagent,
+  inspectSubagentWorktree,
+  type SubagentWorktreeSummary,
+} from "./subagent-worktree"
 import { SessionWakeHub } from "./wake-hub"
 
 /**
@@ -242,6 +249,7 @@ export namespace SessionHarnessDriver {
               sessionID,
               ...(op.messageID ? { messageID: op.messageID } : {}),
               ...(op.purpose ? { purpose: op.purpose } : {}),
+              ...(op.directory ? { directory: op.directory } : {}),
             })
             return {
               submissionID,
@@ -280,6 +288,14 @@ export namespace SessionHarnessDriver {
                 waitMs: op.waitMs,
                 signal: options?.signal,
               })
+              const worktrees: Record<string, SubagentWorktreeSummary> = {}
+              for (const snap of waited.snapshots) {
+                if (snap.status === "running") continue
+                const owned = await assertOwnedChildSession(sessionID, snap.sessionID).catch(() => undefined)
+                if (!owned) continue
+                const summary = await inspectSubagentWorktree(owned.delegation)
+                if (summary) worktrees[snap.sessionID] = summary
+              }
               return {
                 submissionID,
                 sessionID,
@@ -290,15 +306,42 @@ export namespace SessionHarnessDriver {
                   allSettled: waited.allSettled,
                   timedOut: waited.timedOut,
                   snapshots: waited.snapshots,
+                  ...(Object.keys(worktrees).length > 0 ? { worktrees } : {}),
+                },
+              }
+            }
+            if (op.action === "discard") {
+              if (!op.sessionID) {
+                throw new Error("HarnessOp 'subagent' with action='discard' requires sessionID")
+              }
+              const discarded = await discardManagedSubagent({
+                parentSessionID: sessionID,
+                sessionID: op.sessionID,
+                reason: `Discarded via HarnessProtocol subagent(action="discard") by parent session ${sessionID}`,
+              })
+              return {
+                submissionID,
+                sessionID,
+                opType: op.type,
+                acceptedAt,
+                latestSeq: SessionEventLog.latestSeq(sessionID),
+                detail: {
+                  snapshot: discarded.snapshot,
+                  hadWorktree: discarded.had_worktree,
+                  worktreeCleanedUp: discarded.worktree_cleaned_up,
+                  worktreePath: discarded.worktree_path,
+                  discardedCommits: discarded.discarded_commits,
+                  discardedFiles: discarded.discarded_files,
                 },
               }
             }
             if (!op.sessionID) {
               throw new Error("HarnessOp 'subagent' with action='cancel' requires sessionID")
             }
-            const cancelled = await SubagentRuntime.cancelManagedRun({
+            const cancelled = await cancelManagedSubagent({
               parentSessionID: sessionID,
               sessionID: op.sessionID,
+              reason: `Interrupted via HarnessProtocol subagent(action="cancel") by parent session ${sessionID}`,
             })
             return {
               submissionID,
@@ -306,7 +349,12 @@ export namespace SessionHarnessDriver {
               opType: op.type,
               acceptedAt,
               latestSeq: SessionEventLog.latestSeq(sessionID),
-              detail: { snapshot: cancelled },
+              detail: {
+                snapshot: cancelled.snapshot,
+                cancelled: cancelled.cancelled,
+                alreadySettled: cancelled.already_settled,
+                ...(cancelled.worktree ? { worktree: cancelled.worktree } : {}),
+              },
             }
           }
         }

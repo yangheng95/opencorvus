@@ -284,7 +284,7 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
       sandbox: { mode: "read-only", allow_network: false },
     })
     expect(Config.resolveSecurityPreset("auto")).toEqual({
-      permission_mode: "ask",
+      permission_mode: "workspace_auto",
       sandbox: { mode: "workspace-write", allow_network: false },
     })
     expect(Config.resolveSecurityPreset("full-access")).toEqual({
@@ -345,7 +345,7 @@ describe("SOTA Wave 3 P0 — Harness Ergonomics & Intuitiveness", () => {
         await Config.updateProjectPatch({ security_preset: "auto" })
         const autoConfig = await Config.get()
         expect(autoConfig.security_preset).toBe("auto")
-        expect(autoConfig.permission_mode).toBe("ask")
+        expect(autoConfig.permission_mode).toBe("workspace_auto")
 
         // Switch back to default full_access (default workspace-write sandbox active, no explicit sandbox.mode)
         await Config.updateProjectPatch({ security_preset: null as any, permission_mode: "full_access" })

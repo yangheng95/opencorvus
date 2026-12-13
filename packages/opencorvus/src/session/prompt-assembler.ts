@@ -3,6 +3,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { sideChatSystem } from "@/chat/side-chat"
 import { captureContinuousGoalUsage, continuousGoalSystem } from "@/continuous-goal/store"
+import { renderCapabilityBoundGuidance } from "@/prompt/capability-guidance"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
 import { VERIFICATION_DISCIPLINE } from "@/prompt/fragments/verification-discipline"
 import type { Provider } from "@/provider/provider"
@@ -34,6 +35,11 @@ export type ComposeSystemPromptInput = {
   user?: Message.User
   sessionID?: string
   runtimeSystemMode?: "complete"
+  /** Revision-0 resolved capability surface driving Layer 3 tool guidance (KV-cache stable). */
+  capabilitySurface?: {
+    readonly permanentToolIDs: readonly string[]
+    readonly deferredToolIDs?: readonly string[]
+  }
 }
 
 /**
@@ -47,11 +53,25 @@ export type ComposeSystemPromptInput = {
 export async function composeSystemPrompt(input: ComposeSystemPromptInput): Promise<string[]> {
   const agent = input.agent
   const completeSystemMode = input.runtimeSystemMode === "complete"
-  const providerPrompt = completeSystemMode
-    ? []
-    : agent.prompt
+  let providerPrompt: string[]
+  if (completeSystemMode) {
+    providerPrompt = []
+  } else if (PrimaryAssistantRegistry.usesUniversalCore(input.agentID)) {
+    const coreBlocks = await SystemPrompt.provider(input.model, { sessionID: input.sessionID })
+    const roleBlock = [agent.prompt, agent.promptAppend].filter(Boolean).join("\n")
+    const capabilityGuidance = input.capabilitySurface
+      ? renderCapabilityBoundGuidance({
+          agentID: input.agentID,
+          permanentToolIDs: input.capabilitySurface.permanentToolIDs,
+          deferredToolIDs: input.capabilitySurface.deferredToolIDs,
+        })
+      : ""
+    providerPrompt = [[...coreBlocks, roleBlock, capabilityGuidance].filter(Boolean).join("\n\n")].filter(Boolean)
+  } else {
+    providerPrompt = agent.prompt
       ? [[agent.prompt, agent.promptAppend].filter(Boolean).join("\n")]
       : await SystemPrompt.provider(input.model, { sessionID: input.sessionID })
+  }
 
   const stableCallerSystem: string[] = []
   const volatileCallerSystem: string[] = []

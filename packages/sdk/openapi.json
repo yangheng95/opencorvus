@@ -1144,21 +1144,71 @@
           "mcp": {
             "additionalProperties": false,
             "properties": {
-              "assigned_server_refs": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
               "configured_server_refs": {
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "effective_server_refs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "items": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effective": {
+                      "type": "boolean"
+                    },
+                    "override": {
+                      "enum": [
+                        "enabled",
+                        "disabled",
+                        "inherit"
+                      ],
+                      "type": "string"
+                    },
+                    "ref": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": [
+                        "default_inherited",
+                        "explicit_enabled",
+                        "explicit_disabled",
+                        "unassigned",
+                        "needs_auth",
+                        "disabled_in_mcp_config",
+                        "failed"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "effective",
+                    "override",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "policy": {
+                "enum": [
+                  "auto",
+                  "explicit"
+                ],
+                "type": "string"
               }
             },
             "required": [
-              "assigned_server_refs",
+              "policy",
+              "effective_server_refs",
+              "items",
               "configured_server_refs"
             ],
             "type": "object"
@@ -1183,7 +1233,7 @@
           "skills": {
             "additionalProperties": false,
             "properties": {
-              "assigned_refs": {
+              "effective_refs": {
                 "items": {
                   "type": "string"
                 },
@@ -1462,10 +1512,59 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "items": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effective": {
+                      "type": "boolean"
+                    },
+                    "override": {
+                      "enum": [
+                        "enabled",
+                        "disabled",
+                        "inherit"
+                      ],
+                      "type": "string"
+                    },
+                    "ref": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": [
+                        "default_inherited",
+                        "explicit_enabled",
+                        "explicit_disabled",
+                        "unassigned",
+                        "policy_denied",
+                        "incompatible"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "effective",
+                    "override",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "policy": {
+                "enum": [
+                  "auto",
+                  "explicit"
+                ],
+                "type": "string"
               }
             },
             "required": [
-              "assigned_refs",
+              "policy",
+              "effective_refs",
+              "items",
               "installed"
             ],
             "type": "object"
@@ -2571,6 +2670,7 @@
               "permission_mode": {
                 "enum": [
                   "full_access",
+                  "workspace_auto",
                   "ask"
                 ],
                 "type": "string"
@@ -2609,9 +2709,10 @@
           },
           "permission_mode": {
             "default": "full_access",
-            "description": "Operator authorization mode. Full access is the default; Ask me pauses permission-bearing invocations for an operator decision.",
+            "description": "Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.",
             "enum": [
               "full_access",
+              "workspace_auto",
               "ask"
             ],
             "type": "string"
@@ -2660,21 +2761,59 @@
               "chat": {
                 "additionalProperties": false,
                 "properties": {
-                  "mcp_server_refs": {
-                    "default": [],
-                    "items": {
-                      "minLength": 1,
-                      "type": "string"
+                  "mcp_servers": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "disabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "enabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "policy": {
+                        "enum": [
+                          "auto",
+                          "explicit"
+                        ],
+                        "type": "string"
+                      }
                     },
-                    "type": "array"
+                    "type": "object"
                   },
-                  "skill_refs": {
-                    "default": [],
-                    "items": {
-                      "minLength": 1,
-                      "type": "string"
+                  "skills": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "disabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "enabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "policy": {
+                        "enum": [
+                          "auto",
+                          "explicit"
+                        ],
+                        "type": "string"
+                      }
                     },
-                    "type": "array"
+                    "type": "object"
                   }
                 },
                 "type": "object"
@@ -2682,21 +2821,59 @@
               "work": {
                 "additionalProperties": false,
                 "properties": {
-                  "mcp_server_refs": {
-                    "default": [],
-                    "items": {
-                      "minLength": 1,
-                      "type": "string"
+                  "mcp_servers": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "disabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "enabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "policy": {
+                        "enum": [
+                          "auto",
+                          "explicit"
+                        ],
+                        "type": "string"
+                      }
                     },
-                    "type": "array"
+                    "type": "object"
                   },
-                  "skill_refs": {
-                    "default": [],
-                    "items": {
-                      "minLength": 1,
-                      "type": "string"
+                  "skills": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "disabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "enabled": {
+                        "items": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "policy": {
+                        "enum": [
+                          "auto",
+                          "explicit"
+                        ],
+                        "type": "string"
+                      }
                     },
-                    "type": "array"
+                    "type": "object"
                   }
                 },
                 "type": "object"
@@ -2847,7 +3024,7 @@
             "type": "object"
           },
           "security_preset": {
-            "description": "Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (ask + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset.",
+            "description": "Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (workspace_auto + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset. Never alters skill or MCP capability grants.",
             "enum": [
               "read-only",
               "auto",
@@ -3000,9 +3177,6 @@
           {
             "additionalProperties": false,
             "properties": {
-              "assigned": {
-                "type": "boolean"
-              },
               "kind": {
                 "const": "skill",
                 "type": "string"
@@ -3010,21 +3184,26 @@
               "ref": {
                 "minLength": 1,
                 "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "enabled",
+                  "disabled",
+                  "inherit"
+                ],
+                "type": "string"
               }
             },
             "required": [
               "kind",
               "ref",
-              "assigned"
+              "state"
             ],
             "type": "object"
           },
           {
             "additionalProperties": false,
             "properties": {
-              "assigned": {
-                "type": "boolean"
-              },
               "kind": {
                 "const": "mcp_server",
                 "type": "string"
@@ -3033,12 +3212,49 @@
                 "description": "Exact connection name without leading or trailing whitespace.",
                 "minLength": 1,
                 "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "enabled",
+                  "disabled",
+                  "inherit"
+                ],
+                "type": "string"
               }
             },
             "required": [
               "kind",
               "ref",
-              "assigned"
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "domain": {
+                "enum": [
+                  "skills",
+                  "mcp_servers"
+                ],
+                "type": "string"
+              },
+              "kind": {
+                "const": "policy",
+                "type": "string"
+              },
+              "policy": {
+                "enum": [
+                  "auto",
+                  "explicit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "domain",
+              "policy"
             ],
             "type": "object"
           }
@@ -15692,6 +15908,7 @@
       "PermissionMode": {
         "enum": [
           "full_access",
+          "workspace_auto",
           "ask"
         ],
         "type": "string"
@@ -24507,21 +24724,71 @@
           "mcp": {
             "additionalProperties": false,
             "properties": {
-              "assigned_server_refs": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
               "configured_server_refs": {
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "effective_server_refs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "items": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effective": {
+                      "type": "boolean"
+                    },
+                    "override": {
+                      "enum": [
+                        "enabled",
+                        "disabled",
+                        "inherit"
+                      ],
+                      "type": "string"
+                    },
+                    "ref": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": [
+                        "default_inherited",
+                        "explicit_enabled",
+                        "explicit_disabled",
+                        "unassigned",
+                        "needs_auth",
+                        "disabled_in_mcp_config",
+                        "failed"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "effective",
+                    "override",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "policy": {
+                "enum": [
+                  "auto",
+                  "explicit"
+                ],
+                "type": "string"
               }
             },
             "required": [
-              "assigned_server_refs",
+              "policy",
+              "effective_server_refs",
+              "items",
               "configured_server_refs"
             ],
             "type": "object"
@@ -24546,7 +24813,7 @@
           "skills": {
             "additionalProperties": false,
             "properties": {
-              "assigned_refs": {
+              "effective_refs": {
                 "items": {
                   "type": "string"
                 },
@@ -24825,10 +25092,59 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "items": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effective": {
+                      "type": "boolean"
+                    },
+                    "override": {
+                      "enum": [
+                        "enabled",
+                        "disabled",
+                        "inherit"
+                      ],
+                      "type": "string"
+                    },
+                    "ref": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": [
+                        "default_inherited",
+                        "explicit_enabled",
+                        "explicit_disabled",
+                        "unassigned",
+                        "policy_denied",
+                        "incompatible"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "effective",
+                    "override",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "policy": {
+                "enum": [
+                  "auto",
+                  "explicit"
+                ],
+                "type": "string"
               }
             },
             "required": [
-              "assigned_refs",
+              "policy",
+              "effective_refs",
+              "items",
               "installed"
             ],
             "type": "object"

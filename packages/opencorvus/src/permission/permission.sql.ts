@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm"
 import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 import { ProjectTable } from "@/project/project.sql"
 
-export type PermissionMode = "full_access" | "ask"
+export type PermissionMode = "full_access" | "workspace_auto" | "ask"
 export type PermissionEventType =
   | "requested"
   | "allowed_once"

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
+import { renderCapabilityBoundGuidance } from "../../src/prompt/capability-guidance"
 import {
   CHAT_INTERACTIVE_ARTIFACT_EXAMPLE_INPUTS,
   CHAT_INTERACTIVE_ARTIFACT_GUIDANCE,
@@ -19,7 +19,6 @@ import {
   PublishInteractiveArtifactTool,
 } from "../../src/tool/publish-interactive-artifact"
 import { WorkArtifactDeliverTool } from "../../src/tool/work-artifact"
-import { WORK_RUNTIME_PROMPT } from "../../src/work/harness"
 
 describe("interactive artifact prompt guidance", () => {
   test("projects renderer authoring rules through the single-source PublishInteractiveArtifact tool description", async () => {
@@ -41,11 +40,21 @@ describe("interactive artifact prompt guidance", () => {
     }
   })
 
-  test("projects the completed Office delivery presentation through both tools, Chat and Work", async () => {
+  test("projects the completed Office delivery presentation through both tools and capability-bound Chat and Work guidance", async () => {
     expect(PUBLISH_INTERACTIVE_ARTIFACT_DESCRIPTION).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
     expect((await WorkArtifactDeliverTool.init()).description).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+    const chatGuidance = renderCapabilityBoundGuidance({
+      agentID: "chat",
+      permanentToolIDs: ["capability_search", "read"],
+      deferredToolIDs: ["publish_interactive_artifact"],
+    })
+    const workGuidance = renderCapabilityBoundGuidance({
+      agentID: "work",
+      permanentToolIDs: ["capability_search", "read"],
+      deferredToolIDs: ["publish_interactive_artifact"],
+    })
+    expect(chatGuidance).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
+    expect(workGuidance).toContain(WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE)
   })
 
   test("keeps every shared example executable through the current Tool schema", () => {
@@ -65,7 +74,17 @@ describe("interactive artifact prompt guidance", () => {
     expect(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE).toContain(
       "Treat an automatically produced `mcp-app@1` as the sole interactive presentation for that tool result.",
     )
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE)
-    expect(WORK_RUNTIME_PROMPT).toContain(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE)
+    const chatGuidance = renderCapabilityBoundGuidance({
+      agentID: "chat",
+      permanentToolIDs: ["capability_search", "read"],
+      deferredToolIDs: ["publish_interactive_artifact"],
+    })
+    const workGuidance = renderCapabilityBoundGuidance({
+      agentID: "work",
+      permanentToolIDs: ["capability_search", "read"],
+      deferredToolIDs: ["publish_interactive_artifact"],
+    })
+    expect(chatGuidance).toContain(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE)
+    expect(workGuidance).toContain(CHAT_INTERACTIVE_ARTIFACT_GUIDANCE)
   })
 })

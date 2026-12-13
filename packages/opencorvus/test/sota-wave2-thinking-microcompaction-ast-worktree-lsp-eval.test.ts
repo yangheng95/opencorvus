@@ -803,7 +803,7 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
             cwd: project.path,
           })
 
-          // Run 2: Clean worktree subagent makes no file changes -> worktree is automatically removed!
+          // Run 2: Clean worktree subagent makes no file changes -> worktree stays active for resume until explicit discard
           scenario = "read_only_clean"
           stepCounter = 0
           const cleanResult = await delegateDef.execute(
@@ -833,8 +833,43 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
             } as any,
           )
           const parsedClean = JSON.parse(cleanResult.output)
-          expect(parsedClean.worktree.cleaned_up).toBe(true)
-          expect(parsedClean.worktree.worktree_path).toBeNull()
+          expect(parsedClean.worktree.state).toBe("active")
+          expect(parsedClean.worktree.cleaned_up).toBe(false)
+          expect(parsedClean.worktree.has_changes).toBe(false)
+          expect(typeof parsedClean.worktree.worktree_path).toBe("string")
+          expect(fsSync.existsSync(parsedClean.worktree.worktree_path)).toBe(true)
+
+          // Explicit discard reclaims the worktree cleanly
+          const discardedClean = JSON.parse(
+            (
+              await delegateDef.execute(
+                {
+                  action: "discard",
+                  session_id: parsedClean.session_id,
+                },
+                {
+                  sessionID: parentSession.id,
+                  messageID: Identifier.ascending("message"),
+                  agent: "coding",
+                  callID: "call_delegate_wt_discard_clean",
+                  abort: new AbortController().signal,
+                  messages: [],
+                  executionAuthority: {
+                    kind: "conversation",
+                    sessionID: parentSession.id,
+                    projectID: Instance.project.id,
+                    directory: project.path,
+                  },
+                  extra: { model },
+                  metadata: () => {},
+                  ask: async () => {},
+                } as any,
+              )
+            ).output,
+          )
+          expect(discardedClean.kind).toBe("discarded")
+          expect(discardedClean.worktree_cleaned_up).toBe(true)
+          expect(fsSync.existsSync(parsedClean.worktree.worktree_path)).toBe(false)
         },
       })
     } finally {

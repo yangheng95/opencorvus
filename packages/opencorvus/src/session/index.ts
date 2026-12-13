@@ -414,6 +414,8 @@ export namespace Session {
       sessionID: Identifier.schema("session"),
       messageID: Identifier.schema("message").optional(),
       purpose: z.enum(["fork", "side-chat"]).optional(),
+      directory: z.string().min(1).optional(),
+      permission: Info.shape.permission,
       title: z.string().optional(),
       metadata: z.record(z.string(), z.unknown()).optional(),
     }),
@@ -443,6 +445,22 @@ export namespace Session {
           message: `Cannot open a side chat from a ${reason} source.`,
         })
       }
+      const targetDirectory = input.directory ? Filesystem.resolve(input.directory) : original.directory
+      if (side && input.directory !== undefined && !Project.samePath(targetDirectory, original.directory)) {
+        throw new Error(`Cannot open a side chat in a different directory than source session ${original.id}`)
+      }
+      if (!side && input.directory !== undefined) {
+        const project = Project.get(original.projectID)
+        const allowedDirectories = [
+          original.directory,
+          ...(project ? [project.worktree, ...project.sandboxes] : [Instance.project.worktree, ...Instance.project.sandboxes]),
+        ]
+        if (!allowedDirectories.some((candidate) => Project.samePath(candidate, targetDirectory))) {
+          throw new Error(
+            `Cannot fork session ${original.id} into directory ${targetDirectory} outside project ${original.projectID}`,
+          )
+        }
+      }
       const title = side ? `Side chat · ${original.title}` : (input.title ?? getForkedTitle(original.title))
       // A normal standalone fork retains Session ancestry; a side conversation is an
       // independent assistant root with a reference to its source. Both use
@@ -451,7 +469,7 @@ export namespace Session {
       // fork leaves nothing visible — no child Session carrying a transcript
       // prefix — so a retry simply runs a whole new fork.
       const prepared = await prepareNext({
-        directory: side ? original.directory : Instance.directory,
+        directory: side ? original.directory : targetDirectory,
         parentID: side ? undefined : input.sessionID,
         kind: side ? "assistant" : original.kind,
         title,
@@ -460,9 +478,10 @@ export namespace Session {
               permission: original.permission,
               metadata: { configOverlay: (await EffectiveConfig.overlay({ sessionID: original.id })) ?? {} },
             }
-          : input.metadata
-            ? { metadata: input.metadata }
-            : {}),
+          : {
+              ...(input.permission !== undefined ? { permission: input.permission } : {}),
+              ...(input.metadata ? { metadata: input.metadata } : {}),
+            }),
       })
       let msgs = await messages({ sessionID: input.sessionID })
       if (side) {
@@ -2011,7 +2030,7 @@ export namespace Session {
   export function appendRuntimeContextPart(input: {
     sessionID: string
     messageID: string
-    kind: "calendar" | "skills_delta" | "continued_user_input"
+    kind: "calendar" | "skills_catalog" | "skills_delta" | "continued_user_input"
     snapshot: string
     text: string
   }): Message.TextPart | undefined {

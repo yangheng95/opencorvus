@@ -59,9 +59,8 @@ let cli = yargs(hideBin(process.argv))
     choices: ["DEBUG", "INFO", "WARN", "ERROR"],
   })
   .option("profile", {
-    describe: "runtime profile (cli-minimal or studio-full)",
+    describe: "runtime profile ID (built-in: cli-minimal, studio-full; or any registered custom profile)",
     type: "string",
-    choices: ["cli-minimal", "studio-full"],
   })
   .middleware(async (opts) => {
     if (opts.profile) {

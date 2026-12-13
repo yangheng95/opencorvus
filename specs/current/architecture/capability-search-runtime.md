@@ -42,11 +42,15 @@ universal executable interface.
    other models) and places the secondary editor into zero-schema
    `deferredRoutineToolNames` for 1-step reveal via `capability_search` (if the
    preferred editor is policy-disabled, the remaining authorized editor stays
-   active). Under `--profile cli-minimal`, conversation surfaces converge to
-   `CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS` (7 core engineering primitives after
+   active). Under any `RuntimeProfile` whose declarative `toolSurface.mode` is
+   `"core-minimal"` (such as built-in `cli-minimal` or any custom profile
+   composed from it via `composeRuntimeProfile`), conversation surfaces converge
+   to `CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS` (7 core engineering primitives after
    model-aware edit selection: `read`, primary editor, `write`, `bash`, `glob`,
-   `search_code`, `process`), suppressing `skill` and `capability_search` prompt
-   sections in lockstep with the resolved tool map. Work includes the authorized
+   `search_code`, `process`), with `toolSurface.allowlist`, `includeTools`, and
+   `excludeTools` applied purely within the role's `HarnessGrantSet` and
+   suppressing `skill`, `capability_search`, and unreachable Layer 3 tool
+   guidance in lockstep with the resolved tool map. Work includes the authorized
    read-only `work_artifact_inspect` from the first request so routine Office
    reads keep the same tool definitions. Heavy specialist and secondary
    admin/artifact schemas remain deferred (`publish_interactive_artifact`,
@@ -73,12 +77,17 @@ universal executable interface.
    leaves in the same call within the active-ref and definition budgets;
    browsing calls (`queries=[]` or `[""]`) or `auto_reveal: false` return
    metadata only, and explicit `exact_refs` activate the named leaves directly.
-   Under `permission_mode: "full_access"` without an explicit per-agent
-   `primary_assistant_capabilities` override, native conversations automatically
-   authorize installed non-denied Skills whose required tools stay within the
-   role's existing tool pool and enabled configured MCP servers whose observed
-   status does not require external authentication
-   (`needs_auth`/`needs_client_registration`) or fail.
+   Native `chat` and `work` conversations resolve Skill and MCP grants
+   independently of `permission_mode` through per-domain policies
+   (`primary_assistant_capabilities.<agent>.{skills,mcp_servers}` with
+   `policy: "auto" | "explicit"`, `enabled`, and `disabled`, defaulting to
+   `policy: "auto"`): under `"auto"`, installed non-denied compatible Skills and
+   enabled ready MCP servers (excluding `needs_auth` /
+   `needs_client_registration` / `disabled` / `failed`) are automatically
+   authorized unless individually excluded in `disabled`; under `"explicit"`,
+   only items in `enabled` are authorized. `settings()`, `resolveSkillSurface()`,
+   and `harnessGrants()` share one single-source resolver, and single-item
+   updates touch only the targeted domain.
 5. A completed search ToolPart carries an append-only monotonic reveal receipt
    (`schema_version: 3`). Extensions activated during an occurrence are
    strictly appended in activation order after the permanent base tools and are

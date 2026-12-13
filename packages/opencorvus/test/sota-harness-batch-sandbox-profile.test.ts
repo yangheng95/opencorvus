@@ -285,40 +285,45 @@ describe("SOTA Harness Alignment: Batch Read/Glob, 64-Slot Capability Reveal, Sa
       networkIsolation: true,
     }
 
-    // 1. `full_access` defaults to allowNetwork: true while keeping workspace-write filesystem isolation.
-    const fullAccessPolicy = Sandbox.resolvePolicy("/repo/app", {
+    // 1. Default workspace-write mode locks outbound network regardless of permission_mode.
+    const defaultWorkspacePolicy = Sandbox.resolvePolicy("/repo/app", {
       env: {},
       backend: macBackend,
-      permissionMode: "full_access",
     })
-    expect(fullAccessPolicy.mode).toBe("workspace-write")
-    expect(fullAccessPolicy.allowNetwork).toBe(true)
+    expect(defaultWorkspacePolicy.mode).toBe("workspace-write")
+    expect(defaultWorkspacePolicy.allowNetwork).toBe(false)
 
-    // 2. `ask` (and omitted permissionMode) defaults to fail-closed allowNetwork: false.
-    const askPolicy = Sandbox.resolvePolicy("/repo/app", {
+    // 2. Full-access sandbox mode (or securityPreset: "full-access") defaults to allowNetwork: true.
+    const fullAccessSandboxPolicy = Sandbox.resolvePolicy("/repo/app", {
       env: {},
       backend: macBackend,
-      permissionMode: "ask",
+      config: { mode: "full-access" },
     })
-    expect(askPolicy.mode).toBe("workspace-write")
-    expect(askPolicy.allowNetwork).toBe(false)
+    expect(fullAccessSandboxPolicy.mode).toBe("full-access")
+    expect(fullAccessSandboxPolicy.allowNetwork).toBe(true)
 
-    // 3. Configured `allowed_domains` keeps allowNetwork: false even under `full_access` so proxy filtering applies.
+    // 3. Configured `allowed_domains` keeps allowNetwork: false even under `full-access` sandbox mode so proxy filtering applies.
     const domainScopedPolicy = Sandbox.resolvePolicy("/repo/app", {
       env: {},
       backend: macBackend,
-      permissionMode: "full_access",
-      config: { allowed_domains: ["registry.npmjs.org"] },
+      config: { mode: "full-access", allowed_domains: ["registry.npmjs.org"] },
     })
     expect(domainScopedPolicy.allowNetwork).toBe(false)
     expect(domainScopedPolicy.allowedDomains).toEqual(["registry.npmjs.org"])
 
-    // 4. Explicit config/env overrides always win over permissionMode defaults.
+    // 4. Explicit config/env overrides always win over sandbox mode defaults.
+    const explicitEnabledWorkspace = Sandbox.resolvePolicy("/repo/app", {
+      env: {},
+      backend: macBackend,
+      config: { allow_network: true },
+    })
+    expect(explicitEnabledWorkspace.mode).toBe("workspace-write")
+    expect(explicitEnabledWorkspace.allowNetwork).toBe(true)
+
     const explicitLockedFullAccess = Sandbox.resolvePolicy("/repo/app", {
       env: {},
       backend: macBackend,
-      permissionMode: "full_access",
-      config: { allow_network: false },
+      config: { mode: "full-access", allow_network: false },
     })
     expect(explicitLockedFullAccess.allowNetwork).toBe(false)
 

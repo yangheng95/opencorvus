@@ -25,6 +25,7 @@ import { isSpeculativeStreamReadOnlyBuiltin } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
+import { resolveRuntimeProfile } from "@/runtime/extension-host"
 import { Session } from "@/session"
 import { LLM } from "@/session/llm"
 import { MessageStore } from "@/session/message-store"
@@ -631,7 +632,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       harness: grants,
       visibleToolIDs: codingPool,
       model: { id: "gpt-5.4", providerID: "openai" },
-      runtimeProfileID: "studio-full",
+      runtimeProfile: resolveRuntimeProfile("studio-full"),
     })
     const gpt5Names = gpt5Permanent.map((ref) => ref.local_ref)
     expect(gpt5Names).toEqual([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "edit").sort())
@@ -647,7 +648,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       harness: grants,
       visibleToolIDs: codingPool,
       model: { id: "claude-sonnet-4-5", providerID: "anthropic" },
-      runtimeProfileID: "studio-full",
+      runtimeProfile: resolveRuntimeProfile("studio-full"),
     })
     const claudeNames = claudePermanent.map((ref) => ref.local_ref)
     expect(claudeNames).toEqual([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort())
@@ -664,7 +665,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       harness: grants,
       visibleToolIDs: codingPool.filter((id) => id !== "apply_patch"),
       model: { id: "gpt-5.4", providerID: "openai" },
-      runtimeProfileID: "studio-full",
+      runtimeProfile: resolveRuntimeProfile("studio-full"),
     }).map((ref) => ref.local_ref)
     expect(gpt5WithoutApplyPatch).toContain("edit")
 
@@ -673,7 +674,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       harness: grants,
       visibleToolIDs: codingPool,
       model: { id: "gpt-5.4", providerID: "openai" },
-      runtimeProfileID: "cli-minimal",
+      runtimeProfile: resolveRuntimeProfile("cli-minimal"),
     }).map((ref) => ref.local_ref)
     expect(minimalGpt5).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "edit").sort())
     expect(minimalGpt5).toHaveLength(7)
@@ -682,7 +683,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
       harness: grants,
       visibleToolIDs: codingPool,
       model: { id: "deepseek-reasoner", providerID: "deepseek" },
-      runtimeProfileID: "cli-minimal",
+      runtimeProfile: resolveRuntimeProfile("cli-minimal"),
     }).map((ref) => ref.local_ref)
     expect(minimalDeepSeek).toEqual([...CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS].filter((id) => id !== "apply_patch").sort())
     expect(minimalDeepSeek).toHaveLength(7)

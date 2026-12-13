@@ -133,7 +133,10 @@ describe("live capability surface and monotonic-append reveal", () => {
             },
           },
           primary_assistant_capabilities: {
-            work: { skill_refs: [], mcp_server_refs: ["mono"] },
+            work: {
+              skills: { policy: "explicit", enabled: [] },
+              mcp_servers: { policy: "explicit", enabled: ["mono"] },
+            },
           },
         })
 
@@ -265,7 +268,10 @@ describe("live capability surface and monotonic-append reveal", () => {
             },
           },
           primary_assistant_capabilities: {
-            work: { skill_refs: [], mcp_server_refs: ["hot"] },
+            work: {
+              skills: { policy: "explicit", enabled: [] },
+              mcp_servers: { policy: "explicit", enabled: ["hot"] },
+            },
           },
         })
 

@@ -221,6 +221,7 @@ export const LUCIDE_ICON_MAP = {
   "usage-metrics": { component: ChartNoAxesColumn },
   "interaction-question": { component: CircleHelp },
   "interaction-permission": { component: LockKeyhole },
+  "permission-workspace-auto": { component: ShieldCheck },
   "permission-full-access": { component: LockKeyholeOpen },
   "log-lines": { component: Logs },
   download: { component: Download },

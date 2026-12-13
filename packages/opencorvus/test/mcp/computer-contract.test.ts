@@ -543,15 +543,15 @@ describe("Computer Use exact control contract", () => {
           await ConversationCapability.update("work", {
             kind: "mcp_server",
             ref: BrowserMCPBuiltin.ServerName,
-            assigned: false,
+            state: "disabled",
           })
           const settings = await ConversationCapability.update("work", {
             kind: "mcp_server",
             ref: ComputerMCPBuiltin.ServerName,
-            assigned: true,
+            state: "enabled",
           })
           expect(settings.mcp).toMatchObject({
-            assigned_server_refs: [ComputerMCPBuiltin.ServerName],
+            effective_server_refs: [ComputerMCPBuiltin.ServerName],
           })
           expect(settings.mcp.configured_server_refs).toContain(ComputerMCPBuiltin.ServerName)
 

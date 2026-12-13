@@ -21,8 +21,14 @@ test.each(["chat", "work", "coding"] as const)(
       fn: async () => {
         await Config.updateProjectPatch({
           primary_assistant_capabilities: {
-            chat: { skill_refs: ["research-report"], mcp_server_refs: [] },
-            work: { skill_refs: ["work-artifacts"], mcp_server_refs: [] },
+            chat: {
+              skills: { policy: "explicit", enabled: ["research-report"] },
+              mcp_servers: { policy: "explicit", enabled: [] },
+            },
+            work: {
+              skills: { policy: "explicit", enabled: ["work-artifacts"] },
+              mcp_servers: { policy: "explicit", enabled: [] },
+            },
           },
         })
         const config = await Config.get()

@@ -282,7 +282,7 @@ function canonicalPath(candidate: unknown): string | undefined {
   }
 }
 
-function projectContainsCanonicalPath(candidate: string): boolean {
+export function projectContainsCanonicalPath(candidate: string): boolean {
   const directory = canonicalPath(Instance.directory)
   const worktree = canonicalPath(Instance.worktree)
   if (!directory || !worktree) throw new Error("Project filesystem authority could not be canonicalized")
@@ -570,7 +570,8 @@ export async function permissionDescriptor(input: {
     if (OBSERVATION_ONLY_BUILTIN_ACTIONS.get(input.toolName)?.has(action)) return undefined
     if (
       (input.toolName === "memory" && action === "delete") ||
-      (input.toolName === "schedule" && action === "cancel_event")
+      (input.toolName === "schedule" && action === "cancel_event") ||
+      (input.toolName === "delegate_agent" && action === "discard")
     ) {
       effectClass = "destructive"
     }

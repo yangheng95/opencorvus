@@ -22,7 +22,10 @@ describe("search-native Skill reveal", () => {
       fn: async () => {
         await Config.updateProjectPatch({
           primary_assistant_capabilities: {
-            work: { skill_refs: ["work-artifacts", "research-report"], mcp_server_refs: [] },
+            work: {
+              skills: { policy: "explicit", enabled: ["work-artifacts", "research-report"] },
+              mcp_servers: { policy: "explicit", enabled: [] },
+            },
           },
         })
         const config = await Config.get()
@@ -95,7 +98,6 @@ describe("search-native Skill reveal", () => {
         const initial = await resolveTestCapabilityTools(common)
         const routineNames = [
           "capability_search",
-          "apply_patch",
           "bash",
           "code_intel",
           "delegate_agent",
@@ -111,6 +113,7 @@ describe("search-native Skill reveal", () => {
           "todo",
           "webfetch",
           "websearch",
+          "work_artifact_inspect",
           "write",
           "skill",
         ]

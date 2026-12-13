@@ -39,6 +39,128 @@ export namespace SessionRuntimeContext {
     ].join("\n")
   }
 
+  export interface SkillCatalogSnapshotEntry {
+    readonly name: string
+    readonly description: string
+  }
+
+  export interface SkillCatalogDiff {
+    readonly changed: boolean
+    readonly added: readonly string[]
+    readonly removed: readonly string[]
+    readonly updated: readonly string[]
+  }
+
+  export function normalizeSkillCatalogEntries(
+    entries: readonly SkillCatalogSnapshotEntry[],
+  ): SkillCatalogSnapshotEntry[] {
+    const byName = new Map<string, SkillCatalogSnapshotEntry>()
+    for (const entry of entries) {
+      if (!entry.name) continue
+      byName.set(entry.name, { name: entry.name, description: entry.description ?? "" })
+    }
+    return [...byName.values()].sort((left, right) => left.name.localeCompare(right.name))
+  }
+
+  export function serializeSkillCatalogSnapshot(
+    toolID: string,
+    entries: readonly SkillCatalogSnapshotEntry[],
+  ): string {
+    return JSON.stringify({
+      tool_id: toolID,
+      entries: normalizeSkillCatalogEntries(entries),
+    })
+  }
+
+  export function parseSkillCatalogSnapshot(
+    raw: string,
+  ): { toolID: string; entries: SkillCatalogSnapshotEntry[] } | undefined {
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+      const rec = parsed as { tool_id?: unknown; entries?: unknown }
+      if (typeof rec.tool_id !== "string" || !rec.tool_id || !Array.isArray(rec.entries)) return undefined
+      const entries: SkillCatalogSnapshotEntry[] = []
+      for (const item of rec.entries) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) continue
+        const obj = item as { name?: unknown; description?: unknown }
+        if (typeof obj.name === "string" && obj.name.length > 0) {
+          entries.push({
+            name: obj.name,
+            description: typeof obj.description === "string" ? obj.description : "",
+          })
+        }
+      }
+      return { toolID: rec.tool_id, entries: normalizeSkillCatalogEntries(entries) }
+    } catch {
+      return undefined
+    }
+  }
+
+  export function diffSkillCatalog(
+    previous: readonly SkillCatalogSnapshotEntry[],
+    current: readonly SkillCatalogSnapshotEntry[],
+  ): SkillCatalogDiff {
+    const prevNorm = normalizeSkillCatalogEntries(previous)
+    const currNorm = normalizeSkillCatalogEntries(current)
+    const prevMap = new Map(prevNorm.map((item) => [item.name, item.description]))
+    const currMap = new Map(currNorm.map((item) => [item.name, item.description]))
+    const added: string[] = []
+    const removed: string[] = []
+    const updated: string[] = []
+    for (const item of currNorm) {
+      if (!prevMap.has(item.name)) {
+        added.push(item.name)
+      } else if (prevMap.get(item.name) !== item.description) {
+        updated.push(item.name)
+      }
+    }
+    for (const item of prevNorm) {
+      if (!currMap.has(item.name)) {
+        removed.push(item.name)
+      }
+    }
+    return {
+      changed: added.length > 0 || removed.length > 0 || updated.length > 0,
+      added,
+      removed,
+      updated,
+    }
+  }
+
+  export function formatSkillCatalogUpdateText(input: {
+    toolID: string
+    entries: readonly SkillCatalogSnapshotEntry[]
+    diff: SkillCatalogDiff
+    toolAvailable?: boolean
+  }): string {
+    const normalized = normalizeSkillCatalogEntries(input.entries)
+    const summaryParts: string[] = []
+    if (input.diff.added.length > 0) summaryParts.push(`added: ${input.diff.added.join(", ")}`)
+    if (input.diff.removed.length > 0) summaryParts.push(`removed: ${input.diff.removed.join(", ")}`)
+    if (input.diff.updated.length > 0) summaryParts.push(`updated: ${input.diff.updated.join(", ")}`)
+    const changeSummary = summaryParts.length > 0 ? `Changes: ${summaryParts.join("; ")}.` : "Skill catalog refreshed."
+    const rows =
+      normalized.length === 0
+        ? ["- none: No enabled skills are currently mounted for this agent."]
+        : normalized.map((item) => `- ${item.name}: ${item.description}`)
+    const header =
+      input.toolAvailable === false
+        ? `The \`${input.toolID}\` skill loader is no longer available in this session. This update completely replaces all earlier \`<available_skills>\` lists; do not call previously listed skills.`
+        : normalized.length === 0
+          ? `The mounted skill catalog for \`${input.toolID}\` has changed. This update completely replaces all earlier \`<available_skills>\` lists in this session. No skills are currently mounted or allowed; do not call previously listed skills.`
+          : `The mounted skill catalog for \`${input.toolID}\` has changed. This list completely replaces all earlier \`<available_skills>\` lists in this session. Do not call removed or disabled skills.`
+    return [
+      "<available_skills_update>",
+      header,
+      changeSummary,
+      "<available_skills>",
+      ...rows,
+      "</available_skills>",
+      "</available_skills_update>",
+    ].join("\n")
+  }
+
   export function formatSkillsDeltaText(
     skills: ReadonlyArray<{ name: string; description: string }>,
     toolID: string,
@@ -340,8 +462,46 @@ export namespace SessionRuntimeContext {
   }
 
   /**
+   * Resolve the latest skill catalog already visible to the model in active
+   * (post-compaction) conversation history. Checks persisted `skills_catalog`
+   * replacement records (on user text parts or settled tool outputs) from newest
+   * to oldest before falling back to the session's initial `skill_surface_baseline`.
+   */
+  export function latestVisibleSkillCatalogFromMessages(input: {
+    toolID: string
+    messages: readonly Message.WithParts[]
+    baselineEntries: readonly SkillCatalogSnapshotEntry[]
+  }): SkillCatalogSnapshotEntry[] {
+    for (let mi = input.messages.length - 1; mi >= 0; mi--) {
+      const msg = input.messages[mi]!
+      for (let pi = msg.parts.length - 1; pi >= 0; pi--) {
+        const part = msg.parts[pi]!
+        if (part.type === "text") {
+          const meta = readMetadata(part.metadata)
+          if (meta?.kind === "skills_catalog") {
+            const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+            if (parsed && parsed.toolID === input.toolID) {
+              return parsed.entries
+            }
+          }
+        }
+        if (part.type === "tool" && part.state.status === "completed") {
+          const meta = readMetadata(part.state.metadata)
+          if (meta?.kind === "skills_catalog") {
+            const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+            if (parsed && parsed.toolID === input.toolID) {
+              return parsed.entries
+            }
+          }
+        }
+      }
+    }
+    return normalizeSkillCatalogEntries(input.baselineEntries)
+  }
+
+  /**
    * Collect all skill names already announced in active (post-compaction)
-   * conversation history — either via persisted `runtime_context(skills_delta)`
+   * conversation history — either via persisted `runtime_context(skills_catalog | skills_delta)`
    * parts or via completed `capability_search` reveal receipts.
    */
   export function announcedSkillNamesFromMessages(messages: readonly Message.WithParts[]): Set<string> {
@@ -350,7 +510,12 @@ export namespace SessionRuntimeContext {
       for (const part of msg.parts) {
         if (part.type === "text") {
           const meta = readMetadata(part.metadata)
-          if (meta?.kind === "skills_delta") {
+          if (meta?.kind === "skills_catalog") {
+            const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+            if (parsed) {
+              for (const entry of parsed.entries) names.add(entry.name)
+            }
+          } else if (meta?.kind === "skills_delta") {
             try {
               const parsed = JSON.parse(meta.snapshot)
               if (Array.isArray(parsed)) {
@@ -388,6 +553,34 @@ export namespace SessionRuntimeContext {
   export interface PersistedSkillSurfaceBaseline {
     readonly stableSection: string | undefined
     readonly baselineNames: ReadonlySet<string>
+    readonly baselineEntries: readonly SkillCatalogSnapshotEntry[]
+  }
+
+  function parseLegacyBaselineEntriesFromStableSection(
+    stableSection: string | undefined,
+    fallbackNames: readonly string[],
+  ): SkillCatalogSnapshotEntry[] {
+    if (stableSection) {
+      const match = stableSection.match(/<available_skills>\r?\n([\s\S]*?)\r?\n<\/available_skills>/)
+      if (match?.[1]) {
+        const entries: SkillCatalogSnapshotEntry[] = []
+        for (const line of match[1].split(/\r?\n/)) {
+          const trimmed = line.trim()
+          if (!trimmed.startsWith("- ")) continue
+          const body = trimmed.slice(2)
+          const colon = body.indexOf(":")
+          if (colon <= 0) continue
+          const name = body.slice(0, colon).trim()
+          const description = body.slice(colon + 1).trim()
+          if (name === "none" && description.startsWith("No enabled skills")) continue
+          entries.push({ name, description })
+        }
+        if (entries.length > 0 || fallbackNames.length === 0) {
+          return normalizeSkillCatalogEntries(entries)
+        }
+      }
+    }
+    return normalizeSkillCatalogEntries(fallbackNames.map((name) => ({ name, description: "" })))
   }
 
   function extractSkillBaselineFromEvents(
@@ -408,9 +601,22 @@ export namespace SessionRuntimeContext {
       const names = event.payload.baseline_names
       const stable = event.payload.stable_section
       if (!Array.isArray(names) || (stable !== undefined && typeof stable !== "string")) continue
+      const cleanNames = names.filter((item): item is string => typeof item === "string")
+      const rawEntries = event.payload.baseline_entries
+      const baselineEntries = Array.isArray(rawEntries)
+        ? normalizeSkillCatalogEntries(
+            rawEntries.flatMap((entry) => {
+              if (!entry || typeof entry !== "object" || Array.isArray(entry)) return []
+              const obj = entry as { name?: unknown; description?: unknown }
+              if (typeof obj.name !== "string" || !obj.name) return []
+              return [{ name: obj.name, description: typeof obj.description === "string" ? obj.description : "" }]
+            }),
+          )
+        : parseLegacyBaselineEntriesFromStableSection(stable, cleanNames)
       return {
         stableSection: stable,
-        baselineNames: new Set(names.filter((item): item is string => typeof item === "string")),
+        baselineNames: new Set(cleanNames),
+        baselineEntries,
       }
     }
     return undefined
@@ -445,12 +651,16 @@ export namespace SessionRuntimeContext {
     agent: string
     toolID: string
     baselineNames: readonly string[]
+    baselineEntries?: readonly SkillCatalogSnapshotEntry[]
     stableSection: string | undefined
   }): boolean {
     const exists = Database.use((db) =>
       db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get(),
     )
     if (!exists) return false
+    const normalizedEntries = normalizeSkillCatalogEntries(
+      input.baselineEntries ?? input.baselineNames.map((name) => ({ name, description: "" })),
+    )
     SessionEventLog.append({
       sessionID: input.sessionID,
       kind: "session_control",
@@ -460,6 +670,7 @@ export namespace SessionRuntimeContext {
         agent: input.agent,
         tool_id: input.toolID,
         baseline_names: [...input.baselineNames],
+        baseline_entries: normalizedEntries,
         ...(input.stableSection !== undefined ? { stable_section: input.stableSection } : {}),
       },
     })

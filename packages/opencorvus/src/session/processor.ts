@@ -71,7 +71,7 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
-import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
+import { RUNTIME_CONTEXT_METADATA_KEY, type RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { REPEAT_CALL_GUARD_METADATA_KEY, type RepeatCallGuardTelemetry } from "./event-log"
 import { SessionRuntimeContext } from "./runtime-context"
 import { requiresSettledSiblings, toolExecutionModeOf, toolRepeatCallPolicyOf } from "@/tool/execution-mode"
@@ -608,6 +608,16 @@ export namespace SessionProcessor {
     allowMidStreamToolContinuation?: boolean
     /** Standalone processors own their state. SessionLoop passes the same state across steps. */
     toolLoop?: ToolLoopState
+    /** Optional mid-turn live skill catalog check invoked when a tool finishes so
+     * skill changes occurring during a multi-step turn are appended once to the
+     * settled tool output without mutating earlier messages or busting prefix cache. */
+    resolvePendingSkillCatalogUpdate?: () => Promise<
+      | {
+          text: string
+          metadata: RuntimeContextMetadata
+        }
+      | undefined
+    >
   }) {
     const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
     const toolLoop = input.toolLoop ?? createToolLoopState(input.sessionID)
@@ -2214,6 +2224,7 @@ export namespace SessionProcessor {
               const settlements = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordSettlementTime"]>>()
               const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
               let calendarRecordedThisStep = false
+              let skillCatalogRecordedThisStep = false
               let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
                 batchResult = await executeCollectedToolCalls({
@@ -2309,6 +2320,21 @@ export namespace SessionProcessor {
                         }
                       }
                     }
+                    let recordedSkillCatalog = false
+                    if (!skillCatalogRecordedThisStep && !recordedCalendar && input.resolvePendingSkillCatalogUpdate) {
+                      const skillUpdate = await input.resolvePendingSkillCatalogUpdate()
+                      if (skillUpdate) {
+                        skillCatalogRecordedThisStep = true
+                        recordedSkillCatalog = true
+                        persistedOutput = persistedOutput
+                          ? `${persistedOutput}\n\n${skillUpdate.text}`
+                          : skillUpdate.text
+                        persistedMetadata = {
+                          ...persistedMetadata,
+                          [RUNTIME_CONTEXT_METADATA_KEY]: skillUpdate.metadata,
+                        }
+                      }
+                    }
                     const control = await completeToolPart(
                       {
                         toolCallId: call.toolCallId,
@@ -2327,7 +2353,7 @@ export namespace SessionProcessor {
                       (partID) => trackCreatedPart(lastAttemptNumber, partID),
                     )
                     applyToolResultControl(control)
-                    if (!advisory && !recordedCalendar) return undefined
+                    if (!advisory && !recordedCalendar && !recordedSkillCatalog) return undefined
                     return rawOutput && typeof rawOutput === "object"
                       ? { ...(rawOutput as Record<string, unknown>), output: persistedOutput }
                       : persistedOutput

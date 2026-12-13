@@ -36,7 +36,12 @@ async function skill(root: string, name: string) {
   )
   return directory
 }
-const assignment = (name: string) => ({ chat: { skill_refs: [name], mcp_server_refs: [] } })
+const assignment = (name: string) => ({
+  chat: {
+    skills: { policy: "explicit" as const, enabled: [name] },
+    mcp_servers: { policy: "explicit" as const, enabled: [] },
+  },
+})
 async function projectSource(directory: string, source: Record<string, unknown>) {
   const file = path.join(directory, ".opencorvus", ConfigPaths.CANONICAL_FILE_NAME)
   await fs.mkdir(path.dirname(file), { recursive: true })
@@ -59,7 +64,7 @@ test("a global username save retains each project's own configured Skill assignm
     [first, second].map((project) =>
       Instance.provideProjectIdentity({
         directory: project.path,
-        fn: async () => ConversationCapability.assignment(await Config.get(), "chat").skill_refs,
+        fn: async () => ConversationCapability.declared(await Config.get(), "chat").skills.enabled,
       }),
     ),
   )
@@ -84,7 +89,7 @@ test("a global source removal retains a Skill still configured by its Project", 
   expect({
     globalPaths: saved.skills?.paths,
     projectPaths: actual.skills?.paths,
-    assigned: ConversationCapability.assignment(actual, "chat").skill_refs,
+    assigned: ConversationCapability.declared(actual, "chat").skills.enabled,
   }).toEqual({ globalPaths: [], projectPaths: [retained], assigned: ["candidate-retained"] })
 })
 
@@ -122,7 +127,7 @@ test("a Project candidate adds its Skill source and assignment in one canonical 
         primary_assistant_capabilities: assignment("candidate-added"),
       }),
   })
-  expect({ paths: saved.skills?.paths, assigned: ConversationCapability.assignment(saved, "chat").skill_refs }).toEqual(
+  expect({ paths: saved.skills?.paths, assigned: ConversationCapability.declared(saved, "chat").skills.enabled }).toEqual(
     { paths: [source], assigned: ["candidate-added"] },
   )
 })

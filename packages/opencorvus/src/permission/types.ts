@@ -22,7 +22,7 @@ export const PermissionIdentity = z
   .regex(Identifier.canonicalPattern("permission"), { message: "Invalid canonical permission identifier" })
   .meta({ ref: "PermissionIdentity" })
 
-export const PermissionMode = z.enum(["full_access", "ask"]).meta({ ref: "PermissionMode" })
+export const PermissionMode = z.enum(["full_access", "workspace_auto", "ask"]).meta({ ref: "PermissionMode" })
 export type PermissionMode = z.infer<typeof PermissionMode>
 
 export const PermissionRequest = z

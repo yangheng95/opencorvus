@@ -6,7 +6,7 @@ import {
   CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
   CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS,
 } from "@/agent/role-contract"
-import { resolveRuntimeProfile, type RuntimeProfileID } from "@/runtime/extension-host"
+import { resolveRuntimeProfile, type RuntimeProfile, type RuntimeProfileToolSurface } from "@/runtime/extension-host"
 import { harnessGrantedRefs, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
 import { capabilityRecoveryGuidance } from "./recovery-guidance"
 
@@ -49,29 +49,40 @@ export function preferredPrimaryEditToolForModel(model: RoutineEditToolModelHint
 
 function conversationRoutineAllowlist(
   agentID: string | undefined,
-  runtimeProfileID?: RuntimeProfileID,
+  toolSurface: Readonly<RuntimeProfileToolSurface>,
 ): ReadonlySet<string> | undefined {
   if (!agentID) return undefined
   const declared = AgentRoleContract.tryGet(agentID)?.routineCoreTools
   if (!declared) return undefined
-  const base = new Set(declared)
-  if (runtimeProfileID === "cli-minimal") {
-    return new Set([...base].filter((toolID) => CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS.has(toolID)))
+  let result: Set<string>
+  if (toolSurface.mode === "core-minimal") {
+    result = new Set([...declared].filter((toolID) => CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS.has(toolID)))
+  } else if (toolSurface.mode === "allowlist") {
+    const allowed = new Set(toolSurface.allowlist ?? [])
+    result = new Set([...declared].filter((toolID) => allowed.has(toolID)))
+  } else {
+    result = new Set(declared)
   }
-  return base
+  for (const toolID of toolSurface.includeTools ?? []) {
+    result.add(toolID)
+  }
+  for (const toolID of toolSurface.excludeTools ?? []) {
+    result.delete(toolID)
+  }
+  return result
 }
 
 export function routineToolRefs(input: {
   harness: HarnessGrantSet | HarnessProjection
   visibleToolIDs: readonly string[]
   model?: RoutineEditToolModelHint
-  runtimeProfileID?: RuntimeProfileID
+  runtimeProfile?: RuntimeProfile
 }): CapabilityRef[] {
   const visible = new Set(input.visibleToolIDs)
-  const effectiveProfileID = input.runtimeProfileID ?? resolveRuntimeProfile().id
+  const effectiveProfile = input.runtimeProfile ?? resolveRuntimeProfile()
   const allowlist =
     input.harness.context.kind === "conversation"
-      ? conversationRoutineAllowlist(input.harness.context.agent_id, effectiveProfileID)
+      ? conversationRoutineAllowlist(input.harness.context.agent_id, effectiveProfile.toolSurface)
       : undefined
   const candidates = harnessGrantedRefs(input.harness, "execute").filter(
     (ref) =>
@@ -102,7 +113,7 @@ export function deferredRoutineToolNames(input: {
   visibleToolIDs: readonly string[]
   permanentRefs?: readonly CapabilityRef[]
   model?: RoutineEditToolModelHint
-  runtimeProfileID?: RuntimeProfileID
+  runtimeProfile?: RuntimeProfile
 }): string[] {
   const visible = new Set(input.visibleToolIDs)
   const permanent = new Set(
@@ -112,10 +123,11 @@ export function deferredRoutineToolNames(input: {
         harness: input.harness,
         visibleToolIDs: input.visibleToolIDs,
         model: input.model,
-        runtimeProfileID: input.runtimeProfileID,
+        runtimeProfile: input.runtimeProfile,
       })
     ).map((ref) => ref.local_ref),
   )
+  if (!permanent.has("capability_search")) return []
   const deferred = new Set<string>()
   for (const ref of harnessGrantedRefs(input.harness, "execute")) {
     if (ref.local_ref === "skill" || ref.local_ref === "mission_skill") continue

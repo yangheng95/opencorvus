@@ -315,15 +315,29 @@ export type ChannelConfig = {
 export type ChatCapabilitySettings = {
   agent_id: "chat"
   mcp: {
-    assigned_server_refs: Array<string>
     configured_server_refs: Array<string>
+    effective_server_refs: Array<string>
+    items: Array<{
+      effective: boolean
+      override: "enabled" | "disabled" | "inherit"
+      ref: string
+      source:
+        | "default_inherited"
+        | "explicit_enabled"
+        | "explicit_disabled"
+        | "unassigned"
+        | "needs_auth"
+        | "disabled_in_mcp_config"
+        | "failed"
+    }>
+    policy: "auto" | "explicit"
   }
   scope: {
     directory: string
     kind: "project"
   }
   skills: {
-    assigned_refs: Array<string>
+    effective_refs: Array<string>
     installed: Array<{
       aliases?: Array<string>
       auto_detect?: {
@@ -392,6 +406,19 @@ export type ChatCapabilitySettings = {
       trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
       writable: boolean
     }>
+    items: Array<{
+      effective: boolean
+      override: "enabled" | "disabled" | "inherit"
+      ref: string
+      source:
+        | "default_inherited"
+        | "explicit_enabled"
+        | "explicit_disabled"
+        | "unassigned"
+        | "policy_denied"
+        | "incompatible"
+    }>
+    policy: "auto" | "explicit"
   }
   tools: {
     declared: Array<string>
@@ -807,15 +834,15 @@ export type Config = {
    * Durable, idempotent audit record for the one-time legacy permission configuration cutover.
    */
   permission_migration?: {
-    permission_mode: "full_access" | "ask"
+    permission_mode: "full_access" | "workspace_auto" | "ask"
     reason: "all_allow" | "restricted_or_mixed" | "explicit_mode"
     source_fields: Array<"permission" | "tool_permissions">
     version: 1
   }
   /**
-   * Operator authorization mode. Full access is the default; Ask me pauses permission-bearing invocations for an operator decision.
+   * Operator authorization mode. 'full_access' skips prompts, 'workspace_auto' auto-admits non-destructive workspace file edits and sandbox-safe workspace shell commands while prompting for everything else, and 'ask' pauses permission-bearing invocations for an operator decision. Never alters sandbox network policy or capability grants.
    */
-  permission_mode?: "full_access" | "ask"
+  permission_mode?: "full_access" | "workspace_auto" | "ask"
   /**
    * Declarative tool and command permission rules evaluated with deny > ask > allow precedence.
    */
@@ -839,12 +866,28 @@ export type Config = {
    */
   primary_assistant_capabilities?: {
     chat?: {
-      mcp_server_refs?: Array<string>
-      skill_refs?: Array<string>
+      mcp_servers?: {
+        disabled?: Array<string>
+        enabled?: Array<string>
+        policy?: "auto" | "explicit"
+      }
+      skills?: {
+        disabled?: Array<string>
+        enabled?: Array<string>
+        policy?: "auto" | "explicit"
+      }
     }
     work?: {
-      mcp_server_refs?: Array<string>
-      skill_refs?: Array<string>
+      mcp_servers?: {
+        disabled?: Array<string>
+        enabled?: Array<string>
+        policy?: "auto" | "explicit"
+      }
+      skills?: {
+        disabled?: Array<string>
+        enabled?: Array<string>
+        policy?: "auto" | "explicit"
+      }
     }
   }
   /**
@@ -899,7 +942,7 @@ export type Config = {
     protected_workspace_subpaths?: Array<string>
   }
   /**
-   * Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (ask + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset.
+   * Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (workspace_auto + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset. Never alters skill or MCP capability grants.
    */
   security_preset?: "read-only" | "auto" | "full-access"
   server?: ServerConfig
@@ -968,17 +1011,22 @@ export type ContextOverflowError = {
 
 export type ConversationCapabilityUpdate =
   | {
-      assigned: boolean
       kind: "skill"
       ref: string
+      state: "enabled" | "disabled" | "inherit"
     }
   | {
-      assigned: boolean
       kind: "mcp_server"
       /**
        * Exact connection name without leading or trailing whitespace.
        */
       ref: string
+      state: "enabled" | "disabled" | "inherit"
+    }
+  | {
+      domain: "skills" | "mcp_servers"
+      kind: "policy"
+      policy: "auto" | "explicit"
     }
 
 export type CreateQuickNoteRequest = {
@@ -4482,7 +4530,7 @@ export type PermissionDecision = "allow_once" | "allow_task" | "allow_project" |
 
 export type PermissionIdentity = string
 
-export type PermissionMode = "full_access" | "ask"
+export type PermissionMode = "full_access" | "workspace_auto" | "ask"
 
 export type PermissionObjectConfig = {
   [key: string]: PermissionActionConfig
@@ -7074,15 +7122,29 @@ export type WhatsappChannelConfig = {
 export type WorkCapabilitySettings = {
   agent_id: "work"
   mcp: {
-    assigned_server_refs: Array<string>
     configured_server_refs: Array<string>
+    effective_server_refs: Array<string>
+    items: Array<{
+      effective: boolean
+      override: "enabled" | "disabled" | "inherit"
+      ref: string
+      source:
+        | "default_inherited"
+        | "explicit_enabled"
+        | "explicit_disabled"
+        | "unassigned"
+        | "needs_auth"
+        | "disabled_in_mcp_config"
+        | "failed"
+    }>
+    policy: "auto" | "explicit"
   }
   scope: {
     directory: string
     kind: "project"
   }
   skills: {
-    assigned_refs: Array<string>
+    effective_refs: Array<string>
     installed: Array<{
       aliases?: Array<string>
       auto_detect?: {
@@ -7151,6 +7213,19 @@ export type WorkCapabilitySettings = {
       trust: "builtin" | "official" | "curated" | "community" | "local" | "external" | "unknown"
       writable: boolean
     }>
+    items: Array<{
+      effective: boolean
+      override: "enabled" | "disabled" | "inherit"
+      ref: string
+      source:
+        | "default_inherited"
+        | "explicit_enabled"
+        | "explicit_disabled"
+        | "unassigned"
+        | "policy_denied"
+        | "incompatible"
+    }>
+    policy: "auto" | "explicit"
   }
   tools: {
     declared: Array<string>

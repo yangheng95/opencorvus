@@ -140,7 +140,8 @@ export namespace PromptCatalog {
         .join("\n\n")
       const prompt = editablePrompt
       const inheritsCore =
-        promptMode === "override" && !configuredPrompt && (!defaultPrompt || defaultPrompt === PROMPT_SYSTEM)
+        PrimaryAssistantRegistry.usesUniversalCore(agent.name) ||
+        (promptMode === "override" && !configuredPrompt && (!defaultPrompt || defaultPrompt === PROMPT_SYSTEM))
       entries.push({
         scope: "agent",
         key: agent.name,

@@ -1231,7 +1231,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     harness: executionHarnessProjection,
     visibleToolIDs: visibleOccurrenceToolIDs,
     model: input.model,
-    runtimeProfileID: resolveRuntimeProfile().id,
+    runtimeProfile: resolveRuntimeProfile(),
   })
   const baseRegistryToolIDs = permanentRefs
     .filter((ref) => ref.owner_ref === "tool-registry" && !isSkillLoader(ref.local_ref))

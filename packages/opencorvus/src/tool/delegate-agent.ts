@@ -1,21 +1,25 @@
-import { createHash } from "node:crypto"
-import fsSync from "node:fs"
-import fs from "node:fs/promises"
-import path from "node:path"
 import { AgentProfileRegistry } from "@/agent/profile"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { AgentRunError, buildHardErrorFromFinalMessage } from "@/agent/run-error"
 import { EffectiveConfig } from "@/config/effective"
-import { Global } from "@/global"
-import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
-import { Project } from "@/project/project"
 import { Provider } from "@/provider/provider"
 import { SubagentRuntime, type SubagentRunHandle } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
-import { Filesystem } from "@/util/filesystem"
-import { hostGit } from "@/util/git"
+import {
+  assertOwnedChildSession,
+  assertSubagentWorktreeResumable,
+  cancelManagedSubagent,
+  createSubagentWorktree,
+  discardManagedSubagent,
+  inspectSubagentWorktree,
+  removeSubagentWorktree,
+  SubagentWorktreeSummarySchema,
+  type SessionLocalDelegationMetadata,
+  type SubagentWorktreeState,
+  type SubagentWorktreeSummary,
+} from "@/session/subagent-worktree"
 import {
   WORK_ARTIFACT_DELIVER_TOOL_ID,
   WORK_ARTIFACT_INSPECT_TOOL_ID,
@@ -28,15 +32,14 @@ import { Tool } from "./tool"
 const DELEGATE_AGENT_TOOL_ID = "delegate_agent" as const
 const DEFAULT_SUBAGENT_WAIT_MS = 30_000
 const MAX_SUBAGENT_WAIT_MS = 120_000
-const MAX_WORKTREE_DIFF_PREVIEW_CHARS = 16_000
 
 const DelegateAgentParameters = z
   .object({
     action: z
-      .enum(["spawn", "resume", "wait", "cancel", "list"])
+      .enum(["spawn", "resume", "wait", "cancel", "discard", "list"])
       .optional()
       .describe(
-        "Subagent lifecycle action: 'spawn' (default) creates or forks a child session; 'resume' sends a follow-up instruction to an existing child session_id; 'wait' awaits one or more background child sessions; 'cancel' interrupts a running background child session; 'list' inspects child sessions owned by this session.",
+        "Subagent lifecycle action: 'spawn' (default) creates or forks a child session; 'resume' sends a follow-up instruction to an existing child session_id in its original execution directory; 'wait' awaits one or more background child sessions; 'cancel' stops a running child session while preserving any worktree artifacts; 'discard' explicitly abandons a child's isolated worktree and reclaims its environment; 'list' inspects child sessions owned by this session.",
       ),
     instruction: z
       .string()
@@ -51,7 +54,9 @@ const DelegateAgentParameters = z
       .trim()
       .min(1)
       .optional()
-      .describe("Target child session ID returned by a prior spawn (used by 'resume', 'wait', or 'cancel')."),
+      .describe(
+        "Target child session ID returned by a prior spawn (used by 'resume', 'wait', 'cancel', or 'discard').",
+      ),
     session_ids: z
       .array(z.string().trim().min(1))
       .min(1)
@@ -74,7 +79,7 @@ const DelegateAgentParameters = z
       .boolean()
       .optional()
       .describe(
-        "When true on 'spawn' or 'resume', starts the child turn asynchronously in the background and immediately returns its session_id; use action='wait' to collect results or action='cancel' to interrupt it.",
+        "When true on 'spawn' or 'resume', starts the child turn asynchronously in the background and immediately returns its session_id; use action='wait' to collect results, action='cancel' to interrupt while preserving artifacts, or action='discard' to reclaim its worktree.",
       ),
     wait_ms: z
       .number()
@@ -95,7 +100,7 @@ const DelegateAgentParameters = z
       .enum(["shared", "worktree"])
       .optional()
       .describe(
-        "Workspace isolation mode on 'spawn': 'shared' (default) runs inside the parent's working directory; 'worktree' creates an isolated temporary Git worktree detached at HEAD so parallel writable subagents never collide on files or the Git index. Clean worktrees auto-remove on completion; modified worktrees return their path, changed files, and diff patch.",
+        "Workspace isolation mode on 'spawn': 'shared' (default) runs inside the parent's working directory; 'worktree' creates an isolated Git worktree detached at HEAD so parallel writable subagents never collide on files or the Git index. Isolated worktrees remain active across completion and cancellation so they can be inspected or resumed; call action='discard' to explicitly abandon and remove the worktree.",
       ),
   })
   .strict()
@@ -108,7 +113,7 @@ const DelegateAgentParameters = z
         message: `instruction is required when action is '${action}'`,
       })
     }
-    if ((action === "resume" || action === "cancel") && !value.session_id) {
+    if ((action === "resume" || action === "cancel" || action === "discard") && !value.session_id) {
       ctx.addIssue({
         code: "custom",
         path: ["session_id"],
@@ -138,43 +143,19 @@ const DelegateAgentParameters = z
     }
   })
 
-const DelegateAgentWorktreeSummarySchema = z
-  .object({
-    isolation: z.literal("worktree"),
-    cleaned_up: z.boolean(),
-    worktree_path: z.string().nullable(),
-    base_worktree: z.string(),
-    changed_files: z.array(z.string()),
-    diff_preview: z.string(),
-  })
-  .strict()
-
-type DelegateAgentWorktreeSummary = z.infer<typeof DelegateAgentWorktreeSummarySchema>
-
 const DelegateAgentOutcomeSchema = z
   .object({
     kind: z.literal("terminal_success"),
     session_id: z.string().min(1),
     final_message_id: z.string().min(1),
     handoff: z.string().min(1),
-    worktree: DelegateAgentWorktreeSummarySchema.optional(),
+    worktree: SubagentWorktreeSummarySchema.optional(),
   })
   .strict()
 
 type ParentModel = {
   providerID: string
   id: string
-}
-
-interface SessionLocalDelegationMetadata {
-  kind?: unknown
-  readOnly?: unknown
-  model?: unknown
-  forked?: unknown
-  worktreeIsolation?: unknown
-  worktreeDirectory?: unknown
-  baseWorktree?: unknown
-  worktreeBaselineDigests?: unknown
 }
 
 function requireParentModel(value: unknown): ParentModel {
@@ -210,7 +191,7 @@ function delegatedInstruction(input: {
   parentAgent: "coding" | "chat" | "work"
   readOnly?: boolean
   forked?: boolean
-  worktreeIsolated?: boolean
+  worktreeDirectory?: string
 }): string {
   return [
     `You are a session-local child of the ${input.parentAgent} assistant.`,
@@ -220,8 +201,8 @@ function delegatedInstruction(input: {
     "",
     input.readOnly
       ? "This is a read-only delegated investigation, not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. Workspace mutation and shell tools are disabled; inspect files and report verified findings only."
-      : input.worktreeIsolated
-        ? "This is an isolated Git-worktree delegated execution, not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. You are running inside a dedicated temporary Git worktree detached at HEAD, so your file edits will not collide with the parent or sibling subagents; leave your verified changes in place for the parent assistant to inspect."
+      : input.worktreeDirectory
+        ? `This is an isolated Git-worktree delegated execution, not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. Your bound working directory is ${input.worktreeDirectory} (detached Git worktree at HEAD), so your file edits will not collide with the parent or sibling subagents; leave your verified changes in place for the parent assistant to inspect.`
         : "This is not an engine task or expert-squad dispatch. Do not create or manage tasks, goals, Mission state, schedules, or further child agents. You share the parent's workspace, so preserve unrelated changes and modify files only when the brief clearly requires it.",
     ...(input.parentAgent === "work"
       ? [
@@ -240,25 +221,6 @@ function delegatedInstruction(input: {
   ].join("\n")
 }
 
-async function assertOwnedChildSession(parentSessionID: string, childSessionID: string): Promise<{
-  child: Session.Info
-  delegation: SessionLocalDelegationMetadata
-}> {
-  const child = await Session.get(childSessionID)
-  const rawDelegation =
-    child.metadata && typeof child.metadata === "object" && "delegation" in child.metadata
-      ? (child.metadata as { delegation?: unknown }).delegation
-      : undefined
-  const delegation =
-    rawDelegation && typeof rawDelegation === "object" ? (rawDelegation as SessionLocalDelegationMetadata) : {}
-  if (child.parentID !== parentSessionID) {
-    throw new Error(
-      `delegate_agent cannot access session '${childSessionID}' because it is not owned by current session '${parentSessionID}'`,
-    )
-  }
-  return { child, delegation }
-}
-
 type DelegateAgentMetadata = {
   parentSessionID: string
   agent: "coding" | "chat" | "work"
@@ -272,164 +234,6 @@ type DelegateAgentMetadata = {
   worktreeDirectory?: string | null
   childToolCalls?: number
   latestChildTool?: string
-}
-
-async function captureWorktreeDirtyFileDigests(worktreeDir: string): Promise<Record<string, string>> {
-  const statusRes = await hostGit(["status", "--porcelain", "-uall"], {
-    cwd: worktreeDir,
-    timeoutProfile: "fast",
-  })
-  const digests: Record<string, string> = {}
-  const lines = statusRes.text().split(/\r?\n/)
-  for (const line of lines) {
-    const relPath = line.length > 3 ? line.slice(3).trim() : ""
-    if (!relPath) continue
-    const absPath = path.join(worktreeDir, relPath)
-    try {
-      const bytes = await fs.readFile(absPath)
-      digests[relPath] = createHash("sha256").update(bytes).digest("hex")
-    } catch {
-      digests[relPath] = "<deleted>"
-    }
-  }
-  return digests
-}
-
-async function createSubagentWorktree(baseWorktree: string): Promise<{
-  worktreeDir: string
-  baseWorktree: string
-  baselineDigests: Record<string, string>
-}> {
-  const resolvedBase = Filesystem.resolve(baseWorktree)
-  if (!Project.isGitRepo(resolvedBase)) {
-    throw new Error("delegate_agent(isolation='worktree') requires a Git repository workspace.")
-  }
-  const headCheck = await hostGit(["rev-parse", "--verify", "HEAD"], {
-    cwd: resolvedBase,
-    timeoutProfile: "fast",
-  })
-  if (headCheck.exitCode !== 0) {
-    throw new Error("delegate_agent(isolation='worktree') requires at least one Git commit (HEAD) in the repository.")
-  }
-  const tempRoot = await Global.createTemporaryDirectory("subagent-worktree-")
-  const worktreeDir = Filesystem.resolve(path.join(tempRoot, "wt"))
-  const added = await hostGit(["worktree", "add", "--detach", worktreeDir, "HEAD"], {
-    cwd: resolvedBase,
-    timeoutProfile: "default",
-  })
-  if (added.exitCode !== 0) {
-    await fs.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined)
-    const reason = added.stderr.toString("utf8").trim() || added.stdout.toString("utf8").trim() || "git worktree add failed"
-    throw new Error(`Failed to create isolated subagent worktree: ${reason}`)
-  }
-
-  // Carry over untracked project-local `.opencorvus/opencorvus.jsonc` (or `.json`)
-  // so the isolated worktree inherits project provider/model/LSP configuration,
-  // then pre-boot `Instance` once to record the exact bootstrap metadata baseline
-  // (e.g. `.gitignore` / `.gitattributes` ensured by `ensureGitProjectMetadata`)
-  // so unmodified runtime bootstrap files are excluded from `changed_files`.
-  for (const cfgRel of [".opencorvus/opencorvus.jsonc", ".opencorvus/opencorvus.json"]) {
-    const srcCfg = path.join(resolvedBase, cfgRel)
-    const dstCfg = path.join(worktreeDir, cfgRel)
-    if (fsSync.existsSync(srcCfg) && !fsSync.existsSync(dstCfg)) {
-      await fs.mkdir(path.dirname(dstCfg), { recursive: true })
-      await fs.copyFile(srcCfg, dstCfg)
-    }
-  }
-
-  const baselineDigests = await Instance.provide({
-    directory: worktreeDir,
-    init: InstanceBootstrap,
-    fn: async () => await captureWorktreeDirtyFileDigests(worktreeDir),
-  })
-
-  return { worktreeDir, baseWorktree: resolvedBase, baselineDigests }
-}
-
-async function removeSubagentWorktree(baseWorktree: string, worktreeDir: string): Promise<void> {
-  if (fsSync.existsSync(worktreeDir)) {
-    await Instance.provide({
-      directory: worktreeDir,
-      fn: () => Instance.dispose(),
-    }).catch(() => undefined)
-  }
-  if (fsSync.existsSync(baseWorktree)) {
-    await hostGit(["worktree", "remove", "--force", worktreeDir], {
-      cwd: baseWorktree,
-      timeoutProfile: "default",
-    }).catch(() => undefined)
-    await hostGit(["worktree", "prune"], {
-      cwd: baseWorktree,
-      timeoutProfile: "fast",
-    }).catch(() => undefined)
-  }
-  await fs.rm(path.dirname(worktreeDir), { recursive: true, force: true }).catch(() => undefined)
-}
-
-async function settleSubagentWorktree(
-  delegation: SessionLocalDelegationMetadata,
-  options?: { forceCleanup?: boolean },
-): Promise<DelegateAgentWorktreeSummary | undefined> {
-  if (delegation.worktreeIsolation !== true) return undefined
-  const worktreeDir = typeof delegation.worktreeDirectory === "string" ? delegation.worktreeDirectory : ""
-  const baseWorktree =
-    typeof delegation.baseWorktree === "string" ? delegation.baseWorktree : Filesystem.resolve(Instance.worktree)
-  if (!worktreeDir) return undefined
-
-  if (options?.forceCleanup || !fsSync.existsSync(worktreeDir)) {
-    await removeSubagentWorktree(baseWorktree, worktreeDir)
-    return {
-      isolation: "worktree",
-      cleaned_up: true,
-      worktree_path: null,
-      base_worktree: baseWorktree,
-      changed_files: [],
-      diff_preview: "",
-    }
-  }
-
-  const baselineDigests =
-    delegation.worktreeBaselineDigests &&
-    typeof delegation.worktreeBaselineDigests === "object" &&
-    !Array.isArray(delegation.worktreeBaselineDigests)
-      ? (delegation.worktreeBaselineDigests as Record<string, string>)
-      : {}
-  const currentDigests = await captureWorktreeDirtyFileDigests(worktreeDir)
-  const allCandidatePaths = new Set([...Object.keys(currentDigests), ...Object.keys(baselineDigests)])
-  const changedFiles = [...allCandidatePaths]
-    .filter((relPath) => currentDigests[relPath] !== baselineDigests[relPath])
-    .sort()
-
-  if (changedFiles.length === 0) {
-    await removeSubagentWorktree(baseWorktree, worktreeDir)
-    return {
-      isolation: "worktree",
-      cleaned_up: true,
-      worktree_path: null,
-      base_worktree: baseWorktree,
-      changed_files: [],
-      diff_preview: "",
-    }
-  }
-
-  const diffRes = await hostGit(["diff", "HEAD", "--", ...changedFiles], {
-    cwd: worktreeDir,
-    timeoutProfile: "default",
-  })
-  const rawDiff = diffRes.text().trim()
-  const diffPreview =
-    rawDiff.length > MAX_WORKTREE_DIFF_PREVIEW_CHARS
-      ? `${rawDiff.slice(0, MAX_WORKTREE_DIFF_PREVIEW_CHARS)}\n...[diff preview truncated at ${MAX_WORKTREE_DIFF_PREVIEW_CHARS} chars]`
-      : rawDiff
-
-  return {
-    isolation: "worktree",
-    cleaned_up: false,
-    worktree_path: worktreeDir,
-    base_worktree: baseWorktree,
-    changed_files: changedFiles,
-    diff_preview: diffPreview,
-  }
 }
 
 function subscribeLiveChildProgress(input: {
@@ -474,7 +278,7 @@ function subscribeLiveChildProgress(input: {
 
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
   description:
-    "Manage session-local child agents for the current Coding, Chat, or Work request (`action`: `spawn` | `resume` | `wait` | `cancel` | `list`). Use `spawn` (optionally with `read_only: true`, `isolation: 'worktree'` for parallel writable Git worktree isolation, `fork_context: true` to inherit parent context, `background: true` for non-blocking parallel work, or `model` override), `resume` to send follow-up instructions to an existing `session_id`, `wait` (`session_id` / `session_ids`, `wait_ms`) to collect background results, `cancel` to interrupt a running child, and `list` to inspect owned child sessions.",
+    "Manage session-local child agents for the current Coding, Chat, or Work request (`action`: `spawn` | `resume` | `wait` | `cancel` | `discard` | `list`). Use `spawn` (optionally with `read_only: true`, `isolation: 'worktree'` for parallel writable Git worktree isolation, `fork_context: true` to inherit parent context, `background: true` for non-blocking parallel work, or `model` override), `resume` to send follow-up instructions to an existing `session_id` in its original execution directory, `wait` (`session_id` / `session_ids`, `wait_ms`) to collect background results, `cancel` to stop a running child while preserving its worktree artifacts, `discard` to explicitly abandon and remove an isolated worktree, and `list` to inspect owned child sessions.",
   parameters: DelegateAgentParameters,
   async execute(input, ctx) {
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
@@ -519,14 +323,12 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         waitMs,
         signal: ctx.abort,
       })
-      const worktreeSummaries = new Map<string, DelegateAgentWorktreeSummary>()
+      const worktreeSummaries = new Map<string, SubagentWorktreeSummary>()
       for (const snap of waited.snapshots) {
         if (snap.status === "running") continue
         const delegation = ownedByID.get(snap.sessionID)
         if (!delegation) continue
-        const summary = await settleSubagentWorktree(delegation, {
-          forceCleanup: snap.status === "aborted",
-        })
+        const summary = await inspectSubagentWorktree(delegation)
         if (summary) worktreeSummaries.set(snap.sessionID, summary)
       }
       if (targetIDs.length === 1 && waited.allSettled && waited.snapshots[0]?.status === "completed") {
@@ -572,21 +374,56 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     if (action === "cancel") {
       const targetID = input.session_id!
-      const { delegation } = await assertOwnedChildSession(parent.id, targetID)
-      const snapshot = await SubagentRuntime.cancelManagedRun({
+      const receipt = await cancelManagedSubagent({
         parentSessionID: parent.id,
         sessionID: targetID,
         reason: `Interrupted via delegate_agent(action="cancel") by parent session ${parent.id}`,
       })
-      const wtSummary = await settleSubagentWorktree(delegation, { forceCleanup: true })
       return {
-        title: `Cancelled ${snapshot.sessionID}`,
-        metadata: { childSessionID: snapshot.sessionID, parentSessionID: parent.id, agent: ctx.agent },
+        title: receipt.cancelled ? `Cancelled ${receipt.session_id}` : `Already settled ${receipt.session_id}`,
+        metadata: {
+          childSessionID: receipt.session_id,
+          parentSessionID: parent.id,
+          agent: ctx.agent,
+          ...(receipt.worktree
+            ? { isolation: "worktree" as const, worktreeDirectory: receipt.worktree.worktree_path }
+            : {}),
+        },
         output: JSON.stringify({
-          kind: "cancelled",
-          session_id: snapshot.sessionID,
-          status: snapshot.status,
-          ...(wtSummary ? { worktree_cleaned_up: wtSummary.cleaned_up } : {}),
+          kind: receipt.kind,
+          session_id: receipt.session_id,
+          status: receipt.status,
+          cancelled: receipt.cancelled,
+          already_settled: receipt.already_settled,
+          ...(receipt.worktree ? { worktree: receipt.worktree } : {}),
+        }),
+      }
+    }
+
+    if (action === "discard") {
+      const targetID = input.session_id!
+      const receipt = await discardManagedSubagent({
+        parentSessionID: parent.id,
+        sessionID: targetID,
+        reason: `Discarded via delegate_agent(action="discard") by parent session ${parent.id}`,
+      })
+      return {
+        title: `Discarded ${receipt.session_id}`,
+        metadata: {
+          childSessionID: receipt.session_id,
+          parentSessionID: parent.id,
+          agent: ctx.agent,
+          ...(receipt.had_worktree ? { isolation: "worktree" as const, worktreeDirectory: null } : {}),
+        },
+        output: JSON.stringify({
+          kind: receipt.kind,
+          session_id: receipt.session_id,
+          status: receipt.status,
+          had_worktree: receipt.had_worktree,
+          worktree_cleaned_up: receipt.worktree_cleaned_up,
+          worktree_path: receipt.worktree_path,
+          discarded_commits: receipt.discarded_commits,
+          discarded_files: receipt.discarded_files,
         }),
       }
     }
@@ -606,12 +443,9 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       }
       const inheritedReadOnly = delegation.readOnly === true
       const readOnly = inheritedReadOnly || input.read_only === true
-      const inheritedWorktreeDir =
-        delegation.worktreeIsolation === true &&
-        typeof delegation.worktreeDirectory === "string" &&
-        fsSync.existsSync(delegation.worktreeDirectory)
-          ? delegation.worktreeDirectory
-          : undefined
+      // Strictly validate isolated worktree presence & match; never fall back to parent.directory.
+      const inheritedWorktreeDir = assertSubagentWorktreeResumable(child, delegation)
+      const executionDirectory = inheritedWorktreeDir ?? child.directory
       const inheritedModel = typeof delegation.model === "string" && delegation.model.trim() ? delegation.model : undefined
       const model = await resolveTargetModel(input.model ?? inheritedModel, ctx.sessionID, ctx.extra?.model)
       const profile = AgentProfileRegistry.resolveDelegatedProfile({ readOnly })
@@ -619,7 +453,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       const handle = await SubagentRuntime.resume({
         sessionID: child.id,
         parentSessionID: parent.id,
-        projectDirectory: inheritedWorktreeDir ?? parent.directory,
+        projectDirectory: executionDirectory,
         agent: ctx.agent,
         author: ctx.agent,
         model: { providerID: model.providerID, modelID: model.id },
@@ -702,7 +536,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       } finally {
         unsubResumeProgress()
       }
-      const wtSummary = await settleSubagentWorktree(delegation)
+      const wtSummary = await inspectSubagentWorktree(delegation)
       return {
         title: outcome.session.title,
         metadata: {
@@ -746,7 +580,9 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
             worktreeIsolation: true,
             worktreeDirectory: createdWorktree.worktreeDir,
             baseWorktree: createdWorktree.baseWorktree,
+            baseHead: createdWorktree.baseHead,
             worktreeBaselineDigests: createdWorktree.baselineDigests,
+            worktreeState: "active" satisfies SubagentWorktreeState,
           }
         : {}),
     }
@@ -764,7 +600,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         parentAgent: ctx.agent,
         readOnly,
         forked: forkContext,
-        worktreeIsolated,
+        ...(createdWorktree ? { worktreeDirectory: createdWorktree.worktreeDir } : {}),
       }),
       tools: profile.toolSet.defaultSwitches,
       permission: childPermission,
@@ -813,6 +649,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         handle = await SubagentRuntime.fork({
           ...commonTurnInput,
           sourceSessionID: parent.id,
+          directory: childDirectory,
           purpose: "fork",
           title: `Delegated (fork): ${input.instruction!.slice(0, 72)}`,
           metadata: delegationMetadata,
@@ -829,7 +666,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       }
     } catch (spawnError) {
       if (createdWorktree) {
-        await removeSubagentWorktree(createdWorktree.baseWorktree, createdWorktree.worktreeDir)
+        await removeSubagentWorktree(createdWorktree.baseWorktree, createdWorktree.worktreeDir).catch(() => undefined)
       }
       throw spawnError
     }
@@ -881,16 +718,11 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
     let outcome: Awaited<ReturnType<typeof SubagentRuntime.awaitResult>>
     try {
       outcome = await SubagentRuntime.awaitResult(handle)
-    } catch (runError) {
-      if (createdWorktree) {
-        await settleSubagentWorktree(delegationInner, { forceCleanup: ctx.abort.aborted }).catch(() => undefined)
-      }
-      throw runError
     } finally {
       unsubProgress()
     }
 
-    const wtSummary = await settleSubagentWorktree(delegationInner)
+    const wtSummary = await inspectSubagentWorktree(delegationInner)
     const output = JSON.stringify(
       DelegateAgentOutcomeSchema.parse({
         kind: "terminal_success",

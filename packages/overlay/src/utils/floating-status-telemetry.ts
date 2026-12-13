@@ -77,7 +77,7 @@ export interface FloatingTelemetryInput {
   activeAgentCount: number
   totalAgentCount: number
   gitBranch?: string | null
-  permissionMode?: "ask" | "full_access" | null
+  permissionMode?: "ask" | "workspace_auto" | "full_access" | null
 }
 
 export interface FloatingTelemetrySnapshot {
@@ -94,7 +94,7 @@ export interface FloatingTelemetrySnapshot {
   activeAgentCount: number
   totalAgentCount: number
   gitBranch: string
-  permissionMode: "ask" | "full_access" | null
+  permissionMode: "ask" | "workspace_auto" | "full_access" | null
 }
 
 export const CONTEXT_WARN_THRESHOLD_PCT = 75

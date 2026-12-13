@@ -20,6 +20,7 @@ import { InteractionUserInput } from "@/memory/interaction-user-input"
 import { Identifier } from "@/id/id"
 import {
   permissionDescriptor,
+  projectContainsCanonicalPath,
   type InvocationPermissionDescriptor,
   ToolInvocationProviderKind,
 } from "./invocation"
@@ -28,7 +29,7 @@ import { durableExecutionResult, resultFromDurable } from "./execution-result"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { SessionEventLog } from "@/session/event-log"
 import { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
-import { Sandbox } from "@/sandbox"
+import { Sandbox, type SandboxBackendInfo } from "@/sandbox"
 import {
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
@@ -933,9 +934,77 @@ export namespace PermissionAuthority {
     const effectiveSandbox = Sandbox.resolvePolicy(workspaceRoot, {
       config: currentConfig?.sandbox,
       securityPreset: currentConfig?.security_preset,
-      permissionMode: sessionMode,
     })
     return effectiveSandbox.mode === "read-only" || effectiveSandbox.mode === "workspace-write"
+  }
+
+  /**
+   * Evaluate whether a permission-bearing invocation qualifies for automatic
+   * admission under `permission_mode: "workspace_auto"` (Codex `on-request`
+   * semantics). Never auto-admits destructive, credential-release, external,
+   * network, out-of-workspace, raw/unparsed shell, or escalated requests; and
+   * on hosts where shell filesystem isolation is degraded (e.g. Windows
+   * `windows-process-tree-only`), keeps non-read-only shell commands under
+   * explicit operator approval.
+   */
+  export function isWorkspaceAutoAdmitted(
+    request: Pick<Request, "mode" | "providerKind" | "toolName" | "effectClass" | "scope">,
+    options?: {
+      config?: Config.Info
+      escalationRequiresApproval?: boolean
+      backend?: SandboxBackendInfo
+    },
+  ): boolean {
+    if (request.mode !== "workspace_auto") return false
+    if (options?.escalationRequiresApproval) return false
+    if (request.providerKind !== "builtin") return false
+    if (
+      request.effectClass === "destructive" ||
+      request.effectClass === "credential_release" ||
+      request.effectClass === "network_read" ||
+      request.effectClass === "external_effect"
+    ) {
+      return false
+    }
+    const resource = request.scope.resource
+    if (!resource || typeof resource !== "object" || Array.isArray(resource)) return false
+    const record = resource as Record<string, unknown>
+
+    if (
+      (request.toolName === "edit" || request.toolName === "write" || request.toolName === "apply_patch") &&
+      record.scope_type === "filesystem"
+    ) {
+      const paths = Array.isArray(record.paths)
+        ? record.paths.filter((item): item is string => typeof item === "string" && item.length > 0)
+        : []
+      return paths.length > 0 && paths.every((candidate) => projectContainsCanonicalPath(candidate))
+    }
+
+    if (request.toolName === "bash" && record.scope_type === "shell") {
+      if (record.parse_mode !== "ast") return false
+      if (record.sandbox_permissions === "require_escalated") return false
+      const workingDirectory = typeof record.working_directory === "string" ? record.working_directory : ""
+      if (!workingDirectory || !projectContainsCanonicalPath(workingDirectory)) return false
+      if (record.safety_tier === "read_only_safe") return true
+      if (record.safety_tier === "standard") {
+        let workspaceRoot = process.cwd()
+        try {
+          workspaceRoot = Instance.directory
+        } catch {
+          // Fallback outside active Instance context.
+        }
+        const effectiveSandbox = Sandbox.resolvePolicy(workspaceRoot, {
+          config: options?.config?.sandbox,
+          securityPreset: options?.config?.security_preset,
+          backend: options?.backend,
+        })
+        const enforcement = Sandbox.describeEnforcement(effectiveSandbox, options?.backend)
+        return !enforcement.degradedShellOnHost
+      }
+      return false
+    }
+
+    return false
   }
 
   async function authorize(
@@ -945,6 +1014,7 @@ export namespace PermissionAuthority {
       rules?: PermissionRulesConfig
       precomputedOutcome?: Awaited<ReturnType<typeof PermissionPolicyRules.evaluatePermissionRules>>
       escalationRequiresApproval?: boolean
+      workspaceAutoAdmitted?: boolean
     },
   ): Promise<LedgerRow> {
     const ruleOutcome =
@@ -962,7 +1032,7 @@ export namespace PermissionAuthority {
     const immediate = Database.immediateTransaction(db => {
       const facts = readPermissionRequestFacts(db, request.id)
       if (!facts) throw new PermissionLedgerIntegrityError("request_owner_missing", request.id)
-      if (request.mode === "ask" && facts.retirement)
+      if ((request.mode === "ask" || request.mode === "workspace_auto") && facts.retirement)
         throw new StaleContinuationError(request.id, facts.retirement.reason ?? undefined)
       if (facts.authority) {
         if (facts.decision === "deny") throw new RejectedError(request.id, facts.authority.reason ?? undefined)
@@ -1006,6 +1076,13 @@ export namespace PermissionAuthority {
         return settled.settled
       }
       if (ruleOutcome.decision === "ask") return undefined
+      if (ruleContext?.workspaceAutoAdmitted) {
+        return settleDecisionInTransaction(db, request, "allowed_once", {
+          decision_scope: "invocation",
+          actor_id: "workspace-auto-policy",
+          reason: "Workspace-auto policy admitted non-destructive workspace operation",
+        }).settled
+      }
       const grant = activeGrant(db, request)
       if (!grant) return undefined
       const captured = settleDecisionInTransaction(db, request, "grant_used", {
@@ -1195,7 +1272,15 @@ export namespace PermissionAuthority {
         })
       : { decision: "none" as const }
 
-    // Fast path: non-blocking inline policy decisions (`full_access`, or static
+    const workspaceAutoAdmitted =
+      ruleOutcome.decision === "none" &&
+      isWorkspaceAutoAdmitted(request, {
+        config: currentConfig,
+        escalationRequiresApproval,
+      })
+
+    // Fast path: non-blocking inline policy decisions (`full_access`,
+    // `workspace_auto` workspace-confined safe operations, or static
     // `permission_rules` `allow`/`deny`) for non-MCP tools outside
     // `exactContinuation` recovery commit their complete immutable audit trail
     // in ONE single SQLite transaction — skipping `control_leases`, renewal
@@ -1209,7 +1294,8 @@ export namespace PermissionAuthority {
       request.providerKind !== "browser" &&
       request.providerKind !== "computer" &&
       (ruleOutcome.decision === "deny" ||
-        (!escalationRequiresApproval && (request.mode === "full_access" || ruleOutcome.decision === "allow")))
+        (!escalationRequiresApproval &&
+          (request.mode === "full_access" || ruleOutcome.decision === "allow" || workspaceAutoAdmitted)))
 
     if (canUseFastPath) {
       let publication: Bus.Publication | undefined
@@ -1271,20 +1357,31 @@ export namespace PermissionAuthority {
           return { kind: "denied" as const, reason: ruleOutcome.reason }
         }
         const isRuleAllow = ruleOutcome.decision === "allow"
+        const isWorkspaceAuto = !isRuleAllow && workspaceAutoAdmitted
         const decisionEventID = ledgerEventID()
+        const fastActorID = isRuleAllow
+          ? "permission-rule-policy"
+          : isWorkspaceAuto
+            ? "workspace-auto-policy"
+            : "full-access-policy"
+        const fastReason = isRuleAllow
+          ? ruleOutcome.reason
+          : isWorkspaceAuto
+            ? "Workspace-auto policy admitted non-destructive workspace operation"
+            : undefined
         db.insert(PermissionLedgerTable)
           .values({
             id: decisionEventID,
             request_id: request.id,
             event_type: "allowed_once",
             decision_slot: request.id,
-            ...(isRuleAllow
+            ...(isRuleAllow || isWorkspaceAuto
               ? {
                   decision_scope: "invocation" as const,
-                  actor_id: "permission-rule-policy",
-                  reason: ruleOutcome.reason,
+                  actor_id: fastActorID,
+                  reason: fastReason,
                 }
-              : { actor_id: "full-access-policy" }),
+              : { actor_id: fastActorID }),
             time_created: now,
           })
           .run()
@@ -1293,9 +1390,9 @@ export namespace PermissionAuthority {
           ledgerEventID: decisionEventID,
           eventType: "allowed_once",
           decision: "allow_once",
-          decisionScope: isRuleAllow ? "invocation" : undefined,
-          actorID: isRuleAllow ? "permission-rule-policy" : "full-access-policy",
-          reason: isRuleAllow ? ruleOutcome.reason : undefined,
+          decisionScope: isRuleAllow || isWorkspaceAuto ? "invocation" : undefined,
+          actorID: fastActorID,
+          reason: fastReason,
           timeCreated: now,
         })
         if (isRuleAllow) {
@@ -1315,7 +1412,9 @@ export namespace PermissionAuthority {
             source_event_id: decisionEventID,
             reason: isRuleAllow
               ? "Permission rule inline execution admitted without blocking continuation"
-              : "Full-access inline execution admitted without blocking continuation",
+              : isWorkspaceAuto
+                ? "Workspace-auto inline execution admitted without blocking continuation"
+                : "Full-access inline execution admitted without blocking continuation",
             time_created: now,
           })
           .run()
@@ -1341,6 +1440,7 @@ export namespace PermissionAuthority {
       rules: currentConfig?.permission_rules,
       precomputedOutcome: ruleOutcome,
       escalationRequiresApproval,
+      workspaceAutoAdmitted,
     })
     await afterAuthorizationBeforeExecutionStartForTest?.(request)
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())

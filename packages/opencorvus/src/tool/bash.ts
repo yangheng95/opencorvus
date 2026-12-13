@@ -483,7 +483,6 @@ export const BashTool = Tool.define("bash", async () => {
       const baseSandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
         config: effectiveConfig?.sandbox,
         securityPreset: effectiveConfig?.security_preset,
-        permissionMode: effectiveConfig?.permission_mode,
         env: childEnv,
         cwd,
       })

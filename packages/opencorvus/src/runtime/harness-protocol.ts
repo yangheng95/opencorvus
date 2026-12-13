@@ -101,13 +101,14 @@ export const HarnessOpSchema = z
         submissionID: z.string().min(1).optional(),
         messageID: z.string().min(1).optional(),
         purpose: z.enum(["fork", "side-chat"]).optional(),
+        directory: z.string().min(1).optional(),
       })
       .strict(),
     z
       .object({
         type: z.literal("subagent"),
         submissionID: z.string().min(1).optional(),
-        action: z.enum(["list", "wait", "cancel"]),
+        action: z.enum(["list", "wait", "cancel", "discard"]),
         sessionID: z.string().min(1).optional(),
         sessionIDs: z.array(z.string().min(1)).min(1).max(16).optional(),
         waitMs: z.number().int().min(0).max(120_000).optional(),

@@ -1,7 +1,7 @@
 # Harness 可预测性与一致性四阶段重构方案（子代理隔离与成果保全、能力授权与实时技能目录、角色提示词解耦与按能力装配、可继承运行档案与三轴策略拆解）
 
 - **日期**：2026-12-13
-- **状态**：方案已落盘，待确认关键契约决策后按 Phase 1 → Phase 4 顺序实施
+- **状态**：已完成全四阶段实施与端到端验收（本地流式 Provider + 真实 Git 工作树 + 可见 GUI 中英文截图复核）
 - **调查基线**：`main` 分支 `b194591b6`
 - **关联架构与历史规格**：
   - [03 — 控制面与消息路由](../../current/architecture/03-control.md)
@@ -603,18 +603,25 @@ system[0] 静态前缀（由同一次 Revision-0 能力解析确定性组装，�
 
 ---
 
-## 7. 待确认的关键设计决策（实施前确认）
+## 7. 已锁定设计决策与端到端验收记录
 
-以下 4 项决策涉及持久化契约或用户可见默认行为，已给出推荐默认值；确认后即可按 Phase 1 → Phase 4 顺序推进实施：
+4 项关键设计决策均采用推荐方案并已全量落地：
 
-1. **决策 A（Phase 1 / P0-2）—— 干净工作树正常完成时的处置**：
-   - **推荐**：工作树在 `completed`、`cancel`、`aborted`、`error` 下**一律保持 `"active"` 不自动删除**，确保后续 `resume` 始终确定性可用；仅在显式调用 `discard` 或父会话删除时物理回收。
-   - **备选**：仅在 `completed` 且经 `baseHead` 证明「0 新增提交 + 0 脏文件」时自动回收并标记 `worktreeState: "cleaned_up"`（后续 `resume` 显式报错要求重新 `spawn`）；`cancel`/`aborted`/`error` 仍绝对保留。
-2. **决策 B（Phase 2 / P0-3）—— 解耦后 Chat/Work 能力默认策略**：
-   - **推荐**：原生 Chat/Work 的 `skills.policy` 与 `mcp_servers.policy` 默认均为 `"auto"`，与 `permission_mode` 无关（`ask` 模式下调用 MCP 仍正常弹审批，但不会因为切回 `ask` 而突然隐藏全部技能与 MCP）。
-   - **备选**：默认 `"explicit"`（仅启用角色内置默认技能，MCP 全部需手动勾选）。
-3. **决策 C（Phase 4 / P1-8）—— 新增 `"workspace_auto"` 审批模式与 `allow_network` 解耦**：
-   - **推荐**：`PermissionMode` 扩展为 `"full_access" | "workspace_auto" | "ask"`，`security_preset: "auto"` 映射为 `workspace_auto` + `workspace-write` + `allow_network: false`（Windows 无内核 Shell 隔离时 Shell 写命令诚实走审批）；`Sandbox.resolvePolicy` 彻底移除 `permissionMode` 参数，默认 `workspace-write` 下 `allow_network` 恒默认 `false`。
-   - **备选**：保持 `PermissionMode` 两档不变，仅把 `Sandbox.resolvePolicy` 与 `ConversationCapability` 从 `permission_mode` 解耦（保留 `security_preset: "auto"` 映射 `ask`）。
-4. **决策 D（Phase 3 / P1-7）—— `config.prompt.core_header` 与角色覆盖交互**：
-   - **推荐**：`coding` / `chat` / `work` 默认均组合 `Layer 1 (core_header) + Layer 2 (纯净角色身份) + Layer 3 (按能力生成的工具指导)`，使 `config.prompt.core_header` 真正全局生效；当用户配置 `config.agent.{coding,chat}.prompt` 时替换 Layer 2，Layer 3 仍跟随真实工具集自动对齐。
+1. **决策 A（Phase 1 / P0-2）**：工作树在 `completed`、`cancel`、`aborted`、`error` 下均保持 `"active"` 不自动删除，仅在显式 `discard`（归类 `destructive`）或会话删除时回收。
+2. **决策 B（Phase 2 / P0-3）**：原生 Chat/Work 的 `skills.policy` 与 `mcp_servers.policy` 默认均为 `"auto"`，与 `permission_mode` 彻底解耦。
+3. **决策 C（Phase 4 / P1-8）**：`PermissionMode` 扩展为 `"full_access" | "workspace_auto" | "ask"`（零 SQLite DDL 迁移），`security_preset: "auto"` 映射为 `workspace_auto` + `workspace-write` + `allow_network: false`（Windows `degradedShellOnHost` 下诚实保留 Shell 写命令审批）；`Sandbox.resolvePolicy` 彻底移除 `permissionMode`。
+4. **决策 D（Phase 3 / P1-7）**：`coding` / `chat` / `work` 统一组合 `Layer 1 (core_header) + Layer 2 (互斥角色身份) + Layer 3 (按 Revision-0 能力装配工具指导)`，使 `config.prompt.core_header` 全局生效且 `config.agent.*.prompt` 精准替换 Layer 2。
+
+### 端到端实测数据（2026-12-13）
+
+- **流式 Provider 提示词与工具面实测**：
+  - `cli-minimal`（`coding`）：系统提示词由 `22,724` 字符降至 `15,837` 字符（**-30.3%**），工具严格为 7 个（`bash`/`edit`/`glob`/`process`/`read`/`search_code`/`write`），零 `websearch` / `capability_search` / `delegate_agent` / `todo` 无效指导。
+  - `review-minimal`（`composeRuntimeProfile({ id: "review-minimal", base: "cli-minimal" })`）：与 `cli-minimal` 完全一致（**7 工具、`15,837` 字符**，原实现跳变至 17 工具）。
+  - `work`（`studio-full`）：系统提示词由 `36,756` 字符降至 `32,032` 字符，零 `You are the \`coding\` agent` 身份与零软件工程/代码规范段落。
+  - `chat`（`studio-full`）：独占 `# Right-sidebar Chat boundary` 身份，零 `You are the \`coding\` agent` 身份。
+- **全仓静态与拓扑门禁**：
+  - `bun run --cwd packages/sdk/js build` 与 `bun run docs:api`（362 ops, 26 groups）重生成通过；
+  - `bun run typecheck`（8/8 包零错误）、`bun run check:module-topology`（1,215 模块、6,459 运行边、9 条单向导入约束通过）、`bun run check:dead-code`（knip 零死代码）、`bun run api:routes-check`（36 文件通过）、`bun run docs:check`、`bun run check:control-lease-owners`、`bun run check:package-topology`、`bun run check:architecture-index` 全量通过。
+- **聚焦正向契约测试（17 文件共 76 项测试全通过）**：覆盖真实 Git worktree + `fork_context` 隔离、分离 HEAD 提交保全与 `cancel`/`resume`/`discard`、单技能开关与旧配置无损迁移、跨轮次与同轮中段 `<available_skills_update>`（`system[0]` 字节恒等）、三层提示词装配、`RuntimeProfile.toolSurface` 继承、三轴策略解耦与 `workspace_auto` 账本审计。
+- **可见 GUI Web UI 中英文视觉复核（Node.js Playwright `headless: false`，隔离实例 `http://127.0.0.1:43912/ui/`，0 console/page error）**：
+  - `en-US` 与 `zh-CN` 均通过真实页面点击交互与人工逐图复核：设置页 `Default authorization` / `默认授权方式` 三档切换（`Ask me | Workspace auto | Full access` / `先询问 | 工作区自动 | 完全访问`）、Composer 权限下拉菜单、设置页 `Work` / `通用工作` 能力面板（`Auto-authorize | Explicit only` / `自动授权 | 仅显式授权`、勾选态与真实生效集合一致、关闭单个 `research-report` 仅该项转为 `Explicitly disabled` / `已显式禁用` 并显示 `Reset` / `恢复默认` 而其余技能与 `browser`/`computer` 连接不受影响），以及对话流内 `Runtime context · Available skills updated` / `运行时上下文 · 可用技能目录已更新` 展开卡片。

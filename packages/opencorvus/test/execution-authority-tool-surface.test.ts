@@ -10,7 +10,7 @@ import {
   RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS,
 } from "../src/panel/action-ids"
 import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
-import { WORK_RUNTIME_PROMPT } from "../src/work/harness"
+import { renderCapabilityBoundGuidance } from "../src/prompt/capability-guidance"
 import { renderControlSystemPrompt } from "../src/control/prompt"
 import { builtinMissionSkillSources } from "../src/mission-skill/builtin-payload"
 import { ConfigMarkdown } from "../src/config/markdown"
@@ -140,8 +140,12 @@ describe("execution authority Tool surfaces", () => {
     expect(PrimaryAssistantRegistry.nativeDefaultPrompt("control")).toContain(
       "Call the available exact `panel_<action>` tool required by the current request directly",
     )
-    expect(PrimaryAssistantRegistry.nativeDefaultPrompt("chat")).toContain("directly available `panel_wake_mission`")
-    expect(WORK_RUNTIME_PROMPT).toContain("directly available `panel_wake_mission`")
+    expect(
+      renderCapabilityBoundGuidance({ agentID: "chat", permanentToolIDs: ["panel_wake_mission"] }),
+    ).toContain("directly available `panel_wake_mission`")
+    expect(
+      renderCapabilityBoundGuidance({ agentID: "work", permanentToolIDs: ["panel_wake_mission"] }),
+    ).toContain("directly available `panel_wake_mission`")
   })
 
   test("projects durable scheduler communication to both scheduler roles", () => {

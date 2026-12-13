@@ -127,6 +127,7 @@ export interface SubagentResumeInput extends SubagentTurnExecutionInput {
 
 export interface SubagentForkInput extends SubagentTurnExecutionInput {
   readonly sourceSessionID: string
+  readonly directory?: string
   readonly messageID?: string
   readonly purpose?: "fork" | "side-chat"
   readonly title?: string
@@ -464,7 +465,7 @@ export namespace SubagentRuntime {
       if (input.dispatchStopHook !== false) {
         await dispatchLifecycleHook({
           name: "subagent.stop",
-          projectDir: input.projectDirectory ?? session.directory,
+          projectDir: session.directory,
           input: {
             sessionID: session.id,
             ...(input.parentSessionID ? { parentSessionID: input.parentSessionID } : {}),
@@ -583,12 +584,11 @@ export namespace SubagentRuntime {
       sessionID: input.sourceSessionID,
       messageID: input.messageID,
       purpose: input.purpose,
+      ...(input.directory !== undefined ? { directory: input.directory } : {}),
+      ...(input.permission !== undefined ? { permission: input.permission } : {}),
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
     })
-    if (input.permission) {
-      await Session.setPermission({ sessionID: forked.id, permission: input.permission })
-    }
     return createHandle(forked, input)
   }
 

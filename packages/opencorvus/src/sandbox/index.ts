@@ -55,7 +55,7 @@ interface SandboxConfigInput {
 
 type SandboxBackendKind = "seatbelt" | "bubblewrap" | "execution-capsule" | "windows-process-tree-only" | "none"
 
-type SandboxBackendInfo = Readonly<{
+export type SandboxBackendInfo = Readonly<{
   platform: NodeJS.Platform
   backend: SandboxBackendKind
   executable?: string
@@ -541,7 +541,6 @@ function resolvePolicy(
     env?: NodeJS.ProcessEnv
     cwd?: string
     backend?: SandboxBackendInfo
-    permissionMode?: "full_access" | "ask"
     securityPreset?: "read-only" | "auto" | "full-access"
   },
 ): SandboxPolicy {
@@ -599,7 +598,9 @@ function resolvePolicy(
   const defaultAllowNetwork =
     allowedDomains.length > 0
       ? false
-      : (presetDefaultNetwork ?? (options?.permissionMode === "full_access"))
+      : presetDefaultNetwork !== undefined
+        ? presetDefaultNetwork
+        : mode === "full-access"
   const allowNetwork = envNet ?? cfg?.allow_network ?? defaultAllowNetwork
 
   return SandboxPolicySchema.parse({

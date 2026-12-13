@@ -1,0 +1,601 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { RUNTIME_CONTEXT_METADATA_KEY, RuntimeContextMetadataSchema } from "@opencorvus-ai/transport-protocol"
+import { Config } from "@/config/config"
+import { ConfigPaths } from "@/config/paths"
+import { ConversationCapability } from "@/conversation/capability"
+import { MCP } from "@/mcp"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { SessionPrompt } from "@/session/prompt"
+import { SessionRuntimeContext } from "@/session/runtime-context"
+import { Skill } from "@/skill/skill"
+import { SkillManager } from "@/skill/manager"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+interface CapturedChatRequest {
+  system: string
+  messages: Array<{ role: string; content: unknown }>
+  toolNames: string[]
+}
+
+function createLocalStreamingProviderServer(
+  onRequest: (index: number, captured: CapturedChatRequest) => { text?: string; toolCall?: { id: string; name: string; args: Record<string, unknown> } },
+) {
+  const requests: CapturedChatRequest[] = []
+  let requestIndex = 0
+
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const body = (await req.json()) as {
+        messages?: Array<{ role: string; content: unknown }>
+        tools?: Array<{ function?: { name?: string }; name?: string }>
+      }
+      const messages = body.messages ?? []
+      const system = messages
+        .filter((msg) => msg.role === "system")
+        .map((msg) => (typeof msg.content === "string" ? msg.content : JSON.stringify(msg.content)))
+        .join("\n\n")
+      const toolNames = (body.tools ?? [])
+        .map((entry) => entry.function?.name ?? entry.name ?? "")
+        .filter(Boolean)
+      const captured: CapturedChatRequest = { system, messages, toolNames }
+      requests.push(captured)
+      const plan = onRequest(requestIndex++, captured)
+      const id = `chatcmpl_live_skills_${requestIndex}`
+      const chunks: string[] = []
+      if (plan.toolCall) {
+        chunks.push(
+          `data: ${JSON.stringify({
+            id,
+            object: "chat.completion.chunk",
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  role: "assistant",
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: plan.toolCall.id,
+                      type: "function",
+                      function: { name: plan.toolCall.name, arguments: JSON.stringify(plan.toolCall.args) },
+                    },
+                  ],
+                },
+                finish_reason: null,
+              },
+            ],
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            id,
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }],
+            usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 },
+          })}\n\n`,
+          "data: [DONE]\n\n",
+        )
+      } else {
+        chunks.push(
+          `data: ${JSON.stringify({
+            id,
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: { role: "assistant", content: plan.text ?? "ok" }, finish_reason: null }],
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            id,
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 },
+          })}\n\n`,
+          "data: [DONE]\n\n",
+        )
+      }
+      return new Response(chunks.join(""), {
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      })
+    },
+  })
+
+  const model = {
+    id: "live-skills-model",
+    providerID: "local-live-skills",
+    name: "Local Live Skills Model",
+    api: {
+      id: "live-skills-model",
+      url: `http://127.0.0.1:${server.port}/v1`,
+      npm: "@ai-sdk/openai-compatible",
+    },
+    limit: { context: 128_000, input: 120_000, output: 4_096 },
+    capabilities: {
+      toolcall: true,
+      attachment: false,
+      reasoning: false,
+      temperature: true,
+      input: { text: true, image: false, audio: false, video: false, pdf: false },
+      output: { text: true, image: false, audio: false, video: false, pdf: false },
+    },
+    cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+    options: { apiKey: "test-local-key" },
+    headers: {},
+    status: "active",
+    release_date: "2026-12-01",
+  } as unknown as Provider.Model
+
+  return {
+    server,
+    model,
+    requests,
+  }
+}
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await Skill.state.resetAll()
+  await resetMemoryDatabase()
+})
+
+describe("Phase 2: independent capability configuration & live replacement skill catalog", () => {
+  test("toggling a single skill under default auto policy modifies only that skill, keeps all other skills and MCP servers intact, and matches settings 1:1 with runtime grants", async () => {
+    await using project = await memoryProject("p0-3-single-skill-isolation")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateProjectPatch({
+          permission_mode: "full_access",
+          mcp: {
+            local_ready: { type: "local", command: ["echo", "ready"] },
+          },
+        })
+        const observed = spyOn(MCP, "observedCatalogSnapshot").mockResolvedValue(
+          Object.freeze({
+            owner_revision: "1".repeat(64),
+            config_digest: "2".repeat(64),
+            provenance: "runtime_observed" as const,
+            tool_ids: Object.freeze([]),
+            tool_bindings: Object.freeze({}),
+            inventory_revision_vector: Object.freeze({}),
+            statuses: Object.freeze({
+              browser: Object.freeze({ status: "connected" as const }),
+              computer: Object.freeze({ status: "connected" as const }),
+              local_ready: Object.freeze({ status: "connected" as const }),
+            }),
+          }),
+        )
+        try {
+          const initialSettings = await ConversationCapability.settings("work")
+          const initialGrants = await ConversationCapability.harnessGrants("work", { config: await Config.get() })
+          const initialGrantSkills = initialGrants.grants
+            .filter((g) => g.ref.kind === "skill")
+            .map((g) => g.ref.local_ref)
+            .sort()
+          const initialGrantMcp = initialGrants.grants
+            .filter((g) => g.ref.kind === "mcp_server")
+            .map((g) => g.ref.local_ref)
+            .sort()
+
+          expect(initialSettings.skills.policy).toBe("auto")
+          expect(initialSettings.mcp.policy).toBe("auto")
+          expect([...initialSettings.skills.effective_refs].sort()).toEqual(initialGrantSkills)
+          expect([...initialSettings.mcp.effective_server_refs].sort()).toEqual(initialGrantMcp)
+          expect(initialGrantMcp).toEqual(["browser", "computer", "local_ready"])
+          expect(initialGrantSkills).toContain("research-report")
+
+          // Disable ONLY research-report
+          const afterDisableSettings = await ConversationCapability.update("work", {
+            kind: "skill",
+            ref: "research-report",
+            state: "disabled",
+          })
+          const afterDisableGrants = await ConversationCapability.harnessGrants("work", { config: await Config.get() })
+          const afterDisableGrantSkills = afterDisableGrants.grants
+            .filter((g) => g.ref.kind === "skill")
+            .map((g) => g.ref.local_ref)
+            .sort()
+          const afterDisableGrantMcp = afterDisableGrants.grants
+            .filter((g) => g.ref.kind === "mcp_server")
+            .map((g) => g.ref.local_ref)
+            .sort()
+
+          expect(afterDisableGrantSkills).toEqual(initialGrantSkills.filter((name) => name !== "research-report"))
+          expect([...afterDisableSettings.skills.effective_refs].sort()).toEqual(afterDisableGrantSkills)
+          expect(afterDisableGrantMcp).toEqual(initialGrantMcp)
+          expect([...afterDisableSettings.mcp.effective_server_refs].sort()).toEqual(initialGrantMcp)
+
+          // Re-enable research-report (via enabled state or inherit) -> exact full restoration
+          const afterReenableSettings = await ConversationCapability.update("work", {
+            kind: "skill",
+            ref: "research-report",
+            state: "enabled",
+          })
+          const afterReenableGrants = await ConversationCapability.harnessGrants("work", { config: await Config.get() })
+          expect(
+            afterReenableGrants.grants
+              .filter((g) => g.ref.kind === "skill")
+              .map((g) => g.ref.local_ref)
+              .sort(),
+          ).toEqual(initialGrantSkills)
+          expect([...afterReenableSettings.skills.effective_refs].sort()).toEqual(initialGrantSkills)
+          expect(
+            afterReenableGrants.grants
+              .filter((g) => g.ref.kind === "mcp_server")
+              .map((g) => g.ref.local_ref)
+              .sort(),
+          ).toEqual(initialGrantMcp)
+        } finally {
+          observed.mockRestore()
+        }
+      },
+    })
+  }, 60_000)
+
+  test("auto-migrates legacy { skill_refs, mcp_server_refs } JSONC without losing user comments or explicit grants", async () => {
+    await using project = await memoryProject("p0-3-legacy-migration")
+    const configPath = path.join(project.path, ".opencorvus", ConfigPaths.CANONICAL_FILE_NAME)
+    await fs.mkdir(path.dirname(configPath), { recursive: true })
+    await fs.writeFile(
+      configPath,
+      [
+        "{",
+        "  // User comment preserved across migration",
+        '  "primary_assistant_capabilities": {',
+        '    "work": {',
+        '      "skill_refs": ["work-artifacts", "research-report"],',
+        '      "mcp_server_refs": ["computer"]',
+        "    }",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+      "utf8",
+    )
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const config = await Config.get()
+        const declared = ConversationCapability.declared(config, "work")
+        expect(declared).toEqual({
+          skills: { policy: "explicit", enabled: ["work-artifacts", "research-report"], disabled: [] },
+          mcp_servers: { policy: "explicit", enabled: ["computer"], disabled: [] },
+        })
+
+        // Trigger a single project mutation and verify canonical file migration retains comments & explicit semantics
+        await ConversationCapability.update("work", {
+          kind: "skill",
+          ref: "research-report",
+          state: "disabled",
+        })
+        const rewritten = await fs.readFile(configPath, "utf8")
+        expect(rewritten).toContain("// User comment preserved across migration")
+        const migratedDeclared = ConversationCapability.declared(await Config.get(), "work")
+        expect(migratedDeclared).toEqual({
+          skills: { policy: "explicit", enabled: ["work-artifacts"], disabled: ["research-report"] },
+          mcp_servers: { policy: "explicit", enabled: ["computer"], disabled: [] },
+        })
+      },
+    })
+  }, 60_000)
+
+  test("preserves byte-identical system[0] while persisting full-replacement <available_skills_update> across disable, no-op, description update, empty, re-enable, and mid-turn updates", async () => {
+    await using project = await memoryProject("p0-4-live-skills-streaming")
+    const customSkillDir = path.join(project.path, ".opencorvus", "skills", "custom-audit")
+    await fs.mkdir(customSkillDir, { recursive: true })
+    const customSkillFile = path.join(customSkillDir, "SKILL.md")
+    await fs.writeFile(
+      customSkillFile,
+      "---\nname: custom-audit\ndescription: Custom audit version one.\n---\n\nAudit instructions v1.\n",
+      "utf8",
+    )
+
+    let requestCounter = 0
+    const providerServer = createLocalStreamingProviderServer(() => {
+      requestCounter += 1
+      return { text: `turn-${requestCounter}-complete` }
+    })
+
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          // Configure real local streaming provider & disable built-in MCP servers in this focused skill streaming test.
+          await Config.updateProjectPatch({
+            provider: {
+              "local-live-skills": {
+                name: "Local Live Skills Provider",
+                npm: "@ai-sdk/openai-compatible",
+                api: `http://127.0.0.1:${providerServer.server.port}/v1`,
+                options: { apiKey: "test-local-key", baseURL: `http://127.0.0.1:${providerServer.server.port}/v1` },
+                models: {
+                  "live-skills-model": {
+                    id: "live-skills-model",
+                    name: "Local Live Skills Model",
+                    attachment: false,
+                    reasoning: false,
+                    temperature: true,
+                    tool_call: true,
+                    release_date: "2026-12-13",
+                    cost: { input: 0, output: 0 },
+                    limit: { context: 128000, output: 4096 },
+                    modalities: { input: ["text"], output: ["text"] },
+                  },
+                },
+              },
+            },
+            model: "local-live-skills/live-skills-model",
+            mcp: {
+              browser: { enabled: false },
+              computer: { enabled: false },
+            },
+          })
+
+          const session = await Session.create({ kind: "assistant", title: "Live skills streaming test" })
+          const modelRef = { providerID: "local-live-skills", modelID: "live-skills-model" }
+
+          // Turn 1: initial baseline in system[0] includes research-report and custom-audit
+          const initialEffectiveSkills = (await ConversationCapability.settings("work")).skills.effective_refs
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "work",
+            model: modelRef,
+            parts: [{ type: "text", text: "Turn 1 baseline" }],
+          })
+          const turn1System = providerServer.requests[0]!.system
+          expect(turn1System).toContain("- research-report:")
+          expect(turn1System).toContain("- custom-audit: Custom audit version one.")
+
+          // Disable research-report before Turn 2
+          await ConversationCapability.update("work", {
+            kind: "skill",
+            ref: "research-report",
+            state: "disabled",
+          })
+
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "work",
+            model: modelRef,
+            parts: [{ type: "text", text: "Turn 2 after disabling research-report" }],
+          })
+          const turn2Req = providerServer.requests[1]!
+          expect(turn2Req.system).toBe(turn1System)
+
+          const messagesAfterTurn2 = await Session.messages({ sessionID: session.id })
+          const catalogPartsTurn2 = messagesAfterTurn2
+            .flatMap((m) => m.parts)
+            .filter(
+              (p) =>
+                p.type === "text" &&
+                SessionRuntimeContext.readMetadata(p.metadata)?.kind === "skills_catalog",
+            )
+          expect(catalogPartsTurn2).toHaveLength(1)
+          const turn2UpdatePart = catalogPartsTurn2[0]!
+          expect(turn2UpdatePart.type === "text" ? turn2UpdatePart.text : "").toContain("<available_skills_update>")
+          expect(turn2UpdatePart.type === "text" ? turn2UpdatePart.text : "").toContain("removed: research-report")
+          const turn2Snap = SessionRuntimeContext.parseSkillCatalogSnapshot(
+            RuntimeContextMetadataSchema.parse(
+              turn2UpdatePart.type === "text" ? turn2UpdatePart.metadata?.[RUNTIME_CONTEXT_METADATA_KEY] : undefined,
+            ).snapshot,
+          )
+          expect(turn2Snap?.entries.map((entry) => entry.name)).toEqual(
+            initialEffectiveSkills.filter((name) => name !== "research-report").sort(),
+          )
+
+          // Turn 3: unchanged catalog -> zero new skills_catalog parts, system[0] still byte-identical
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "work",
+            model: modelRef,
+            parts: [{ type: "text", text: "Turn 3 unchanged" }],
+          })
+          expect(providerServer.requests[2]!.system).toBe(turn1System)
+          const catalogPartsTurn3 = (await Session.messages({ sessionID: session.id }))
+            .flatMap((m) => m.parts)
+            .filter(
+              (p) =>
+                p.type === "text" &&
+                SessionRuntimeContext.readMetadata(p.metadata)?.kind === "skills_catalog",
+            )
+          expect(catalogPartsTurn3).toHaveLength(1)
+
+          // Turn 4: update custom-audit description -> emits updated catalog
+          await fs.writeFile(
+            customSkillFile,
+            "---\nname: custom-audit\ndescription: Custom audit version two.\n---\n\nAudit instructions v2.\n",
+            "utf8",
+          )
+          await SkillManager.refreshDiscoveryState()
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "work",
+            model: modelRef,
+            parts: [{ type: "text", text: "Turn 4 description updated" }],
+          })
+          expect(providerServer.requests[3]!.system).toBe(turn1System)
+          const catalogPartsTurn4 = (await Session.messages({ sessionID: session.id }))
+            .flatMap((m) => m.parts)
+            .filter(
+              (p) =>
+                p.type === "text" &&
+                SessionRuntimeContext.readMetadata(p.metadata)?.kind === "skills_catalog",
+            )
+          expect(catalogPartsTurn4).toHaveLength(2)
+          const turn4UpdateText = catalogPartsTurn4[1]!.type === "text" ? catalogPartsTurn4[1]!.text : ""
+          expect(turn4UpdateText).toContain("updated: custom-audit")
+          expect(turn4UpdateText).toContain("- custom-audit: Custom audit version two.")
+
+          // Turn 5: switch skills policy to explicit with empty enabled list -> publishes empty replacement catalog
+          await ConversationCapability.update("work", {
+            kind: "policy",
+            domain: "skills",
+            policy: "explicit",
+          })
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "work",
+            model: modelRef,
+            parts: [{ type: "text", text: "Turn 5 empty skill catalog" }],
+          })
+          expect(providerServer.requests[4]!.system).toBe(turn1System)
+          const catalogPartsTurn5 = (await Session.messages({ sessionID: session.id }))
+            .flatMap((m) => m.parts)
+            .filter(
+              (p) =>
+                p.type === "text" &&
+                SessionRuntimeContext.readMetadata(p.metadata)?.kind === "skills_catalog",
+            )
+          expect(catalogPartsTurn5).toHaveLength(3)
+          const turn5UpdateText = catalogPartsTurn5[2]!.type === "text" ? catalogPartsTurn5[2]!.text : ""
+          expect(turn5UpdateText).toContain("- none: No enabled skills are currently mounted for this agent.")
+
+          // Turn 6: explicitly re-enable research-report -> restores research-report
+          await ConversationCapability.update("work", {
+            kind: "skill",
+            ref: "research-report",
+            state: "enabled",
+          })
+          await SessionPrompt.prompt({
+            sessionID: session.id,
+            author: "user",
+            agent: "work",
+            model: modelRef,
+            parts: [{ type: "text", text: "Turn 6 re-enable research-report" }],
+          })
+          expect(providerServer.requests[5]!.system).toBe(turn1System)
+          const catalogPartsTurn6 = (await Session.messages({ sessionID: session.id }))
+            .flatMap((m) => m.parts)
+            .filter(
+              (p) =>
+                p.type === "text" &&
+                SessionRuntimeContext.readMetadata(p.metadata)?.kind === "skills_catalog",
+            )
+          expect(catalogPartsTurn6).toHaveLength(4)
+          const turn6Snap = SessionRuntimeContext.parseSkillCatalogSnapshot(
+            RuntimeContextMetadataSchema.parse(
+              catalogPartsTurn6[3]!.type === "text" ? catalogPartsTurn6[3]!.metadata?.[RUNTIME_CONTEXT_METADATA_KEY] : undefined,
+            ).snapshot,
+          )
+          expect(turn6Snap?.entries.map((entry) => entry.name)).toEqual(["research-report"])
+        },
+      })
+    } finally {
+      await providerServer.server.stop(true)
+    }
+  }, 90_000)
+
+  test("attaches <available_skills_update> to the settled ToolPart when skills change mid-turn during tool execution", async () => {
+    await using project = await memoryProject("p0-4-mid-turn-skill-update")
+    const noteFile = path.join(project.path, "note.txt")
+    await fs.writeFile(noteFile, "hello mid-turn\n", "utf8")
+
+    let stepIndex = 0
+    const providerServer = createLocalStreamingProviderServer(() => {
+      stepIndex += 1
+      if (stepIndex === 1) {
+        return {
+          toolCall: {
+            id: "call_read_note",
+            name: "read",
+            args: { filePath: noteFile },
+          },
+        }
+      }
+      return { text: "mid-turn-complete" }
+    })
+
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({
+            provider: {
+              "local-mid-turn": {
+                name: "Local Mid Turn Provider",
+                npm: "@ai-sdk/openai-compatible",
+                api: `http://127.0.0.1:${providerServer.server.port}/v1`,
+                options: { apiKey: "test-local-key", baseURL: `http://127.0.0.1:${providerServer.server.port}/v1` },
+                models: {
+                  "mid-turn-model": {
+                    id: "mid-turn-model",
+                    name: "Mid Turn Model",
+                    attachment: false,
+                    reasoning: false,
+                    temperature: true,
+                    tool_call: true,
+                    release_date: "2026-12-13",
+                    cost: { input: 0, output: 0 },
+                    limit: { context: 128000, output: 4096 },
+                    modalities: { input: ["text"], output: ["text"] },
+                  },
+                },
+              },
+            },
+            model: "local-mid-turn/mid-turn-model",
+            mcp: {
+              browser: { enabled: false },
+              computer: { enabled: false },
+            },
+          })
+
+          // Intercept SkillTool / read: when read runs, concurrently disable research-report in project config.
+          const { ReadTool } = await import("@/tool/read")
+          const origInit = ReadTool.init
+          const initSpy = spyOn(ReadTool, "init").mockImplementation(async (ctx) => {
+            const initialized = await origInit(ctx)
+            const origExecute = initialized.execute
+            return {
+              ...initialized,
+              async execute(args, execCtx) {
+                const res = await origExecute(args, execCtx)
+                await ConversationCapability.update("work", {
+                  kind: "skill",
+                  ref: "research-report",
+                  state: "disabled",
+                })
+                return res
+              },
+            }
+          })
+
+          try {
+            const session = await Session.create({ kind: "assistant", title: "Mid-turn skill update" })
+            await SessionPrompt.prompt({
+              sessionID: session.id,
+              author: "user",
+              agent: "work",
+              model: { providerID: "local-mid-turn", modelID: "mid-turn-model" },
+              parts: [{ type: "text", text: "Read note.txt and finish." }],
+            })
+
+            expect(providerServer.requests).toHaveLength(2)
+            expect(providerServer.requests[1]!.system).toBe(providerServer.requests[0]!.system)
+
+            const messages = await Session.messages({ sessionID: session.id })
+            const readPart = messages
+              .flatMap((msg) => msg.parts)
+              .find((part) => part.type === "tool" && part.callID === "call_read_note")
+            expect(readPart?.type === "tool" && readPart.state.status === "completed").toBe(true)
+            if (readPart?.type === "tool" && readPart.state.status === "completed") {
+              expect(readPart.state.output).toContain("<available_skills_update>")
+              expect(readPart.state.output).toContain("removed: research-report")
+              const meta = SessionRuntimeContext.readMetadata(readPart.state.metadata)
+              expect(meta?.kind).toBe("skills_catalog")
+            }
+          } finally {
+            initSpy.mockRestore()
+          }
+        },
+      })
+    } finally {
+      await providerServer.server.stop(true)
+    }
+  }, 90_000)
+})

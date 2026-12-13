@@ -670,7 +670,10 @@ describe("capability catalog executable discovery", () => {
             idle: { type: "remote", transport: "streamable-http", url: "https://idle.example.invalid/mcp" },
           },
           primary_assistant_capabilities: {
-            chat: { skill_refs: [], mcp_server_refs: ["auth", "disabled", "failed"] },
+            chat: {
+              skills: { policy: "explicit", enabled: [] },
+              mcp_servers: { policy: "explicit", enabled: ["auth", "disabled", "failed"] },
+            },
           },
         })
         const observed = spyOn(MCP, "observedCatalogSnapshot").mockResolvedValue(
@@ -822,7 +825,10 @@ describe("capability catalog executable discovery", () => {
             exact: { type: "remote", transport: "streamable-http", url: "https://exact.example.invalid/mcp" },
           },
           primary_assistant_capabilities: {
-            chat: { skill_refs: [], mcp_server_refs: [] },
+            chat: {
+              skills: { policy: "explicit", enabled: [] },
+              mcp_servers: { policy: "explicit", enabled: [] },
+            },
           },
         })
         const observed = spyOn(MCP, "observedCatalogSnapshot").mockResolvedValue(
