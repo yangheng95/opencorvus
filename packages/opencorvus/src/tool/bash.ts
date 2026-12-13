@@ -33,8 +33,8 @@ import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
-import { ShellOutputAccumulator } from "@/shell/output"
-import { decodeUtf8Prefix } from "@/util/utf8"
+import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ShellOutputAccumulator } from "@/shell/output"
+import { decodeUtf8Prefix, splitsSurrogatePair } from "@/util/utf8"
 import {
   assertToolExecutionDurations,
   createToolExecutionDeadline,
@@ -91,18 +91,25 @@ export function bashLiveProgressMetadata(preview: string, outputBytes: number, d
 
 export class BashLiveOutputAccumulator extends ShellOutputAccumulator {
   private previewValue = ""
+  private previewDetached = false
 
   override append(stream: "stdout" | "stderr", chunk: Buffer): string {
     const text = super.append(stream, chunk)
-    if (Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
+    if (!this.previewDetached && Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
       this.previewValue = decodeUtf8Prefix(Buffer.from(this.previewValue + text, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
     }
     return text
   }
 
+  override detach(): void {
+    this.previewDetached = true
+    this.previewValue = ""
+    super.detach()
+  }
+
   override end(): string {
     const text = super.end()
-    if (Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
+    if (!this.previewDetached && Buffer.byteLength(this.previewValue, "utf8") < BASH_LIVE_PREVIEW_LENGTH) {
       this.previewValue = decodeUtf8Prefix(Buffer.from(this.previewValue + text, "utf8"), BASH_LIVE_PREVIEW_LENGTH)
     }
     return text
@@ -140,8 +147,54 @@ const HOST_KILLING_PATTERNS = [
   /\bkill\b.*`/i, // kill `pgrep bun`
 ]
 
-function isHostKillingCommand(command: string): boolean {
+const SUBSHELL_EXECUTABLES = new Set(["bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"])
+
+export function isHostKillingCommand(command: string): boolean {
   return HOST_KILLING_PATTERNS.some((pattern) => pattern.test(command))
+}
+
+/**
+ * Inspect parsed Shell AST invocations for commands that kill processes by name.
+ * Operating on AST invocations prevents false positives on commit messages, grep
+ * patterns, or echo text while still blocking direct or subshell-wrapped kills.
+ */
+export function isHostKillingInvocations(
+  invocations: ReadonlyArray<{ executable: string; arguments: readonly string[] }>,
+): boolean {
+  for (const inv of invocations) {
+    const rawBase = inv.executable.trim().split(/[\\/]/).at(-1) ?? ""
+    const execName = rawBase.replace(/\.exe$/i, "").toLowerCase()
+    const args = inv.arguments
+    if (execName === "killall" || execName === "pkill") return true
+    if (execName === "taskkill" && args.some((arg) => /^\/im(?:$|:|=)/i.test(arg))) return true
+    if ((execName === "stop-process" || execName === "spps") && args.some((arg) => /^-(?:process)?name$/i.test(arg))) {
+      return true
+    }
+    if (execName === "wmic") {
+      const lowered = args.map((arg) => arg.toLowerCase())
+      if (lowered.includes("process") && lowered.includes("call") && lowered.includes("terminate")) return true
+    }
+    if (
+      execName === "xargs" &&
+      args.some(
+        (arg) =>
+          !arg.startsWith("-") &&
+          (arg.split(/[\\/]/).at(-1) ?? "").replace(/\.exe$/i, "").toLowerCase() === "kill",
+      )
+    ) {
+      return true
+    }
+    if (execName === "kill" && args.some((arg) => arg.includes("$(") || arg.includes("`"))) return true
+    if (execName === "eval" && isHostKillingCommand(args.join(" "))) return true
+    if (SUBSHELL_EXECUTABLES.has(execName)) {
+      for (let i = 0; i < args.length - 1; i++) {
+        if (/^(?:-[a-z]*c|-command|\/c)$/i.test(args[i]!) && isHostKillingCommand(args[i + 1]!)) {
+          return true
+        }
+      }
+    }
+  }
+  return false
 }
 
 const DIRECTORY_CHANGE_COMMANDS = new Set(["cd", "chdir", "set-location", "sl"])
@@ -234,39 +287,18 @@ export const BashTool = Tool.define("bash", async () => {
       .replaceAll("${defaultTimeout}", String(DEFAULT_TIMEOUT))
       .replaceAll("${defaultBackgroundLease}", String(DEFAULT_BASH_BACKGROUND_LEASE_MS)),
     parameters: z.object({
-      command: z.string().describe("The command to execute"),
-      timeout: z.number().describe("Optional timeout in milliseconds").optional(),
-      workdir: z
-        .string()
-        .describe(
-          `The working directory to run the command in. Defaults to ${Instance.directory}. Use this instead of 'cd' commands.`,
-        )
-        .optional(),
-      description: z
-        .string()
-        .describe(
-          "Clear, concise description of what this command does in 5-10 words. Examples:\nInput: ls\nOutput: Lists files in current directory\n\nInput: git status\nOutput: Shows working tree status\n\nInput: npm install\nOutput: Installs package dependencies\n\nInput: mkdir foo\nOutput: Creates directory 'foo'",
-        ),
-      background: z
-        .boolean()
-        .describe(
-          "When true, return a process snapshot after a short readiness window. A command that has already exited returns its observed exit code and settled receipt; its PID is historical and needs no stop. A still-running command returns an unavailable exit code and stays alive until explicitly stopped or its background lease expires. Use for long-lived servers (dev/preview/serve) that acceptance checks must probe, and stop your still-running service when finished.",
-        )
-        .optional(),
-      leaseTimeout: z
-        .number()
-        .describe(
-          "Optional background process lease in milliseconds. Only applies with background: true or when yield_time_ms hands a still-running command to the background. Defaults to 3600000ms (1 hour). Use this only when you intentionally need a shorter or longer lease; timeout controls the tool/readiness wait, not the background process lifetime.",
-        )
-        .optional(),
+      command: z.string().describe("Terminal command to run"),
+      timeout: z.number().describe("Timeout in ms (optional)").optional(),
+      workdir: z.string().describe(`Working directory (defaults to ${Instance.directory})`).optional(),
+      description: z.string().describe("Concise 5-10 word summary of what this command does"),
+      background: z.boolean().describe("Start as background process managed via `process` tool").optional(),
+      leaseTimeout: z.number().describe("Background process lease in ms (default 3600000)").optional(),
       yield_time_ms: z
         .number()
         .int()
         .min(100)
         .max(300_000)
-        .describe(
-          "Optional foreground yield window in milliseconds (100–300000). Runs inline up to yield_time_ms: if the command finishes in time, returns its complete output and exit code immediately; if still running when yield_time_ms elapses, keeps the process alive (with open stdin) in BackgroundProcessRegistry and returns its process_id for follow-up via the `process` tool (`output`, `input`, `stop`).",
-        )
+        .describe("Inline wait window (100-300000ms) before handing off to background with open stdin")
         .optional(),
       shell_id: z
         .string()
@@ -274,49 +306,23 @@ export const BashTool = Tool.define("bash", async () => {
         .min(1)
         .max(64)
         .regex(/^[A-Za-z0-9_.-]+$/)
-        .describe(
-          "Optional persistent shell session ID (e.g. 'default', 'venv') for POSIX (bash/zsh/sh) or Windows PowerShell (pwsh/powershell). Preserves variables, functions, virtualenvs, and working directory across turns.",
-        )
+        .describe("Persistent shell session ID (preserves env, vars, functions, cwd across turns)")
         .optional(),
-      reset_shell: z
-        .boolean()
-        .describe(
-          "When true alongside `shell_id`, terminates any existing persistent shell process for `shell_id` before executing `command` in a clean shell session.",
-        )
-        .optional(),
+      reset_shell: z.boolean().describe("Restart existing `shell_id` session cleanly before running").optional(),
       sandbox_permissions: z
         .enum(["use_default", "require_escalated"])
-        .describe(
-          "Default 'use_default'. Set 'require_escalated' with `justification` to request approval for a single command outside the OS sandbox (e.g. git commit or package install).",
-        )
+        .describe("Use 'require_escalated' with `justification` to request host execution outside OS sandbox")
         .optional(),
       justification: z
         .string()
         .trim()
         .min(1)
         .max(500)
-        .describe("Required concise reason when `sandbox_permissions` is 'require_escalated'.")
+        .describe("Reason required when `sandbox_permissions` is 'require_escalated'")
         .optional(),
-      tty: z
-        .boolean()
-        .describe(
-          "When true, allocates a real pseudo-terminal (PTY, xterm-256color) instead of stdio pipes so interactive REPLs, TUIs, and programs checking `isatty()` behave natively. Can be paired with `yield_time_ms` or `background: true` for multi-turn interactive sessions via the `process` tool.",
-        )
-        .optional(),
-      cols: z
-        .number()
-        .int()
-        .min(20)
-        .max(500)
-        .describe("Optional terminal column width when `tty: true` (default 120).")
-        .optional(),
-      rows: z
-        .number()
-        .int()
-        .min(5)
-        .max(200)
-        .describe("Optional terminal row height when `tty: true` (default 40).")
-        .optional(),
+      tty: z.boolean().describe("Allocate pseudo-terminal (PTY) for REPLs/TUIs/isatty checks").optional(),
+      cols: z.number().int().min(20).max(500).describe("PTY columns when `tty: true` (default 120)").optional(),
+      rows: z.number().int().min(5).max(200).describe("PTY rows when `tty: true` (default 40)").optional(),
     }),
     async execute(params, ctx) {
       // Workdir from the LLM can arrive in Git Bash / Cygwin / WSL form
@@ -354,10 +360,27 @@ export const BashTool = Tool.define("bash", async () => {
       const timeout = params.timeout ?? DEFAULT_TIMEOUT
       if (!params.background)
         assertToolExecutionDurations(Math.ceil(timeout + 100), ProcessSupervisor.TERMINATION_CLEANUP_TIMEOUT_MS)
+      let shouldAppendForegroundLifecycleHint = false
+      let astParsed = false
+      const parsedInvocations = await shellCommandAnalysis(params.command, { shell })
+        .then((analysis) => {
+          astParsed = true
+          return analysis.invocations
+        })
+        .catch((error) => {
+          // Already-authorized dynamic shell syntax (e.g. PowerShell `& $cmd` or complex shell constructs)
+          // degrades safely without aborting execution here; permission evaluation already classified it as `raw`.
+          log.debug("shell static analysis degraded for authorized command", {
+            shell,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return []
+        })
+
       // Block commands that kill processes by name — these can destroy the host
-      // process, benchmark, or sibling executors. Worktree isolation only covers
-      // the filesystem; the process namespace is shared.
-      if (isHostKillingCommand(params.command)) {
+      // process, benchmark, or sibling executors. Inspect AST invocations when
+      // available so commit messages / grep patterns mentioning pkill/killall pass cleanly.
+      if (astParsed ? isHostKillingInvocations(parsedInvocations) : isHostKillingCommand(params.command)) {
         return {
           title: "Refused",
           output: `Refused: this command kills processes by name and would destroy the host process. Use process-specific alternatives (e.g. kill a PID you spawned, or stop a service you started).`,
@@ -378,20 +401,6 @@ export const BashTool = Tool.define("bash", async () => {
           },
         }
       }
-
-      let shouldAppendForegroundLifecycleHint = false
-
-      const parsedInvocations = await shellCommandAnalysis(params.command, { shell })
-        .then((analysis) => analysis.invocations)
-        .catch((error) => {
-          // Already-authorized dynamic shell syntax (e.g. PowerShell `& $cmd` or complex shell constructs)
-          // degrades safely without aborting execution here; permission evaluation already classified it as `raw`.
-          log.debug("shell static analysis degraded for authorized command", {
-            shell,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          return []
-        })
 
       for (const invocation of parsedInvocations) {
         const command = [invocation.executable, ...invocation.arguments]
@@ -738,7 +747,8 @@ export const BashTool = Tool.define("bash", async () => {
         throw error
       })
 
-      let output = ""
+      let preHandoffOutput = ""
+      let handedOffToBackground = false
       const liveOutput = new BashLiveOutputAccumulator()
       let lastProgressAt = Date.now()
       let lastProgressBytes = 0
@@ -754,11 +764,27 @@ export const BashTool = Tool.define("bash", async () => {
 
       let backgroundHandle: ReturnType<typeof BackgroundProcessRegistry.register> | undefined
       let backgroundProcessID: string | undefined
+      const appendBoundedPreHandoff = (text: string) => {
+        if (!text) return
+        preHandoffOutput += text
+        if (preHandoffOutput.length > MAX_RETAINED_SHELL_OUTPUT_CHARS) {
+          let overflow = preHandoffOutput.length - MAX_RETAINED_SHELL_OUTPUT_CHARS
+          if (splitsSurrogatePair(preHandoffOutput, overflow)) overflow++
+          preHandoffOutput = preHandoffOutput.slice(overflow)
+        }
+      }
       const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
         const text = liveOutput.append(stream, chunk)
-        output += text
-        backgroundHandle?.append(text)
-        outputObserver?.({ stream, chunk: text, output })
+        if (handedOffToBackground) {
+          backgroundHandle?.append(text)
+          return
+        }
+        if (backgroundHandle) {
+          backgroundHandle.append(text)
+        } else if (canYieldToBackground || outputObserver) {
+          appendBoundedPreHandoff(text)
+        }
+        outputObserver?.({ stream, chunk: text, output: preHandoffOutput })
         const now = Date.now()
         if (!shouldPublishBashLiveProgress({ now, lastPublishedAt: lastProgressAt, outputBytes: liveOutput.outputBytes, lastPublishedBytes: lastProgressBytes })) {
           return
@@ -870,7 +896,10 @@ export const BashTool = Tool.define("bash", async () => {
           stop: requestBackgroundDispose,
         })
         backgroundHandle = registration
-        if (output) backgroundHandle.append(output)
+        if (preHandoffOutput) {
+          backgroundHandle.append(preHandoffOutput)
+          preHandoffOutput = ""
+        }
         const backgroundLease = params.leaseTimeout ?? DEFAULT_BASH_BACKGROUND_LEASE_MS
         let backgroundLeaseTimer: ReturnType<typeof setTimeout> | undefined
         let backgroundExitError: unknown
@@ -989,14 +1018,21 @@ export const BashTool = Tool.define("bash", async () => {
         if (timedOut) resultMetadata.push(`background process exceeded lease before readiness window`)
         if (aborted) resultMetadata.push(`background process aborted before readiness window`)
         if (exited) liveOutput.end()
-        output = shellResultOutput(liveOutput.result, exited ? exitCode : null, resultMetadata)
+        const capturedResult = liveOutput.result
+        const capturedBytes = liveOutput.outputBytes
+        if (!exited) {
+          handedOffToBackground = true
+          preHandoffOutput = ""
+          liveOutput.detach()
+        }
+        const finalOutput = shellResultOutput(capturedResult, exited ? exitCode : null, resultMetadata)
         return {
           title: params.description,
           metadata: {
             refused: false as boolean,
             command: params.command,
-            output: bashMetadataOutput(output),
-            output_bytes: liveOutput.outputBytes,
+            output: bashMetadataOutput(finalOutput),
+            output_bytes: capturedBytes,
             exit: exited ? exitCode : null,
             pid: supervisor.pid ?? null,
             process_id: backgroundProcessID as string | null,
@@ -1006,7 +1042,7 @@ export const BashTool = Tool.define("bash", async () => {
             shell_id: null as string | null,
             description: params.description,
           },
-          output,
+          output: finalOutput,
         }
       }
 
@@ -1067,14 +1103,19 @@ export const BashTool = Tool.define("bash", async () => {
             `background process lease timeout: ${backgroundLease} ms`,
             `use the 'process' tool with action='output' (wait_ms), action='input' (stdin), or action='stop' and process_id='${backgroundProcessID}'`,
           ]
-          output = shellResultOutput(liveOutput.result, null, yieldMetadata)
+          const capturedResult = liveOutput.result
+          const capturedBytes = liveOutput.outputBytes
+          handedOffToBackground = true
+          preHandoffOutput = ""
+          liveOutput.detach()
+          const finalOutput = shellResultOutput(capturedResult, null, yieldMetadata)
           return {
             title: params.description,
             metadata: {
               refused: false as boolean,
               command: params.command,
-              output: bashMetadataOutput(output),
-              output_bytes: liveOutput.outputBytes,
+              output: bashMetadataOutput(finalOutput),
+              output_bytes: capturedBytes,
               exit: null as number | null,
               pid: supervisor.pid ?? null,
               process_id: backgroundProcessID as string | null,
@@ -1084,7 +1125,7 @@ export const BashTool = Tool.define("bash", async () => {
               shell_id: null as string | null,
               description: params.description,
             },
-            output,
+            output: finalOutput,
           }
         }
 
@@ -1104,19 +1145,19 @@ export const BashTool = Tool.define("bash", async () => {
         if (cleanupErrors.length) {
           throw ProcessSupervisor.combineFailures("Bash yield-settled disposal failed", cleanupErrors)
         }
-        output += liveOutput.end()
+        liveOutput.end()
         const resultMetadata: string[] = []
-      if (sandboxEscalated) {
-        resultMetadata.push("sandbox_permissions: escalated")
-      }
+        if (sandboxEscalated) {
+          resultMetadata.push("sandbox_permissions: escalated")
+        }
         if (aborted) resultMetadata.push("User aborted the command")
-        output = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
+        const finalOutput = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
         return {
           title: params.description,
           metadata: {
             refused: false as boolean,
             command: params.command,
-            output: bashMetadataOutput(output),
+            output: bashMetadataOutput(finalOutput),
             output_bytes: liveOutput.outputBytes,
             exit: exitCode,
             pid: null as number | null,
@@ -1128,7 +1169,7 @@ export const BashTool = Tool.define("bash", async () => {
             ...(sandboxEscalated ? { sandbox_escalated: true as boolean } : {}),
             description: params.description,
           },
-          output,
+          output: finalOutput,
         }
       }
 
@@ -1192,14 +1233,15 @@ export const BashTool = Tool.define("bash", async () => {
           ])
         }
       }
-      output += liveOutput.end()
+      liveOutput.end()
+      const capturedResult = liveOutput.result
 
       const resultMetadata: string[] = []
       if (sandboxEscalated) {
         resultMetadata.push("sandbox_permissions: escalated")
       }
 
-      if (shouldAppendForegroundLifecycleHint && canAppendForegroundLifecycleHint(output)) {
+      if (shouldAppendForegroundLifecycleHint && canAppendForegroundLifecycleHint(capturedResult)) {
         resultMetadata.push(...foregroundLifecycleHint(timeout))
       }
 
@@ -1211,14 +1253,14 @@ export const BashTool = Tool.define("bash", async () => {
         resultMetadata.push("User aborted the command")
       }
 
-      output = shellResultOutput(liveOutput.result, exitCode, resultMetadata)
+      const finalOutput = shellResultOutput(capturedResult, exitCode, resultMetadata)
 
       return {
         title: params.description,
         metadata: {
           refused: false as boolean,
           command: params.command,
-          output: bashMetadataOutput(output),
+          output: bashMetadataOutput(finalOutput),
           output_bytes: liveOutput.outputBytes,
           exit: exitCode,
           pid: null as number | null,
@@ -1230,7 +1272,7 @@ export const BashTool = Tool.define("bash", async () => {
           ...(sandboxEscalated ? { sandbox_escalated: true as boolean } : {}),
           description: params.description,
         },
-        output,
+        output: finalOutput,
       }
     },
   }

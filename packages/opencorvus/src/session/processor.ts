@@ -172,6 +172,56 @@ export namespace SessionProcessor {
     return { sessionID, calls: [] }
   }
 
+  function canonicalWireSha256(domain: string, payload: unknown): string {
+    // Preserve JSON wire semantics for omitted optional fields. Canonicalize
+    // object keys without retaining potentially large tool inputs in history.
+    return canonicalDigestSource(domain, JSON.parse(JSON.stringify(payload))).sha256
+  }
+
+  function computeRepeatCallSignature(
+    inputMessageID: string | undefined,
+    toolName: string,
+    input: unknown,
+    progressKey: string | undefined,
+  ): string {
+    return canonicalWireSha256("repeat-tool-call", [inputMessageID, toolName, input, progressKey])
+  }
+
+  function maxRepeatCycle(
+    entries: readonly CallRecord[],
+    extra?: CallRecord,
+  ): { count: number; cycleLength: number } {
+    const totalLength = extra ? entries.length + 1 : entries.length
+    const at = (index: number): CallRecord => (extra && index === entries.length ? extra : entries[index]!)
+    let count = 1
+    let cycleLength = 1
+    const maxPeriod = Math.min(REPEATED_CALL_MAX_CYCLE_LENGTH, Math.floor(totalLength / 2))
+    for (let period = 1; period <= maxPeriod; period++) {
+      let matched = 0
+      for (let index = totalLength - 1; index >= period; index--) {
+        const current = at(index)
+        const earlier = at(index - period)
+        if (current.signature !== earlier.signature) break
+        // The proposed call has no result yet. Only two observed, comparable
+        // completions can disprove a repeated cycle. Skips and errors still count.
+        if (
+          current.resultKey !== undefined &&
+          earlier.resultKey !== undefined &&
+          current.resultKey !== earlier.resultKey
+        ) {
+          break
+        }
+        matched += 1
+      }
+      const repeats = Math.floor((period + matched) / period)
+      if (repeats > count) {
+        count = repeats
+        cycleLength = period
+      }
+    }
+    return { count, cycleLength }
+  }
+
   function observeRepeatedToolCallRecord(
     run: ToolLoopState,
     toolName: string,
@@ -181,11 +231,7 @@ export namespace SessionProcessor {
     inputMessageID?: string,
     progressKey?: string,
   ): RepeatedToolCallObservation & { sameStepCount: number; record: CallRecord; previousCycleRecord?: CallRecord } {
-    // Preserve JSON wire semantics for omitted optional fields. Canonicalize
-    // object keys without retaining potentially large tool inputs in history.
-    const signature = canonicalDigestSource("repeat-tool-call",
-      JSON.parse(JSON.stringify([inputMessageID, toolName, input, progressKey])),
-    ).sha256
+    const signature = computeRepeatCallSignature(inputMessageID, toolName, input, progressKey)
     const entries = run.calls
     if (entries.length && now - entries.at(-1)!.at > REPEATED_CALL_RUN_IDLE_MS) entries.length = 0
     const record: CallRecord = { signature, at: now, stepKey }
@@ -194,27 +240,7 @@ export namespace SessionProcessor {
       entries.splice(0, entries.length - REPEATED_CALL_HISTORY_LIMIT)
     }
 
-    let count = 1
-    let cycleLength = 1
-    const maxPeriod = Math.min(REPEATED_CALL_MAX_CYCLE_LENGTH, Math.floor(entries.length / 2))
-    for (let period = 1; period <= maxPeriod; period++) {
-      let matched = 0
-      for (let index = entries.length - 1; index >= period; index--) {
-        const current = entries[index]!
-        const earlier = entries[index - period]!
-        if (current.signature !== earlier.signature) break
-        // The proposed call has no result yet. Only two observed, comparable
-        // completions can disprove a repeated cycle. Skips and errors still count.
-        if (current.resultKey !== undefined && earlier.resultKey !== undefined &&
-          current.resultKey !== earlier.resultKey) break
-        matched += 1
-      }
-      const repeats = Math.floor((period + matched) / period)
-      if (repeats > count) {
-        count = repeats
-        cycleLength = period
-      }
-    }
+    const { count, cycleLength } = maxRepeatCycle(entries)
 
     let sameStepCount = 1
     if (stepKey !== undefined) {
@@ -248,31 +274,15 @@ export namespace SessionProcessor {
       liveProcessPoll,
       policy,
     } = repeatedCallThreshold(run.sessionID, toolName, input, tool)
-    const signature = canonicalDigestSource(
-      "repeat-tool-call",
-      JSON.parse(JSON.stringify([inputMessageID, toolName, policy?.comparisonInput ?? input, policy?.progressKey])),
-    ).sha256
-    const simulated = [...entries, { signature, at: now } as CallRecord]
-    const maxPeriod = Math.min(REPEATED_CALL_MAX_CYCLE_LENGTH, Math.floor(simulated.length / 2))
-    for (let period = 1; period <= maxPeriod; period++) {
-      let matched = 0
-      for (let index = simulated.length - 1; index >= period; index--) {
-        const current = simulated[index]!
-        const earlier = simulated[index - period]!
-        if (current.signature !== earlier.signature) break
-        if (
-          current.resultKey !== undefined &&
-          earlier.resultKey !== undefined &&
-          current.resultKey !== earlier.resultKey
-        ) {
-          break
-        }
-        matched += 1
-      }
-      const count = Math.floor((period + matched) / period)
-      if (count > hardThreshold) return true
-      if (count > softThreshold && (policy?.skipOnSoftWarn === true || liveProcessPoll)) return true
-    }
+    const signature = computeRepeatCallSignature(
+      inputMessageID,
+      toolName,
+      policy?.comparisonInput ?? input,
+      policy?.progressKey,
+    )
+    const { count } = maxRepeatCycle(entries, { signature, at: now })
+    if (count > hardThreshold) return true
+    if (count > softThreshold && (policy?.skipOnSoftWarn === true || liveProcessPoll)) return true
     return false
   }
 
@@ -1805,10 +1815,10 @@ export namespace SessionProcessor {
                               toolExecutionModeOf(definition as object, persistedToolInput) === "ordinary" &&
                               isSpeculativeStreamReadOnlyBuiltin(value.toolName, persistedToolInput, Instance.directory)
                             ) {
-                              const specSig = canonicalDigestSource(
-                                "speculative-read-call",
-                                JSON.parse(JSON.stringify([value.toolName, persistedToolInput])),
-                              ).sha256
+                              const specSig = canonicalWireSha256("speculative-read-call", [
+                                value.toolName,
+                                persistedToolInput,
+                              ])
                               const priorSameStep = speculativeStepCounts.get(specSig) ?? 0
                               const parentUserID = streamInput.user?.id ?? input.assistantMessage.parentID
                               const hasExternalBeforeHook = await hasExternalBeforeHookForSpeculation(value.toolName)

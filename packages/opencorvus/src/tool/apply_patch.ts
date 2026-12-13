@@ -180,7 +180,11 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     const lspTargets: Array<{ filePath: string; content: string }> = []
     const allLockPaths = [...new Set(fileChanges.flatMap((c) => (c.movePath ? [c.filePath, c.movePath] : [c.filePath])))]
 
-    // Phase 2: Commit under deterministic sorted multi-file locks.
+    // Phase 2: Transactional commit under deterministic sorted multi-file locks.
+    // If any file mutation or formatter fails mid-patch, roll back all prior
+    // mutations in reverse order before rethrowing so the workspace never splits.
+    const pendingEditedEvents: string[] = []
+    const pendingWatcherEvents: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
     try {
       await FileTime.withLocks(allLockPaths, async () => {
         ctx.abort.throwIfAborted()
@@ -195,86 +199,130 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
           }
         }
 
-        for (const change of fileChanges) {
-          ctx.abort.throwIfAborted()
-          const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
-          const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
+        const rollbacks: Array<() => Promise<void>> = []
+        try {
+          for (const change of fileChanges) {
+            ctx.abort.throwIfAborted()
+            const updates: Array<{ file: string; event: "add" | "change" | "unlink" }> = []
+            const edited = change.type === "delete" ? undefined : (change.movePath ?? change.filePath)
 
-          switch (change.type) {
-            case "add":
-              await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
-              await taskFileHost.writeFile(change.filePath, change.newContent, { encoding: "utf-8", flag: "wx" })
-              updates.push({ file: change.filePath, event: "add" })
-              break
+            switch (change.type) {
+              case "add":
+                await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
+                await taskFileHost.writeFile(change.filePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+                rollbacks.push(async () => {
+                  await taskFileHost.rm(change.filePath).catch(() => undefined)
+                })
+                updates.push({ file: change.filePath, event: "add" })
+                break
 
-            case "update":
-              await taskFileHost.writeFile(change.filePath, change.newContent, "utf-8")
-              updates.push({ file: change.filePath, event: "change" })
-              break
+              case "update":
+                await taskFileHost.writeFile(change.filePath, change.newContent, "utf-8")
+                if (change.oldBytes) {
+                  const restoreBytes = change.oldBytes
+                  rollbacks.push(async () => {
+                    await taskFileHost.writeFile(change.filePath, restoreBytes)
+                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes)
+                  })
+                }
+                updates.push({ file: change.filePath, event: "change" })
+                break
 
-            case "move":
-              if (change.movePath) {
-                await taskFileHost.mkdir(path.dirname(change.movePath), { recursive: true })
-                await taskFileHost.writeFile(change.movePath, change.newContent, { encoding: "utf-8", flag: "wx" })
+              case "move":
+                if (change.movePath) {
+                  const destPath = change.movePath
+                  await taskFileHost.mkdir(path.dirname(destPath), { recursive: true })
+                  await taskFileHost.writeFile(destPath, change.newContent, { encoding: "utf-8", flag: "wx" })
+                  rollbacks.push(async () => {
+                    await taskFileHost.rm(destPath).catch(() => undefined)
+                  })
+                  await taskFileHost.rm(change.filePath)
+                  if (change.oldBytes) {
+                    const restoreBytes = change.oldBytes
+                    rollbacks.push(async () => {
+                      await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
+                      await taskFileHost.writeFile(change.filePath, restoreBytes)
+                      FileTime.read(ctx.sessionID, change.filePath, restoreBytes)
+                    })
+                  }
+                  updates.push({ file: change.filePath, event: "unlink" })
+                  updates.push({ file: destPath, event: "add" })
+                }
+                break
+
+              case "delete":
                 await taskFileHost.rm(change.filePath)
+                if (change.oldBytes) {
+                  const restoreBytes = change.oldBytes
+                  rollbacks.push(async () => {
+                    await taskFileHost.mkdir(path.dirname(change.filePath), { recursive: true })
+                    await taskFileHost.writeFile(change.filePath, restoreBytes)
+                    FileTime.read(ctx.sessionID, change.filePath, restoreBytes)
+                  })
+                }
                 updates.push({ file: change.filePath, event: "unlink" })
-                updates.push({ file: change.movePath, event: "add" })
+                break
+            }
+
+            if (edited) {
+              await Format.file(edited, processAuthority)
+              const afterBytes = await taskFileHost.readFile(edited)
+              const committed = afterBytes.toString("utf-8")
+              formatting.push(formattingFeedback(edited, change.newContent, committed))
+              change.newContent = committed
+              FileTime.read(ctx.sessionID, edited, afterBytes)
+              if (change.type === "move" && change.movePath) {
+                checkpointEntries.push({
+                  filePath: change.filePath,
+                  existedBefore: true,
+                  beforeBytes: change.oldBytes,
+                })
+                checkpointEntries.push({
+                  filePath: change.movePath,
+                  existedBefore: false,
+                  afterBytes,
+                })
+              } else {
+                checkpointEntries.push({
+                  filePath: edited,
+                  existedBefore: change.type !== "add",
+                  ...(change.oldBytes ? { beforeBytes: change.oldBytes } : {}),
+                  afterBytes,
+                })
               }
-              break
-
-            case "delete":
-              await taskFileHost.rm(change.filePath)
-              updates.push({ file: change.filePath, event: "unlink" })
-              break
-          }
-
-          if (edited) {
-            await Format.file(edited, processAuthority)
-            const afterBytes = await taskFileHost.readFile(edited)
-            const committed = afterBytes.toString("utf-8")
-            formatting.push(formattingFeedback(edited, change.newContent, committed))
-            change.newContent = committed
-            FileTime.read(ctx.sessionID, edited, afterBytes)
-            if (change.type === "move" && change.movePath) {
+              lspTargets.push({ filePath: edited, content: committed })
+            } else if (change.type === "delete") {
               checkpointEntries.push({
                 filePath: change.filePath,
                 existedBefore: true,
                 beforeBytes: change.oldBytes,
               })
-              checkpointEntries.push({
-                filePath: change.movePath,
-                existedBefore: false,
-                afterBytes,
-              })
-            } else {
-              checkpointEntries.push({
-                filePath: edited,
-                existedBefore: change.type !== "add",
-                ...(change.oldBytes ? { beforeBytes: change.oldBytes } : {}),
-                afterBytes,
-              })
             }
-            lspTargets.push({ filePath: edited, content: committed })
-          } else if (change.type === "delete") {
-            checkpointEntries.push({
-              filePath: change.filePath,
-              existedBefore: true,
-              beforeBytes: change.oldBytes,
-            })
-          }
 
-          const files = [...metadata.files, comparison(change)]
-          metadata = { files, diff: files.map((file) => file.diff + "\n").join("") }
-          ctx.metadata({ metadata })
-          if (edited) {
-            await Bus.publish(File.Event.Edited, {
-              file: edited,
-              processAuthority,
-            })
+            const files = [...metadata.files, comparison(change)]
+            metadata = { files, diff: files.map((file) => file.diff + "\n").join("") }
+            if (edited) pendingEditedEvents.push(edited)
+            pendingWatcherEvents.push(...updates)
           }
-          for (const update of updates) {
-            await Bus.publish(FileWatcher.Event.Updated, update)
+        } catch (commitError) {
+          for (let index = rollbacks.length - 1; index >= 0; index -= 1) {
+            await rollbacks[index]!().catch(() => undefined)
           }
+          checkpointEntries.length = 0
+          pendingEditedEvents.length = 0
+          pendingWatcherEvents.length = 0
+          throw commitError
+        }
+
+        ctx.metadata({ metadata })
+        for (const editedFile of pendingEditedEvents) {
+          await Bus.publish(File.Event.Edited, {
+            file: editedFile,
+            processAuthority,
+          })
+        }
+        for (const update of pendingWatcherEvents) {
+          await Bus.publish(FileWatcher.Event.Updated, update)
         }
       })
     } finally {

@@ -23,8 +23,16 @@ function normalizeLineEndings(text: string): string {
   return text.replaceAll("\r\n", "\n")
 }
 
-function detectLineEnding(text: string): "\n" | "\r\n" {
-  return text.includes("\r\n") ? "\r\n" : "\n"
+export function detectLineEnding(text: string): "\n" | "\r\n" {
+  let crlfCount = 0
+  let lfOnlyCount = 0
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) {
+      if (i > 0 && text.charCodeAt(i - 1) === 13) crlfCount += 1
+      else lfOnlyCount += 1
+    }
+  }
+  return crlfCount > lfOnlyCount ? "\r\n" : "\n"
 }
 
 function convertToLineEnding(text: string, ending: "\n" | "\r\n") {

@@ -72,28 +72,36 @@ const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
   "computer_observe",
 ])
 
-/**
- * Single source of truth for whether a built-in Tool invocation is guaranteed
- * not to mutate the project workspace (used to skip unnecessary Git snapshots
- * and session diff summaries on read-only steps). Any unknown, external, MCP,
- * plugin, write, or shell Tool conservatively returns false.
- */
-const SPECULATIVE_MEMORY_READ_ACTIONS = new Set([
-  "session_read",
-  "project_read",
-  "search",
-  "get",
-  "list",
-  "history_search",
-  "history_context",
-])
+function resolveThroughAncestorRealpathSync(target: string): string {
+  let current = path.resolve(target)
+  const missingSegments: string[] = []
+  while (true) {
+    try {
+      return path.resolve(realpathSync(current), ...missingSegments)
+    } catch (error) {
+      const code = error instanceof Error && "code" in error ? (error as NodeJS.ErrnoException).code : undefined
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+      const parent = path.dirname(current)
+      if (parent === current) return path.resolve(current, ...missingSegments)
+      missingSegments.unshift(path.basename(current))
+      current = parent
+    }
+  }
+}
 
 function isPathInsideWorkspace(workspaceRoot: string, rawPath: unknown): boolean {
   if (typeof rawPath !== "string" || !rawPath.trim()) return false
   const trimmed = rawPath.trim()
   if (trimmed.startsWith("attachment://") || trimmed.startsWith("/attachment/")) return false
   const resolved = path.resolve(workspaceRoot, trimmed)
-  return Filesystem.contains(workspaceRoot, resolved)
+  if (!Filesystem.contains(workspaceRoot, resolved)) return false
+  try {
+    const canonicalRoot = resolveThroughAncestorRealpathSync(workspaceRoot)
+    const canonicalTarget = resolveThroughAncestorRealpathSync(resolved)
+    return Filesystem.contains(canonicalRoot, canonicalTarget)
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -141,7 +149,7 @@ export function isSpeculativeStreamReadOnlyBuiltin(
     case "todo":
       return record?.action === "read"
     case "memory":
-      return SPECULATIVE_MEMORY_READ_ACTIONS.has(String(record?.action ?? ""))
+      return OBSERVATION_ONLY_BUILTIN_ACTIONS.get("memory")?.has(String(record?.action ?? "")) === true
     case "skill":
     case "mission_skill":
       return true
@@ -150,6 +158,12 @@ export function isSpeculativeStreamReadOnlyBuiltin(
   }
 }
 
+/**
+ * Single source of truth for whether a built-in Tool invocation is guaranteed
+ * not to mutate the project workspace (used to skip unnecessary Git snapshots
+ * and session diff summaries on read-only steps). Any unknown, external, MCP,
+ * plugin, write, or shell Tool conservatively returns false.
+ */
 export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boolean {
   if (toolName === "run_script") {
     return !(

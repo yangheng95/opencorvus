@@ -70,50 +70,52 @@ const READ_TOOL_DESCRIPTION = DESCRIPTION
 const BatchReadFileEntry = z.object({
   filePath: z
     .string()
-    .describe("A path relative to the current workspace directory (or an in-workspace absolute path)"),
+    .describe("Workspace-relative or absolute path"),
   offset: z.coerce
     .number()
     .int()
     .min(1)
-    .describe("1-indexed line or directory entry number to start from")
+    .describe("1-based start line or entry")
     .optional(),
   column: z.coerce
     .number()
     .int()
     .positive()
     .max(Number.MAX_SAFE_INTEGER)
-    .describe("1-based UTF-16 column within the offset text line (default 1, text files only)")
+    .describe("1-based UTF-16 column (text only)")
     .optional(),
   limit: z.coerce
     .number()
     .int()
     .min(1)
-    .describe("Maximum number of lines or directory entries to read for this entry")
+    .describe("Max lines or entries")
     .optional(),
 })
 
 const ReadToolParameters = z.object({
   filePath: z
     .string()
-    .describe(
-      "A path relative to the current Task directory, or an absolute path when the caller already has that exact native path (provide either `filePath` or `files`)",
-    )
+    .describe("File or directory path (provide `filePath` or `files`)")
     .optional(),
   files: z
     .array(z.union([z.string().min(1), BatchReadFileEntry]))
     .min(1)
     .max(16)
-    .describe(
-      "Read 1..16 workspace paths in order. Mix text, directories, images, PDFs and Office sources. Text windows share 50 KB / 2000 lines and register revisions for editing. Provide either `filePath` or `files`.",
-    )
+    .describe("Batch read 1..16 workspace paths (provide `filePath` or `files`)")
     .optional(),
-  asAttachment: z.boolean().describe(
-    "Save the complete original file bytes as an immutable project attachment, returning its canonical source and a downloadUrl that preserves this file's original filename. Use downloadUrl to deliver an existing local file, including an archive or other binary file, without decoding its contents. This is a whole-file snapshot; offset and limit do not apply. Single `filePath` mode only.",
-  ).optional(),
-  offset: z.coerce.number().int().min(1).describe("The line or directory entry number to start from (1-indexed, single `filePath` mode)").optional(),
-  column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER)
-    .describe("1-based UTF-16 column within the offset text line (default 1). Follow the returned offset and column to continue a long line; columns beyond 1 return only that line. Text files only.").optional(),
-  limit: z.coerce.number().int().min(1).describe("The maximum number of lines or directory entries to read (defaults to 2000, single `filePath` mode)").optional(),
+  asAttachment: z
+    .boolean()
+    .describe("Store raw file as project attachment and return downloadUrl (single `filePath` only)")
+    .optional(),
+  offset: z.coerce.number().int().min(1).describe("1-based start line or entry (`filePath` only)").optional(),
+  column: z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(Number.MAX_SAFE_INTEGER)
+    .describe("1-based UTF-16 column in offset line (text only)")
+    .optional(),
+  limit: z.coerce.number().int().min(1).describe("Max lines or entries, default 2000 (`filePath` only)").optional(),
 })
 
 async function resolveThroughAncestorRealpath(target: string): Promise<string> {
