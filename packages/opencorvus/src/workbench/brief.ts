@@ -1,5 +1,6 @@
 import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
+import { memoryQueryTerms } from "@/memory/search-text"
 import { parseAcceptanceSpecs, renderSpecsAsText } from "@/acceptance/types"
 import { Database, desc, eq } from "@/storage/db"
 import type { EngineGoalTable } from "@/engine"
@@ -90,10 +91,7 @@ export function compileBrief(task: TaskRow, goals: Array<typeof EngineGoalTable.
 }
 
 function recallMemory(task: TaskRow) {
-  const query = [task.title, task.request]
-    .join(" ")
-    .replace(/[^\p{L}\p{N}\s_-]+/gu, " ")
-    .split(/\s+/)
+  const query = memoryQueryTerms([task.title, task.request].join(" "), "hyphenated")
     .filter((item) => item.length > 2)
     .slice(0, 6)
     .join(" ")

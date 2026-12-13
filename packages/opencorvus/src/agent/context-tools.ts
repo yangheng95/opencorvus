@@ -13,6 +13,7 @@ import { tool } from "ai"
 import z from "zod"
 import { createCodebaseToolFactory } from "@/engine/codebase-tools"
 import { Memory } from "@/memory"
+import { memoryQueryTerms } from "@/memory/search-text"
 import { Instance } from "@/project/instance"
 
 /**
@@ -202,8 +203,7 @@ function extractKeywords(text: string): string {
     "因为",
     "所以",
   ])
-  const tokens = text.match(/[\p{L}\p{N}_]+/gu) ?? []
-  return tokens
+  return memoryQueryTerms(text)
     .filter((t) => t.length > 1 && !stopwords.has(t.toLowerCase()))
     .slice(0, 12)
     .join(" ")

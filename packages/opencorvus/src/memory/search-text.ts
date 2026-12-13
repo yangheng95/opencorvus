@@ -8,6 +8,20 @@ export function memoryIndexTextV1(source: string): string {
   return source.replace(HAN_BOUNDARY, " $& ")
 }
 
+// Compose before extracting words so a combining accent cannot split a filename mid-word.
+export function memoryQueryTerms(raw: string, grouping: "words" | "hyphenated" = "words"): string[] {
+  const pattern = grouping === "hyphenated" ? /[\p{L}\p{M}\p{N}_-]+/gu : /[\p{L}\p{M}\p{N}_]+/gu
+  return raw.normalize("NFC").match(pattern) ?? []
+}
+
+export function memoryFtsQuery(raw: string, maxTerms?: number) {
+  const tokens = memoryQueryTerms(raw).slice(0, maxTerms)
+  return {
+    ftsQuery: tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" "),
+    tokenCount: tokens.length,
+  }
+}
+
 export class MemorySearchExcerptError extends Error {
   override readonly name = "MemorySearchExcerptError"
   readonly code = "MEMORY_SEARCH_EXCERPT_MISMATCH"

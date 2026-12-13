@@ -11,6 +11,25 @@ afterEach(resetMemoryDatabase)
 
 const original = "已通过正式Office交付北仓类型状态结算.xlsx；最终交付PDF。N07金额为空；N03、N08为数字零。"
 
+test("decomposed filename queries keep accented words intact in search and stage prefetch", async () => {
+  await using project = await memoryProject("accented-filename")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectId = Instance.project.id
+      const filename = "dépôt-Zürich.xlsx"
+      const content = `入库凭据 ${filename} 存放于南桥卷。`
+      const file = Memory.writeFile({ projectId, source: "user", title: "凭据目录", content })
+      const query = filename.normalize("NFD")
+      for (const resultUnit of ["chunk", "file"] as const) {
+        expect(Memory.search({ projectId, query, resultUnit })).toMatchObject([{ fileId: file.id, content }])
+      }
+      expect(prefetchContext(query, "")).toContain(content)
+      expect(Memory.recall({ projectId, query: query + " monthly report" })).toMatchObject([{ fileId: file.id, content }])
+    },
+  })
+})
+
 test("the real writer and index recover whole filenames, short Han phrases and mixed text with original passages", async () => {
   await using project = await memoryProject()
   await Instance.provide({

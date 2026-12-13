@@ -9,7 +9,7 @@ import {
 } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Log } from "@/util/log"
-import { memoryExcerptMarkers, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
+import { memoryExcerptMarkers, memoryFtsQuery, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
 import { sanitizeConversationSearchText, sanitizeMemoryText } from "./sanitize-text"
 
 export namespace ConversationHistory {
@@ -127,17 +127,6 @@ export namespace ConversationHistory {
     if (data.kind !== undefined && data.kind !== null && data.kind !== "user_content") return false
     if (data.source !== undefined && data.source !== null && data.source !== "user") return false
     return true
-  }
-
-  function buildFtsQuery(raw: string): { ftsQuery: string; tokenCount: number } {
-    const normalized = raw.normalize("NFC")
-    const matched = normalized.match(/[\p{L}\p{M}\p{N}_]+/gu)
-    if (!matched || matched.length === 0) return { ftsQuery: "", tokenCount: 0 }
-    const tokens = matched.slice(0, MAX_FTS_QUERY_TOKENS)
-    return {
-      ftsQuery: tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" "),
-      tokenCount: tokens.length,
-    }
   }
 
   function bm25RankToScore(rank: number): number {
@@ -431,7 +420,7 @@ export namespace ConversationHistory {
   }): SearchResponse {
     const query = sanitizeConversationSearchText(input.query)
     const echoedQuery = truncateUtf16Safe(query, MAX_ECHOED_QUERY_CHARS).text
-    const { ftsQuery, tokenCount } = buildFtsQuery(query)
+    const { ftsQuery, tokenCount } = memoryFtsQuery(query, MAX_FTS_QUERY_TOKENS)
     if (!ftsQuery) {
       return { authority: HISTORICAL_EVIDENCE_AUTHORITY, query: echoedQuery, results: [] }
     }

@@ -5,7 +5,7 @@ import { MemoryFileTable, MemoryChunkTable } from "./memory.sql"
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
 import { MemorySearch } from "./search"
-import { memoryIndexTextV1 } from "./search-text"
+import { memoryIndexTextV1, memoryQueryTerms } from "./search-text"
 import { isHostOwnedMemoryKind } from "./types"
 import type {
   MemoryChunk as MemoryChunkRecord,
@@ -174,7 +174,7 @@ export namespace Memory {
 
   function queryVariants(raw: string) {
     const base = compactText(raw, 400)
-    const tokens = [...new Set(base.match(/[\p{L}\p{N}_]+/gu)?.map((item) => item.toLowerCase()) ?? [])].filter(
+    const tokens = [...new Set(memoryQueryTerms(base).map((item) => item.toLowerCase()))].filter(
       (item) => item.length > 2,
     )
     const variants = [base]

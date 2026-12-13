@@ -400,6 +400,10 @@ records are shown in full. For longer records the Memory Tool, stage reader
 and stage prefetch use the native match in the original body for a bounded
 preview. A title-only match keeps the original title and the start of the
 body. Full retrieval still reads the original chunks.
+Semantic search, historical search and task prefetch compose query text into
+Unicode Normalization Form C before extracting words, retaining combining
+marks within words. Indexed text, stored filenames and excerpts preserve
+the original spelling.
 The sole derived full-text index inserts deterministic boundaries around Unicode
 Han code points. Each original query term uses the same transformation inside
 its native phrase; separate terms retain conjunctive matching and Latin text

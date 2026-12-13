@@ -2,7 +2,7 @@ import { Database, eq, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { MemoryFileTable } from "./memory.sql"
 import type { HostOwnedMemoryKind, MemoryKind, MemorySearchResult, MemorySource } from "./types"
-import { memoryExcerptMarkers, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
+import { memoryExcerptMarkers, memoryFtsQuery, memorySourceExcerpt } from "./search-text"
 
 export namespace MemorySearch {
   const log = Log.create({ service: "memory.search" })
@@ -81,7 +81,7 @@ export namespace MemorySearch {
     }
     const searchedKinds = requestedKinds ?? SEARCHABLE_KINDS
 
-    const query = buildFtsQuery(input.query)
+    const { ftsQuery: query } = memoryFtsQuery(input.query)
     if (!query) {
       log.info("empty search query after tokenization")
       return []
@@ -280,11 +280,5 @@ export namespace MemorySearch {
   function bm25RankToScore(rank: number) {
     const value = Math.abs(rank)
     return 1 / (1 + Math.exp(-(value - 1) * 1.5))
-  }
-
-  function buildFtsQuery(raw: string) {
-    const tokens = raw.match(/[\p{L}\p{N}_]+/gu)
-    if (!tokens || tokens.length === 0) return ""
-    return tokens.map((token) => `"${memoryIndexTextV1(token)}"`).join(" ")
   }
 }
