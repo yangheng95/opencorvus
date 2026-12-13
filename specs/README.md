@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Harness 可预测性与一致性四阶段重构方案（子代理隔离与成果保全、能力授权与实时技能目录、角色提示词解耦与按能力装配、可继承运行档案与三轴策略拆解）](records/2026-12/2026-12-13-harness-predictability-and-consistency-plan.md)
+
 - [Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）](records/2026-12/2026-12-13-harness-runtime-context-truthfulness.md)
 
 - [SOTA Harness 第四阶段按优先级推进方案（P1：流式只读工具提前并发派发、跨午夜/跨重启无失真日历尾增量、声明式 AgentProfile 常驻工具集 + 按模型收敛主编辑原语 + `cli-minimal` 精简基座）](records/2026-12/2026-12-13-sota-wave4-streaming-reads-profiles-calendar-overhaul.md)
