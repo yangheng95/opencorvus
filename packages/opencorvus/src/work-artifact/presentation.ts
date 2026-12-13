@@ -11,6 +11,8 @@ import { isCompiledBinaryRuntime } from "@/runtime/compiled-binary"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { OFFICE_PRESENTATION_PROFILE_LIMITS, WorkArtifactProfileRegistry } from "@/work-artifact/profile-registry"
 import { Uint8ArrayReader, ZipReader } from "@zip.js/zip.js"
+import { parser as xmlParser } from "sax"
+import { countStoredExcelFunctions } from "./office-formula-safety"
 import { createHash } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -1619,6 +1621,8 @@ function isSupportedCreatedPptxPart(name: string): boolean {
   )
 }
 
+const worksheetPart = /^xl\/worksheets\/sheet[1-9][0-9]*\.xml$/
+
 function isSupportedCreatedWorkbookPart(name: string): boolean {
   return (
     name === "[Content_Types].xml" ||
@@ -1635,7 +1639,7 @@ function isSupportedCreatedWorkbookPart(name: string): boolean {
     /^xl\/drawings\/_rels\/drawing[1-9][0-9]*\.xml\.rels$/.test(name) ||
     /^xl\/(?:drawings\/)?charts\/(?:chart|style|colors)[1-9][0-9]*\.xml$/.test(name) ||
     /^xl\/(?:drawings\/)?charts\/_rels\/chart[1-9][0-9]*\.xml\.rels$/.test(name) ||
-    /^xl\/worksheets\/sheet[1-9][0-9]*\.xml$/.test(name) ||
+    worksheetPart.test(name) ||
     /^xl\/worksheets\/_rels\/sheet[1-9][0-9]*\.xml\.rels$/.test(name)
   )
 }
@@ -1720,7 +1724,37 @@ async function inspectEmbeddedWorkbook(bytes: Buffer, addExpandedBytes: (bytes: 
   }
 }
 
-type OfficePackageInspection = { unitCount: number; entryCount: number; uncompressedBytes: number }
+const OfficePackageInspection = z.object({
+  unitCount: z.number(),
+  entryCount: z.number(),
+  uncompressedBytes: z.number(),
+  storedFunctionCounts: z.record(z.string(), z.number().int().positive()).optional(),
+})
+type OfficePackageInspection = z.infer<typeof OfficePackageInspection>
+
+/** Count physical worksheet formula calls in the already bounded package reader. */
+function collectWorksheetFunctions(text: string, counts: Map<string, number>) {
+  const xml = xmlParser(true, { xmlns: true, position: false })
+  const path: string[] = []
+  let formula: string | undefined
+  xml.onopentag = (tag) => {
+    const spreadsheet = "uri" in tag && (tag.uri === "http://schemas.openxmlformats.org/spreadsheetml/2006/main" ||
+      tag.uri === "http://purl.oclc.org/ooxml/spreadsheetml/main")
+    path.push(spreadsheet ? tag.local : "")
+    if (path.length === 5 && path.join("/") === "worksheet/sheetData/row/c/f") formula = ""
+  }
+  xml.ontext = xml.oncdata = (value) => {
+    if (formula !== undefined) formula += value
+  }
+  xml.onclosetag = () => {
+    if (formula !== undefined && path.length === 5) {
+      countStoredExcelFunctions(formula, counts)
+      formula = undefined
+    }
+    path.pop()
+  }
+  xml.write(text).close()
+}
 
 export async function inspectOfficePackageUnsafe(
   bytes: Buffer,
@@ -1738,6 +1772,7 @@ export async function inspectOfficePackageUnsafe(
     }
     const names = new Set<string>()
     const normalizedNames = new Set<string>()
+    const storedFunctions = format === "xlsx" ? new Map<string, number>() : undefined
     let uncompressedBytes = 0
     for (const entry of entries) {
       const name = entry.filename
@@ -1806,6 +1841,7 @@ export async function inspectOfficePackageUnsafe(
         ) {
           throw new Error(`Office package declares unsupported executable, macro, OLE, or ActiveX content: ${name}`)
         }
+        if (storedFunctions && worksheetPart.test(name)) collectWorksheetFunctions(text, storedFunctions)
       }
       if (/^(?:ppt\/|word\/)?media\//.test(name)) {
         await assertSafeImageBytes(data, `Office package media part ${name}`)
@@ -1827,13 +1863,16 @@ export async function inspectOfficePackageUnsafe(
         : [...names].filter((name) =>
             (format === "pptx"
               ? /^ppt\/slides\/slide[1-9][0-9]*\.xml$/
-              : /^xl\/worksheets\/sheet[1-9][0-9]*\.xml$/
+              : worksheetPart
             ).test(name),
           ).length
     if (unitCount === 0 || unitCount > OFFICE_PRESENTATION_PROFILE_LIMITS.pagesOrFrames) {
       throw new Error(`Office package unit count ${unitCount} is unsupported`)
     }
-    return { unitCount, entryCount: entries.length, uncompressedBytes }
+    return {
+      unitCount, entryCount: entries.length, uncompressedBytes,
+      ...(storedFunctions ? { storedFunctionCounts: Object.fromEntries(storedFunctions) } : {}),
+    }
   } finally {
     await reader.close()
   }
@@ -1877,7 +1916,7 @@ export async function inspectOfficePackage(
   const response = z
     .object({
       ok: z.boolean(),
-      value: z.object({ unitCount: z.number(), entryCount: z.number(), uncompressedBytes: z.number() }).optional(),
+      value: OfficePackageInspection.optional(),
       error: z.string().optional(),
     })
     .parse(JSON.parse(result.stdout.toString("utf8")))

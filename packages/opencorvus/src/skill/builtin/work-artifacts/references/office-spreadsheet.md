@@ -34,6 +34,7 @@ Every row cell is one of:
     - Totals & multi-criteria rollups: `"SUM(D2:D15)"`, `"SUMIFS('明细'!D2:D50,'明细'!B2:B50,A2)"`, `"AVERAGE(C2:C15)"`
     - Financial & lookup models: `"NPV(0.1,B2:F2)"`, `"IRR(B2:F2)"`, `"PMT(0.05/12,360,-500000)"`, `"IF(E2>=0.15,\"达标\",\"待改进\")"`, `"INDEX('价格表'!B2:B20,MATCH(A2,'价格表'!A2:A20,0))"`
   - Formulas can reference other formula cells (multi-step models, margins on totals, percentages of totals) and other declared sheets (`'Sheet Name'!A2:A20`).
+  - Use ordinary function names in formulas. In a new workbook, avoid the exact sequence `_xlfn.` in worksheet or range names referenced by formulas because the native evaluator strips it from references. Literal text remains valid.
   - Strictly validates against a safe pure-calculation allowlist — rejects external workbook links (`[book.xlsx]`), URLs, `WEBSERVICE`, `HYPERLINK`, `INDIRECT`, `EVALUATE`, and syntax errors.
   - OfficeCLI evaluates every formula natively and verifies `evaluated === true` and non-error results (guard divisions with `IFERROR(..., 0)` when denominators may be zero!).
 - **Structured Native Aggregate**: `{ formula: { function: "SUM" | "COUNT" | "COUNTA" | "AVERAGE" | "MIN" | "MAX", source_sheet?, column, start_row, end_row, where? }, number_format? }` — continues to work identically for strict literal-source single/two-condition rollups (`where: { column, equals | compare+value, and? }`).
@@ -76,4 +77,5 @@ Use `data_label_font_size_pt` and `axis_font_size_pt` for legible native chart t
 
 - Supply explicit `column_widths` (1–80 Excel characters or `null` for autofit) wide enough for formatted currency/percentage amounts so previews show zero `###` truncation.
 - Existing workbooks may report `dateSystem: "1904"` during `work_artifact_inspect`; newly authored workbooks always use `"1900"`.
+- For a formula such as `MINIFS`, use `content.data.sheets[].cells[].formula` to review the calculation. The native evaluator returns plain function names. To verify a storage prefix, read `inspection.storedFunctionCounts["_xlfn.MINIFS"]` from the same inspection. Counts cover supported prefixed calls in saved worksheet formulas across the workbook. A shared or spilled formula counts where its expression is stored.
 - Inspect, validate, and visually inspect EVERY worksheet PNG and derived PDF preview before calling `work_artifact_deliver`.

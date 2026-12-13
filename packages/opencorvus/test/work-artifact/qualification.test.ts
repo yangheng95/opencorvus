@@ -392,6 +392,7 @@ for (const format of ["xlsx", "embedded"] as const) {
       unitCount: 1,
       entryCount: format === "xlsx" ? 6 : 5,
       uncompressedBytes: expect.any(Number),
+      ...(format === "xlsx" ? { storedFunctionCounts: { "_xlfn._xlws.FILTER": 1 } } : {}),
     })
   }, 90_000)
 

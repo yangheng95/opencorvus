@@ -7,7 +7,7 @@
 
 // Declare each calculation once using its workbook spelling (MS-XLSX §2.2.3).
 // OfficeCLI takes and returns the corresponding unqualified function name.
-const EXCEL_FUNCTION_NAMES = new Map<string, string>()
+const EXCEL_FUNCTION_NAMES = new Map<string, { name: string; stored: string }>()
 for (const stored of [
   // Aggregation & Math
   "SUM", "SUMIF", "SUMIFS", "SUMPRODUCT", "SUMSQ",
@@ -36,8 +36,9 @@ for (const stored of [
   "EDATE", "EOMONTH", "NETWORKDAYS", "WORKDAY", "YEARFRAC", "TODAY",
 ]) {
   const name = stored.replace(/^_xlfn\.(?:_xlws\.)?/, "")
-  EXCEL_FUNCTION_NAMES.set(stored.toUpperCase(), name)
-  EXCEL_FUNCTION_NAMES.set(name, name)
+  const entry = { name, stored }
+  EXCEL_FUNCTION_NAMES.set(stored.toUpperCase(), entry)
+  EXCEL_FUNCTION_NAMES.set(name, entry)
 }
 
 const BLOCKED_EXCEL_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
@@ -52,6 +53,13 @@ function normalizeExcelExpression(raw: string): string {
   return trimmed.startsWith("=") ? trimmed.slice(1).trim() : trimmed
 }
 
+/** The native evaluator removes the exact storage prefix even inside quoted
+ * text. Preserve that text as a single operand using Excel concatenation. */
+export function excelTextLiteral(value: string): string {
+  const quoted = '"' + value.replaceAll('"', '""') + '"'
+  return quoted.includes("_xlfn.") ? "(" + quoted.replaceAll("_xlfn.", '_xlfn"&".') + ")" : quoted
+}
+
 export function validateSafeExcelFormula(raw: string): { ok: true; formula: string } | { ok: false; message: string } {
   const formula = normalizeExcelExpression(raw)
   if (!formula) return { ok: false, message: "formula expression must not be empty" }
@@ -61,23 +69,56 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
     if (pattern.test(formula)) return { ok: false, message: reason }
   }
 
-  // Match at the scanner's current position, outside strings and quoted sheet names.
-  const call = /\b[A-Za-z_][A-Za-z0-9_.]*(?=\s*\()/y
   let normalized = ""
   let copied = 0
-  let inDouble = false
+  const issue = scanExcelFormula(formula, (token, offset, kind) => {
+    if (kind === "text") {
+      normalized += formula.slice(copied, offset) + excelTextLiteral(token.slice(1, -1).replaceAll('""', '"'))
+      copied = offset + token.length
+      return
+    }
+    const key = token.toUpperCase()
+    const entry = EXCEL_FUNCTION_NAMES.get(key)
+    if (!entry) return `formula function "${token}" is outside the safe Excel calculation allowlist`
+    if (key !== entry.name) {
+      normalized += formula.slice(copied, offset) + entry.name
+      copied = offset + token.length
+    }
+  })
+  if (issue) return { ok: false, message: issue }
+  return { ok: true, formula: normalized + formula.slice(copied) }
+}
+
+/** Observe workbook spellings without applying the author allowlist to imported formulas. */
+export function countStoredExcelFunctions(formula: string, counts: Map<string, number>) {
+  scanExcelFormula(formula, (token, _offset, kind) => {
+    if (kind === "text") return
+    const key = token.toUpperCase()
+    const entry = EXCEL_FUNCTION_NAMES.get(key)
+    if (entry && key !== entry.name) counts.set(entry.stored, (counts.get(entry.stored) ?? 0) + 1)
+  })
+}
+
+function scanExcelFormula(
+  formula: string,
+  visit: (token: string, offset: number, kind: "text" | "call") => string | void,
+): string | undefined {
+  // Match at the scanner's current position, outside strings and quoted sheet names.
+  const call = /\b[A-Za-z_][A-Za-z0-9_.]*(?=\s*\()/y
+  let textStart = -1
   let inSingle = false
   let parenDepth = 0
 
   for (let i = 0; i < formula.length; i++) {
     const ch = formula[i]!
-    if (inDouble) {
+    if (textStart >= 0) {
       if (ch === '"') {
         if (formula[i + 1] === '"') {
           i++
           continue
         }
-        inDouble = false
+        visit(formula.slice(textStart, i + 1), textStart, "text")
+        textStart = -1
       }
       continue
     }
@@ -92,7 +133,7 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
       continue
     }
     if (ch === '"') {
-      inDouble = true
+      textStart = i
       continue
     }
     if (ch === "'") {
@@ -102,26 +143,17 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
     if (ch === "(") parenDepth++
     else if (ch === ")") {
       parenDepth--
-      if (parenDepth < 0) return { ok: false, message: "formula has an unmatched closing parenthesis" }
+      if (parenDepth < 0) return "formula has an unmatched closing parenthesis"
     }
     call.lastIndex = i
     const token = call.exec(formula)?.[0]
     if (!token) continue
-    const key = token.toUpperCase()
-    const name = EXCEL_FUNCTION_NAMES.get(key)
-    if (!name) {
-      return { ok: false, message: `formula function "${token}" is outside the safe Excel calculation allowlist` }
-    }
-    if (key !== name) {
-      normalized += formula.slice(copied, i) + name
-      copied = call.lastIndex
-    }
+    const issue = visit(token, i, "call")
+    if (issue) return issue
     i = call.lastIndex - 1
   }
 
-  if (inDouble) return { ok: false, message: "formula has an unterminated double-quoted string" }
-  if (inSingle) return { ok: false, message: "formula has an unterminated single-quoted sheet name" }
-  if (parenDepth !== 0) return { ok: false, message: "formula has unbalanced parentheses" }
-
-  return { ok: true, formula: normalized + formula.slice(copied) }
+  if (textStart >= 0) return "formula has an unterminated double-quoted string"
+  if (inSingle) return "formula has an unterminated single-quoted sheet name"
+  if (parenDepth !== 0) return "formula has unbalanced parentheses"
 }

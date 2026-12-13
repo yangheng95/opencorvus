@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { AuthorOfficeSpreadsheetInput } from "../../src/work-artifact/office-document"
-import { validateSafeExcelFormula } from "../../src/work-artifact/office-formula-safety"
+import { countStoredExcelFunctions, validateSafeExcelFormula } from "../../src/work-artifact/office-formula-safety"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
 function chartPlan() {
@@ -187,13 +187,37 @@ test("institutional financial model preserves safe expressions, rich formats, st
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
-test("Excel storage names normalize only at call sites and preserve quoted cells, sheets and text", () => {
+test.each([
+  [{ expr: "'key_xlfn.test'!A2" }, ["expr"]],
+  [{ expr: "key_xlfn.test!A2" }, ["expr"]],
+  [{ formula: { function: "SUM", source_sheet: "key_xlfn.test", column: 1, start_row: 2, end_row: 2 } }, ["formula", "source_sheet"]],
+] as const)("a lossy native worksheet reference reports the affected field: %j", (cell, path) => {
+  const result = AuthorOfficeSpreadsheetInput.safeParse({
+    profile: "office.spreadsheet@1",
+    filename: "引用检查.xlsx",
+    sheets: [
+      { name: "key_xlfn.test", columns: ["原值"], rows: [[42]] },
+      { name: "引用", columns: ["结果"], rows: [[cell]] },
+    ],
+  })
+  expect(result.error?.issues).toContainEqual({
+    code: "custom", path: ["sheets", 1, "rows", 0, 0, ...path],
+    message: "The native Excel evaluator removes _xlfn. from reference names. Use a worksheet or range reference without this sequence.",
+  })
+})
+
+test("Excel storage names normalize at call sites and preserve literal prefixes as text operands", () => {
   const source = "'Q1''s _xlfn.MINIFS(表)'!$D$4:$D$18"
   const literal = '"示例 ""_xlfn.MAXIFS("" 与 _xlfn.MINIFS("'
+  const operand = '("示例 ""_xlfn"&".MAXIFS("" 与 _xlfn"&".MINIFS(")'
   const args = source + "," + source + ',"<>"'
-  expect(validateSafeExcelFormula(
-    "=IF(C4=0," + literal + ",_xlfn.MAXIFS(" + args + ")-_xlfn.MINIFS(" + args + "))",
-  )).toEqual({ ok: true, formula: "IF(C4=0," + literal + ",MAXIFS(" + args + ")-MINIFS(" + args + "))" })
+  const expression = "=IF(C4=0," + literal + ",_xlfn.MAXIFS(" + args + ")-_xlfn.MINIFS(" + args + "))"
+  const counts = new Map<string, number>()
+  countStoredExcelFunctions(expression, counts)
+  expect(Object.fromEntries(counts)).toEqual({ "_xlfn.MINIFS": 1, "_xlfn.MAXIFS": 1 })
+  expect(validateSafeExcelFormula(expression)).toEqual({
+    ok: true, formula: "IF(C4=0," + operand + ",MAXIFS(" + args + ")-MINIFS(" + args + "))",
+  })
   expect(validateSafeExcelFormula("_xlfn._xlws.SORT(_xlfn._xlws.FILTER(A2:B7,B2:B7>0))"))
     .toEqual({ ok: true, formula: "SORT(FILTER(A2:B7,B2:B7>0))" })
   expect(validateSafeExcelFormula("=_xlfn.MAXIFS+_xlfn.XMATCH(A2,B2:B7)"))

@@ -254,6 +254,11 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                       expr: `=IF(D8>0,_xlfn.MAXIFS('流水'!C4:C7,'流水'!B4:B7,A10,'流水'!C4:C7,"<>"),0)`,
                     }],
                     ["已核", null, "最低金额", { expr: `_xlfn.MINIFS('流水'!C4:C7,'流水'!B4:B7,A11)` }],
+                    ["_xlfn.MAXIFS(A1)", 6.3, "公式文字", { expr: 'IF(D8>0,"_xlfn.MINIFS(B3)",1)' }],
+                    ["命名空间", null, "文字条件", { formula: {
+                      function: "SUM", column: 2, start_row: 12, end_row: 12,
+                      where: { column: 1, equals: "_xlfn.MAXIFS(A1)" },
+                    } }],
                   ],
                 }, {
                   name: "流水", title: "门店结算", subtitle: "本月流水", columns: ["门店", "状态", "金额"],
@@ -269,6 +274,9 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               extra: { projectID: Instance.project.id },
               dependencies,
               raw: { profile, source_url: literalSource.reference.url },
+            })
+            expect(literalInspection.inspection).toMatchObject({
+              storedFunctionCounts: { "_xlfn.MAXIFS": 1, "_xlfn.MINIFS": 1 },
             })
             const apostropheCells = (literalInspection.content as {
               data: { sheets: Array<{ cells: Array<Record<string, unknown>> }> }
@@ -296,6 +304,13 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             expect(apostropheCells.find(cell => cell.address === "D11")).toMatchObject({
               formula: `MINIFS('流水'!C4:C7,'流水'!B4:B7,A11)`,
               type: "Number", computedValue: "-500", cachedValue: "-500", evaluated: true,
+            })
+            expect(apostropheCells.find(cell => cell.address === "D12")).toMatchObject({
+              formula: 'IF(D8>0,("_xlfn"&".MINIFS(B3)"),1)',
+              value: "_xlfn.MINIFS(B3)", cachedValue: "_xlfn.MINIFS(B3)", evaluated: true,
+            })
+            expect(apostropheCells.find(cell => cell.address === "D13")).toMatchObject({
+              computedValue: "6.3", cachedValue: "6.3", evaluated: true, numberFormat: "0.00",
             })
             const readContext: Tool.Context = {
               sessionID: session.id,

@@ -32,7 +32,7 @@ import {
   type WorkArtifactPresentationDependencies,
 } from "./presentation"
 import { renderOfficeHtml } from "./office-html-render"
-import { validateSafeExcelFormula } from "./office-formula-safety"
+import { excelTextLiteral, validateSafeExcelFormula } from "./office-formula-safety"
 import {
   DOCUMENT_THEME_PALETTES,
   OFFICE_DOCUMENT_THEMES,
@@ -723,6 +723,13 @@ const AggregateWhere = z.union([
   TextEqualityCondition.extend({ and: AdditionalCondition }),
   NumericComparisonCondition.extend({ and: AdditionalCondition }),
 ])
+// Function names and text operands are already serialized when this check
+// runs. Any remaining reserved sequence would change the referenced name.
+const nativeReferenceIssue = "The native Excel evaluator removes _xlfn. from reference names. Use a worksheet or range reference without this sequence."
+function preservesExcelReference(value: string) {
+  return !value.includes("_xlfn.")
+}
+
 const AggregateCell = z
   .object({
     formula: z
@@ -731,6 +738,7 @@ const AggregateCell = z
         source_sheet: officeXmlText()
           .min(1)
           .max(31)
+          .refine(preservesExcelReference, nativeReferenceIssue)
           .optional()
           .describe("Exact declared worksheet name, including case. Omit to use the current worksheet."),
         column: z
@@ -778,6 +786,8 @@ const ExpressionCell = z
     const checked = validateSafeExcelFormula(cell.expr)
     if (!checked.ok) {
       ctx.addIssue({ code: "custom", path: ["expr"], message: checked.message })
+    } else if (!preservesExcelReference(checked.formula)) {
+      ctx.addIssue({ code: "custom", path: ["expr"], message: nativeReferenceIssue })
     }
   })
 
@@ -843,8 +853,7 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
       if ("compare" in condition) {
         return `N(ISNUMBER(${matchRange}))*N(${matchRange}${condition.compare}${condition.value})`
       }
-      const literal = condition.equals.replaceAll('"', '""')
-      return `N(${matchRange}="${literal}")`
+      return `N(${matchRange}=${excelTextLiteral(condition.equals)})`
     })
     .join("*")
   // Native conversions preserve blank positions and distinguish numeric counts
@@ -3073,7 +3082,9 @@ export async function inspectOfficeArtifact(input: Operation) {
     inspection: {
       entryCount: inspected.entryCount,
       uncompressedBytes: inspected.uncompressedBytes,
-      ...(parsed.profile === "office.spreadsheet@1" ? { sheetCount: inspected.unitCount } : {}),
+      ...(parsed.profile === "office.spreadsheet@1"
+        ? { sheetCount: inspected.unitCount, storedFunctionCounts: inspected.storedFunctionCounts }
+        : {}),
     },
   }
 }
