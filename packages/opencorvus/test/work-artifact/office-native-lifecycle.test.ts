@@ -216,6 +216,15 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                     ["'编号小计", null, "条件金额", { formula: { function: "SUM", column: 2, start_row: 2, end_row: 6,
                       where: { column: 1, equals: "'甲🙂乙" } } }],
                     ["'记录总数", null, "记录数量", { formula: { function: "COUNTA", column: 1, start_row: 2, end_row: 6 }, number_format: "0" }],
+                    ["'虹桥", null, "最低金额", { formula: {
+                      function: "MIN", source_sheet: "流水", column: 3, start_row: 4, end_row: 7,
+                      where: { column: 1, equals: "虹桥", and: { column: 2, equals: "已核" } },
+                    } }],
+                  ],
+                }, {
+                  name: "流水", title: "门店结算", subtitle: "本月流水", columns: ["门店", "状态", "金额"],
+                  rows: [
+                    ["虹桥", "已核", -204.8], ["虹桥", "待核", -400], ["虹桥", "已核", null], ["青浦", "已核", -500],
                   ],
                 }],
               },
@@ -242,6 +251,9 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             })
             expect(apostropheCells.find(cell => cell.address === "D8")).toMatchObject({
               value: "5", type: "Number", computedValue: "5", evaluated: true, numberFormat: "0", formula: "COUNTA(A2:A6)",
+            })
+            expect(apostropheCells.find(cell => cell.address === "D9")).toMatchObject({
+              type: "Number", computedValue: "-204.8", evaluated: true, numberFormat: "0.00",
             })
             const readContext: Tool.Context = {
               sessionID: session.id,

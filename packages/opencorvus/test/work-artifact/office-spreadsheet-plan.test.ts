@@ -815,6 +815,61 @@ test.each([
   },
 )
 
+test("two-condition extrema use the first through last data rows below the source title and subtitle", () => {
+  const plan = {
+    profile: "office.spreadsheet@1",
+    filename: "门店结算.xlsx",
+    locale: "zh-CN",
+    sheets: [
+      {
+        name: "汇总", columns: ["最低金额"],
+        rows: [[{ formula: {
+          function: "MIN", source_sheet: "流水", column: 3, start_row: 4, end_row: 6,
+          where: { column: 1, equals: "虹桥", and: { column: 2, equals: "已核" } },
+        } }]],
+      },
+      {
+        name: "流水", title: "门店结算", subtitle: "本月流水", columns: ["门店", "状态", "金额"],
+        rows: [["虹桥", "已核", -204.8], ["青浦", "待核", 0], ["昆山", "已核", null]],
+      },
+    ],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test("same-sheet numeric criteria read a single titled data row above the formula", () => {
+  const plan = {
+    profile: "office.spreadsheet@1",
+    filename: "零额.xlsx",
+    locale: "zh-CN",
+    sheets: [{
+      name: "流水", title: "复核", columns: ["金额", "数量"],
+      rows: [[0, 1], ["合计", { formula: {
+        function: "COUNT", column: 2, start_row: 3, end_row: 3, where: { column: 1, compare: "=", value: 0 },
+      } }]],
+    }],
+  }
+  expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
+})
+
+test("a titled sheet reports the second criterion type at the actual first source row", () => {
+  const result = AuthorOfficeSpreadsheetInput.safeParse({
+    profile: "office.spreadsheet@1",
+    filename: "核算.xlsx",
+    sheets: [{
+      name: "流水", title: "复核", columns: ["金额", "状态"],
+      rows: [[2, 7], [3, "已核"], [{ formula: {
+        function: "SUM", column: 1, start_row: 3, end_row: 3,
+        where: { column: 1, compare: ">", value: 0, and: { column: 2, equals: "已核" } },
+      } }, "合计"]],
+    }],
+  })
+  expect(result).toMatchObject({ success: false, error: { issues: [{
+    code: "custom", path: ["sheets", 0, "rows", 2, 0, "formula", "where", "and"],
+    message: "formula condition range must contain only literal text or blanks",
+  }] } })
+})
+
 const crossSheetPlan = {
   profile: "office.spreadsheet@1",
   filename: "跨表.xlsx",

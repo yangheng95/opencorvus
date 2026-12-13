@@ -741,7 +741,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   最终发布权限仍由 delivery owner 独占。profile registry 是格式、操作、Skill
   resource、runtime、限制和 qualification 的唯一公开目录；当前声明 `office.presentation@1`
   的新 PPTX、`office.document@1` 的新 DOCX 有序段落/原生表格文档和 `office.spreadsheet@1` 的新 XLSX
-  字面值、限定原生汇总公式及同表单元格引用的column/line/scatter图表工作表 authoring，不声明 transform。
+  字面值、结构化聚合、计算表达式及同表单元格引用的原生图表工作表 authoring，不声明 transform。
   普通 read 对当前 profile 目录中三种 Office MIME 的项目文件，在既有路径授权与 executionFiles 下读取，
   单个 filePath 和批量 files 使用相同的文件快照逻辑。files 接受 1–16 个项目内路径字符串或
   带 filePath 的窗口对象，按输入顺序处理文本、目录、图片、PDF 和 Office。metadata.snapshots
@@ -766,8 +766,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   作者、检查与校验共用PPTX累积输出/剩余时间runner；备注读取计入原120秒/80MiB预算。
   最终delivery的notes取自重新校验的同一不可变PPTX，传入既有presentation@1页备注；deliver不接收第二份模型备注。
   独立及图表内嵌XLSX共用一个受限部件清单，包含原生动态数组的xl/metadata编号.xml；
-  XLSX每表可选最多4项原生column/line/scatter图表，分类/数值列均指向同表第2行至end_row，
-  数值列第1行标题命名系列，数据只有当前字面值/原生汇总单元格这一份事实；
+  XLSX 每表原生图表数量受 OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet 约束。图表类型以 SpreadsheetChart 枚举为准。
+  分类和数值系列引用同表 start_row 至 end_row，默认从表头后第一行起。数值来自相应的字面量和公式单元格。
   line按源格行序连接等距文字类别，不声称连续时间轴；时间顺序由真实时间戳含原时区决定源行，原时间戳另保留，host不另排序/改值。
   scatter的category_column为有限字面数值X，value_column为现数值/原生汇总Y，使用两个数值轴和marker点图，原生X间距保留数值差，不推断点间连续变化。
   时间图的UTC/距首事件小时由真实时区输入推导并保留原文/换算说明；host不另计算/排序。
@@ -783,7 +783,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   固定原生HTML渲染尚未正确消费1904基准，故唯一validate在渲染前以同一根事实返回
   WorkArtifactRuntimeError/evidence.code=unsupported_preview_date_system（dateSystem=1904、supportedDateSystem=1900）；
   1904源仍可完整inspect，但不给错误预览发放校验/交付回执。新作者默认1900，DOCX/PPTX不受此限制。
-  同一累计预算/取消下限定每表4图；作者核对实际类型/标题/语言/锚点/源引用及原生数值后才保存附件；scatter同时核对实际marker和series.x。
+  所有图表共用原生累计预算和取消信号。作者核对实际类型、标题、语言、锚点、源引用和原生数值后才保存附件。scatter 同时核对实际 marker 和 series.x。
   共享部件表仅增加实际drawing编号.xml、其关系和drawings/charts/chart编号.xml，
   全部原XML/解压/关系/可执行边界保持，不引入自定义OOXML或备用绘图库。
   元数据仍沿XML实际展开量/UTF-8/DTD与实体、内部关系及可执行内容边界检查，不增加任意部件或外部关系授权。
@@ -862,14 +862,15 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   DOCX profile的唯一作者指导同时考虑当前语言的完整表头字词与值的宽度；翻译后重新分配
   网格或采用简短明确的表头，保留原值/技术标识/精度。作者在可读比例审阅实际表格，
   普通标题词拆为片段时沿现完整新计划修订；Host不另设字体测量门或自动改写网格。
-  XLSX 通过统一8表/12列/40数据行上限、列标题和显式字符串/数字/布尔/空单元格计划写入；
+  XLSX 的工作表、列和数据行上限统一由 OFFICE_SPREADSHEET_PLAN_LIMITS 定义。每表有列标题及显式字符串、数字、布尔和空单元格。
+  title 和 subtitle 各占一行。sheetHeaderRow 决定表头实际行号。结构化聚合的值列和各条件列始终取来源表同一条数据行，按该表实际表头换算。
   列头与数据格复用唯一字面props构造，对开头原文单引号编码原生literal前缀，保留全部原引号；
   公开输入和读回期望仍是原字符串，显式公式/数字/布尔/空位沿原类型合同，不在读回清洗或放宽比较。
-  同一聚合单元格对象可在formula旁声明number_format（0、0.00或0.00;[Red]-0.00;0.00），优先于列格式，省略则继承现列格式；
+  公式单元格对象的 number_format 优先于列格式，省略时继承列格式。
   唯一格式选择器同时服务原生写入和读回，列/单元格共用同一有界格式枚举，原生公式及计算精度保持。
   限定公式格使用{formula:{function:SUM|COUNT|COUNTA|AVERAGE|MIN|MAX,column:一基列号,start_row:Excel行号,end_row:Excel行号}}，
   可选source_sheet精确匹配本计划声明表名（含大小写），省略时选择当前表；数值列、条件列及闭合行区域统一按来源表校验。
-  SUM/COUNT/AVERAGE/MIN/MAX只引用从第2行开始的字面数字/null；COUNTA允许非空文本、有限数字、布尔/null，计入0/false/空格文本，跳过真实空位。
+  SUM/COUNT/AVERAGE/MIN/MAX 只引用来源表数据区内的字面数字或 null。COUNTA 允许非空文本、有限数字、布尔或 null，计入 0、false 和空格文本，跳过真实空位。
   原生writer把空字符串写成空单元格，COUNTA来源中的空字符串返回精确范围错误，不混同Excel空文本身份。
   同表（含显式自身）必须严格在当前格上方，跨表允许汇总顶部引用来源数据行。
   全部表按计划顺序声明，再先写所有表的字面来源、后写全部聚合公式、最后处理布局，支持计划后方来源；
@@ -895,8 +896,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   不代表存在零金额记录，笔数仍由COUNT/COUNTA表达。条件单格的FILTER输入保留范围，N转换仍用单格值。
   只给原生writer无前缀FILTER语义，它自动保存_xlfn._xlws.FILTER、单格数组ref及关联动态元数据；
   host不后处理XML或建立第二种公式身份。条件极值需Excel2021及以上/365的FILTER支持才能客户端重算。
-  不接受任意公式文本、公式链、跨工作簿/外部引用、宏或原始命令，原以=开头文本仍为文本。
-  可选 column_number_formats 与列标题等长，每项 null/0/0.00/0.00;[Red]-0.00;0.00，对数据数字及公式数值结果投影原生 General/整数/两位小数格式。
+  另有显式 expr 计算单元格，按 validateSafeExcelFormula 校验计算函数和引用，支持工作簿内跨表引用及公式格间引用。原生计算与回读验证结果。
+  原以等号开头的字符串仍为文本。跨工作簿、外部引用、宏或原始命令不属于此协议。
+  可选 column_number_formats 与列标题等长，每项为 null 或 OfficeNumberFormat 枚举项，支持数值、百分比、货币与日期等格式。
   三节格式保留正数两位小数、红色带负号的负数及零0.00，格式由同一原生作者写入/读回，预览读取同一源；不改变数值或公式精度。
   可选column_widths同样逐列等长，null沿用原生autofit、有限数字1–80为原生Excel字符宽度；
   唯一作者在autofit之后写显式列宽，再以每表一个原生batch执行有界get，完整核对各列path/width/customWidth及批次顺序/成功状态；

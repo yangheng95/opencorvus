@@ -1278,7 +1278,8 @@ export const AuthorOfficeSpreadsheetInput = z
             return
           }
           for (let sourceRow = formula.start_row; sourceRow <= formula.end_row; sourceRow++) {
-            const literal = source.rows[sourceRow - sourceHeaderRow - 1]?.[formula.column - 1]
+            const dataRow = source.rows[sourceRow - sourceHeaderRow - 1]
+            const literal = dataRow?.[formula.column - 1]
             const validSource =
               formula.function === "COUNTA"
                 ? literal === null ||
@@ -1298,7 +1299,7 @@ export const AuthorOfficeSpreadsheetInput = z
               break
             }
             const invalidMatch = conditions.findIndex((condition) => {
-              const match = source.rows[sourceRow - 2]?.[condition.column - 1]
+              const match = dataRow?.[condition.column - 1]
               return match !== null && typeof match !== ("compare" in condition ? "number" : "string")
             })
             if (invalidMatch >= 0) {
