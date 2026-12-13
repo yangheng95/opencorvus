@@ -86,6 +86,39 @@ export interface SessionEventTimeline {
 
 export type HarnessScorecardVerdict = "sota_healthy" | "needs_attention" | "insufficient_data"
 
+export const REPEAT_CALL_GUARD_METADATA_KEY = "repeat_call_guard" as const
+
+export type RepeatCallGuardAction = "advisory" | "soft_warn" | "hard_break"
+
+export interface RepeatCallGuardTelemetry {
+  readonly action: RepeatCallGuardAction
+  readonly count: number
+  readonly cycle_length: number
+  readonly same_step_count?: number
+}
+
+export function parseRepeatCallGuardTelemetry(value: unknown): RepeatCallGuardTelemetry | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  if (record.action !== "advisory" && record.action !== "soft_warn" && record.action !== "hard_break") {
+    return undefined
+  }
+  if (typeof record.count !== "number" || !Number.isInteger(record.count) || record.count < 1) return undefined
+  if (typeof record.cycle_length !== "number" || !Number.isInteger(record.cycle_length) || record.cycle_length < 1) {
+    return undefined
+  }
+  const sameStepCount =
+    typeof record.same_step_count === "number" && Number.isInteger(record.same_step_count) && record.same_step_count >= 1
+      ? record.same_step_count
+      : undefined
+  return {
+    action: record.action,
+    count: record.count,
+    cycle_length: record.cycle_length,
+    ...(sameStepCount !== undefined ? { same_step_count: sameStepCount } : {}),
+  }
+}
+
 export interface HarnessBenchmarkScorecard {
   readonly sessionID: string
   readonly totalEvents: number
@@ -107,6 +140,15 @@ export interface HarnessBenchmarkScorecard {
   readonly toolErrorRatePct: number
   readonly totalToolDurationMs: number
   readonly ptcScriptCalls: number
+  readonly repeatCallAdvisories: number
+  readonly repeatCallSoftWarnings: number
+  readonly repeatCallHardBreaks: number
+  readonly capabilitySearchCalls: number
+  readonly capabilityToolRevealEvents: number
+  readonly postRevealFollowUpTurns: number
+  readonly postRevealCacheHitRatePct: number | null
+  readonly steadyFollowUpCacheHitRatePct: number | null
+  readonly estimatedRevealCacheLossTokens: number
   readonly microCompactionEvents: number
   readonly microCompactionPartsMasked: number
   readonly microCompactionCharsSaved: number
@@ -483,12 +525,43 @@ export namespace SessionEventLog {
     const timeline = projectTimeline(events)
 
     interface CompletedAssistantSample {
+      readonly refID: string
       readonly promptTokens: number
       readonly cacheReadTokens: number
       readonly cacheWriteTokens: number
     }
     const completedAssistantByRef = new Map<string, CompletedAssistantSample>()
+    const revealAssistantRefIDs = new Set<string>()
+    let lastCompletedAssistantRefID: string | undefined
+    let repeatCallAdvisories = 0
+    let repeatCallSoftWarnings = 0
+    let repeatCallHardBreaks = 0
+    let capabilityToolRevealEvents = 0
+
     for (const event of events) {
+      if (event.kind === "tool_result") {
+        const p = event.payload
+        const guard = parseRepeatCallGuardTelemetry(p.repeat_guard)
+        if (guard?.action === "advisory") {
+          repeatCallAdvisories += 1
+        } else if (guard?.action === "soft_warn" || p.error_kind === "repeated-tool-call-warning") {
+          repeatCallSoftWarnings += 1
+        } else if (guard?.action === "hard_break" || p.error_kind === "repeated-tool-call-hard-break") {
+          repeatCallHardBreaks += 1
+        }
+        if (
+          p.tool === "capability_search" &&
+          p.outcome === "completed" &&
+          typeof p.capability_reveal_tools === "number" &&
+          p.capability_reveal_tools > 0
+        ) {
+          capabilityToolRevealEvents += 1
+          const owningMessageID =
+            typeof p.message_id === "string" && p.message_id.length > 0 ? p.message_id : lastCompletedAssistantRefID
+          if (owningMessageID) revealAssistantRefIDs.add(owningMessageID)
+        }
+        continue
+      }
       if (event.kind !== "assistant_turn") continue
       const p = event.payload
       const tok =
@@ -513,7 +586,9 @@ export namespace SessionEventLog {
         out > 0 ||
         reas > 0
       if (!isCompleted) continue
+      lastCompletedAssistantRefID = event.ref_id
       completedAssistantByRef.set(event.ref_id, {
+        refID: event.ref_id,
         promptTokens,
         cacheReadTokens: cRead,
         cacheWriteTokens: cWrite,
@@ -533,22 +608,54 @@ export namespace SessionEventLog {
     const totalPromptTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens
     const cacheHitRatePct =
       totalPromptTokens > 0 ? Number(((cacheReadTokens / totalPromptTokens) * 100).toFixed(2)) : 0
+    const cacheTelemetryActive = cacheReadTokens > 0 || cacheWriteTokens > 0
 
     let followUpPromptTokens = 0
     let followUpCacheReadTokens = 0
+    let postRevealFollowUpTurns = 0
+    let postRevealPromptTokens = 0
+    let postRevealCacheReadTokens = 0
+    let steadyFollowUpTurns = 0
+    let steadyFollowUpPromptTokens = 0
+    let steadyFollowUpCacheReadTokens = 0
+    let estimatedRevealCacheLossTokens = 0
+
     for (let idx = 1; idx < completedSamples.length; idx += 1) {
-      followUpPromptTokens += completedSamples[idx]!.promptTokens
-      followUpCacheReadTokens += completedSamples[idx]!.cacheReadTokens
+      const prev = completedSamples[idx - 1]!
+      const curr = completedSamples[idx]!
+      followUpPromptTokens += curr.promptTokens
+      followUpCacheReadTokens += curr.cacheReadTokens
+      if (revealAssistantRefIDs.has(prev.refID)) {
+        postRevealFollowUpTurns += 1
+        postRevealPromptTokens += curr.promptTokens
+        postRevealCacheReadTokens += curr.cacheReadTokens
+        if (cacheTelemetryActive && prev.promptTokens > curr.cacheReadTokens) {
+          estimatedRevealCacheLossTokens += prev.promptTokens - curr.cacheReadTokens
+        }
+      } else {
+        steadyFollowUpTurns += 1
+        steadyFollowUpPromptTokens += curr.promptTokens
+        steadyFollowUpCacheReadTokens += curr.cacheReadTokens
+      }
     }
     const followUpCacheHitRatePct =
       followUpPromptTokens > 0
         ? Number(((followUpCacheReadTokens / followUpPromptTokens) * 100).toFixed(2))
         : cacheHitRatePct
+    const postRevealCacheHitRatePct =
+      postRevealFollowUpTurns > 0 && postRevealPromptTokens > 0
+        ? Number(((postRevealCacheReadTokens / postRevealPromptTokens) * 100).toFixed(2))
+        : null
+    const steadyFollowUpCacheHitRatePct =
+      steadyFollowUpTurns > 0 && steadyFollowUpPromptTokens > 0
+        ? Number(((steadyFollowUpCacheReadTokens / steadyFollowUpPromptTokens) * 100).toFixed(2))
+        : null
 
     const toolCalls = timeline.summary.counts.tool_call
     const toolErrorCount = timeline.totals.toolErrorCount
     const toolErrorRatePct = toolCalls > 0 ? Number(((toolErrorCount / toolCalls) * 100).toFixed(2)) : 0
     const ptcScriptCalls = timeline.summary.toolCallCounts["run_script"] ?? 0
+    const capabilitySearchCalls = timeline.summary.toolCallCounts["capability_search"] ?? 0
 
     let microCompactionEvents = 0
     let microCompactionPartsMasked = 0
@@ -577,6 +684,11 @@ export namespace SessionEventLog {
           `Recorded ${timeline.totals.assistantErrorCount} assistant turn error(s); inspect rollout timeline for provider or protocol failures.`,
         )
       }
+      if (repeatCallHardBreaks > 0) {
+        findings.push(
+          `Repeat-call hard circuit breaker tripped ${repeatCallHardBreaks} time(s) (advisories=${repeatCallAdvisories}, soft_warnings=${repeatCallSoftWarnings}); inspect stuck tool loops.`,
+        )
+      }
       if (toolCalls >= 4 && toolErrorRatePct > 25) {
         findings.push(
           `Tool failure rate is ${toolErrorRatePct}% (${toolErrorCount}/${toolCalls}); review tool schemas or sandbox constraints.`,
@@ -587,9 +699,24 @@ export namespace SessionEventLog {
           `First-turn prompt consumed ${firstTurnPromptTokens} tokens (>25,000); verify deferred capability discovery is active.`,
         )
       }
-      if (assistantTurns >= 2 && (cacheReadTokens > 0 || cacheWriteTokens > 0) && followUpCacheHitRatePct < 50) {
+      if (assistantTurns >= 2 && cacheTelemetryActive && followUpCacheHitRatePct < 50) {
         findings.push(
           `Follow-up KV cache hit rate is ${followUpCacheHitRatePct}% (<50%); check for mid-prefix mutations or volatile system[0] drift.`,
+        )
+      }
+      const revealDropPct =
+        steadyFollowUpCacheHitRatePct !== null && postRevealCacheHitRatePct !== null
+          ? steadyFollowUpCacheHitRatePct - postRevealCacheHitRatePct
+          : 0
+      if (
+        postRevealFollowUpTurns > 0 &&
+        cacheTelemetryActive &&
+        (estimatedRevealCacheLossTokens >= 2_000 || revealDropPct >= 20)
+      ) {
+        const steadyNote =
+          steadyFollowUpCacheHitRatePct !== null ? ` vs ${steadyFollowUpCacheHitRatePct}% steady follow-up` : ""
+        findings.push(
+          `capability_search tool-table reveal(s) preceded ${postRevealFollowUpTurns} follow-up turn(s) with ${postRevealCacheHitRatePct ?? 0}% KV cache hit${steadyNote} (estimated ~${estimatedRevealCacheLossTokens} re-prefilled prefix tokens).`,
         )
       }
       if (findings.length > 0) {
@@ -618,6 +745,15 @@ export namespace SessionEventLog {
       toolErrorRatePct,
       totalToolDurationMs: timeline.totals.toolDurationMs,
       ptcScriptCalls,
+      repeatCallAdvisories,
+      repeatCallSoftWarnings,
+      repeatCallHardBreaks,
+      capabilitySearchCalls,
+      capabilityToolRevealEvents,
+      postRevealFollowUpTurns,
+      postRevealCacheHitRatePct,
+      steadyFollowUpCacheHitRatePct,
+      estimatedRevealCacheLossTokens,
       microCompactionEvents,
       microCompactionPartsMasked,
       microCompactionCharsSaved,
@@ -629,6 +765,11 @@ export namespace SessionEventLog {
   }
 
   export function formatHarnessScorecard(scorecard: HarnessBenchmarkScorecard, lineEnding = "\n"): string {
+    const hasRepeatGuard =
+      scorecard.repeatCallAdvisories > 0 ||
+      scorecard.repeatCallSoftWarnings > 0 ||
+      scorecard.repeatCallHardBreaks > 0
+    const hasCapabilityReveal = scorecard.capabilitySearchCalls > 0 || scorecard.capabilityToolRevealEvents > 0
     const lines = [
       `Harness Benchmark Scorecard: ${scorecard.sessionID}`,
       `Verdict: ${scorecard.verdict.toUpperCase()}`,
@@ -637,6 +778,16 @@ export namespace SessionEventLog {
       `KV Cache hit rate: overall=${scorecard.cacheHitRatePct}% | follow_up=${scorecard.followUpCacheHitRatePct}%`,
       `Output tokens: output=${scorecard.outputTokens} | reasoning=${scorecard.reasoningTokens} | cost=$${scorecard.totalCost}`,
       `Tools: calls=${scorecard.toolCalls} | errors=${scorecard.toolErrorCount} (${scorecard.toolErrorRatePct}%) | duration=${scorecard.totalToolDurationMs}ms | ptc_scripts=${scorecard.ptcScriptCalls}`,
+      ...(hasRepeatGuard
+        ? [
+            `Repeat-call guard: advisories=${scorecard.repeatCallAdvisories} | soft_warnings=${scorecard.repeatCallSoftWarnings} | hard_breaks=${scorecard.repeatCallHardBreaks}`,
+          ]
+        : []),
+      ...(hasCapabilityReveal
+        ? [
+            `Capability reveals: searches=${scorecard.capabilitySearchCalls} | tool_table_reveals=${scorecard.capabilityToolRevealEvents} | post_reveal_turns=${scorecard.postRevealFollowUpTurns} (hit=${scorecard.postRevealCacheHitRatePct === null ? "n/a" : `${scorecard.postRevealCacheHitRatePct}%`}, steady=${scorecard.steadyFollowUpCacheHitRatePct === null ? "n/a" : `${scorecard.steadyFollowUpCacheHitRatePct}%`}, est_loss_tokens=${scorecard.estimatedRevealCacheLossTokens})`,
+          ]
+        : []),
       `Context management: micro_compactions=${scorecard.microCompactionEvents} (masked_parts=${scorecard.microCompactionPartsMasked}, chars_saved=${scorecard.microCompactionCharsSaved}) | full_compactions=${scorecard.compactionCheckpoints}`,
       ...(scorecard.findings.length > 0 ? ["Findings:", ...scorecard.findings.map((f) => `  - ${f}`)] : []),
     ]

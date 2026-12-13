@@ -36,7 +36,12 @@ import { copyMessageInteractiveArtifactsInTransaction } from "@/interactive-arti
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
-import { SessionEventLog } from "./event-log"
+import {
+  REPEAT_CALL_GUARD_METADATA_KEY,
+  SessionEventLog,
+  parseRepeatCallGuardTelemetry,
+} from "./event-log"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
@@ -2616,6 +2621,21 @@ export namespace Session {
               Number.isFinite(endMs - startMs)
                 ? Math.max(0, endMs - startMs)
                 : undefined
+            const repeatGuard = parseRepeatCallGuardTelemetry(outcome.metadata?.[REPEAT_CALL_GUARD_METADATA_KEY])
+            let capabilityRevealTools = 0
+            if (part.tool === "capability_search" && outcome.outcome === "completed") {
+              const receipt = outcome.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] as
+                | { activated?: Array<{ requested_ref?: { kind?: unknown } }> }
+                | undefined
+              if (Array.isArray(receipt?.activated)) {
+                for (const entry of receipt.activated) {
+                  const refKind = entry?.requested_ref?.kind
+                  if (refKind === "tool" || refKind === "mcp_tool") {
+                    capabilityRevealTools += 1
+                  }
+                }
+              }
+            }
             SessionEventLog.appendInTransaction(db, {
               sessionID,
               kind: "tool_result",
@@ -2628,6 +2648,8 @@ export namespace Session {
                 outcome: outcome.outcome,
                 ...(outcome.outcome === "completed" && outcome.title ? { title: outcome.title } : {}),
                 ...(outcome.outcome === "failed" && outcome.failure?.kind ? { error_kind: outcome.failure.kind } : {}),
+                ...(repeatGuard ? { repeat_guard: repeatGuard } : {}),
+                ...(capabilityRevealTools > 0 ? { capability_reveal_tools: capabilityRevealTools } : {}),
                 ...(toolDurationMs !== undefined ? { duration_ms: toolDurationMs } : {}),
               },
               timeCreated: time,

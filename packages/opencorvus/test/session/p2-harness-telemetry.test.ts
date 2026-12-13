@@ -1,0 +1,396 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { tool } from "ai"
+import z from "zod"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
+import { Config } from "@/config/config"
+import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
+import { Session } from "@/session"
+import { REPEAT_CALL_GUARD_METADATA_KEY, SessionEventLog } from "@/session/event-log"
+import { Message } from "@/session/message"
+import { SessionProcessor } from "@/session/processor"
+import {
+  analyzePromptCompositionSeries,
+  fingerprintPromptComposition,
+} from "@/session/prompt-composition"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+describe("P2 harness observability: repeat-call guard & capability_search cache loss", () => {
+  test("projects repeat-call advisory and hard-break telemetry from SessionProcessor into SessionEventLog and HarnessBenchmarkScorecard", async () => {
+    const target = { providerID: "p2-repeat-local", modelID: "runner" }
+    let callStep = 0
+    const sseChunk = (id: string, delta: unknown, finish: string | null) =>
+      `data: ${JSON.stringify({
+        id,
+        object: "chat.completion.chunk",
+        created: 1,
+        model: target.modelID,
+        choices: [{ index: 0, delta, finish_reason: finish }],
+        ...(finish ? { usage: { prompt_tokens: 100, completion_tokens: 10, total_tokens: 110 } } : {}),
+      })}\n\n`
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch() {
+        callStep += 1
+        return new Response(
+          sseChunk(
+            `rep-${callStep}`,
+            {
+              role: "assistant",
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `call_probe_${callStep}`,
+                  type: "function",
+                  function: { name: "probe_status", arguments: JSON.stringify({ target: "same" }) },
+                },
+              ],
+            },
+            null,
+          ) +
+            sseChunk(`rep-${callStep}-end`, {}, "tool_calls") +
+            "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        )
+      },
+    })
+
+    try {
+      await using project = await memoryProject("p2-repeat-guard-telemetry")
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({
+            model: `${target.providerID}/${target.modelID}`,
+            enabled_providers: [target.providerID],
+            provider: {
+              [target.providerID]: {
+                name: "Local repeat telemetry transport",
+                npm: "@ai-sdk/openai-compatible",
+                api: `http://127.0.0.1:${server.port}/v1`,
+                models: {
+                  [target.modelID]: {
+                    name: "Runner",
+                    tool_call: true,
+                    modalities: { input: ["text"], output: ["text"] },
+                    limit: { context: 128_000, output: 4_096 },
+                  },
+                },
+              },
+            },
+          })
+
+          const model = await Provider.getModel(target.providerID, target.modelID)
+          const session = await Session.create({ kind: "assistant", title: "Repeat telemetry" })
+          const uid = Identifier.ascending("message")
+          const user = await Session.persistMessage({
+            info: {
+              id: uid,
+              sessionID: session.id,
+              role: "user",
+              author: "user",
+              agent: "coding",
+              model: target,
+              time: { created: Date.now() },
+            },
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: session.id,
+                messageID: uid,
+                type: "text",
+                text: "Check status repeatedly",
+              },
+            ],
+          })
+
+          const toolLoop = SessionProcessor.createToolLoopState(session.id)
+          const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding"))
+          const probeStatus = tool({
+            description: "Read static status.",
+            inputSchema: z.object({ target: z.string() }),
+            execute: async () => ({ title: "Status", output: "unchanged-status", metadata: {} }),
+          })
+
+          // 7 consecutive identical steps:
+          // steps 1-3: allow; steps 4-6: advisory_allow (3 advisories); step 7: hard_break (1 hard break).
+          for (let i = 1; i <= 7; i += 1) {
+            const assistant = await Session.updateMessage({
+              id: Identifier.ascending("message"),
+              sessionID: session.id,
+              role: "assistant",
+              author: "coding",
+              parentID: user.info.id,
+              agent: "coding",
+              modelID: target.modelID,
+              providerID: target.providerID,
+              path: { cwd: project.path, root: project.path },
+              cost: 0,
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              time: { created: Date.now() },
+            })
+            if (assistant.role !== "assistant") throw new Error("Expected assistant")
+            const messages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model)
+            const processor = SessionProcessor.create({
+              assistantMessage: assistant,
+              toolLoop,
+              sessionID: session.id,
+              model,
+              abort: AbortSignal.timeout(30_000),
+            })
+            const disposition = await processor.process({
+              user: user.info as Message.User,
+              sessionID: session.id,
+              model,
+              agentID: "coding",
+              agent,
+              system: [],
+              messages,
+              tools: { probe_status: probeStatus },
+              abort: AbortSignal.timeout(30_000),
+            })
+            if (i === 7) {
+              expect(disposition).toBe("stop")
+            }
+          }
+
+          // Verify ToolPart metadata persisted on advisory (#4) and hard_break (#7).
+          const toolParts = (await Session.messages({ sessionID: session.id }))
+            .flatMap((m) => m.parts)
+            .filter((p): p is Message.ToolPart => p.type === "tool")
+          const call4 = toolParts.find((p) => p.callID === "call_probe_4")
+          const call7 = toolParts.find((p) => p.callID === "call_probe_7")
+          expect(call4?.state.status).toBe("completed")
+          expect(call4?.state.status === "completed" ? call4.state.metadata[REPEAT_CALL_GUARD_METADATA_KEY] : undefined).toEqual({
+            action: "advisory",
+            count: 4,
+            cycle_length: 1,
+          })
+          expect(call7?.state.status).toBe("error")
+          expect(call7?.state.status === "error" ? call7.state.metadata?.[REPEAT_CALL_GUARD_METADATA_KEY] : undefined).toEqual({
+            action: "hard_break",
+            count: 7,
+            cycle_length: 1,
+            same_step_count: 1,
+          })
+
+          // Verify SessionEventLog tool_result events carry repeat_guard with zero extra session_control rows.
+          const events = SessionEventLog.list(session.id)
+          expect(events.filter((e) => e.kind === "session_control")).toHaveLength(0)
+
+          const scorecard = SessionEventLog.evaluateHarnessScorecard(session.id)
+          expect(scorecard.repeatCallAdvisories).toBe(3)
+          expect(scorecard.repeatCallSoftWarnings).toBe(0)
+          expect(scorecard.repeatCallHardBreaks).toBe(1)
+          expect(scorecard.verdict).toBe("needs_attention")
+          expect(scorecard.findings.some((f) => f.includes("Repeat-call hard circuit breaker tripped 1 time(s)"))).toBe(true)
+
+          const formatted = SessionEventLog.formatHarnessScorecard(scorecard)
+          expect(formatted).toContain("Repeat-call guard: advisories=3 | soft_warnings=0 | hard_breaks=1")
+        },
+      })
+    } finally {
+      await server.stop(true)
+    }
+  }, 30_000)
+
+  test("projects capability_search tool reveals into SessionEventLog and isolates post-reveal KV cache loss from steady follow-ups", async () => {
+    await using project = await memoryProject("p2-capability-reveal-cache-loss")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Reveal cache telemetry" })
+        const u1ID = Identifier.ascending("message")
+        const modelRef = { providerID: "anthropic", modelID: "claude-sonnet-4-5" }
+        await Session.persistMessage({
+          info: {
+            id: u1ID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: Date.now() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: u1ID,
+              type: "text",
+              text: "Discover MCP tools then inspect.",
+            },
+          ],
+        })
+
+        const persistAssistantStep = async (input: {
+          tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+          finish: string
+          revealKinds?: Array<"tool" | "mcp_tool" | "skill">
+        }) => {
+          const id = Identifier.ascending("message")
+          const now = Date.now()
+          const baseInfo = {
+            id,
+            sessionID: session.id,
+            parentID: u1ID,
+            role: "assistant" as const,
+            author: "coding",
+            agent: "coding",
+            modelID: modelRef.modelID,
+            providerID: modelRef.providerID,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: now },
+          }
+          await Session.updateMessage(baseInfo)
+          if (input.revealKinds) {
+            const partID = Identifier.ascending("part")
+            await Session.updatePart({
+              id: partID,
+              sessionID: session.id,
+              messageID: id,
+              type: "tool",
+              callID: `call_${partID}`,
+              tool: "capability_search",
+              state: {
+                status: "completed",
+                input: { query: "mcp" },
+                output: "{}",
+                title: "Capability search",
+                metadata: {
+                  [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: {
+                    activated: input.revealKinds.map((kind, idx) => ({
+                      requested_ref: { kind, local_ref: `cap_${idx}` },
+                    })),
+                  },
+                },
+                time: { start: now, end: now + 2 },
+              },
+            })
+          }
+          await Session.updateMessage({
+            ...baseInfo,
+            cost: 0.01,
+            tokens: {
+              total: input.tokens.input + input.tokens.output + input.tokens.cacheRead + input.tokens.cacheWrite,
+              input: input.tokens.input,
+              output: input.tokens.output,
+              reasoning: 0,
+              cache: { read: input.tokens.cacheRead, write: input.tokens.cacheWrite },
+            },
+            finish: input.finish,
+            time: { created: now, completed: now + 5 },
+          })
+          return id
+        }
+
+        // Step 1: initial 10,000-token prefix written to cache; reveals 2 MCP tools (mutates Byte-0 tools table).
+        await persistAssistantStep({
+          tokens: { input: 0, output: 100, cacheRead: 0, cacheWrite: 10_000 },
+          finish: "tool-calls",
+          revealKinds: ["mcp_tool", "mcp_tool"],
+        })
+        // Step 2 (post-reveal): Byte-0 tools table changed -> 0 cache read, 12,000 cache write (10,000 prefix tokens lost).
+        await persistAssistantStep({
+          tokens: { input: 0, output: 120, cacheRead: 0, cacheWrite: 12_000 },
+          finish: "tool-calls",
+          // Skill-only reveal must NOT count as a Byte-0 provider tool-table mutation.
+          revealKinds: ["skill"],
+        })
+        // Step 3 (steady follow-up after skill-only reveal): 12,000/13,000 cache hit (92.31%).
+        await persistAssistantStep({
+          tokens: { input: 1_000, output: 150, cacheRead: 12_000, cacheWrite: 0 },
+          finish: "stop",
+        })
+
+        const scorecard = SessionEventLog.evaluateHarnessScorecard(session.id)
+        expect(scorecard.capabilitySearchCalls).toBe(2)
+        expect(scorecard.capabilityToolRevealEvents).toBe(1)
+        expect(scorecard.postRevealFollowUpTurns).toBe(1)
+        expect(scorecard.postRevealCacheHitRatePct).toBe(0)
+        expect(scorecard.steadyFollowUpCacheHitRatePct).toBe(92.31)
+        expect(scorecard.estimatedRevealCacheLossTokens).toBe(10_000)
+        expect(scorecard.findings.some((f) => f.includes("capability_search tool-table reveal(s)"))).toBe(true)
+
+        const formatted = SessionEventLog.formatHarnessScorecard(scorecard)
+        expect(formatted).toContain(
+          "Capability reveals: searches=2 | tool_table_reveals=1 | post_reveal_turns=1 (hit=0%, steady=92.31%, est_loss_tokens=10000)",
+        )
+      },
+    })
+  }, 30_000)
+
+  test("analyzePromptCompositionSeries separates Byte-0 tool-table divergences from system drift and append-only growth", () => {
+    const baseSystem = ["STATIC_SYSTEM_PREFIX ".repeat(400)]
+    const msg1 = { role: "user", content: "Inspect repository" }
+    const msg2 = { role: "assistant", content: "Searching capability..." }
+    const msg3 = { role: "tool", content: "Revealed mcp_github_list_prs" }
+    const msg4 = { role: "assistant", content: "Listing PRs..." }
+    const baseTools = [
+      { name: "read", text: '{"type":"object","properties":{"path":{"type":"string"}}}' },
+      { name: "capability_search", text: '{"type":"object","properties":{"query":{"type":"string"}}}' },
+    ]
+    const expandedTools = [
+      ...baseTools,
+      { name: "mcp_github_list_prs", text: '{"type":"object","properties":{"repo":{"type":"string"}}}' },
+    ]
+
+    const s1 = fingerprintPromptComposition({ system: baseSystem, messages: [msg1], toolPayloads: baseTools })
+    // Healthy append-only growth with identical tools & system.
+    const s2 = fingerprintPromptComposition({ system: baseSystem, messages: [msg1, msg2], toolPayloads: baseTools })
+    // Byte-0 tool-table mutation right after capability_search reveal.
+    const s3 = fingerprintPromptComposition({
+      system: baseSystem,
+      messages: [msg1, msg2, msg3],
+      toolPayloads: expandedTools,
+    })
+    // Steady append-only turn after tool-table settles.
+    const s4 = fingerprintPromptComposition({
+      system: baseSystem,
+      messages: [msg1, msg2, msg3, msg4],
+      toolPayloads: expandedTools,
+    })
+    // Hypothetical system[0] drift.
+    const s5 = fingerprintPromptComposition({
+      system: ["MUTATED_SYSTEM_PREFIX ".repeat(400)],
+      messages: [msg1, msg2, msg3, msg4],
+      toolPayloads: expandedTools,
+    })
+
+    const report = analyzePromptCompositionSeries([
+      { fingerprint: s1, usage: { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 8_000 } },
+      { fingerprint: s2, usage: { inputTokens: 200, cacheReadTokens: 8_000, cacheWriteTokens: 0 } },
+      { fingerprint: s3, usage: { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 9_500 } },
+      { fingerprint: s4, usage: { inputTokens: 300, cacheReadTokens: 9_500, cacheWriteTokens: 0 } },
+      { fingerprint: s5, usage: { inputTokens: 0, cacheReadTokens: 500, cacheWriteTokens: 9_300 } },
+    ])
+
+    expect(report.comparableTransitions).toBe(4)
+    expect(report.appendOnlyTransitions).toBe(2)
+    expect(report.toolTableDivergences).toBe(1)
+    expect(report.systemDivergences).toBe(1)
+    expect(report.messagePrefixDivergences).toBe(0)
+    expect(report.estimatedToolTableLostPrefixTokens).toBe(s2.totalTokensEst)
+    expect(report.observedToolTableCacheLossTokens).toBe(8_200)
+
+    const revealTransition = report.transitions[1]!
+    expect(revealTransition.firstDivergentKind).toBe("tools")
+    expect(revealTransition.firstDivergentLabel).toBe("tools")
+    expect(revealTransition.addedToolNames).toEqual(["mcp_github_list_prs"])
+    expect(revealTransition.removedToolNames).toEqual([])
+    expect(revealTransition.observedCacheHitRatePct).toBe(0)
+    expect(revealTransition.observedCacheLossTokens).toBe(8_200)
+  })
+})

@@ -1,7 +1,7 @@
 # Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）
 
 - **日期**：2026-12-13
-- **状态**：所有 P0/P1 项已完成并推送（P1-1 `fcfc084c8`、P0-1 `ab797d816`、P0-2 `ea6639cd7`、P1-2 已完成；P2 待测量后排期）
+- **状态**：已完成（P1-1 `fcfc084c8`、P0-1 `ab797d816`、P0-2 `ea6639cd7`、P1-2 `c13ae2248` 与 P2 观测/量化基线均已完成）
 - **关联规格与当前架构**：
   - [SOTA Harness 第三阶段（Wave 3）](2026-12-13-sota-wave3-harness-ergonomics-p0-overhaul.md)
   - [SOTA Harness 第四阶段（Wave 4，并行实施中）](2026-12-13-sota-wave4-streaming-reads-profiles-calendar-overhaul.md)
@@ -225,10 +225,31 @@ Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后�
 5. **文档与正向契约测试**：
    - 更新 `specs/current/architecture/06-provider.md`；更新 `test/runtime/agent-loop.test.ts`；新增 `test/session/structured-output-enforcement.test.ts` 覆盖：多步先查后结构化、纯文本提前停止经强制 `toolChoice` 恢复且 Byte-0 工具表不变、非法参数校验错误后恢复、`retryCount` 耗尽或 `retryCount: 0` 返回明确 `StructuredOutputPayloadError`、以及 DeepSeek/Kimi/Zhipu 思考模式冲突处理。
 
-## 6. P2（待测量后排期）
+## 6. P2：重复调用硬熔断观测与 `capability_search` 工具表缓存损失量化
 
-- #5 硬熔断：P0-1 让提醒真正可见后，统计硬熔断触发率，再决定是否只保留成本上限。
-- #7 工具表变化：用 `prompt-composition` 指纹统计揭示前后的缓存命中损失，再决定是否采用服务端延迟加载（如 Anthropic `defer_loading`）。
+### 6.1 现状与证据
+
+1. **#5 重复调用保护缺少可聚合遥测**：`src/session/processor.ts:2231-2345` 在 `advisory`、`soft_warn`、`hard_break` 时只写 `log.warn`；`tool_result` 事件已有 `error_kind`（`repeated-tool-call-warning` / `repeated-tool-call-hard-break`），但 P0-1 的 `advisory` 未写入 `ToolPart` 元数据与 `SessionEventLog`，`HarnessBenchmarkScorecard`（`src/session/event-log.ts:89-117,478-629`）完全看不到三层保护的触发与自愈比例。
+2. **#7 `capability_search` 工具表变更缺少 KV Cache 损失量化**：
+   - `src/session/prompt-composition.ts:136-146` 已对 `tools` / `system` / `message` 分块计算指纹，但 `src/session/llm.ts:356-393` 仅在 `AgentTrace.isEnabled() && taskID` 时记录单步指纹，缺少按会话序列统计 `firstDivergentLabel === "tools"` 导致的前缀失效与实测缓存损失。
+   - `SessionEventLog` 的 `tool_result` 事件未投影 `capability_search` 实际激活的 Provider 工具数（区分 `tool`/`mcp_tool` 变更与仅揭示 `skill`），`HarnessBenchmarkScorecard` 无法将“工具表揭示后下一步”的缓存命中率与“稳态后续步”分开量化。
+3. **服务端 `defer_loading` 可行性核对（已查 Anthropic / OpenAI 官方文档与本地 SDK）**：
+   - Anthropic Messages API（`@ai-sdk/anthropic` `deferLoading` + `tool_search_tool_bm25_20251119` / `tool_reference`）与 OpenAI Responses API（`@ai-sdk/openai` `gpt-5.4+` `defer_loading` + `tool_search`）均通过把完整目录前置声明为 `defer_loading: true` 并在对话尾以 `tool_reference` 内联展开，避免改写顶层 `tools` 数组而保护 KV Cache。
+   - **局限**：DeepSeek、Google Gemini、Bedrock 非 Claude 模型、OpenRouter、Kimi、Zhipu 均无服务端 `defer_loading`；Anthropic 禁止在 `defer_loading: true` 工具上挂 `cache_control`，且仍需首轮提交完整延迟工具清单，无法覆盖尚未懒连接的 MCP（Model Context Protocol，模型上下文协议）服务器或技能（`skill` / `mission_skill`）。因此现阶段不得盲目替换 `capability_search`，必须先落盘零额外开销的精确缓存损失计量，再用真实数据决定是否仅对 Anthropic / OpenAI Responses 启用可选优化。
+
+### 6.2 落盘方案
+
+1. **`src/session/processor.ts` & `src/session/index.ts`（零新增事件行投影）**：
+   - 导出 `REPEAT_CALL_GUARD_METADATA_KEY = "repeat_call_guard"`；在 `advisory`（完成与失败路径）、`soft_warn`、`hard_break` 持久化 `ToolPart` 元数据时附带 `{ action, count, cycle_length, same_step_count? }`。
+   - 在 `updatePartRow` 既有 `SessionEventLog.appendInTransaction(..., { kind: "tool_result" })` 写入点同步投影：`repeat_guard`（若有）与 `capability_search` 实际激活的 Provider 工具数 `capability_reveal_tools`（仅统计 `tool` / `mcp_tool`，不含 `skill`）。不增加任何额外 `SessionEventLog` 行，保持既有事件序列契约。
+2. **`src/session/event-log.ts`（`HarnessBenchmarkScorecard` 确定性计量）**：
+   - 扩展 `HarnessBenchmarkScorecard` 与 `formatHarnessScorecard`：
+     - 重复调用保护：`repeatCallAdvisories`、`repeatCallSoftWarnings`、`repeatCallHardBreaks`（兼容旧日志的 `error_kind`），并在 `repeatCallHardBreaks > 0` 时输出诊断 `finding`。
+     - `capability_search` 缓存影响：`capabilitySearchCalls`、`capabilityToolRevealEvents`、`postRevealFollowUpTurns`、`postRevealCacheHitRatePct`、`steadyFollowUpCacheHitRatePct`、`estimatedRevealCacheLossTokens`（仅在会话存在真实缓存上报时按 `max(0, prevPromptTokens - currCacheReadTokens)` 统计），并在揭示后缓存命中显著下降（≥20 个百分点）或重算前缀 ≥2,000 tokens 时输出诊断 `finding`。
+3. **`src/session/prompt-composition.ts`（纯序列分析器）**：
+   - 新增 `analyzePromptCompositionSeries(samples)`，基于 `comparePromptComposition` 单源聚合多步请求的 `appendOnlyTransitions`、`toolTableDivergences`、`systemDivergences`、`messagePrefixDivergences`、`estimatedToolTableLostPrefixTokens`、`observedToolTableCacheLossTokens` 及逐跳新增/移除工具列表。
+4. **文档与正向契约测试**：
+   - 更新 `specs/current/architecture/03-control.md` 与 `06-provider.md`；新增 `test/session/p2-harness-telemetry.test.ts` 验证重复调用三层投影、`capability_search` 揭示缓存损失精确分账以及 `analyzePromptCompositionSeries` 序列归因。
 
 ---
 
@@ -253,3 +274,7 @@ Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后�
   - 代码：`src/runtime/turn-budget.ts` 将 `STRUCTURED_OUTPUT_DESCRIPTION` 改为必选约束、实现 `structuredOutputToolChoice(format, { force })` 与结构化强制续步纯函数契约（复用 `Message.StructuredOutputPayloadError`）；`src/provider/transform.ts` 在 `optionsForToolRequest` 中为强制 `toolChoice` 扩展 DeepSeek 推理模型与 Zhipu/ZAI 的 `thinking: { type: "disabled" }`（延续既有 DashScope Kimi 处理，避免 HTTP 400）；`src/runtime/agent-loop.ts` 在 `isLastStep` 与 `forceStructuredOutput` 恢复步保持 Byte-0 `prepared.tools` 原样不变并通过 `toolChoice` 锁至 `StructuredOutput`；`src/session/loop.ts` 与 `src/session/processor.ts` 接入 `evaluateStructuredOutputContract`（按 `format.retryCount` 持久化可见 `author: "orchestrator"`、`kind: "control"` 续步控制消息并重绑回复回调）以及重试耗尽/`retryCount: 0` 时的原子 `StructuredOutputPayloadError`（`finish: "error"`）与 `Session.Event.Error` 发布。
   - 验证：`test/session/structured-output-enforcement.test.ts` 4/4、`test/runtime/agent-loop.test.ts` 5/5、`test/capability/structured-output-base-budget.test.ts` 2/2、`test/harness-deep-hardening.test.ts` 6/6、`test/provider-tool-literal-schema.test.ts` 10/10、`test/provider-tool-null-values.test.ts` 15/15；`packages/opencorvus` `tsc --noEmit` 0 错误；`check:module-topology`、`check:architecture-index`、`docs:check`、`check:dead-code` 均通过。
   - 架构文档：`specs/current/architecture/06-provider.md` 同步更新末步 Byte-0 工具表不变性与 `StructuredOutput` 强制/错误契约。
+- 2026-12-13：P2 完成（重复调用三层保护遥测、`capability_search` 工具表揭示 KV Cache 损失计量与 `prompt-composition` 序列分析器，以及 Anthropic/OpenAI `defer_loading` 可行性边界评估）。
+  - 代码：`src/session/event-log.ts` 导出 `REPEAT_CALL_GUARD_METADATA_KEY` 与 `parseRepeatCallGuardTelemetry`，并扩展 `HarnessBenchmarkScorecard` / `evaluateHarnessScorecard` / `formatHarnessScorecard` 统计 `repeatCallAdvisories` / `repeatCallSoftWarnings` / `repeatCallHardBreaks` 及 `capabilitySearchCalls` / `capabilityToolRevealEvents` / `postRevealFollowUpTurns` / `postRevealCacheHitRatePct` / `steadyFollowUpCacheHitRatePct` / `estimatedRevealCacheLossTokens`（自动输出硬熔断与缓存损失 `findings`）；`src/session/processor.ts` 在 `advisory` / `soft_warn` / `hard_break` 持久化 `ToolPart` 元数据中记录 `repeat_call_guard`；`src/session/index.ts` 在既有 `tool_result` 事件中零新增行投影 `repeat_guard` 与 `capability_reveal_tools`（仅计 `tool` / `mcp_tool`，不含仅技能揭示）；`src/session/prompt-composition.ts` 新增纯序列分析器 `analyzePromptCompositionSeries`。
+  - 验证：`test/session/p2-harness-telemetry.test.ts` 3/3、`test/session-repeated-tool-call-loop.test.ts` 27/27、`test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts` 7/7、`test/prompt-composition-fingerprint.test.ts` 10/10、`test/sota-harness-alignment.test.ts` 7/7；`packages/opencorvus` `tsc --noEmit` 0 错误；`check:module-topology`、`check:architecture-index`、`docs:check`、`check:dead-code` 均通过。
+  - 架构文档：`specs/current/architecture/03-control.md` 与 `specs/current/architecture/06-provider.md` 同步记录重复调用三层遥测与 `capability_search` 揭示缓存损失量化契约。

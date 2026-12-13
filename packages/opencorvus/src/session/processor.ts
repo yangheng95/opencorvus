@@ -72,6 +72,7 @@ import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
 import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
+import { REPEAT_CALL_GUARD_METADATA_KEY, type RepeatCallGuardTelemetry } from "./event-log"
 import { SessionRuntimeContext } from "./runtime-context"
 import { requiresSettledSiblings, toolExecutionModeOf, toolRepeatCallPolicyOf } from "@/tool/execution-mode"
 
@@ -1346,6 +1347,8 @@ export namespace SessionProcessor {
               signal?: AbortSignal
               /** Runtime reminder persisted with the failure so every reader sees the same text. */
               reminder?: string
+              /** Optional structured outcome metadata (e.g. repeat-call guard telemetry). */
+              metadata?: Record<string, unknown>
             }): Promise<boolean> => {
               let accepted = false
               await withToolPartLock(errorInput.toolCallId, async () => {
@@ -1379,6 +1382,7 @@ export namespace SessionProcessor {
                         status: "error" as const,
                         input: resolvedInput,
                         failure,
+                        ...(errorInput.metadata ? { metadata: errorInput.metadata } : {}),
                         time: completedToolTime(toolStartTime(match)),
                       },
                     }
@@ -2208,6 +2212,7 @@ export namespace SessionProcessor {
               const completions = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordCompletion"]>>()
               const failures = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordFailure"]>>()
               const settlements = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordSettlementTime"]>>()
+              const guardDecisions = new Map<CollectedToolCall, RepeatedToolCallDecision>()
               let calendarRecordedThisStep = false
               let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
@@ -2228,6 +2233,7 @@ export namespace SessionProcessor {
                       definition as object,
                       streamInput.user?.id ?? input.assistantMessage.parentID,
                     )
+                    guardDecisions.set(call, doomLoop)
                     if (doomLoop.action === "soft_warn") {
                       log.warn("repeated identical tool call soft warning", {
                         sessionID: input.sessionID,
@@ -2264,6 +2270,7 @@ export namespace SessionProcessor {
                     // The unchanged-result reminder is part of the persisted Tool result,
                     // so the UI, later steps and compaction all read the same text.
                     const advisory = completions.get(call)?.(output)
+                    const guardDecision = guardDecisions.get(call)
                     if (advisory) {
                       log.warn("repeated identical tool call advisory", {
                         sessionID: input.sessionID,
@@ -2273,6 +2280,17 @@ export namespace SessionProcessor {
                     }
                     let persistedOutput = advisory ? withSystemReminder(output.output, advisory) : output.output
                     let persistedMetadata = output.metadata
+                    if (advisory && guardDecision) {
+                      const guardTelemetry: RepeatCallGuardTelemetry = {
+                        action: "advisory",
+                        count: guardDecision.count,
+                        cycle_length: guardDecision.cycleLength,
+                      }
+                      persistedMetadata = {
+                        ...persistedMetadata,
+                        [REPEAT_CALL_GUARD_METADATA_KEY]: guardTelemetry,
+                      }
+                    }
                     // If a long-running tool crossed midnight without a new user message,
                     // persist the date update once on this settled ToolPart so UI, later
                     // steps, and compaction share one append-only record.
@@ -2286,7 +2304,7 @@ export namespace SessionProcessor {
                           ? `${persistedOutput}\n\n${calendarUpdate.text}`
                           : calendarUpdate.text
                         persistedMetadata = {
-                          ...output.metadata,
+                          ...persistedMetadata,
                           [RUNTIME_CONTEXT_METADATA_KEY]: calendarUpdate.metadata,
                         }
                       }
@@ -2316,6 +2334,7 @@ export namespace SessionProcessor {
                   },
                   onError: async (call, error) => {
                     const failureRecorder = failures.get(call)
+                    const guardDecision = guardDecisions.get(call)
                     let advisory: string | undefined
                     if (failureRecorder) {
                       advisory = failureRecorder(error)
@@ -2329,6 +2348,36 @@ export namespace SessionProcessor {
                     } else {
                       settlements.get(call)?.()
                     }
+                    let errorMetadata: Record<string, unknown> | undefined
+                    if (guardDecision) {
+                      if (error instanceof RepeatedToolCallSoftWarningError) {
+                        errorMetadata = {
+                          [REPEAT_CALL_GUARD_METADATA_KEY]: {
+                            action: "soft_warn",
+                            count: guardDecision.count,
+                            cycle_length: guardDecision.cycleLength,
+                            same_step_count: guardDecision.sameStepCount,
+                          } satisfies RepeatCallGuardTelemetry,
+                        }
+                      } else if (error instanceof RepeatedToolCallHardBreakerError) {
+                        errorMetadata = {
+                          [REPEAT_CALL_GUARD_METADATA_KEY]: {
+                            action: "hard_break",
+                            count: guardDecision.count,
+                            cycle_length: guardDecision.cycleLength,
+                            same_step_count: guardDecision.sameStepCount,
+                          } satisfies RepeatCallGuardTelemetry,
+                        }
+                      } else if (advisory) {
+                        errorMetadata = {
+                          [REPEAT_CALL_GUARD_METADATA_KEY]: {
+                            action: "advisory",
+                            count: guardDecision.count,
+                            cycle_length: guardDecision.cycleLength,
+                          } satisfies RepeatCallGuardTelemetry,
+                        }
+                      }
+                    }
                     await persistToolCallError({
                       toolCallId: call.toolCallId,
                       toolName: call.toolName,
@@ -2336,6 +2385,7 @@ export namespace SessionProcessor {
                       error,
                       classification: "tool-execution",
                       ...(advisory ? { reminder: advisory } : {}),
+                      ...(errorMetadata ? { metadata: errorMetadata } : {}),
                     })
                     const fatal = error instanceof Error && error.name === "McpCatalogBindingStaleError"
                     if (!advisory) return fatal ? { fatal } : undefined

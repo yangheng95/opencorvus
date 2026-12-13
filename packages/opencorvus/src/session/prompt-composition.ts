@@ -258,3 +258,131 @@ export function toolPayloadTexts(tools: Record<string, AITool>): Array<{ name: s
     return { name, text: [description, schemaText].join("") }
   })
 }
+
+export interface PromptCompositionUsageSample {
+  readonly inputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+}
+
+export interface PromptCompositionSeriesSample {
+  readonly fingerprint: PromptCompositionFingerprint
+  readonly usage?: PromptCompositionUsageSample
+}
+
+export interface PromptCompositionTransition {
+  readonly index: number
+  readonly firstDivergentLabel: string | null
+  readonly firstDivergentKind: PromptBlockFingerprint["kind"] | null
+  readonly appendOnly: boolean
+  readonly addedToolNames: readonly string[]
+  readonly removedToolNames: readonly string[]
+  readonly invalidatedPrefixTokensEst: number
+  readonly observedCacheHitRatePct: number | null
+  readonly observedCacheLossTokens: number | null
+}
+
+export interface PromptCompositionSeriesReport {
+  readonly comparableTransitions: number
+  readonly appendOnlyTransitions: number
+  readonly toolTableDivergences: number
+  readonly systemDivergences: number
+  readonly messagePrefixDivergences: number
+  readonly estimatedToolTableLostPrefixTokens: number
+  readonly observedToolTableCacheLossTokens: number
+  readonly transitions: readonly PromptCompositionTransition[]
+}
+
+/**
+ * Aggregate consecutive `PromptCompositionFingerprint` snapshots (optionally paired
+ * with Provider token usage) to quantify Byte-0 `tools` table mutations (e.g.
+ * `capability_search` reveals) separately from `system` or `message` prefix drift.
+ */
+export function analyzePromptCompositionSeries(
+  samples: readonly PromptCompositionSeriesSample[],
+): PromptCompositionSeriesReport {
+  const transitions: PromptCompositionTransition[] = []
+  let appendOnlyTransitions = 0
+  let toolTableDivergences = 0
+  let systemDivergences = 0
+  let messagePrefixDivergences = 0
+  let estimatedToolTableLostPrefixTokens = 0
+  let observedToolTableCacheLossTokens = 0
+
+  const promptTokensOf = (usage: PromptCompositionUsageSample | undefined) =>
+    usage ? usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens : 0
+
+  for (let index = 1; index < samples.length; index += 1) {
+    const prev = samples[index - 1]!
+    const curr = samples[index]!
+    const divergence = comparePromptComposition(prev.fingerprint, curr.fingerprint)
+    const firstBlock =
+      divergence.firstDivergentIndex < curr.fingerprint.blocks.length
+        ? curr.fingerprint.blocks[divergence.firstDivergentIndex]
+        : divergence.firstDivergentIndex < prev.fingerprint.blocks.length
+          ? prev.fingerprint.blocks[divergence.firstDivergentIndex]
+          : undefined
+    const firstDivergentKind = firstBlock?.kind ?? null
+    const prevTools = new Set(prev.fingerprint.toolNames)
+    const currTools = new Set(curr.fingerprint.toolNames)
+    const addedToolNames = curr.fingerprint.toolNames.filter((name) => !prevTools.has(name))
+    const removedToolNames = prev.fingerprint.toolNames.filter((name) => !currTools.has(name))
+    const invalidatedPrefixTokensEst = divergence.appendOnly
+      ? 0
+      : Math.max(0, prev.fingerprint.totalTokensEst - divergence.stablePrefixTokensEst)
+
+    const prevPromptTokens = promptTokensOf(prev.usage)
+    const currPromptTokens = promptTokensOf(curr.usage)
+    const hasObservedCache =
+      curr.usage !== undefined &&
+      currPromptTokens > 0 &&
+      (curr.usage.cacheReadTokens > 0 ||
+        curr.usage.cacheWriteTokens > 0 ||
+        (prev.usage !== undefined && (prev.usage.cacheReadTokens > 0 || prev.usage.cacheWriteTokens > 0)))
+    const observedCacheHitRatePct =
+      hasObservedCache && curr.usage
+        ? Number(((curr.usage.cacheReadTokens / currPromptTokens) * 100).toFixed(2))
+        : null
+    const observedCacheLossTokens =
+      hasObservedCache && curr.usage && prevPromptTokens > 0
+        ? Math.max(0, prevPromptTokens - curr.usage.cacheReadTokens)
+        : null
+
+    if (divergence.appendOnly) {
+      appendOnlyTransitions += 1
+    } else if (firstDivergentKind === "tools") {
+      toolTableDivergences += 1
+      estimatedToolTableLostPrefixTokens += invalidatedPrefixTokensEst
+      if (observedCacheLossTokens !== null) {
+        observedToolTableCacheLossTokens += observedCacheLossTokens
+      }
+    } else if (firstDivergentKind === "system") {
+      systemDivergences += 1
+    } else if (firstDivergentKind === "message") {
+      messagePrefixDivergences += 1
+    }
+
+    transitions.push({
+      index,
+      firstDivergentLabel: divergence.firstDivergentLabel,
+      firstDivergentKind,
+      appendOnly: divergence.appendOnly,
+      addedToolNames,
+      removedToolNames,
+      invalidatedPrefixTokensEst,
+      observedCacheHitRatePct,
+      observedCacheLossTokens,
+    })
+  }
+
+  return {
+    comparableTransitions: transitions.length,
+    appendOnlyTransitions,
+    toolTableDivergences,
+    systemDivergences,
+    messagePrefixDivergences,
+    estimatedToolTableLostPrefixTokens,
+    observedToolTableCacheLossTokens,
+    transitions,
+  }
+}
