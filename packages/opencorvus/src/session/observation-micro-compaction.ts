@@ -1,6 +1,7 @@
+import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import type { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
-import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import type { Provider } from "@/provider/provider"
 import { Log } from "@/util/log"
 import { Token } from "@/util/token"
@@ -8,14 +9,25 @@ import { ContextBudget } from "./context-budget"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
 import type { Message } from "./message"
 import { ToolContextPruning } from "./tool-context-pruning"
+import { toolResultControl } from "./tool-result-control"
 
 const log = Log.create({ service: "session.observation-micro-compaction" })
 
-const NON_EPHEMERAL_INSTRUCTION_TOOLS = new Set<string>([
+const NON_EPHEMERAL_TOOL_NAMES = new Set<string>([
   "skill",
   "mission_skill",
   "todo",
   "capability_search",
+  "question",
+  "create_continuous_goal",
+  "get_continuous_goal",
+  "update_continuous_goal",
+  "mission_state",
+  "memory",
+  "request_orchestrator_decision",
+  "wait",
+  "panel_complete_mission",
+  "panel_block_mission",
 ])
 
 export namespace SessionObservationMicroCompactor {
@@ -38,9 +50,26 @@ export namespace SessionObservationMicroCompactor {
     readonly cutoffMessageID?: string
   }
 
-  export function isMicroCompactableObservationTool(toolName: string, args: unknown): boolean {
-    if (NON_EPHEMERAL_INSTRUCTION_TOOLS.has(toolName)) return false
-    return isWorkspaceReadOnlyBuiltin(toolName, args)
+  /**
+   * Determine whether a completed tool observation can be micro-compacted when
+   * cold (outside the protected recent tail). Decoupled from Git-snapshot
+   * read-only classification so large ephemeral `bash`, `process`, MCP,
+   * `run_script`, file-mutation, and browser/computer outputs are folded while
+   * instruction, planning, capability-discovery, and control-plane tools stay
+   * intact.
+   */
+  export function isMicroCompactableObservationTool(toolName: string, _args?: unknown): boolean {
+    const normalized = toolName.trim()
+    if (!normalized) return false
+    return !NON_EPHEMERAL_TOOL_NAMES.has(normalized)
+  }
+
+  function hasProtectedObservationMetadata(metadata: Record<string, unknown> | undefined): boolean {
+    if (!metadata) return false
+    if (metadata[RUNTIME_CONTEXT_METADATA_KEY] !== undefined) return true
+    if (metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] !== undefined) return true
+    if (toolResultControl(metadata) !== undefined) return true
+    return false
   }
 
   export function loadLatchedReceiptsFromEvents(
@@ -247,6 +276,7 @@ export namespace SessionObservationMicroCompactor {
             if (part.state.status !== "completed") continue
             if (part.contextPruning || latchedReceipts.has(part.id)) continue
             if (part.metadata?.origin === "mcp-app") continue
+            if (hasProtectedObservationMetadata(part.state.metadata)) continue
             if (!isMicroCompactableObservationTool(part.tool, part.state.input)) continue
 
             const charsBefore = Array.from(part.state.output).length

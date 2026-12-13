@@ -12,6 +12,7 @@ import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 
 const SKILL_SURFACE_BASELINE_CONTROL_KIND = "skill_surface_baseline" as const
+const RUNTIME_CONTEXT_UPDATES_METADATA_KEY = "runtime_context_updates" as const
 
 function utcOffset(now: Date): string {
   const min = -now.getTimezoneOffset()
@@ -184,6 +185,53 @@ export namespace SessionRuntimeContext {
   export function readMetadata(metadata: Record<string, unknown> | undefined): RuntimeContextMetadata | undefined {
     const parsed = RuntimeContextMetadataSchema.safeParse(metadata?.[RUNTIME_CONTEXT_METADATA_KEY])
     return parsed.success ? parsed.data : undefined
+  }
+
+  export function readAllMetadata(metadata: Record<string, unknown> | undefined): RuntimeContextMetadata[] {
+    if (!metadata) return []
+    const items: RuntimeContextMetadata[] = []
+    const primary = readMetadata(metadata)
+    if (primary) items.push(primary)
+    const rawExtra = metadata[RUNTIME_CONTEXT_UPDATES_METADATA_KEY]
+    if (Array.isArray(rawExtra)) {
+      for (const candidate of rawExtra) {
+        const parsed = RuntimeContextMetadataSchema.safeParse(candidate)
+        if (parsed.success) items.push(parsed.data)
+      }
+    }
+    return items
+  }
+
+  /**
+   * Attach a persisted `RuntimeContextMetadata` record onto a ToolPart's
+   * metadata without overwriting an earlier runtime context record emitted in
+   * the same settled ToolPart (for example when a midnight calendar rollover
+   * and a skill catalog refresh happen in the same tool step). Calendar records
+   * always remain in the primary `runtime_context` key so SQL calendar lookups
+   * stay single-key and fast.
+   */
+  export function attachToolMetadata(
+    metadata: Record<string, unknown> | undefined,
+    entry: RuntimeContextMetadata,
+  ): Record<string, unknown> {
+    const next: Record<string, unknown> = { ...(metadata ?? {}) }
+    const existingPrimary = readMetadata(next)
+    if (!existingPrimary) {
+      next[RUNTIME_CONTEXT_METADATA_KEY] = entry
+      return next
+    }
+    const existingExtras = Array.isArray(next[RUNTIME_CONTEXT_UPDATES_METADATA_KEY])
+      ? (next[RUNTIME_CONTEXT_UPDATES_METADATA_KEY] as unknown[]).filter(
+          (item) => RuntimeContextMetadataSchema.safeParse(item).success,
+        )
+      : []
+    if (entry.kind === "calendar" && existingPrimary.kind !== "calendar") {
+      next[RUNTIME_CONTEXT_METADATA_KEY] = entry
+      next[RUNTIME_CONTEXT_UPDATES_METADATA_KEY] = [...existingExtras, existingPrimary]
+      return next
+    }
+    next[RUNTIME_CONTEXT_UPDATES_METADATA_KEY] = [...existingExtras, entry]
+    return next
   }
 
   export function buildContextPart(input: {
@@ -477,20 +525,22 @@ export namespace SessionRuntimeContext {
       for (let pi = msg.parts.length - 1; pi >= 0; pi--) {
         const part = msg.parts[pi]!
         if (part.type === "text") {
-          const meta = readMetadata(part.metadata)
-          if (meta?.kind === "skills_catalog") {
-            const parsed = parseSkillCatalogSnapshot(meta.snapshot)
-            if (parsed && parsed.toolID === input.toolID) {
-              return parsed.entries
+          for (const meta of readAllMetadata(part.metadata)) {
+            if (meta.kind === "skills_catalog") {
+              const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+              if (parsed && parsed.toolID === input.toolID) {
+                return parsed.entries
+              }
             }
           }
         }
         if (part.type === "tool" && part.state.status === "completed") {
-          const meta = readMetadata(part.state.metadata)
-          if (meta?.kind === "skills_catalog") {
-            const parsed = parseSkillCatalogSnapshot(meta.snapshot)
-            if (parsed && parsed.toolID === input.toolID) {
-              return parsed.entries
+          for (const meta of readAllMetadata(part.state.metadata)) {
+            if (meta.kind === "skills_catalog") {
+              const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+              if (parsed && parsed.toolID === input.toolID) {
+                return parsed.entries
+              }
             }
           }
         }
@@ -508,14 +558,19 @@ export namespace SessionRuntimeContext {
     const names = new Set<string>()
     for (const msg of messages) {
       for (const part of msg.parts) {
-        if (part.type === "text") {
-          const meta = readMetadata(part.metadata)
-          if (meta?.kind === "skills_catalog") {
+        const runtimeRecords =
+          part.type === "text"
+            ? readAllMetadata(part.metadata)
+            : part.type === "tool" && part.state.status === "completed"
+              ? readAllMetadata(part.state.metadata)
+              : []
+        for (const meta of runtimeRecords) {
+          if (meta.kind === "skills_catalog") {
             const parsed = parseSkillCatalogSnapshot(meta.snapshot)
             if (parsed) {
               for (const entry of parsed.entries) names.add(entry.name)
             }
-          } else if (meta?.kind === "skills_delta") {
+          } else if (meta.kind === "skills_delta") {
             try {
               const parsed = JSON.parse(meta.snapshot)
               if (Array.isArray(parsed)) {

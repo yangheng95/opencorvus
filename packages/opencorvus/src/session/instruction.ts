@@ -42,17 +42,25 @@ async function findInstructionFilesInDir(dir: string, files = FILES): Promise<st
   return result
 }
 
-async function findUpInstructionFiles(target: string, start: string, stop?: string) {
-  let current = start
-  const result: string[] = []
+function ancestorDirectoriesRootToLeaf(start: string, stop?: string): string[] {
+  const resolvedStart = path.resolve(start)
+  if (stop && !Filesystem.contains(stop, resolvedStart)) {
+    // Linked worktrees or sandboxes outside `stop` stay bounded to their own
+    // directory root instead of walking all the way up to the filesystem root.
+    return [resolvedStart]
+  }
+  const dirs: string[] = []
+  let current = resolvedStart
+  const stopKey = stop ? Filesystem.normalizeForCompare(stop) : undefined
   while (true) {
-    result.push(...(await findNamedFiles(current, target)))
-    if (stop === current) break
+    dirs.push(current)
+    if (stopKey !== undefined && Filesystem.normalizeForCompare(current) === stopKey) break
     const parent = path.dirname(current)
     if (parent === current) break
     current = parent
   }
-  return result
+  dirs.reverse()
+  return dirs
 }
 
 async function firstGlobalInstructionFile(): Promise<string | undefined> {
@@ -106,7 +114,7 @@ export namespace InstructionPrompt {
   function isClaimed(messageID: string, filepath: string) {
     const claimed = state().claims.get(messageID)
     if (!claimed) return false
-    return claimed.has(filepath)
+    return claimed.has(visitedKey(filepath))
   }
 
   function claim(messageID: string, filepath: string) {
@@ -116,7 +124,7 @@ export namespace InstructionPrompt {
       claimed = new Set()
       current.claims.set(messageID, claimed)
     }
-    claimed.add(filepath)
+    claimed.add(visitedKey(filepath))
   }
 
   export function clear(messageID: string) {
@@ -126,16 +134,29 @@ export namespace InstructionPrompt {
   export async function systemPaths() {
     const config = await EffectiveConfig.effective()
     const paths = new Set<string>()
+    const seen = new Set<string>()
+    const addPath = (candidate: string) => {
+      const resolved = path.resolve(candidate)
+      const key = visitedKey(resolved)
+      if (seen.has(key)) return
+      seen.add(key)
+      paths.add(resolved)
+    }
 
     const globalFile = await firstGlobalInstructionFile()
-    if (globalFile) paths.add(path.resolve(globalFile))
+    if (globalFile) addPath(globalFile)
 
     if (!Flag.OPENCORVUS_DISABLE_PROJECT_CONFIG) {
-      for (const file of FILES) {
-        const matches = await findUpInstructionFiles(file, Instance.directory, Instance.worktree)
-        matches.forEach((p) => {
-          paths.add(path.resolve(p))
-        })
+      // Walk canonical root -> cwd directory cascade so deeper local instructions
+      // deterministically extend and override shallower workspace rules.
+      const workspaceBoundary = Filesystem.contains(Instance.project.worktree, Instance.directory)
+        ? Instance.project.worktree
+        : Instance.worktree
+      for (const dir of ancestorDirectoriesRootToLeaf(Instance.directory, workspaceBoundary)) {
+        const matches = await findInstructionFilesInDir(dir)
+        for (const p of matches) {
+          addPath(p)
+        }
       }
     }
 
@@ -152,9 +173,9 @@ export namespace InstructionPrompt {
               include: "file",
             })
           : await resolveRelative(instruction)
-        matches.forEach((p) => {
-          paths.add(path.resolve(p))
-        })
+        for (const p of matches) {
+          addPath(p)
+        }
       }
     }
 
@@ -292,25 +313,39 @@ export namespace InstructionPrompt {
   }
 
   export async function resolve(messages: Message.WithParts[], filepath: string, messageID: string) {
-    const system = await systemPaths()
-    const already = loaded(messages)
+    const system = new Set(Array.from(await systemPaths(), visitedKey))
+    const already = new Set(Array.from(loaded(messages), visitedKey))
     const results: { filepath: string; content: string }[] = []
 
     const target = path.resolve(filepath)
-    let current = path.dirname(target)
+    const targetKey = visitedKey(target)
     const root = path.resolve(Instance.directory)
+    const rootKey = Filesystem.normalizeForCompare(root)
 
-    while (current.startsWith(root) && current !== root) {
-      const found = await find(current)
+    // Collect nested subdirectories strictly inside `root` from shallowest to
+    // deepest so subdirectory instructions apply in canonical outer -> inner order.
+    const candidateDirs: string[] = []
+    let current = path.dirname(target)
+    while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {
+      candidateDirs.push(current)
+      const parent = path.dirname(current)
+      if (parent === current) break
+      current = parent
+    }
+    candidateDirs.reverse()
 
-      if (found && found !== target && !system.has(found) && !already.has(found) && !isClaimed(messageID, found)) {
-        claim(messageID, found)
-        const content = await renderInstructionFile(found)
-        if (content) {
-          results.push({ filepath: found, content })
-        }
+    for (const dir of candidateDirs) {
+      const found = await find(dir)
+      if (!found) continue
+      const foundKey = visitedKey(found)
+      if (foundKey === targetKey || system.has(foundKey) || already.has(foundKey) || isClaimed(messageID, found)) {
+        continue
       }
-      current = path.dirname(current)
+      claim(messageID, found)
+      const content = await renderInstructionFile(found)
+      if (content) {
+        results.push({ filepath: found, content })
+      }
     }
 
     return results

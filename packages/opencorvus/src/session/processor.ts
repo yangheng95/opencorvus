@@ -71,8 +71,9 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
-import { RUNTIME_CONTEXT_METADATA_KEY, type RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
+import { type RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { REPEAT_CALL_GUARD_METADATA_KEY, type RepeatCallGuardTelemetry } from "./event-log"
+import { InstructionPrompt } from "./instruction"
 import { SessionRuntimeContext } from "./runtime-context"
 import { requiresSettledSiblings, toolExecutionModeOf, toolRepeatCallPolicyOf } from "@/tool/execution-mode"
 
@@ -230,7 +231,7 @@ export namespace SessionProcessor {
     return { count, cycleLength, sameStepCount, record, previousCycleRecord }
   }
 
-  function wouldReachRepeatHardBreaker(
+  function wouldSkipOrBreakRepeatCall(
     run: ToolLoopState,
     toolName: string,
     input: unknown,
@@ -241,7 +242,12 @@ export namespace SessionProcessor {
     const entries = run.calls
     if (entries.length === 0) return false
     if (now - entries.at(-1)!.at > REPEATED_CALL_RUN_IDLE_MS) return false
-    const { threshold: hardThreshold, policy } = repeatedCallThreshold(run.sessionID, toolName, input, tool)
+    const {
+      softThreshold,
+      threshold: hardThreshold,
+      liveProcessPoll,
+      policy,
+    } = repeatedCallThreshold(run.sessionID, toolName, input, tool)
     const signature = canonicalDigestSource(
       "repeat-tool-call",
       JSON.parse(JSON.stringify([inputMessageID, toolName, policy?.comparisonInput ?? input, policy?.progressKey])),
@@ -263,7 +269,9 @@ export namespace SessionProcessor {
         }
         matched += 1
       }
-      if (Math.floor((period + matched) / period) > hardThreshold) return true
+      const count = Math.floor((period + matched) / period)
+      if (count > hardThreshold) return true
+      if (count > softThreshold && (policy?.skipOnSoftWarn === true || liveProcessPoll)) return true
     }
     return false
   }
@@ -1278,6 +1286,10 @@ export namespace SessionProcessor {
                 }
                 throw new ProcessorUnsafeRetryError(failedAttempt, createdPartIDs, cause)
               }
+              // Clear any per-message instruction claims acquired by aborted
+              // Phase-1 speculative reads so the retried attempt reloads
+              // subdirectory instructions faithfully.
+              InstructionPrompt.clear(input.assistantMessage.id)
               if (Session.isTaskRootCausalMessage(input.assistantMessage.id)) {
                 // A causal assistant Message (activated, ingress-referenced, or
                 // already continued) forbids Part removal, so the failed
@@ -1451,6 +1463,14 @@ export namespace SessionProcessor {
                   lastAttemptNumber = run.attempt
                   let stepSawNonSpeculativeCall = false
                   const speculativeStepCounts = new Map<string, number>()
+                  const speculativeBeforeHookCache = new Map<string, boolean>()
+                  const hasExternalBeforeHookForSpeculation = async (toolName: string): Promise<boolean> => {
+                    const cached = speculativeBeforeHookCache.get(toolName)
+                    if (cached !== undefined) return cached
+                    const hasHooks = await Plugin.hasToolExecuteBeforeHooks(toolName).catch(() => true)
+                    speculativeBeforeHookCache.set(toolName, hasHooks)
+                    return hasHooks
+                  }
 
                   const observation = createLLMStreamObservation()
                   const streamRequest = LLM.streamRequestIdentity(streamInput)
@@ -1791,9 +1811,11 @@ export namespace SessionProcessor {
                               ).sha256
                               const priorSameStep = speculativeStepCounts.get(specSig) ?? 0
                               const parentUserID = streamInput.user?.id ?? input.assistantMessage.parentID
+                              const hasExternalBeforeHook = await hasExternalBeforeHookForSpeculation(value.toolName)
                               if (
+                                !hasExternalBeforeHook &&
                                 priorSameStep < DOOM_LOOP_THRESHOLD - 1 &&
-                                !wouldReachRepeatHardBreaker(
+                                !wouldSkipOrBreakRepeatCall(
                                   toolLoop,
                                   value.toolName,
                                   persistedToolInput,
@@ -2314,14 +2336,14 @@ export namespace SessionProcessor {
                         persistedOutput = persistedOutput
                           ? `${persistedOutput}\n\n${calendarUpdate.text}`
                           : calendarUpdate.text
-                        persistedMetadata = {
-                          ...persistedMetadata,
-                          [RUNTIME_CONTEXT_METADATA_KEY]: calendarUpdate.metadata,
-                        }
+                        persistedMetadata = SessionRuntimeContext.attachToolMetadata(
+                          persistedMetadata,
+                          calendarUpdate.metadata,
+                        )
                       }
                     }
                     let recordedSkillCatalog = false
-                    if (!skillCatalogRecordedThisStep && !recordedCalendar && input.resolvePendingSkillCatalogUpdate) {
+                    if (!skillCatalogRecordedThisStep && input.resolvePendingSkillCatalogUpdate) {
                       const skillUpdate = await input.resolvePendingSkillCatalogUpdate()
                       if (skillUpdate) {
                         skillCatalogRecordedThisStep = true
@@ -2329,10 +2351,10 @@ export namespace SessionProcessor {
                         persistedOutput = persistedOutput
                           ? `${persistedOutput}\n\n${skillUpdate.text}`
                           : skillUpdate.text
-                        persistedMetadata = {
-                          ...persistedMetadata,
-                          [RUNTIME_CONTEXT_METADATA_KEY]: skillUpdate.metadata,
-                        }
+                        persistedMetadata = SessionRuntimeContext.attachToolMetadata(
+                          persistedMetadata,
+                          skillUpdate.metadata,
+                        )
                       }
                     }
                     const control = await completeToolPart(

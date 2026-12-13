@@ -47,6 +47,7 @@ import { Global } from "@/global"
 import {
   dispatchLifecycleHook as dispatchRegisteredLifecycleHook,
   dispatchRuntimeDeclarativeHook,
+  hasRuntimeDeclarativeHooksForEvent,
   registerExtensionHostHookDispatcher,
 } from "@/hooks/runtime"
 import { DeclarativeHooks } from "@/hooks"
@@ -988,6 +989,25 @@ export namespace Plugin {
     }
     await dispatchRegisteredLifecycleHook(input)
     return input.output
+  }
+
+  export async function hasToolExecuteBeforeHooks(toolName: string): Promise<boolean> {
+    const current = await state()
+    if (current.host.hasHook("tool.execute.before", { excludeExtensionIDs: ["builtin:declarative-hooks"] })) {
+      return true
+    }
+    if (!current.host.profile.features.declarativeHooks) return false
+    let projectDir: string | undefined
+    try {
+      projectDir = Instance.directory
+    } catch {
+      projectDir = undefined
+    }
+    return hasRuntimeDeclarativeHooksForEvent({
+      event: "PreToolUse",
+      toolName,
+      projectDir,
+    })
   }
 
   export async function triggerPhysicalProvider<

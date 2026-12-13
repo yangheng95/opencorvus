@@ -32,6 +32,7 @@ const SandboxPolicySchema = z
   .object({
     mode: SandboxModeSchema,
     modeSource: z.enum(["explicit", "default"]).default("explicit"),
+    networkSource: z.enum(["explicit", "default"]).default("default"),
     workspaceRoot: z.string().min(1),
     cwd: z.string().min(1).optional(),
     allowNetwork: z.boolean().default(false),
@@ -90,6 +91,19 @@ class SandboxWriteDeniedError extends Error {
   ) {
     super(detail)
     this.name = "SandboxWriteDeniedError"
+  }
+}
+
+class SandboxNetworkDeniedError extends Error {
+  readonly code = "SANDBOX_NETWORK_DENIED" as const
+  constructor(
+    public readonly mode: SandboxMode,
+    public readonly targetUrl: string,
+    public readonly hostname: string,
+    detail: string,
+  ) {
+    super(detail)
+    this.name = "SandboxNetworkDeniedError"
   }
 }
 
@@ -215,6 +229,72 @@ function assertFileWriteAllowed(
     policy.mode,
     resolvedTarget,
     `OS sandbox policy '${policy.mode}' denies file write outside workspace root ${workspace}: ${resolvedTarget}`,
+  )
+}
+
+/**
+ * Enforce the resolved sandbox network egress policy for host-resident
+ * network tools (`webfetch`, `websearch`, `external_code_search`) so they
+ * cannot bypass explicit `sandbox.mode`, `sandbox.allow_network`,
+ * `sandbox.allowed_domains`, `security_preset`, or `OPENCORVUS_SANDBOX_*`
+ * egress rules.
+ */
+function assertNetworkUrlAllowed(
+  rawPolicy: z.input<typeof SandboxPolicySchema>,
+  targetUrl: string,
+  options?: { enforceDefaultMode?: boolean },
+): void {
+  const policy = SandboxPolicySchema.parse(rawPolicy)
+  if (policy.allowNetwork) return
+  if (
+    !options?.enforceDefaultMode &&
+    policy.modeSource === "default" &&
+    policy.networkSource === "default" &&
+    policy.allowedDomains.length === 0
+  ) {
+    return
+  }
+
+  let parsed: URL
+  try {
+    parsed = new URL(targetUrl)
+  } catch {
+    throw new SandboxNetworkDeniedError(
+      policy.mode,
+      targetUrl,
+      "",
+      `Sandbox network policy '${policy.mode}' denies invalid target URL: ${targetUrl}`,
+    )
+  }
+  const hostname = normalizeHostname(parsed.hostname)
+  if (!hostname) {
+    throw new SandboxNetworkDeniedError(
+      policy.mode,
+      targetUrl,
+      "",
+      `Sandbox network policy '${policy.mode}' denies URL without a hostname: ${targetUrl}`,
+    )
+  }
+
+  if (policy.allowedDomains.length > 0) {
+    const exactMatch = policy.allowedDomains.some((entry) => {
+      const normalized = normalizeHostname(entry)
+      return normalized.length > 0 && !normalized.startsWith("*.") && normalized === hostname
+    })
+    if (exactMatch || isDomainAllowed(hostname, policy.allowedDomains)) return
+    throw new SandboxNetworkDeniedError(
+      policy.mode,
+      targetUrl,
+      hostname,
+      `Sandbox network policy '${policy.mode}' denies outbound request to '${hostname}' (not in allowed_domains: ${policy.allowedDomains.join(", ")})`,
+    )
+  }
+
+  throw new SandboxNetworkDeniedError(
+    policy.mode,
+    targetUrl,
+    hostname,
+    `Sandbox network policy '${policy.mode}' denies outbound network request to '${hostname}' (allow_network=false)`,
   )
 }
 
@@ -602,10 +682,19 @@ function resolvePolicy(
         ? presetDefaultNetwork
         : mode === "full-access"
   const allowNetwork = envNet ?? cfg?.allow_network ?? defaultAllowNetwork
+  const networkSource: "explicit" | "default" =
+    envNet !== undefined ||
+    cfg?.allow_network !== undefined ||
+    allowedDomains.length > 0 ||
+    options?.securityPreset !== undefined ||
+    explicitMode !== undefined
+      ? "explicit"
+      : "default"
 
   return SandboxPolicySchema.parse({
     mode,
     modeSource,
+    networkSource,
     workspaceRoot,
     ...(options?.cwd ? { cwd: options.cwd } : {}),
     allowNetwork,
@@ -759,10 +848,12 @@ export const Sandbox = {
   SandboxPolicySchema,
   SandboxUnavailableError,
   SandboxWriteDeniedError,
+  SandboxNetworkDeniedError,
   resolveCanonicalPathSync,
   isProtectedDotenvPath,
   resolvedProtectedWorkspacePaths,
   assertFileWriteAllowed,
+  assertNetworkUrlAllowed,
   defaultSensitivePaths,
   detectBackend,
   describeEnforcement,

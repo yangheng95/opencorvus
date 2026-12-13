@@ -1,6 +1,8 @@
 import { abortAfterAny } from "../util/abort"
 import { readHttpResponseBody, fetchHttpResponseOwner } from "../util/http-response-body"
 import { Config } from "../config/config"
+import { Instance } from "../project/instance"
+import { Sandbox } from "../sandbox"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { assertTaskNetworkCapability } from "@/engine/task-execution-capsule-binding"
@@ -155,6 +157,19 @@ export async function exaMcpCall(opts: {
   if (opts.executionAuthority.kind === "task") {
     assertTaskNetworkCapability({ taskID: opts.executionAuthority.taskID, capability: opts.label })
   }
+  const config = await Config.get()
+  let workspaceRoot = process.cwd()
+  try {
+    workspaceRoot = Instance.directory
+  } catch {
+    // Standalone tool invocation outside Instance context still enforces env/global sandbox policy.
+  }
+  const sandboxPolicy = Sandbox.resolvePolicy(workspaceRoot, {
+    config: config.sandbox,
+    securityPreset: config.security_preset,
+  })
+  Sandbox.assertNetworkUrlAllowed(sandboxPolicy, EXA_MCP_URL)
+
   const { signal, clearTimeout } = abortAfterAny(opts.timeoutMs, ...(opts.signal ? [opts.signal] : []))
   try {
     const headers: Record<string, string> = {
@@ -163,7 +178,7 @@ export async function exaMcpCall(opts: {
     }
     const exaKey = process.env.EXA_API_KEY
     if (exaKey) headers["x-api-key"] = exaKey
-    const proxyUrl = resolveNetworkProxy(await Config.get(), "webResearch")
+    const proxyUrl = resolveNetworkProxy(config, "webResearch")
 
     const owner = await fetchHttpResponseOwner(
       (requestSignal) =>

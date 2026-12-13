@@ -1,5 +1,5 @@
 import type { ModelMessage, StopCondition, Tool, ToolSet } from "ai"
-import { copyToolCoordinationBindings, requiresSettledSiblings } from "@/tool/execution-mode"
+import { copyToolCoordinationBindings, requiresSettledSiblings, toolExecutionModeOf } from "@/tool/execution-mode"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
 
@@ -215,6 +215,7 @@ export async function executeCollectedToolCalls(input: {
     index: number
     call: CollectedToolCall
     execute: NonNullable<Tool["execute"]>
+    mode: ReturnType<typeof toolExecutionModeOf>
   }
   const admitted: AdmittedCall[] = []
   const afterSiblings: AdmittedCall[] = []
@@ -272,7 +273,7 @@ export async function executeCollectedToolCalls(input: {
         }
       }
       const group = requiresSettledSiblings(definition) ? afterSiblings : admitted
-      group.push({ index, call, execute })
+      group.push({ index, call, execute, mode: toolExecutionModeOf(definition as object, call.input) })
     }
 
     async function settle(group: AdmittedCall[]) {
@@ -334,9 +335,29 @@ export async function executeCollectedToolCalls(input: {
       if (failures.length > 1) throw new AggregateError(failures, "Failed to settle tool calls")
     }
 
+    // Partition admitted calls into explicit ordered execution waves directly
+    // from tool execution mode: contiguous `ordinary` calls execute in parallel
+    // while `serialized` and `turn_control_exclusive` calls execute strictly
+    // one-by-one without relying solely on upstream WeakMap lock wrappers.
+    const waves: AdmittedCall[][] = []
+    for (const entry of admitted) {
+      if (entry.mode === "ordinary") {
+        const currentWave = waves.at(-1)
+        if (currentWave && currentWave[0]!.mode === "ordinary") {
+          currentWave.push(entry)
+        } else {
+          waves.push([entry])
+        }
+      } else {
+        waves.push([entry])
+      }
+    }
+
     // Coordinator slots are released before onCompleted/onError writes the
     // receipt. A later revision must observe the commit, not just that release.
-    await settle(admitted)
+    for (const wave of waves) {
+      await settle(wave)
+    }
     for (const call of afterSiblings) await settle([call])
 
     if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {

@@ -76,10 +76,89 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     })
   }
 
+  const mountIndependentWorkspaceSubsystems = async () => {
+    await registerStudioSubsystem("studio:file-watcher", "fileWatcher", async () => {
+      const { FileWatcher } = await import("../file/watcher")
+      await ProjectOpenLifecycle.stage("file-watcher.init", lifecycleContext, () => FileWatcher.init())
+      return { subsystem: "file-watcher", FileWatcher }
+    })
+    await registerStudioSubsystem("studio:vcs", "vcs", async () => {
+      const { Vcs } = await import("./vcs")
+      await ProjectOpenLifecycle.stage("vcs.init", lifecycleContext, () => Vcs.init())
+      return { subsystem: "vcs", Vcs }
+    })
+    await registerStudioSubsystem("studio:project-gc", "backgroundGC", async () => {
+      // ProjectGC removes only orphan snapshot/session-diff caches. User-owned
+      // Project rows and their Task runtime trees require explicit destruction.
+      const { ProjectGC } = await import("./gc")
+      ProjectGC.init()
+      return { subsystem: "project-gc", ProjectGC }
+    })
+  }
+
+  const mountIndependentPostGcSubsystems = async () => {
+    await registerStudioSubsystem("studio:worktree-gc", "backgroundGC", async () => {
+      // Periodic sweep of unbound Task dispatch worktrees proven clean, old, and free of
+      // in-transit commits.
+      const { WorktreeGC } = await import("../worktree/gc")
+      WorktreeGC.init()
+      return { subsystem: "worktree-gc", WorktreeGC }
+    })
+    await registerStudioSubsystem("studio:memory-organizer", "memoryOrganizer", async () => {
+      const { ProjectMemoryOrganizer } = await import("@/memory/project-memory-organizer")
+      ProjectMemoryOrganizer.init()
+      return { subsystem: "memory-organizer", ProjectMemoryOrganizer }
+    })
+  }
+
+  const mountIndependentEdgeSubsystems = async () => {
+    // The terminal profile and the managed channel runtime are optional
+    // subsystems: each protects a real invariant by refusing to start on bad
+    // config, but neither is required to open a Project. Letting either failure
+    // propagate would mean an uninstalled shell or a broken channel adapter
+    // makes the whole Project permanently unopenable.
+    await registerStudioSubsystem("studio:terminal-profile", "terminalProfile", async () => {
+      const { TerminalProfile } = await import("@/system-terminal/profile")
+      await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
+        try {
+          await TerminalProfile.ensureProjectDefaultProfile()
+        } catch (error) {
+          // A host without a resolvable shell is an explicit degraded terminal
+          // outcome. Config commit or runtime-settlement failures are not: they
+          // must fail this stage so Instance rollback remains the one cleanup
+          // authority instead of reporting a partially committed stage complete.
+          if (!(error instanceof TerminalProfile.ConfigError)) throw error
+          Log.Default.warn("default terminal profile unavailable; Project opens without one", {
+            ...lifecycleContext,
+            error: error.message,
+          })
+        }
+      })
+      return { subsystem: "terminal-profile", TerminalProfile }
+    })
+    await registerStudioSubsystem("studio:channel-supervisor", "channelSupervisor", async () => {
+      const { ChannelSupervisor } = await import("@/channel/supervisor")
+      await ProjectOpenLifecycle.stage("channel-supervisor.sync", lifecycleContext, async () => {
+        try {
+          await ChannelSupervisor.sync(await Config.get())
+        } catch (error) {
+          Log.Default.error("managed channel runtime sync failed; Project opens without it", {
+            ...lifecycleContext,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      })
+      return { subsystem: "channel-supervisor", ChannelSupervisor }
+    })
+  }
+
   if (!profile.features.taskControlPlane) {
-    // cli-minimal mounts only core AgentLoop, tools, SessionEventLog, Plugin/Hooks,
-    // File, Truncate, durable Bus publication flush, and interrupted permission
-    // attempt reconciliation — zero Studio control-plane static imports or daemons.
+    // Non-Task-Control-Plane profiles (e.g. `cli-minimal` and custom profiles
+    // composed from it) skip Task/Engine/Orchestrator control-plane imports
+    // while still honoring independent feature flags (`fileWatcher`, `vcs`,
+    // `backgroundGC`, `memoryOrganizer`, `terminalProfile`, `channelSupervisor`).
+    await mountIndependentWorkspaceSubsystems()
+    await mountIndependentPostGcSubsystems()
     const [{ Bus }, { PermissionAuthority }] = await Promise.all([
       import("../bus"),
       import("@/permission/authority"),
@@ -88,6 +167,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     await ProjectOpenLifecycle.stage("permission.reconcile-interrupted-attempts", lifecycleContext, async () => {
       PermissionAuthority.reconcileInterruptedAttempts()
     })
+    await mountIndependentEdgeSubsystems()
     return
   }
 
@@ -131,23 +211,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   SchedulerMessageDeliveryService.bindSessionWake(SessionWake)
   SchedulerMessageDeliveryService.bindTaskDeliveryMaterializer(EngineService.materializeClaimedSchedulerMessageToTask)
   configureTaskIngressRunner(runTaskLoop)
-  await registerStudioSubsystem("studio:file-watcher", "fileWatcher", async () => {
-    const { FileWatcher } = await import("../file/watcher")
-    await ProjectOpenLifecycle.stage("file-watcher.init", lifecycleContext, () => FileWatcher.init())
-    return { subsystem: "file-watcher", FileWatcher }
-  })
-  await registerStudioSubsystem("studio:vcs", "vcs", async () => {
-    const { Vcs } = await import("./vcs")
-    await ProjectOpenLifecycle.stage("vcs.init", lifecycleContext, () => Vcs.init())
-    return { subsystem: "vcs", Vcs }
-  })
-  await registerStudioSubsystem("studio:project-gc", "backgroundGC", async () => {
-    // ProjectGC removes only orphan snapshot/session-diff caches. User-owned
-    // Project rows and their Task runtime trees require explicit destruction.
-    const { ProjectGC } = await import("./gc")
-    ProjectGC.init()
-    return { subsystem: "project-gc", ProjectGC }
-  })
+  await mountIndependentWorkspaceSubsystems()
   const taskArtifactRecovery = await ProjectOpenLifecycle.stage(
     "task-artifact.recover-unreferenced",
     lifecycleContext,
@@ -163,13 +227,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
       ...taskArtifactRecovery.error,
     })
   }
-  await registerStudioSubsystem("studio:worktree-gc", "backgroundGC", async () => {
-    // Periodic sweep of unbound Task dispatch worktrees proven clean, old, and free of
-    // in-transit commits.
-    const { WorktreeGC } = await import("../worktree/gc")
-    WorktreeGC.init()
-    return { subsystem: "worktree-gc", WorktreeGC }
-  })
+  await mountIndependentPostGcSubsystems()
   await registerStudioSubsystem("studio:schedulers", "schedulers", async () => {
     const [{ AutomationService }, { EventService }] = await Promise.all([
       import("../scheduler/automation-service"),
@@ -183,11 +241,6 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     const { initializeContinuousGoals } = await import("@/continuous-goal/controller")
     initializeContinuousGoals()
     return { subsystem: "continuous-goals" }
-  })
-  await registerStudioSubsystem("studio:memory-organizer", "memoryOrganizer", async () => {
-    const { ProjectMemoryOrganizer } = await import("@/memory/project-memory-organizer")
-    ProjectMemoryOrganizer.init()
-    return { subsystem: "memory-organizer", ProjectMemoryOrganizer }
   })
   // Durable subscribers must exist before any persisted outbox occurrence is
   // resumed. In particular, message.moved is the single source/target
@@ -222,44 +275,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   await ProjectOpenLifecycle.stage("task-control.reconcile", lifecycleContext, () =>
     initializeProjectCleanupControl(),
   )
-  // The terminal profile and the managed channel runtime are optional
-  // subsystems: each protects a real invariant by refusing to start on bad
-  // config, but neither is required to open a Project. Letting either failure
-  // propagate would mean an uninstalled shell or a broken channel adapter
-  // makes the whole Project permanently unopenable.
-  await registerStudioSubsystem("studio:terminal-profile", "terminalProfile", async () => {
-    const { TerminalProfile } = await import("@/system-terminal/profile")
-    await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
-      try {
-        await TerminalProfile.ensureProjectDefaultProfile()
-      } catch (error) {
-        // A host without a resolvable shell is an explicit degraded terminal
-        // outcome. Config commit or runtime-settlement failures are not: they
-        // must fail this stage so Instance rollback remains the one cleanup
-        // authority instead of reporting a partially committed stage complete.
-        if (!(error instanceof TerminalProfile.ConfigError)) throw error
-        Log.Default.warn("default terminal profile unavailable; Project opens without one", {
-          ...lifecycleContext,
-          error: error.message,
-        })
-      }
-    })
-    return { subsystem: "terminal-profile", TerminalProfile }
-  })
-  await registerStudioSubsystem("studio:channel-supervisor", "channelSupervisor", async () => {
-    const { ChannelSupervisor } = await import("@/channel/supervisor")
-    await ProjectOpenLifecycle.stage("channel-supervisor.sync", lifecycleContext, async () => {
-      try {
-        await ChannelSupervisor.sync(await Config.get())
-      } catch (error) {
-        Log.Default.error("managed channel runtime sync failed; Project opens without it", {
-          ...lifecycleContext,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      }
-    })
-    return { subsystem: "channel-supervisor", ChannelSupervisor }
-  })
+  await mountIndependentEdgeSubsystems()
   Bus.subscribe(Command.Event.Executed, async (payload) => {
     if (payload.properties.name === Command.Default.INIT) {
       await Project.setInitialized(Instance.project.id)

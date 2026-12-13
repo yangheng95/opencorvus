@@ -39,13 +39,13 @@ export const HarnessOpSchema = z
         agent: z.string().min(1).optional(),
         model: HarnessModelRefSchema.optional(),
         variant: z.string().min(1).optional(),
-        system: z.array(z.string()).optional(),
         tools: z.record(z.string(), z.boolean()).optional(),
         includeMcpTools: z.boolean().optional(),
         format: z.record(z.string(), z.unknown()).optional(),
         extra: z.record(z.string(), z.unknown()).optional(),
         byteMaterializationProjectID: z.string().min(1).optional(),
         noReply: z.boolean().optional(),
+        wait: z.boolean().optional(),
       })
       .strict(),
     z

@@ -5,11 +5,8 @@ import fs from "fs/promises"
 import DESCRIPTION from "./bash.txt"
 import { Log } from "../util/log"
 import { Instance } from "../project/instance"
-import { lazy } from "@/util/lazy"
-import { Language } from "web-tree-sitter"
 
 import { Filesystem } from "@/util/filesystem"
-import { fileURLToPath } from "url"
 import { Flag } from "@/flag/flag.ts"
 import { Shell } from "@/shell/shell"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
@@ -22,8 +19,7 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Sandbox, type BwrapProxyBridge, type SandboxNetworkProxy } from "@/sandbox"
 import { EffectiveConfig } from "@/config/effective"
 import { isFrontendDevServerCommandTokens } from "@/browser-preview/dev-server-command"
-
-import { BashArity } from "@/permission/arity"
+import { shellCommandAnalysis } from "@/permission/shell-scope"
 import { Truncate } from "./truncation"
 import { Plugin } from "@/plugin"
 import { PidGuard } from "@/shell/pid-guard"
@@ -148,33 +144,7 @@ function isHostKillingCommand(command: string): boolean {
   return HOST_KILLING_PATTERNS.some((pattern) => pattern.test(command))
 }
 
-const resolveWasm = (asset: string) => {
-  if (asset.startsWith("file://")) return fileURLToPath(asset)
-  if (asset.startsWith("/") || /^[a-z]:/i.test(asset)) return asset
-  const url = new URL(asset, import.meta.url)
-  return fileURLToPath(url)
-}
-
-const parser = lazy(async () => {
-  const { Parser } = await import("web-tree-sitter")
-  const { default: treeWasm } = await import("web-tree-sitter/tree-sitter.wasm" as string, {
-    with: { type: "wasm" },
-  })
-  const treePath = resolveWasm(treeWasm)
-  await Parser.init({
-    locateFile() {
-      return treePath
-    },
-  })
-  const { default: bashWasm } = await import("tree-sitter-bash/tree-sitter-bash.wasm" as string, {
-    with: { type: "wasm" },
-  })
-  const bashPath = resolveWasm(bashWasm)
-  const bashLanguage = await Language.load(bashPath)
-  const p = new Parser()
-  p.setLanguage(bashLanguage)
-  return p
-})
+const DIRECTORY_CHANGE_COMMANDS = new Set(["cd", "chdir", "set-location", "sl"])
 
 function stripShellQuotes(value: string) {
   const trimmed = value.trim()
@@ -411,45 +381,32 @@ export const BashTool = Tool.define("bash", async () => {
 
       let shouldAppendForegroundLifecycleHint = false
 
-      const tree = await parser().then((p) => p.parse(params.command))
-      if (!tree) {
-        throw new Error("Failed to parse command")
-      }
-      try {
-        for (const node of tree.rootNode.descendantsOfType("command")) {
-          if (!node) continue
+      const parsedInvocations = await shellCommandAnalysis(params.command, { shell })
+        .then((analysis) => analysis.invocations)
+        .catch((error) => {
+          // Already-authorized dynamic shell syntax (e.g. PowerShell `& $cmd` or complex shell constructs)
+          // degrades safely without aborting execution here; permission evaluation already classified it as `raw`.
+          log.debug("shell static analysis degraded for authorized command", {
+            shell,
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return []
+        })
 
-          const command: string[] = []
-          for (let i = 0; i < node.childCount; i++) {
-            const child = node.child(i)
-            if (!child) continue
-            if (
-              child.type !== "command_name" &&
-              child.type !== "word" &&
-              child.type !== "string" &&
-              child.type !== "raw_string" &&
-              child.type !== "concatenation"
-            ) {
-              continue
-            }
-            command.push(child.text)
-          }
+      for (const invocation of parsedInvocations) {
+        const command = [invocation.executable, ...invocation.arguments]
+        if (isFrontendDevServerCommandTokens(command)) {
+          shouldAppendForegroundLifecycleHint = true
+        }
 
-          if (isFrontendDevServerCommandTokens(command)) {
-            shouldAppendForegroundLifecycleHint = true
-          }
-
-          if (command[0] === "cd") {
-            for (const arg of command.slice(1)) {
-              if (arg.startsWith("-")) continue
-              const resolved = await resolveStaticPathArg(arg, cwd)
-              log.info("resolved path", { arg, resolved })
-              if (resolved) await assertBuildWriteDirectory(ctx, resolved)
-            }
+        if (DIRECTORY_CHANGE_COMMANDS.has(invocation.executable.toLowerCase())) {
+          for (const arg of invocation.arguments) {
+            if (arg.startsWith("-")) continue
+            const resolved = await resolveStaticPathArg(arg, cwd)
+            log.info("resolved path", { arg, resolved })
+            if (resolved) await assertBuildWriteDirectory(ctx, resolved)
           }
         }
-      } finally {
-        disposeSyntaxTree(tree)
       }
 
       const shellEnv = await Plugin.trigger(
@@ -1278,8 +1235,3 @@ export const BashTool = Tool.define("bash", async () => {
     },
   }
 })
-
-function disposeSyntaxTree(tree: unknown): void {
-  const disposable = tree as { delete?: () => void }
-  disposable.delete?.()
-}

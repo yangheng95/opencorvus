@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 逻辑一致性治理、减法收敛与第二轮深度审计方案](2026-12-14-harness-logic-coherence-and-subtraction.md)
+
 - [移除早期 2026-09 概念验证论文并将自述系统论文定位为系统介绍方案](2026-12-14-retire-poc-paper-and-reframe-systems-overview.md)
 
 - [全仓历史 Legacy 代码深度清理与做减法实施方案（Wave 2）](2026-12-13-historical-legacy-subtraction-wave2.md)

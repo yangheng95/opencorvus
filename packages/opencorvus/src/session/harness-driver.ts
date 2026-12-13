@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
+import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
 import {
   createHarnessEventStream,
   HarnessOpSchema,
@@ -14,9 +15,11 @@ import {
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { Log } from "@/util/log"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
+import { SessionContext } from "./context"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
@@ -31,6 +34,37 @@ import {
   type SubagentWorktreeSummary,
 } from "./subagent-worktree"
 import { SessionWakeHub } from "./wake-hub"
+
+const log = Log.create({ service: "session.harness-driver" })
+const activeAsyncUserTurns = new Map<string, number>()
+const asyncTurnWakeListeners = new Map<string, Set<() => void>>()
+
+function hasActiveAsyncUserTurn(sessionID: string): boolean {
+  return (activeAsyncUserTurns.get(sessionID) ?? 0) > 0
+}
+
+function notifyAsyncTurnWake(sessionID: string): void {
+  const listeners = asyncTurnWakeListeners.get(sessionID)
+  if (!listeners) return
+  for (const listener of [...listeners]) {
+    listener()
+  }
+}
+
+function subscribeAsyncTurnWake(sessionID: string, listener: () => void): () => void {
+  let listeners = asyncTurnWakeListeners.get(sessionID)
+  if (!listeners) {
+    listeners = new Set()
+    asyncTurnWakeListeners.set(sessionID, listeners)
+  }
+  listeners.add(listener)
+  return () => {
+    listeners?.delete(listener)
+    if (listeners && listeners.size === 0) {
+      asyncTurnWakeListeners.delete(sessionID)
+    }
+  }
+}
 
 /**
  * Transport-agnostic bidirectional Harness Session Driver implementing
@@ -49,28 +83,76 @@ export namespace SessionHarnessDriver {
 
         switch (op.type) {
           case "user_turn": {
-            await Session.get(sessionID)
+            const session = await Session.get(sessionID)
             const parts = (
               op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
             ) as SessionPrompt.PromptInput["parts"]
-            const reply = await SessionPrompt.prompt(
-              {
+            const promptInput: SessionPrompt.PromptInput = {
+              sessionID,
+              ...(op.messageID ? { messageID: op.messageID } : {}),
+              author: op.author ?? "user",
+              ...(op.agent ? { agent: op.agent } : {}),
+              ...(op.model ? { model: op.model } : {}),
+              ...(op.variant ? { variant: op.variant } : {}),
+              ...(op.tools ? { tools: op.tools } : {}),
+              ...(op.includeMcpTools !== undefined ? { includeMcpTools: op.includeMcpTools } : {}),
+              ...(op.format ? { format: op.format as SessionPrompt.PromptInput["format"] } : {}),
+              ...(op.extra ? { extra: op.extra } : {}),
+              ...(op.byteMaterializationProjectID
+                ? { byteMaterializationProjectID: op.byteMaterializationProjectID }
+                : {}),
+              ...(op.noReply !== undefined ? { noReply: op.noReply } : {}),
+              parts,
+            }
+            if (op.wait === false && op.noReply !== true) {
+              const persisted = await SessionPrompt.prompt(
+                {
+                  ...promptInput,
+                  noReply: true,
+                },
+                options?.signal ? { signal: options.signal } : undefined,
+              )
+              activeAsyncUserTurns.set(sessionID, (activeAsyncUserTurns.get(sessionID) ?? 0) + 1)
+              notifyAsyncTurnWake(sessionID)
+              void SessionContext.provide(session, () =>
+                provideInitializedProjectExecution({
+                  directory: session.directory,
+                  signal: options?.signal,
+                  fn: () =>
+                    SessionPrompt.loop({
+                      sessionID,
+                      reply_to_message_id: persisted.info.id,
+                    }),
+                }),
+              )
+                .catch((error) => {
+                  log.warn("async harness user_turn failed", {
+                    sessionID,
+                    messageID: persisted.info.id,
+                    error: error instanceof Error ? error.message : String(error),
+                  })
+                })
+                .finally(() => {
+                  const remaining = (activeAsyncUserTurns.get(sessionID) ?? 1) - 1
+                  if (remaining <= 0) activeAsyncUserTurns.delete(sessionID)
+                  else activeAsyncUserTurns.set(sessionID, remaining)
+                  notifyAsyncTurnWake(sessionID)
+                })
+              return {
+                submissionID,
                 sessionID,
-                ...(op.messageID ? { messageID: op.messageID } : {}),
-                author: op.author ?? "user",
-                ...(op.agent ? { agent: op.agent } : {}),
-                ...(op.model ? { model: op.model } : {}),
-                ...(op.variant ? { variant: op.variant } : {}),
-                ...(op.tools ? { tools: op.tools } : {}),
-                ...(op.includeMcpTools !== undefined ? { includeMcpTools: op.includeMcpTools } : {}),
-                ...(op.format ? { format: op.format as SessionPrompt.PromptInput["format"] } : {}),
-                ...(op.extra ? { extra: op.extra } : {}),
-                ...(op.byteMaterializationProjectID
-                  ? { byteMaterializationProjectID: op.byteMaterializationProjectID }
-                  : {}),
-                ...(op.noReply !== undefined ? { noReply: op.noReply } : {}),
-                parts,
-              },
+                opType: op.type,
+                acceptedAt,
+                latestSeq: SessionEventLog.latestSeq(sessionID),
+                detail: {
+                  messageID: persisted.info.id,
+                  role: persisted.info.role,
+                  pending: true,
+                },
+              }
+            }
+            const reply = await SessionPrompt.prompt(
+              promptInput,
               options?.signal ? { signal: options.signal } : undefined,
             )
             return {
@@ -368,14 +450,20 @@ export namespace SessionHarnessDriver {
                 afterSeq,
                 ...(kinds && kinds.length > 0 ? { kinds } : {}),
               }),
-            subscribeWake: (listener) =>
-              SessionWakeHub.subscribe({
+            subscribeWake: (listener) => {
+              const unsubHub = SessionWakeHub.subscribe({
                 sessionID,
                 sources: ["event_log", "status"],
                 onWake: () => listener(),
-              }),
+              })
+              const unsubAsync = subscribeAsyncTurnWake(sessionID, listener)
+              return () => {
+                unsubHub()
+                unsubAsync()
+              }
+            },
             subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
-            isBusy: () => SessionInbox.isSessionActive(sessionID),
+            isBusy: () => SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
           },
           options,
         )
@@ -394,7 +482,7 @@ export namespace SessionHarnessDriver {
           title: session.title,
           directory: session.directory,
           latestSeq: SessionEventLog.latestSeq(sessionID),
-          busy: SessionInbox.isSessionActive(sessionID),
+          busy: SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
           pendingInboxCount: inbox.nextStep.length + inbox.nextTurn.length,
           activeBackgroundProcesses,
           activePersistentShells,

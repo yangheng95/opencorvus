@@ -297,6 +297,7 @@ export interface ExtensionHostInstance {
   reload(descriptor: ExtensionDescriptor): Promise<ExtensionRegistrationSummary>
   dispose(): Promise<void>
   triggerHook<Output = unknown>(eventName: string, input: unknown, output: Output): Promise<Output>
+  hasHook(eventName: string, options?: { excludeExtensionIDs?: readonly string[] }): boolean
   listExtensions(): readonly ExtensionRegistrationSummary[]
   hasExtension(id: string): boolean
   getService<T = unknown>(serviceID: string): T | undefined
@@ -504,6 +505,16 @@ export namespace ExtensionHost {
       return output
     }
 
+    const hasHook = (eventName: string, options?: { excludeExtensionIDs?: readonly string[] }): boolean => {
+      if (!eventName) return false
+      const excluded = options?.excludeExtensionIDs ? new Set(options.excludeExtensionIDs) : undefined
+      return hooks.some(
+        (entry) =>
+          (entry.eventName === eventName || entry.eventName === "*") &&
+          (!excluded || !excluded.has(entry.extensionID)),
+      )
+    }
+
     return {
       profile,
       get disposed() {
@@ -514,6 +525,7 @@ export namespace ExtensionHost {
       reload,
       dispose,
       triggerHook,
+      hasHook,
       listExtensions() {
         return [
           ...extensions.map((entry) => ({ id: entry.id, kind: entry.kind, status: "registered" as const })),

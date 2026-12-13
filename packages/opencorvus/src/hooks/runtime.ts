@@ -3,6 +3,8 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { Filesystem } from "@/util/filesystem"
 import { DeclarativeHooks, type DeclarativeHookDispatchInput, type HookDispatchResult } from "./index"
 
+type DeclarativeHookEventName = (typeof DeclarativeHooks.ALL_DECLARATIVE_HOOK_EVENTS)[number]
+
 export type RuntimeDeclarativeHookInput = Omit<
   DeclarativeHookDispatchInput,
   "inlineHooks" | "projectInlineHooks" | "trustedProjects" | "trustProjectHooks"
@@ -60,6 +62,38 @@ export async function dispatchRuntimeDeclarativeHook(input: RuntimeDeclarativeHo
     projectInlineHooks,
     trustedProjects: globalConfig?.trusted_hook_projects ?? [],
   })
+}
+
+export async function hasRuntimeDeclarativeHooksForEvent(input: {
+  event: DeclarativeHookEventName
+  toolName?: string
+  projectDir?: string
+}): Promise<boolean> {
+  const globalConfig = await Config.getGlobal().catch(() => undefined)
+  let targetDir = input.projectDir
+  let projectInlineHooks: Record<string, unknown> | undefined
+  if (!targetDir) {
+    try {
+      targetDir = ProjectInstanceContext.use().directory
+    } catch {
+      targetDir = undefined
+    }
+  }
+  if (targetDir) {
+    try {
+      const active = ProjectInstanceContext.use()
+      if (normalizeProjectKey(active.directory) === normalizeProjectKey(targetDir)) {
+        projectInlineHooks = (await Config.getProject().catch(() => undefined))?.hooks
+      }
+    } catch {
+      projectInlineHooks = undefined
+    }
+  }
+  const loaded = await DeclarativeHooks.loadHooksForDirectory(targetDir, input.event, globalConfig?.hooks, {
+    projectInlineHooks,
+    trustedProjects: globalConfig?.trusted_hook_projects ?? [],
+  })
+  return loaded.entries.some(({ entry }) => DeclarativeHooks.matchesTool(entry.matcher, input.toolName))
 }
 
 /**

@@ -8,6 +8,8 @@ import DESCRIPTION from "./webfetch.txt"
 import { abortAfterAny } from "../util/abort"
 import { Truncate } from "./truncation"
 import { Config } from "../config/config"
+import { Instance } from "../project/instance"
+import { Sandbox } from "../sandbox"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
 import { assertTaskNetworkCapability } from "@/engine/task-execution-capsule-binding"
 import { urlSource } from "./source"
@@ -115,7 +117,19 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     Accept: acceptHeader,
     "Accept-Language": "en-US,en;q=0.9",
   }
-  const proxyUrl = resolveNetworkProxy(await Config.get(), "webResearch")
+  const config = await Config.get()
+  let workspaceRoot = process.cwd()
+  try {
+    workspaceRoot = Instance.directory
+  } catch {
+    // Standalone tool invocation outside Instance context still enforces env/global sandbox policy.
+  }
+  const sandboxPolicy = Sandbox.resolvePolicy(workspaceRoot, {
+    config: config.sandbox,
+    securityPreset: config.security_preset,
+  })
+  Sandbox.assertNetworkUrlAllowed(sandboxPolicy, params.url)
+  const proxyUrl = resolveNetworkProxy(config, "webResearch")
   ctx.abort.throwIfAborted()
 
   const { signal, clearTimeout } = abortAfterAny(timeout, ctx.abort)
@@ -145,6 +159,14 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
       )
     }
     const { response } = owner
+    if (response.url && response.url !== params.url) {
+      try {
+        Sandbox.assertNetworkUrlAllowed(sandboxPolicy, response.url)
+      } catch (error) {
+        await disposeHttpResponseBody(owner, error instanceof Error ? error : new Error(String(error)))
+        throw error
+      }
+    }
     if (!response.ok) {
       const error = new Error(`Request failed with status code: ${response.status}`)
       await disposeHttpResponseBody(owner, error)
