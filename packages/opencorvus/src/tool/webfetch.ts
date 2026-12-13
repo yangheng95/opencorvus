@@ -17,13 +17,11 @@ import { createDocument } from "@mixmark-io/domino"
 import { compile as compileHtmlToText } from "html-to-text"
 import { YAMLException } from "js-yaml"
 import { parseFrontmatter } from "../util/frontmatter"
-import { readHttpResponseBody, disposeHttpResponseBody, fetchHttpResponseOwner } from "../util/http-response-body"
+import { readHttpResponseBody, disposeHttpResponseBody } from "../util/http-response-body"
 import { decodeUtf8Prefix } from "../util/utf8"
 import { isHttpWebpageUrl } from "../util/web-url"
 
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5MB
-const MAX_REDIRECT_HOPS = 10
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const DEFAULT_TIMEOUT = 30 * 1000 // 30 seconds
 const MAX_TIMEOUT = 120 * 1000 // 2 minutes
 const TEXT_OUTPUT_MARKER_RESERVE_BYTES = 512
@@ -136,54 +134,19 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
 
   const { signal, clearTimeout } = abortAfterAny(timeout, ctx.abort)
 
-  const fetchHopValidated = async (startUrl: string, requestHeaders: Record<string, string>) => {
-    let currentUrl = startUrl
-    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
-      if (!isHttpWebpageUrl(currentUrl)) {
-        throw new Error(`Redirect target must start with http:// or https://: ${currentUrl}`)
-      }
-      Sandbox.assertNetworkUrlAllowed(sandboxPolicy, currentUrl)
-      if (!proxyUrl) {
-        await Sandbox.assertNetworkHostResolvedAllowed(sandboxPolicy, currentUrl)
-      }
-      ctx.abort.throwIfAborted()
-      const owner = await fetchHttpResponseOwner(
-        (requestSignal) =>
-          fetch(
-            currentUrl,
-            proxiedFetchInit(
-              { signal: requestSignal, headers: requestHeaders, redirect: "manual" },
-              proxyUrl,
-              "webResearch",
-            ),
-          ),
-        signal,
-      )
-      const { response } = owner
-      if (REDIRECT_STATUSES.has(response.status)) {
-        const location = response.headers.get("location")?.trim()
-        if (!location) {
-          return { owner, finalUrl: response.url || currentUrl }
-        }
-        let nextUrl: string
-        try {
-          nextUrl = new URL(location, currentUrl).toString()
-        } catch {
-          const invalid = new Error(`Invalid redirect location header: ${location}`)
-          await disposeHttpResponseBody(owner, invalid)
-          throw invalid
-        }
-        await disposeHttpResponseBody(owner)
-        if (hop === MAX_REDIRECT_HOPS) {
-          throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`)
-        }
-        currentUrl = nextUrl
-        continue
-      }
-      return { owner, finalUrl: response.url || currentUrl }
-    }
-    throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`)
-  }
+  const fetchHopValidated = (startUrl: string, requestHeaders: Record<string, string>) =>
+    Sandbox.fetchWithRedirectGuard({
+      policy: sandboxPolicy,
+      url: startUrl,
+      signal,
+      skipDnsResolution: Boolean(proxyUrl),
+      buildInit: (requestSignal) =>
+        proxiedFetchInit(
+          { signal: requestSignal, headers: requestHeaders, redirect: "manual" },
+          proxyUrl,
+          "webResearch",
+        ),
+    })
 
   try {
     let { owner, finalUrl } = await fetchHopValidated(params.url, headers)

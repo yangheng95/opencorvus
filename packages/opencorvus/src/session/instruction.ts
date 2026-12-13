@@ -3,7 +3,12 @@ import os from "os"
 import { readdir } from "fs/promises"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
+import { abortAfterAny } from "../util/abort"
+import { disposeHttpResponseBody, readHttpResponseBody } from "../util/http-response-body"
+import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
+import { Sandbox } from "../sandbox"
 import { EffectiveConfig } from "../config/effective"
+import type { Config } from "../config/config"
 import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { Flag } from "@/flag/flag"
@@ -91,16 +96,23 @@ async function resolveRelative(instruction: string): Promise<string[]> {
 
 export namespace InstructionPrompt {
   const MAX_SESSION_INSTRUCTION_SNAPSHOTS = 256
+  export const MAX_REMOTE_INSTRUCTION_BYTES = 256 * 1024
+  const REMOTE_INSTRUCTION_TIMEOUT_MS = 5000
+
   const state = createInstanceState(
     () => {
       return {
         claims: new Map<string, Set<string>>(),
+        messageSystemPathKeys: new Map<string, Promise<Set<string>>>(),
         sessionSnapshots: new Map<string, readonly string[]>(),
+        pendingSessionSnapshots: new Map<string, Promise<readonly string[]>>(),
       }
     },
     async (current) => {
       current.claims.clear()
+      current.messageSystemPathKeys.clear()
       current.sessionSnapshots.clear()
+      current.pendingSessionSnapshots.clear()
     },
     "session-instruction",
   )
@@ -108,13 +120,14 @@ export namespace InstructionPrompt {
   export function clearSession(sessionID: string) {
     for (const { state: current } of state.inspectAll()) {
       current.sessionSnapshots.delete(sessionID)
+      current.pendingSessionSnapshots.delete(sessionID)
     }
   }
 
   function isClaimed(messageID: string, filepath: string) {
     const claimed = state().claims.get(messageID)
     if (!claimed) return false
-    return claimed.has(visitedKey(filepath))
+    return claimed.has(Filesystem.normalizeForCompare(filepath))
   }
 
   function claim(messageID: string, filepath: string) {
@@ -124,20 +137,22 @@ export namespace InstructionPrompt {
       claimed = new Set()
       current.claims.set(messageID, claimed)
     }
-    claimed.add(visitedKey(filepath))
+    claimed.add(Filesystem.normalizeForCompare(filepath))
   }
 
   export function clear(messageID: string) {
-    state().claims.delete(messageID)
+    const current = state()
+    current.claims.delete(messageID)
+    current.messageSystemPathKeys.delete(messageID)
   }
 
-  export async function systemPaths() {
-    const config = await EffectiveConfig.effective()
+  export async function systemPaths(resolvedConfig?: Config.Info) {
+    const config = resolvedConfig ?? (await EffectiveConfig.effective())
     const paths = new Set<string>()
     const seen = new Set<string>()
     const addPath = (candidate: string) => {
       const resolved = path.resolve(candidate)
-      const key = visitedKey(resolved)
+      const key = Filesystem.normalizeForCompare(resolved)
       if (seen.has(key)) return
       seen.add(key)
       paths.add(resolved)
@@ -193,13 +208,8 @@ export namespace InstructionPrompt {
     return matches[0] ? path.resolve(matches[0]) : undefined
   }
 
-  function visitedKey(filepath: string) {
-    const resolved = path.resolve(filepath)
-    return process.platform === "win32" ? resolved.toLowerCase() : resolved
-  }
-
   async function renderInstructionFile(filepath: string, visited = new Set<string>()): Promise<string> {
-    const key = visitedKey(filepath)
+    const key = Filesystem.normalizeForCompare(filepath)
     if (visited.has(key)) return ""
     visited.add(key)
 
@@ -220,7 +230,7 @@ export namespace InstructionPrompt {
       if (ref.startsWith("https://") || ref.startsWith("http://")) continue
       const resolved = await resolveReference(filepath, ref)
       if (!resolved) continue
-      const refKey = visitedKey(resolved)
+      const refKey = Filesystem.normalizeForCompare(resolved)
       if (seenRefs.has(refKey)) continue
       seenRefs.add(refKey)
       const rendered = await renderInstructionFile(resolved, visited)
@@ -230,9 +240,55 @@ export namespace InstructionPrompt {
     return ["Instructions from: " + filepath, content, ...includes].filter(Boolean).join("\n")
   }
 
+  async function fetchRemoteInstruction(url: string, config: Config.Info): Promise<string> {
+    const sandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
+      config: config.sandbox,
+      securityPreset: config.security_preset,
+    })
+    const proxyUrl = resolveNetworkProxy(config, "webResearch")
+    const { signal, clearTimeout } = abortAfterAny(REMOTE_INSTRUCTION_TIMEOUT_MS)
+    try {
+      const { owner } = await Sandbox.fetchWithRedirectGuard({
+        policy: sandboxPolicy,
+        url,
+        signal,
+        skipDnsResolution: Boolean(proxyUrl),
+        buildInit: (requestSignal) =>
+          proxiedFetchInit({ signal: requestSignal, redirect: "manual" }, proxyUrl, "webResearch"),
+      })
+      const { response } = owner
+      if (!response.ok) {
+        const error = new Error(`Instruction URL ${url} returned HTTP ${response.status}`)
+        await disposeHttpResponseBody(owner, error)
+        throw error
+      }
+      const oversized = () =>
+        new Error(`Instruction URL ${url} exceeds ${MAX_REMOTE_INSTRUCTION_BYTES} byte limit`)
+      const contentLength = response.headers.get("content-length")?.trim() ?? ""
+      const parsedContentLength = /^\d+$/.test(contentLength) ? Number(contentLength) : Number.NaN
+      if (Number.isFinite(parsedContentLength) && parsedContentLength > MAX_REMOTE_INSTRUCTION_BYTES) {
+        const error = oversized()
+        await disposeHttpResponseBody(owner, error)
+        throw error
+      }
+      const bytes = await readHttpResponseBody(owner, { maxBytes: MAX_REMOTE_INSTRUCTION_BYTES, error: oversized })
+      const text = new TextDecoder("utf-8").decode(bytes)
+      return text ? "Instructions from: " + url + "\n" + text : ""
+    } catch (error) {
+      throw new Error(
+        `Failed to load instruction URL ${url}: ${error instanceof Error ? error.message : String(error)}`,
+        {
+          cause: error,
+        },
+      )
+    } finally {
+      clearTimeout()
+    }
+  }
+
   export async function system() {
     const config = await EffectiveConfig.effective()
-    const paths = await systemPaths()
+    const paths = await systemPaths(config)
 
     const visited = new Set<string>()
     const files: string[] = []
@@ -249,22 +305,7 @@ export namespace InstructionPrompt {
         }
       }
     }
-    const fetches = urls.map((url) =>
-      fetch(url, { signal: AbortSignal.timeout(5000) })
-        .then((res) => {
-          if (!res.ok) throw new Error(`Instruction URL ${url} returned HTTP ${res.status}`)
-          return res.text()
-        })
-        .catch((error) => {
-          throw new Error(
-            `Failed to load instruction URL ${url}: ${error instanceof Error ? error.message : String(error)}`,
-            {
-              cause: error,
-            },
-          )
-        })
-        .then((x) => (x ? "Instructions from: " + url + "\n" + x : "")),
-    )
+    const fetches = urls.map((url) => fetchRemoteInstruction(url, config))
 
     return Promise.all([...files, ...fetches]).then((result) => result.filter(Boolean))
   }
@@ -273,20 +314,47 @@ export namespace InstructionPrompt {
    * Freeze instruction files and remote instruction URLs once per sessionID so
    * mid-session edits to AGENTS.md/CLAUDE.md or remote URL hiccups never drift
    * the leading static system[0] KV Cache prefix. Cleared on session removal
-   * and after compaction checkpoints.
+   * and after compaction checkpoints. Uses true LRU eviction and single-flight
+   * cold-load deduplication.
    */
   export async function sessionSystem(sessionID: string): Promise<string[]> {
-    const snapshots = state().sessionSnapshots
-    const existing = snapshots.get(sessionID)
-    if (existing) return [...existing]
-
-    const loaded = await system()
-    if (snapshots.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
-      const oldest = snapshots.keys().next().value
-      if (oldest !== undefined) snapshots.delete(oldest)
+    const current = state()
+    const existing = current.sessionSnapshots.get(sessionID)
+    if (existing) {
+      // Refresh recency for true LRU eviction so long-lived active sessions survive ephemeral children.
+      current.sessionSnapshots.delete(sessionID)
+      current.sessionSnapshots.set(sessionID, existing)
+      return [...existing]
     }
-    snapshots.set(sessionID, loaded)
-    return [...loaded]
+
+    const inflight = current.pendingSessionSnapshots.get(sessionID)
+    if (inflight) {
+      return [...(await inflight)]
+    }
+
+    let loadPromise!: Promise<readonly string[]>
+    loadPromise = system().then(
+      (loaded) => {
+        if (current.pendingSessionSnapshots.get(sessionID) === loadPromise) {
+          current.pendingSessionSnapshots.delete(sessionID)
+          current.sessionSnapshots.delete(sessionID)
+          if (current.sessionSnapshots.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
+            const oldest = current.sessionSnapshots.keys().next().value
+            if (oldest !== undefined) current.sessionSnapshots.delete(oldest)
+          }
+          current.sessionSnapshots.set(sessionID, loaded)
+        }
+        return loaded
+      },
+      (error) => {
+        if (current.pendingSessionSnapshots.get(sessionID) === loadPromise) {
+          current.pendingSessionSnapshots.delete(sessionID)
+        }
+        throw error
+      },
+    )
+    current.pendingSessionSnapshots.set(sessionID, loadPromise)
+    return [...(await loadPromise)]
   }
 
   export function loaded(messages: Message.WithParts[]) {
@@ -312,18 +380,42 @@ export namespace InstructionPrompt {
     }
   }
 
-  export async function resolve(messages: Message.WithParts[], filepath: string, messageID: string) {
-    const system = new Set(Array.from(await systemPaths(), visitedKey))
-    const already = new Set(Array.from(loaded(messages), visitedKey))
-    const results: { filepath: string; content: string }[] = []
+  async function systemPathKeysForMessage(messageID: string): Promise<Set<string>> {
+    const current = state()
+    const existing = current.messageSystemPathKeys.get(messageID)
+    if (existing) {
+      current.messageSystemPathKeys.delete(messageID)
+      current.messageSystemPathKeys.set(messageID, existing)
+      return existing
+    }
 
+    let pending!: Promise<Set<string>>
+    pending = systemPaths().then(
+      (paths) => new Set(Array.from(paths, (p) => Filesystem.normalizeForCompare(p))),
+      (error) => {
+        if (current.messageSystemPathKeys.get(messageID) === pending) {
+          current.messageSystemPathKeys.delete(messageID)
+        }
+        throw error
+      },
+    )
+    if (current.messageSystemPathKeys.size >= MAX_SESSION_INSTRUCTION_SNAPSHOTS) {
+      const oldest = current.messageSystemPathKeys.keys().next().value
+      if (oldest !== undefined) current.messageSystemPathKeys.delete(oldest)
+    }
+    current.messageSystemPathKeys.set(messageID, pending)
+    return pending
+  }
+
+  export async function resolve(messages: Message.WithParts[], filepath: string, messageID: string) {
     const target = path.resolve(filepath)
-    const targetKey = visitedKey(target)
+    const targetKey = Filesystem.normalizeForCompare(target)
     const root = path.resolve(Instance.directory)
     const rootKey = Filesystem.normalizeForCompare(root)
 
     // Collect nested subdirectories strictly inside `root` from shallowest to
     // deepest so subdirectory instructions apply in canonical outer -> inner order.
+    // Short-circuit before any disk scan when reading root-level or outside-root files.
     const candidateDirs: string[] = []
     let current = path.dirname(target)
     while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {
@@ -332,12 +424,17 @@ export namespace InstructionPrompt {
       if (parent === current) break
       current = parent
     }
+    if (candidateDirs.length === 0) return []
     candidateDirs.reverse()
+
+    const system = await systemPathKeysForMessage(messageID)
+    const already = new Set(Array.from(loaded(messages), (p) => Filesystem.normalizeForCompare(p)))
+    const results: { filepath: string; content: string }[] = []
 
     for (const dir of candidateDirs) {
       const found = await find(dir)
       if (!found) continue
-      const foundKey = visitedKey(found)
+      const foundKey = Filesystem.normalizeForCompare(found)
       if (foundKey === targetKey || system.has(foundKey) || already.has(foundKey) || isClaimed(messageID, found)) {
         continue
       }

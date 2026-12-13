@@ -7,6 +7,7 @@ import { MemoryInjection } from "@/memory/injection"
 import { ConversationHistory } from "@/memory/conversation-history"
 import { Instance } from "@/project/instance"
 import { Database } from "@/storage/db"
+import { redactInlinePayloads } from "@/util/inline-base64"
 import { Tool } from "./tool"
 
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
@@ -22,96 +23,56 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("project_read"),
-      recoveryListOffset: z.number().int().nonnegative().optional().describe("Unresolved list offset; continue at unresolvedNextOffset"),
-      recoveryOccurrenceID: z.string().min(1).optional().describe("Unresolved occurrence ID to inspect"),
-      offset: z.number().int().nonnegative().optional().describe("UTF-16 offset in evidence; continue at nextOffset"),
-      limit: z.number().int().min(1).max(4000).optional().describe("Max UTF-16 units per page (default 4000)"),
+      recoveryListOffset: z.number().int().nonnegative().optional().describe("Unresolved list offset"),
+      recoveryOccurrenceID: z.string().min(1).optional().describe("Unresolved occurrence ID"),
+      offset: z.number().int().nonnegative().optional().describe("UTF-16 offset"),
+      limit: z.number().int().min(1).max(4000).optional().describe("Page size (default 4000)"),
     }),
     z.object({
       action: z.literal("project_organize"),
     }),
     z.object({
       action: z.literal("search"),
-      query: z.string().describe(Memory.searchQueryDescription + " Also returns matching Project MEMORY.MD excerpt."),
-      maxResults: z
-        .preprocess(
-          (value) => (typeof value === "string" ? Number(value) : value),
-          z.number().int().min(1).max(50).optional(),
-        )
-        .describe("Max ranked results (1-50)"),
-      minScore: z
-        .preprocess((value) => (typeof value === "string" ? Number(value) : value), z.number().min(0).max(1).optional())
-        .describe("Min relevance score (0-1)"),
+      query: z.string().describe("Distinctive terms matching semantic memory and Project MEMORY.MD"),
+      maxResults: z.coerce.number().int().min(1).max(50).optional().describe("Max results (1-50)"),
+      minScore: z.coerce.number().min(0).max(1).optional().describe("Min score (0-1)"),
     }),
     z.object({
       action: z.literal("get"),
-      fileId: z.string().describe("Semantic-memory file ID"),
+      fileId: z.string().describe("Memory file ID"),
     }),
     z.object({
       action: z.literal("write"),
       title: z.string().describe("Short title"),
-      content: z.string().describe("Markdown reusable project knowledge"),
-      kind: z.enum(MemoryKinds).optional().describe("Memory kind"),
-      key: z.string().optional().describe("Stable idempotent upsert key (omit for new file; must keep a letter/digit)"),
-      workspace_markdown: z
-        .boolean()
-        .optional()
-        .describe("If true, also append a redacted bullet to `.opencorvus/MEMORY.md`"),
+      content: z.string().describe("Reusable project knowledge (Markdown)"),
+      kind: z.enum(MemoryKinds).optional().describe("Kind"),
+      key: z.string().optional().describe("Stable upsert key"),
+      workspace_markdown: z.boolean().optional().describe("Also append to `.opencorvus/MEMORY.md`"),
     }),
     z.object({
       action: z.literal("list"),
     }),
     z.object({
       action: z.literal("delete"),
-      fileId: z.string().describe("Semantic-memory file ID"),
+      fileId: z.string().describe("Memory file ID"),
     }),
     z.object({
       action: z.literal("history_search"),
-      query: z
-        .string()
-        .min(1)
-        .describe("Keywords from prior Project user inputs; use matchOffset with history_context for excerpts"),
-      maxResults: z
-        .preprocess(
-          (value) => (typeof value === "string" ? Number(value) : value),
-          z.number().int().min(1).max(20).optional(),
-        )
-        .describe("Max hits (default 8, max 20)"),
-      contextWindow: z
-        .preprocess(
-          (value) => (typeof value === "string" ? Number(value) : value),
-          z.number().int().min(0).max(3).optional(),
-        )
-        .describe("Surrounding visible messages per hit (default 1, max 3)"),
-      sessionID: z.string().min(1).optional().describe("Restrict to one Session ID"),
-      excludeCurrentSession: z.boolean().optional().describe("Exclude current Session (default false)"),
+      query: z.string().min(1).describe("Keywords from prior Project user inputs"),
+      maxResults: z.coerce.number().int().min(1).max(20).optional().describe("Max hits (default 8)"),
+      contextWindow: z.coerce.number().int().min(0).max(3).optional().describe("Surrounding messages (default 1)"),
+      sessionID: z.string().min(1).optional().describe("Session ID filter"),
+      excludeCurrentSession: z.boolean().optional().describe("Exclude current Session"),
       includeArchived: z.boolean().optional().describe("Include archived Sessions (default true)"),
     }),
     z.object({
       action: z.literal("history_context"),
-      sessionID: z.string().min(1).optional().describe("Optional source Session ID"),
-      messageID: z.string().min(1).describe("Exact Project Message ID"),
-      targetOffset: z
-        .preprocess((value) => (typeof value === "string" ? Number(value) : value), z.number().int().optional())
-        .describe("UTF-16 start offset (use nextOffset or negative from end; nonzero defaults to target alone)"),
-      before: z
-        .preprocess(
-          (value) => (typeof value === "string" ? Number(value) : value),
-          z.number().int().min(0).max(10).optional(),
-        )
-        .describe("Messages before target (default 2 at offset 0, max 10)"),
-      after: z
-        .preprocess(
-          (value) => (typeof value === "string" ? Number(value) : value),
-          z.number().int().min(0).max(10).optional(),
-        )
-        .describe("Messages after target (default 4 at offset 0, max 10)"),
-      maxCharsPerMessage: z
-        .preprocess(
-          (value) => (typeof value === "string" ? Number(value) : value),
-          z.number().int().min(200).max(4000).optional(),
-        )
-        .describe("Max UTF-16 units per message (default 1500, 200-4000)"),
+      sessionID: z.string().min(1).optional().describe("Source Session ID"),
+      messageID: z.string().min(1).describe("Exact Message ID"),
+      targetOffset: z.coerce.number().int().optional().describe("UTF-16 offset (negative from end)"),
+      before: z.coerce.number().int().min(0).max(10).optional().describe("Messages before (default 2)"),
+      after: z.coerce.number().int().min(0).max(10).optional().describe("Messages after (default 4)"),
+      maxCharsPerMessage: z.coerce.number().int().min(200).max(4000).optional().describe("Max chars/message (default 1500)"),
     }),
   ]),
   async execute(params, ctx) {
@@ -220,9 +181,11 @@ export const MemoryTool = Tool.define("memory", {
       }
 
       case "write": {
+        const safeTitle = redactInlinePayloads(params.title)
+        const safeContent = redactInlinePayloads(params.content)
         const file = Memory.writeFile({
-          title: params.title,
-          content: params.content,
+          title: safeTitle,
+          content: safeContent,
           source: "agent",
           projectId,
           kind: params.kind,
@@ -230,16 +193,16 @@ export const MemoryTool = Tool.define("memory", {
         })
         const workspaceMarkdown = params.workspace_markdown
           ? await MemoryInjection.appendWorkspaceMemoryEntry({
-              entry: `${params.title}: ${params.content}`,
+              entry: `${safeTitle}: ${safeContent}`,
               section: params.kind ? params.kind[0]!.toUpperCase() + params.kind.slice(1) : undefined,
               workspaceRoot: Instance.directory,
             })
           : undefined
         return {
-          title: `Saved: ${params.title}`,
+          title: `Saved: ${safeTitle}`,
           output: JSON.stringify({
             fileId: file.id,
-            title: params.title,
+            title: safeTitle,
             kind: file.kind,
             key: file.key,
             importance: file.importance,

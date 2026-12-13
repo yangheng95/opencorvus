@@ -9,13 +9,24 @@ import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Project } from "@/project/project"
+import { RuntimeExecutionAdmissionClosedError, RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import { SubagentRuntime, type ManagedSubagentRunSnapshot } from "@/runtime/subagent-runtime"
 import { Session } from "@/session"
 import { Filesystem } from "@/util/filesystem"
 import { hostGit } from "@/util/git"
+import { redactInlinePayloads } from "@/util/inline-base64"
+import { Log } from "@/util/log"
+import { decodeUtf8Prefix } from "@/util/utf8"
+
+const log = Log.create({ service: "session.subagent-worktree" })
 
 const MAX_WORKTREE_DIFF_PREVIEW_CHARS = 16_000
+const MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS = MAX_WORKTREE_DIFF_PREVIEW_CHARS * 8
 const MAX_UNTRACKED_FILE_PREVIEW_CHARS = 2_000
+const MAX_UNTRACKED_PREVIEW_READ_BYTES = 8 * 1024
+const MAX_WORKTREE_STREAM_HASH_BYTES = 16 * 1024 * 1024
+const WORKTREE_LARGE_FILE_SAMPLE_BYTES = 64 * 1024
+const WORKTREE_HASH_CONCURRENCY = 8
 
 export type SubagentWorktreeState = "active" | "discarded"
 
@@ -149,12 +160,64 @@ interface WorktreeStatusEntry {
   readonly digest: string
 }
 
+async function computeWorktreeFileDigest(absPath: string): Promise<string> {
+  let stat: fsSync.Stats
+  try {
+    stat = await fs.lstat(absPath)
+  } catch {
+    return "<deleted>"
+  }
+  if (stat.isSymbolicLink()) {
+    try {
+      const target = await fs.readlink(absPath)
+      return `symlink:${createHash("sha256").update(target).digest("hex")}`
+    } catch {
+      return "<deleted>"
+    }
+  }
+  if (stat.isDirectory()) return "<dir>"
+  if (!stat.isFile()) return "<special>"
+
+  if (stat.size <= MAX_WORKTREE_STREAM_HASH_BYTES) {
+    return new Promise<string>((resolve) => {
+      const hash = createHash("sha256")
+      const stream = fsSync.createReadStream(absPath, { highWaterMark: 64 * 1024 })
+      stream.on("data", (chunk) => {
+        hash.update(chunk)
+      })
+      stream.on("end", () => resolve(hash.digest("hex")))
+      stream.on("error", () => resolve("<deleted>"))
+    })
+  }
+
+  // Bound RAM and I/O for oversized build/media artifacts (>16 MiB) using a
+  // deterministic head + tail sample combined with file size and mtime.
+  let handle: fs.FileHandle | undefined
+  try {
+    handle = await fs.open(absPath, "r")
+    const head = Buffer.allocUnsafe(WORKTREE_LARGE_FILE_SAMPLE_BYTES)
+    const tail = Buffer.allocUnsafe(WORKTREE_LARGE_FILE_SAMPLE_BYTES)
+    const headRead = await handle.read(head, 0, head.length, 0)
+    const tailOffset = Math.max(0, stat.size - WORKTREE_LARGE_FILE_SAMPLE_BYTES)
+    const tailRead = await handle.read(tail, 0, tail.length, tailOffset)
+    const hash = createHash("sha256")
+    hash.update(`large:${stat.size}:${Math.trunc(stat.mtimeMs)}:`)
+    hash.update(head.subarray(0, headRead.bytesRead))
+    hash.update(tail.subarray(0, tailRead.bytesRead))
+    return `large:${stat.size}:${hash.digest("hex")}`
+  } catch {
+    return "<deleted>"
+  } finally {
+    await handle?.close().catch(() => undefined)
+  }
+}
+
 async function captureWorktreeStatusEntries(worktreeDir: string): Promise<Map<string, WorktreeStatusEntry>> {
   const statusRes = await hostGit(["status", "--porcelain", "-uall"], {
     cwd: worktreeDir,
     timeoutProfile: "fast",
   })
-  const entries = new Map<string, WorktreeStatusEntry>()
+  const parsed: Array<{ path: string; untracked: boolean; absPath: string }> = []
   const lines = statusRes.text().split(/\r?\n/)
   for (const line of lines) {
     if (line.length <= 3) continue
@@ -165,19 +228,34 @@ async function captureWorktreeStatusEntries(worktreeDir: string): Promise<Map<st
     const unquoted =
       relPath.startsWith('"') && relPath.endsWith('"') ? relPath.slice(1, -1).replaceAll('\\"', '"') : relPath
     if (!unquoted) continue
-    const absPath = path.join(worktreeDir, unquoted)
-    let digest = "<deleted>"
-    try {
-      const bytes = await fs.readFile(absPath)
-      digest = createHash("sha256").update(bytes).digest("hex")
-    } catch {
-      digest = "<deleted>"
-    }
-    entries.set(unquoted, {
+    parsed.push({
       path: unquoted,
       untracked: code === "??",
-      digest,
+      absPath: path.join(worktreeDir, unquoted),
     })
+  }
+
+  const results = new Array<WorktreeStatusEntry>(parsed.length)
+  let cursor = 0
+  const workers = Array.from({ length: Math.min(WORKTREE_HASH_CONCURRENCY, parsed.length) }, async () => {
+    while (true) {
+      const idx = cursor
+      cursor += 1
+      if (idx >= parsed.length) return
+      const item = parsed[idx]!
+      const digest = await computeWorktreeFileDigest(item.absPath)
+      results[idx] = {
+        path: item.path,
+        untracked: item.untracked,
+        digest,
+      }
+    }
+  })
+  await Promise.all(workers)
+
+  const entries = new Map<string, WorktreeStatusEntry>()
+  for (const entry of results) {
+    entries.set(entry.path, entry)
   }
   return entries
 }
@@ -289,29 +367,61 @@ export async function removeSubagentWorktree(baseWorktree: string, worktreeDir: 
   }
 }
 
-async function readUntrackedFilePreviews(worktreeDir: string, untrackedFiles: readonly string[]): Promise<string> {
+async function readUntrackedFilePreviews(
+  worktreeDir: string,
+  untrackedFiles: readonly string[],
+  maxTotalChars = MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS,
+): Promise<string> {
   const blocks: string[] = []
-  for (const relPath of untrackedFiles) {
+  let accumulatedChars = 0
+  for (let i = 0; i < untrackedFiles.length; i += 1) {
+    const relPath = untrackedFiles[i]!
+    if (accumulatedChars >= maxTotalChars) {
+      blocks.push(`...[omitted ${untrackedFiles.length - i} remaining untracked file previews]`)
+      break
+    }
     const absPath = path.join(worktreeDir, relPath)
+    let handle: fs.FileHandle | undefined
     try {
-      const bytes = await fs.readFile(absPath)
-      const isBinary = bytes.includes(0)
-      if (isBinary) {
-        blocks.push(`--- /dev/null\n+++ b/${relPath}\n[binary untracked file: ${bytes.byteLength} bytes]`)
+      handle = await fs.open(absPath, "r")
+      const stat = await handle.stat()
+      if (!stat.isFile()) {
+        const block = `--- /dev/null\n+++ b/${relPath}\n[non-regular untracked entry]`
+        blocks.push(block)
+        accumulatedChars += block.length + 2
         continue
       }
-      const text = bytes.toString("utf8")
+      const readLen = Math.min(stat.size, MAX_UNTRACKED_PREVIEW_READ_BYTES)
+      const buf = Buffer.allocUnsafe(readLen)
+      const { bytesRead } = readLen > 0 ? await handle.read(buf, 0, readLen, 0) : { bytesRead: 0 }
+      const sample = buf.subarray(0, bytesRead)
+      if (sample.includes(0)) {
+        const block = `--- /dev/null\n+++ b/${relPath}\n[binary untracked file: ${stat.size} bytes]`
+        blocks.push(block)
+        accumulatedChars += block.length + 2
+        continue
+      }
+      const text = decodeUtf8Prefix(sample, sample.byteLength)
+      const truncatedByBytes = stat.size > bytesRead
       const clipped =
         text.length > MAX_UNTRACKED_FILE_PREVIEW_CHARS
           ? `${text.slice(0, MAX_UNTRACKED_FILE_PREVIEW_CHARS)}\n...[untracked file truncated at ${MAX_UNTRACKED_FILE_PREVIEW_CHARS} chars]`
-          : text
+          : truncatedByBytes
+            ? `${text}\n...[untracked file truncated at ${MAX_UNTRACKED_PREVIEW_READ_BYTES} bytes of ${stat.size}]`
+            : text
       const prefixed = clipped
         .split(/\r?\n/)
         .map((line) => `+${line}`)
         .join("\n")
-      blocks.push(`--- /dev/null\n+++ b/${relPath}\n${prefixed}`)
+      const block = `--- /dev/null\n+++ b/${relPath}\n${prefixed}`
+      blocks.push(block)
+      accumulatedChars += block.length + 2
     } catch {
-      blocks.push(`--- /dev/null\n+++ b/${relPath}\n[unreadable untracked file]`)
+      const block = `--- /dev/null\n+++ b/${relPath}\n[unreadable untracked file]`
+      blocks.push(block)
+      accumulatedChars += block.length + 2
+    } finally {
+      await handle?.close().catch(() => undefined)
     }
   }
   return blocks.join("\n\n")
@@ -369,9 +479,10 @@ export async function inspectSubagentWorktree(
     })
   }
 
-  const [headRes, branchRes] = await Promise.all([
+  const [headRes, branchRes, statusEntries] = await Promise.all([
     hostGit(["rev-parse", "--verify", "HEAD"], { cwd: worktreeDir, timeoutProfile: "fast" }),
     hostGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd: worktreeDir, timeoutProfile: "fast" }),
+    captureWorktreeStatusEntries(worktreeDir),
   ])
   const currentHead = headRes.exitCode === 0 ? headRes.text().trim() || null : null
   const branchRaw = branchRes.exitCode === 0 ? branchRes.text().trim() : ""
@@ -381,10 +492,16 @@ export async function inspectSubagentWorktree(
   const committedFiles = new Set<string>()
   const baseHeadUnknown = baseHead === null
   if (baseHead && currentHead && baseHead !== currentHead) {
-    const revListRes = await hostGit(["rev-list", "--reverse", "--format=%H\t%s", `${baseHead}..HEAD`], {
-      cwd: worktreeDir,
-      timeoutProfile: "fast",
-    })
+    const [revListRes, committedNamesRes] = await Promise.all([
+      hostGit(["rev-list", "--reverse", "--format=%H\t%s", `${baseHead}..HEAD`], {
+        cwd: worktreeDir,
+        timeoutProfile: "fast",
+      }),
+      hostGit(["diff", "--name-only", `${baseHead}..HEAD`], {
+        cwd: worktreeDir,
+        timeoutProfile: "fast",
+      }),
+    ])
     if (revListRes.exitCode === 0) {
       for (const line of revListRes.text().split(/\r?\n/)) {
         if (!line || line.startsWith("commit ")) continue
@@ -393,10 +510,6 @@ export async function inspectSubagentWorktree(
         commits.push({ sha: line.slice(0, tab), subject: line.slice(tab + 1) })
       }
     }
-    const committedNamesRes = await hostGit(["diff", "--name-only", `${baseHead}..HEAD`], {
-      cwd: worktreeDir,
-      timeoutProfile: "fast",
-    })
     if (committedNamesRes.exitCode === 0) {
       for (const line of committedNamesRes.text().split(/\r?\n/)) {
         const trimmed = line.trim()
@@ -411,7 +524,6 @@ export async function inspectSubagentWorktree(
     !Array.isArray(delegation.worktreeBaselineDigests)
       ? (delegation.worktreeBaselineDigests as Record<string, string>)
       : {}
-  const statusEntries = await captureWorktreeStatusEntries(worktreeDir)
   const dirtyChangedFiles = new Set<string>()
   const untrackedFiles: string[] = []
   const allStatusPaths = new Set([...statusEntries.keys(), ...Object.keys(baselineDigests)])
@@ -430,25 +542,26 @@ export async function inspectSubagentWorktree(
   const changedFiles = [...new Set([...committedFiles, ...dirtyChangedFiles])].sort()
   const trackedChangedFiles = changedFiles.filter((file) => !untrackedSet.has(file))
 
-  const diffChunks: string[] = []
-  if (trackedChangedFiles.length > 0) {
-    const diffBase = baseHead ?? "HEAD"
-    const diffRes = await hostGit(["diff", diffBase, "--", ...trackedChangedFiles], {
-      cwd: worktreeDir,
-      timeoutProfile: "default",
-    })
-    const trackedDiff = diffRes.text().trim()
-    if (trackedDiff) diffChunks.push(trackedDiff)
-  }
-  if (untrackedFiles.length > 0) {
-    const untrackedDiff = await readUntrackedFilePreviews(worktreeDir, untrackedFiles)
-    if (untrackedDiff) diffChunks.push(untrackedDiff)
-  }
+  const [trackedDiff, untrackedDiff] = await Promise.all([
+    trackedChangedFiles.length > 0
+      ? hostGit(["diff", baseHead ?? "HEAD", "--", ...trackedChangedFiles], {
+          cwd: worktreeDir,
+          timeoutProfile: "default",
+        }).then((res) => res.text().trim())
+      : Promise.resolve(""),
+    untrackedFiles.length > 0 ? readUntrackedFilePreviews(worktreeDir, untrackedFiles) : Promise.resolve(""),
+  ])
+  const diffChunks = [trackedDiff, untrackedDiff].filter(Boolean)
   const rawDiff = diffChunks.join("\n\n").trim()
-  const diffPreview =
-    rawDiff.length > MAX_WORKTREE_DIFF_PREVIEW_CHARS
-      ? `${rawDiff.slice(0, MAX_WORKTREE_DIFF_PREVIEW_CHARS)}\n...[diff preview truncated at ${MAX_WORKTREE_DIFF_PREVIEW_CHARS} chars]`
+  const boundedWindow =
+    rawDiff.length > MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS
+      ? rawDiff.slice(0, MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS)
       : rawDiff
+  const redactedDiff = redactInlinePayloads(boundedWindow)
+  const diffPreview =
+    redactedDiff.length > MAX_WORKTREE_DIFF_PREVIEW_CHARS || rawDiff.length > MAX_WORKTREE_DIFF_REDACTION_WINDOW_CHARS
+      ? `${redactedDiff.slice(0, MAX_WORKTREE_DIFF_PREVIEW_CHARS)}\n...[diff preview truncated at ${MAX_WORKTREE_DIFF_PREVIEW_CHARS} chars]`
+      : redactedDiff
 
   const hasChanges =
     commits.length > 0 ||
@@ -565,30 +678,60 @@ export async function discardManagedSubagent(input: {
   }
 }
 
+function activeWorktreeTargetForDeletion(session: Session.Info): { baseWorktree: string; worktreeDir: string } | undefined {
+  const delegation = readSessionDelegationMetadata(session)
+  if (delegation.worktreeIsolation !== true) return undefined
+  if (delegation.worktreeState === "discarded") return undefined
+  const worktreeDir = typeof delegation.worktreeDirectory === "string" ? delegation.worktreeDirectory : ""
+  const baseWorktree = typeof delegation.baseWorktree === "string" ? delegation.baseWorktree : ""
+  if (!worktreeDir || !fsSync.existsSync(worktreeDir)) return undefined
+  return { baseWorktree, worktreeDir }
+}
+
 /**
  * Best-effort cleanup of an owned worktree when its child or parent Session is
  * explicitly deleted (never invoked on ordinary completion or cancellation).
  */
 export async function cleanupDeletedSessionWorktree(session: Session.Info): Promise<void> {
-  const delegation = readSessionDelegationMetadata(session)
-  if (delegation.worktreeIsolation !== true) return
-  if (delegation.worktreeState === "discarded") return
-  const worktreeDir = typeof delegation.worktreeDirectory === "string" ? delegation.worktreeDirectory : ""
-  const baseWorktree = typeof delegation.baseWorktree === "string" ? delegation.baseWorktree : ""
-  if (!worktreeDir || !fsSync.existsSync(worktreeDir)) return
-  await removeSubagentWorktree(baseWorktree, worktreeDir).catch(() => undefined)
+  const target = activeWorktreeTargetForDeletion(session)
+  if (!target) return
+  await removeSubagentWorktree(target.baseWorktree, target.worktreeDir).catch(() => undefined)
 }
 
 const worktreeDeletionCleanupState = createInstanceState(
   () => {
+    const pendingCleanups = new Set<Promise<void>>()
     const unsubscribe = Bus.subscribe(Session.Event.Deleted, (evt) => {
       const deleted = evt.properties.info
-      void cleanupDeletedSessionWorktree(deleted)
+      if (!activeWorktreeTargetForDeletion(deleted)) return
+      let reservation: ReturnType<typeof RuntimeExecutionSettlement.reserve> | undefined
+      try {
+        reservation = RuntimeExecutionSettlement.reserve(
+          "detached_dispatch_pipeline",
+          `subagent-worktree-cleanup:${deleted.id}`,
+        )
+      } catch (error) {
+        if (error instanceof RuntimeExecutionAdmissionClosedError) {
+          log.warn("skipping detached subagent worktree cleanup after runtime admission closed", {
+            sessionID: deleted.id,
+          })
+          return
+        }
+        throw error
+      }
+      const cleanupPromise = cleanupDeletedSessionWorktree(deleted).finally(() => {
+        pendingCleanups.delete(cleanupPromise)
+      })
+      pendingCleanups.add(cleanupPromise)
+      reservation.settleWith(cleanupPromise)
     })
-    return { unsubscribe }
+    return { unsubscribe, pendingCleanups }
   },
   async (state) => {
     state.unsubscribe()
+    if (state.pendingCleanups.size > 0) {
+      await Promise.allSettled([...state.pendingCleanups])
+    }
   },
   "session-subagent-worktree-cleanup",
 )

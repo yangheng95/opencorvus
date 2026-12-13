@@ -1,0 +1,551 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import fsSync from "node:fs"
+import fs from "node:fs/promises"
+import http from "node:http"
+import type { AddressInfo } from "node:net"
+import path from "node:path"
+import { asSchema, tool as aiTool } from "ai"
+import z from "zod"
+import { Bus } from "@/bus"
+import { Config } from "@/config/config"
+import { Identifier } from "@/id/id"
+import { Memory } from "@/memory"
+import { MemoryInjection } from "@/memory/injection"
+import { Instance } from "@/project/instance"
+import { ProviderTransform } from "@/provider/transform"
+import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
+import { Session } from "@/session"
+import { InstructionPrompt } from "@/session/instruction"
+import { LLM } from "@/session/llm"
+import {
+  createSubagentWorktree,
+  inspectSubagentWorktree,
+  removeSubagentWorktree,
+} from "@/session/subagent-worktree"
+import { MemoryTool } from "@/tool/memory"
+import { Tool } from "@/tool/tool"
+import { Filesystem } from "@/util/filesystem"
+import { hostGit } from "@/util/git"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+describe("Harness Round 7: Sandbox Redirect Guard, Instruction/Memory LRU & Single-Flight, Worktree Streaming/Settlement, MemoryTool & LLM Bounds", () => {
+  test("R7-1a: InstructionPrompt.system enforces Sandbox egress policy, redirect hop validation, and remote byte limit", async () => {
+    await using project = await memoryProject("r7-instruction-sandbox")
+    const server = http.createServer((req, res) => {
+      if (req.url === "/redirect-blocked") {
+        res.writeHead(302, { location: "http://blocked.invalid/rules.md" })
+        res.end()
+        return
+      }
+      if (req.url === "/oversized") {
+        res.writeHead(200, { "content-type": "text/plain" })
+        res.end("A".repeat(InstructionPrompt.MAX_REMOTE_INSTRUCTION_BYTES + 1024))
+        return
+      }
+      res.writeHead(200, { "content-type": "text/plain" })
+      res.end("SAFE_REMOTE_RULE")
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const port = (server.address() as AddressInfo).port
+
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          // 1. Explicit allow_network: false rejects remote instruction URL via Sandbox policy.
+          await Config.updateProjectPatch({
+            sandbox: { mode: "workspace-write", allow_network: false },
+            instructions: [`http://127.0.0.1:${port}/safe`],
+          })
+          await expect(InstructionPrompt.system()).rejects.toThrow(/Sandbox network policy/i)
+
+          // 2. Explicit allowed_domains allows 127.0.0.1 on hop 0, then blocks 302 hop to blocked.invalid.
+          await Config.updateProjectPatch({
+            sandbox: { mode: "workspace-write", allow_network: false, allowed_domains: ["127.0.0.1"] },
+            instructions: [`http://127.0.0.1:${port}/redirect-blocked`],
+          })
+          await expect(InstructionPrompt.system()).rejects.toThrow(/blocked\.invalid/i)
+
+          // 3. Oversized response (> 256 KiB) is rejected by bounded body reader.
+          await Config.updateProjectPatch({
+            sandbox: { mode: "workspace-write", allow_network: false, allowed_domains: ["127.0.0.1"] },
+            instructions: [`http://127.0.0.1:${port}/oversized`],
+          })
+          await expect(InstructionPrompt.system()).rejects.toThrow(/exceeds .* byte limit/i)
+
+          // 4. Allowed bounded remote instruction succeeds.
+          await Config.updateProjectPatch({
+            sandbox: { mode: "workspace-write", allow_network: false, allowed_domains: ["127.0.0.1"] },
+            instructions: [`http://127.0.0.1:${port}/safe`],
+          })
+          const loaded = await InstructionPrompt.system()
+          expect(loaded.join("\n")).toContain("SAFE_REMOTE_RULE")
+        },
+      })
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  test("R7-1b: InstructionPrompt.sessionSystem deduplicates concurrent cold loads, refreshes LRU recency, and drops stale loads cleared mid-flight", async () => {
+    await using project = await memoryProject("r7-instruction-lru-sf")
+    let version = 1
+    let fetches = 0
+    let releaseSlowFetch: (() => void) | undefined
+    const server = http.createServer((_req, res) => {
+      fetches += 1
+      const currentVersion = version
+      const send = () => {
+        res.writeHead(200, { "content-type": "text/plain" })
+        res.end(`REMOTE_V${currentVersion}`)
+      }
+      if (currentVersion === 2) {
+        releaseSlowFetch = send
+        return
+      }
+      setTimeout(send, 20)
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const port = (server.address() as AddressInfo).port
+
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({
+            instructions: [`http://127.0.0.1:${port}/rules.md`],
+          })
+
+          // 4 concurrent cold loads for the same session execute exactly 1 HTTP fetch.
+          const hotSession = "ses_hot_lru"
+          const parallel = await Promise.all([
+            InstructionPrompt.sessionSystem(hotSession),
+            InstructionPrompt.sessionSystem(hotSession),
+            InstructionPrompt.sessionSystem(hotSession),
+            InstructionPrompt.sessionSystem(hotSession),
+          ])
+          expect(fetches).toBe(1)
+          for (const entry of parallel) {
+            expect(entry.join("\n")).toContain("REMOTE_V1")
+          }
+
+          // Clear mid-flight: start V2 slow load, clearSession before it finishes, then request V3.
+          version = 2
+          InstructionPrompt.clearSession(hotSession)
+          const stalePromise = InstructionPrompt.sessionSystem(hotSession)
+          await new Promise((r) => setTimeout(r, 30))
+          InstructionPrompt.clearSession(hotSession)
+          version = 3
+          releaseSlowFetch?.()
+          const staleResult = await stalePromise
+          expect(staleResult.join("\n")).toContain("REMOTE_V2")
+
+          // Because clearSession happened mid-flight, V2 was NOT cached; next call fetches V3!
+          const freshResult = await InstructionPrompt.sessionSystem(hotSession)
+          expect(freshResult.join("\n")).toContain("REMOTE_V3")
+          const fetchesBeforeEphemerals = fetches
+
+          // True LRU: touch hotSession periodically across 300 ephemeral sibling sessions.
+          await Config.updateProjectPatch({ instructions: [] })
+          for (let i = 0; i < 300; i += 1) {
+            await InstructionPrompt.sessionSystem(`ses_ephemeral_${i}`)
+            if (i % 100 === 0) {
+              const hot = await InstructionPrompt.sessionSystem(hotSession)
+              expect(hot.join("\n")).toContain("REMOTE_V3")
+            }
+          }
+          const hotAfterSweep = await InstructionPrompt.sessionSystem(hotSession)
+          expect(hotAfterSweep.join("\n")).toContain("REMOTE_V3")
+          expect(fetches).toBe(fetchesBeforeEphemerals)
+        },
+      })
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
+  test("R7-1c: InstructionPrompt.resolve short-circuits root files and shares single-flight per-message systemPaths scan across parallel reads", async () => {
+    await using project = await memoryProject("r7-instruction-resolve-cache")
+    const nestedDir = path.join(project.path, "packages", "alpha")
+    await fs.mkdir(nestedDir, { recursive: true })
+    await fs.writeFile(path.join(project.path, "AGENTS.md"), "ROOT_INSTR\n", "utf8")
+    await fs.writeFile(path.join(nestedDir, "AGENTS.md"), "ALPHA_INSTR\n", "utf8")
+    await fs.writeFile(path.join(nestedDir, "a.ts"), "export const a = 1\n", "utf8")
+    await fs.writeFile(path.join(nestedDir, "b.ts"), "export const b = 2\n", "utf8")
+    await fs.writeFile(path.join(project.path, "root.ts"), "export const root = 0\n", "utf8")
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const msgID = Identifier.ascending("message")
+        // Root-level file short-circuits cleanly with zero nested instructions.
+        const rootResolved = await InstructionPrompt.resolve([], path.join(project.path, "root.ts"), msgID)
+        expect(rootResolved).toEqual([])
+
+        // Parallel reads in the same step resolve nested AGENTS.md exactly once via claim deduplication.
+        const [first, second] = await Promise.all([
+          InstructionPrompt.resolve([], path.join(nestedDir, "a.ts"), msgID),
+          InstructionPrompt.resolve([], path.join(nestedDir, "b.ts"), msgID),
+        ])
+        const combined = [...first, ...second]
+        expect(combined).toHaveLength(1)
+        expect(Filesystem.normalizeForCompare(combined[0]!.filepath)).toBe(
+          Filesystem.normalizeForCompare(path.join(nestedDir, "AGENTS.md")),
+        )
+
+        // Clearing the message resets both claims and per-message cached system paths.
+        InstructionPrompt.clear(msgID)
+        const afterClear = await InstructionPrompt.resolve([], path.join(nestedDir, "a.ts"), msgID)
+        expect(afterClear).toHaveLength(1)
+      },
+    })
+  })
+
+  test("R7-2: MemoryInjection.sessionPromptSection uses true LRU eviction so active sessions survive >256 ephemeral siblings", async () => {
+    await using project = await memoryProject("r7-memory-injection-lru")
+    const ocDir = path.join(project.path, ".opencorvus")
+    await fs.mkdir(ocDir, { recursive: true })
+    const memoryMdPath = path.join(ocDir, "MEMORY.md")
+    await fs.writeFile(memoryMdPath, "# Workspace Memory\n\n- INITIAL_FROZEN_NOTE\n", "utf8")
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const hot = await Session.create({ kind: "assistant", title: "Hot LRU session" })
+        const hotSession = hot.id
+        const first = await MemoryInjection.sessionPromptSection({
+          projectID: Instance.project.id,
+          sessionID: hotSession,
+          memoryToolAvailable: true,
+          workspaceRoot: project.path,
+        })
+        expect(first).toContain("INITIAL_FROZEN_NOTE")
+
+        // Mutate MEMORY.md on disk; ephemeral sessions see the new note, while hotSession keeps its frozen LRU snapshot.
+        await fs.writeFile(memoryMdPath, "# Workspace Memory\n\n- UPDATED_LATER_NOTE\n", "utf8")
+        for (let i = 0; i < 270; i += 1) {
+          const ephemeral = await Session.create({ kind: "assistant", title: `Ephemeral ${i}` })
+          const sibling = await MemoryInjection.sessionPromptSection({
+            projectID: Instance.project.id,
+            sessionID: ephemeral.id,
+            memoryToolAvailable: true,
+            workspaceRoot: project.path,
+          })
+          expect(sibling).toContain("UPDATED_LATER_NOTE")
+          if (i % 90 === 0) {
+            const refreshed = await MemoryInjection.sessionPromptSection({
+              projectID: Instance.project.id,
+              sessionID: hotSession,
+              memoryToolAvailable: true,
+              workspaceRoot: project.path,
+            })
+            expect(refreshed).toContain("INITIAL_FROZEN_NOTE")
+          }
+        }
+        const hotFinal = await MemoryInjection.sessionPromptSection({
+          projectID: Instance.project.id,
+          sessionID: hotSession,
+          memoryToolAvailable: true,
+          workspaceRoot: project.path,
+        })
+        expect(hotFinal).toContain("INITIAL_FROZEN_NOTE")
+      },
+    })
+  })
+
+  test("R7-3: SubagentWorktree streams hashes, previews binary/large untracked files with bounded reads, redacts diff_preview, and settles deletion cleanup", async () => {
+    await using project = await memoryProject("r7-subagent-worktree")
+    await fs.writeFile(path.join(project.path, "README.md"), "# Seed\n", "utf8")
+    const initCommit = await hostGit(["add", "README.md"], { cwd: project.path })
+    expect(initCommit.exitCode).toBe(0)
+    const committed = await hostGit(
+      ["-c", "user.name=Test", "-c", "user.email=test@opencorvus.local", "commit", "-m", "seed"],
+      { cwd: project.path },
+    )
+    expect(committed.exitCode).toBe(0)
+
+    let createdWorktreeDir: string | undefined
+    try {
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const created = await createSubagentWorktree(project.path)
+          createdWorktreeDir = created.worktreeDir
+
+          // Write a tracked diff containing an inline base64 PNG data URL, a binary untracked file, and a large text untracked file.
+          const fakePng = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ".repeat(4)
+          await fs.writeFile(path.join(created.worktreeDir, "README.md"), `# Seed\n${fakePng}\n`, "utf8")
+          const binaryBuf = Buffer.alloc(16_384, 0x41)
+          binaryBuf[12] = 0x00
+          await fs.writeFile(path.join(created.worktreeDir, "artifact.bin"), binaryBuf)
+          await fs.writeFile(path.join(created.worktreeDir, "huge-notes.txt"), "LINE_CONTENT_1234567890\n".repeat(1200), "utf8")
+
+          const summary = await inspectSubagentWorktree({
+            worktreeIsolation: true,
+            worktreeDirectory: created.worktreeDir,
+            baseWorktree: created.baseWorktree,
+            baseHead: created.baseHead,
+            worktreeBaselineDigests: created.baselineDigests,
+          })
+          expect(summary).toBeDefined()
+          expect(summary!.state).toBe("active")
+          expect(summary!.changed_files).toEqual(["README.md", "artifact.bin", "huge-notes.txt"])
+          expect(summary!.untracked_files).toEqual(["artifact.bin", "huge-notes.txt"])
+          expect(summary!.diff_preview).toContain("inline_binary_omitted(kind=data_url")
+          expect(summary!.diff_preview).toContain("[binary untracked file: 16384 bytes]")
+          expect(summary!.diff_preview).toContain("untracked file truncated")
+
+          // Publishing Session.Event.Deleted triggers tracked cleanup under RuntimeExecutionSettlement and removes the worktree cleanly.
+          const child = await Session.create({ kind: "assistant", title: "Deleted worktree child" })
+          await Session.mergeMetadata({
+            sessionID: child.id,
+            patch: {
+              delegation: {
+                worktreeIsolation: true,
+                worktreeDirectory: created.worktreeDir,
+                baseWorktree: created.baseWorktree,
+                baseHead: created.baseHead,
+                worktreeState: "active",
+              },
+            },
+          })
+          const updatedChild = await Session.get(child.id)
+          const sawTrackedCleanup = new Promise<boolean>((resolve) => {
+            const unsub = Bus.subscribe(Session.Event.Deleted, () => {
+              // Check immediately on next microtask whether settlement recorded cleanup or already settled.
+              const active = RuntimeExecutionSettlement.snapshot().some(
+                (entry) =>
+                  entry.kind === "detached_dispatch_pipeline" &&
+                  entry.label === `subagent-worktree-cleanup:${updatedChild.id}`,
+              )
+              unsub()
+              resolve(active)
+            })
+          })
+          await Bus.publish(Session.Event.Deleted, { info: updatedChild })
+          const trackedAtDispatch = await sawTrackedCleanup
+          expect(trackedAtDispatch).toBe(true)
+
+          // Wait for runtime settlement gate to confirm cleanup finishes cleanly before proceeding.
+          using gate = RuntimeExecutionSettlement.acquireSettlementGate()
+          await gate.waitForIdle(["detached_dispatch_pipeline"], 15_000)
+          expect(fsSync.existsSync(created.worktreeDir)).toBe(false)
+          createdWorktreeDir = undefined
+        },
+      })
+    } finally {
+      if (createdWorktreeDir && fsSync.existsSync(createdWorktreeDir)) {
+        await removeSubagentWorktree(project.path, createdWorktreeDir).catch(() => undefined)
+      }
+    }
+  }, 30_000)
+
+  test("R7-4: MemoryTool coerces numeric string inputs via z.coerce.number(), keeps schema compact, and redacts inline base64 on write", async () => {
+    await using project = await memoryProject("r7-memory-tool")
+    const tool = await MemoryTool.init()
+    const schemaChars = JSON.stringify(asSchema(tool.parameters).jsonSchema).length
+    expect(schemaChars).toBeLessThan(3_900)
+
+    // Verify z.coerce.number() accepts string-encoded numbers across search/history branches.
+    const parsedSearch = tool.parameters.parse({
+      action: "search",
+      query: "architecture",
+      maxResults: "7",
+      minScore: "0.25",
+    })
+    expect(parsedSearch).toEqual({
+      action: "search",
+      query: "architecture",
+      maxResults: 7,
+      minScore: 0.25,
+    })
+    const parsedHistory = tool.parameters.parse({
+      action: "history_context",
+      messageID: "msg_1",
+      targetOffset: "-120",
+      before: "1",
+      after: "3",
+      maxCharsPerMessage: "600",
+    })
+    expect(parsedHistory).toEqual({
+      action: "history_context",
+      messageID: "msg_1",
+      targetOffset: -120,
+      before: 1,
+      after: 3,
+      maxCharsPerMessage: 600,
+    })
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Memory redaction check" })
+        const ctx: Tool.Context = {
+          sessionID: session.id,
+          messageID: Identifier.ascending("message"),
+          callID: Identifier.ascending("part"),
+          agent: "coding",
+          messages: [],
+          abort: new AbortController().signal,
+          extra: { projectID: Instance.project.id },
+          metadata() {},
+        }
+        const rawPng = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ".repeat(4)
+        const written = await tool.execute(
+          {
+            action: "write",
+            title: "Build artifact note",
+            content: `Observed screenshot ${rawPng} during run.`,
+            kind: "note",
+            key: "build-artifact-note",
+            workspace_markdown: true,
+          },
+          ctx,
+        )
+        const payload = JSON.parse(written.output) as { fileId: string }
+        const stored = Memory.readFileInProject({ fileId: payload.fileId, projectId: Instance.project.id })
+        expect(stored).toBeDefined()
+        expect(stored!.content).toContain("inline_binary_omitted(kind=data_url")
+        const wsMd = await fs.readFile(path.join(project.path, ".opencorvus", "MEMORY.md"), "utf8")
+        expect(wsMd).toContain("inline_binary_omitted(kind=data_url")
+      },
+    })
+  })
+
+  test("R7-5: LLM.prepare filters unmounted prepared.activeTools safely and ProviderTransform normalizes text/x-R via text/x-r", async () => {
+    const openaiModel = {
+      id: "gpt-5.4",
+      providerID: "openai",
+      name: "GPT-5.4",
+      api: { id: "gpt-5.4", npm: "@ai-sdk/openai" },
+      limit: { context: 200_000, input: 160_000, output: 8_192 },
+      cost: { available: true, input: 0, output: 0, cache: { read: 0, write: 0 } },
+      capabilities: {
+        toolcall: true,
+        attachment: true,
+        reasoning: false,
+        temperature: true,
+        input: { text: true, image: true, audio: false, video: false },
+        output: { text: true, image: false, audio: false, video: false },
+      },
+      options: {},
+    } as Parameters<typeof ProviderTransform.toolResultAttachmentTransport>[0]
+
+    expect(ProviderTransform.toolResultAttachmentTransport(openaiModel, "text/x-R")).toEqual({
+      contentType: "file-data",
+      adapter: "openai-responses",
+    })
+    expect(ProviderTransform.toolResultAttachmentTransport(openaiModel, "text/x-r")).toEqual({
+      contentType: "file-data",
+      adapter: "openai-responses",
+    })
+
+    // Live local OpenAI-compatible SSE server verifying prepareStep returning an unknown tool name in activeTools
+    // is filtered out before RequestBudget.estimate instead of crashing on undefined tool schema.
+    const server = http.createServer(async (req, res) => {
+      for await (const _chunk of req) {
+        // drain request body
+      }
+      res.writeHead(200, {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive",
+      })
+      res.write(
+        `data: ${JSON.stringify({
+          id: "cmpl_r7",
+          object: "chat.completion.chunk",
+          choices: [{ index: 0, delta: { role: "assistant", content: "SAFE_ACTIVE_TOOLS_OK" }, finish_reason: null }],
+        })}\n\n`,
+      )
+      res.write(
+        `data: ${JSON.stringify({
+          id: "cmpl_r7",
+          object: "chat.completion.chunk",
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+          usage: { prompt_tokens: 40, completion_tokens: 5, total_tokens: 45 },
+        })}\n\n`,
+      )
+      res.write("data: [DONE]\n\n")
+      res.end()
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const port = (server.address() as AddressInfo).port
+
+    try {
+      await using project = await memoryProject("r7-llm-active-tools")
+      await fs.mkdir(path.join(project.path, ".opencorvus"), { recursive: true })
+      await fs.writeFile(
+        path.join(project.path, ".opencorvus", "opencorvus.jsonc"),
+        JSON.stringify({
+          provider: {
+            "r7-local": {
+              name: "R7 Local",
+              npm: "@ai-sdk/openai-compatible",
+              api: `http://127.0.0.1:${port}/v1`,
+              options: { apiKey: "test-key", baseURL: `http://127.0.0.1:${port}/v1` },
+              models: {
+                fast: {
+                  id: "fast",
+                  name: "Fast",
+                  attachment: false,
+                  reasoning: false,
+                  temperature: true,
+                  tool_call: true,
+                  limit: { context: 128_000, output: 4_096 },
+                },
+              },
+            },
+          },
+        }),
+        "utf8",
+      )
+
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          const { Provider } = await import("@/provider/provider")
+          const model = await Provider.getModel("r7-local", "fast")
+          const session = await Session.create({ kind: "assistant", title: "R7 activeTools check" })
+          const pingTool = aiTool({
+            description: "Ping",
+            inputSchema: z.object({ value: z.string() }),
+            execute: async ({ value }) => value,
+          })
+          const stream = await LLM.stream({
+            requestID: Identifier.ascending("message"),
+            sessionID: session.id,
+            model,
+            agentID: "coding",
+            agent: {
+              name: "coding",
+              options: {},
+              permission: [],
+            } as unknown as LLM.StreamInput["agent"],
+            system: ["You are concise.", "Return the exact token."],
+            systemPrecomposed: true,
+            toolsPreResolved: true,
+            abort: new AbortController().signal,
+            messages: [{ role: "user", content: "Say SAFE_ACTIVE_TOOLS_OK" }],
+            tools: { ping: pingTool },
+            prepareStep: async () => ({
+              activeTools: ["ping", "nonexistent_phantom_tool", "toString"],
+            }),
+          })
+          let finalText = ""
+          for await (const chunk of stream.textStream) {
+            finalText += chunk
+          }
+          expect(finalText).toContain("SAFE_ACTIVE_TOOLS_OK")
+        },
+      })
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})

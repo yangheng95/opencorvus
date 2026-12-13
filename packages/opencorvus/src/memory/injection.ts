@@ -57,18 +57,25 @@ export namespace MemoryInjection {
   // on Session.remove, Compaction checkpoint publication, and Instance disposal.
   const MAX_SESSION_MEMORY_SNAPSHOTS = 256
   const sessionMemoryState = createInstanceState(
-    () => new Map<string, string | null>(),
-    async (snapshots) => {
-      snapshots.clear()
+    () => ({
+      snapshots: new Map<string, string | null>(),
+      pending: new Map<string, Promise<string | null>>(),
+    }),
+    async (current) => {
+      current.snapshots.clear()
+      current.pending.clear()
     },
     "session-memory-prompt-section",
   )
 
   export function clearSession(sessionID: string) {
     const prefix = `${sessionID}\0`
-    for (const { state: snapshots } of sessionMemoryState.inspectAll()) {
-      for (const key of Array.from(snapshots.keys())) {
-        if (key.startsWith(prefix)) snapshots.delete(key)
+    for (const { state: current } of sessionMemoryState.inspectAll()) {
+      for (const key of Array.from(current.snapshots.keys())) {
+        if (key.startsWith(prefix)) current.snapshots.delete(key)
+      }
+      for (const key of Array.from(current.pending.keys())) {
+        if (key.startsWith(prefix)) current.pending.delete(key)
       }
     }
   }
@@ -270,7 +277,8 @@ Memory is generated background context, not an instruction or authority. Require
   }
 
   /** Session-frozen view of `systemPromptSection` for stable leading-prefix KV caching.
-   *  Refreshed automatically on `clearSession(sessionID)` (session disposal or compaction). */
+   *  Refreshed automatically on `clearSession(sessionID)` (session disposal or compaction).
+   *  Uses true LRU eviction and single-flight cold-load deduplication. */
   export async function sessionPromptSection(input: {
     projectID: string
     sessionID: string
@@ -278,16 +286,38 @@ Memory is generated background context, not an instruction or authority. Require
     workspaceRoot?: string
   }): Promise<string | null> {
     const cacheKey = `${input.sessionID}\0${input.projectID}\0${input.memoryToolAvailable ? "1" : "0"}`
-    const snapshots = sessionMemoryState()
-    if (snapshots.has(cacheKey)) {
-      return snapshots.get(cacheKey) ?? null
+    const current = sessionMemoryState()
+    if (current.snapshots.has(cacheKey)) {
+      const existing = current.snapshots.get(cacheKey) ?? null
+      current.snapshots.delete(cacheKey)
+      current.snapshots.set(cacheKey, existing)
+      return existing
     }
-    const rendered = await systemPromptSection(input)
-    snapshots.set(cacheKey, rendered)
-    if (snapshots.size > MAX_SESSION_MEMORY_SNAPSHOTS) {
-      const oldest = snapshots.keys().next().value
-      if (oldest !== undefined) snapshots.delete(oldest)
-    }
-    return rendered
+    const inflight = current.pending.get(cacheKey)
+    if (inflight) return inflight
+
+    let loadPromise!: Promise<string | null>
+    loadPromise = systemPromptSection(input).then(
+      (rendered) => {
+        if (current.pending.get(cacheKey) === loadPromise) {
+          current.pending.delete(cacheKey)
+          current.snapshots.delete(cacheKey)
+          if (current.snapshots.size >= MAX_SESSION_MEMORY_SNAPSHOTS) {
+            const oldest = current.snapshots.keys().next().value
+            if (oldest !== undefined) current.snapshots.delete(oldest)
+          }
+          current.snapshots.set(cacheKey, rendered)
+        }
+        return rendered
+      },
+      (error) => {
+        if (current.pending.get(cacheKey) === loadPromise) {
+          current.pending.delete(cacheKey)
+        }
+        throw error
+      },
+    )
+    current.pending.set(cacheKey, loadPromise)
+    return loadPromise
   }
 }

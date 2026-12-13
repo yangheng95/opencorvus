@@ -114,7 +114,6 @@ export namespace ProviderTransform {
     "text/x-swift",
     "text/x-lua",
     "text/x-r",
-    "text/x-R",
     "text/x-julia",
     "text/x-perl",
     "text/x-objectivec",

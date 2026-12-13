@@ -6,6 +6,8 @@ import os from "node:os"
 import path from "node:path"
 import z from "zod"
 import { Filesystem } from "@/util/filesystem"
+import { disposeHttpResponseBody, fetchHttpResponseOwner, type HttpResponseOwner } from "@/util/http-response-body"
+import { isHttpWebpageUrl } from "@/util/web-url"
 import { which } from "@/util/which"
 import {
   isDomainAllowed,
@@ -355,6 +357,73 @@ async function assertNetworkHostResolvedAllowed(
       )
     }
   }
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const DEFAULT_MAX_REDIRECT_HOPS = 10
+
+/**
+ * Single authoritative sandbox-guarded HTTP fetch that validates every URL hop
+ * (initial URL + every manual redirect Location target) against lexical domain
+ * policy and DNS private/loopback SSRF rules before opening the socket.
+ */
+async function fetchWithRedirectGuard(input: {
+  policy: z.input<typeof SandboxPolicySchema>
+  url: string
+  signal: AbortSignal
+  headers?: Record<string, string>
+  maxRedirectHops?: number
+  skipDnsResolution?: boolean
+  enforceDefaultMode?: boolean
+  buildInit?: (requestSignal: AbortSignal) => RequestInit
+}): Promise<{ owner: HttpResponseOwner; finalUrl: string }> {
+  const maxHops = input.maxRedirectHops ?? DEFAULT_MAX_REDIRECT_HOPS
+  let currentUrl = input.url
+  for (let hop = 0; hop <= maxHops; hop += 1) {
+    if (!isHttpWebpageUrl(currentUrl)) {
+      throw new Error(
+        hop === 0
+          ? `URL must start with http:// or https://: ${currentUrl}`
+          : `Redirect target must start with http:// or https://: ${currentUrl}`,
+      )
+    }
+    assertNetworkUrlAllowed(input.policy, currentUrl, { enforceDefaultMode: input.enforceDefaultMode })
+    if (!input.skipDnsResolution) {
+      await assertNetworkHostResolvedAllowed(input.policy, currentUrl, { enforceDefaultMode: input.enforceDefaultMode })
+    }
+    input.signal.throwIfAborted()
+    const owner = await fetchHttpResponseOwner(
+      (requestSignal) =>
+        fetch(currentUrl, {
+          ...(input.buildInit ? input.buildInit(requestSignal) : { signal: requestSignal, headers: input.headers }),
+          redirect: "manual",
+        }),
+      input.signal,
+    )
+    const { response } = owner
+    if (REDIRECT_STATUSES.has(response.status)) {
+      const location = response.headers.get("location")?.trim()
+      if (!location) {
+        return { owner, finalUrl: response.url || currentUrl }
+      }
+      let nextUrl: string
+      try {
+        nextUrl = new URL(location, currentUrl).toString()
+      } catch {
+        const invalid = new Error(`Invalid redirect location header: ${location}`)
+        await disposeHttpResponseBody(owner, invalid)
+        throw invalid
+      }
+      await disposeHttpResponseBody(owner)
+      if (hop === maxHops) {
+        throw new Error(`Too many redirects (exceeded ${maxHops} hops)`)
+      }
+      currentUrl = nextUrl
+      continue
+    }
+    return { owner, finalUrl: response.url || currentUrl }
+  }
+  throw new Error(`Too many redirects (exceeded ${maxHops} hops)`)
 }
 
 const DEFAULT_SENSITIVE_HOME_SUBDIRS = [".ssh", ".aws", ".gnupg", ".kube", ".npmrc", ".netrc"]
@@ -914,6 +983,7 @@ export const Sandbox = {
   assertFileWriteAllowed,
   assertNetworkUrlAllowed,
   assertNetworkHostResolvedAllowed,
+  fetchWithRedirectGuard,
   defaultSensitivePaths,
   detectBackend,
   describeEnforcement,

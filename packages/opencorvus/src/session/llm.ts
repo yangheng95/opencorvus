@@ -255,8 +255,9 @@ export namespace LLM {
           sessionID: input.sessionID,
           providerOptions: provider.options,
         })
+    const systemText = system.join("\n")
     const { instructions, options } = ProviderTransform.instructionOptions(input.model, {
-      text: system.join("\n"),
+      text: systemText,
       parts: system,
       oauth: auth?.type === "oauth",
       options: pipe(base, mergeDeep(input.model.options), mergeDeep(agent.options), mergeDeep(variant)),
@@ -303,7 +304,6 @@ export namespace LLM {
         : ProviderLLM.baseHeaders(input.model, input.sessionID)),
       ...headers,
     }
-    const systemText = system.join("\n")
     const capacity = ContextBudget.capacity({
       config,
       model: input.model,
@@ -428,7 +428,11 @@ export namespace LLM {
               return prepared
             }
             const activeTools = prepared?.activeTools
-              ? Object.fromEntries(prepared.activeTools.map((name) => [name, tools[name]!]))
+              ? Object.fromEntries(
+                  prepared.activeTools
+                    .filter((name) => Object.prototype.hasOwnProperty.call(tools, name))
+                    .map((name) => [name, tools[name]!]),
+                )
               : tools
             const stepSystem =
               prepared?.instructions === undefined
