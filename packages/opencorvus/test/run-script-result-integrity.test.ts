@@ -51,6 +51,30 @@ test("scripts aggregate a full structured tool result while the direct preview r
   })
 })
 
+test("script snapshots keep original source order across Office, text and mixed batch reads", async () => {
+  await inProject(async (tool, ctx) => {
+    const workbook = await fs.readFile(path.join(import.meta.dir, "fixture/work-artifact/source-dates-1904.xlsx"))
+    const files = ["原始.xlsx", "note.txt", "汇总.xlsx", "rows.txt"]
+    const input = [workbook, Buffer.from("Ledger"), workbook, Buffer.from("A\nB\nC")]
+    const paths = files.map((file) => path.join(Instance.directory, file))
+    await Promise.all(paths.map((file, i) => fs.writeFile(file, input[i]!)))
+    const result = await tool.execute({
+      code: `const [office, note, batch] = await Promise.all([
+        tools.read({filePath: "原始.xlsx"}),
+        tools.call("read", {filePath: "note.txt", asAttachment: true}),
+        tools.read({files: ["汇总.xlsx", "rows.txt"]})
+      ])
+      const originals = [office.metadata.source, note.metadata.source, batch.metadata.snapshots[0].source]
+      return originals.map(({filename, size}) => [filename, size])`,
+    }, ctx)
+    expect(result.metadata.rpcCalls).toBe(3)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([
+      ["原始.xlsx", workbook.length], ["note.txt", 6], ["汇总.xlsx", workbook.length],
+    ])
+    expect(result.sources?.map((item) => item.type === "source-file" && item.path)).toEqual(paths)
+  })
+}, 30_000)
+
 test("concurrent script reads retain same-name image originals and sources in invocation order", async () => {
   await inProject(async (tool, ctx) => {
     const paths = ["east", "west"].map((folder) => path.join(Instance.directory, folder, "ticket.png"))

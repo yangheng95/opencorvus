@@ -77,7 +77,7 @@ const RunScriptParams = z.object({
     .string()
     .min(1)
     .describe(
-      "Async JavaScript/TypeScript body executed inside an in-memory QuickJS WebAssembly sandbox (no direct filesystem, shell, environment, or raw socket access). Orchestrate host read-only tools via `await tools.read(...)`, `await tools.glob(...)`, `await tools.search_code(...)`, `await tools.list(...)`, `await tools.code_intel(...)`, `await tools.webfetch(...)`, `await tools.websearch(...)`, `await tools.todo({ action: 'read' })`, `await tools.memory({ action: 'project_read' | 'session_read' | 'search' | ... })`, `await tools.process({ action: 'list' | 'output', ... })`, `await tools.delegate_agent({ action: 'list' | 'wait', ... })`, or `await tools.call(toolName, args)` across any active read-only MCP/extension tool discovered via `tools.available()`. Return a JSON-serializable value or log via console.log().",
+      "Async JavaScript/TypeScript body. Await tools.name(args) or tools.call(name, args) to receive {title, output, metadata}. The output is text. Return a JSON-serializable value or use console.log().",
     ),
   timeout_ms: z
     .number()
@@ -214,7 +214,15 @@ async function invokeBridgedTool(
 }
 
 export const RunScriptTool = Tool.define("run_script", {
-  description: `Programmatic Tool Calling (PTC) Code Mode runner: execute an async JS/TS script inside an in-memory QuickJS WebAssembly sandbox (no direct filesystem, shell, environment, or raw socket access) that orchestrates parallel/chained calls across all authorized read-only tools on the current execution surface (\`tools.read\`, \`tools.glob\`, \`tools.search_code\`, \`tools.list\`, \`tools.code_intel\`, \`tools.webfetch\`, \`tools.websearch\`, \`tools.external_code_search\`, \`tools.todo({ action: "read" })\`, \`tools.memory\`, \`tools.process({ action: "list" | "output" })\`, \`tools.delegate_agent({ action: "list" | "wait" })\`, \`tools.artifact_search\`, \`tools.artifact_read\`, plus any active read-only MCP/extension tools via \`tools.call(name, args)\` and \`tools.available()\`), filtering and aggregating results before returning one compact summary. Binary attachments from successful reads accompany the result in call order, even when the script returns only a summary. Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
+  description: [
+    "Programmatic Tool Calling (PTC) Code Mode runs parallel or chained read-only tools in a QuickJS WebAssembly sandbox without direct file, shell, environment or network access.",
+    `Built-ins subject to the current execution surface: ${PTC_TOOL_NAMES.map((name) => `tools.${name}`).join(", ")}.`,
+    "Use only observation actions (todo: read, process: list/output, delegate_agent: list/wait). tools.available() lists active names and sources, including read-only MCP and extension tools.",
+    "Each awaited call returns {title, output, metadata}. For a single file snapshot, read metadata.source.filename, .size and .url. For a batch, metadata.snapshots lists the original indices and sources.",
+    "For Office calculations use const {output} = await tools.work_artifact_inspect({profile, source_url}), then const report = JSON.parse(output). Read report.content.data and report.inspection in that same call.",
+    "The host attaches media and original source references from snapshot reads in call order, even for a compact script summary.",
+    `Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
+  ].join("\n"),
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
@@ -222,7 +230,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const logs: string[] = []
     const stderrLogs: string[] = []
     const pendingHostRpcs = new Set<Promise<void>>()
-    const media: Pick<BridgedInvocationOutcome, "attachments" | "sources">[] = []
+    const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources">[] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     let rpcCount = 0
     let outcome: SandboxOutcome | undefined
@@ -280,10 +288,12 @@ export const RunScriptTool = Tool.define("run_script", {
             const result = await invokeBridgedTool(message.tool, args, ctx, rpcIndex)
             if (exited || outcome) return
             const { title, output, metadata, attachments, sources } = result
-            // Keep media on the host. Script-authored JSON cannot create file parts,
-            // and concurrent reads can finish in a different order from their calls.
             respond(true, JSON.stringify({ title, output, metadata }))
-            if (attachments?.length) media[rpcIndex - 1] = { attachments, sources }
+            // An Office or explicit file snapshot has provenance even when it
+            // supplies no model media. Keep the whole producing call in order.
+            const snapshot = message.tool === ReadTool.id &&
+              (metadata.readType === "binary" || (Array.isArray(metadata.snapshots) && metadata.snapshots.length > 0))
+            if (attachments?.length || snapshot) evidence[rpcIndex - 1] = { attachments, sources }
           } catch (error) {
             respond(false, error instanceof Error ? error.message : String(error))
           }
@@ -340,15 +350,13 @@ export const RunScriptTool = Tool.define("run_script", {
     if (sections.length === 0) {
       sections.push("(script completed with no output)")
     }
+    const attachments = evidence.flatMap((result) => result.attachments ?? [])
+    const sources = evidence.flatMap((result) => result.sources ?? [])
     return {
       title: params.description ?? `PTC script (${rpcCount} tool calls)`,
       output: sections.join("\n\n"),
-      ...(media.length
-        ? {
-            attachments: media.flatMap((result) => result.attachments ?? []),
-            sources: media.flatMap((result) => result.sources ?? []),
-          }
-        : {}),
+      ...(attachments.length ? { attachments } : {}),
+      ...(sources.length ? { sources } : {}),
       metadata: {
         rpcCalls: rpcCount,
         availableToolCount: availableTools.length,
