@@ -932,6 +932,8 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           owner: { kind: "chat", id: session.id },
           assembled: [[helper.prompt, helper.promptAppend, SystemPrompt.requestLanguage()].filter(Boolean).join("\n\n")],
         })
+        expect(assembled[0]).toContain("Preserve explicit handoffs, requested deliverables and their precise sources")
+        expect(assembled[0]).toContain("Keep one-off operations and transient execution details in their original Session.")
       },
     })
   })

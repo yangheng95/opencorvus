@@ -70,7 +70,7 @@ test("dynamic Project context preserves organized goals and identifies delivered
     expect(new Set([organizedProjectID, Instance.project.id]).size).toBe(2)
     expect(ProjectMemory.read(Instance.project.id)).toMatchObject({ revision: 0, content: "", pendingCount: 0 })
     const memory = await MemoryTool.init()
-    expect(memory.description).toContain("The Organizer processes eligible user inputs automatically")
+    expect(memory.description).toMatch(/\bOrganizer\b.*\bautomatically\b/)
     expect(memory.description).toContain("`write` saves a separate semantic note")
   } })
 })

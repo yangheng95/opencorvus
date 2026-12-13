@@ -600,6 +600,13 @@ outstanding work. An absent subsequent receipt cannot establish a pending
 save, a failure or a completion. Current note contents are verified against
 the original project record.
 
+The Organizer distinguishes Project commitments and explicit handoffs from
+the operational history of a single Session. A resource kept for the next
+turn stays local to that Session. Transient identifiers, measurements and
+attachment references belong in Project context when a reusable result or an
+explicit handoff depends on them. The original transcript retains the full
+sequence. The Organizer makes this distinction from the complete evidence.
+
 Every Project-memory prompt identifies the delivered conversation and its
 execution contract as the authority for work in the current Turn. The current
 Project document can already describe a user input awaiting delivery or work in
