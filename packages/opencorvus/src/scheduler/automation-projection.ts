@@ -142,11 +142,47 @@ function deterministicRunSessionID(runID: string): string {
   return `ses_automation_${createHash("sha256").update(runID).digest("hex").slice(0, 32)}`
 }
 
+type RunProgress = Pick<AutomationRunRow, "outcome" | "completed_at" | "error" | "retry_at">
+type AttemptProgress = Pick<AutomationFrontierAttemptFact, "started_at" | "outcome" | "error" | "retry_at" | "time_created">
+
+/** A new physical admission applies to every outstanding member of this Fire.
+ * An admission failure before reservation has only an attempt receipt. */
+function memberProgress(run: RunProgress, attempt: AttemptProgress | undefined): RunProgress {
+  if (!attempt || (run.outcome !== "running" && run.outcome !== "retry_wait")) return run
+  if (attempt.outcome === "failed" || attempt.outcome === "retry_wait") {
+    return {
+      outcome: attempt.outcome,
+      completed_at: attempt.time_created,
+      error: attempt.error,
+      retry_at: attempt.retry_at,
+    }
+  }
+  if (run.retry_at !== null && attempt.started_at !== null && attempt.started_at >= run.retry_at) {
+    return { outcome: "running", completed_at: null, error: null, retry_at: null }
+  }
+  return run
+}
+
 export function projectAutomationRunInTransaction(
   db: Database.TxOrDb,
   row: typeof AutomationRunTable.$inferSelect,
 ): AutomationRunRow {
-  const fire = db.select().from(AutomationFireTable).where(eq(AutomationFireTable.id, row.fire_id)).get()
+  const fire = db
+    .select({
+      scheduled_due_at: AutomationFireTable.scheduled_due_at,
+      started_at: AutomationFireAttemptTable.time_created,
+      outcome: AutomationFireAttemptReceiptTable.outcome,
+      time_created: AutomationFireAttemptReceiptTable.time_created,
+      error: AutomationFireAttemptReceiptTable.error,
+      retry_at: AutomationFireAttemptReceiptTable.retry_at,
+    })
+    .from(AutomationFireTable)
+    .leftJoin(AutomationFireAttemptTable, eq(AutomationFireAttemptTable.fire_id, AutomationFireTable.id))
+    .leftJoin(AutomationFireAttemptReceiptTable, eq(AutomationFireAttemptReceiptTable.attempt_id, AutomationFireAttemptTable.id))
+    .where(eq(AutomationFireTable.id, row.fire_id))
+    .orderBy(desc(AutomationFireAttemptTable.ordinal))
+    .limit(1)
+    .get()
   if (!fire) throw new Error(`Automation run ${row.id} references missing logical fire ${row.fire_id}`)
   const definition = db
     .select({
@@ -165,9 +201,9 @@ export function projectAutomationRunInTransaction(
     .select()
     .from(AutomationRunReceiptTable)
     .where(eq(AutomationRunReceiptTable.run_id, row.id))
-    .orderBy(asc(AutomationRunReceiptTable.time_created), asc(AutomationRunReceiptTable.id))
-    .all()
-    .at(-1)
+    .orderBy(desc(AutomationRunReceiptTable.time_created), desc(AutomationRunReceiptTable.id))
+    .limit(1)
+    .get()
   const lease = currentControlLeaseInTransaction(db, "automation", definition.definitionID)
   const targetScope = definition.scope ?? (definition.sessionID ? "session" : "project")
   const projectID = row.target_project_id ?? definition.projectID
@@ -193,12 +229,14 @@ export function projectAutomationRunInTransaction(
     project_id: projectID,
     session_id: sessionID,
     owner: lease?.owner_occurrence_id ?? null,
-    outcome: receipt?.outcome ?? "running",
     disposition: receipt?.disposition ?? null,
     closure_event_id: receipt?.closure_event_id ?? null,
-    completed_at: receipt?.time_created ?? null,
-    error: receipt?.error ?? null,
-    retry_at: receipt?.retry_at ?? null,
+    ...memberProgress({
+      outcome: receipt?.outcome ?? "running",
+      completed_at: receipt?.time_created ?? null,
+      error: receipt?.error ?? null,
+      retry_at: receipt?.retry_at ?? null,
+    }, fire),
   }
 }
 
@@ -313,6 +351,27 @@ function reduceAutomationFireFailureCount(input: {
   return input.attemptFailureCount + Math.max(0, ...input.memberFailureCounts)
 }
 
+function projectedFailureCount(db: Database.TxOrDb, fire: AutomationFireProjection | undefined) {
+  if (!fire) return 0
+  // Count stored member failures only. A projected admission failure already
+  // contributes once through the physical attempt, regardless of project count.
+  const failures = db
+    .select({ count: sql<number>`count(*)` })
+    .from(AutomationRunTable)
+    .innerJoin(AutomationRunReceiptTable, eq(AutomationRunReceiptTable.run_id, AutomationRunTable.id))
+    .where(and(
+      eq(AutomationRunTable.fire_id, fire.id),
+      inArray(AutomationRunReceiptTable.outcome, ["retry_wait", "failed"]),
+    ))
+    .groupBy(AutomationRunTable.id)
+    .all()
+  return reduceAutomationFireFailureCount({
+    state: fire.state,
+    attemptFailureCount: fire.attemptFailureCount,
+    memberFailureCounts: failures.map((member) => member.count),
+  })
+}
+
 /** Canonical projection for one logical Fire occurrence. Public history,
  * current Automation projection and exact Tool replay all reduce from this
  * function so a Fire with zero target runs remains visible and terminal. */
@@ -414,6 +473,37 @@ function pendingState(fire?: AutomationFireReducedState): AutomationRow["pending
   return fire?.state === "running" || fire?.state === "retry_wait" ? fire.state : null
 }
 
+// The latest physical attempt can exhaust admission before it reserves
+// targets again. Earlier Run retry receipts cannot reopen such a Fire.
+function pendingFireCondition(fireID: ReturnType<typeof sql>) {
+  return sql`(
+    (
+      SELECT receipt.outcome
+      FROM automation_fire_attempt AS attempt
+      LEFT JOIN automation_fire_attempt_receipt AS receipt ON receipt.attempt_id=attempt.id
+      WHERE attempt.fire_id=${fireID}
+      ORDER BY attempt.ordinal DESC LIMIT 1
+    ) IS NOT 'failed'
+    AND (
+      (
+        NOT EXISTS (SELECT 1 FROM automation_run AS run WHERE run.fire_id=${fireID})
+        AND EXISTS (SELECT 1 FROM automation_fire_attempt AS attempt WHERE attempt.fire_id=${fireID})
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM automation_run AS run
+        LEFT JOIN automation_run_receipt AS receipt ON receipt.id=(
+          SELECT latest.id FROM automation_run_receipt AS latest
+          WHERE latest.run_id=run.id
+          ORDER BY latest.time_created DESC,latest.id DESC LIMIT 1
+        )
+        WHERE run.fire_id=${fireID}
+          AND (receipt.id IS NULL OR receipt.outcome='retry_wait')
+      )
+    )
+  )`
+}
+
 export function projectAutomationInTransaction(
   db: Database.TxOrDb,
   row: typeof AutomationTable.$inferSelect,
@@ -459,25 +549,7 @@ export function projectAutomationInTransaction(
       `Automation ${row.definition_id} pending fire ${pendingFire.id} belongs to another definition revision`,
     )
   }
-  const memberFailureCounts = latestFire
-    ? latestFire.runs.map(
-        (member) =>
-          db
-            .select({ id: AutomationRunReceiptTable.id })
-            .from(AutomationRunReceiptTable)
-            .where(
-              and(eq(AutomationRunReceiptTable.run_id, member.id), eq(AutomationRunReceiptTable.outcome, "retry_wait")),
-            )
-            .all().length + (member.outcome === "failed" ? 1 : 0),
-      )
-    : []
-  const failureCount = latestFire
-    ? reduceAutomationFireFailureCount({
-        state: latestFire.state,
-        attemptFailureCount: latestFire.attemptFailureCount,
-        memberFailureCounts,
-      })
-    : 0
+  const failureCount = projectedFailureCount(db, latestFire)
   const lease = currentControlLeaseInTransaction(db, "automation", row.definition_id)
   const nextRun = pendingFire
     ? (pendingFire.retryAt ?? pendingFire.scheduledDueAt)
@@ -546,35 +618,7 @@ export function projectAutomationFrontierInTransaction(
     .where(
       and(
         eq(AutomationFireTable.automation_revision_id, row.id),
-        sql`(
-        (
-          NOT EXISTS (SELECT 1 FROM automation_run AS run WHERE run.fire_id=${AutomationFireTable.id})
-          AND EXISTS (
-            SELECT 1
-            FROM automation_fire_attempt AS attempt
-            LEFT JOIN automation_fire_attempt_receipt AS receipt ON receipt.attempt_id=attempt.id
-            WHERE attempt.fire_id=${AutomationFireTable.id}
-              AND NOT EXISTS (
-                SELECT 1 FROM automation_fire_attempt AS later
-                WHERE later.fire_id=${AutomationFireTable.id}
-                  AND (later.ordinal>attempt.ordinal OR (later.ordinal=attempt.ordinal AND later.id>attempt.id))
-              )
-              AND (receipt.attempt_id IS NULL OR receipt.outcome IN ('reserved','retry_wait'))
-          )
-        )
-        OR EXISTS (
-          SELECT 1
-          FROM automation_run AS run
-          LEFT JOIN automation_run_receipt AS receipt ON receipt.id=(
-            SELECT candidate.id FROM automation_run_receipt AS candidate
-            WHERE candidate.run_id=run.id
-            ORDER BY candidate.time_created DESC,candidate.id DESC
-            LIMIT 1
-          )
-          WHERE run.fire_id=${AutomationFireTable.id}
-            AND (receipt.id IS NULL OR receipt.outcome='retry_wait')
-        )
-      )`,
+        pendingFireCondition(sql`${AutomationFireTable.id}`),
       ),
     )
     .orderBy(
@@ -629,30 +673,12 @@ export function projectAutomationFrontierInTransaction(
         .limit(1)
         .get()
     : undefined
-  const memberFailureCounts = latest
-    ? latest.runs.map(
-        (member) =>
-          db
-            .select({ id: AutomationRunReceiptTable.id })
-            .from(AutomationRunReceiptTable)
-            .where(
-              and(eq(AutomationRunReceiptTable.run_id, member.id), eq(AutomationRunReceiptTable.outcome, "retry_wait")),
-            )
-            .all().length + (member.outcome === "failed" ? 1 : 0),
-      )
-    : []
   return {
     ...row,
     id: row.definition_id,
     revision_id: row.id,
     last_run: latest?.startedAt ?? null,
-    failure_count: latest
-      ? reduceAutomationFireFailureCount({
-          state: latest.state,
-          attemptFailureCount: latest.attemptFailureCount,
-          memberFailureCounts,
-        })
-      : 0,
+    failure_count: projectedFailureCount(db, latest),
     last_error: latest?.error ?? null,
     lease_until: lease?.expires_at ?? 0,
     lease_owner: lease?.owner_occurrence_id ?? null,
@@ -684,11 +710,12 @@ type AutomationFrontierRunFact = typeof AutomationRunTable.$inferSelect & {
   retry_at: number | null
   error: string | null
   receipt_time_created: number | null
-  retry_count: number
+  failure_count: number
 }
 
 type AutomationFrontierAttemptFact = {
   fire_id: string
+  started_at: number | null
   attempt_id: string | null
   ordinal: number | null
   outcome: "reserved" | "retry_wait" | "failed" | null
@@ -768,35 +795,7 @@ function automationFrontierFireFactsInTransaction(
       SELECT candidate.id
       FROM automation_fire AS candidate
       WHERE candidate.automation_revision_id=requested.revision_id
-        AND (
-          (
-            NOT EXISTS (SELECT 1 FROM automation_run AS run WHERE run.fire_id=candidate.id)
-            AND EXISTS (
-              SELECT 1
-              FROM automation_fire_attempt AS attempt
-              LEFT JOIN automation_fire_attempt_receipt AS receipt ON receipt.attempt_id=attempt.id
-              WHERE attempt.fire_id=candidate.id
-                AND NOT EXISTS (
-                  SELECT 1 FROM automation_fire_attempt AS later
-                  WHERE later.fire_id=candidate.id
-                    AND (later.ordinal>attempt.ordinal OR (later.ordinal=attempt.ordinal AND later.id>attempt.id))
-                )
-                AND (receipt.attempt_id IS NULL OR receipt.outcome IN ('reserved','retry_wait'))
-            )
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM automation_run AS run
-            LEFT JOIN automation_run_receipt AS receipt ON receipt.id=(
-              SELECT latest_receipt.id FROM automation_run_receipt AS latest_receipt
-              WHERE latest_receipt.run_id=run.id
-              ORDER BY latest_receipt.time_created DESC,latest_receipt.id DESC
-              LIMIT 1
-            )
-            WHERE run.fire_id=candidate.id
-              AND (receipt.id IS NULL OR receipt.outcome='retry_wait')
-          )
-        )
+        AND ${pendingFireCondition(sql`candidate.id`)}
       ORDER BY candidate.scheduled_due_at DESC,candidate.time_created DESC,candidate.id DESC
       LIMIT 1
     )
@@ -852,9 +851,9 @@ function automationFrontierRunFactsInTransaction(
       receipt.error,
       receipt.time_created AS receipt_time_created,
       (
-        SELECT count(*) FROM automation_run_receipt AS retry
-        WHERE retry.run_id=run.id AND retry.outcome='retry_wait'
-      ) AS retry_count
+        SELECT count(*) FROM automation_run_receipt AS failure
+        WHERE failure.run_id=run.id AND failure.outcome IN ('retry_wait','failed')
+      ) AS failure_count
     FROM requested
     JOIN automation_run AS run ON run.fire_id=requested.fire_id
     LEFT JOIN automation_run_receipt AS receipt ON receipt.id=(
@@ -883,6 +882,7 @@ function automationFrontierAttemptFactsInTransaction(
     SELECT
       requested.fire_id,
       latest.id AS attempt_id,
+      latest.time_created AS started_at,
       latest.ordinal,
       receipt.outcome,
       receipt.retry_at,
@@ -982,13 +982,19 @@ function batchedAutomationFireStatesInTransaction(
     const attempt = attemptByFire.get(fire.id)
     const reduced = reduceAutomationFireState({
       runs: fireRuns.map((run) => {
+        const progress = memberProgress({
+          outcome: run.outcome ?? "running",
+          completed_at: run.receipt_time_created,
+          error: run.error,
+          retry_at: run.retry_at,
+        }, attempt)
         return {
           id: run.id,
           startedAt: run.started_at,
-          outcome: run.outcome ?? "running",
-          completedAt: run.receipt_time_created,
-          error: run.error,
-          retryAt: run.retry_at,
+          outcome: progress.outcome,
+          completedAt: progress.completed_at,
+          error: progress.error,
+          retryAt: progress.retry_at,
         }
       }),
       attempts: {
@@ -1014,7 +1020,7 @@ function batchedAutomationFireStatesInTransaction(
           : undefined,
       reservedTargetFailures: Math.max(
         0,
-        ...fireRuns.map((run) => run.retry_count + (run.outcome === "failed" ? 1 : 0)),
+        ...fireRuns.map((run) => run.failure_count),
       ),
     })
   }

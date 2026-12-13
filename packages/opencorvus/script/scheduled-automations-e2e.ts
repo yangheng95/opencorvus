@@ -89,7 +89,7 @@ async function initializeProject(directory: string, title: string) {
 
 function startProvider() {
   let sequence = 0
-  let failProjectTwo = false
+  const retryRelease = Promise.withResolvers<void>()
   let reportBusyStarted!: () => void
   const busyStarted = new Promise<void>((resolve) => (reportBusyStarted = resolve))
   let releaseBusy!: () => void
@@ -111,9 +111,16 @@ function startProvider() {
       const retry = kind === "prompt" && body.includes("SCHEDULED_E2E_RETRY_FANOUT")
       const busy = kind === "prompt" && body.includes("SCHEDULED_E2E_BUSY_HOLD")
       requests.push({ project, kind, retry })
-      if (retry && project === "two" && failProjectTwo) {
-        failProjectTwo = false
+      const projectTwoRequest = retry && project === "two"
+        ? requests.filter((entry) => entry.retry && entry.project === "two").length
+        : 0
+      if (projectTwoRequest === 1) {
         return Response.json({ error: { message: "injected project-two transient failure" } }, { status: 503 })
+      }
+      // The stream client retries a 503 inside the same attempt. End that
+      // attempt as well, then hold the new stream for the public history read.
+      if (projectTwoRequest === 2) {
+        return Response.json({ error: { message: "project-two request rejected" } }, { status: 400 })
       }
       const id = `chatcmpl-scheduled-${++sequence}`
       const content = kind === "memory" ? controlledMemoryReply(messages) : `SCHEDULED_E2E_OK_${sequence}`
@@ -146,6 +153,7 @@ function startProvider() {
               reportBusyStarted()
               await busyReleased
             }
+            if (projectTwoRequest === 3) await retryRelease.promise
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunks[1])}\n\n`))
             controller.enqueue(encoder.encode("data: [DONE]\n\n"))
             controller.close()
@@ -160,9 +168,7 @@ function startProvider() {
     requests,
     busyStarted,
     releaseBusy,
-    failProjectTwoOnce() {
-      failProjectTwo = true
-    },
+    releaseRetry: retryRelease.resolve,
   }
 }
 
@@ -428,7 +434,6 @@ try {
   if (globalRun.targetScope !== "global" || !globalRun.session) findings.push("global due run lacked a visible Chat")
   const globalPaused = await patchAutomation<Automation>(globalAutomation, { status: "paused" })
 
-  provider.failProjectTwoOnce()
   const projectAutomation = await create({
     name: "project natural retry",
     target: { scope: "project", projectIds: [first.id, second.id] },
@@ -436,6 +441,24 @@ try {
     model: { providerID, modelID },
     prompt: "SCHEDULED_E2E_RETRY_FANOUT",
   })
+  type Fire = { fireId: string; attemptCount: number; state: string; retryAt: number | null }
+  const fires = () => json<Fire[]>(`/global/automations/${projectAutomation.id}/fires`)
+  const activeRetry = await waitFor("second project retry stream", async () => {
+    if (provider.requests.filter((entry) => entry.retry && entry.project === "two").length < 3) return
+    const history = await runs(projectAutomation.id)
+    const done = history.find((row) => row.targetProjectId === first.id)
+    const active = history.find((row) => row.targetProjectId === second.id)
+    const fire = (await fires()).find((row) => row.fireId === active?.fireId)
+    const summary = (await json<Array<Automation & { pendingState: string | null }>>("/global/automations"))
+      .find((row) => row.id === projectAutomation.id)
+    if (fire?.state === "running" && fire.attemptCount === 2 && fire.retryAt === null &&
+        summary?.pendingState === "running" && summary.nextRun === null &&
+        done?.outcome === "succeeded" && done.completedAt !== null && done.fireId === fire.fireId &&
+        active?.outcome === "running" && active.completedAt === null && active.error === null) {
+      return { fire, done, active }
+    }
+    throw new Error(`Unexpected streaming retry: ${JSON.stringify({ fire, done, active, summary })}`)
+  }).finally(provider.releaseRetry)
   const projectRuns = await waitFor("project retry convergence", async () => {
     const history = await runs(projectAutomation.id)
     const success = history.filter((row) => row.outcome === "succeeded")
@@ -449,8 +472,18 @@ try {
   const retryRequests = provider.requests.filter((entry) => entry.retry)
   const oneRequests = retryRequests.filter((entry) => entry.project === "one").length
   const twoRequests = retryRequests.filter((entry) => entry.project === "two").length
-  if (oneRequests !== 1 || twoRequests !== 2)
-    findings.push(`retry replay cardinality was one=${oneRequests}, two=${twoRequests}`)
+  const settledFire = (await fires()).find((row) => row.fireId === activeRetry.fire.fireId)
+  const firstResult = projectRuns.find((row) => row.id === activeRetry.done.id)
+  const secondResult = projectRuns.find((row) => row.id === activeRetry.active.id)
+  if (oneRequests === 1 && twoRequests === 3 && settledFire?.state === "succeeded" && settledFire.attemptCount === 2 &&
+      firstResult?.completedAt === activeRetry.done.completedAt && secondResult?.fireId === settledFire.fireId) {
+    console.log("SCHEDULED_E2E_RETRY", JSON.stringify({
+      fireID: settledFire.fireId, attempts: settledFire.attemptCount, states: [activeRetry.fire.state, settledFire.state],
+      firstCompletedAt: firstResult.completedAt, oneRequests, twoRequests,
+    }))
+  } else {
+    findings.push(`unexpected retry outcome: ${JSON.stringify({ oneRequests, twoRequests, firstResult, secondResult, settledFire })}`)
+  }
   const projectPaused = await patchAutomation<Automation>(projectAutomation, { status: "paused" })
 
   const worktreeAutomation = await create({
@@ -535,6 +568,8 @@ try {
       },
     },
     findings,
+    activeRetry,
+    settledFire,
     provider: { id: providerID, model: modelID, requests: provider.requests },
     requests: requestFacts,
   }

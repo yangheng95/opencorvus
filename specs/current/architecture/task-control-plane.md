@@ -468,6 +468,22 @@ The last settlement advances or defers the frontier, records the remaining
 results and releases the lease in one transaction. After an interruption,
 failure settlement and retry address only pending targets of the same Fire.
 
+When the next physical attempt starts at or after a member's retry instant,
+that outstanding member projects running with the original start and a
+cleared completion time. If admission fails before a new reservation, its
+attempt receipt sets the next retry or terminal failure for each outstanding
+member. Previously settled members keep their exact results. Exhausted
+admission releases the pending slot even when an older member receipt still
+records a retry. Failure counts use stored attempt and member receipts so one
+admission failure contributes once across all affected projects.
+
+SessionWake completion reports the business outcome of the returned assistant
+reply for that exact accepted input. A resolved prompt with a recorded error
+reports a failed completion with its diagnostic and any typed cancellation.
+This leaves the settled reply visible and the immutable delivery receipt
+intact. Consumers that require successful work use this completion. Physical
+prompt cleanup continues under the same runtime owner.
+
 A direct operator stop on the target Session supersedes its current Automation
 Run. The typed cancellation retains the exact Session and source through wake
 completion. A retry of that persisted wake checks the settled reply accepting

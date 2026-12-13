@@ -7,7 +7,9 @@ import { Identifier } from "../src/id/id"
 import { AutomationService } from "../src/scheduler/automation-service"
 import { AutomationFireFrontierTable, AutomationRunReceiptTable } from "../src/scheduler/automation.sql"
 import {
+  automationFrontierEntriesForDefinitionsInTransaction,
   latestAutomationDefinitionInTransaction,
+  projectAutomationFrontierInTransaction,
   projectAutomationInTransaction,
 } from "../src/scheduler/automation-projection"
 import { Database, eq } from "../src/storage/db"
@@ -116,6 +118,17 @@ test("failure after a durable project receipt retries only the remaining target 
     using _clock = spyOn(Date, "now").mockImplementation(() => fire.retryAt!)
     using _wake = completedWake()
     const job = AutomationService.TestHooks.claim(rule.id, owner, fire.retryAt!, false, fire.fireId)!
+    expect(job.pending_state).toBe("running")
+    using _inspect = AutomationService.TestHooks.installAfterRunReservation(async () => {
+      const active = AutomationService.listFireHistory(rule.id).find((row) => row.fireId === done.fireId)!
+      expect(active).toMatchObject({ state: "running", retryAt: null, error: null, attemptCount: 2 })
+      expect(active.runs.find((run) => run.targetProjectId === peer)).toMatchObject({
+        outcome: "running", error: null, completedAt: null,
+      })
+      await expect(AutomationService.runNow(rule.id, "recover-members")).rejects.toMatchObject({
+        name: "AutomationManualRunPendingError", data: { state: "running", fireID: done.fireId },
+      })
+    })
     await AutomationService.TestHooks.executeClaimedOccurrence({ job, owner, now: fire.retryAt! })
     const settled = await AutomationService.runNow(rule.id, "recover-members")
     expect(settled.find((run) => run.targetProjectId === target)).toEqual(done)
@@ -127,6 +140,84 @@ test("failure after a durable project receipt retries only the remaining target 
     })
   } })
 }, 30_000)
+
+test("admission exhaustion after a partial run closes only the pending member and releases every frontier", async () => {
+  await using first = await memoryProject()
+  await using second = await memoryProject()
+  const peer = await Instance.provide({ directory: second.path, fn: async () => Instance.project.id })
+  await Instance.provide({ directory: first.path, fn: async () => {
+    let now = Date.now()
+    using _clock = spyOn(Date, "now").mockImplementation(() => now)
+    const target = Instance.project.id
+    const rule = await AutomationService.create({
+      name: "partial retry admission", target: { scope: "project", projectIds: [target, peer] },
+      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY",
+      prompt: "inspect each shipment",
+    })
+    const history = () => AutomationService.listFireHistory(rule.id).find((row) => row.origin === "manual_api")!
+    const projections = () => Database.use((db) => {
+      const definition = latestAutomationDefinitionInTransaction(db, rule.id)!
+      return [
+        projectAutomationInTransaction(db, definition),
+        projectAutomationFrontierInTransaction(db, definition),
+        automationFrontierEntriesForDefinitionsInTransaction(db, [definition])[0]!.row,
+      ]
+    })
+    {
+      using _wake = AutomationService.TestHooks.installWakeExecutor(async (input) => ({
+        sessionID: input.sessionID!, messageID: input.messageID!,
+        activation: Promise.resolve({ owner: new AbortController().signal }),
+        completion: Promise.resolve(Instance.project.id === peer
+          ? { ok: false as const, error: "temporary failure" } : { ok: true as const }),
+      }))
+      await AutomationService.runNow(rule.id, "admission-replay")
+    }
+    const firstRun = history()
+    const succeeded = firstRun.runs.find((run) => run.targetProjectId === target)!
+    expect(succeeded.outcome).toBe("succeeded")
+    {
+      using _fail = AutomationService.TestHooks.installBeforeRunReservation(() => {
+        throw new Error("project admission interrupted")
+      })
+      for (let i = 2; i <= 5; i++) {
+        const owner = "admission-" + i
+        now = history().retryAt!
+        const job = AutomationService.TestHooks.claim(rule.id, owner, now, false, firstRun.fireId)!
+        for (const row of projections()) expect(row).toMatchObject({
+          pending_fire_id: firstRun.fireId, pending_state: "running", failure_count: i - 1, last_error: null,
+        })
+        await expect(AutomationService.TestHooks.executeWithRuntimeSettlement(job, owner, now))
+          .rejects.toThrow("project admission interrupted")
+        const failedAttempt = history()
+        expect(failedAttempt).toMatchObject({ state: i === 5 ? "partial" : "retry_wait", attemptCount: i })
+        if (i < 5) {
+          expect(failedAttempt.retryAt).toBeGreaterThan(now)
+          expect(failedAttempt.runs.find((run) => run.targetProjectId === peer)).toMatchObject({
+            outcome: "retry_wait", completedAt: now, error: "project admission interrupted",
+          })
+          for (const row of projections()) expect(row).toMatchObject({
+            pending_fire_id: firstRun.fireId, pending_state: "retry_wait", next_run: failedAttempt.retryAt,
+            failure_count: i, last_error: "project admission interrupted",
+          })
+        }
+      }
+    }
+    const final = history()
+    expect(final).toMatchObject({ completedAt: now, retryAt: null, error: "project admission interrupted" })
+    expect(final.runs.find((run) => run.targetProjectId === target)).toEqual(succeeded)
+    const replay = await AutomationService.runNow(rule.id, "admission-replay")
+    expect(replay.find((run) => run.targetProjectId === peer)).toMatchObject({
+      outcome: "failed", completedAt: now, error: "project admission interrupted",
+    })
+    for (const row of projections()) expect(row).toMatchObject({
+      pending_fire_id: null, pending_state: null, next_run: rule.nextRun, failure_count: 5,
+    })
+    now++
+    using _wake = completedWake()
+    const next = await AutomationService.runNow(rule.id, "fresh-admission")
+    expect(next.map((run) => run.outcome)).toEqual(["succeeded", "succeeded"])
+  } })
+}, 60_000)
 
 test("a stopped target stays superseded while a peer retries an ordinary failure with the same text", async () => {
   await using first = await memoryProject()

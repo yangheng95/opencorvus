@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { Session } from "@/session"
+import { SessionWake } from "@/session/wake"
 import { Instance } from "@/project/instance"
 import { Identifier } from "@/id/id"
 import { Database } from "@/storage/db"
@@ -140,6 +141,12 @@ test("persisted Scheduler reply boundaries share the Session completed-step, typ
             },
             session: item.expected,
           })
+          if (item.expected === "succeeded" || item.error?.name === "UnknownError") {
+            const completion = await SessionWake.resumePersistedWake({
+              sessionID: session.id, messageID: id, directory: fixture.path,
+            })
+            expect(completion).toEqual(item.error ? { ok: false, error: item.error.data.message } : { ok: true })
+          }
         }
       }
     },

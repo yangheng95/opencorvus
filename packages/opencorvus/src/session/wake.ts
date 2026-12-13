@@ -28,7 +28,7 @@ import {
   isExecutionCancellationError,
   isOperatorSessionStop,
 } from "./prompt/cancellation"
-import { completedReplyToUserMessage } from "./completed-reply"
+import { completedReplyToUserMessage, isCompletedReplyToUserMessage } from "./completed-reply"
 import { Message } from "./message"
 import { ProjectMemory } from "@/memory/project-memory"
 import type { Database } from "@/storage/db"
@@ -419,39 +419,38 @@ export namespace SessionWake {
       await beforeWakeLoopActivationForTest?.()
       if (wakeLoopExecutorForTest) {
         activated(reservation.signal)
-        return wakeLoopExecutorForTest({
+        await wakeLoopExecutorForTest({
           ...input,
           signal: reservation.signal,
         })
+        settleReply({ ok: true })
+        return
       }
       return executeWakeLoop({
         ...input,
         signal: reservation.signal,
         activated,
-        replySettled: () => settleReply({ ok: true }),
+        replySettled: settleReply,
       })
     })
     reservation.settleWith(operation)
     void operation.finally(() => input.signal?.removeEventListener("abort", cancelFromCaller)).catch(() => undefined)
-    void operation.then(
-      () => settleReply({ ok: true }),
-      (err) => {
-        if (!activationSettled) {
-          activationSettled = true
-          rejectActivation(err)
-        }
-        if (loopFailureDisposition(err, reservation.signal.reason) === "cancelled") {
-          log.info("wake loop cancelled", { sessionID: input.sessionID, messageID: input.messageID })
-        } else {
-          log.error("wake loop failed", { sessionID: input.sessionID, messageID: input.messageID, err })
-        }
-        settleReply({
-          ok: false,
-          error: err instanceof Error ? err.message : String(err),
-          ...(isExecutionCancellationError(err) ? { cancellation: err.origin } : {}),
-        })
-      },
-    )
+    void operation.catch((err) => {
+      if (!activationSettled) {
+        activationSettled = true
+        rejectActivation(err)
+      }
+      if (loopFailureDisposition(err, reservation.signal.reason) === "cancelled") {
+        log.info("wake loop cancelled", { sessionID: input.sessionID, messageID: input.messageID })
+      } else {
+        log.error("wake loop failed", { sessionID: input.sessionID, messageID: input.messageID, err })
+      }
+      settleReply({
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        ...(isExecutionCancellationError(err) ? { cancellation: err.origin } : {}),
+      })
+    })
     return { activation, completion: reply }
   }
 
@@ -464,7 +463,7 @@ export namespace SessionWake {
     ownerPreflight?: (db: Database.TxOrDb) => void
     ownerLifecycle?: (owner: AbortSignal) => Disposable
     activated: (owner: AbortSignal) => void
-    replySettled?: () => void
+    replySettled: (result: WakeCompletion) => void
   }): Promise<void> {
     await runWithInitializedIndependentProject({
       directory: input.directory,
@@ -485,7 +484,7 @@ export namespace SessionWake {
           }
           input.signal.throwIfAborted()
         }
-        await SessionPrompt.withPromptOwnerCapture(
+        const reply = await SessionPrompt.withPromptOwnerCapture(
           input.sessionID,
           input.activated,
           () =>
@@ -498,7 +497,19 @@ export namespace SessionWake {
           input.ownerPreflight,
           input.ownerLifecycle,
         )
-        input.replySettled?.()
+        // The loop also resolves with a durable failed reply. A resolved
+        // promise alone says nothing about the outcome of this exact input.
+        const failure = reply.info.role === "assistant" ? reply.info.error : undefined
+        if (isCompletedReplyToUserMessage(reply, input.messageID)) {
+          input.replySettled({ ok: true })
+        } else {
+          const cancellation = Message.AbortedError.isInstance(failure) ? failure.data.cancellation : undefined
+          input.replySettled({
+            ok: false,
+            error: failure?.data.message ?? failure?.name ?? `Session ${input.sessionID} failed to answer ${input.messageID}`,
+            ...(cancellation ? { cancellation } : {}),
+          })
+        }
         await SessionPrompt.waitForFinish(input.sessionID, input.directory)
       },
     })
