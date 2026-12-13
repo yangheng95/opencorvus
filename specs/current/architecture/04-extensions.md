@@ -927,7 +927,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   核对完整字面值、非空格类型及数值格式，公式格核对formula身份、evaluated、有限computedValue及同一原生view结果；
   可缺省cachedValue存在时核对数值一致，不手填缓存或另建计算器。空字符串/null按原空格合同核对，再写规范附件；
   inspect 返回同一源的 rows 和 cells，公式格附原生formula/computedValue/evaluated及可缺省cachedValue，
-  cells 提供 address/value/type/numberFormat，原生 raw value 与显示补零分别核验。没有另一套数值或布局实现。
+  cells 提供 address/value/type/numberFormat。value、computedValue 和 cachedValue 存在时均为字符串，
+  包括 type 为 Number 的单元格。数值运算按原生类型区分空白与零，原生值和显示补零分别核验。
   同一 batch 在全部单元格完成后按实际内容 autofit 原生列宽。逐表 PNG 按内容宽度包含工作表名称，
   保持真实列宽与渲染限额，不把省略号或空白画布视为可读性通过。
   XLSX 审阅图片在既有列宽内换行并按内容增长行高，不沿用交互 HTML 的单元格省略号裁切；

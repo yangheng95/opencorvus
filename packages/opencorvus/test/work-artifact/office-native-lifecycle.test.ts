@@ -287,6 +287,12 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               data: { sheets: Array<{ cells: Array<Record<string, unknown>> }> }
             }).data.sheets
             const apostropheCells = literalSheets[0]!.cells
+            expect(apostropheCells.find(cell => cell.address === "B3")).toMatchObject({
+              type: "Number", value: "-2.1", numberFormat: "0.00",
+            })
+            expect(apostropheCells.find(cell => cell.address === "B4")).toMatchObject({
+              type: "Number", value: "0", numberFormat: "0.00",
+            })
             expect(literalSheets[1]!.cells.find(cell => cell.address === "D4")).toMatchObject({
               formula: 'SUMPRODUCT(N(B4:B9="已核")*(C4:C9+0))',
               type: "Number", computedValue: "-700", cachedValue: "-700", evaluated: true,
