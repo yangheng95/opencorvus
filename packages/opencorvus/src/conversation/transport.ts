@@ -4,6 +4,7 @@ import {
   CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY,
   CONVERSATION_TOOL_IDENTITY_METADATA_KEY,
   MCP_TOOL_RESULT_METADATA_FIELD,
+  attachmentNameFromUrl,
   conversationAttachmentWriteChange,
   conversationToolIdentity,
   mcpToolResultMetadata,
@@ -233,11 +234,18 @@ export function projectConversationTransportPart(part: Message.VisiblePart): Mes
       [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: deferred,
     },
   }
-  const inputBudget = Math.min(2 * 1024, CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES - jsonBytes(withMetadata) + 2)
+  // Preserve the complete set of stored file occurrences. A partial list could
+  // make two different filenames for the same bytes look unambiguous.
+  const attachments = part.state.status === "completed" ? part.state.attachments : undefined
+  const candidate = attachments?.length && attachments.every((file) => attachmentNameFromUrl(file.url))
+    ? { ...withMetadata, attachments }
+    : undefined
+  const projected = candidate && jsonBytes(candidate) <= CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES ? candidate : withMetadata
+  const inputBudget = Math.min(2 * 1024, CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES - jsonBytes(projected) + 2)
   return {
     ...part,
     state: {
-      ...withMetadata,
+      ...projected,
       input: boundedToolInput(part.state.input, inputBudget),
     },
   }

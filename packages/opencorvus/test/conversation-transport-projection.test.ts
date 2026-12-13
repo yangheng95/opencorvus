@@ -124,6 +124,34 @@ function projectedTools(part: Message.ToolPart): Message.ToolPart[] {
   ] as Message.ToolPart[]
 }
 
+test("deferred results retain complete occurrence-specific attachment references within the wire budget", () => {
+  const tool = completedTool({
+    id: "prt_image_readback",
+    tool: "computer",
+    input: { action: "observe", title: "大".repeat(480), prompt: "窗口".repeat(3000) },
+    output: "界面快照\n".repeat(2000),
+  })
+  const attachments = ["动作后.png", "观察.png"].map((filename, index) => ({
+    id: `prt_image_${index}`,
+    sessionID: tool.sessionID,
+    messageID: tool.messageID,
+    type: "file",
+    mime: "image/png",
+    filename,
+    url: "/attachment/prj_desktop/shared.png",
+  }))
+  const part = Message.ToolPart.parse({ ...tool, state: { ...tool.state, attachments } })
+  for (const projected of projectedTools(part)) {
+    expect(Message.ToolPart.parse(projected).state).toMatchObject({
+      status: "completed",
+      input: { action: "observe" },
+      metadata: { source: "test", [CONVERSATION_DEFERRED_TOOL_STATE_METADATA_KEY]: { kind: "deferred" } },
+      attachments,
+    })
+    expect(Buffer.byteLength(JSON.stringify(projected.state))).toBeLessThanOrEqual(CONVERSATION_INLINE_TOOL_STATE_MAX_BYTES)
+  }
+})
+
 for (const source of [
   { name: "default", key: "default_mcp_tool_ref", ref: "default/mcp/browser/tool/screenshot", provider: defaultMcpToolProviderName },
   { name: "package", key: "package_mcp_tool_ref", ref: "mcp/analysis/tool/read_rows", provider: packageMcpToolProviderName },

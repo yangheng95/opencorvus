@@ -2134,7 +2134,12 @@ document.addEventListener(
     if (resourceUrl) {
       ev.preventDefault()
       runMainAsync("attachment.open-source", () => openRenderedFileLink(anchor, async () => {
-        openAttachmentPreview({ url: resourceUrl, label: anchor.textContent ?? resourceUrl, trigger: anchor })
+        openAttachmentPreview({
+          url: resourceUrl,
+          downloadFilename: anchor.dataset.apiResourceFilename,
+          label: anchor.textContent ?? resourceUrl,
+          trigger: anchor,
+        })
       }))
       return
     }

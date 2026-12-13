@@ -10,6 +10,7 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import type { CardNode } from "../store/card-tree"
 import { TextPart } from "./TextPart"
+import { MarkdownAttachmentFilename } from "./MarkdownDocumentImages"
 import { InteractionCard } from "./InteractionCard"
 import { PermissionRequestContent } from "./PermissionRequestContent"
 import { QuestionRequestContent } from "./QuestionRequestContent"
@@ -27,6 +28,7 @@ import { toolToCardNode } from "../utils/tool-card-node"
 import { localeTag, t, tc } from "../utils/i18n"
 import { interactionResponseText } from "../utils/transcript"
 import {
+  cardAttachmentFilename,
   isCardRenderableMessagePartType,
   isCollapsedExecutionMessagePart,
   executionDisclosureKey,
@@ -763,7 +765,7 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
     return t("chat.turn_process.worked")
   }
   return (
-    <>
+    <MarkdownAttachmentFilename.Provider value={(url) => cardAttachmentFilename(displayParts(), url)}>
       <Show when={turnFold().foldable}>
         <section
           class="turn-process"
@@ -808,6 +810,6 @@ export function CardParts(props: Omit<PartCollectionProps, "contextSources" | "a
         attachmentLabel={attachmentLabel}
         streamingTextPart={streamingTextPart()}
       />
-    </>
+    </MarkdownAttachmentFilename.Provider>
   )
 }

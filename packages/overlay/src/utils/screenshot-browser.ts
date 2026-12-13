@@ -1,7 +1,7 @@
 import { SCREENSHOT_BROWSER_THUMBNAIL_VARIANT } from "@opencorvus-ai/transport-protocol"
 import { isStoredAttachmentUrl } from "./attachment-resource"
 import { normalizeAgentRole, type AgentRole } from "./message"
-import { isBoundaryMessagePart } from "./message-part"
+import { isBoundaryMessagePart, toolAttachments } from "./message-part"
 import type { CardNode } from "../store/card-tree"
 
 export const SCREENSHOT_BROWSER_ITEM_LIMIT = 120
@@ -300,14 +300,6 @@ function browserEvidenceContext(part: any): { browser: Record<string, any> | und
   const browser = isRecord(metadata.browser) ? metadata.browser : undefined
   const screenshot = isRecord(browser?.screenshot) ? browser.screenshot : undefined
   return { browser, src: firstString(screenshot?.attachmentUrl) }
-}
-
-function toolAttachments(part: any): any[] {
-  return Array.isArray(part?.state?.attachments)
-    ? part.state.attachments
-    : Array.isArray(part?.attachments)
-      ? part.attachments
-      : []
 }
 
 function hasToolScreenshotCandidate(part: any): boolean {

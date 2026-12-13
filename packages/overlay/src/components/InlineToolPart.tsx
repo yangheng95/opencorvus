@@ -16,6 +16,7 @@ import {
   toolPayloadText,
 } from "../utils/tool"
 import { extToLang, renderCodeBlock } from "../utils/markdown"
+import { toolAttachments } from "../utils/message-part"
 import { boardStore, selectedConversationDirectory } from "../store/board"
 import { TodoListPart, extractTodos } from "./TodoListPart"
 import { FilePart } from "./FilePart"
@@ -113,13 +114,8 @@ function browserEvidenceScreenshotUrlFromState(state: Record<string, any>): stri
   return firstString(screenshot.attachmentUrl)
 }
 
-function toolAttachments(part: any, state: Record<string, any>, browserScreenshotUrl = ""): ToolAttachment[] {
-  const source = Array.isArray(state.attachments)
-    ? state.attachments
-    : Array.isArray(part?.attachments)
-      ? part.attachments
-      : []
-  return source.flatMap((attachment: unknown): ToolAttachment[] => {
+function visibleToolAttachments(part: any, browserScreenshotUrl = ""): ToolAttachment[] {
+  return toolAttachments(part).flatMap((attachment: unknown): ToolAttachment[] => {
     if (!isRecord(attachment)) return []
     const url = firstString(attachment.url)
     if (!url) return []
@@ -384,7 +380,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     status() === "completed" ? browserEvidenceScreenshotUrlFromState(state()) : "",
   )
   const attachments = createMemo(() =>
-    status() === "completed" ? toolAttachments(part(), state(), browserEvidenceScreenshotUrl()) : [],
+    status() === "completed" ? visibleToolAttachments(part(), browserEvidenceScreenshotUrl()) : [],
   )
   const showStructuredOutput = createMemo(() => (toolDiffs()?.length ?? 0) > 0)
   const browserEvidence = createMemo(() => {

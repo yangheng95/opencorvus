@@ -20,6 +20,29 @@ export function messagePartType(part: any): string {
   return String(part?.type || "")
 }
 
+export function toolAttachments(part: any): any[] {
+  return Array.isArray(part?.state?.attachments)
+    ? part.state.attachments
+    : Array.isArray(part?.attachments)
+      ? part.attachments
+      : []
+}
+
+/** URLs identify bytes. Only an unambiguous occurrence in this card supplies a name. */
+export function cardAttachmentFilename(parts: readonly any[], url: string): string | undefined {
+  let name: string | undefined
+  for (const part of parts) {
+    const files = part.type === "file" ? [part] : part.type === "tool" ? toolAttachments(part) : undefined
+    if (!files) continue
+    for (const file of files) {
+      if (file?.url !== url) continue
+      if (typeof file.filename !== "string" || !file.filename || (name && name !== file.filename)) return undefined
+      name = file.filename
+    }
+  }
+  return name
+}
+
 export function isProtocolControlMessagePart(part: any): boolean {
   const type = messagePartType(part)
   return Boolean(type && CONTROL_PROTOCOL_MESSAGE_PART_TYPES.has(type))

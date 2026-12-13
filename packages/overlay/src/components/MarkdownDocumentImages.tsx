@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createContext, createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, useContext } from "solid-js"
 import { Portal } from "solid-js/web"
 import { parseAttachmentResourceUrl } from "@opencorvus-ai/transport-protocol"
 import { apiJson, captureApiAuthority } from "../services/api"
@@ -10,6 +10,9 @@ import { FilePart } from "./FilePart"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { OriginalFileDownload } from "./OriginalFileDownload"
+
+type AttachmentFilename = (url: string) => string | undefined
+export const MarkdownAttachmentFilename = createContext<AttachmentFilename>()
 
 export interface MarkdownImageReader {
   read: (path: string, signal: AbortSignal) => Promise<string>
@@ -24,7 +27,7 @@ type DocumentImageContent = (
 ) & { focusOrigin?: HTMLButtonElement }
 
 /** Images and explicit original downloads use owned resource slots. */
-function documentResourceMarkup(html: string, documentImages: boolean): string {
+function documentResourceMarkup(html: string, documentImages: boolean, filename?: AttachmentFilename): string {
   const template = document.createElement("template")
   template.innerHTML = html
   for (const trigger of template.content.querySelectorAll("button[data-image-preview-trigger]")) {
@@ -40,7 +43,13 @@ function documentResourceMarkup(html: string, documentImages: boolean): string {
   }
   for (const anchor of template.content.querySelectorAll<HTMLAnchorElement>("a[data-api-resource-url]")) {
     const resource = parseAttachmentResourceUrl(anchor.getAttribute("data-api-resource-url") ?? "")
-    if (resource?.downloadFilename === undefined) continue
+    delete anchor.dataset.apiResourceFilename
+    if (!resource) continue
+    if (resource.downloadFilename === undefined) {
+      const name = filename?.(resource.url)
+      if (name) anchor.dataset.apiResourceFilename = name
+      continue
+    }
     const slot = document.createElement("span")
     slot.className = "md-document-download-slot"
     slot.dataset.documentDownloadUrl = resource.url
@@ -56,11 +65,17 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
   let host!: HTMLSpanElement
   let controller: AbortController | undefined
   const [visible, setVisible] = createSignal(false)
+  const filename = useContext(MarkdownAttachmentFilename)
+  const attachmentName = createMemo(() => {
+    if (!visible()) return
+    const attachment = parseAttachmentResourceUrl(props.path)
+    if (attachment) return attachment.downloadFilename ?? filename?.(attachment.url)
+  })
   const [image, { refetch }] = createResource<DocumentImageContent, DocumentImageSource, HTMLButtonElement>(
     () => {
       if (!visible()) return false
       const attachment = parseAttachmentResourceUrl(props.path)
-      if (attachment) return { kind: "attachment", url: attachment.url, filename: attachment.downloadFilename }
+      if (attachment) return { kind: "attachment", url: attachment.url, filename: attachmentName() }
       return props.reader ? { kind: "document", path: props.path, reader: props.reader } : false
     },
     async (source, { refetching }) => {
@@ -123,7 +138,8 @@ function DocumentImage(props: { path: string; alt: string; reader?: MarkdownImag
 
 export function MarkdownBlock(props: { html: string; class: string; images?: MarkdownImageReader }) {
   let host!: HTMLDivElement
-  const markup = createMemo(() => documentResourceMarkup(props.html, !!props.images))
+  const filename = useContext(MarkdownAttachmentFilename)
+  const markup = createMemo(() => documentResourceMarkup(props.html, !!props.images, filename))
   const [slots, setSlots] = createSignal<HTMLElement[]>([])
   const [downloads, setDownloads] = createSignal<HTMLElement[]>([])
   createEffect(() => {

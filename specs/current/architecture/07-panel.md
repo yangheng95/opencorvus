@@ -840,6 +840,14 @@ API authority changes retire the preview and its pending metadata read. Original
 downloads retain exact bytes and filenames; directory manifests share the existing
 `.directory.json` filename projection with directory cards. Ordinary external links
 retain their existing capability admission. Sources continues to use the read-only workbench.
+An attachment address identifies bytes, not the name of every file sharing them.
+For canonical links and embedded images, the current card's file parts and tool
+receipts supply the name when they agree on a single filename for that address.
+Other cards and link prose are not sources of identity. An ambiguous or absent
+name leaves the canonical reference in effect. Historical and live deferred
+tool states keep the complete group of stored attachment references when it
+fits after result metadata in the existing 4096-byte state budget. Raw input
+uses the remaining budget. Larger groups stay in the full tool result.
 Explicit named `downloadUrl` links instead activate the existing
 OriginalFileDownload owner directly. The shared Markdown resource slots retain
 the authored anchor label, rich content and title, and mount its adjacent local
