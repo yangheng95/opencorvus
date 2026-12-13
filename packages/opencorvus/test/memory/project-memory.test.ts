@@ -1499,7 +1499,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   })
 
-  test("one startup wake drains a backlog larger than several Organizer input windows", async () => {
+  test.each(["ready", "leased"])("one startup wake drains several Organizer windows (%s)", async (state) => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
@@ -1516,6 +1516,13 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         await waitFor(() => Bus.TestHooks.outbox().length === 0, "Original publications did not settle")
         const pending = ProjectMemory.pending(projectID)
         expect(pending.map(entry => entry.sessionID)).toEqual(owners)
+        if (state === "leased") {
+          Database.immediateTransaction((db) =>
+            ProjectMemory.beginOrganizerAttemptInTransaction(db, {
+              projectID, leaseID: "departed-writer", expectedRevision: 0, leaseTtlMs: 1_000,
+            }),
+          )
+        }
         const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(organizerModel())
         const config = {
           model: `${model.providerID}/${model.modelID}`,

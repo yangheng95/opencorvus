@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { Bus } from "@/bus"
 import { EffectiveConfig } from "@/config/effective"
 import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
 import { ProjectMemoryOrganizer } from "@/memory/project-memory-organizer"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { Database } from "@/storage/db"
 import type { Message } from "@/session/message"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -45,6 +47,80 @@ function userMessage(sessionID: string, text: string) {
 }
 
 describe("organizer runs behind the request, not inside it", () => {
+  test.each(["automatic", "paused"])("startup resumes an abandoned lease with %s delivery", async (delivery) => {
+    await using project = await memoryProject("abandoned-organizer")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const session = await Session.create({
+          kind: "assistant",
+          title: "Recover a durable handoff",
+          metadata: { configOverlay: { model: null } },
+        })
+        const input = userMessage(session.id, "Keep the signed invoice in the current archive.")
+        await Session.persistMessage(input)
+        await waitFor(() => Bus.TestHooks.outbox().length === 0)
+        const lease = Database.immediateTransaction((db) =>
+          ProjectMemory.beginOrganizerAttemptInTransaction(db, {
+            projectID, leaseID: "previous-runtime", expectedRevision: 0, leaseTtlMs: 1_500,
+          }),
+        )!
+        ProjectMemoryOrganizer.init()
+        await waitFor(() => Bus.TestHooks.outbox().length === 0)
+        expect(ProjectMemory.readForOrganization(projectID).snapshot.organizerLease).toEqual(lease)
+        if (delivery === "paused") {
+          using _pause = Bus.TestHooks.suppressAutomaticDurableDrain()
+          const wakeups = () =>
+            Bus.TestHooks.outbox().filter((row) => row.event_type === ProjectMemory.Event.OrganizationRequested.type)
+          await waitFor(() => wakeups().length > 0, 6_000)
+          expect(ProjectMemory.read(projectID)).toMatchObject({ status: "retry_wait", pendingCount: 1 })
+          expect(wakeups().map((row) => row.project_id)).toEqual([projectID])
+        }
+        if (delivery === "paused") Bus.resumeDurablePublications()
+        await waitFor(() => ProjectMemory.read(projectID).status === "unavailable", 6_000)
+        const current = ProjectMemory.read(projectID)
+        expect(current.timeUpdated).toBeGreaterThanOrEqual(lease.expiresAt)
+        expect(current).toMatchObject({
+          status: "unavailable", pendingCount: 1, droppedPendingCount: 0, notice: { status: "unavailable" },
+        })
+        expect(ProjectMemory.pending(projectID).map((row) => row.occurrenceID)).toEqual([input.info.id])
+      },
+    })
+  }, 30_000)
+
+  test("a peer that finishes first retains its committed revision past the original deadline", async () => {
+    await using project = await memoryProject("organizer-peer")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const session = await Session.create({ kind: "assistant", title: "Peer handoff" })
+        const input = userMessage(session.id, "Archive the delivery receipts in the east office.")
+        await Session.persistMessage(input)
+        await waitFor(() => Bus.TestHooks.outbox().length === 0)
+        const lease = Database.immediateTransaction((db) =>
+          ProjectMemory.beginOrganizerAttemptInTransaction(db, {
+            projectID, leaseID: "active-writer", expectedRevision: 0, leaseTtlMs: 1_500,
+          }),
+        )!
+        ProjectMemoryOrganizer.init()
+        expect(await ProjectMemoryOrganizer.run({ projectID })).toEqual({ status: "organizing", revision: 0 })
+        const markdown = "# Receipts\n\nThe east office holds the original delivery receipts."
+        const result = Database.immediateTransaction((db) =>
+          ProjectMemory.commitOrganizationInTransaction(db, {
+            projectID, leaseID: lease.id, baseRevision: 0, coveredOccurrenceIDs: [input.info.id], markdown,
+          }),
+        )
+        expect(result).toMatchObject({ revision: 1, coveredOccurrenceIDs: [input.info.id] })
+        await Bun.sleep(Math.max(0, lease.expiresAt - Date.now()) + 100)
+        expect(ProjectMemory.read(projectID)).toMatchObject({
+          status: "idle", revision: 1, content: markdown + "\n", pendingCount: 0,
+        })
+      },
+    })
+  }, 30_000)
+
   test("a user message's own settlement does not wait for the organizer's turn", async () => {
     await using project = await memoryProject()
 

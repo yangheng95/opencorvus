@@ -674,6 +674,18 @@ queued request with the new availability generation before it is released. A
 stale attempt cannot erase that redrive, leave an `organizing` shadow without a
 lease, or discard pending evidence.
 
+When another runtime holds a valid Organizer lease, a concurrent request reports
+`organizing` and the current revision. A single instance-owned timer watches that
+lease's expiry without retaining a serving handle. At the deadline the active
+Project verifies the same lease and eligible inbox, retires the expired
+owner into `retry_wait` and publishes the ordinary durable organization
+request in one transaction. Other watchers see the handoff even before
+delivery and cannot publish again for that lease. A completed,
+revoked or replaced lease cannot authorize another attempt. Teardown cancels
+the watch and a subsequent Project open reconstructs it from the stored lease.
+An admission cancelled before the background callback starts releases its own
+scheduled slot as well.
+
 The unavailable proof is bound to the exact FIFO-head occurrence, its canonical Task/Session owner, the closed reason, and the configured model. One proof may remove at most that head after the second matching attempt; it cannot delete or advance the retry count for later evidence owned by another Task or Session.
 
 The protected notice is available in Project reads and through the Project-memory Server-Sent Events stream. Overlay startup/project switching hydrates it and renders an actionable banner until the user acknowledges it or an Organizer commit clears it. The banner consumes only the confirmed Project-memory projection for the current directory, directory generation, and connection. Pending actions and diagnostics belong to that same scope and notice generation, so a result from a prior notice cannot alter the active notice's controls or feedback.

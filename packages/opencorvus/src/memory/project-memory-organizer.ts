@@ -7,7 +7,7 @@ import { configuredDefaultModelRef } from "@/agent/model"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { EffectiveConfig } from "@/config/effective"
 import { Config } from "@/config/config"
-import { Instance } from "@/project/instance"
+import { Instance, reenterActiveInstance, runInstanceBackgroundWork } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { LLM } from "@/session/llm"
 import { Session } from "@/session"
@@ -17,7 +17,6 @@ import { ProjectMemory, type Entry } from "./project-memory"
 import { Bus } from "@/bus"
 import { withKeyedLock } from "@/util/lock"
 import { createInstanceState } from "@/project/instance-state"
-import { runInstanceBackgroundWork } from "@/project/instance"
 import { MissingModelConfigError } from "@/config/model-resolution-error"
 import { GlobalBus } from "@/bus/global"
 import { randomUUID } from "node:crypto"
@@ -28,9 +27,18 @@ const log = Log.create({ service: "memory.organizer" })
 const PROTOCOL_RESERVE_TOKENS = 2_000
 const RUNTIME_RESERVE_TOKENS = 2_000
 const organizerLocks = new Map<string, Promise<unknown>>()
+type OrganizerLease = NonNullable<ReturnType<typeof ProjectMemory.organizerLeaseInTransaction>>
 const lifecycle = createInstanceState(
-  () => ({ unsub: undefined as (() => void) | undefined }),
-  async (state) => state.unsub?.(),
+  () => ({
+    unsub: undefined as (() => void) | undefined,
+    owner: new AbortController(),
+    wake: undefined as { leaseID: string; timer: ReturnType<typeof setTimeout> } | undefined,
+  }),
+  async (state) => {
+    state.owner.abort()
+    clearTimeout(state.wake?.timer)
+    state.unsub?.()
+  },
   "project-memory-organizer",
 )
 
@@ -202,14 +210,21 @@ export namespace ProjectMemoryOrganizer {
 
     const leaseID = randomUUID()
     checkpoint()
-    const lease = Database.immediateTransaction((db) =>
-      ProjectMemory.beginOrganizerAttemptInTransaction(db, {
+    const claim = Database.immediateTransaction((db) => {
+      const lease = ProjectMemory.beginOrganizerAttemptInTransaction(db, {
         projectID,
         leaseID,
         expectedRevision: snapshot.revision,
-      }),
-    )
-    if (!lease) throw new Error("Project MEMORY.MD changed before the Organizer attempt began")
+      })
+      if (lease) return { lease }
+      return { incumbent: ProjectMemory.organizerLeaseInTransaction(db, projectID) }
+    })
+    if (!claim.lease) {
+      if (!claim.incumbent) throw new Error("Project MEMORY.MD changed before the Organizer attempt began")
+      scheduleLeaseRecovery(projectID, claim.incumbent)
+      return { status: "organizing" as const, revision: claim.incumbent.revision }
+    }
+    const lease = claim.lease
     const releaseLease = () =>
       Database.immediateTransaction((db) => ProjectMemory.releaseOrganizerAttemptInTransaction(db, { projectID, leaseID }))
     try {
@@ -364,6 +379,43 @@ export namespace ProjectMemoryOrganizer {
     }
   }
 
+  /** A startup delivery can settle while the previous runtime's lease still
+   * fences the inbox. Recheck that exact lease without holding a serving handle. */
+  function scheduleLeaseRecovery(projectID: string, lease: OrganizerLease) {
+    const state = lifecycle()
+    if (state.owner.signal.aborted || state.wake?.leaseID === lease.id) return
+    const directory = Instance.directory
+    clearTimeout(state.wake?.timer)
+    const timer = setTimeout(() => {
+      if (state.wake?.timer !== timer || state.owner.signal.aborted) return
+      state.wake = undefined
+      void Database.runOutsideContext(() =>
+        reenterActiveInstance({
+          directory,
+          signal: state.owner.signal,
+          fn: () => {
+            if (state.owner.signal.aborted || lifecycle() !== state || Instance.project.id !== projectID) return
+            const waiting = Database.immediateTransaction((db) => {
+              const current = ProjectMemory.organizerLeaseInTransaction(db, projectID)
+              if (current?.id !== lease.id) return
+              if (current.expiresAt > Date.now()) return current
+              // Retire the expired owner in the same commit as the wake. A
+              // second runtime can observe the deadline before Bus delivery.
+              if (ProjectMemory.requestOrganizationInTransaction(db, { projectID })) {
+                ProjectMemory.releaseOrganizerAttemptInTransaction(db, { projectID, leaseID: current.id })
+              }
+            })
+            if (waiting) scheduleLeaseRecovery(projectID, waiting)
+          },
+        }),
+      ).catch((error) => {
+        if (!state.owner.signal.aborted) log.error("Project memory lease recovery failed", { projectID, error })
+      })
+    }, Math.max(1, lease.expiresAt - Date.now()))
+    timer.unref?.()
+    state.wake = { leaseID: lease.id, timer }
+  }
+
   /**
    * One background runner per project. A request arriving while a run is in
    * flight marks it to go again, because the in-flight run may have read
@@ -381,8 +433,11 @@ export namespace ProjectMemoryOrganizer {
     }
     const entry = { again: false }
     scheduledRuns.set(projectID, entry)
+    const clear = () => {
+      if (scheduledRuns.get(projectID) === entry) scheduledRuns.delete(projectID)
+    }
     try {
-      runInstanceBackgroundWork(`project-memory.organize:${projectID}`, async (signal) => {
+      void runInstanceBackgroundWork(`project-memory.organize:${projectID}`, async (signal) => {
         try {
           do {
             entry.again = false
@@ -397,14 +452,14 @@ export namespace ProjectMemoryOrganizer {
             }
           } while (entry.again && !signal.aborted)
         } finally {
-          if (scheduledRuns.get(projectID) === entry) scheduledRuns.delete(projectID)
+          clear()
         }
-      })
+      }).finally(clear) // Admission can be cancelled before the callback starts.
     } catch (error) {
       // A synchronous scheduling failure would otherwise leave this slot
       // populated forever, sending every later request down the `again` path
       // toward a runner that never existed.
-      if (scheduledRuns.get(projectID) === entry) scheduledRuns.delete(projectID)
+      clear()
       throw error
     }
   }

@@ -674,6 +674,15 @@ export namespace ProjectMemory {
     return true
   }
 
+  export function organizerLeaseInTransaction(db: Database.TxOrDb, projectID: string) {
+    const envelope = storedEnvelope(db, projectID)
+    if (!envelope?.organizerLease || envelope.status !== "organizing") return
+    return currentOrganizerLease(envelope, {
+      leaseID: envelope.organizerLease.id,
+      expectedRevision: envelope.revision,
+    })
+  }
+
   export function setStatusInTransaction(
     db: Database.TxOrDb,
     input: {
