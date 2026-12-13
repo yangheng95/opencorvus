@@ -902,7 +902,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   唯一作者在autofit之后写显式列宽，再以每表一个原生batch执行有界get，完整核对各列path/width/customWidth及批次顺序/成功状态；
   同表回查复用一次文档打开，避免逐列冷启动耗尽原操作期限。默认原生测量可能低估格式化金额，
   不声称已修复该上游算法；模型可根据真实溢出报告重新author指定宽度的完整计划，原校验保持。
-  表头、字符串、布尔和空白保持原语义；不能用字符串金额补零代替数值。作者用原生 get 工作表深度1稀疏读回，
+  表头、字符串、布尔和空白保持原语义；不能用字符串金额补零代替数值。作者从上述工作簿根读取稀疏单元格，
   核对完整字面值、非空格类型及数值格式，公式格核对formula身份、evaluated、有限computedValue及同一原生view结果；
   可缺省cachedValue存在时核对数值一致，不手填缓存或另建计算器。空字符串/null按原空格合同核对，再写规范附件；
   inspect 返回同一源的 rows 和 cells，公式格附原生formula/computedValue/evaluated及可缺省cachedValue，

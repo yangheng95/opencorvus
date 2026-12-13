@@ -2546,6 +2546,11 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-file__pdf-preview {
+  /* The document's ink stays on the canvas underneath the transparent text layer. */
+  --pdf-find-match: rgb(255 229 61 / 40%);
+  --pdf-find-current: rgb(255 161 0 / 52%);
+
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
@@ -2590,13 +2595,21 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-file__find-input {
-  flex: 1 1 24ch;
-  min-width: 12ch;
+  flex: 1 1 14ch;
+}
+
+.msg-artifact-file__find-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-inline-start: auto;
+  gap: var(--ui-gap-xs);
 }
 
 .msg-artifact-file__find [role="status"] {
   color: var(--text-soft);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .msg-artifact-table {
@@ -2945,6 +2958,13 @@ button.msg-source-chip .msg-source-chip__filename {
 }
 
 .msg-artifact-file__page-status {
+  /* Changing paint status must never wrap the toolbar and resize the observed viewport. */
+  position: absolute;
+  grid-row: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
   color: var(--text-soft);
   font-size: var(--ui-font-caption);
 }
@@ -3013,6 +3033,10 @@ button.msg-source-chip .msg-source-chip__filename {
   -webkit-user-select: none;
 }
 
+.msg-artifact-file__pdf-preview[data-finding] .msg-artifact-pdf__text-layer {
+  mix-blend-mode: multiply;
+}
+
 .msg-artifact-pdf__text-layer :is(span, br) {
   position: absolute;
   color: transparent;
@@ -3035,7 +3059,7 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-pdf__text-layer ::selection {
   color: transparent;
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: rgb(70 148 255 / 30%);
 }
 
 .msg-artifact-pdf__text-layer br::selection {

@@ -1,7 +1,7 @@
 import * as pdfjs from "pdfjs-dist"
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url"
 import { EventBus, FindState, PDFFindController, PDFLinkService } from "pdfjs-dist/web/pdf_viewer.mjs"
-import { For, Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, untrack } from "solid-js"
+import { For, Show, batch, createEffect, createMemo, createResource, createSignal, createUniqueId, onCleanup, splitProps, untrack } from "solid-js"
 import { captureApiAuthority, fetchResourceAsObjectUrl, type ApiAuthority } from "../services/api"
 import { artifactPdfView, setArtifactPdfView, type ArtifactPdfView } from "../store/conversation-ui"
 import { localeTag, t } from "../utils/i18n"
@@ -10,12 +10,23 @@ import { createAnimationFrameScheduler, hasRunningLayoutAnimation } from "../uti
 import { externalUrl } from "../utils/external-url"
 import { PDF_MIN_ZOOM, PDF_MAX_ZOOM, PdfDestinationError, pdfDestinationView, pdfFitZoom } from "../utils/pdf-destination"
 import { pdfMatchRange } from "../utils/pdf-match-range"
-import { Button } from "./ui/Button"
+import { Button, type ButtonProps } from "./ui/Button"
 import { Checkbox } from "./ui/Checkbox"
 import { Feedback } from "./ui/Feedback"
+import { Icon, type IconName } from "./ui/Icon"
 import { TextField } from "./ui/TextField"
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker
+
+function PdfAction(props: Omit<ButtonProps, "variant" | "size" | "tone" | "children"> & { icon: IconName; label: string }) {
+  const [local, action] = splitProps(props, ["icon", "label", "title"])
+  return (
+    <Button type="button" variant="ghost" size="icon" tone="neutral" {...action}
+      aria-label={local.label} title={local.title ?? local.label}>
+      <Icon name={local.icon} />
+    </Button>
+  )
+}
 
 type PdfReadingPosition =
   | { kind: "scroll"; left: number; top: number }
@@ -381,13 +392,11 @@ export function PdfPreview(props: {
         range.setEnd(layer.textDivs[points.end.item]!.firstChild!, points.end.offset)
         return range
       })
-      CSS.highlights.set(highlightID, new Highlight(...ranges))
       const selected = target.controller.selected
       const range = selected?.pageIdx === index ? ranges[selected.matchIdx] : undefined
+      CSS.highlights.set(highlightID, new Highlight(...ranges.filter(match => match !== range)))
       if (range) {
-        const highlight = new Highlight(range)
-        highlight.priority = 1
-        CSS.highlights.set(selectedHighlightID, highlight)
+        CSS.highlights.set(selectedHighlightID, new Highlight(range))
         if (revealFindMatch && viewportHost) {
           const rect = range.getBoundingClientRect()
           const viewport = viewportHost.getBoundingClientRect()
@@ -752,6 +761,7 @@ export function PdfPreview(props: {
       }
     >
       <div class={["msg-artifact-file__pdf-preview", props.class].filter(Boolean).join(" ")}
+        data-finding={findOpen() && findQuery() ? true : undefined}
         onKeyDown={(event) => {
           if (event.defaultPrevented || event.isComposing) return
           if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
@@ -773,8 +783,8 @@ export function PdfPreview(props: {
           }
         }}>
         <style>{`
-          ::highlight(${highlightID}) { background-color: color-mix(in srgb, var(--accent) 28%, transparent); color: transparent; }
-          ::highlight(${selectedHighlightID}) { background-color: color-mix(in srgb, var(--accent) 55%, transparent); color: transparent; }
+          ::highlight(${highlightID}) { background-color: var(--pdf-find-match); color: transparent; }
+          ::highlight(${selectedHighlightID}) { background-color: var(--pdf-find-current); color: transparent; }
         `}</style>
         <Show when={passwordChallenge()}>
           {(challenge) => (
@@ -812,18 +822,13 @@ export function PdfPreview(props: {
             aria-label={props.onNavigationReady ? t("file_editor.pdf_navigation") : undefined}
             tabIndex={props.onNavigationReady ? -1 : undefined}>
             <div class="msg-artifact-file__page-controls">
-              <Button
-                variant="outline"
-                size="sm"
-                tone="neutral"
+              <PdfAction icon="nav-back" label={t("artifact.file.previous")}
                 aria-disabled={!canPreviousPage() || undefined}
                 tabIndex={canPreviousPage() ? undefined : -1}
                 onClick={() => {
                   if (canPreviousPage()) changePage(Math.max(1, page() - 1))
                 }}
-              >
-                {t("artifact.file.previous")}
-              </Button>
+              />
               <TextField.Root class="msg-artifact-file__page-number" size="sm" invalid={pageDraft()?.invalid} disabled={!pageCount()}>
                 <TextField.Input
                   type="text"
@@ -845,21 +850,13 @@ export function PdfPreview(props: {
                 />
               </TextField.Root>
               <span class="msg-artifact-file__page-total" aria-hidden="true">/ {totalPages()}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                tone="neutral"
+              <PdfAction icon="nav-forward" label={t("artifact.file.next")}
                 aria-disabled={!canNextPage() || undefined}
                 tabIndex={canNextPage() ? undefined : -1}
                 onClick={() => {
                   if (canNextPage()) changePage(Math.min(pageCount(), page() + 1))
                 }}
-              >
-                {t("artifact.file.next")}
-              </Button>
-              <span class="msg-artifact-file__page-status" role="status" aria-live="polite">
-                {paintedText() ? "" : t("common.loading")}
-              </span>
+              />
             </div>
             <div class="msg-artifact-file__zoom-controls">
               <Button ref={outlineTrigger} type="button" variant="outline" size="sm" tone={outlineOpen() ? "accent" : "neutral"} disabled={!pageCount()}
@@ -870,18 +867,6 @@ export function PdfPreview(props: {
                 aria-expanded={findOpen()} aria-keyshortcuts="Control+f Meta+f" onClick={openFind}>
                 {t("artifact.file.find")}
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                tone="neutral"
-                aria-disabled={!canZoomOut() || undefined}
-                tabIndex={canZoomOut() ? undefined : -1}
-                onClick={() => {
-                  if (canZoomOut()) changeZoom(Math.max(PDF_MIN_ZOOM, zoom() - 0.25))
-                }}
-              >
-                {t("artifact.file.zoom_out")}
-              </Button>
               <Button variant="outline" size="sm" tone="neutral" onClick={() => changeZoom(1)}>
                 {t("artifact.file.fit_width")}
               </Button>
@@ -890,24 +875,22 @@ export function PdfPreview(props: {
                 onClick={() => changeZoom("page")}>
                 {t("artifact.file.fit_page")}
               </Button>
+              <PdfAction icon="minimize" label={t("artifact.file.zoom_out")}
+                aria-disabled={!canZoomOut() || undefined}
+                tabIndex={canZoomOut() ? undefined : -1}
+                onClick={() => {
+                  if (canZoomOut()) changeZoom(Math.max(PDF_MIN_ZOOM, zoom() - 0.25))
+                }}
+              />
               <span class="msg-artifact-file__zoom-level">{zoomLabel()}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                tone="neutral"
+              <PdfAction icon="plus" label={t("artifact.file.zoom_in")}
                 aria-disabled={!canZoomIn() || undefined}
                 tabIndex={canZoomIn() ? undefined : -1}
                 onClick={() => {
                   if (canZoomIn()) changeZoom(Math.min(PDF_MAX_ZOOM, Math.max(PDF_MIN_ZOOM, zoom() + 0.25)))
                 }}
-              >
-                {t("artifact.file.zoom_in")}
-              </Button>
-              <Button variant="outline" size="sm" tone="neutral" disabled={!pageCount()}
-                aria-label={t("artifact.file.rotate_clockwise")} title={t("artifact.file.rotate_clockwise")}
-                onClick={rotatePage}>
-                {t("artifact.file.rotate")}
-              </Button>
+              />
+              <PdfAction icon="rotate-right" label={t("artifact.file.rotate_clockwise")} disabled={!pageCount()} onClick={rotatePage} />
             </div>
             <Show when={props.filename}>
               {(filename) => (
@@ -975,16 +958,18 @@ export function PdfPreview(props: {
                 setFindMatchDiacritics(value)
                 refreshFindOptions()
               }}>{t("artifact.file.find_match_diacritics")}</Checkbox>
-              <Button variant="outline" size="sm" tone="neutral" disabled={!findQuery()}
-                title={`${t("artifact.file.find_previous")} (Shift+F3, Ctrl/Cmd+Shift+G)`}
-                aria-keyshortcuts="Shift+F3 Control+Shift+g Meta+Shift+g"
-                onClick={() => find(findQuery(), true, true)}>{t("artifact.file.find_previous")}</Button>
-              <Button variant="outline" size="sm" tone="neutral" disabled={!findQuery()}
-                title={`${t("artifact.file.find_next")} (F3, Ctrl/Cmd+G)`}
-                aria-keyshortcuts="F3 Control+g Meta+g"
-                onClick={() => find(findQuery(), true)}>{t("artifact.file.find_next")}</Button>
-              <span id={findStatusID} role="status" aria-live="polite">{findStatus()}</span>
-              <Button variant="outline" size="sm" tone="neutral" onClick={closeFind}>{t("artifact.file.find_close")}</Button>
+              <div class="msg-artifact-file__find-actions">
+                <span id={findStatusID} role="status" aria-live="polite">{findStatus()}</span>
+                <PdfAction icon="chevron-up" label={t("artifact.file.find_previous")} disabled={!findQuery()}
+                  title={`${t("artifact.file.find_previous")} (Shift+F3, Ctrl/Cmd+Shift+G)`}
+                  aria-keyshortcuts="Shift+F3 Control+Shift+g Meta+Shift+g"
+                  onClick={() => find(findQuery(), true, true)} />
+                <PdfAction icon="chevron-down" label={t("artifact.file.find_next")} disabled={!findQuery()}
+                  title={`${t("artifact.file.find_next")} (F3, Ctrl/Cmd+G)`}
+                  aria-keyshortcuts="F3 Control+g Meta+g"
+                  onClick={() => find(findQuery(), true)} />
+                <PdfAction icon="close" label={t("artifact.file.find_close")} onClick={closeFind} />
+              </div>
             </div>
           </Show>
           <Show when={findError()}>
@@ -1001,6 +986,9 @@ export function PdfPreview(props: {
             </Feedback>
           </Show>
         </div>
+        <span class="msg-artifact-file__page-status" role="status" aria-live="polite">
+          {paintedText() ? "" : t("common.loading")}
+        </span>
         <div
           class="msg-artifact-pdf"
           style={{ "--pdf-inline-page-height": inlinePageHeight() }}

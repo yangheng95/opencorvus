@@ -193,6 +193,12 @@
   font-size: var(--ui-font-code);
   color: var(--text);
 }
+:is(.msg-text, .md-content) code:not(pre code, table code, a code, :has(> a, > .md-document-download-slot)) {
+  display: inline-block;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
 .msg-text pre code,
 .md-content pre code {
   background: none;
