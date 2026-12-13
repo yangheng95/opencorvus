@@ -1,3 +1,4 @@
+import { loadNativeDriverSdk } from "@/computer-use/backend"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { Sandbox } from "@/sandbox"
 
@@ -85,7 +86,7 @@ export namespace Capability {
   }
   async function screenCapture() {
     try {
-      requireRuntimePackage("@trycua/cua-driver")
+      await loadNativeDriverSdk()
       return line("screen_capture", "Screen capture module", "ok", "@trycua/cua-driver")
     } catch (err) {
       return line(

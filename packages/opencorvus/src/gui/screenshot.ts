@@ -1,10 +1,9 @@
 import { Buffer } from "node:buffer"
+import type { CuaDriverLike } from "@trycua/cua-driver"
+import { createNativeDriver, disposeNativeDriver, requireScreenCapture } from "../computer-use/backend"
 import { frontmostCandidates, windowZIndex } from "../computer-use/window-order"
-import { requireRuntimePackage } from "@/runtime/package-require"
 import { Instance } from "@/project/instance"
 import { AttachmentStore } from "@/storage/attachment-store"
-
-type CuaSdk = typeof import("@trycua/cua-driver")
 
 export interface GuiScreenshotWindow {
   windowId: number
@@ -107,14 +106,21 @@ function normalizeWindows(rawList: unknown[]): GuiScreenshotWindow[] {
 }
 
 export async function captureWindowScreenshot(match?: string) {
-  let driver: ReturnType<CuaSdk["CuaDriver"]["create"]>
+  let driver: CuaDriverLike
   try {
-    const sdk = requireRuntimePackage<CuaSdk>("@trycua/cua-driver")
-    driver = sdk.CuaDriver.create(sdk.DriverOptions.new({ claudeCodeCompatibility: false }))
+    driver = (await createNativeDriver()).driver
   } catch (error) {
     throw new Error(`Desktop screenshot capture unavailable: ${error instanceof Error ? error.message : String(error)}`)
   }
 
+  try {
+    return await captureWithDriver(driver, match)
+  } finally {
+    await disposeNativeDriver(driver)
+  }
+}
+
+async function captureWithDriver(driver: CuaDriverLike, match?: string) {
   let wins: GuiScreenshotWindow[]
   try {
     const listResult = await driver.callTool("list_windows", JSON.stringify({ on_screen_only: true }))
@@ -144,6 +150,7 @@ export async function captureWindowScreenshot(match?: string) {
     throw new Error(`No OpenCorvus GUI window found${scope}.${tail}`)
   }
 
+  await requireScreenCapture(driver, "get_window_state")
   const stateResult = await driver.callTool(
     "get_window_state",
     JSON.stringify({

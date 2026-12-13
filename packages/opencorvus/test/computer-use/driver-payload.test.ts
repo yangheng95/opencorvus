@@ -1,7 +1,58 @@
 import { expect, test } from "bun:test"
 import Ajv from "ajv"
-import { nativeActionRequest } from "@/computer-use/backend"
+import { createDriverHealth, createNativeDriver, disposeNativeDriver, nativeActionRequest } from "@/computer-use/backend"
+import { Capability } from "@/platform/capability"
 import { ComputerActionSchema } from "@/computer-use/protocol"
+
+test("Linux screen capture reports the specific failed capability and requested operation", async () => {
+  const driver = {
+    async callTool(name: string, args: string) {
+      expect({ name, args }).toEqual({ name: "health_report", args: "{}" })
+      const checks = [
+        { name: "wayland_backend", status: "fail", message: "Activation unavailable" },
+        { name: "screen_capture_capability", status: "fail", message: "No capture portal" },
+      ]
+      return {
+        structuredJson: JSON.stringify({ overall: "degraded", checks }),
+        text: "", rawJson: "{}", images: [], isError: false, degraded: true,
+      }
+    },
+  }
+  const health = createDriverHealth("linux")
+  const pending = health.read(driver)
+  const other = health.read({ ...driver })
+  expect(await other).toBe(await pending)
+  expect(await health.read({ ...driver })).toBe(await pending)
+  expect(await pending).toMatchObject({ observed_at_ms: expect.any(Number), valid_until: "process_restart" })
+  for (const operation of ["get_window_state", "zoom", "get_desktop_state"]) {
+    await expect(health.requireScreenCapture(driver, operation)).rejects.toMatchObject({
+      code: "COMPUTER_BACKEND_ERROR", message: "No capture portal",
+      details: { operation, capability: "screen_capture_capability", status: "fail" },
+    })
+  }
+})
+
+test("Linux health refreshes after a transient capture failure on a working compositor", async () => {
+  let capture = "fail"
+  const driver = {
+    async callTool() {
+      const checks = [
+        { name: "wayland_backend", status: "pass" },
+        { name: "screen_capture_capability", status: capture, message: "Capture portal starting" },
+      ]
+      return { structuredJson: JSON.stringify({ checks }), text: "", rawJson: "{}", images: [], isError: false, degraded: false }
+    },
+  }
+  const health = createDriverHealth("linux")
+  await expect(health.requireScreenCapture(driver, "zoom")).rejects.toMatchObject({
+    code: "COMPUTER_BACKEND_ERROR", message: "Capture portal starting",
+  })
+  capture = "pass"
+  await health.requireScreenCapture(driver, "zoom")
+  expect(await health.read(driver)).toMatchObject({
+    checks: [{ name: "wayland_backend", status: "pass" }, { name: "screen_capture_capability", status: "pass" }],
+  })
+})
 
 const session = "cs_example"
 const target = { pid: 238, window_id: 100 }
@@ -51,8 +102,11 @@ test("key actions distinguish a single press from a chord", () => {
 
 // Reads driver metadata only. Never dispatch any of these requests to the desktop.
 test.skipIf(process.platform !== "win32")("all action kinds satisfy the installed Windows driver schemas", async () => {
-  const { CuaDriver, DriverOptions } = await import("@trycua/cua-driver")
-  const driver = CuaDriver.create(DriverOptions.new({ claudeCodeCompatibility: false }))
+  const report = await Capability.collect(true)
+  expect(report.items.find((entry) => entry.id === "screen_capture")).toMatchObject({
+    state: "ok", detail: "@trycua/cua-driver",
+  })
+  const { driver } = await createNativeDriver()
   try {
     const catalog = JSON.parse(await driver.listToolsJson())
     const tools: Array<{ name: string; inputSchema: object }> = Array.isArray(catalog) ? catalog : catalog.tools
@@ -84,7 +138,6 @@ test.skipIf(process.platform !== "win32")("all action kinds satisfy the installe
       expect(valid, `${action.kind}: ${ajv.errorsText()}`).toBe(true)
     }
   } finally {
-    await driver.shutdown()
-    driver.uniffiDestroy()
+    await disposeNativeDriver(driver)
   }
 })

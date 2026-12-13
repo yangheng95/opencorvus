@@ -135,6 +135,95 @@ function assertOk(operation: string, result: ToolResult): ToolResult {
   return result
 }
 
+type ToolDriver = Pick<CuaDriverLike, "callTool">
+
+async function callNativeTool(driver: ToolDriver, name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  let result: ToolResult
+  try {
+    result = await driver.callTool(name, JSON.stringify(args))
+  } catch (error) {
+    throw new ComputerUseError(
+      "COMPUTER_OUTCOME_UNKNOWN",
+      `CUA Driver call ${name} did not return a result: ${error instanceof Error ? error.message : String(error)}`,
+      { operation: name },
+      error instanceof Error ? { cause: error } : undefined,
+    )
+  }
+  return assertOk(name, result)
+}
+
+async function driverHealthReport(driver: ToolDriver) {
+  return parseStructured(await callNativeTool(driver, "health_report", {}))
+}
+
+function failedCheck(report: Record<string, unknown>, name: string) {
+  if (!Array.isArray(report.checks)) return
+  return report.checks.find((check) => check?.name === name && check.status === "fail")
+}
+
+// With both Wayland and capture unavailable, a second native capability
+// probe can block even on a fresh driver in the same process. Retain only
+// this explicit failure and mark its lifetime in the public diagnosis.
+export function createDriverHealth(platform = process.platform) {
+  let current: Promise<Record<string, unknown>> | undefined
+  function read(driver: ToolDriver) {
+    if (platform !== "linux") return driverHealthReport(driver)
+    if (current) return current
+    current = driverHealthReport(driver).then((report) => {
+      if (failedCheck(report, "wayland_backend") && failedCheck(report, "screen_capture_capability")) {
+        return { ...report, observed_at_ms: Date.now(), valid_until: "process_restart" }
+      }
+      current = undefined
+      return report
+    }, (error) => {
+      current = undefined
+      throw error
+    })
+    return current
+  }
+
+  async function requireScreenCapture(driver: ToolDriver, operation: string) {
+    if (platform !== "linux") return
+    const report = await read(driver)
+    const failure = failedCheck(report, "screen_capture_capability")
+    if (failure) {
+      throw new ComputerUseError("COMPUTER_BACKEND_ERROR", failure.message || "Screen capture unavailable", {
+        operation, capability: failure.name, status: failure.status,
+        observed_at_ms: report.observed_at_ms, valid_until: report.valid_until,
+      })
+    }
+  }
+
+  return { read, requireScreenCapture }
+}
+
+const nativeHealth = createDriverHealth()
+export const requireScreenCapture = nativeHealth.requireScreenCapture
+
+// The driver package exposes an ECMAScript module import condition only.
+export function loadNativeDriverSdk() {
+  return import("@trycua/cua-driver")
+}
+
+export async function createNativeDriver() {
+  await prepareComputerHostDpi()
+  const sdk = await loadNativeDriverSdk()
+  const driver = sdk.CuaDriver.create(sdk.DriverOptions.new({ claudeCodeCompatibility: false }))
+  if (!driver.isAvailable()) {
+    ;(driver as OwnedCuaDriver).uniffiDestroy()
+    throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "The bundled @trycua/cua-driver is unavailable on this host.")
+  }
+  return { driver, sdk }
+}
+
+export async function disposeNativeDriver(driver: CuaDriverLike) {
+  try {
+    await driver.shutdown()
+  } finally {
+    ;(driver as OwnedCuaDriver).uniffiDestroy()
+  }
+}
+
 function mapReasonToEnum(sdk: CuaSdk, reason: EscalateDesktopReason) {
   switch (reason) {
     case "ax_tree_pixel_mismatch":
@@ -202,16 +291,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
 
   private async ensureDriver(): Promise<{ driver: CuaDriverLike; sdk: CuaSdk }> {
     if (this.driverPromise) return this.driverPromise
-    this.driverPromise = (async () => {
-      await prepareComputerHostDpi()
-      const sdk = await import("@trycua/cua-driver")
-      const driver = sdk.CuaDriver.create(sdk.DriverOptions.new({ claudeCodeCompatibility: false }))
-      if (!driver.isAvailable()) {
-        ;(driver as OwnedCuaDriver).uniffiDestroy()
-        throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "The bundled @trycua/cua-driver is unavailable on this host.")
-      }
-      return { driver, sdk }
-    })()
+    this.driverPromise = createNativeDriver()
     try {
       return await this.driverPromise
     } catch (error) {
@@ -220,20 +300,10 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     }
   }
 
-  private async call(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+  private async call(name: string, args: Record<string, unknown>, options?: { capture: boolean }): Promise<ToolResult> {
     const { driver } = await this.ensureDriver()
-    let result: ToolResult
-    try {
-      result = await driver.callTool(name, JSON.stringify(args))
-    } catch (error) {
-      throw new ComputerUseError(
-        "COMPUTER_OUTCOME_UNKNOWN",
-        `CUA Driver call ${name} did not return a result: ${error instanceof Error ? error.message : String(error)}`,
-        { operation: name },
-        error instanceof Error ? { cause: error } : undefined,
-      )
-    }
-    return assertOk(name, result)
+    if (options?.capture) await requireScreenCapture(driver, name)
+    return callNativeTool(driver, name, args)
   }
 
   async startSession(input: {
@@ -287,8 +357,8 @@ export class NativeCuaComputerBackend implements ComputerBackend {
   }
 
   async healthReport(): Promise<Record<string, unknown>> {
-    const result = await this.call("health_report", {})
-    return parseStructured(result)
+    const { driver } = await this.ensureDriver()
+    return nativeHealth.read(driver)
   }
 
   async listWindows(input?: { pid?: number; onScreenOnly?: boolean }): Promise<RawWindowRecord[]> {
@@ -358,7 +428,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       ...(input.query ? { query: input.query } : {}),
       ...(typeof input.maxElements === "number" ? { max_elements: input.maxElements } : {}),
       ...(typeof input.maxDepth === "number" ? { max_depth: input.maxDepth } : {}),
-    })
+    }, { capture: input.includeScreenshot })
     const parsed = parseStructured(result)
     const [image] = result.images
     const elements = Array.isArray(parsed.elements)
@@ -399,7 +469,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       y1: input.y1,
       x2: input.x2,
       y2: input.y2,
-    })
+    }, { capture: true })
     const [image] = result.images
     if (!image) {
       throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "CUA Driver zoom returned no image.")
@@ -415,6 +485,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
 
   async getDesktopState(sessionId: string): Promise<RawDesktopState> {
     const { driver, sdk } = await this.ensureDriver()
+    await requireScreenCapture(driver, "get_desktop_state")
     const result = assertOk(
       "get_desktop_state",
       await driver.getDesktopState(sdk.GetDesktopStateInput.new({ session: sessionId })),
@@ -445,10 +516,6 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     if (!current) return
     const { driver } = await current.catch(() => ({ driver: undefined }))
     if (!driver) return
-    try {
-      await driver.shutdown()
-    } finally {
-      ;(driver as OwnedCuaDriver).uniffiDestroy()
-    }
+    await disposeNativeDriver(driver)
   }
 }
