@@ -34,7 +34,7 @@ for (const task of [false, true]) {
           )
         }
         const result = await (await ReadTool.init()).execute({ filePath: target }, ctx)
-        expect(result.output).toBe(`<path>${target}</path>\n<type>file</type>\n<content>1: \ufeffA Ā�😀\n2: 交接原文\n\n(End of file - total 2 lines)\n</content>`)
+        expect(result.output).toBe(`<path>${target}</path>\n<type>file</type>\n<content>\n1: \ufeffA Ā�😀\n2: 交接原文\n\n(End of file - total 2 lines)\n</content>`)
         expect(result.metadata).toMatchObject({ preview: "\ufeffA Ā�😀\n交接原文", readType: "text", lines: 2, totalLines: 2, truncated: false })
         expect(result.sources![0]).toMatchObject({ path: target, snippet: "\ufeffA Ā�😀\n交接原文" })
         const failure = { name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8" }
@@ -216,7 +216,7 @@ test.each(["conversation", "task"] as const)("a %s text read preserves valid ori
     } else {
       const reader = await ReadTool.init()
       const result = await reader.execute({ filePath: valid }, ctx)
-      expect(result.output).toBe(`<path>${valid}</path>\n<type>file</type>\n<content>1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)\n</content>`)
+      expect(result.output).toBe(`<path>${valid}</path>\n<type>file</type>\n<content>\n1: \ufeff原字面�🙂\n2: 末行\n\n(End of file - total 2 lines)\n</content>`)
       expect(result.metadata).toMatchObject({ readType: "text", lines: 2, totalLines: 2, truncated: false })
       expect(await reader.execute({ filePath: invalid }, ctx).catch(error => error)).toMatchObject({ name: "TextDecodingError", code: "INVALID_TEXT_ENCODING", encoding: "utf-8", message: "Invalid utf-8 text" })
     }

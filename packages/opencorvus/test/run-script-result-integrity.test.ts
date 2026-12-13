@@ -275,6 +275,24 @@ test("reports an explicit cancellation after the VM settles", async () => {
   })
 })
 
+test("numbered rows start on their own lines for single, batch and resumed script reads", async () => {
+  await inProject(async (tool, ctx) => {
+    await fs.writeFile(path.join(Instance.directory, "流水.csv"), "\ufeff流水号,金额\r\nQ001,12.45\r\nH002,-2.10")
+    const result = await tool.execute({
+      code: String.raw`
+        const pages = await Promise.all([
+          tools.read({ filePath: "流水.csv" }),
+          tools.read({ files: ["流水.csv"] }),
+          tools.read({ filePath: "流水.csv", offset: 2, limit: 1 }),
+        ])
+        return pages.map(page => [...page.output.matchAll(/^(\d+): (.*)$/gm)].map(m => [Number(m[1]), m[2]]))
+      `,
+    }, ctx)
+    const rows = [[1, "\ufeff流水号,金额"], [2, "Q001,12.45"], [3, "H002,-2.10"]]
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([rows, rows, [rows[1]]])
+  })
+})
+
 test("the declared script call budget completes 100 real reads with their source text", async () => {
   await inProject(async (tool, ctx) => {
     await fs.writeFile(path.join(Instance.directory, "rpc-budget.txt"), "RPC_BOUNDARY_READY", "utf8")

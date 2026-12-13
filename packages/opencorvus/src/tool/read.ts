@@ -19,12 +19,17 @@ import {
   MAX_TEXT_FILE_PAGE_BYTES,
   readTextFilePageContent,
   renderTextFilePage,
+  type TextFilePage,
 } from "./text-file"
 import { executionFiles } from "./execution-files"
 import { fileSource } from "./source"
 import { WORK_ARTIFACT_PROFILE_IDS, WorkArtifactProfileRegistry } from "../work-artifact/profile-registry"
 
 const DEFAULT_READ_LIMIT = DEFAULT_TEXT_FILE_LIMIT
+
+function renderReadTextBlock(filepath: string, page: TextFilePage): string {
+  return [`<path>${filepath}</path>`, "<type>file</type>", "<content>", renderTextFilePage(page), "</content>"].join("\n")
+}
 
 /**
  * The line range a `read` citation should carry, or undefined when there is no
@@ -355,8 +360,7 @@ export const ReadTool = Tool.define("read", {
         totalReadLines += page.lines
         totalSourceLines += page.totalLines
         remainingLines = Math.max(20, remainingLines - page.lines)
-        const renderedPage = renderTextFilePage(page)
-        const block = [`<path>${filepath}</path>`, `<type>file</type>`, "<content>", renderedPage, "</content>"].join("\n")
+        const block = renderReadTextBlock(filepath, page)
         remainingBytes = Math.max(1024, remainingBytes - Buffer.byteLength(block, "utf8"))
         sections.push(block)
         const snippet = redactInlinePayloads(page.raw.slice(0, 5).join("\n"))
@@ -534,9 +538,7 @@ export const ReadTool = Tool.define("read", {
     }, filepath, original?.mime)
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
-    let output = [`<path>${filepath}</path>`, `<type>file</type>`, "<content>"].join("\n")
-    output += renderTextFilePage(page)
-    output += "\n</content>"
+    let output = renderReadTextBlock(filepath, page)
 
     if (instructions.length > 0) {
       output += `\n\n<system-reminder>\n${instructions.map((i) => i.content).join("\n\n")}\n</system-reminder>`
