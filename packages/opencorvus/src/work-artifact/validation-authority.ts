@@ -7,6 +7,7 @@ import { WORK_ARTIFACT_VALIDATION_RECEIPT_MIME, WorkArtifactValidationReceiptPay
 import { prepareWorkArtifactPresentationDeliverable, type WorkArtifactPresentationDependencies } from "./presentation"
 import type { SessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { OfficeValidationReceiptPayload, prepareOfficeDeliverable } from "./office-document"
+import { OfficeSourceInput, officeDisplaySource } from "./office-source"
 
 const ReceiptPayload = z.union([WorkArtifactValidationReceiptPayload, OfficeValidationReceiptPayload])
 
@@ -39,7 +40,7 @@ function requireWorkArtifactValidationAuthorityFromFacts(input: {
   messages: readonly Message.WithParts[]
   receiptUrl: string
   receiptSha: string
-}): z.output<typeof ReceiptPayload> {
+}) {
   for (const message of input.messages) {
     for (const part of message.parts) {
       if (part.type !== "tool" || part.tool !== WORK_ARTIFACT_VALIDATE_TOOL_ID) continue
@@ -56,7 +57,10 @@ function requireWorkArtifactValidationAuthorityFromFacts(input: {
         authority.data.validation_receipt.url === input.receiptUrl &&
         authority.data.validation_receipt.sha === input.receiptSha
       ) {
-        return authority.data.validation_receipt_payload
+        const payload = authority.data.validation_receipt_payload
+        const source = OfficeSourceInput.parse(part.state.input)
+        if (source.source_url !== payload.source_url || source.profile !== payload.profile) continue
+        return { payload, sourceFilename: source.source_filename }
       }
     }
   }
@@ -73,7 +77,7 @@ export async function requireWorkArtifactValidationAuthority(input: {
   sessionID: string
   receiptUrl: string
   receiptSha: string
-}): Promise<z.output<typeof ReceiptPayload>> {
+}) {
   return requireWorkArtifactValidationAuthorityFromFacts({
     messages: await Session.messages({ sessionID: input.sessionID }),
     receiptUrl: input.receiptUrl,
@@ -103,10 +107,10 @@ export async function prepareAuthorizedWorkArtifactPresentationDeliverable(input
     receiptSha: raw.validation_receipt_sha,
   })
   const checked = await prepareWorkArtifactPresentationDeliverable(input)
-  if (JSON.stringify(authority) !== JSON.stringify(checked.priorReceiptPayload)) {
+  if (JSON.stringify(authority.payload) !== JSON.stringify(checked.priorReceiptPayload)) {
     throw new Error("validation receipt authority payload does not match the canonical receipt")
   }
-  return checked
+  return { ...checked, source: officeDisplaySource(checked.source, authority.sourceFilename) }
 }
 
 export async function prepareAuthorizedOfficeDeliverable(
@@ -121,8 +125,8 @@ export async function prepareAuthorizedOfficeDeliverable(
     receiptUrl: raw.validation_receipt_url,
     receiptSha: raw.validation_receipt_sha,
   })
-  const checked = await prepareOfficeDeliverable(input)
-  if (JSON.stringify(authority) !== JSON.stringify(checked.priorReceiptPayload))
+  const checked = await prepareOfficeDeliverable({ ...input, sourceFilename: authority.sourceFilename })
+  if (JSON.stringify(authority.payload) !== JSON.stringify(checked.priorReceiptPayload))
     throw new Error("validation receipt authority payload does not match the canonical receipt")
   return checked
 }

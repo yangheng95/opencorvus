@@ -6,7 +6,7 @@ import z from "zod"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
 import { NativeOfficeChart, OfficeChartLabelFields, officeChartLabelProps, officePreviewCharts } from "./office-chart"
-import { CanonicalUrl, OfficeSourceInput } from "./office-source"
+import { CanonicalUrl, OfficeSourceInput, officeDisplaySource } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as HexColor, OfficeMergeRow } from "./office-table"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
 import {
@@ -3068,7 +3068,7 @@ export async function inspectOfficeArtifact(input: Operation) {
     },
   )
   return {
-    source: snapshot.reference,
+    source: officeDisplaySource(snapshot.reference, parsed.source_filename),
     content,
     inspection: {
       entryCount: inspected.entryCount,
@@ -3090,6 +3090,7 @@ export async function validateOfficeArtifact(input: Operation) {
     mime: mime(parsed.profile),
     maxBytes: limits.inputBytes,
   })
+  const source = officeDisplaySource(snapshot.reference, parsed.source_filename)
   const inspection = await inspectOfficePackage(snapshot.bytes, format(parsed.profile), {
     abort: input.abort,
     timeoutMs: requireOperationBudget(deadline, limits.wallClockMs, input.abort),
@@ -3173,7 +3174,7 @@ export async function validateOfficeArtifact(input: Operation) {
         currentProjectID,
         pdf,
         "application/pdf",
-        `${path.parse(snapshot.reference.filename ?? "office").name}-preview.pdf`,
+        `${path.parse(source.filename ?? "office").name}-preview.pdf`,
       )
       const runtime = await (input.dependencies ?? defaultWorkArtifactPresentationDependencies).runtimeIdentity()
       const resourceUsage = {
@@ -3211,7 +3212,7 @@ export async function validateOfficeArtifact(input: Operation) {
       )
       requireOperationBudget(deadline, limits.wallClockMs, input.abort)
       return {
-        source: snapshot.reference,
+        source,
         inspection,
         validation,
         issues,
@@ -3224,7 +3225,7 @@ export async function validateOfficeArtifact(input: Operation) {
   )
 }
 
-export async function prepareOfficeDeliverable(input: Operation) {
+export async function prepareOfficeDeliverable(input: Operation & { sourceFilename?: string }) {
   const parsed = DeliverOfficeInput.parse(input.raw),
     limits = WorkArtifactProfileRegistry.require(parsed.profile).limits
   const deadline = input.deadline ?? performance.now() + limits.wallClockMs,
@@ -3242,7 +3243,7 @@ export async function prepareOfficeDeliverable(input: Operation) {
     throw new Error("Office receipt does not bind the requested source and profile")
   const validated = await validateOfficeArtifact({
     ...input,
-    raw: { profile: parsed.profile, source_url: parsed.source_url },
+    raw: { profile: parsed.profile, source_url: parsed.source_url, source_filename: input.sourceFilename },
     deadline,
   })
   if (

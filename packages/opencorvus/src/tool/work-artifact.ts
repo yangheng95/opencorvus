@@ -51,7 +51,7 @@ export function createWorkArtifactTools(
             {
               ...inspected,
               profile: args.profile,
-              next: "Validate this exact source URL before delivery.",
+              next: "Validate this exact source.url and source.filename before delivery.",
             },
             null,
             2,
@@ -78,7 +78,7 @@ export function createWorkArtifactTools(
           {
             profile: args.profile,
             ...inspected,
-            next: "For a newly authored presentation, call work_artifact_validate on this exact source URL.",
+            next: "For a newly authored presentation, call work_artifact_validate with this exact source.url and source.filename.",
           },
           null,
           2,
@@ -106,7 +106,7 @@ export function createWorkArtifactTools(
           output: JSON.stringify({
             profile: args.profile,
             source: authored.reference,
-            next: "Inspect and validate this exact source URL. Review every returned render before delivery.",
+            next: "Inspect and validate with source_url: source.url and source_filename: source.filename. Review every returned render before delivery.",
           }),
         }
       }
@@ -132,7 +132,7 @@ export function createWorkArtifactTools(
           profile: args.profile,
           source: authored.reference,
           slides: authored.slideTitles.map((title, index) => ({ slide: index + 1, title })),
-          next: "Call work_artifact_inspect and then work_artifact_validate on source.url before delivery.",
+          next: "Call work_artifact_inspect and then work_artifact_validate with source_url: source.url and source_filename: source.filename before delivery.",
         }),
       }
     },

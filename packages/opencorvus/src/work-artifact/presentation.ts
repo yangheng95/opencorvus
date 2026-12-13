@@ -28,7 +28,7 @@ import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
 import { OfficeChartLabelFields, officeChartLabelProps, officePreviewCharts } from "./office-chart"
-import { CanonicalUrl, OfficeSourceInput } from "./office-source"
+import { CanonicalUrl, OfficeSourceInput, officeDisplaySource } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as Color, OfficeMergeRow } from "./office-table"
 import { PRESENTATION_NOTES_MAX_CHARACTERS } from "@/interactive-artifact/schema"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
@@ -1923,7 +1923,7 @@ export async function inspectWorkArtifactPresentation(input: {
   )
   requireOperationBudget(deadline, limits.wallClockMs, input.abort)
   return {
-    source: snapshot.reference,
+    source: officeDisplaySource(snapshot.reference, parsed.source_filename),
     inspection,
     ...inspected,
   }
@@ -2065,7 +2065,7 @@ export async function validateWorkArtifactPresentation(input: {
       })
       requireOperationBudget(deadline, limits.wallClockMs, input.abort)
       return {
-        source,
+        source: officeDisplaySource(source, parsed.source_filename),
         inspection,
         validation,
         issues,

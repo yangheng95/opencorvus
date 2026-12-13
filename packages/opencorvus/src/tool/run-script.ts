@@ -219,7 +219,7 @@ export const RunScriptTool = Tool.define("run_script", {
     `Built-ins subject to the current execution surface: ${PTC_TOOL_NAMES.map((name) => `tools.${name}`).join(", ")}.`,
     "Use only observation actions (todo: read, process: list/output, delegate_agent: list/wait). tools.available() lists active names and sources, including read-only MCP and extension tools.",
     "Each awaited call returns {title, output, metadata}. For a single file snapshot, read metadata.source.filename, .size and .url. For a batch, metadata.snapshots lists the original indices and sources.",
-    "For Office calculations use const {output} = await tools.work_artifact_inspect({profile, source_url}), then const report = JSON.parse(output). Read report.content.data and report.inspection in that same call.",
+    "For Office calculations use const {output} = await tools.work_artifact_inspect({profile, source_url: source.url, source_filename: source.filename}), then const report = JSON.parse(output). Read report.content.data and report.inspection in that same call.",
     "The host attaches media and original source references from snapshot reads in call order, even for a compact script summary.",
     `Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
   ].join("\n"),

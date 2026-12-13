@@ -199,9 +199,11 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         ),
       )
       const source = JSON.parse(authored.output).source as { url: string; sha: string }
+      const selected = { profile: "office.presentation@1" as const, source_url: source.url, source_filename: "复核会原件.pptx" }
       const inspected = await tools.inspect
         .init()
-        .then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
+        .then((tool) => tool.execute(selected, context))
+      expect(JSON.parse(inspected.output).source).toMatchObject({ filename: "复核会原件.pptx", url: source.url })
       expect(JSON.parse(inspected.output).content).toEqual({
         success: true,
         data: { matches: 1, results: [{ path: "/", type: "presentation", childCount: 1,
@@ -210,7 +212,8 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
       expect(JSON.parse(inspected.output).notes).toEqual([""])
       const validation = await tools.validate
         .init()
-        .then((tool) => tool.execute({ profile: "office.presentation@1", source_url: source.url }, context))
+        .then((tool) => tool.execute(selected, context))
+      expect(JSON.parse(validation.output).source).toMatchObject({ filename: "复核会原件.pptx", url: source.url })
       const validated = JSON.parse(validation.output) as {
         validation_receipt: { url: string; sha: string }
         validation_receipt_payload: Record<string, unknown>
@@ -236,9 +239,9 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         tool: "work_artifact_validate",
         state: {
           status: "completed",
-          input: { profile: "office.presentation@1", source_url: source.url },
+          input: selected,
           output: validation.output,
-          title: "Validated qualification.pptx",
+          title: validation.title,
           metadata: { truncated: false },
           time: { start: validationTime, end: validationTime + 1 },
         },
@@ -250,7 +253,7 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
           receiptUrl: validated.validation_receipt.url,
           receiptSha: validated.validation_receipt.sha,
         }),
-      ).toEqual(validated.validation_receipt_payload)
+      ).toEqual({ payload: validated.validation_receipt_payload, sourceFilename: "复核会原件.pptx" })
 
       const delivered = await tools.deliver.init().then((tool) =>
         tool.execute(
@@ -266,6 +269,10 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
         ),
       )
       const deliveredOutput = JSON.parse(delivered.output)
+      expect(deliveredOutput.source).toMatchObject({ url: source.url, filename: "复核会原件.pptx" })
+      expect(delivered.attachments?.[0]).toMatchObject({ url: source.url, filename: "复核会原件.pptx" })
+      expect(await AttachmentStore.readReference(Instance.project.id, path.basename(source.url)))
+        .toMatchObject({ url: source.url, filename: "qualification.pptx" })
       expect({ next: deliveredOutput.next, display: delivered.display }).toEqual({
         next: WORK_ARTIFACT_DELIVERY_PRESENTATION_GUIDANCE,
         display: [{ type: "interactive-artifact", artifactID: deliveredOutput.artifactID }],
@@ -301,7 +308,7 @@ test("canonical validation receipt authorizes a fresh delivery revalidation", as
           "create qualification.pptx --type",
           "batch qualification.pptx --input",
           "get candidate.pptx /",
-          "query candidate.pptx notes",
+          "query candidate.pptx notes,tc",
           "validate qualification.pptx --json",
           "view qualification.pptx issues",
           "query qualification.pptx notes",

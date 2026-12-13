@@ -6,9 +6,11 @@
 - Keep authoring input complete, ordered, bounded, and tied to the intended
   audience, purpose, format, sources, and acceptance criteria.
 - Use canonical attachments instead of local filesystem paths or remote URLs.
-- Inspect and validate with exactly `{profile, source_url: source.url}` from the
-  same read or author result. For calculations in an available `run_script`,
-  `const {output} = await tools.work_artifact_inspect({profile, source_url})`
+- Inspect and validate with `{profile, source_url: source.url, source_filename: source.filename}`
+  from the same read or author result. Only omit the filename for an unnamed
+  source. The validation binds the name used for downloads, even when two
+  files have identical bytes. For calculations in an available `run_script`,
+  `const {output} = await tools.work_artifact_inspect({profile, source_url: source.url, source_filename: source.filename})`
   gives the inspection as JSON text. Parse it once and return the relevant
   values and discrepancies, including the source rows or slides they came from.
   With `const report = JSON.parse(output), data = report.content.data`:

@@ -750,6 +750,10 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   按同一 profile.inputBytes 在 stat 和实际读取后检查大小，再经唯一 AttachmentStore 保存精确字节，
   返回 profile/规范 source 引用及既有 binary 读取事实；来源仍绑定真实本地路径。
   该快照不解码、不验证、不修改源文件，不作为 Provider 媒体附件投影；模型可自行用返回的规范引用调用既有 inspect。
+  Office 检查和校验接收同一次 read 或 author 返回的 source.url 与 source.filename，分别作为
+  source_url 和可选的 source_filename。未指定展示名时保留规范来源名称。指定名称需为与原件扩展名相同的合法单个文件名。
+  本次展示名只影响返回的文件引用与派生预览名称。交付按当前会话的已完成校验调用和实际回执确定名称，
+  保留同一内容的不同下载名称。展示名不参与字节身份、原生工作目录路径和校验凭据，也不改写首次发布元数据。
   PPTX inspect在包安全检查后，以当前会话executionAuthority进入同一隔离Office工作区，
   通过唯一原生get根路径/depth2读取presentation、slide及element的path/text/format，
   返回实际原件content及既有包摘要；路径可直接定位原生检查问题，格式保留原生几何和字号。

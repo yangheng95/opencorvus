@@ -156,11 +156,21 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
           expect(JSON.parse(nativeChart.stdout.toString()).data.results[0].format).toMatchObject({
             dataLabels: "value", "labelFont.size": "12pt", axisFont: "11", "dataLabels.numFmt": "#,##0.00;[Red]-#,##0.00;0.00",
           })
+          const aliasName = profile === "office.document@1" ? "同一图表·简报.docx" : "同一图表·报表.xlsx"
+          const alias = await AttachmentStore.write(
+            Instance.project.id, await fs.readFile(chartFile), chartSource.reference.mime, aliasName,
+          )
+          expect(alias).toMatchObject({ url: chartSource.reference.url, filename: aliasName })
           const chartValidation = await validateOfficeArtifact({
             executionAuthority: chartAuthority, abort: new AbortController().signal,
             extra: { projectID: Instance.project.id }, dependencies,
-            raw: { profile, source_url: chartSource.reference.url },
+            raw: { profile, source_url: alias.url, source_filename: alias.filename },
           })
+          expect(chartValidation.source).toEqual(alias)
+          expect(chartValidation.preview.filename).toBe(
+            profile === "office.document@1" ? "同一图表·简报-preview.pdf" : "同一图表·报表-preview.pdf",
+          )
+          expect(await AttachmentStore.readReference(Instance.project.id, path.basename(alias.url))).toEqual(chartSource.reference)
           const chartReader = await import(
             pathToFileURL(path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs")).href
           )
