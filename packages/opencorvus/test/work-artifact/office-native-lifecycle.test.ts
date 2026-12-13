@@ -250,6 +250,10 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                       function: "MIN", source_sheet: "流水", column: 3, start_row: 4, end_row: 7,
                       where: { column: 1, equals: "虹桥", and: { column: 2, equals: "已核" } },
                     } }],
+                    ["已核", null, "最高金额", {
+                      expr: `=IF(D8>0,_xlfn.MAXIFS('流水'!C4:C7,'流水'!B4:B7,A10,'流水'!C4:C7,"<>"),0)`,
+                    }],
+                    ["已核", null, "最低金额", { expr: `_xlfn.MINIFS('流水'!C4:C7,'流水'!B4:B7,A11)` }],
                   ],
                 }, {
                   name: "流水", title: "门店结算", subtitle: "本月流水", columns: ["门店", "状态", "金额"],
@@ -284,6 +288,14 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             })
             expect(apostropheCells.find(cell => cell.address === "D9")).toMatchObject({
               type: "Number", computedValue: "-204.8", evaluated: true, numberFormat: "0.00",
+            })
+            expect(apostropheCells.find(cell => cell.address === "D10")).toMatchObject({
+              formula: `IF(D8>0,MAXIFS('流水'!C4:C7,'流水'!B4:B7,A10,'流水'!C4:C7,"<>"),0)`,
+              type: "Number", computedValue: "-204.8", cachedValue: "-204.8", evaluated: true,
+            })
+            expect(apostropheCells.find(cell => cell.address === "D11")).toMatchObject({
+              formula: `MINIFS('流水'!C4:C7,'流水'!B4:B7,A11)`,
+              type: "Number", computedValue: "-500", cachedValue: "-500", evaluated: true,
             })
             const readContext: Tool.Context = {
               sessionID: session.id,

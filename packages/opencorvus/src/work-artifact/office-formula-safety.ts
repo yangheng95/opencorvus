@@ -5,33 +5,40 @@
  * functions, and malformed syntax before invoking the native OfficeCLI evaluator.
  */
 
-const ALLOWED_EXCEL_FUNCTIONS = new Set([
+// Declare each calculation once using its workbook spelling (MS-XLSX §2.2.3).
+// OfficeCLI takes and returns the corresponding unqualified function name.
+const EXCEL_FUNCTION_NAMES = new Map<string, string>()
+for (const stored of [
   // Aggregation & Math
   "SUM", "SUMIF", "SUMIFS", "SUMPRODUCT", "SUMSQ",
   "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "COUNTIFS",
   "AVERAGE", "AVERAGEA", "AVERAGEIF", "AVERAGEIFS",
-  "MIN", "MINA", "MINIFS", "MAX", "MAXA", "MAXIFS",
-  "MEDIAN", "MODE", "STDEV", "STDEV.S", "STDEV.P", "STDEVP", "VAR", "VAR.S", "VAR.P", "VARP",
-  "PERCENTILE", "PERCENTILE.INC", "PERCENTILE.EXC", "QUARTILE", "QUARTILE.INC", "QUARTILE.EXC",
-  "RANK", "RANK.EQ", "RANK.AVG", "LARGE", "SMALL",
-  "CORREL", "COVARIANCE.P", "COVARIANCE.S", "SLOPE", "INTERCEPT", "RSQ", "FORECAST", "TREND",
+  "MIN", "MINA", "_xlfn.MINIFS", "MAX", "MAXA", "_xlfn.MAXIFS",
+  "MEDIAN", "MODE", "STDEV", "_xlfn.STDEV.S", "_xlfn.STDEV.P", "STDEVP", "VAR", "_xlfn.VAR.S", "_xlfn.VAR.P", "VARP",
+  "PERCENTILE", "_xlfn.PERCENTILE.INC", "_xlfn.PERCENTILE.EXC", "QUARTILE", "_xlfn.QUARTILE.INC", "_xlfn.QUARTILE.EXC",
+  "RANK", "_xlfn.RANK.EQ", "_xlfn.RANK.AVG", "LARGE", "SMALL",
+  "CORREL", "_xlfn.COVARIANCE.P", "_xlfn.COVARIANCE.S", "SLOPE", "INTERCEPT", "RSQ", "FORECAST", "TREND",
   "PRODUCT", "ABS", "SIGN", "ROUND", "ROUNDUP", "ROUNDDOWN", "MROUND", "CEILING", "FLOOR", "INT", "TRUNC",
   "MOD", "POWER", "SQRT", "EXP", "LN", "LOG", "LOG10", "PI", "SUBTOTAL",
   // Logic & Error Handling
-  "IF", "IFS", "SWITCH", "IFERROR", "IFNA", "AND", "OR", "NOT", "XOR", "TRUE", "FALSE",
+  "IF", "_xlfn.IFS", "_xlfn.SWITCH", "IFERROR", "_xlfn.IFNA", "AND", "OR", "NOT", "_xlfn.XOR", "TRUE", "FALSE",
   "ISBLANK", "ISERROR", "ISNA", "ISNUMBER", "ISTEXT", "ISLOGICAL", "N",
   // Financial Modeling
   "NPV", "XNPV", "IRR", "XIRR", "MIRR", "PMT", "PPMT", "IPMT", "PV", "FV", "RATE", "NPER", "SLN", "DDB", "SYD", "EFFECT", "NOMINAL",
   // Lookup & Dynamic Arrays
-  "VLOOKUP", "HLOOKUP", "XLOOKUP", "INDEX", "MATCH", "XMATCH", "CHOOSE", "LOOKUP",
-  "FILTER", "SORT", "SORTBY", "UNIQUE", "TRANSPOSE", "ROWS", "COLUMNS",
+  "VLOOKUP", "HLOOKUP", "_xlfn.XLOOKUP", "INDEX", "MATCH", "_xlfn.XMATCH", "CHOOSE", "LOOKUP",
+  "_xlfn._xlws.FILTER", "_xlfn._xlws.SORT", "_xlfn.SORTBY", "_xlfn.UNIQUE", "TRANSPOSE", "ROWS", "COLUMNS",
   // Text
   "LEFT", "RIGHT", "MID", "LEN", "FIND", "SEARCH", "SUBSTITUTE", "REPLACE", "TRIM",
-  "UPPER", "LOWER", "PROPER", "CONCAT", "CONCATENATE", "TEXTJOIN", "TEXT", "VALUE", "EXACT", "REPT",
+  "UPPER", "LOWER", "PROPER", "_xlfn.CONCAT", "CONCATENATE", "_xlfn.TEXTJOIN", "TEXT", "VALUE", "EXACT", "REPT",
   // Date & Time
-  "DATE", "DATEVALUE", "YEAR", "MONTH", "DAY", "WEEKDAY", "WEEKNUM", "DAYS", "DATEDIF",
+  "DATE", "DATEVALUE", "YEAR", "MONTH", "DAY", "WEEKDAY", "WEEKNUM", "_xlfn.DAYS", "DATEDIF",
   "EDATE", "EOMONTH", "NETWORKDAYS", "WORKDAY", "YEARFRAC", "TODAY",
-])
+]) {
+  const name = stored.replace(/^_xlfn\.(?:_xlws\.)?/, "")
+  EXCEL_FUNCTION_NAMES.set(stored.toUpperCase(), name)
+  EXCEL_FUNCTION_NAMES.set(name, name)
+}
 
 const BLOCKED_EXCEL_PATTERNS: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /[\u0000-\u001f\u007f]/, reason: "formula must not contain control characters or line breaks" },
@@ -54,8 +61,10 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
     if (pattern.test(formula)) return { ok: false, message: reason }
   }
 
-  // Strip quoted string literals and quoted sheet identifiers while verifying balanced quotes & parentheses.
-  let stripped = ""
+  // Match at the scanner's current position, outside strings and quoted sheet names.
+  const call = /\b[A-Za-z_][A-Za-z0-9_.]*(?=\s*\()/y
+  let normalized = ""
+  let copied = 0
   let inDouble = false
   let inSingle = false
   let parenDepth = 0
@@ -84,12 +93,10 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
     }
     if (ch === '"') {
       inDouble = true
-      stripped += " "
       continue
     }
     if (ch === "'") {
       inSingle = true
-      stripped += " "
       continue
     }
     if (ch === "(") parenDepth++
@@ -97,24 +104,24 @@ export function validateSafeExcelFormula(raw: string): { ok: true; formula: stri
       parenDepth--
       if (parenDepth < 0) return { ok: false, message: "formula has an unmatched closing parenthesis" }
     }
-    stripped += ch
+    call.lastIndex = i
+    const token = call.exec(formula)?.[0]
+    if (!token) continue
+    const key = token.toUpperCase()
+    const name = EXCEL_FUNCTION_NAMES.get(key)
+    if (!name) {
+      return { ok: false, message: `formula function "${token}" is outside the safe Excel calculation allowlist` }
+    }
+    if (key !== name) {
+      normalized += formula.slice(copied, i) + name
+      copied = call.lastIndex
+    }
+    i = call.lastIndex - 1
   }
 
   if (inDouble) return { ok: false, message: "formula has an unterminated double-quoted string" }
   if (inSingle) return { ok: false, message: "formula has an unterminated single-quoted sheet name" }
   if (parenDepth !== 0) return { ok: false, message: "formula has unbalanced parentheses" }
 
-  // Inspect every function call token `NAME(`
-  const fnPattern = /\b([A-Za-z_][A-Za-z0-9_.]*)\s*\(/g
-  for (const match of stripped.matchAll(fnPattern)) {
-    const name = match[1]!.toUpperCase()
-    if (!ALLOWED_EXCEL_FUNCTIONS.has(name)) {
-      return {
-        ok: false,
-        message: `formula function "${match[1]}" is outside the safe Excel calculation allowlist`,
-      }
-    }
-  }
-
-  return { ok: true, formula }
+  return { ok: true, formula: normalized + formula.slice(copied) }
 }

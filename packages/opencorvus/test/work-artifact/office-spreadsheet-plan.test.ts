@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { AuthorOfficeSpreadsheetInput } from "../../src/work-artifact/office-document"
+import { validateSafeExcelFormula } from "../../src/work-artifact/office-formula-safety"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
 
 function chartPlan() {
@@ -186,7 +187,22 @@ test("institutional financial model preserves safe expressions, rich formats, st
   expect(AuthorOfficeSpreadsheetInput.parse(plan)).toEqual(plan)
 })
 
+test("Excel storage names normalize only at call sites and preserve quoted cells, sheets and text", () => {
+  const source = "'Q1''s _xlfn.MINIFS(表)'!$D$4:$D$18"
+  const literal = '"示例 ""_xlfn.MAXIFS("" 与 _xlfn.MINIFS("'
+  const args = source + "," + source + ',"<>"'
+  expect(validateSafeExcelFormula(
+    "=IF(C4=0," + literal + ",_xlfn.MAXIFS(" + args + ")-_xlfn.MINIFS(" + args + "))",
+  )).toEqual({ ok: true, formula: "IF(C4=0," + literal + ",MAXIFS(" + args + ")-MINIFS(" + args + "))" })
+  expect(validateSafeExcelFormula("_xlfn._xlws.SORT(_xlfn._xlws.FILTER(A2:B7,B2:B7>0))"))
+    .toEqual({ ok: true, formula: "SORT(FILTER(A2:B7,B2:B7>0))" })
+  expect(validateSafeExcelFormula("=_xlfn.MAXIFS+_xlfn.XMATCH(A2,B2:B7)"))
+    .toEqual({ ok: true, formula: "_xlfn.MAXIFS+XMATCH(A2,B2:B7)" })
+})
+
 test.each([
+  ['_xlfn.WEBSERVICE("local")', 'formula function "_xlfn.WEBSERVICE" is outside the safe Excel calculation allowlist'],
+  ["_xlfn._xlws.MINIFS(B2:B4,A2:A4,1)", 'formula function "_xlfn._xlws.MINIFS" is outside the safe Excel calculation allowlist'],
   ['WEBSERVICE("https://example.com")', "external URLs are outside this profile"],
   ['WEBSERVICE("local-endpoint")', 'formula function "WEBSERVICE" is outside the safe Excel calculation allowlist'],
   ['HYPERLINK("local-doc","click")', 'formula function "HYPERLINK" is outside the safe Excel calculation allowlist'],
