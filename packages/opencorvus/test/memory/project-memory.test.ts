@@ -1499,6 +1499,106 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   })
 
+  test("one Organizer request covers a long input and its immediate correction with exact context references", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        using drain = Bus.TestHooks.suppressAutomaticDurableDrain()
+        const session = await Session.create({ kind: "assistant", title: "库位复核" })
+        const text = "签收按包登记。\n" + "仓库复核".repeat(2450) + "🧭南门交班。"
+        const correction = "只改登记单位为箱，地点不变。"
+        const literal = "原始说明".repeat(30)
+        const expanded = "实际捕获的预处理文本".repeat(14)
+        const inputs = [
+          [text, text],
+          [correction, correction],
+          [expanded, literal],
+          ["继续沿用。", "继续沿用。"],
+        ] as const
+        for (const [index, [visible, original]] of inputs.entries()) {
+          const message = userMessage(
+            session.id,
+            visible,
+            20000 + index,
+            ProjectMemory.userInputExtra({ surface: "test.organizer", literalText: original }),
+          )
+          const parts: Message.Part[] = [...message.parts]
+          if (index === 0) {
+            parts.push({
+              id: Identifier.ascending("part"),
+              messageID: message.info.id,
+              sessionID: session.id,
+              type: "file",
+              mime: "text/csv",
+              filename: "库位.csv",
+              url: "file:///public/locations.csv",
+            })
+          }
+          await Session.persistMessage({ info: message.info, parts })
+        }
+        const projectID = Instance.project.id
+        const pending = ProjectMemory.pending(projectID)
+        const ids = pending.map((entry) => entry.occurrenceID)
+        const config = {
+          model: `${model.providerID}/${model.modelID}`,
+          experimental: { memory: { enabled: true, organizer_input_token_budget: 12_000, document_token_limit: 9000 } },
+        }
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(organizerModel())
+        const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config as never)
+        const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config as never)
+        const requests: string[] = []
+        const streamSpy = mockPreparedStream(async (input) => {
+          requests.push(String(input.messages[0]!.content))
+          return textOnlyLLMStream(
+            JSON.stringify({
+              baseRevision: 0,
+              coveredOccurrenceIDs: ids,
+              disposition: "organized",
+              markdown: "# 南门交班，按箱登记",
+            }),
+          )
+        })
+        try {
+          expect(pending.map((item) => item.text)).toEqual([text, correction, literal, "继续沿用。"])
+          expect(pending[1]!.context[0]!.text).toBe(text)
+          expect(await ProjectMemoryOrganizer.run({ projectID })).toMatchObject({
+            status: "idle",
+            revision: 1,
+            coveredOccurrenceIDs: ids,
+          })
+          expect(requests).toHaveLength(1)
+          const rows = JSON.parse(requests[0]!.split("\n\nORDERED USER INPUTS AT CAPTURE\n\n").at(-1)!)
+          const shared = {
+            messageID: ids[0],
+            role: "user",
+            author: "user",
+            textFromOccurrenceID: ids[0],
+            attachments: [{ filename: "库位.csv", mime: "text/csv", reference: "<external-reference-omitted>" }],
+          }
+          expect(rows).toEqual([
+            pending[0],
+            { ...pending[1], context: [shared] },
+            { ...pending[2], context: [shared, pending[2]!.context[1]] },
+            pending[3],
+          ])
+          expect(rows[3].context[1].text).toBe(expanded)
+          expect(ProjectMemory.read(projectID)).toMatchObject({
+            status: "idle",
+            revision: 1,
+            pendingCount: 0,
+            content: "# 南门交班，按箱登记\n",
+          })
+        } finally {
+          streamSpy.mockRestore()
+          configSpy.mockRestore()
+          baseSpy.mockRestore()
+          modelSpy.mockRestore()
+        }
+      },
+    })
+  }, 45_000)
+
   test.each(["ready", "leased"])("one startup wake drains several Organizer windows (%s)", async (state) => {
     await using project = await memoryProject()
     await Instance.provide({

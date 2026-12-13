@@ -69,8 +69,28 @@ function usableInputTokens(model: Provider.Model) {
   return Math.max(0, declared - RUNTIME_RESERVE_TOKENS)
 }
 
-function evidenceTokens(entry: Entry) {
-  return Token.estimate(JSON.stringify(entry))
+function evidenceWeight(value: string) {
+  return Token.weightCounts(Token.countScripts(value))
+}
+
+/** Only refer to literal text already present in this exact ordered request.
+ * Captured context can differ from the original after edits or materialization. */
+function serializeEvidence(entry: Entry, earlier: ReadonlyMap<string, Entry>) {
+  const context = entry.context.map((snapshot) => {
+    if (!entry.sessionID || snapshot.role !== "user" || snapshot.author !== "user") return snapshot
+    const source = earlier.get(snapshot.messageID)
+    if (
+      !source ||
+      source.projectID !== entry.projectID ||
+      source.sessionID !== entry.sessionID ||
+      source.text !== snapshot.text
+    ) return snapshot
+    const { text, ...metadata } = snapshot
+    const reference = { textFromOccurrenceID: source.occurrenceID }
+    if (evidenceWeight(JSON.stringify(reference)) >= evidenceWeight(JSON.stringify({ text }))) return snapshot
+    return { ...metadata, ...reference }
+  })
+  return JSON.stringify({ ...entry, context })
 }
 
 function selectPrefix(input: {
@@ -86,43 +106,44 @@ function selectPrefix(input: {
   }
   const available = budget - input.documentTokens - PROTOCOL_RESERVE_TOKENS
   if (available <= 0) return { kind: "model_context_incompatible" as const, budget }
-  const entries: Entry[] = []
-  let used = 0
+  const earlier = new Map<string, Entry>()
+  const occurrenceIDs: string[] = []
+  const evidence: string[] = []
+  // Account for both JSON arrays, including separators, without rounding each entry.
+  let used = evidenceWeight("[][]")
   for (const entry of input.pending.slice(0, 500)) {
-    const tokens = evidenceTokens(entry)
-    if (used + tokens > available) break
-    entries.push(entry)
-    used += tokens
+    const row = serializeEvidence(entry, earlier)
+    const weight = evidenceWeight(row) + evidenceWeight(JSON.stringify(entry.occurrenceID)) +
+      (evidence.length ? evidenceWeight(",,") : 0)
+    if (used + weight > available) break
+    evidence.push(row)
+    occurrenceIDs.push(entry.occurrenceID)
+    if (entry.occurrenceKind === "message") earlier.set(entry.occurrenceID, entry)
+    used += weight
   }
-  if (entries.length === 0 && input.pending.length > 0) return { kind: "evidence_too_large" as const, budget }
-  return { kind: "selected" as const, budget, entries }
+  if (evidence.length === 0 && input.pending.length > 0) return { kind: "evidence_too_large" as const, budget }
+  return { kind: "selected" as const, budget, occurrenceIDs, evidence: `[${evidence.join(",")}]` }
 }
 
 function organizerPrompt(input: {
   baseRevision: number
   document: string
   documentTokenLimit: number
-  pending: Entry[]
+  occurrenceIDs: string[]
+  evidence: string
 }) {
   return [
-    "Maintain the Project MEMORY.MD from the evidence below.",
-    "Entries with recovery.previousCapture=unknown are recovered historical human evidence that may already be reflected in CURRENT PROJECT MEMORY.MD. Merge them conservatively with that document; they are not new execution commands. recovery.recoveredAt is the actual recovery time, not proof of an old capture or consumption.",
-    `The resulting document must contain at most ${input.documentTokenLimit} estimated tokens.`,
-    "Return one JSON object. For localized changes to existing memory:",
-    '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"edited","edits":[{"oldString":string,"newString":string},...]}',
-    "Apply edits in order. Each oldString must be exact, nonblank and unique at that step. Include an existing anchor in both strings to insert nearby text. Use an empty newString for deletion.",
-    "For initial creation or a full consolidation:",
-    '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"organized","markdown":string}',
-    "To keep an existing nonempty document verbatim within the limit:",
-    '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"unchanged"}',
-    "If the current document is empty, initialize it with a heading even when there are no durable facts.",
+    `Return one JSON object with baseRevision, coveredOccurrenceIDs and disposition. Document limit ${input.documentTokenLimit} estimated tokens.`,
+    'For "edited" add edits, an ordered array of {"oldString":string,"newString":string}. Each oldString must be nonblank and match exactly once at that step. Repeat the anchor for insertion. Use an empty newString for deletion.',
+    'For "organized" add markdown with the complete document. Initialize an empty document with at least a heading.',
+    'For "unchanged" return only the three required fields. The existing document must be nonempty and within the limit.',
     "\nCURRENT PROJECT MEMORY.MD\n",
     input.document || "(empty)",
     "\nINPUT COVERAGE\n",
     `baseRevision must be ${input.baseRevision}.`,
-    `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.pending.map((item) => item.occurrenceID))}.`,
+    `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.occurrenceIDs)}.`,
     "\nORDERED USER INPUTS AT CAPTURE\n",
-    JSON.stringify(input.pending),
+    input.evidence,
   ].join("\n")
 }
 
@@ -304,7 +325,8 @@ export namespace ProjectMemoryOrganizer {
         baseRevision: snapshot.revision,
         document: snapshot.markdown,
         documentTokenLimit,
-        pending: selected.entries,
+        occurrenceIDs: selected.occurrenceIDs,
+        evidence: selected.evidence,
       })
       const sessionID = owner.sessionID
       const messages: ModelMessage[] = [{ role: "user", content: prompt }]
@@ -317,7 +339,7 @@ export namespace ProjectMemoryOrganizer {
             activity: { id: run.id, attempt: run.attempt },
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent(helper),
-            requestID: selected.entries[0]!.occurrenceID,
+            requestID: selected.occurrenceIDs[0]!,
             system: [],
             small: true,
             tools: {},
@@ -335,8 +357,8 @@ export namespace ProjectMemoryOrganizer {
       checkpoint()
       if (
         candidate.baseRevision !== snapshot.revision ||
-        candidate.coveredOccurrenceIDs.length !== selected.entries.length ||
-        selected.entries.some((entry, index) => entry.occurrenceID !== candidate.coveredOccurrenceIDs[index])
+        candidate.coveredOccurrenceIDs.length !== selected.occurrenceIDs.length ||
+        selected.occurrenceIDs.some((id, index) => id !== candidate.coveredOccurrenceIDs[index])
       ) {
         throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
       }

@@ -582,6 +582,13 @@ remain with the Session's execution participants. The ordered batch and current
 document are the Organizer's evidence, even if later inputs have arrived.
 An input records the request and its preceding context at capture time.
 Preceding message snapshots retain authored text and attachment references.
+In one ordered Organizer request, a preceding user snapshot may carry
+`textFromOccurrenceID` in place of a longer identical text already supplied
+by an earlier user input. The Project, Session, message ID, user authorship
+and sanitized text must agree. All other snapshot fields remain inline.
+The request budget counts the actual projected evidence and coverage arrays.
+The durable inbox keeps each complete snapshot. Each new request resolves
+references only within its own selected prefix.
 Host and application context parts keep their original transcript identity
 and are excluded from the speaker's text in new snapshots.
 Its position in the inbox says nothing about the work's execution status.
