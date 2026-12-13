@@ -84,6 +84,38 @@ export interface SessionEventTimeline {
   readonly entries: readonly SessionEventTimelineEntry[]
 }
 
+export type HarnessScorecardVerdict = "sota_healthy" | "needs_attention" | "insufficient_data"
+
+export interface HarnessBenchmarkScorecard {
+  readonly sessionID: string
+  readonly totalEvents: number
+  readonly userTurns: number
+  readonly assistantTurns: number
+  readonly avgAssistantTurnsPerUserTurn: number
+  readonly firstTurnPromptTokens: number
+  readonly totalPromptTokens: number
+  readonly uncachedInputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly outputTokens: number
+  readonly reasoningTokens: number
+  readonly cacheHitRatePct: number
+  readonly followUpCacheHitRatePct: number
+  readonly totalCost: number
+  readonly toolCalls: number
+  readonly toolErrorCount: number
+  readonly toolErrorRatePct: number
+  readonly totalToolDurationMs: number
+  readonly ptcScriptCalls: number
+  readonly microCompactionEvents: number
+  readonly microCompactionPartsMasked: number
+  readonly microCompactionCharsSaved: number
+  readonly compactionCheckpoints: number
+  readonly assistantErrorCount: number
+  readonly verdict: HarnessScorecardVerdict
+  readonly findings: readonly string[]
+}
+
 export interface AppendSessionEventInput {
   readonly sessionID: string
   readonly kind: SessionEventKind
@@ -434,6 +466,181 @@ export namespace SessionEventLog {
       },
       entries,
     }
+  }
+
+  /**
+   * Deterministic SOTA Harness Benchmark Scorecard computed directly from a
+   * Session's append-only `SessionEventLog` rollout. Evaluates first-turn
+   * prompt overhead, overall & follow-up KV cache hit rates, tool failure rate,
+   * PTC (`run_script`) adoption, and watermark-latched observation micro-compaction
+   * savings without any extra model call.
+   */
+  export function evaluateHarnessScorecard(
+    sessionID: string,
+    preloadedEvents?: readonly SessionEventRecord[],
+  ): HarnessBenchmarkScorecard {
+    const events = preloadedEvents ?? list(sessionID)
+    const timeline = projectTimeline(events)
+
+    interface CompletedAssistantSample {
+      readonly promptTokens: number
+      readonly cacheReadTokens: number
+      readonly cacheWriteTokens: number
+    }
+    const completedAssistantByRef = new Map<string, CompletedAssistantSample>()
+    for (const event of events) {
+      if (event.kind !== "assistant_turn") continue
+      const p = event.payload
+      const tok =
+        p.tokens && typeof p.tokens === "object" && !Array.isArray(p.tokens)
+          ? (p.tokens as {
+              input?: unknown
+              output?: unknown
+              reasoning?: unknown
+              cache?: { read?: unknown; write?: unknown }
+            })
+          : undefined
+      const inp = typeof tok?.input === "number" ? tok.input : 0
+      const out = typeof tok?.output === "number" ? tok.output : 0
+      const reas = typeof tok?.reasoning === "number" ? tok.reasoning : 0
+      const cRead = typeof tok?.cache?.read === "number" ? tok.cache.read : 0
+      const cWrite = typeof tok?.cache?.write === "number" ? tok.cache.write : 0
+      const promptTokens = inp + cRead + cWrite
+      const isCompleted =
+        p.completed_at !== undefined ||
+        typeof p.finish === "string" ||
+        promptTokens > 0 ||
+        out > 0 ||
+        reas > 0
+      if (!isCompleted) continue
+      completedAssistantByRef.set(event.ref_id, {
+        promptTokens,
+        cacheReadTokens: cRead,
+        cacheWriteTokens: cWrite,
+      })
+    }
+
+    const completedSamples = [...completedAssistantByRef.values()]
+    const userTurns = timeline.summary.counts.user_input
+    const assistantTurns = completedSamples.length
+    const avgAssistantTurnsPerUserTurn =
+      userTurns > 0 ? Number((assistantTurns / userTurns).toFixed(2)) : assistantTurns
+
+    const firstTurnPromptTokens = completedSamples[0]?.promptTokens ?? 0
+    const uncachedInputTokens = timeline.totals.inputTokens
+    const cacheReadTokens = timeline.totals.cacheReadTokens
+    const cacheWriteTokens = timeline.totals.cacheWriteTokens
+    const totalPromptTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens
+    const cacheHitRatePct =
+      totalPromptTokens > 0 ? Number(((cacheReadTokens / totalPromptTokens) * 100).toFixed(2)) : 0
+
+    let followUpPromptTokens = 0
+    let followUpCacheReadTokens = 0
+    for (let idx = 1; idx < completedSamples.length; idx += 1) {
+      followUpPromptTokens += completedSamples[idx]!.promptTokens
+      followUpCacheReadTokens += completedSamples[idx]!.cacheReadTokens
+    }
+    const followUpCacheHitRatePct =
+      followUpPromptTokens > 0
+        ? Number(((followUpCacheReadTokens / followUpPromptTokens) * 100).toFixed(2))
+        : cacheHitRatePct
+
+    const toolCalls = timeline.summary.counts.tool_call
+    const toolErrorCount = timeline.totals.toolErrorCount
+    const toolErrorRatePct = toolCalls > 0 ? Number(((toolErrorCount / toolCalls) * 100).toFixed(2)) : 0
+    const ptcScriptCalls = timeline.summary.toolCallCounts["run_script"] ?? 0
+
+    let microCompactionEvents = 0
+    let microCompactionPartsMasked = 0
+    let microCompactionCharsSaved = 0
+    for (const event of events) {
+      if (event.kind === "session_control" && event.payload.control_kind === "observation_micro_compaction") {
+        microCompactionEvents += 1
+        if (typeof event.payload.part_count === "number") {
+          microCompactionPartsMasked += event.payload.part_count
+        }
+        if (typeof event.payload.chars_saved === "number") {
+          microCompactionCharsSaved += event.payload.chars_saved
+        }
+      }
+    }
+
+    const findings: string[] = []
+    let verdict: HarnessScorecardVerdict = "sota_healthy"
+
+    if (assistantTurns === 0) {
+      verdict = "insufficient_data"
+      findings.push("No completed assistant turns recorded in session event log yet.")
+    } else {
+      if (timeline.totals.assistantErrorCount > 0) {
+        findings.push(
+          `Recorded ${timeline.totals.assistantErrorCount} assistant turn error(s); inspect rollout timeline for provider or protocol failures.`,
+        )
+      }
+      if (toolCalls >= 4 && toolErrorRatePct > 25) {
+        findings.push(
+          `Tool failure rate is ${toolErrorRatePct}% (${toolErrorCount}/${toolCalls}); review tool schemas or sandbox constraints.`,
+        )
+      }
+      if (firstTurnPromptTokens > 25_000) {
+        findings.push(
+          `First-turn prompt consumed ${firstTurnPromptTokens} tokens (>25,000); verify deferred capability discovery is active.`,
+        )
+      }
+      if (assistantTurns >= 2 && (cacheReadTokens > 0 || cacheWriteTokens > 0) && followUpCacheHitRatePct < 50) {
+        findings.push(
+          `Follow-up KV cache hit rate is ${followUpCacheHitRatePct}% (<50%); check for mid-prefix mutations or volatile system[0] drift.`,
+        )
+      }
+      if (findings.length > 0) {
+        verdict = "needs_attention"
+      }
+    }
+
+    return {
+      sessionID,
+      totalEvents: timeline.summary.totalEvents,
+      userTurns,
+      assistantTurns,
+      avgAssistantTurnsPerUserTurn,
+      firstTurnPromptTokens,
+      totalPromptTokens,
+      uncachedInputTokens,
+      cacheReadTokens,
+      cacheWriteTokens,
+      outputTokens: timeline.totals.outputTokens,
+      reasoningTokens: timeline.totals.reasoningTokens,
+      cacheHitRatePct,
+      followUpCacheHitRatePct,
+      totalCost: timeline.totals.cost,
+      toolCalls,
+      toolErrorCount,
+      toolErrorRatePct,
+      totalToolDurationMs: timeline.totals.toolDurationMs,
+      ptcScriptCalls,
+      microCompactionEvents,
+      microCompactionPartsMasked,
+      microCompactionCharsSaved,
+      compactionCheckpoints: timeline.summary.counts.compaction_checkpoint,
+      assistantErrorCount: timeline.totals.assistantErrorCount,
+      verdict,
+      findings,
+    }
+  }
+
+  export function formatHarnessScorecard(scorecard: HarnessBenchmarkScorecard, lineEnding = "\n"): string {
+    const lines = [
+      `Harness Benchmark Scorecard: ${scorecard.sessionID}`,
+      `Verdict: ${scorecard.verdict.toUpperCase()}`,
+      `Turns: ${scorecard.userTurns} user / ${scorecard.assistantTurns} assistant (avg ${scorecard.avgAssistantTurnsPerUserTurn} assistant/user)`,
+      `Prompt tokens: first_turn=${scorecard.firstTurnPromptTokens} | total_prompt=${scorecard.totalPromptTokens} (uncached=${scorecard.uncachedInputTokens}, cache_read=${scorecard.cacheReadTokens}, cache_write=${scorecard.cacheWriteTokens})`,
+      `KV Cache hit rate: overall=${scorecard.cacheHitRatePct}% | follow_up=${scorecard.followUpCacheHitRatePct}%`,
+      `Output tokens: output=${scorecard.outputTokens} | reasoning=${scorecard.reasoningTokens} | cost=$${scorecard.totalCost}`,
+      `Tools: calls=${scorecard.toolCalls} | errors=${scorecard.toolErrorCount} (${scorecard.toolErrorRatePct}%) | duration=${scorecard.totalToolDurationMs}ms | ptc_scripts=${scorecard.ptcScriptCalls}`,
+      `Context management: micro_compactions=${scorecard.microCompactionEvents} (masked_parts=${scorecard.microCompactionPartsMasked}, chars_saved=${scorecard.microCompactionCharsSaved}) | full_compactions=${scorecard.compactionCheckpoints}`,
+      ...(scorecard.findings.length > 0 ? ["Findings:", ...scorecard.findings.map((f) => `  - ${f}`)] : []),
+    ]
+    return lines.join(lineEnding)
   }
 
   /** Subscribes to same-process post-commit event-log appends for one Session. */

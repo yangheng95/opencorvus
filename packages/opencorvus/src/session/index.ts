@@ -37,6 +37,7 @@ import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { isSettledReplyToUserMessage } from "./completed-reply"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { SessionEventLog } from "./event-log"
+import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
 import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
@@ -1108,7 +1109,7 @@ export namespace Session {
         result.push(msg)
       }
       result.reverse()
-      return result
+      return SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, result)
     },
   )
 

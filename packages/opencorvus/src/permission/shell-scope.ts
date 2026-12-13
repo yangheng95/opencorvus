@@ -1,9 +1,14 @@
 import { BashArity } from "@/permission/arity"
+import { parsePowerShellCommandAst } from "@/permission/powershell-ast"
+import { detectPersistentShellFlavor } from "@/shell/persistent-shell"
+import { Shell } from "@/shell/shell"
 import { Filesystem } from "@/util/filesystem"
 import { lazy } from "@/util/lazy"
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { Language, type Node as SyntaxNode } from "web-tree-sitter"
+
+export type ShellSafetyTier = "read_only_safe" | "standard" | "destructive"
 
 const parser = lazy(async () => {
   const { Parser } = await import("web-tree-sitter")
@@ -134,10 +139,274 @@ function unwrapCommandWrappers(tokens: string[]): { executable: string; argument
 
 const WRITE_REDIRECT_OPERATORS = new Set([">", ">>", ">|", "&>", "&>>", "<>"])
 
-export async function shellCommandAnalysis(command: string): Promise<{
+function normalizeExecutableName(executable: string): string {
+  const base = executable.replace(/^.*[\\/]/, "").toLowerCase()
+  return base.replace(/\.(exe|cmd|bat|ps1)$/i, "")
+}
+
+const UNCONDITIONAL_DESTRUCTIVE_EXECUTABLES = new Set([
+  "mkfs",
+  "fdisk",
+  "sfdisk",
+  "parted",
+  "diskpart",
+  "format-volume",
+  "clear-disk",
+  "initialize-disk",
+  "stop-computer",
+  "restart-computer",
+  "shutdown",
+  "reboot",
+  "poweroff",
+  "halt",
+  "dropdb",
+  "shred",
+])
+
+const READ_ONLY_SIMPLE_EXECUTABLES = new Set([
+  "pwd",
+  "whoami",
+  "hostname",
+  "uname",
+  "date",
+  "which",
+  "where",
+  "ls",
+  "dir",
+  "cat",
+  "head",
+  "tail",
+  "wc",
+  "stat",
+  "file",
+  "get-location",
+  "gl",
+  "get-childitem",
+  "gci",
+  "get-content",
+  "gc",
+  "get-item",
+  "gi",
+  "test-path",
+  "resolve-path",
+  "select-string",
+  "sls",
+  "measure-object",
+  "select-object",
+  "where-object",
+  "sort-object",
+  "format-table",
+  "format-list",
+  "out-string",
+])
+
+const GIT_READ_ONLY_SUBCOMMANDS = new Set([
+  "status",
+  "diff",
+  "log",
+  "show",
+  "rev-parse",
+  "ls-files",
+  "blame",
+  "describe",
+])
+
+function hasShortFlagChar(args: readonly string[], chars: string): boolean {
+  for (const arg of args) {
+    if (arg === "--") break
+    if (arg.startsWith("-") && !arg.startsWith("--") && arg.length > 1) {
+      const cluster = arg.slice(1)
+      for (const ch of chars) {
+        if (cluster.includes(ch)) return true
+      }
+    }
+  }
+  return false
+}
+
+function isDestructiveInvocation(inv: { executable: string; arguments: readonly string[] }): boolean {
+  const exe = normalizeExecutableName(inv.executable)
+  if (!exe) return false
+  if (UNCONDITIONAL_DESTRUCTIVE_EXECUTABLES.has(exe) || exe.startsWith("mkfs.")) {
+    return true
+  }
+  const lowerArgs = inv.arguments.map((a) => a.toLowerCase())
+
+  if (exe === "rm") {
+    if (
+      hasShortFlagChar(inv.arguments, "rRf") ||
+      lowerArgs.includes("--recursive") ||
+      lowerArgs.includes("--force") ||
+      lowerArgs.includes("--no-preserve-root") ||
+      inv.arguments.some((a) => a === "/" || a === "/*" || a === "~")
+    ) {
+      return true
+    }
+  }
+
+  if (exe === "remove-item" || exe === "ri" || exe === "del" || exe === "erase" || exe === "rd" || exe === "rmdir") {
+    if (
+      lowerArgs.some(
+        (a) =>
+          a === "-recurse" ||
+          a === "-r" ||
+          a === "-force" ||
+          a === "-fo" ||
+          a === "/s" ||
+          a === "/q" ||
+          a.startsWith("-recurse:") ||
+          a.startsWith("-force:"),
+      )
+    ) {
+      return true
+    }
+  }
+
+  if (exe === "dd" && lowerArgs.some((a) => a.startsWith("of=/dev/"))) {
+    return true
+  }
+
+  if (exe === "git") {
+    // Skip leading global git flags like `-C <dir>`, `--no-pager`, `-c k=v`
+    let subIdx = 0
+    while (subIdx < inv.arguments.length) {
+      const tok = inv.arguments[subIdx]!
+      if (tok === "-C" || tok === "-c" || tok === "--git-dir" || tok === "--work-tree") {
+        subIdx += 2
+        continue
+      }
+      if (tok.startsWith("-")) {
+        subIdx += 1
+        continue
+      }
+      break
+    }
+    const sub = inv.arguments[subIdx]?.toLowerCase()
+    const subArgs = inv.arguments.slice(subIdx + 1)
+    const lowerSubArgs = subArgs.map((a) => a.toLowerCase())
+
+    if (sub === "reset" && (lowerSubArgs.includes("--hard") || lowerSubArgs.includes("--merge"))) {
+      return true
+    }
+    if (sub === "clean" && (hasShortFlagChar(subArgs, "f") || lowerSubArgs.includes("--force"))) {
+      return true
+    }
+    if (
+      sub === "push" &&
+      (hasShortFlagChar(subArgs, "f") ||
+        lowerSubArgs.some(
+          (a) =>
+            a === "--force" ||
+            a === "--force-with-lease" ||
+            a.startsWith("--force-with-lease=") ||
+            a === "--force-if-includes" ||
+            a === "--delete",
+        ) ||
+        subArgs.some((a) => a.startsWith("+") && a.length > 1))
+    ) {
+      return true
+    }
+    if (sub === "branch" && subArgs.includes("-D")) {
+      return true
+    }
+    if (
+      sub === "checkout" &&
+      (hasShortFlagChar(subArgs, "f") || lowerSubArgs.includes("--force") || subArgs.includes("--"))
+    ) {
+      return true
+    }
+    if (
+      sub === "restore" &&
+      !lowerSubArgs.includes("--staged") &&
+      (subArgs.includes(".") || lowerSubArgs.includes("--worktree") || hasShortFlagChar(subArgs, "W"))
+    ) {
+      return true
+    }
+  }
+
+  if ((exe === "docker" || exe === "podman") && lowerArgs[0] === "system" && lowerArgs[1] === "prune") {
+    return true
+  }
+
+  return false
+}
+
+function isReadOnlyInvocation(inv: { executable: string; arguments: readonly string[] }): boolean {
+  const exe = normalizeExecutableName(inv.executable)
+  if (!exe) return false
+  if (READ_ONLY_SIMPLE_EXECUTABLES.has(exe)) return true
+  if (exe === "git") {
+    let subIdx = 0
+    while (subIdx < inv.arguments.length) {
+      const tok = inv.arguments[subIdx]!
+      if (tok === "-C" || tok === "-c" || tok === "--git-dir" || tok === "--work-tree") {
+        subIdx += 2
+        continue
+      }
+      if (tok.startsWith("-")) {
+        subIdx += 1
+        continue
+      }
+      break
+    }
+    const sub = inv.arguments[subIdx]?.toLowerCase()
+    const subArgs = inv.arguments.slice(subIdx + 1)
+    if (!sub) return true
+    if (GIT_READ_ONLY_SUBCOMMANDS.has(sub)) return true
+    if (
+      sub === "branch" &&
+      subArgs.every((a) => ["--show-current", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv"].includes(a))
+    ) {
+      return true
+    }
+    if (sub === "remote" && subArgs.every((a) => a === "-v" || a === "--verbose")) {
+      return true
+    }
+  }
+  return false
+}
+
+export function classifyShellSafety(input: {
+  invocations: ReadonlyArray<{ executable: string; arguments: readonly string[] }>
+  hasFileWriteRedirect: boolean
+  parseMode: "ast" | "raw"
+}): ShellSafetyTier {
+  if (input.invocations.some((inv) => isDestructiveInvocation(inv))) {
+    return "destructive"
+  }
+  if (
+    input.parseMode === "ast" &&
+    input.invocations.length > 0 &&
+    !input.hasFileWriteRedirect &&
+    input.invocations.every((inv) => isReadOnlyInvocation(inv))
+  ) {
+    return "read_only_safe"
+  }
+  return "standard"
+}
+
+export async function shellCommandAnalysis(
+  command: string,
+  options?: { shell?: string },
+): Promise<{
   invocations: Array<{ executable: string; arguments: string[] }>
   hasFileWriteRedirect: boolean
+  safetyTier: ShellSafetyTier
 }> {
+  const effectiveShell = options?.shell ?? Shell.acceptable()
+  if (detectPersistentShellFlavor(effectiveShell) === "powershell") {
+    const ps = parsePowerShellCommandAst(command)
+    if (!ps.ok) throw new Error(`Permission PowerShell scope requires a syntactically valid static command: ${ps.reason}`)
+    return {
+      invocations: ps.invocations,
+      hasFileWriteRedirect: ps.hasFileWriteRedirect,
+      safetyTier: classifyShellSafety({
+        invocations: ps.invocations,
+        hasFileWriteRedirect: ps.hasFileWriteRedirect,
+        parseMode: "ast",
+      }),
+    }
+  }
   const syntax = await parser().then((value) => value.parse(command))
   if (!syntax) throw new Error("Permission shell scope parser returned no syntax tree")
   try {
@@ -150,7 +419,15 @@ export async function shellCommandAnalysis(command: string): Promise<{
     const hasFileWriteRedirect = syntax.rootNode
       .descendantsOfType("file_redirect")
       .some((node) => Boolean(node?.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))))
-    return { invocations, hasFileWriteRedirect }
+    return {
+      invocations,
+      hasFileWriteRedirect,
+      safetyTier: classifyShellSafety({
+        invocations,
+        hasFileWriteRedirect,
+        parseMode: "ast",
+      }),
+    }
   } finally {
     syntax.delete()
   }
@@ -182,7 +459,7 @@ function extractSubcommandAndArguments(semantic: readonly string[]): {
     const token = semantic[i]!
     if (i === 0 || !token.startsWith("-")) {
       positionalIndices.push(i)
-      positionalTokens.push(token)
+      positionalTokens.push(i === 0 ? normalizeExecutableName(token) || token : token)
     }
   }
   const understood = BashArity.prefix(positionalTokens)
@@ -191,47 +468,85 @@ function extractSubcommandAndArguments(semantic: readonly string[]): {
   return { subcommand: understood.slice(1), remainingArguments }
 }
 
+function rawShellScope(normalizedShell: string, workingDirectory: string, command: string): Record<string, unknown> {
+  return {
+    scope_type: "shell",
+    parse_mode: "raw",
+    safety_tier: "standard" as ShellSafetyTier,
+    shell: normalizedShell,
+    working_directory: workingDirectory,
+    command_sha256: digest(command),
+    commands: [],
+    environment_names: [],
+    pipeline_count: 0,
+    redirects: [],
+    endpoints: [],
+  }
+}
+
 export async function canonicalShellScope(input: {
   command: string
   shell: string
   workingDirectory: string
 }): Promise<Record<string, unknown>> {
-  const syntax = await parser().then((value) => value.parse(input.command))
   const normalizedShell = Filesystem.normalizePath(input.shell)
-  if (!syntax) {
+  if (detectPersistentShellFlavor(input.shell) === "powershell") {
+    const ps = parsePowerShellCommandAst(input.command)
+    if (!ps.ok) {
+      return rawShellScope(normalizedShell, input.workingDirectory, input.command)
+    }
+    const commands = ps.invocations.map((inv) => {
+      const semantic = [inv.executable, ...inv.arguments]
+      const { subcommand, remainingArguments } = extractSubcommandAndArguments(semantic)
+      return {
+        executable: inv.executable,
+        subcommand,
+        argument_sha256: digest(remainingArguments),
+      }
+    })
+    const redirects = ps.redirects.map((r) => ({
+      operator_sha256: digest([r.operator]),
+      target_sha256: digest(r.target),
+    }))
+    const endpoints = ps.literalTokens
+      .map((tok) => endpoint(stripQuotes(tok)))
+      .filter((value): value is string => Boolean(value))
+      .sort()
+    const safetyTier = classifyShellSafety({
+      invocations: ps.invocations,
+      hasFileWriteRedirect: ps.hasFileWriteRedirect,
+      parseMode: "ast",
+    })
     return {
       scope_type: "shell",
-      parse_mode: "raw",
+      parse_mode: "ast",
+      safety_tier: safetyTier,
       shell: normalizedShell,
       working_directory: input.workingDirectory,
-      command_sha256: digest(input.command),
-      commands: [],
-      environment_names: [],
-      pipeline_count: 0,
-      redirects: [],
-      endpoints: [],
+      ast_sha256: digest(ps.canonicalAst),
+      commands,
+      environment_names: ps.environmentNames,
+      pipeline_count: ps.pipelineCount,
+      redirects,
+      endpoints,
     }
+  }
+
+  const syntax = await parser().then((value) => value.parse(input.command))
+  if (!syntax) {
+    return rawShellScope(normalizedShell, input.workingDirectory, input.command)
   }
   try {
     if (syntax.rootNode.hasError) {
-      return {
-        scope_type: "shell",
-        parse_mode: "raw",
-        shell: normalizedShell,
-        working_directory: input.workingDirectory,
-        command_sha256: digest(input.command),
-        commands: [],
-        environment_names: [],
-        pipeline_count: 0,
-        redirects: [],
-        endpoints: [],
-      }
+      return rawShellScope(normalizedShell, input.workingDirectory, input.command)
     }
+    const rawInvocations: Array<{ executable: string; arguments: string[] }> = []
     const commands = syntax.rootNode.descendantsOfType("command").flatMap((node) => {
       if (!node) return []
       const tokens = commandTokens(node)
       if (tokens.length === 0) return []
       const unwrapped = unwrapCommandWrappers(tokens)
+      rawInvocations.push(unwrapped)
       const semantic = [unwrapped.executable, ...unwrapped.arguments]
       const { subcommand, remainingArguments } = extractSubcommandAndArguments(semantic)
       return [{ executable: unwrapped.executable, subcommand, argument_sha256: digest(remainingArguments) }]
@@ -245,13 +560,22 @@ export async function canonicalShellScope(input: {
       const target = node.namedChildren.filter((child): child is SyntaxNode => Boolean(child)).at(-1)?.text
       return [{ operator_sha256: digest(node.children.filter(Boolean).map((child) => child!.type)), target_sha256: digest(target) }]
     })
+    const hasFileWriteRedirect = syntax.rootNode
+      .descendantsOfType("file_redirect")
+      .some((node) => Boolean(node?.children.some((child) => child && WRITE_REDIRECT_OPERATORS.has(child.type))))
     const endpoints = syntax.rootNode
       .descendantsOfType(["word", "string", "raw_string"])
       .flatMap((node) => (node ? [endpoint(stripQuotes(node.text))].filter((value): value is string => Boolean(value)) : []))
       .sort()
+    const safetyTier = classifyShellSafety({
+      invocations: rawInvocations,
+      hasFileWriteRedirect,
+      parseMode: "ast",
+    })
     return {
       scope_type: "shell",
       parse_mode: "ast",
+      safety_tier: safetyTier,
       shell: normalizedShell,
       working_directory: input.workingDirectory,
       ast_sha256: digest(canonicalNode(syntax.rootNode)),

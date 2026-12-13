@@ -407,24 +407,52 @@ export class LspClient {
 
   async waitForDiagnostics(uri: string, timeoutMs = 400): Promise<LspDiagnostic[]> {
     if (this.closed) return []
-    await new Promise<void>((resolve) => {
+    const receivedTarget = await new Promise<boolean>((resolve) => {
       const waiters = this.diagnosticWaiters.get(uri) ?? new Set<() => void>()
       this.diagnosticWaiters.set(uri, waiters)
-      const done = () => {
+      let settled = false
+      const finish = (hit: boolean) => {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
-        waiters.delete(done)
+        waiters.delete(onDiagnostic)
         if (waiters.size === 0) this.diagnosticWaiters.delete(uri)
         this.lastActivityAt = Date.now()
-        resolve()
+        resolve(hit)
       }
-      const timer = setTimeout(done, timeoutMs)
-      waiters.add(done)
+      const onDiagnostic = () => finish(true)
+      const timer = setTimeout(() => finish(false), timeoutMs)
+      waiters.add(onDiagnostic)
     })
+    // Allow trailing cross-file publishDiagnostics frames in the next stdio turn to arrive.
+    if (receivedTarget && !this.closed && timeoutMs >= 40) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 15))
+    }
     return this.diagnosticsByUri.get(uri) ?? []
   }
 
   getCachedDiagnostics(filePath: string): LspDiagnostic[] {
     return this.diagnosticsByUri.get(filePathToUri(filePath)) ?? []
+  }
+
+  getOtherFileErrorDiagnostics(
+    excludeUri: string,
+    maxFiles = 5,
+    maxPerFile = 3,
+  ): Array<{ filePath: string; totalErrors: number; diagnostics: LspDiagnostic[] }> {
+    const out: Array<{ filePath: string; totalErrors: number; diagnostics: LspDiagnostic[] }> = []
+    for (const [uri, diags] of this.diagnosticsByUri.entries()) {
+      if (uri === excludeUri) continue
+      const errors = diags.filter((item) => item.severity === undefined || item.severity === 1)
+      if (errors.length === 0) continue
+      out.push({
+        filePath: uriToFilePath(uri),
+        totalErrors: errors.length,
+        diagnostics: errors.slice(0, maxPerFile),
+      })
+      if (out.length >= maxFiles) break
+    }
+    return out
   }
 
   async definition(filePath: string, text: string, position: LspPosition): Promise<unknown> {

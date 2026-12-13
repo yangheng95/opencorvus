@@ -539,7 +539,7 @@ export const BashTool = Tool.define("bash", async () => {
         !reusingPersistentShell &&
         sandboxPolicy.mode !== "full-access" &&
         !sandboxPolicy.allowNetwork &&
-        sandboxPolicy.allowedDomains.length > 0 &&
+        (sandboxPolicy.allowedDomains.length > 0 || !detectedSandboxBackend?.networkIsolation) &&
         !executionCapsuleActive
       ) {
         sandboxProxy = await Sandbox.startSandboxNetworkProxy({

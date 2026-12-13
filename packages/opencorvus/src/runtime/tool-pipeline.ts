@@ -28,6 +28,16 @@ export type CollectedToolCall = {
   providerMetadata?: Record<string, unknown>
 }
 
+export type CollectedReasoningPart = {
+  text: string
+  providerMetadata?: Record<string, unknown>
+}
+
+export type CollectedTextPart = {
+  text: string
+  providerMetadata?: Record<string, unknown>
+}
+
 export type ToolBatchCallOutcome =
   | {
       status: "completed"
@@ -271,24 +281,57 @@ export async function isStopConditionMet(
 }
 
 export async function buildFollowUpToolStepMessages(input: {
+  reasoning?: readonly CollectedReasoningPart[]
   text?: string
+  textParts?: readonly CollectedTextPart[]
   calls: readonly CollectedToolCall[]
   outcomes: readonly ToolBatchCallOutcome[]
   tools: ToolSet
 }): Promise<ModelMessage[]> {
   const assistantContent: Array<
-    | { type: "text"; text: string }
-    | { type: "tool-call"; toolCallId: string; toolName: string; input: unknown }
+    | { type: "reasoning"; text: string; providerOptions?: Record<string, unknown> }
+    | { type: "text"; text: string; providerOptions?: Record<string, unknown> }
+    | {
+        type: "tool-call"
+        toolCallId: string
+        toolName: string
+        input: unknown
+        providerOptions?: Record<string, unknown>
+      }
   > = []
-  if (input.text) {
+  if (input.reasoning) {
+    for (const item of input.reasoning) {
+      if (!item.text && !item.providerMetadata) continue
+      assistantContent.push({
+        type: "reasoning",
+        text: item.text,
+        ...(item.providerMetadata ? { providerOptions: item.providerMetadata } : {}),
+      })
+    }
+  }
+  if (input.textParts && input.textParts.length > 0) {
+    for (const part of input.textParts) {
+      if (!part.text && !part.providerMetadata) continue
+      assistantContent.push({
+        type: "text",
+        text: part.text,
+        ...(part.providerMetadata ? { providerOptions: part.providerMetadata } : {}),
+      })
+    }
+  } else if (input.text) {
     assistantContent.push({ type: "text", text: input.text })
   }
+  const callMetadataByID = new Map<string, Record<string, unknown>>()
   for (const call of input.calls) {
+    if (call.providerMetadata) {
+      callMetadataByID.set(call.toolCallId, call.providerMetadata)
+    }
     assistantContent.push({
       type: "tool-call",
       toolCallId: call.toolCallId,
       toolName: call.toolName,
       input: call.input,
+      ...(call.providerMetadata ? { providerOptions: call.providerMetadata } : {}),
     })
   }
 
@@ -301,9 +344,11 @@ export async function buildFollowUpToolStepMessages(input: {
       | { type: "json"; value: unknown }
       | { type: "error-text"; value: string }
       | Record<string, unknown>
+    providerOptions?: Record<string, unknown>
   }> = []
 
   for (const outcome of input.outcomes) {
+    const callProviderOptions = callMetadataByID.get(outcome.toolCallId)
     if (outcome.status === "completed") {
       const def = input.tools[outcome.toolName] as Tool | undefined
       let modelOutput: Record<string, unknown>
@@ -329,6 +374,7 @@ export async function buildFollowUpToolStepMessages(input: {
         toolCallId: outcome.toolCallId,
         toolName: outcome.toolName,
         output: modelOutput,
+        ...(callProviderOptions ? { providerOptions: callProviderOptions } : {}),
       })
     } else {
       const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
@@ -337,6 +383,7 @@ export async function buildFollowUpToolStepMessages(input: {
         toolCallId: outcome.toolCallId,
         toolName: outcome.toolName,
         output: { type: "error-text", value: message },
+        ...(callProviderOptions ? { providerOptions: callProviderOptions } : {}),
       })
     }
   }

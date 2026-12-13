@@ -252,10 +252,37 @@ function formatDiagnosticsFeedback(
   return `<lsp-diagnostics file="${label}" errors="${errors.length}">\n${lines.join("\n")}${extra}\n</lsp-diagnostics>`
 }
 
+function formatCrossFileDiagnosticsFeedback(
+  otherFiles: ReadonlyArray<{ filePath: string; totalErrors: number; diagnostics: readonly LspDiagnostic[] }>,
+  workspaceRoot?: string,
+): string {
+  if (otherFiles.length === 0) return ""
+  const lines: string[] = []
+  let totalErrors = 0
+  for (const entry of otherFiles) {
+    totalErrors += entry.totalErrors
+    const label = workspaceRoot ? path.relative(workspaceRoot, entry.filePath).replaceAll("\\", "/") : entry.filePath
+    for (const diag of entry.diagnostics) {
+      const line = diag.range.start.line + 1
+      const col = diag.range.start.character + 1
+      const code = diag.code !== undefined ? ` [${diag.code}]` : ""
+      const source = diag.source ? `${diag.source}: ` : ""
+      lines.push(`  - ${label}:${line}:${col}: ${source}${diag.message}${code}`)
+    }
+    if (entry.totalErrors > entry.diagnostics.length) {
+      lines.push(`  ... and ${entry.totalErrors - entry.diagnostics.length} more errors in ${label}`)
+    }
+  }
+  if (lines.length === 0) return ""
+  return `<cross_file_diagnostics files="${otherFiles.length}" errors="${totalErrors}">\n${lines.join("\n")}\n</cross_file_diagnostics>`
+}
+
 /**
  * Notify an active/available LSP server after a file edit and return formatted
- * Error-level diagnostics if reported within the bounded budget. Always fails
- * soft (returns "") when no server is configured or installed.
+ * Error-level diagnostics (both on the edited file and any cross-file errors
+ * already pushed by the warm language server) within the bounded budget.
+ * Auto-starts installed built-in or user-configured language servers unless
+ * `config === false` or `config.enabled === false`. Always fails soft ("").
  */
 async function postEditDiagnostics(input: {
   workspaceRoot: string
@@ -264,22 +291,8 @@ async function postEditDiagnostics(input: {
   config?: LspConfigInput | false
 }): Promise<string> {
   if (input.config === false || (input.config && input.config.enabled === false)) return ""
-  // Only run post-edit diagnostics automatically if a server is already running for this
-  // workspace OR explicitly configured in `config.lsp.servers`, avoiding surprise cold starts
-  // on every edit unless opted in.
-  const ext = path.extname(input.filePath).toLowerCase()
-  const hasExplicitServer =
-    Boolean(
-      input.config &&
-        typeof input.config === "object" &&
-        Object.values(input.config.servers ?? {}).some(
-          (server) => server.disabled !== true && server.extensions.some((e) => e.toLowerCase() === ext),
-        ),
-    ) || Boolean(input.config && typeof input.config === "object" && input.config.enabled === true)
   const spec = findServerForFile(input.filePath, input.config)
   if (!spec) return ""
-  const key = clientKey(input.workspaceRoot, spec.id)
-  if (!activeClients.has(key) && !hasExplicitServer) return ""
 
   try {
     const client = await getOrStartClient({
@@ -294,7 +307,12 @@ async function postEditDiagnostics(input: {
         ? input.config.diagnostics_timeout_ms
         : DEFAULT_DIAGNOSTICS_TIMEOUT_MS
     const diagnostics = await client.waitForDiagnostics(uri, timeoutMs)
-    return formatDiagnosticsFeedback(input.filePath, diagnostics, input.workspaceRoot)
+    const primary = formatDiagnosticsFeedback(input.filePath, diagnostics, input.workspaceRoot)
+    const crossFile = formatCrossFileDiagnosticsFeedback(
+      client.getOtherFileErrorDiagnostics(uri, 5, 3),
+      input.workspaceRoot,
+    )
+    return [primary, crossFile].filter(Boolean).join("\n")
   } catch {
     return ""
   }
@@ -406,6 +424,7 @@ export const LspManager = {
   findServerForFile,
   getOrStartClient,
   formatDiagnosticsFeedback,
+  formatCrossFileDiagnosticsFeedback,
   postEditDiagnostics,
   queryCodeIntelligence,
   disposeWorkspace,

@@ -199,10 +199,14 @@ const claudeNormalize: NormalizeMessages = (msgs, model) => {
 
 const interleavedReasoning: NormalizeMessages = (msgs, model) => {
   // For models that carry reasoning inline in the assistant message via a
-  // provider-specific field (qwen: reasoning_content, etc.), extract the
-  // reasoning parts into that field and strip them from the content array.
-  if (typeof model.capabilities.interleaved !== "object") return msgs
-  const field = model.capabilities.interleaved.field
+  // provider-specific field (DeepSeek/Qwen/Kimi: reasoning_content, etc.),
+  // extract reasoning parts into that field and strip them from the content array.
+  const field =
+    typeof model.capabilities.interleaved === "object"
+      ? model.capabilities.interleaved.field
+      : model.capabilities.interleaved === true && model.api.npm === "@ai-sdk/openai-compatible"
+        ? "reasoning_content"
+        : undefined
   if (!field) return msgs
   return msgs.map((msg) => {
     if (msg.role === "assistant" && Array.isArray(msg.content)) {
@@ -211,6 +215,10 @@ const interleavedReasoning: NormalizeMessages = (msgs, model) => {
       const reasoningText = reasoningParts.map((part: any) => part.text).join("")
       const existingReasoningText = (msg.providerOptions as any)?.openaiCompatible?.[field]
       const filteredContent = contentWithInlineThink.filter((part: any) => part.type !== "reasoning")
+      const hasToolCalls = filteredContent.some((part: any) => part.type === "tool-call")
+      if (reasoningParts.length === 0 && existingReasoningText === undefined && !hasToolCalls) {
+        return msg
+      }
 
       return {
         ...msg,
@@ -256,8 +264,8 @@ const TERMINAL_NORMALIZERS: NormalizerEntry[] = [
     tag: "interleaved-reasoning",
     match: (m) =>
       m.api.npm !== "@openrouter/ai-sdk-provider" &&
-      typeof m.capabilities.interleaved === "object" &&
-      !!m.capabilities.interleaved.field,
+      ((typeof m.capabilities.interleaved === "object" && !!m.capabilities.interleaved.field) ||
+        (m.capabilities.interleaved === true && m.api.npm === "@ai-sdk/openai-compatible")),
     normalize: interleavedReasoning,
   },
 ]

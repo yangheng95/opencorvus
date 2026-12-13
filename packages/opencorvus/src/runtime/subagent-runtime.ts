@@ -104,6 +104,7 @@ export interface SubagentTurnExecutionInput {
   readonly requireTextHandoff?: boolean
   readonly dispatchStopHook?: boolean
   readonly onSessionStarted?: (session: Session.Info) => void
+  readonly withExecutionContext?: <T>(fn: () => Promise<T>) => Promise<T>
   readonly classifyFinalMessageError?: (input: {
     session: Session.Info
     agent: string
@@ -410,23 +411,25 @@ export namespace SubagentRuntime {
         await abortBridge.trigger()
         throw defaultAbortError(input.signal)
       }
-      const result = await SessionPrompt.prompt(
-        {
-          sessionID: session.id,
-          model: { providerID: input.model.providerID, modelID: input.model.modelID },
-          agent: input.agent,
-          author: input.author ?? input.agent,
-          ...(input.tools ? { tools: { ...input.tools } } : {}),
-          parts: [{ type: "text", text: input.promptText }],
-        },
-        input.permission
-          ? {
-              beforeLoop: async () => {
-                await Session.setPermission({ sessionID: session.id, permission: input.permission! })
-              },
-            }
-          : undefined,
-      )
+      const runPrompt = () =>
+        SessionPrompt.prompt(
+          {
+            sessionID: session.id,
+            model: { providerID: input.model.providerID, modelID: input.model.modelID },
+            agent: input.agent,
+            author: input.author ?? input.agent,
+            ...(input.tools ? { tools: { ...input.tools } } : {}),
+            parts: [{ type: "text", text: input.promptText }],
+          },
+          input.permission
+            ? {
+                beforeLoop: async () => {
+                  await Session.setPermission({ sessionID: session.id, permission: input.permission! })
+                },
+              }
+            : undefined,
+        )
+      const result = input.withExecutionContext ? await input.withExecutionContext(runPrompt) : await runPrompt()
       if (result.info.role !== "assistant" || result.info.sessionID !== session.id) {
         throw createError(session.kind, `${input.agent} returned a Message outside its child assistant reply`)
       }

@@ -45,6 +45,8 @@ import {
   executeCollectedToolCalls,
   isStopConditionMet,
   projectWireToolsForStream,
+  type CollectedReasoningPart,
+  type CollectedTextPart,
   type CollectedToolCall,
   type ToolExecutionBatchMonitor,
 } from "@/runtime/tool-pipeline"
@@ -1291,6 +1293,8 @@ export namespace SessionProcessor {
               let pendingBatchToolCalls: CollectedToolCall[] = []
               let streamSettledToolCallIDs = new Set<string>()
               let stepTextBuffer = ""
+              let stepReasoningParts: CollectedReasoningPart[] = []
+              let stepTextParts: CollectedTextPart[] = []
               let deferredStepFinish:
                 | {
                     reason: string
@@ -1315,6 +1319,8 @@ export namespace SessionProcessor {
                   pendingBatchToolCalls = []
                   streamSettledToolCallIDs = new Set()
                   stepTextBuffer = ""
+                  stepReasoningParts = []
+                  stepTextParts = []
                   deferredStepFinish = undefined
                   lastStepKey = undefined
                   lastAttemptNumber = run.attempt
@@ -1484,6 +1490,10 @@ export namespace SessionProcessor {
                             }
                             if (value.providerMetadata) part.metadata = value.providerMetadata
                             await Session.updatePartWithSignal(run.signal, part)
+                            stepReasoningParts.push({
+                              text: part.text,
+                              ...(part.metadata ? { providerMetadata: part.metadata } : {}),
+                            })
                             delete reasoningMap[value.id]
                             semanticChunkAccepted = true
                           } else {
@@ -1848,6 +1858,10 @@ export namespace SessionProcessor {
                             if (value.providerMetadata) currentText.metadata = value.providerMetadata
 
                             await Session.updatePartWithSignal(run.signal, currentText)
+                            stepTextParts.push({
+                              text: currentText.text,
+                              ...(currentText.metadata ? { providerMetadata: currentText.metadata } : {}),
+                            })
                             semanticChunkAccepted = true
                             currentText = undefined
                             currentTextStreamID = undefined
@@ -1922,6 +1936,32 @@ export namespace SessionProcessor {
                     }
                   }
                   await settleStreamedPartFlush()
+                  if (Object.keys(reasoningMap).length > 0) {
+                    await settleReasoningFlush(true, run.signal)
+                    for (const [reasoningID, part] of Object.entries(reasoningMap)) {
+                      part.text = part.text.trimEnd()
+                      part.time = { ...part.time, end: Date.now() }
+                      await Session.updatePartWithSignal(run.signal, part)
+                      stepReasoningParts.push({
+                        text: part.text,
+                        ...(part.metadata ? { providerMetadata: part.metadata } : {}),
+                      })
+                      delete reasoningMap[reasoningID]
+                    }
+                  }
+                  if (currentText && pendingBatchToolCalls.length > 0) {
+                    const time = currentText.time
+                    if (!time) throw new Error(`Streaming text Part ${currentText.id} has no start time`)
+                    currentText.text = currentText.text.trimEnd()
+                    currentText.time = { ...time, end: Date.now() }
+                    await Session.updatePartWithSignal(run.signal, currentText)
+                    stepTextParts.push({
+                      text: currentText.text,
+                      ...(currentText.metadata ? { providerMetadata: currentText.metadata } : {}),
+                    })
+                    currentText = undefined
+                    currentTextStreamID = undefined
+                  }
                 },
                 (event: LLMActivityEvent) => {
                   recordProviderActivityEvent(input.assistantMessage.id, event)
@@ -2137,7 +2177,9 @@ export namespace SessionProcessor {
               if (await isStopConditionMet(streamInput.stopWhen, inlineStepIndex)) break
 
               const followUp = await buildFollowUpToolStepMessages({
-                text: stepTextBuffer || undefined,
+                reasoning: stepReasoningParts,
+                textParts: stepTextParts,
+                text: stepTextBuffer.trimEnd() || undefined,
                 calls: batchCalls,
                 outcomes: batchResult.outcomes,
                 tools: streamInput.tools,

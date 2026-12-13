@@ -10,6 +10,9 @@ import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
 import { SessionEventLog } from "./event-log"
+import { SessionObservationMicroCompactor } from "./observation-micro-compaction"
+import { RequestBudget } from "./request-budget"
+import { Token } from "@/util/token"
 import { SessionInbox } from "./inbox"
 import { SessionWakeHub } from "./wake-hub"
 import {
@@ -999,11 +1002,21 @@ export namespace SessionLoop {
                 initialSystemLabels.push(block.label)
               }
 
+              const microCompacted = SessionObservationMicroCompactor.applyToMessages({
+                sessionID: stepInput.sessionID,
+                messages: stepInput.msgs,
+                model: input.model,
+                config,
+                systemTokens:
+                  Token.estimate(initialSystem.join("\n")) + RequestBudget.estimateToolPayload(tools).tokensEst,
+                promptGeneration: assistantMessage.id,
+              })
+
               const { system, systemLabels, modelMessages } = await providerInputProjection({
                 system: initialSystem,
                 systemLabels: initialSystemLabels,
                 dynamicContextText: "",
-                msgs: stepInput.msgs,
+                msgs: microCompacted.messages,
                 model: input.model,
               })
               cachedAssembledSystem = await assembleRequestSystemPrompt({

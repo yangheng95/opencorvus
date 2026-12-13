@@ -512,6 +512,9 @@ export async function permissionDescriptor(input: {
   }
   const providerDigest = input.providerDigest ?? sha256({ kind: "builtin", id: input.providerID, tool: input.toolName })
   const resource = await canonicalResourceScope(input.providerKind, input.toolName, effectClass!, input.args)
+  if (input.providerKind === "builtin" && input.toolName === "bash" && resource.safety_tier === "destructive") {
+    effectClass = "destructive"
+  }
   const grantPattern = buildGrantPattern({
     providerKind: input.providerKind,
     providerID: input.providerID,

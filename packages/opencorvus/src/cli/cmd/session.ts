@@ -84,9 +84,14 @@ const SessionRolloutCommand = cmd({
         describe: "display chronological rollout trajectory with token/cache/tool latency metrics",
         default: false,
       })
+      .option("benchmark", {
+        type: "boolean",
+        describe: "evaluate deterministic SOTA Harness Benchmark Scorecard (KV cache hit rate, first-turn budget, tool error rate, micro-compaction savings)",
+        default: false,
+      })
       .option("json", {
         type: "boolean",
-        describe: "output summary or timeline as JSON (when paired with --summary or --timeline)",
+        describe: "output summary, timeline, or benchmark scorecard as JSON",
         default: false,
       })
       .option("output", {
@@ -97,7 +102,12 @@ const SessionRolloutCommand = cmd({
   handler: async (args) => {
     await bootstrap(process.cwd(), async () => {
       let rendered: string
-      if (args.timeline) {
+      if (args.benchmark) {
+        const scorecard = SessionEventLog.evaluateHarnessScorecard(args.sessionID)
+        rendered = args.json
+          ? JSON.stringify(scorecard, null, 2) + EOL
+          : SessionEventLog.formatHarnessScorecard(scorecard, EOL) + EOL
+      } else if (args.timeline) {
         const events = SessionEventLog.list(args.sessionID)
         const timeline = SessionEventLog.projectTimeline(events)
         if (args.json) {

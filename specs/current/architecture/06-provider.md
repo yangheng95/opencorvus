@@ -215,13 +215,14 @@ Part metadata不改写，其他协议沿其普通文本交接合同，不增加�
 未覆盖输入及source parent之后的新/排队输入仍在交接之后。普通执行与重复摘要共用这个投影，
 不能将同一已折叠要求重新呈现成新的用户命令。覆盖取自既有parent/tail和规范顺序，不用墙钟猜测。
 
-当前普通自动压力和Provider确认overflow直接进入既有可见流式摘要与retry围栏，
-不在压力附近回头缩写已经发送的历史Tool/result，保持追加的KV缓存前缀。
+当前普通自动压力和Provider确认overflow在90%预算线进入既有可见流式摘要与retry围栏；
+在跨越68%软水位（`SessionObservationMicroCompactor.TRIGGER_RATIO = 0.68`）且冷区可释放只读观察字符数达到阈值（`>= 6,000`字符）时，
+`src/session/observation-micro-compaction.ts` 执行**水位线锁存的观察微压缩（Watermark-Latched Observation Micro-Compaction）**：
+绝不在每步动态漂移裁剪位置，而是保护最近至少2个用户轮次与近期保留尾段，一次性在 `SessionEventLog` 追加一条不可变 `session_control`（`control_kind: "observation_micro_compaction"`）水位事实（不改写不可变的 `ToolPartOutcomeTable`），并在 `SessionLoop` 输入投影与 `Session.messages` 读取时确定性挂载 `ToolContextPruning.Receipt`（仅限工作区只读观察型工具，排除 `skill`/`mission_skill`/`todo`/`capability_search` 等活跃指令工具），使后续直至下次水位跨越前的所有步骤共享同一恒定新前缀。
 若有效摘要保留的明确尾段仍使当前完整请求超预算，允许现有重复范围选择一次覆盖该摘要与
-尚未覆盖的整个尾段；它不是新增历史事实或恢复旧剪枝writer。旧控制恢复仍绑定原summary，
+尚未覆盖的整个尾段。旧控制恢复仍绑定原summary，
 新压力控制须在该checkpoint之后以规范Session事件seq产生；覆盖完成后不因同一旧尾段重放摘要。
-所有合法Session kind、续聊与恢复共享该决策；`compaction.prune`、`compaction.tool_result`
-和新历史剪枝writer已删除。生产结果的有界预览与完整原件沿现有工具产出路径确定。
+所有合法Session kind、续聊与恢复共享该决策；旧逐轮无锁存的 `compaction.prune` / `compaction.tool_result` 配置项保持下线。生产结果的有界预览与完整原件沿现有工具产出路径确定。
 版本16已有不可变receipt仍按首次接受的策略只读重放，一个结果的文本块共用其Unicode码点预算，
 非文本、调用身份、顺序和错误类型保持。回执计数属于当时路由的实际文本量；模型切换沿该策略
 处理新路由表示，不将媒体能力变化误报为原件损坏。页面对这些存量事实显示原工具卡的真实
@@ -803,3 +804,5 @@ null placeholders still use the existing original-root materialization, and
 canonical Tool/StructuredOutput validation remains authoritative. This changes
 only the Provider expression of that proven subset, with no alternate Tool ABI,
 execution path, persistent format or claim of arbitrary Provider schema support.
+
+Inline multi-step Thinking-Mode Chain-of-Thought (CoT) and tool-call signature continuity (`src/runtime/tool-pipeline.ts`, `src/session/processor.ts`, `src/provider/vendor-messages.ts`): `SessionProcessor` collects completed `reasoning` parts (including `providerMetadata` such as Anthropic cryptographic `signature`) and `text` parts per inline step alongside `tool-call` `providerMetadata` (such as Google Gemini `thoughtSignature`), and `buildFollowUpToolStepMessages` projects them into `providerOptions` on `reasoning`, `tool-call`, and `tool-result` `ModelMessage` parts in the exact structural order produced by `Message.toModelProjection` / `convertToModelMessages`. This guarantees both Thinking-Mode protocol validity (DeepSeek `reasoning_content` on every tool-calling assistant turn, Anthropic `thinking` + `signature` before `tool_use`, Gemini `thoughtSignature`) and 100% byte-for-byte KV-cache prefix identity between inline Step 2+ and subsequent turns reloaded from SQLite. `interleavedReasoning` in `vendor-messages.ts` extracts `reasoning_content` / `reasoning_details` for models declaring `interleaved` (including `interleaved: true` on `@ai-sdk/openai-compatible`) whenever reasoning parts, existing reasoning metadata, or tool calls are present, without injecting empty reasoning fields onto plain text-only assistant messages.
