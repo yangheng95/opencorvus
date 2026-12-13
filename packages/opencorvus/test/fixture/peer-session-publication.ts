@@ -2,6 +2,7 @@ import { Identifier } from "@/id/id"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
+import { SessionInbox } from "@/session/inbox"
 import { Database } from "@/storage/db"
 import { Bus } from "@/bus"
 import { taskIDForSession } from "@/engine/task-session-lineage"
@@ -19,7 +20,17 @@ try {
       ensureTaskMessageProtocolBridge()
       const session = await Session.get(sessionID)
       if (session.projectID !== Instance.project.id) throw new Error("Unexpected Session owner")
-      if (operation === "send") {
+      if (operation === "enqueue") {
+        SessionInbox.enqueue({ sessionID, requestID: messageID, parts: [{ type: "text", text: "First request" }] })
+      } else if (operation === "reorder") {
+        const first = SessionInbox.view(sessionID).nextTurn.find((entry) => entry.requestID === messageID)
+        if (!first) throw new Error("Missing first request")
+        SessionInbox.edit({ sessionID, itemID: first.id, text: "Revised request" })
+        const second = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "Urgent request" }] })
+        SessionInbox.move({ sessionID, itemID: second.item.id, toIndex: 0 })
+      } else if (operation === "clear") {
+        SessionInbox.clear({ sessionID })
+      } else if (operation === "send") {
         await Session.persistMessage({
           info: {
             id: messageID, sessionID, role: "user", author: "user", agent: "work",

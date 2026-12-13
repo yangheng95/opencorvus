@@ -59,7 +59,7 @@ function eventReader(response: Response) {
 }
 
 async function publishFromPeer(
-  directory: string, sessionID: string, messageID: string, operation: "send" | "accept" | "settle",
+  directory: string, sessionID: string, messageID: string, operation: "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear",
 ) {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!root) throw new Error("The repository test runtime is required")
@@ -129,6 +129,52 @@ test("active Task replay directs a reader to the committed peer input for the se
         }
       } finally {
         abort.abort()
+        await events.close()
+      }
+    },
+  })
+}, 60_000)
+
+test("a peer's inbox edits reach an open Session stream before message admission", async () => {
+  await using project = await memoryProject("peer-inbox")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      ensureSessionProtocolBridge()
+      const { id } = await createRightSidebarConversationSession("work")
+      const requestID = Identifier.ascending("message")
+      const subscribe = async () => eventReader(await Server.App().request(`/session/${id}/events`, {
+        headers: { "x-opencorvus-directory": project.path },
+      }))
+      const events = await subscribe()
+      try {
+        const initial = (await events.next("session.connected")).payload.conversationSnapshot.inbox
+        expect(initial).toMatchObject({ sessionID: id, revision: 0, nextTurn: [] })
+        await publishFromPeer(project.path, id, requestID, "enqueue")
+        const first = (await events.next("session.inbox.updated")).payload.view
+        expect(first).toMatchObject({
+          sessionID: id, revision: 1, parked: true, nextTurn: [{ requestID, textPreview: "First request" }],
+        })
+        await publishFromPeer(project.path, id, requestID, "reorder")
+        let current = first
+        while (current.revision < 4) current = (await events.next("session.inbox.updated")).payload.view
+        expect(current).toMatchObject({
+          sessionID: id, revision: 4, parked: true,
+          nextTurn: [{ textPreview: "Urgent request" }, { id: first.nextTurn[0].id, textPreview: "Revised request" }],
+        })
+        const reconnected = await subscribe()
+        try {
+          expect((await reconnected.next("session.connected")).payload.conversationSnapshot.inbox).toEqual(current)
+          await publishFromPeer(project.path, id, requestID, "clear")
+          for (const stream of [events, reconnected]) {
+            expect((await stream.next("session.inbox.updated")).payload.view).toMatchObject({
+              sessionID: id, revision: 5, nextTurn: [], parked: false,
+            })
+          }
+        } finally {
+          await reconnected.close()
+        }
+      } finally {
         await events.close()
       }
     },

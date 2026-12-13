@@ -58,6 +58,7 @@ import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { appendConversationLiveEvent } from "@/protocol/conversation-live-buffer"
 import {
   enrichStandaloneSessionTranscript,
+  mirrorSessionBusEvent,
   standalonePendingPermission,
   standaloneQuestionSnapshot,
 } from "@/protocol/session-mirror"
@@ -1359,6 +1360,7 @@ export const SessionRoutes = lazy(() =>
             return writes
           }
           const sessionTreeIDs = new Set([sessionID])
+          let inboxRevision: number | undefined
           const receiveProtocolEvent = bind((event: Parameters<typeof protocolSessionEvent>[0]) => {
             if (
               !includeSessionTreeEvent(
@@ -1372,6 +1374,12 @@ export const SessionRoutes = lazy(() =>
             )
               return
             if (conversationTransportEventDisposition(event.type, event.payload) === "omit") return
+            if (event.sessionID === sessionID && event.type === SessionInbox.Event.Updated.type) {
+              const view = event.payload?.view
+              if (view && typeof view === "object" && "revision" in view && typeof view.revision === "number") {
+                inboxRevision = Math.max(inboxRevision ?? 0, view.revision)
+              }
+            }
             if (bufferingProtocolEvents) {
               if (seenProtocolEventIDs.has(event.id)) return
               seenProtocolEventIDs.add(event.id)
@@ -1421,6 +1429,7 @@ export const SessionRoutes = lazy(() =>
               )
               if (initial) SessionInbox.recoverDeadOwnerClaim(sessionID)
               const inbox = SessionInbox.view(sessionID)
+              inboxRevision = inbox.revision
               const conversationSnapshot = {
                 changes,
                 transcript: projectConversationTransportTranscript(connectionConversation.transcript),
@@ -1492,6 +1501,15 @@ export const SessionRoutes = lazy(() =>
                 { sessionTreeIDs, selectedSessionID: sessionID, projectID: session.projectID },
                 { sessionID: candidate },
               ),
+              onExternalCommit: bind(() => {
+                // Pending inputs have no Message/Part receipt. Mirror just the
+                // committed inbox projection through the normal live buffer.
+                if (closed || inboxRevision === undefined) return
+                const properties = SessionInbox.updateAfter(sessionID, inboxRevision)
+                if (!properties) return
+                inboxRevision = properties.view.revision
+                void mirrorSessionBusEvent({ type: SessionInbox.Event.Updated.type, properties }, sessionID).catch(fail)
+              }),
               onWake: bind(() => {
                 if (closed) return
                 if (refreshing) dirty = true

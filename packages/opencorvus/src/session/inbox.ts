@@ -5,7 +5,7 @@ import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
-import { Database, and, asc, eq } from "@/storage/db"
+import { Database, and, asc, desc, eq } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import {
   SessionInboxEventTable,
@@ -535,7 +535,19 @@ export namespace SessionInbox {
 
   export function view(sessionID: string, options?: { activeExecution?: boolean }): View {
     const active = options?.activeExecution ?? isSessionActive(sessionID)
-    return Database.use((db) => buildViewInTransaction(db, loadStateInTransaction(db, sessionID), active))
+    // Items and events must belong to the same snapshot when a peer enqueues
+    // between the two reads. Otherwise the cursor can skip the new item.
+    return Database.transaction((db) => buildViewInTransaction(db, loadStateInTransaction(db, sessionID), active))
+  }
+
+  /** External commits include unrelated projects. Inspect only the indexed
+   * tail before loading any queue contents or observing a prompt owner. */
+  export function updateAfter(sessionID: string, revision: number) {
+    const events = SessionInboxEventTable
+    const latest = Database.use((db) => db.select({ seq: events.seq })
+      .from(events).where(eq(events.session_id, sessionID)).orderBy(desc(events.seq)).limit(1).get())
+    if (!latest || latest.seq <= revision) return
+    return { sessionID, view: view(sessionID), updatedAt: Date.now() }
   }
 
   export function hasPending(sessionID: string): boolean {
