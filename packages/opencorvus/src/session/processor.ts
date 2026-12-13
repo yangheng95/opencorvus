@@ -474,6 +474,8 @@ export namespace SessionProcessor {
     sessionID: string
     model: Provider.Model
     abort: AbortSignal
+    /** Set when execution cancellation also includes a narrower lifetime than the prompt. */
+    promptGenerationOwner?: AbortSignal
     /** Final host classification performed after all streamed Parts settle but
      * before the one immutable assistant completion write. */
     beforeAssistantCompletion?: (message: Message.Assistant) => void | Promise<void>
@@ -500,6 +502,7 @@ export namespace SessionProcessor {
     /** Standalone processors own their state. SessionLoop passes the same state across steps. */
     toolLoop?: ToolLoopState
   }) {
+    const statusOwner = { promptGenerationOwner: input.promptGenerationOwner ?? input.abort }
     const toolLoop = input.toolLoop ?? createToolLoopState(input.sessionID)
     if (toolLoop.sessionID !== input.sessionID) throw new Error("Tool loop belongs to another session")
     const toolcalls: Record<string, Message.ToolPart> = {}
@@ -1419,11 +1422,7 @@ export namespace SessionProcessor {
                       switch (value.type) {
                         case "start":
                           observation.reject("control")
-                          SessionStatus.set(
-                            input.sessionID,
-                            { type: "streaming" },
-                            { promptGenerationOwner: input.abort },
-                          )
+                          SessionStatus.set(input.sessionID, { type: "streaming" }, statusOwner)
                           break
 
                         case "reasoning-start":
@@ -1943,7 +1942,7 @@ export namespace SessionProcessor {
                         message: `${event.cls}: backoff ${event.backoffMs}ms; last heartbeat ${lastHeartbeat}`,
                         next: event.ts + event.backoffMs,
                       },
-                      { promptGenerationOwner: input.abort },
+                      statusOwner,
                     )
                     return
                   }
@@ -2206,7 +2205,7 @@ export namespace SessionProcessor {
                       message: `${midStreamTransientResume.cls}: preserving completed tool results and continuing after ${midStreamTransientResume.backoffMs}ms`,
                       next: Date.now() + midStreamTransientResume.backoffMs,
                     },
-                    { promptGenerationOwner: input.abort },
+                    statusOwner,
                   )
                   await sleepAbortable(midStreamTransientResume.backoffMs, input.abort)
                   if (!input.abort.aborted) {
@@ -2249,11 +2248,11 @@ export namespace SessionProcessor {
               if (convergenceError) {
                 convergenceFailure = convergenceError.evidence
                 input.assistantMessage.convergenceFailure = convergenceFailure
-                SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
+                SessionStatus.set(input.sessionID, { type: "idle" }, statusOwner)
               } else if (Message.ContextOverflowError.isInstance(error)) {
                 needsCompaction = true
               } else {
-                SessionStatus.set(input.sessionID, { type: "idle" }, { promptGenerationOwner: input.abort })
+                SessionStatus.set(input.sessionID, { type: "idle" }, statusOwner)
               }
             }
           }

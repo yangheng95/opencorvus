@@ -1281,6 +1281,7 @@ export namespace SessionCompaction {
     messages: Message.WithParts[]
     sessionID: string
     abort: AbortSignal
+    leaseSignal?: AbortSignal
     auto: boolean
     overflow?: boolean
     focus?: string
@@ -1401,11 +1402,14 @@ export namespace SessionCompaction {
       },
     })) as Message.Assistant
 
+    // Losing the control lease cancels work without transferring prompt ownership.
+    const abort = input.leaseSignal ? AbortSignal.any([input.abort, input.leaseSignal]) : input.abort
     const processor = SessionProcessor.create({
       assistantMessage: msg,
       sessionID: input.sessionID,
       model,
-      abort: input.abort,
+      abort,
+      promptGenerationOwner: input.abort,
       beforeAssistantCompletion: async (assistant) => {
         if (assistant.error) {
           assistant.summary = false
@@ -1576,7 +1580,7 @@ export namespace SessionCompaction {
             user: userMessage,
             agentID: agent.name,
             agent: runtimeAgent,
-            abort: input.abort,
+            abort,
             sessionID: input.sessionID,
             model,
           })
@@ -1607,7 +1611,7 @@ export namespace SessionCompaction {
       user: userMessage,
       agentID: agent.name,
       agent: runtimeAgent,
-      abort: input.abort,
+      abort,
       sessionID: input.sessionID,
       tools: useSamePrefixRequest && prefixContext ? prefixContext.tools : {},
       ...(useSamePrefixRequest && prefixContext && Object.keys(prefixContext.tools).length > 0

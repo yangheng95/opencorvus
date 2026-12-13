@@ -1825,7 +1825,8 @@ export namespace SessionLoop {
                       SessionCompaction.process({
                         messages: await Message.filterCompacted(MessageStore.stream(sessionID)),
                         parentID: sourceUserMessageID,
-                        abort: AbortSignal.any([abort, leaseSignal]),
+                        abort,
+                        leaseSignal,
                         sessionID,
                         auto: compactionControl.kind === "compaction_request",
                         overflow: compactionControl.payload.overflow === true,

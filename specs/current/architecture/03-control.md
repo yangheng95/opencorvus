@@ -148,6 +148,14 @@ original lifecycle. A typed fence rejection without a physical cancellation
 receipt retains its typed cancellation authority; current post-cleanup status
 does not reconstruct what was active when cancellation began.
 
+Compaction runs under the current Prompt owner. The provider stream and
+intermediate summaries stop on either Prompt cancellation or loss of the
+control lease. Lifecycle writes use the original Prompt generation identity
+even when execution uses a combined cancellation signal. A manual summary
+can reuse a settled input and still publishes streaming and settlement for
+that execution. Observers read current activity through the existing lifecycle
+projection.
+
 A standalone Session shell owns the same physical Prompt lifecycle. Once its
 process, output and progress have settled, an execution without attached Prompt
 callbacks awaits `SessionPromptState.finish` with its captured AbortSignal and

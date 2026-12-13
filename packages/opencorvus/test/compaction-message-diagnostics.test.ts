@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import { Bus } from "@/bus"
+import { resolveSessionActivityStatus } from "@/session/lifecycle"
+import { SessionStatus } from "@/session/status"
 import { SessionCompaction } from "@/session/compaction"
 import { Message } from "@/session/message"
 import { Session } from "@/session"
@@ -217,13 +220,29 @@ test("single-step streamed compaction receives inline Message diagnostics across
           if (round === 3) session = await Session.fork({ sessionID: session.id, purpose: "side-chat" })
           const source = await user(`Retain the diagnostic evidence. Round ${round}.`)
           Database.close()
+          // A manual summary can reuse an input whose reply has already settled.
+          SessionStatus.beginExecutionOccurrence(session.id, source.id)
+          await SessionStatus.set(session.id, { type: "idle" }, { inputMessageID: source.id })
           const control = await SessionCompaction.create({ sessionID: session.id, source, auto: false, model: target })
+          const lifecycle: Array<{ input: string; status: string; activity: string }> = []
+          const unsubscribe = Bus.subscribe(SessionStatus.Event.Status, ({ properties }) => {
+            if (properties.sessionID !== session.id) return
+            lifecycle.push({
+              input: properties.inputMessageID,
+              status: properties.status.type,
+              activity: resolveSessionActivityStatus(session.id),
+            })
+          })
           const summary = await SessionLoop.loop({
             sessionID: session.id,
             result_mode: "summary",
             summary_source_message_id: source.id,
             summary_control_id: control.id,
-          })
+          }).finally(unsubscribe)
+          expect(lifecycle).toEqual([
+            { input: source.id, status: "streaming", activity: "active" },
+            { input: source.id, status: "idle", activity: "idle" },
+          ])
           expect(summary.info).toMatchObject({ role: "assistant", author: "compaction", summary: true, finish: "stop" })
           expect(SessionControl.get(control.id)).toMatchObject({
             status: "consumed",
