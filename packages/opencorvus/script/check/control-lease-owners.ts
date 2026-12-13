@@ -125,7 +125,7 @@ const DECLARED_OWNERS: Record<string, Declaration> = {
     targets: ["session_control"],
     sites: 1,
     release:
-      "SessionControl.settle releases with the terminal event and when it finds the control already settled; a renewal failure hands ownership back.",
+      "SessionControl.settle releases with the terminal event or an existing settlement. Renewal failure hands ownership back. SessionPromptOwner.releaseDeadInTransaction retires leases of the exact dead Prompt generation.",
   },
   "session/deletion-cleanup.ts": {
     targets: ["session_deletion"],

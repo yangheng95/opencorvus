@@ -290,9 +290,11 @@ export namespace SessionLoop {
   async function executeCompactionControl(input: {
     control: SessionControl.Record
     sessionID: string
+    ownerGeneration: string
     run: (leaseSignal: AbortSignal) => Promise<SessionCompaction.ProcessResult>
   }): Promise<"continue" | "stop" | { status: "leased"; expiresAt: number }> {
-    const ownerOccurrenceID = Identifier.ascending("call")
+    // A control attempt has its own lease ID. Its physical owner is this Prompt generation.
+    const ownerOccurrenceID = input.ownerGeneration
     const leaseMilliseconds = 120_000
     const acquired = acquireControlLease({
       target: "session_control",
@@ -2000,9 +2002,13 @@ export namespace SessionLoop {
                     }
                     return { kind: "continue" }
                   }
+                  if (!ownerGeneration || state(directory)[sessionID]?.abort.signal !== abort) {
+                    throw new SessionPromptLoopFinishedError(sessionID)
+                  }
                   const result = await executeCompactionControl({
                     control: compactionControl,
                     sessionID,
+                    ownerGeneration,
                     run: async (leaseSignal) =>
                       SessionCompaction.process({
                         messages: await Message.filterCompacted(MessageStore.stream(sessionID)),
@@ -2432,7 +2438,8 @@ export namespace SessionLoop {
     failedAcceptedInputBatch,
     consumeCompletedCompactionControl,
     completedCompactionControlDisposition,
-    executeCompactionControl,
+    executeCompactionControl: (input: Omit<Parameters<typeof executeCompactionControl>[0], "ownerGeneration">) =>
+      executeCompactionControl({ ...input, ownerGeneration: Identifier.ascending("call") }),
     isSettledReplyToUserMessage,
     projectMemoryContext,
     providerInputProjection,

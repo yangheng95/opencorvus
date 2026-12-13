@@ -128,6 +128,12 @@ function facts(item: (typeof cases)[number]) {
 function controls(sessionID: string) {
   return read((db) => ({
     records: db.query<Row, [string]>("SELECT * FROM session_control_record WHERE session_id=?").all(sessionID),
+    leases: db
+      .query<Row, [string]>(
+        `SELECT l.* FROM engine_control_activation_lease l JOIN session_control_record c ON l.target_id=c.id
+         WHERE l.target='session_control' AND c.session_id=? ORDER BY l.time_activated,l.id`,
+      )
+      .all(sessionID),
     events: db
       .query<
         Row,
@@ -660,18 +666,23 @@ try {
   })
   if (ownerKind === "task" && cut === "after-checkpoint")
     assert.deepEqual(await Promise.all(cases.map((item) => item.summaryRequest)), [true, true])
+  const originalControls = cases.map((item) => controls(item.sessionID))
   before.forEach((snapshot, index) => {
     const item = cases[index]!
     assert.equal(
       snapshot.promptOwners.find((owner) => owner.session_id === item.sessionID)?.owner_pid,
       backend.child.pid,
     )
-    const controlFacts = controls(item.sessionID)
+    const controlFacts = originalControls[index]!
     const control = controlFacts.records
       .filter((record) => record.kind === "compaction_request")
       .toSorted((a, b) => a.time_created - b.time_created || a.id.localeCompare(b.id))
       .at(-1)!
     assert(control, "A real compaction control owns the cut boundary")
+    const lease = controlFacts.leases.findLast((row) => row.target_id === control.id)
+    assert(lease, "The checkpoint has a physical control lease")
+    const owner = snapshot.promptOwners.find((row) => row.session_id === item.sessionID)
+    assert.equal(lease.owner_occurrence_id, owner?.generation)
     const terminal = controlFacts.events
       .filter((event) => event.control_id === control.id && ["consumed", "failed"].includes(event.kind))
       .at(-1)
@@ -696,10 +707,7 @@ try {
     }
   })
   await save("before-facts.json", before)
-  await save(
-    "before-controls.json",
-    cases.map((item) => controls(item.sessionID)),
-  )
+  await save("before-controls.json", originalControls)
   cutStarted = true
   backend.child.kill("SIGKILL")
   await backend.child.exited
@@ -759,6 +767,25 @@ try {
     const marker = current.parts.findLast((part) => part.data.type === "compaction")!
     assert(marker, "Recovered history owns a completed checkpoint")
     const item = cases[index]!
+    if (cut === "during-compaction") {
+      const original = originalControls[index]!.leases.at(-1)!
+      const recovered = controls(item.sessionID)
+      const attempts = recovered.leases.filter((lease) => lease.target_id === original.target_id)
+      const previous = attempts.find((lease) => lease.id === original.id)!
+      const successor = attempts.at(-1)!
+      assert(previous.expires_at < original.expires_at, "Recovery retires the abandoned lease before its deadline")
+      assert(
+        successor.time_activated >= previous.expires_at && successor.time_activated < original.expires_at,
+        "The next process resumes the same control before the abandoned lease deadline",
+      )
+      assert.deepEqual(
+        recovered.events
+          .filter((event) => event.control_id === original.target_id && ["consumed", "failed"].includes(event.kind))
+          .map((event) => event.kind),
+        ["consumed"],
+      )
+      await save(`${item.name}-recovered-controls.json`, recovered)
+    }
     const checkpoint = await CompactionPolicyCase.checkCheckpoint(item.sessionID, marker.message_id)
     const original = old.parts.find((part) =>
       part.data.type === "text" && part.data.text === item.correctionText &&

@@ -769,8 +769,11 @@ tool instance、callback 与 Promise 仍只属于当前进程。`session_prompt_
 观察 durable user Message、runtime wake 与 `session_control_record`。普通待机还必须查询同一 Session
 尚有 `pendingDelivery` 的输入；执行中入队的消息可能早于该 Turn 的最终 assistant，不能仅凭最终
 assistant 的 timeline cursor 跳过它。该检查只唤醒现有循环，由原有原子 acceptance 消费输入；
-等待精确 compaction lease 的分支仍遵循该控制的唤醒/到期边界。进程内事件只用于
-降低唤醒延迟。
+手动与自动压缩的 session_control 租约使用当前会话的 Prompt generation 作为执行者，
+每次尝试仍有独立租约编号。普通接管与 Mission 恢复在确认原物理进程死亡或进程号已复用后，
+在同一事务中复核完整所有权，并随旧所有权一起释放同一会话、同一轮次的当前压缩租约。
+控制的执行结果由原有终态事件决定。后继可复用已完成的检查点或重新处理待执行控制。
+其他仍有效的租约继续遵循精确控制的唤醒或到期边界。进程内事件只用于降低唤醒延迟。
 恢复中的 Turn 即使失去原调用方的回调，已经接收的输入仍属于当前轮次。
 分区同时依据当前批次和已连接的答复目标，在轮次边界释放排队输入。
 接纳批次按原可见时间线合并本次释放的排队输入和最新 assistant 之后的全部 user 输入；

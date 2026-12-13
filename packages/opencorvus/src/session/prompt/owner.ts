@@ -1,8 +1,10 @@
+import { releaseControlLeaseInTransaction } from "@/engine/control-lease"
+import { EngineControlActivationLeaseTable } from "@/engine/engine.sql"
 import { Identifier } from "@/id/id"
 import { currentRuntimeProcessOccurrence, observeRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
-import { Database, and, desc, eq, sql } from "@/storage/db"
+import { Database, and, desc, eq, gt, inArray, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
-import { MessageTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
+import { MessageTable, SessionControlRecordTable, SessionPromptOwnerTable, SessionTable } from "../session.sql"
 import { MissionProcessRecoveryWakeReason } from "../mission-process-recovery-schema"
 import { assertSessionDeletionAdmissionInTransaction } from "../deletion-cleanup"
 
@@ -165,6 +167,33 @@ export namespace SessionPromptOwner {
       .get()
     if (removed?.sessionID !== expected.session_id) {
       throw new Error(`Session ${expected.session_id} Prompt owner ${current.generation} changed during recovery claim`)
+    }
+    // The same death proof retires this generation's interrupted summary attempts.
+    // Keep the controls pending so the successor can reuse a checkpoint or retry.
+    const now = Date.now()
+    const lease = EngineControlActivationLeaseTable
+    const control = SessionControlRecordTable
+    const owned = db
+      .select({ leaseID: lease.id, targetID: control.id })
+      .from(control)
+      .innerJoin(lease, eq(lease.target_id, control.id))
+      .where(
+        and(
+          eq(control.session_id, current.session_id),
+          inArray(control.kind, ["manual_summarize", "compaction_request"]),
+          eq(lease.target, "session_control"),
+          eq(lease.owner_occurrence_id, current.generation),
+          gt(lease.expires_at, now),
+        ),
+      )
+      .all()
+    for (const attempt of owned) {
+      releaseControlLeaseInTransaction(db, {
+        ...attempt,
+        target: "session_control",
+        ownerOccurrenceID: current.generation,
+        now,
+      })
     }
     return current
   }
@@ -338,13 +367,15 @@ export namespace SessionPromptOwner {
           }
         }
 
-        if (prior) {
+        if (priorObservation?.observation === "dead_or_reused") {
+          releaseDeadInTransaction(db, { observed: priorObservation })
+        } else if (prior) {
           const sameProcess =
             prior.owner_pid === owner.pid &&
             prior.owner_process_instance_id === owner.processInstanceID &&
             prior.owner_occurrence_id === owner.occurrenceID
           const observed = priorObservation!.observation
-          if (!sameProcess && observed !== "dead_or_reused") {
+          if (!sameProcess) {
             return { acquired: false as const, authority: prior, observation: observed }
           }
           db.delete(SessionPromptOwnerTable)
