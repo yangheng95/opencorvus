@@ -123,7 +123,7 @@ export namespace SessionProcessor {
   }
 
   export type RepeatedToolCallDecision = {
-    action: "allow" | "soft_warn" | "hard_break"
+    action: "allow" | "advisory_allow" | "soft_warn" | "hard_break"
     count: number
     cycleLength: number
     sameStepCount: number
@@ -131,7 +131,11 @@ export namespace SessionProcessor {
     hardThreshold: number
     liveProcessPoll: boolean
     message?: string
-    recordCompletion?: (result: ReturnType<typeof normalizeToolResult>, completedAt?: number) => void
+    recordCompletion?: (
+      result: ReturnType<typeof normalizeToolResult>,
+      completedAt?: number,
+    ) => string | undefined
+    recordFailure?: (error: unknown, settledAt?: number) => string | undefined
     recordSettlementTime?: (settledAt?: number) => void
   }
 
@@ -170,7 +174,7 @@ export namespace SessionProcessor {
     stepKey?: string,
     inputMessageID?: string,
     progressKey?: string,
-  ): RepeatedToolCallObservation & { sameStepCount: number; record: CallRecord } {
+  ): RepeatedToolCallObservation & { sameStepCount: number; record: CallRecord; previousCycleRecord?: CallRecord } {
     // Preserve JSON wire semantics for omitted optional fields. Canonicalize
     // object keys without retaining potentially large tool inputs in history.
     const signature = canonicalDigestSource("repeat-tool-call",
@@ -215,7 +219,10 @@ export namespace SessionProcessor {
       }
     }
 
-    return { count, cycleLength, sameStepCount, record }
+    const previousCycleRecord =
+      count > 1 && entries.length - 1 - cycleLength >= 0 ? entries[entries.length - 1 - cycleLength] : undefined
+
+    return { count, cycleLength, sameStepCount, record, previousCycleRecord }
   }
 
   function observeRepeatedToolCallDetail(
@@ -252,6 +259,16 @@ export namespace SessionProcessor {
     }
   }
 
+  function defaultComparisonOutput(result: ReturnType<typeof normalizeToolResult>): string {
+    const text = result.output ?? ""
+    return `len:${text.length}:${text.slice(0, 16_384)}`
+  }
+
+  function failureComparisonKey(error: unknown): string {
+    if (error instanceof Error) return `${error.name}:${error.message.slice(0, 4_096)}`
+    return `value:${String(error).slice(0, 4_096)}`
+  }
+
   function evaluateRepeatedToolCall(
     run: ToolLoopState,
     toolName: string,
@@ -267,7 +284,7 @@ export namespace SessionProcessor {
       input,
       tool,
     )
-    const { count, cycleLength, sameStepCount, record } = observeRepeatedToolCallRecord(
+    const { count, cycleLength, sameStepCount, record, previousCycleRecord } = observeRepeatedToolCallRecord(
       run,
       toolName,
       policy?.comparisonInput ?? input,
@@ -281,8 +298,8 @@ export namespace SessionProcessor {
       const message =
         policy?.hardBreakerMessage?.(count) ??
         (cycleLength === 1
-          ? `${toolName} was requested ${count} times in a row with equivalent execution arguments. This turn was stopped.`
-          : `A ${cycleLength}-call cycle ending with ${toolName} repeated ${count} times with equivalent execution arguments. This turn was stopped.`)
+          ? `${toolName} was requested ${count} times in a row with equivalent execution arguments and no observed progress. This turn was stopped.`
+          : `A ${cycleLength}-call cycle ending with ${toolName} repeated ${count} times with equivalent execution arguments and no observed progress. This turn was stopped.`)
       return {
         action: "hard_break",
         count,
@@ -296,7 +313,8 @@ export namespace SessionProcessor {
     }
 
     const sameStepDuplicate = stepKey !== undefined && sameStepCount >= DOOM_LOOP_THRESHOLD
-    if (count > softThreshold || sameStepDuplicate) {
+    const skipCrossStepSoft = count > softThreshold && (policy?.skipOnSoftWarn === true || liveProcessPoll)
+    if (sameStepDuplicate || skipCrossStepSoft) {
       const message =
         count > softThreshold && policy?.softWarningMessage
           ? policy.softWarningMessage(count)
@@ -322,15 +340,46 @@ export namespace SessionProcessor {
       }
     }
 
+    const advisoryMessage =
+      count > softThreshold
+        ? (policy?.softWarningMessage?.(count) ??
+          (cycleLength === 1
+            ? `${toolName} returned an unchanged result ${count} times in a row with equivalent execution arguments. ` +
+              `Reuse the result you already have, adjust your parameters, or try a different approach. ` +
+              `Continuing identical no-progress calls past ${hardThreshold} will stop this turn.`
+            : `A ${cycleLength}-call cycle ending with ${toolName} repeated ${count} times with unchanged results. ` +
+              `Use the results you already have or change your approach. ` +
+              `Continuing identical no-progress cycles past ${hardThreshold} will stop this turn.`))
+        : undefined
     const comparisonOutput = policy?.comparisonOutput
+    const allowDefaultOutputDiff = comparisonOutput !== null
+    const resolveAdvisoryIfUnchanged = () => {
+      if (!advisoryMessage) return undefined
+      const advanced =
+        record.resultKey !== undefined &&
+        previousCycleRecord?.resultKey !== undefined &&
+        record.resultKey !== previousCycleRecord.resultKey
+      return advanced ? undefined : advisoryMessage
+    }
     return {
-      action: "allow",
+      action: advisoryMessage ? "advisory_allow" : "allow",
+      ...(advisoryMessage ? { message: advisoryMessage } : {}),
       recordCompletion: (result, completedAt = Date.now()) => {
         record.at = Math.max(record.at, completedAt)
-        if (comparisonOutput) {
+        if (typeof comparisonOutput === "function") {
           const text = comparisonOutput(result)
-          if (text) record.resultKey = sha256Text("repeat-call-output", text)
+          if (text !== undefined) record.resultKey = sha256Text("repeat-call-output", text)
+        } else if (allowDefaultOutputDiff) {
+          record.resultKey = sha256Text("repeat-call-output", defaultComparisonOutput(result))
         }
+        return resolveAdvisoryIfUnchanged()
+      },
+      recordFailure: (error, settledAt = Date.now()) => {
+        record.at = Math.max(record.at, settledAt)
+        if (allowDefaultOutputDiff) {
+          record.resultKey = sha256Text("repeat-call-error", failureComparisonKey(error))
+        }
+        return resolveAdvisoryIfUnchanged()
       },
       recordSettlementTime: (settledAt = Date.now()) => {
         record.at = Math.max(record.at, settledAt)
@@ -2042,7 +2091,9 @@ export namespace SessionProcessor {
               })
               activeBatchMonitor = batchMonitor
               const completions = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordCompletion"]>>()
+              const failures = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordFailure"]>>()
               const settlements = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordSettlementTime"]>>()
+              const advisories = new Map<string, string>()
               let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
                 batchResult = await executeCollectedToolCalls({
@@ -2084,6 +2135,7 @@ export namespace SessionProcessor {
                       return { error: new RepeatedToolCallHardBreakerError(doomLoop.message!), fatal: true }
                     }
                     if (doomLoop.recordCompletion) completions.set(call, doomLoop.recordCompletion)
+                    if (doomLoop.recordFailure) failures.set(call, doomLoop.recordFailure)
                     if (doomLoop.recordSettlementTime) settlements.set(call, doomLoop.recordSettlementTime)
                     const mayMutate =
                       mcpAppToolLifecycles.has(call.toolName) || !isWorkspaceReadOnlyBuiltin(call.toolName, call.input)
@@ -2110,11 +2162,32 @@ export namespace SessionProcessor {
                       },
                       (partID) => trackCreatedPart(lastAttemptNumber, partID),
                     )
-                    completions.get(call)?.(output)
+                    const advisory = completions.get(call)?.(output)
+                    if (advisory) {
+                      log.warn("repeated identical tool call advisory", {
+                        sessionID: input.sessionID,
+                        tool: call.toolName,
+                        toolCallId: call.toolCallId,
+                      })
+                      advisories.set(call.toolCallId, advisory)
+                    }
                     applyToolResultControl(control)
                   },
                   onError: async (call, error) => {
-                    settlements.get(call)?.()
+                    const failureRecorder = failures.get(call)
+                    if (failureRecorder) {
+                      const advisory = failureRecorder(error)
+                      if (advisory) {
+                        log.warn("repeated identical tool call error advisory", {
+                          sessionID: input.sessionID,
+                          tool: call.toolName,
+                          toolCallId: call.toolCallId,
+                        })
+                        advisories.set(call.toolCallId, advisory)
+                      }
+                    } else {
+                      settlements.get(call)?.()
+                    }
                     await persistToolCallError({
                       toolCallId: call.toolCallId,
                       toolName: call.toolName,
@@ -2183,6 +2256,7 @@ export namespace SessionProcessor {
                 calls: batchCalls,
                 outcomes: batchResult.outcomes,
                 tools: streamInput.tools,
+                advisories: advisories.size > 0 ? advisories : undefined,
               })
               currentMessages = [...currentMessages, ...followUp]
             }

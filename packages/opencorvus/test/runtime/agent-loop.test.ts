@@ -330,9 +330,8 @@ describe("AgentLoop business-agnostic microkernel", () => {
     expect(predictiveCompactionAssistantID).toBe("msg_a_compact")
   })
 
-  test("executeStep fails fast with ToolSchemaBudgetError when tool definitions exceed budget ceiling", async () => {
+  test("executeStep lets provider decide on rough estimate without explicit cap, and enforces ToolSchemaBudgetError when explicit cap is configured", async () => {
     const msgs = [userMessage("msg_u_tools", "hello")]
-    let recordedErrorName: string | undefined
     const bloatedTools: Record<string, AITool> = {}
     for (let i = 0; i < 40; i++) {
       bloatedTools[`huge_${i}`] = tool({
@@ -345,13 +344,80 @@ describe("AgentLoop business-agnostic microkernel", () => {
       })
     }
 
-    const adapter: TurnLifecycleAdapter = {
+    // 1. Default (no explicit `compaction.max_context_tokens`): rough estimate advises but lets the provider decide.
+    let providerCalledWithoutCap = false
+    const passthroughAdapter: TurnLifecycleAdapter = {
       async resolveTurnConfig() {
         return {
           agentID: "build",
           maxSteps: 4,
           model: mockModel({ limit: { context: 8_000, input: 6_000, output: 1_000 } }),
           config: {} as Config.Info,
+        }
+      },
+      async beforeTurn() {
+        return {
+          assistantMessageID: "msg_a_schema_passthrough",
+          tools: bloatedTools,
+          async buildPrompt() {
+            return {
+              system: ["short system"],
+              systemLabels: ["base"],
+              modelMessages: [{ role: "user", content: "hello" }] as ModelMessage[],
+            }
+          },
+          async executeProviderStep({ beforeRequest, system, modelMessages, tools }) {
+            const allowed = await beforeRequest({
+              system,
+              messages: modelMessages,
+              tools,
+              capacityTokens: 6_000,
+              maxOutputTokens: 1_000,
+            })
+            expect(allowed).toBe(true)
+            providerCalledWithoutCap = true
+            return { disposition: "stop" }
+          },
+          async readPostStepMessages() {
+            return msgs
+          },
+          async stopWithBudgetError() {
+            throw new Error("must not hard-fail locally without an explicit max_context_tokens cap")
+          },
+          async onPredictiveCompaction() {
+            throw new Error("must not compact when tool schemas alone exceed budget")
+          },
+          async onReactiveCompaction() {},
+          async onReactiveBudgetOverflow() {},
+        }
+      },
+    }
+
+    const { lastUser, lastFinished } = collectLoopState(msgs)
+    const passthroughOutcome = await AgentLoop.executeStep(
+      {
+        step: 1,
+        sessionID: "ses_agent_loop_test",
+        msgs,
+        lastUser,
+        lastFinished,
+        acceptedInputMessageIDs: ["msg_u_tools"],
+        abort: new AbortController().signal,
+      },
+      passthroughAdapter,
+    )
+    expect(passthroughOutcome).toBe("stop")
+    expect(providerCalledWithoutCap).toBe(true)
+
+    // 2. Explicit `compaction.max_context_tokens`: fails fast with ToolSchemaBudgetError to honor operator cap.
+    let recordedErrorName: string | undefined
+    const cappedAdapter: TurnLifecycleAdapter = {
+      async resolveTurnConfig() {
+        return {
+          agentID: "build",
+          maxSteps: 4,
+          model: mockModel({ limit: { context: 8_000, input: 6_000, output: 1_000 } }),
+          config: { compaction: { max_context_tokens: 6_000 } } as Config.Info,
         }
       },
       async beforeTurn() {
@@ -366,7 +432,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
             }
           },
           async executeProviderStep() {
-            throw new Error("provider must not be called on tool schema budget failure")
+            throw new Error("provider must not be called when explicit max_context_tokens budget fails")
           },
           async readPostStepMessages() {
             return msgs
@@ -383,7 +449,6 @@ describe("AgentLoop business-agnostic microkernel", () => {
       },
     }
 
-    const { lastUser, lastFinished } = collectLoopState(msgs)
     const outcome = await AgentLoop.executeStep(
       {
         step: 1,
@@ -394,7 +459,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
         acceptedInputMessageIDs: ["msg_u_tools"],
         abort: new AbortController().signal,
       },
-      withPreparedRequest(adapter),
+      withPreparedRequest(cappedAdapter),
     )
 
     expect(outcome).toBe("stop")

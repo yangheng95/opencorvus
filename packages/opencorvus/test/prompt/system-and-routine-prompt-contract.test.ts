@@ -19,11 +19,10 @@ describe("System prompt and routine tool prompt contracts", () => {
   test("universal system prompt declares target-repo conventions and unified file tool guidance", () => {
     const headings = PROMPT_SYSTEM.split("\n").filter((line) => line.startsWith("# "))
     expect(headings).toEqual([
-      "# Current external evidence",
-      "# Autonomy",
+      "# External evidence",
+      "# Autonomy and scope",
       "# Tone and style",
       "# Professional objectivity",
-      "# Proactiveness",
       "# Task management",
       "# Doing tasks",
       "# Following conventions",
@@ -41,6 +40,7 @@ describe("System prompt and routine tool prompt contracts", () => {
     expect(PROMPT_SYSTEM).toContain(
       "Use the available file tools instead of shell commands for file operations (`read` instead of `cat`/`head`/`tail`, and the available file-editing/patching or write tools instead of `sed`/`awk`/heredocs).",
     )
+    expect(PROMPT_SYSTEM).toContain('isolation: "worktree"')
   })
 
   test("PromptCatalog exposes the universal system prompt as the core_header default", async () => {

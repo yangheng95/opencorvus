@@ -147,6 +147,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     if (progressKey === undefined) return
     return {
       progressKey,
+      comparisonOutput: null,
       softThreshold: LIVE_PROCESS_POLL_SOFT_THRESHOLD,
       hardThreshold: LIVE_PROCESS_POLL_HARD_THRESHOLD,
       liveProcessPoll: true,

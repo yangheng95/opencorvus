@@ -69,11 +69,24 @@ export type ToolRepeatCallPolicy = Readonly<{
   comparisonInput?: Readonly<Record<string, unknown>>
   /** Observable progress of the resource, independent of elapsed time. */
   progressKey?: string
-  /** Select complete, meaningful output for comparison without presentation metadata. */
-  comparisonOutput?: (result: {
-    readonly output: string
-    readonly metadata: Readonly<Record<string, unknown>>
-  }) => string | undefined
+  /**
+   * Select complete, meaningful output for comparison without presentation metadata.
+   * Omit to use the runtime's default normalized output fingerprint; pass `null` to
+   * explicitly disable raw-output diffing (e.g. when `progressKey` tracks state and
+   * rendered output contains volatile wall-clock durations).
+   */
+  comparisonOutput?:
+    | ((result: {
+        readonly output: string
+        readonly metadata: Readonly<Record<string, unknown>>
+      }) => string | undefined)
+    | null
+  /**
+   * When true, Tier-1 cross-step repetition skips execution instead of executing
+   * and appending a post-execution advisory if the result remains unchanged.
+   * Useful for expensive idempotent authoring tools (e.g. workbook generation).
+   */
+  skipOnSoftWarn?: boolean
   liveProcessPoll?: boolean
   softWarningMessage?: (count: number) => string
   hardBreakerMessage?: (count: number) => string

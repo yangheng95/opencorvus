@@ -141,13 +141,11 @@ ID、API 模型 ID、endpoint、catalog revision，以及该请求实际使用�
 - `output` 是 Provider 声明的 generated-output 上限；
 - `effective_output` 是当前 request transform 对 output 的进一步收窄。
 
-context-derived prompt budget 为 `context - reserved_output`。同时存在独立 `input` 时使用
-`min(input, context-derived)`，不能再从 `input` 重复扣除 output reservation。只有 `input` 时
-直接使用 input；只有 `context` 时使用 context-derived。最终 prompt budget 还与显式运行配置
-`compaction.max_context_tokens` 相交；该配置默认 **256000 tokens**，超过 256k 必须明确配置更大值。
+context-derived prompt budget 为 `context - reserved_output`，其中默认输出预留受有界上限约束 `min(effective_output, 32000, floor(context * 0.25))`（若配置 `compaction.reserved` 则取二者较大值），防止 64k/128k 推理模型因高额输出上限被过量扣除可用上下文。同时存在独立 `input` 时使用 `min(input, context-derived)`，不能再从 `input` 重复扣除 output reservation。只有 `input` 时直接使用 `input`；只有 `context` 时使用 `context-derived`。仅当模型目录既未声明有效 `context` 也未声明有效 `input` 时，运行窗口回退至 `256000 tokens`；模型已知真实窗口（如 400k～1M）默认完整可用，仅在用户显式配置 `compaction.max_context_tokens` 时与之取交集作为硬上限（`hasExplicitCap: true`）。
 Provider 的未知物理容量保持未知；配置窗口提供已知的运行预算，不冒充 Provider 上限。
 估算器在同一单位中计算 system blocks、可见 messages、Tool schemas、附件/媒体
 估算与 output reservation。禁止动态学习第二阈值或自动换模型。
+当未显式配置 `compaction.max_context_tokens`（`hasExplicitCap: false`）时，本地字符启发式估算仅用于驱动主动微压缩与主动全量压缩以及诊断日志，不在调用 Provider 前于本地直接抛出不可恢复的 `ToolSchemaBudgetError`、`PromptBudgetOverflowError` 或预检 `ContextOverflowError`；是否真正超限由真实 Provider 分词器与反应式溢出链路作最终权威裁决。仅当操作员显式配置 `compaction.max_context_tokens` 时，本地预算检查才强制执行该显式成本上限。
 原生文件内容部件（消息的 `file` 与工具结果内容中的 `file-data`）按媒体类别计量。
 除图片、PDF、音频和视频外的原生文件记入 `file`，沿用文档的逐件预算。
 传输编码不作为正文计量。文件名、媒体类型、普通文本、工具参数和结构化结果

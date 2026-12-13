@@ -28,6 +28,7 @@ import { durableExecutionResult, resultFromDurable } from "./execution-result"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
 import { SessionEventLog } from "@/session/event-log"
 import { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { Sandbox } from "@/sandbox"
 import {
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
@@ -923,10 +924,18 @@ export namespace PermissionAuthority {
   ): boolean {
     if (!isSandboxEscalationDescriptor(descriptor)) return false
     if (sessionMode === "ask") return true
-    const envMode = process.env.OPENCORVUS_SANDBOX_MODE?.trim().toLowerCase()
-    if (envMode === "read-only" || envMode === "workspace-write") return true
-    const configMode = currentConfig?.sandbox?.mode
-    return configMode === "read-only" || configMode === "workspace-write"
+    let workspaceRoot = process.cwd()
+    try {
+      workspaceRoot = Instance.directory
+    } catch {
+      // Fallback when evaluated outside an active Instance context.
+    }
+    const effectiveSandbox = Sandbox.resolvePolicy(workspaceRoot, {
+      config: currentConfig?.sandbox,
+      securityPreset: currentConfig?.security_preset,
+      permissionMode: sessionMode,
+    })
+    return effectiveSandbox.mode === "read-only" || effectiveSandbox.mode === "workspace-write"
   }
 
   async function authorize(

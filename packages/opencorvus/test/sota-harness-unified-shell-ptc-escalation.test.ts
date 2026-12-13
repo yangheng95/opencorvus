@@ -456,7 +456,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
       }
     }
     expect(actions.slice(0, REPEATED_CALL_SOFT_THRESHOLD).every((a) => a === "allow")).toBe(true)
-    expect(actions.at(-1)).toBe("soft_warn")
+    expect(actions.at(-1)).toBe("advisory_allow")
   })
 
   test("Pillar 4: run_script(allow_mutations: true) orchestrates multi-file reads, apply_patch, write, and todo in one QuickJS turn while enforcing capability boundaries", async () => {

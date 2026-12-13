@@ -219,8 +219,52 @@ export namespace Config {
   // Configuration-owned extension lists are additive across precedence layers.
   // A layer can remove only entries it owns; replacing a higher-layer list must
   // never hide a Skill source declared by a lower owner.
+  export type SecurityPreset = "read-only" | "auto" | "full-access"
+
+  export function resolveSecurityPreset(preset: SecurityPreset): Readonly<{
+    permission_mode: "full_access" | "ask"
+    sandbox: Readonly<{
+      mode: "read-only" | "workspace-write" | "full-access"
+      allow_network: boolean
+    }>
+  }> {
+    switch (preset) {
+      case "read-only":
+        return { permission_mode: "ask", sandbox: { mode: "read-only", allow_network: false } }
+      case "auto":
+        return { permission_mode: "ask", sandbox: { mode: "workspace-write", allow_network: false } }
+      case "full-access":
+        return { permission_mode: "full_access", sandbox: { mode: "full-access", allow_network: true } }
+    }
+  }
+
+  function applySecurityPresetOverlay(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {
+    const preset = source.security_preset
+    if (preset !== "read-only" && preset !== "auto" && preset !== "full-access") return target
+    const resolved = resolveSecurityPreset(preset)
+    const next = { ...target }
+    if (source.permission_mode === undefined) {
+      next.permission_mode = resolved.permission_mode
+    }
+    const sourceSandbox = isRecord(source.sandbox) ? source.sandbox : undefined
+    const targetSandbox = isRecord(next.sandbox) ? { ...next.sandbox } : undefined
+    if (targetSandbox) {
+      if (sourceSandbox?.mode === undefined) delete targetSandbox.mode
+      if (sourceSandbox?.allow_network === undefined) delete targetSandbox.allow_network
+      if (Object.keys(targetSandbox).length === 0) {
+        delete next.sandbox
+      } else {
+        next.sandbox = targetSandbox
+      }
+    }
+    return next
+  }
+
   function mergeConfigConcatArrays(target: Info, source: Source): Info {
-    const merged = mergeDeep(target, source)
+    const merged = applySecurityPresetOverlay(
+      mergeDeep(target, source) as Record<string, unknown>,
+      isRecord(source) ? (source as Record<string, unknown>) : {},
+    ) as Info
     if (target.plugin && source.plugin) {
       merged.plugin = Array.from(new Set([...target.plugin, ...source.plugin]))
     }
@@ -1625,6 +1669,12 @@ export namespace Config {
         "Project-owned Skill and MCP server assignments for fixed native primary assistants.",
       ),
       instructions: z.array(z.string()).optional().describe("Additional instruction files or patterns to include"),
+      security_preset: z
+        .enum(["read-only", "auto", "full-access"])
+        .optional()
+        .describe(
+          "Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (ask + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset.",
+        ),
       permission_mode: z
         .enum(["full_access", "ask"])
         .default("full_access")
@@ -1737,7 +1787,7 @@ export namespace Config {
             .positive()
             .optional()
             .describe(
-              "Maximum prompt-context tokens for streamed requests and automatic compaction. Defaults to 256000; explicitly set a larger value to use a longer context. Model input capacity and output reservation may lower this ceiling.",
+              "Optional hard ceiling on prompt-context tokens for streamed requests and automatic compaction. When omitted, uses the selected model's full catalog input/context window (falling back to 256000 only when the model capacity is unknown).",
             ),
           reserved: z
             .number()
@@ -1745,7 +1795,7 @@ export namespace Config {
             .min(0)
             .optional()
             .describe(
-              "Minimum combined-window output reservation. The actual request output cap is always reserved; an independent input limit is intersected without subtracting it again.",
+              "Optional minimum combined-window output reservation. Defaults to min(model output cap, 32000, 25% of context window); an independent input limit is intersected without subtracting it again.",
             ),
           threshold: z
             .number()
@@ -1956,7 +2006,8 @@ export namespace Config {
   export type Source = DeclaredFields<z.input<typeof Info>>
 
   function parseEffectiveConfig(value: unknown, source: string): Info {
-    const parsed = Info.safeParse(value)
+    const expanded = isRecord(value) ? applySecurityPresetOverlay(value, value) : value
+    const parsed = Info.safeParse(expanded)
     if (parsed.success) return parsed.data
     throw new InvalidError({ path: source, issues: parsed.error.issues })
   }

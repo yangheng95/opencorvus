@@ -607,66 +607,96 @@ export namespace AgentLoop {
           }
 
           if (decision.kind === "fail-tool-schema") {
-            log.error("predictive-compaction-fail-tool-schema", {
-              step: input.step,
-              phase,
-              toolSchemaChars: budget.toolSchemaChars,
-              toolSchemaTokensEst: budget.toolSchemaTokensEst,
-              usableBudget: predictiveBudget.usableBudget,
-              ratio,
-              toolNames: budget.toolNames,
-            })
-            return deferWithError(
-              new Message.ToolSchemaBudgetError({
-                message:
-                  `Tool schema payload (${budget.toolSchemaChars} chars, estimated ${budget.toolSchemaTokensEst} tokens) exceeds ` +
-                  `${Math.round(ratio * 100)}% of model input ` +
-                  `budget (${predictiveBudget.usableBudget}). Compaction does not shrink tool ` +
-                  `definitions; reduce the agent's tool surface or pick a model ` +
-                  `with a larger context window.`,
+            if (!predictiveBudget.hasExplicitCap) {
+              log.warn("predictive-compaction-advisory-passthrough", {
+                step: input.step,
+                phase,
+                reason: "tool-schema-over-budget",
                 toolSchemaChars: budget.toolSchemaChars,
+                toolSchemaTokensEst: budget.toolSchemaTokensEst,
                 usableBudget: predictiveBudget.usableBudget,
                 ratio,
                 toolNames: budget.toolNames,
-              }).toObject(),
-            )
+              })
+            } else {
+              log.error("predictive-compaction-fail-tool-schema", {
+                step: input.step,
+                phase,
+                toolSchemaChars: budget.toolSchemaChars,
+                toolSchemaTokensEst: budget.toolSchemaTokensEst,
+                usableBudget: predictiveBudget.usableBudget,
+                ratio,
+                toolNames: budget.toolNames,
+              })
+              return deferWithError(
+                new Message.ToolSchemaBudgetError({
+                  message:
+                    `Tool schema payload (${budget.toolSchemaChars} chars, estimated ${budget.toolSchemaTokensEst} tokens) exceeds ` +
+                    `${Math.round(ratio * 100)}% of model input ` +
+                    `budget (${predictiveBudget.usableBudget}). Compaction does not shrink tool ` +
+                    `definitions; reduce the agent's tool surface or pick a model ` +
+                    `with a larger context window.`,
+                  toolSchemaChars: budget.toolSchemaChars,
+                  usableBudget: predictiveBudget.usableBudget,
+                  ratio,
+                  toolNames: budget.toolNames,
+                }).toObject(),
+              )
+            }
           }
 
           if (decision.kind === "fail-prompt-budget") {
             const nonCompressiblePromptChars = budget.systemChars + budget.toolSchemaChars
             const topPayloadParts = summarizeModelMessagePayloads(request.messages)
-            log.error("predictive-compaction-fail-prompt-budget", {
-              step: input.step,
-              phase,
-              reason: decision.reason,
-              totalTokensEst: budget.totalTokensEst,
-              limit: predictiveBudget.limit,
-              usableBudget: predictiveBudget.usableBudget,
-              systemTokensEst: budget.systemTokensEst,
-              toolSchemaChars: budget.toolSchemaChars,
-              messagePayloadChars: budget.messagePayloadChars,
-              topPayloadParts,
-              nonCompressiblePromptChars,
-              toolNames: budget.toolNames,
-            })
-            return deferWithError(
-              new Message.PromptBudgetOverflowError({
-                message:
-                  `Compaction cannot recover this prepared request ` +
-                  `(reason=${decision.reason}). totalTokensEst=${budget.totalTokensEst} ` +
-                  `> limit=${predictiveBudget.limit}; system+tool schemas alone ` +
-                  `=${nonCompressiblePromptChars} chars. Increase the configured prompt budget or ` +
-                  `compaction threshold within the model's input capacity.`,
-                systemTokensEst: budget.systemTokensEst,
-                messagePayloadChars: budget.messagePayloadChars,
-                toolSchemaChars: budget.toolSchemaChars,
-                compressibleMessageChars: budget.messagePayloadChars,
-                nonCompressiblePromptChars,
-                usableBudget: predictiveBudget.usableBudget,
+            if (!predictiveBudget.hasExplicitCap) {
+              log.warn("predictive-compaction-advisory-passthrough", {
+                step: input.step,
+                phase,
+                reason: decision.reason,
+                totalTokensEst: budget.totalTokensEst,
                 limit: predictiveBudget.limit,
+                usableBudget: predictiveBudget.usableBudget,
+                systemTokensEst: budget.systemTokensEst,
+                toolSchemaChars: budget.toolSchemaChars,
+                messagePayloadChars: budget.messagePayloadChars,
+                topPayloadParts,
+                nonCompressiblePromptChars,
                 toolNames: budget.toolNames,
-              }).toObject(),
-            )
+              })
+            } else {
+              log.error("predictive-compaction-fail-prompt-budget", {
+                step: input.step,
+                phase,
+                reason: decision.reason,
+                totalTokensEst: budget.totalTokensEst,
+                limit: predictiveBudget.limit,
+                usableBudget: predictiveBudget.usableBudget,
+                systemTokensEst: budget.systemTokensEst,
+                toolSchemaChars: budget.toolSchemaChars,
+                messagePayloadChars: budget.messagePayloadChars,
+                topPayloadParts,
+                nonCompressiblePromptChars,
+                toolNames: budget.toolNames,
+              })
+              return deferWithError(
+                new Message.PromptBudgetOverflowError({
+                  message:
+                    `Compaction cannot recover this prepared request ` +
+                    `(reason=${decision.reason}). totalTokensEst=${budget.totalTokensEst} ` +
+                    `> limit=${predictiveBudget.limit}; system+tool schemas alone ` +
+                    `=${nonCompressiblePromptChars} chars. Increase the configured prompt budget or ` +
+                    `compaction threshold within the model's input capacity.`,
+                  systemTokensEst: budget.systemTokensEst,
+                  messagePayloadChars: budget.messagePayloadChars,
+                  toolSchemaChars: budget.toolSchemaChars,
+                  compressibleMessageChars: budget.messagePayloadChars,
+                  nonCompressiblePromptChars,
+                  usableBudget: predictiveBudget.usableBudget,
+                  limit: predictiveBudget.limit,
+                  toolNames: budget.toolNames,
+                }).toObject(),
+              )
+            }
           }
 
           if (decision.kind === "compact") {
@@ -686,25 +716,37 @@ export namespace AgentLoop {
               !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id) &&
               !hasUncompactedRetainedTailForSource(input.msgs, input.lastUser.id)
             ) {
-              return deferWithError(
-                alreadyCompactedPromptBudgetError({
-                  sourceUserID: input.lastUser.id,
-                  reason:
-                    `Predictive compaction cannot recover this turn because the filtered ` +
-                    `prompt is still estimated at ${budget.totalTokensEst} tokens over ` +
-                    `limit=${predictiveBudget.limit}`,
-                  systemTokensEst: budget.systemTokensEst,
-                  messagePayloadChars: budget.messagePayloadChars,
-                  toolSchemaChars: budget.toolSchemaChars,
-                  systemChars: budget.systemChars,
-                  usableBudget: predictiveBudget.usableBudget,
+              if (!predictiveBudget.hasExplicitCap) {
+                log.warn("predictive-compaction-advisory-passthrough", {
+                  step: input.step,
+                  phase,
+                  reason: "already-compacted-estimate-over-limit",
+                  totalTokensEst: budget.totalTokensEst,
                   limit: predictiveBudget.limit,
-                  toolNames: budget.toolNames,
-                }),
-              )
+                  usableBudget: predictiveBudget.usableBudget,
+                })
+              } else {
+                return deferWithError(
+                  alreadyCompactedPromptBudgetError({
+                    sourceUserID: input.lastUser.id,
+                    reason:
+                      `Predictive compaction cannot recover this turn because the filtered ` +
+                      `prompt is still estimated at ${budget.totalTokensEst} tokens over ` +
+                      `limit=${predictiveBudget.limit}`,
+                    systemTokensEst: budget.systemTokensEst,
+                    messagePayloadChars: budget.messagePayloadChars,
+                    toolSchemaChars: budget.toolSchemaChars,
+                    systemChars: budget.systemChars,
+                    usableBudget: predictiveBudget.usableBudget,
+                    limit: predictiveBudget.limit,
+                    toolNames: budget.toolNames,
+                  }),
+                )
+              }
+            } else {
+              requestState.decision = { kind: "compact" }
+              return false
             }
-            requestState.decision = { kind: "compact" }
-            return false
           }
         }
 

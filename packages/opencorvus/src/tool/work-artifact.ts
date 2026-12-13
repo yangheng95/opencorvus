@@ -97,6 +97,7 @@ export function createWorkArtifactTools(
       if (!comparisonInput) return
       return {
         comparisonInput,
+        skipOnSoftWarn: true,
         softWarningMessage: (count) =>
           `Repeated workbook plan (${count} repetitions). No new file was created by this call. ` +
           "An omitted source_sheet means the current worksheet. A prior successful result contains source.url and source.filename for this workbook. " +

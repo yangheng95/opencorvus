@@ -542,9 +542,15 @@ bytes 派生 revision 并只发布稳定 generation。两者共同覆盖同机�
 - **`studio-full`（默认）**：挂载完整的 Studio 子系统（通过 `ExtensionHost.register({ id: "studio:*", profiles: ["studio-full"], ... })` 挂载 FileWatcher、VCS、ProjectGC/WorktreeGC、Automation/Event 调度器、ContinuousGoals、ProjectMemoryOrganizer、TerminalProfile 与 ChannelSupervisor）以及 Task/Mission 控制面。
 - **`cli-minimal`**：`src/project/bootstrap.ts` 仅在 `!profile.features.taskControlPlane` 门禁之后通过动态 `import()` 按需加载 Studio 控制面子系统，并严格遵守 `profile.features.terminalProfile` 与 `profile.features.channelSupervisor` 开关；`Plugin.loadState` 与 `ToolRegistry` 同时严格兑现 `profile.features` 的 `authPlugins`、`jsPlugins`、`declarativeHooks`、`coreTools`、`mcp`、`skills`、`eventLog` 门禁，按启用特性将 `builtin:tool-registry`、`builtin:shell-runtime`（拥有 `BackgroundProcessRegistry` 与 `PersistentShellRegistry` 的 LIFO 清理生命周期）、`builtin:harness-protocol`、`builtin:mcp-connector`、`builtin:skill-source`（真实服务句柄）、`builtin:event-log`、`builtin:auth-plugins`、`builtin:declarative-hooks` 及动态 `ExtensionToolProvider` 注册到 `ExtensionHost`，避免 Studio 级模块冷启动加载与后台守护。
 
-### 默认 OS 沙箱配置（`sandbox.mode` 与 `sandbox.allow_network`）
+### 统一安全预设（`security_preset`）与默认 OS 沙箱配置（`sandbox.mode` 与 `sandbox.allow_network`）
 
-未显式设置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时，运行期默认启用 `workspace-write`（`modeSource: "default"`）：macOS（`seatbelt`）与 Linux（`bubblewrap`）提供 OS 内核工作区写隔离，Windows 启用应用层工作区写保护并在 `bash` 上优雅降级为 `windows-process-tree-only`；显式配置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时严格按 fail-closed 契约执行（详见 [security-permission.md](security-permission.md)）。未显式设置 `OPENCORVUS_SANDBOX_NETWORK` 或 `sandbox.allow_network` 且未配置 `allowed_domains` 时，`Sandbox.resolvePolicy` 将默认网络策略与 `permissionMode` 对齐：`permissionMode: "full_access"` 默认 `allowNetwork: true`（同时保留内核级工作区写隔离与敏感路径遮蔽），`permissionMode: "ask"`（或未传 `permissionMode`）保持 fail-closed `allowNetwork: false`；一旦配置非空 `allowed_domains` 则默认 `allowNetwork: false` 以强制经由白名单代理出网。
+配置面提供顶层可选统一预设 `security_preset`（`"read-only" | "auto" | "full-access"`，参考 Codex CLI 三档预设语义），用于一次性对齐 `permission_mode` 与 OS 沙箱默认策略，消除 `full_access`（下划线）与 `full-access`（连字符）双轴割裂：
+
+- `"read-only"`：`permission_mode: "ask"`、`sandbox.mode: "read-only"`（显式 fail-closed）、`sandbox.allow_network: false`；
+- `"auto"`：`permission_mode: "ask"`、`sandbox.mode: "workspace-write"`（`modeSource: "default"`，macOS/Linux 内核隔离，Windows 文件工具隔离 + 零出站代理 + 诚实降级披露）、`sandbox.allow_network: false`；
+- `"full-access"`：`permission_mode: "full_access"`、`sandbox.mode: "full-access"`、`sandbox.allow_network: true`。
+
+同层或更高优先级配置层中显式声明的 `permission_mode`、`sandbox.mode` 或 `sandbox.allow_network` 始终覆盖 `security_preset`，磁盘配置文件保持稀疏不回写展开默认值。未设置 `security_preset` 且未显式设置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时，运行期默认启用 `workspace-write`（`modeSource: "default"`）：macOS（`seatbelt`）与 Linux（`bubblewrap`）提供 OS 内核工作区写隔离，Windows 启用应用层工作区写保护并在 `bash` 上优雅降级为 `windows-process-tree-only`（由 `Sandbox.describeEnforcement` 与 `opencorvus sandbox check` 诚实披露 `shellFilesystemEnforcement: "unconfined"` 与降级警示）；显式配置 `sandbox.mode` 或 `OPENCORVUS_SANDBOX_MODE` 时严格按 fail-closed 契约执行（详见 [security-permission.md](security-permission.md)）。未显式设置 `OPENCORVUS_SANDBOX_NETWORK` 或 `sandbox.allow_network` 且未配置 `allowed_domains` 时，`Sandbox.resolvePolicy` 按优先级取 `security_preset` 预设网络策略或 `permissionMode` 默认值（`permissionMode: "full_access"` 默认 `allowNetwork: true`，`permissionMode: "ask"` 或未传时保持 fail-closed `allowNetwork: false`）；一旦配置非空 `allowed_domains` 则默认 `allowNetwork: false` 以强制经由白名单代理出网。
 
 ## 相关文档
 

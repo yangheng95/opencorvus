@@ -9,6 +9,11 @@ const SandboxCheckCommand = cmd({
   describe: "inspect local OS sandbox backend and preview generated isolation policy",
   builder: (yargs: Argv) =>
     yargs
+      .option("preset", {
+        type: "string",
+        choices: ["read-only", "auto", "full-access"] as const,
+        describe: "unified security preset to inspect (read-only, auto, or full-access)",
+      })
       .option("mode", {
         type: "string",
         choices: ["read-only", "workspace-write", "full-access"] as const,
@@ -30,10 +35,13 @@ const SandboxCheckCommand = cmd({
       }),
   handler: async (args) => {
     const workspaceRoot = path.resolve(args.workspace ?? process.cwd())
-    const envPolicy = Sandbox.resolvePolicy(workspaceRoot)
+    const securityPreset = args.preset as "read-only" | "auto" | "full-access" | undefined
+    const envPolicy = Sandbox.resolvePolicy(workspaceRoot, { securityPreset })
     const mode: SandboxMode = (args.mode as SandboxMode | undefined) ?? envPolicy.mode
+    const modeSource = args.mode ? "explicit" : envPolicy.modeSource
     const policy = Sandbox.SandboxPolicySchema.parse({
       mode,
+      modeSource,
       workspaceRoot,
       cwd: workspaceRoot,
       allowNetwork: Boolean(args.network || envPolicy.allowNetwork),
@@ -47,6 +55,7 @@ const SandboxCheckCommand = cmd({
         : {}),
     })
     const backend = Sandbox.detectBackend()
+    const enforcement = Sandbox.describeEnforcement(policy, backend)
     const report: Record<string, unknown> = {
       platform: backend.platform,
       backend: backend.backend,
@@ -56,7 +65,9 @@ const SandboxCheckCommand = cmd({
       ...(backend.landlockSupported !== undefined ? { landlockSupported: backend.landlockSupported } : {}),
       detail: backend.detail,
       ...(backend.hint ? { hint: backend.hint } : {}),
+      ...(securityPreset ? { securityPreset } : {}),
       policy,
+      enforcement,
     }
     if (backend.backend === "seatbelt") {
       report.seatbeltProfile = Sandbox.buildSeatbeltProfile(policy)
@@ -67,13 +78,18 @@ const SandboxCheckCommand = cmd({
       process.stdout.write(JSON.stringify(report, null, 2) + EOL)
       return
     }
-    process.stdout.write(`OS Sandbox Backend: ${backend.backend} (${backend.platform})${EOL}`)
-    process.stdout.write(`Kernel FS Isolation: ${backend.kernelFilesystemIsolation ? "yes" : "no"}${EOL}`)
-    process.stdout.write(`Network Isolation:   ${backend.networkIsolation ? "yes" : "no"}${EOL}`)
-    process.stdout.write(`Policy Mode:         ${policy.mode} (network=${policy.allowNetwork ? "allow" : "deny"})${EOL}`)
-    process.stdout.write(`Workspace Root:      ${policy.workspaceRoot}${EOL}`)
-    process.stdout.write(`Detail:              ${backend.detail}${EOL}`)
-    if (backend.hint) process.stdout.write(`Hint:                ${backend.hint}${EOL}`)
+    process.stdout.write(`OS Sandbox Backend:     ${backend.backend} (${backend.platform})${EOL}`)
+    process.stdout.write(`Kernel FS Isolation:    ${backend.kernelFilesystemIsolation ? "yes" : "no"}${EOL}`)
+    process.stdout.write(`Network Isolation:      ${backend.networkIsolation ? "yes" : "no"}${EOL}`)
+    process.stdout.write(`Requested Policy Mode:  ${policy.mode} (${policy.modeSource}, network=${policy.allowNetwork ? "allow" : "deny"})${EOL}`)
+    process.stdout.write(`File-Write Enforcement: ${enforcement.fileWriteEnforcement}${EOL}`)
+    process.stdout.write(`Shell FS Enforcement:   ${enforcement.shellFilesystemEnforcement}${EOL}`)
+    process.stdout.write(`Network Enforcement:    ${enforcement.networkEnforcement}${EOL}`)
+    process.stdout.write(`Summary:                ${enforcement.summary}${EOL}`)
+    if (enforcement.warning) process.stdout.write(`Warning:                ${enforcement.warning}${EOL}`)
+    process.stdout.write(`Workspace Root:         ${policy.workspaceRoot}${EOL}`)
+    process.stdout.write(`Detail:                 ${backend.detail}${EOL}`)
+    if (backend.hint) process.stdout.write(`Hint:                   ${backend.hint}${EOL}`)
   },
 })
 

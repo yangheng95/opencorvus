@@ -3,6 +3,7 @@ import { braceExpand, Minimatch } from "minimatch"
 import { Tool } from "./tool"
 import { Filesystem } from "../util/filesystem"
 import { Ripgrep } from "../file/ripgrep"
+import { FileIgnore } from "../file/ignore"
 import { Process } from "../util/process"
 import { fileSource } from "./source"
 import { searchCodeLineOffsets, searchCodeLines, type SearchCodeLine } from "./search-code-lines"
@@ -181,6 +182,14 @@ export const SearchCodeTool = Tool.define("search_code", {
       throw executionError(new Error(detail || `ripgrep pattern validation exited with code ${result.code}`))
     }
 
+    const excludeRuntime = FileIgnore.shouldExcludeInternalRuntimePaths(
+      searchPath,
+      params.include ? [params.include] : undefined,
+    )
+    const runtimeGlobArgs = excludeRuntime
+      ? FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS.flatMap((glob) => ["--glob", glob])
+      : []
+
     let searchTargets: string[][]
     let hasErrors = false
     let partialErrorDetail = ""
@@ -191,7 +200,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
       searchTargets = [[searchPath]]
     } else if (params.include) {
-      const files = await run(["--files", "--null", "--hidden", "--glob", "!**/.git/**", searchPath])
+      const files = await run(["--files", "--null", "--hidden", "--glob", "!**/.git/**", ...runtimeGlobArgs, searchPath])
       let filePaths: string[]
       try {
         filePaths = Ripgrep.parseFileList(files.stdout)
@@ -238,6 +247,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       params.pattern,
       "--glob",
       "!**/.git/**",
+      ...runtimeGlobArgs,
     ]
     const records: Ripgrep.ParsedMatch[] = []
 

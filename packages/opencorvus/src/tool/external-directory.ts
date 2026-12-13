@@ -89,6 +89,7 @@ export async function assertBuildWriteDirectory(
         .catch(() => undefined)
       const basePolicy = Sandbox.resolvePolicy(workspaceRoot, {
         config: cfg?.sandbox,
+        securityPreset: cfg?.security_preset,
         permissionMode: cfg?.permission_mode,
       })
       const policy =

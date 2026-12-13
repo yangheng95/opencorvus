@@ -6,6 +6,7 @@ import { Filesystem } from "../util/filesystem"
 import { resolveRipgrepRuntime } from "@/runtime/ripgrep"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { activeExecutionCapsuleRuntimeFact } from "@/execution-capsule/runtime"
+import { FileIgnore } from "./ignore"
 
 export namespace Ripgrep {
   const Stats = z.object({
@@ -181,13 +182,21 @@ export namespace Ripgrep {
     const executable = input.owner === "task"
       ? (await activeExecutionCapsuleRuntimeFact())?.ripgrepPath ?? (await filepath())
       : await filepath()
-    const args = ["--files", "--null", "--glob=!.git/*"]
+    const args = ["--files", "--null"]
     if (input.follow) args.push("--follow")
     if (input.hidden !== false) args.push("--hidden")
     if (input.maxDepth !== undefined) args.push(`--max-depth=${input.maxDepth}`)
     if (input.glob) {
       for (const g of input.glob) {
         args.push(`--glob=${g}`)
+      }
+    }
+    // Negative exclusions MUST come AFTER caller include globs (e.g. `**/*`) because
+    // ripgrep evaluates `--glob` flags in order and later positive globs override earlier `!` globs.
+    args.push("--glob=!.git/*", "--glob=!**/.git/**")
+    if (FileIgnore.shouldExcludeInternalRuntimePaths(input.cwd, input.glob)) {
+      for (const exclude of FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS) {
+        args.push(`--glob=${exclude}`)
       }
     }
 

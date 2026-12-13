@@ -243,16 +243,18 @@ export const BashTool = Tool.define("bash", async () => {
   return {
     repeatCallPolicy({ args }) {
       if (!args || typeof args !== "object" || Array.isArray(args)) return
-      // Background processes retain their description as part of the registered job.
+      // Background processes retain their description and emit unique PIDs per launch,
+      // so raw output must not mask repeated identical background launches.
       const { description, ...execution } = args as Record<string, unknown>
-      if (execution.background) return
+      if (execution.background) return { comparisonOutput: null }
       return {
         comparisonInput: typeof description === "string" && typeof execution.command === "string" ? execution : undefined,
-        comparisonOutput: ({ metadata, output }) =>
-          metadata.background === false && metadata.refused === false && metadata.exit === 0 &&
-          metadata.truncated !== true && typeof metadata.output_bytes === "number" && metadata.output_bytes > 0
-            ? output
-            : undefined,
+        comparisonOutput: ({ metadata, output }) => {
+          if (metadata.background === true) return undefined
+          const exit = typeof metadata.exit === "number" ? metadata.exit : null
+          const refused = metadata.refused === true
+          return JSON.stringify([exit, refused, output.length, output.slice(0, 16_384)])
+        },
       }
     },
     description: DESCRIPTION.replaceAll("${directory}", Instance.directory)
@@ -480,6 +482,7 @@ export const BashTool = Tool.define("bash", async () => {
         .catch(() => undefined)
       const baseSandboxPolicy = Sandbox.resolvePolicy(Instance.directory, {
         config: effectiveConfig?.sandbox,
+        securityPreset: effectiveConfig?.security_preset,
         permissionMode: effectiveConfig?.permission_mode,
         env: childEnv,
         cwd,

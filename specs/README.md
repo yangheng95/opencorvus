@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [SOTA Harness 第三阶段按优先级推进方案（P0：防误拦进展感知重复调用保护、解锁真实模型上下文窗口与 Provider 权威溢出、Windows 沙箱诚实执法披露与统一安全预设、通用系统提示词去矛盾与工具层运行时目录过滤）](records/2026-12/2026-12-13-sota-wave3-harness-ergonomics-p0-overhaul.md)
+
 - [SOTA Harness 第二阶段按优先级递进重构方案（P0 推理思维链同轮/跨轮连续性与默认沙箱零出站网络锁死、P1 前缀缓存安全的水位线观察微压缩 + 双语法 Shell AST `execpolicy` + 子代理 Worktree 物理隔离、P2 跨文件增量 LSP 诊断与 Rollout 量化基准评分卡）](records/2026-12/2026-12-13-sota-wave2-thinking-sandbox-microcompaction-ast-worktree-lsp-eval.md)
 
 - [SOTA Harness 深度对齐与架构收敛重构方案（全类型 KV Cache 尾折叠与技能前缀冻结、跨平台 PowerShell/POSIX 统一持久 Shell、受控可写 PTC `run_script`、沙箱带内单次提权审批、`HarnessPort` 主入口收口与 Cordis 可组合 `RuntimeProfile`）](records/2026-12/2026-12-13-sota-harness-unified-shell-ptc-escalation-protocol-overhaul.md)

@@ -463,6 +463,77 @@ function buildBubblewrapArgs(
   return args
 }
 
+export type SandboxEnforcementReport = Readonly<{
+  requestedMode: SandboxMode
+  modeSource: "explicit" | "default"
+  backend: SandboxBackendKind
+  fileWriteEnforcement: "read-only" | "workspace-write" | "unconfined"
+  shellFilesystemEnforcement: "kernel-read-only" | "kernel-workspace-write" | "unconfined"
+  networkEnforcement: "kernel-isolated" | "proxy-enforced" | "unconfined"
+  degradedShellOnHost: boolean
+  summary: string
+  warning?: string
+}>
+
+function describeEnforcement(
+  rawPolicy: z.input<typeof SandboxPolicySchema>,
+  backendInfo?: SandboxBackendInfo,
+): SandboxEnforcementReport {
+  const policy = SandboxPolicySchema.parse(rawPolicy)
+  const backend = backendInfo ?? detectBackend()
+  const fileWriteEnforcement: SandboxEnforcementReport["fileWriteEnforcement"] =
+    policy.mode === "full-access" ? "unconfined" : policy.mode
+
+  let shellFilesystemEnforcement: SandboxEnforcementReport["shellFilesystemEnforcement"]
+  let degradedShellOnHost = false
+  if (policy.mode === "full-access") {
+    shellFilesystemEnforcement = "unconfined"
+  } else if (backend.kernelFilesystemIsolation) {
+    shellFilesystemEnforcement = policy.mode === "read-only" ? "kernel-read-only" : "kernel-workspace-write"
+  } else {
+    shellFilesystemEnforcement = "unconfined"
+    degradedShellOnHost = true
+  }
+
+  let networkEnforcement: SandboxEnforcementReport["networkEnforcement"]
+  if (policy.mode === "full-access" || policy.allowNetwork) {
+    networkEnforcement = "unconfined"
+  } else if (backend.networkIsolation) {
+    networkEnforcement = "kernel-isolated"
+  } else {
+    networkEnforcement = "proxy-enforced"
+  }
+
+  let warning: string | undefined
+  if (degradedShellOnHost && backend.backend === "windows-process-tree-only") {
+    warning =
+      policy.modeSource === "default"
+        ? `Native Windows enforces '${policy.mode}' on file tools (edit/write/apply_patch) only; bash shell filesystem writes are NOT kernel-isolated without WSL2 + bubblewrap.`
+        : `Explicit '${policy.mode}' requires kernel filesystem isolation, which is unavailable on native Windows (${backend.backend}); shell invocations fail closed with SANDBOX_UNAVAILABLE.`
+  } else if (degradedShellOnHost) {
+    warning = `Host backend '${backend.backend}' does not provide kernel filesystem isolation for '${policy.mode}' shell commands.`
+  }
+
+  const summary =
+    policy.mode === "full-access"
+      ? "full-access (file writes, shell filesystem, and network unconfined)"
+      : degradedShellOnHost
+        ? `${policy.mode} (file tools: ${fileWriteEnforcement}; shell FS: unconfined on ${backend.backend}; network: ${networkEnforcement})`
+        : `${policy.mode} (file tools: ${fileWriteEnforcement}; shell FS: ${shellFilesystemEnforcement}; network: ${networkEnforcement})`
+
+  return {
+    requestedMode: policy.mode,
+    modeSource: policy.modeSource,
+    backend: backend.backend,
+    fileWriteEnforcement,
+    shellFilesystemEnforcement,
+    networkEnforcement,
+    degradedShellOnHost,
+    summary,
+    ...(warning ? { warning } : {}),
+  }
+}
+
 function resolvePolicy(
   workspaceRoot: string,
   options?: {
@@ -471,6 +542,7 @@ function resolvePolicy(
     cwd?: string
     backend?: SandboxBackendInfo
     permissionMode?: "full_access" | "ask"
+    securityPreset?: "read-only" | "auto" | "full-access"
   },
 ): SandboxPolicy {
   const env = options?.env ?? process.env
@@ -486,6 +558,15 @@ function resolvePolicy(
   if (explicitMode) {
     mode = explicitMode
     modeSource = "explicit"
+  } else if (options?.securityPreset === "full-access") {
+    mode = "full-access"
+    modeSource = "explicit"
+  } else if (options?.securityPreset === "read-only") {
+    mode = "read-only"
+    modeSource = "explicit"
+  } else if (options?.securityPreset === "auto") {
+    mode = "workspace-write"
+    modeSource = "default"
   } else {
     modeSource = "default"
     const backend = options?.backend ?? detectBackend()
@@ -509,8 +590,16 @@ function resolvePolicy(
       : rawEnvNet === "0" || rawEnvNet === "false" || rawEnvNet === "no"
         ? false
         : undefined
+  const presetDefaultNetwork =
+    options?.securityPreset === "full-access"
+      ? true
+      : options?.securityPreset === "auto" || options?.securityPreset === "read-only"
+        ? false
+        : undefined
   const defaultAllowNetwork =
-    allowedDomains.length > 0 ? false : options?.permissionMode === "full_access"
+    allowedDomains.length > 0
+      ? false
+      : (presetDefaultNetwork ?? (options?.permissionMode === "full_access"))
   const allowNetwork = envNet ?? cfg?.allow_network ?? defaultAllowNetwork
 
   return SandboxPolicySchema.parse({
@@ -675,6 +764,7 @@ export const Sandbox = {
   assertFileWriteAllowed,
   defaultSensitivePaths,
   detectBackend,
+  describeEnforcement,
   buildSeatbeltProfile,
   buildBubblewrapArgs,
   resolvePolicy,

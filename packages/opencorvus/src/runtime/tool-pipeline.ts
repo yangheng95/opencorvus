@@ -287,6 +287,8 @@ export async function buildFollowUpToolStepMessages(input: {
   calls: readonly CollectedToolCall[]
   outcomes: readonly ToolBatchCallOutcome[]
   tools: ToolSet
+  /** Optional non-destructive runtime reminders appended to model-visible tool results without mutating persisted ToolParts. */
+  advisories?: ReadonlyMap<string, string>
 }): Promise<ModelMessage[]> {
   const assistantContent: Array<
     | { type: "reasoning"; text: string; providerOptions?: Record<string, unknown> }
@@ -369,6 +371,18 @@ export async function buildFollowUpToolStepMessages(input: {
       } else {
         modelOutput = { type: "json", value: outcome.output ?? null }
       }
+      const advisory = input.advisories?.get(outcome.toolCallId)
+      if (advisory) {
+        const suffix = `\n\n<system-reminder>\n${advisory}\n</system-reminder>`
+        if (modelOutput.type === "text" && typeof modelOutput.value === "string") {
+          modelOutput = { ...modelOutput, value: `${modelOutput.value}${suffix}` }
+        } else if (modelOutput.type === "content" && Array.isArray(modelOutput.value)) {
+          modelOutput = {
+            ...modelOutput,
+            value: [...modelOutput.value, { type: "text", text: suffix }],
+          }
+        }
+      }
       toolContent.push({
         type: "tool-result",
         toolCallId: outcome.toolCallId,
@@ -377,7 +391,9 @@ export async function buildFollowUpToolStepMessages(input: {
         ...(callProviderOptions ? { providerOptions: callProviderOptions } : {}),
       })
     } else {
-      const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
+      const baseMessage = outcome.error instanceof Error ? outcome.error.message : String(outcome.error)
+      const advisory = input.advisories?.get(outcome.toolCallId)
+      const message = advisory ? `${baseMessage}\n\n<system-reminder>\n${advisory}\n</system-reminder>` : baseMessage
       toolContent.push({
         type: "tool-result",
         toolCallId: outcome.toolCallId,

@@ -318,6 +318,17 @@ export namespace LLM {
       mediaTokensEst: number
     }) => {
       if (estimate.totalTokensEst > capacity.tokens) {
+        if (!capacity.hasExplicitCap) {
+          l.warn("final-request-estimate-exceeds-model-capacity", {
+            totalTokensEst: estimate.totalTokensEst,
+            capacityTokens: capacity.tokens,
+            systemTokensEst: estimate.systemTokensEst,
+            toolSchemaTokensEst: estimate.toolSchemaTokensEst,
+            messagePayloadTokensEst: estimate.messagePayloadTokensEst,
+            mediaTokensEst: estimate.mediaTokensEst,
+          })
+          return
+        }
         throw new Message.ContextOverflowError({
           message: `Final request exceeds configured prompt capacity: estimated ${estimate.totalTokensEst} tokens, capacity ${capacity.tokens}; system=${estimate.systemTokensEst}, tools=${estimate.toolSchemaTokensEst}, messages=${estimate.messagePayloadTokensEst}, media=${estimate.mediaTokensEst}.`,
         })

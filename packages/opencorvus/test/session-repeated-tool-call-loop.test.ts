@@ -115,7 +115,7 @@ describe("repeated Tool call runs across assistant turns", () => {
           expect(result.output).toContain(filePath === "pages" ? `${Math.min(step, 6)}.txt` : `page ${Math.min(step, 6)}`)
           decision.recordCompletion?.(result)
         }
-        expect(actions).toEqual([...Array(8).fill("allow"), "soft_warn"])
+        expect(actions).toEqual([...Array(8).fill("allow"), "advisory_allow"])
       }
     } })
   }, 30_000)
@@ -142,7 +142,7 @@ describe("repeated Tool call runs across assistant turns", () => {
       expect(await BackgroundProcessRegistry.readOutput({ sessionID, processID: id })).toMatchObject({
         output: "working", snapshot: { status: "exited", exitCode: 0 },
       })
-      expect([poll().action, poll().action, poll().action]).toEqual(["allow", "allow", "soft_warn"])
+      expect([poll().action, poll().action, poll().action]).toEqual(["allow", "allow", "advisory_allow"])
       expect(poll("follow-up")).toMatchObject({ action: "allow", count: 1 })
     } finally {
       await BackgroundProcessRegistry.disposeSession(sessionID)
@@ -176,7 +176,7 @@ describe("repeated Tool call runs across assistant turns", () => {
           return result
         }
         expect([check(), check(), check(), check()].map((call) => call.action))
-          .toEqual(["allow", "allow", "allow", "soft_warn"])
+          .toEqual(["allow", "allow", "allow", "advisory_allow"])
         expect(check({ workdir: "other" })).toMatchObject({ action: "allow", count: 1 })
         expect(check({ workdir: "other", timeout: 2000 })).toMatchObject({ action: "allow", count: 1 })
         expect(check({ workdir: "other", timeout: 2000, command: "cat totals.txt" })).toMatchObject({ action: "allow", count: 1 })
@@ -325,7 +325,7 @@ describe("repeated Tool call runs across assistant turns", () => {
     }
   })
 
-  test("evaluateRepeatedToolCall transitions cleanly from allow -> soft_warn -> hard_break across turns and live process polls", async () => {
+  test("evaluateRepeatedToolCall transitions cleanly from allow -> advisory_allow -> hard_break across turns while preserving soft_warn for same-step bursts and live process polls", async () => {
     const sessionID = `ses_two_tier_${Date.now()}`
     let run = SessionProcessor.createToolLoopState(sessionID)
     const input = { filePath: "report.md" }
@@ -340,7 +340,7 @@ describe("repeated Tool call runs across assistant turns", () => {
           expect(decision.message).toContain("read")
         }
       }
-      expect(actions).toEqual(["allow", "allow", "allow", "soft_warn", "soft_warn", "soft_warn", "hard_break"])
+      expect(actions).toEqual(["allow", "allow", "allow", "advisory_allow", "advisory_allow", "advisory_allow", "hard_break"])
 
       // Same-step parallel burst triggers soft_warn on the 3rd duplicate before hitting hard_break.
       run = SessionProcessor.createToolLoopState(sessionID)
@@ -512,9 +512,9 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     "compares completed shell output across streamed steps (%s)",
     async (mode) => {
       const executed: number[] = []
-      const advancing = mode === "advancing"
-      const attempts = advancing || mode === "alternating" ? 8 : 4
-      const { persisted } = await runProcessorTurn({
+      const advancing = mode === "advancing" || mode === "failed" || mode === "truncated"
+      const attempts = mode === "advancing" || mode === "alternating" ? 8 : 4
+      const { persisted, requests } = await runProcessorTurn({
         shellPolicy: true,
         onExecute: () => {
           const page = mode === "stalled" ? 1 : mode === "alternating" ? 1 + executed.length % 2 : executed.length + 1
@@ -546,17 +546,23 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
       const tools = persisted.parts.filter((part) => part.type === "tool")
       expect(persisted.info).toMatchObject({ role: "assistant", finish: "stop" })
       if (advancing) {
-        expect(executed).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
-        expect(tools.at(-1)?.state).toMatchObject({ status: "completed", output: "page 8" })
+        const expectedPages = Array.from({ length: attempts }, (_, i) => i + 1)
+        expect(executed).toEqual(expectedPages)
+        expect(tools.at(-1)?.state).toMatchObject({ status: "completed", output: `page ${attempts}` })
+        // Progressing shell output (including non-zero exit & truncated previews) passes verbatim without advisory text.
+        const lastToolReceipt = (requests.at(-1)?.messages ?? []).findLast((m: { role?: string }) => m.role === "tool")
+        expect(lastToolReceipt?.content).toBe(`page ${attempts}`)
       } else {
-        if (mode === "alternating") expect(executed).toEqual([1, 2, 1, 2, 1, 2, 1])
-        expect(tools[attempts - 1]?.state).toMatchObject({ status: "error", failure: { kind: "repeated-tool-call-warning" } })
+        // Non-blocking advisory executes the call and attaches a model-visible <system-reminder> when outcome is unchanged.
+        if (mode === "alternating") expect(executed).toEqual([1, 2, 1, 2, 1, 2, 1, 2])
+        expect(tools[attempts - 1]?.state).toMatchObject({ status: "completed" })
+        expect(JSON.stringify(requests.at(-1)?.messages ?? [])).toContain("<system-reminder>")
       }
     },
     30_000,
   )
 
-  test("soft warning skips the 4th duplicate execution, feeds guidance to the model, and recovers in the same turn", async () => {
+  test("cross-step advisory executes the 4th duplicate, attaches a model-visible reminder when unchanged, and recovers in the same turn", async () => {
     const executedIDs: string[] = []
     const { outcome, persisted, requests } = await runProcessorTurn({
       onExecute: ({ id }) => {
@@ -603,7 +609,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
           )
         }
         return (
-          sseChunk(`step-${step}`, { role: "assistant", content: "Recovered using rec-2 after soft warning." }, null) +
+          sseChunk(`step-${step}`, { role: "assistant", content: "Recovered using rec-2 after advisory reminder." }, null) +
           sseChunk(`step-${step}-end`, {}, "stop")
         )
       },
@@ -614,20 +620,17 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
     expect(persisted.info.finish).toBe("stop")
     expect(persisted.info.error).toBeUndefined()
-    // 4th duplicate call was skipped before executing underlying tool!
-    expect(executedIDs).toEqual(["rec-1", "rec-1", "rec-1", "rec-2"])
+    // 4th duplicate executes instead of being prematurely blocked, while persisted ToolPart retains raw output.
+    expect(executedIDs).toEqual(["rec-1", "rec-1", "rec-1", "rec-1", "rec-2"])
     const toolParts = persisted.parts.filter((part) => part.type === "tool")
-    const warned = toolParts.find((part) => part.callID === "call_dup_4")
-    expect(warned?.state).toMatchObject({
-      status: "error",
-      failure: {
-        classification: "tool-execution",
-        kind: "repeated-tool-call-warning",
-        message: expect.stringContaining("execution was skipped"),
-      },
+    const advised = toolParts.find((part) => part.callID === "call_dup_4")
+    expect(advised?.state).toMatchObject({
+      status: "completed",
+      output: "record:rec-1:ok",
     })
-    // Step 5 received the soft warning tool error in its model input messages.
-    expect(JSON.stringify(requests[4]?.messages ?? [])).toContain("execution was skipped")
+    // Step 5 received the non-destructive <system-reminder> advisory alongside the tool output.
+    expect(JSON.stringify(requests[4]?.messages ?? [])).toContain("<system-reminder>")
+    expect(JSON.stringify(requests[4]?.messages ?? [])).toContain("returned an unchanged result 4 times")
   }, 30_000)
 
   test.each([
@@ -741,8 +744,8 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     if (persisted.info.role !== "assistant") throw new Error("Expected assistant")
     expect(persisted.info.finish).toBe("error")
     expect(persisted.info.error).toBeDefined()
-    // Underlying tool executed ONLY 3 times; calls 4, 5, 6 soft-warned, call 7 hard-broke.
-    expect(executedIDs).toEqual(["stuck-1", "stuck-1", "stuck-1"])
+    // Calls 1..6 executed with identical unchanged results (advisories on 4..6); call 7 hard-broke.
+    expect(executedIDs).toEqual(["stuck-1", "stuck-1", "stuck-1", "stuck-1", "stuck-1", "stuck-1"])
     const toolParts = persisted.parts.filter((part) => part.type === "tool")
     expect(toolParts).toHaveLength(7)
     expect(toolParts.every((part) => part.state.status === "completed" || part.state.status === "error")).toBe(true)

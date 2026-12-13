@@ -5,7 +5,12 @@ import type { Message } from "./message"
 
 export namespace ContextBudget {
   export const COMPACTION_THRESHOLD_DEFAULT = 0.9
-  export const MAX_CONTEXT_TOKENS_DEFAULT = 256_000
+  /** Fallback runtime prompt window ONLY when a model declares neither `limit.context` nor `limit.input`. */
+  export const UNKNOWN_MODEL_CONTEXT_DEFAULT = 256_000
+  /** Alias for the unknown-model fallback ceiling; known model windows are never capped by this default. */
+  export const MAX_CONTEXT_TOKENS_DEFAULT = UNKNOWN_MODEL_CONTEXT_DEFAULT
+  export const DEFAULT_OUTPUT_RESERVE_CAP = 32_000
+  export const DEFAULT_OUTPUT_RESERVE_MAX_RATIO = 0.25
   export const DEFAULT_TAIL_TURNS = 2
   export const MIN_PRESERVE_RECENT_TOKENS = 2_000
   export const PRESERVE_RECENT_RATIO = 0.25
@@ -13,14 +18,29 @@ export namespace ContextBudget {
   export function capacity(input: { config: Config.Info; model: Provider.Model; effectiveOutputTokens?: number }) {
     const context = input.model.limit.context
     const prompt = input.model.limit.input
-    const output = input.effectiveOutputTokens ?? ProviderTransform.maxOutputTokens(input.model)
-    const reserved = Math.max(output, input.config.compaction?.reserved ?? 0)
-    const limits = [
-      input.config.compaction?.max_context_tokens ?? MAX_CONTEXT_TOKENS_DEFAULT,
+    const rawOutput = input.effectiveOutputTokens ?? ProviderTransform.maxOutputTokens(input.model)
+    const defaultReserved =
+      context > 0
+        ? Math.min(rawOutput, DEFAULT_OUTPUT_RESERVE_CAP, Math.floor(context * DEFAULT_OUTPUT_RESERVE_MAX_RATIO))
+        : Math.min(rawOutput, DEFAULT_OUTPUT_RESERVE_CAP)
+    const reserved =
+      input.config.compaction?.reserved !== undefined
+        ? Math.max(defaultReserved, input.config.compaction.reserved)
+        : defaultReserved
+    const explicitCap = input.config.compaction?.max_context_tokens
+    const modelLimits = [
       context > 0 ? Math.max(0, context - reserved) : undefined,
       prompt && prompt > 0 ? prompt : undefined,
     ].filter((value): value is number => value !== undefined)
-    return { status: "known" as const, tokens: Math.min(...limits) }
+    const limits = [
+      explicitCap,
+      ...(modelLimits.length > 0 ? modelLimits : explicitCap !== undefined ? [] : [UNKNOWN_MODEL_CONTEXT_DEFAULT]),
+    ].filter((value): value is number => value !== undefined)
+    return {
+      status: "known" as const,
+      tokens: Math.min(...limits),
+      hasExplicitCap: explicitCap !== undefined,
+    }
   }
 
   export function usable(input: { config: Config.Info; model: Provider.Model; effectiveOutputTokens?: number }) {
@@ -69,6 +89,7 @@ export namespace ContextBudget {
       usableBudget,
       threshold: ratio,
       limit: Math.floor(usableBudget * ratio),
+      hasExplicitCap: budget.hasExplicitCap,
     }
   }
 
