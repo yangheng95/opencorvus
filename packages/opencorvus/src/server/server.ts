@@ -8,6 +8,7 @@ import { HTTPException } from "hono/http-exception"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { routeRequiresProjectDirectory, STREAM_SOCKET_PATH } from "@opencorvus-ai/transport-protocol"
 import { requireServerUrl, setServerUrl } from "./runtime-url"
+import { retainNativeControlPeer } from "./native-control-peer"
 import { Flag } from "../flag/flag"
 import { lazy } from "../util/lazy"
 import { InstanceBootstrap } from "../project/bootstrap"
@@ -1018,6 +1019,7 @@ export namespace Server {
      * managed server instances so they never collide on the default port.
      */
     let boundServer: ReturnType<typeof Bun.serve> | undefined
+    let releaseNativeControl: (() => void) | undefined
     let runtimeStopInstalled = false
     try {
       bindOverlayUiSource(opts.overlayUiSource)
@@ -1065,6 +1067,7 @@ export namespace Server {
       boundServer = server
 
       setServerUrl(server.url)
+      releaseNativeControl = retainNativeControlPeer((request) => App().fetch(request))
 
       const shouldPublishMDNS =
         opts.mdns &&
@@ -1117,6 +1120,7 @@ export namespace Server {
             streamSockets.dispose()
             await originalStop(closeActiveConnections)
             listenerStopped = true
+            releaseNativeControl?.()
           } catch (error) {
             failures.push(error)
           }
@@ -1180,6 +1184,7 @@ export namespace Server {
         if (!listenerCleanupComplete && boundServer) {
           await boundServer.stop(true)
           listenerCleanupComplete = true
+          releaseNativeControl?.()
         }
         terminated ??= await settleCurrentProcessExecution("Server.listen initialization failure", {
           disposeInstances,

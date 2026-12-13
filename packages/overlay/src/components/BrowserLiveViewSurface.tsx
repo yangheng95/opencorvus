@@ -116,7 +116,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
     setStreamError("")
     let disposed = false
     let failed = false
-    const handle = openBrowserScreencastStream(id, {
+    const handle = openBrowserScreencastStream({ sessionID: props.sessionID, browserSessionID: id }, {
       onFrame: (frame) => {
         if (disposed) return
         setStreamState("streaming")
@@ -187,11 +187,13 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
           <Badge tone={ownership()?.ownership === "human" ? "warn" : sessionActive() ? "accent" : "muted"}>
             {sessions().loading()
               ? t("browser.live.loading")
-              : !sessionActive()
-                ? t("browser.live.closed")
-                : ownership()?.ownership === "human"
-                  ? t("browser.live.human_owned")
-                  : t("browser.live.agent_owned")}
+              : sessions().error()
+                ? t("browser.live.unavailable")
+                : !sessionActive()
+                  ? t("browser.live.closed")
+                  : ownership()?.ownership === "human"
+                    ? t("browser.live.human_owned")
+                    : t("browser.live.agent_owned")}
           </Badge>
         </div>
       </div>
@@ -229,7 +231,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
                 size="sm"
                 tone="accent"
                 disabled={Boolean(operation()) || sessions().loading()}
-                onClick={() => run("takeover", () => takeOverBrowser(props.browserSessionID))}
+                onClick={() => run("takeover", () => takeOverBrowser(props))}
               >
                 {operation() === "takeover" ? t("browser.live.switching") : t("browser.live.takeover")}
               </Button>
@@ -241,7 +243,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
               size="sm"
               tone="accent"
               disabled={Boolean(operation()) || sessions().loading()}
-              onClick={() => run("return", () => returnBrowserControl(props.browserSessionID))}
+              onClick={() => run("return", () => returnBrowserControl(props))}
             >
               {operation() === "return" ? t("browser.live.switching") : t("browser.live.return")}
             </Button>
@@ -292,7 +294,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
 
       <Show when={sessions().error() || operationError()}>
         <div class="computer-control-surface__error" role="status">
-          {operationError() || errorMessage(sessions().error())}
+          {operationError() || t("browser.live.retry")}
         </div>
       </Show>
       <Show when={ownership()?.freshObservationRequired}>

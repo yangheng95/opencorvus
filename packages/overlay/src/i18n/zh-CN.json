@@ -3076,6 +3076,8 @@
   "browser.live.mode": "运行模式",
   "browser.live.loading": "正在检查浏览器会话…",
   "browser.live.closed": "会话已关闭",
+  "browser.live.unavailable": "暂时无法连接",
+  "browser.live.retry": "暂时无法确认浏览器状态，请刷新重试。",
   "browser.live.agent_owned": "Agent 操控中",
   "browser.live.human_owned": "人工协同接管中",
   "browser.live.start_stream": "实时画面",

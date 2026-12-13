@@ -3076,6 +3076,8 @@
   "browser.live.mode": "Mode",
   "browser.live.loading": "Checking browser session…",
   "browser.live.closed": "Session closed",
+  "browser.live.unavailable": "Unavailable",
+  "browser.live.retry": "Couldn’t check the browser session. Try refreshing.",
   "browser.live.agent_owned": "Agent controlling",
   "browser.live.human_owned": "Co-browsing takeover",
   "browser.live.start_stream": "Live view",

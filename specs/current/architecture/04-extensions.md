@@ -1347,6 +1347,8 @@ Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/exte
 - **实时画面**跟随会话活动标签，共享采集和最新一帧。每位订阅者先收到 `ready`，再接收 `frame`。连接写入期间只保留一个最新待发帧。最后一名订阅者离开时释放采集，关闭会话或工作进程退出时结束相关订阅。
 - **显式浏览器身份边界（禁止跨身份静默降级）**：默认 `config.browser.mode = "isolated"`（干净临时配置、零个人凭据暴露、默认开启 SSRF/Loopback/私网/云元数据拦截与 Origin 白/黑名单，可经 `config.browser.allow_private_network` 显式放行本地开发服务）。操作者需复用已有 Chrome 登录态时显式选择 `attached_chrome`（读取 `DevToolsActivePort` 经 CDP 附着，仅操作自有 Page，禁止导出 `storageState`，未授权时返回 `chrome://inspect/#remote-debugging` 指引，绝不静默降级到隔离浏览器）或 `cdp_endpoint`。
 - **提示注入防线与 Overlay 协同接管**：页面快照与文本输出均包裹在 `<untrusted_web_data>` 边界标签中；Overlay 通过 `GET /browser/sessions`、`GET /browser/:browserSessionID/stream`（基于 CDP `Page.startScreencast` 的 SSE 实时画面流）与 `POST /browser/:browserSessionID/{takeover,return}` 提供内嵌实时画面与一键协同接管/交还（接管立即锁定 Agent 写动作返回 `BROWSER_HUMAN_TAKEOVER`，交还时作废旧 `snapshot_id` 并写入 `SessionEventLog` `session_control` 事件）。
+- **跨进程控制**。多个服务共享运行根时，同一对话可由原进程持续待命。界面为浏览器列表、实时画面、接管和交还携带所属 `sessionID`，桌面状态、接管与交还也绑定该对话。未指定对话范围的浏览器接口只面向当前实例。带范围的请求按 `SessionPromptOwner` 精确物理进程和代次到达持有者，浏览器编号还需匹配对话。已知在另一进程但无法确认或联通时返回 `NATIVE_CONTROL_UNAVAILABLE`，禁止在当前进程重放写请求。
+- 每个物理服务进程的监听器共用一条本地进程间通信（Interprocess Communication，IPC）通道，Windows 使用命名管道，其他系统使用 Unix 域套接字。地址绑定运行根和进程实例。仅受理上述控制操作，请求校验一次性挑战、访问域、项目与执行代次，回到持有者的应用路由执行。画面按原始流传递，取消释放上游订阅。最后一个监听器关闭时释放通道。连接、控制权及观察有效性只由原生服务持有，进程退出后不会复活。
 
 ### Computer Use（进程内原生 `builtin:computer-use` 扩展子系统）
 

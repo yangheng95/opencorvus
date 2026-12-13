@@ -1,4 +1,5 @@
 import { Hono } from "hono"
+import { nativeControlPeer } from "../native-control-peer"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { z } from "zod"
@@ -74,6 +75,8 @@ export function ComputerRoutes() {
       validator("json", ComputerOwnershipInput),
       async (c) => {
         const input = c.req.valid("json")
+        const peer = await nativeControlPeer(c.req.raw, { kind: "computer", action: "status", ...input })
+        if (peer) return peer
         try {
           return c.json(getComputerUseService().statusForConversation(input.sessionID, input.computerID))
         } catch (error) {
@@ -99,6 +102,8 @@ export function ComputerRoutes() {
       validator("json", ComputerOwnershipInput),
       async (c) => {
         const input = c.req.valid("json")
+        const peer = await nativeControlPeer(c.req.raw, { kind: "computer", action: "takeover", ...input })
+        if (peer) return peer
         try {
           return c.json(await getComputerUseService().takeover(input.sessionID, input.computerID))
         } catch (error) {
@@ -124,6 +129,8 @@ export function ComputerRoutes() {
       validator("json", ComputerOwnershipInput),
       async (c) => {
         const input = c.req.valid("json")
+        const peer = await nativeControlPeer(c.req.raw, { kind: "computer", action: "return", ...input })
+        if (peer) return peer
         try {
           return c.json(getComputerUseService().returnControl(input.sessionID, input.computerID))
         } catch (error) {

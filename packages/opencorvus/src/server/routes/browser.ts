@@ -1,4 +1,5 @@
-import { Hono } from "hono"
+import { Hono, type Context } from "hono"
+import { nativeControlPeer } from "../native-control-peer"
 import { streamSSE } from "hono/streaming"
 import { describeRoute, resolver } from "hono-openapi"
 import { z } from "zod"
@@ -24,6 +25,16 @@ const BrowserSessionListResponse = z
   })
   .strict()
 
+async function control(c: Context, browserSessionID: string, action: "takeover" | "return" | "stream") {
+  const sessionID = c.req.query("sessionID")?.trim()
+  if (!sessionID) return
+  const result = await nativeControlPeer(c.req.raw, { kind: "browser", action, sessionID, browserSessionID })
+  if (result) return result
+  if (getBrowserUseService().getOwnership(browserSessionID)?.ownerSessionID !== sessionID) {
+    return c.json(badRequestBody("Browser session not found in this conversation."), 400)
+  }
+}
+
 export function BrowserRoutes() {
   return new Hono()
     .get(
@@ -41,6 +52,10 @@ export function BrowserRoutes() {
       }),
       async (c) => {
         const sessionID = c.req.query("sessionID")?.trim() ?? ""
+        if (sessionID) {
+          const result = await nativeControlPeer(c.req.raw, { kind: "list", sessionID })
+          if (result) return result
+        }
         return c.json({
           sessions: sessionID
             ? getBrowserUseService().listSessionsForConversation(sessionID)
@@ -63,6 +78,8 @@ export function BrowserRoutes() {
       }),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
+        const result = await control(c, browserSessionID, "takeover")
+        if (result) return result
         try {
           return c.json(await getBrowserUseService().takeover(browserSessionID))
         } catch (error) {
@@ -86,6 +103,8 @@ export function BrowserRoutes() {
       }),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
+        const result = await control(c, browserSessionID, "return")
+        if (result) return result
         try {
           return c.json(await getBrowserUseService().returnControl(browserSessionID))
         } catch (error) {
@@ -108,6 +127,8 @@ export function BrowserRoutes() {
       }),
       async (c) => {
         const browserSessionID = c.req.param("browserSessionID")
+        const result = await control(c, browserSessionID, "stream")
+        if (result) return result
         const service = getBrowserUseService()
         const existing = service.getOwnership(browserSessionID)
         if (!existing) {

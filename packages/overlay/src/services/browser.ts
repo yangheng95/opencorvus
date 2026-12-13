@@ -30,20 +30,26 @@ export async function listBrowserSessions(sessionID?: string): Promise<BrowserOw
   return Array.isArray(response?.sessions) ? response.sessions : []
 }
 
-export function takeOverBrowser(browserSessionID: string): Promise<BrowserOwnership> {
-  return apiJson<BrowserOwnership>(`browser/${encodeURIComponent(browserSessionID)}/takeover`, {
+type BrowserTarget = { sessionID: string; browserSessionID: string }
+
+function controlPath(target: BrowserTarget, action: "takeover" | "return" | "stream") {
+  return `browser/${encodeURIComponent(target.browserSessionID)}/${action}?sessionID=${encodeURIComponent(target.sessionID)}`
+}
+
+export function takeOverBrowser(target: BrowserTarget): Promise<BrowserOwnership> {
+  return apiJson<BrowserOwnership>(controlPath(target, "takeover"), {
     method: "POST",
   })
 }
 
-export function returnBrowserControl(browserSessionID: string): Promise<BrowserOwnership> {
-  return apiJson<BrowserOwnership>(`browser/${encodeURIComponent(browserSessionID)}/return`, {
+export function returnBrowserControl(target: BrowserTarget): Promise<BrowserOwnership> {
+  return apiJson<BrowserOwnership>(controlPath(target, "return"), {
     method: "POST",
   })
 }
 
 export function openBrowserScreencastStream(
-  browserSessionID: string,
+  target: BrowserTarget,
   handlers: {
     onOpen?: () => void
     onFrame: (frame: BrowserScreencastFrame) => void
@@ -55,7 +61,7 @@ export function openBrowserScreencastStream(
   return getHostTransport().openStream(
     {
       authority,
-      path: `browser/${encodeURIComponent(browserSessionID)}/stream`,
+      path: controlPath(target, "stream"),
       method: "GET",
     },
     {
@@ -65,7 +71,7 @@ export function openBrowserScreencastStream(
           const parsed = JSON.parse(raw) as Partial<BrowserScreencastFrame>
           if (typeof parsed.dataBase64 === "string" && parsed.dataBase64.length > 0) {
             handlers.onFrame({
-              sessionId: parsed.sessionId ?? browserSessionID,
+              sessionId: parsed.sessionId ?? target.browserSessionID,
               tabId: parsed.tabId ?? "",
               dataBase64: parsed.dataBase64,
               format: parsed.format === "png" ? "png" : "jpeg",
