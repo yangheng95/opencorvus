@@ -22,6 +22,17 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { PassThrough, type Stream } from "node:stream"
 import { Config } from "../config/config"
 import { Log } from "../util/log"
+import {
+  copyMcpAppToolBinding,
+  getMcpAppToolBinding,
+  getMcpExactToolAssertion,
+  getMcpToolAuthorityBinding,
+  setMcpAppToolBinding,
+  setMcpExactToolAssertion,
+  setMcpToolAuthorityBinding,
+  type McpAppToolBinding,
+  type McpToolAuthorityBinding,
+} from "./app-binding"
 import { NamedError } from "@opencorvus-ai/util/error"
 import z from "zod/v4"
 import { Database, NotFoundError } from "../storage/db"
@@ -179,22 +190,8 @@ export namespace MCP {
   )
 
   type MCPClient = Client
-  export type AppToolBinding = {
-    serverID: string
-    configDigest: string
-    tool: MCPToolDef
-    resourceURI: string
-    withClient?: <T>(run: (client: MCPClient, timeout: number) => Promise<T>) => Promise<T>
-  }
-  export type ToolAuthorityBinding = {
-    serverID: string
-    configDigest: string
-    toolDigest: string
-    readOnlyHint?: boolean
-  }
-  const appToolBindings = new WeakMap<object, AppToolBinding>()
-  const toolAuthorityBindings = new WeakMap<object, ToolAuthorityBinding>()
-  const exactToolAssertions = new WeakMap<object, () => Promise<void>>()
+  export type AppToolBinding = McpAppToolBinding
+  export type ToolAuthorityBinding = McpToolAuthorityBinding
   const appToolResults = new WeakMap<object, CallToolResult>()
 
   function stableToolUiResourceUri(tool: MCPToolDef): string | undefined {
@@ -356,7 +353,7 @@ export namespace MCP {
         })
       },
     })
-    toolAuthorityBindings.set(tool, {
+    setMcpToolAuthorityBinding(tool, {
       serverID: source.serverID,
       configDigest: source.configDigest,
       toolDigest: toolDefinitionDigest(mcpTool),
@@ -364,7 +361,7 @@ export namespace MCP {
     })
     const resourceURI = stableToolUiResourceUri(mcpTool)
     if (resourceURI) {
-      appToolBindings.set(tool, {
+      setMcpAppToolBinding(tool, {
         ...source,
         tool: mcpTool,
         resourceURI,
@@ -374,19 +371,19 @@ export namespace MCP {
   }
 
   export function appToolBinding(tool: object): AppToolBinding | undefined {
-    return appToolBindings.get(tool)
+    return getMcpAppToolBinding(tool)
   }
 
   export function toolAuthorityBinding(tool: object): ToolAuthorityBinding | undefined {
-    return toolAuthorityBindings.get(tool)
+    return getMcpToolAuthorityBinding(tool)
   }
 
   export function exactToolAssertion(tool: object): (() => Promise<void>) | undefined {
-    return exactToolAssertions.get(tool)
+    return getMcpExactToolAssertion(tool)
   }
 
   export function bindExactToolAssertion(tool: object, assertCurrent: () => Promise<void>): void {
-    exactToolAssertions.set(tool, assertCurrent)
+    setMcpExactToolAssertion(tool, assertCurrent)
   }
 
   export function toolDefinitionDigest(tool: MCPToolDef): string {
@@ -427,12 +424,7 @@ export namespace MCP {
   }
 
   export function copyAppToolBinding(source: object, target: object): void {
-    const binding = appToolBindings.get(source)
-    if (binding) appToolBindings.set(target, binding)
-    const authority = toolAuthorityBindings.get(source)
-    if (authority) toolAuthorityBindings.set(target, authority)
-    const assertCurrent = exactToolAssertions.get(source)
-    if (assertCurrent) exactToolAssertions.set(target, assertCurrent)
+    copyMcpAppToolBinding(source, target)
   }
 
   export function bindAppToolResult<T extends object>(output: T, result: CallToolResult): T {
@@ -1187,7 +1179,7 @@ export namespace MCP {
       execute: async (args: unknown, options) =>
         callScopedToolDefinition(input, mcpTool, (args || {}) as Record<string, unknown>, options.abortSignal),
     })
-    toolAuthorityBindings.set(tool, {
+    setMcpToolAuthorityBinding(tool, {
       serverID: input.key,
       configDigest: mcpConfigDigest(input.key, input.mcp),
       toolDigest: toolDefinitionDigest(mcpTool),
@@ -1195,7 +1187,7 @@ export namespace MCP {
     })
     const resourceURI = stableToolUiResourceUri(mcpTool)
     if (resourceURI) {
-      appToolBindings.set(tool, {
+      setMcpAppToolBinding(tool, {
         serverID: input.key,
         configDigest: mcpConfigDigest(input.key, input.mcp),
         tool: mcpTool,

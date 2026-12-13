@@ -20,6 +20,8 @@ export interface PersistentShellSnapshot {
   readonly pid: number | null
   readonly shell: string
   readonly cwd: string
+  readonly sandboxFingerprint?: string
+  readonly sandboxBackend?: string
   readonly createdAt: number
   readonly lastUsedAt: number
   readonly commandCount: number
@@ -41,6 +43,8 @@ export interface PersistentShellSpawnInput {
   readonly shell: string
   readonly cwd: string
   readonly env: NodeJS.ProcessEnv
+  readonly sandboxFingerprint?: string
+  readonly sandboxBackend?: string
   readonly wrapCommand?: (workerScript: string) => string
   readonly spawn: (options: {
     command: string
@@ -66,6 +70,8 @@ interface ManagedPersistentShell {
   readonly sessionID: string
   readonly shellID: string
   readonly shell: string
+  readonly sandboxFingerprint?: string
+  readonly sandboxBackend?: string
   readonly supervisor: ProcessSupervisor.Handle
   readonly closeResources?: () => Promise<void>
   cwd: string
@@ -116,7 +122,7 @@ export function buildPersistentPosixWorkerScript(): string {
     `__oc_nl='`,
     `'`,
     `__oc_had_u=0`,
-    `while IFS=' ' \\read -r __oc_tag __oc_tok __oc_lines __oc_wd <&3; do`,
+    `while IFS=' ' \\read -r __oc_tag __oc_tok __oc_lines <&3; do`,
     `  [ "$__oc_tag" = "__OC_BEGIN__" ] || continue`,
     `  __oc_cmd=""`,
     `  __oc_i=0`,
@@ -129,19 +135,10 @@ export function buildPersistentPosixWorkerScript(): string {
     `    fi`,
     `    __oc_i=$((__oc_i + 1))`,
     `  done`,
-    `  __oc_cd_err=0`,
-    `  if [ -n "$__oc_wd" ] && [ "$__oc_wd" != "-" ]; then`,
-    `    __oc_target_wd=$(printf '%s' "$__oc_wd" | tr '|' ' ')`,
-    `    cd -- "$__oc_target_wd" || __oc_cd_err=$?`,
-    `  fi`,
-    `  if [ "$__oc_cd_err" -ne 0 ]; then`,
-    `    __oc_ec=$__oc_cd_err`,
-    `  else`,
-    `    [ "$__oc_had_u" = 1 ] && set -u`,
-    `    { eval "$__oc_cmd"; } 3<&-`,
-    `    __oc_ec=$?`,
-    `    case "$-" in *u*) __oc_had_u=1; set +u ;; *) __oc_had_u=0 ;; esac`,
-    `  fi`,
+    `  [ "$__oc_had_u" = 1 ] && set -u`,
+    `  { eval "$__oc_cmd"; } 3<&-`,
+    `  __oc_ec=$?`,
+    `  case "$-" in *u*) __oc_had_u=1; set +u ;; *) __oc_had_u=0 ;; esac`,
     `  \\printf '\\n__OC_OUT_%s__:%d:%s\\n' "$__oc_tok" "$__oc_ec" "$PWD"`,
     `  \\printf '\\n__OC_ERR_%s__\\n' "$__oc_tok" >&2`,
     `done`,
@@ -280,6 +277,8 @@ async function ensurePersistentShell(
     sessionID,
     shellID,
     shell: spawnInput.shell,
+    sandboxFingerprint: spawnInput.sandboxFingerprint,
+    sandboxBackend: spawnInput.sandboxBackend,
     supervisor,
     closeResources: spawnInput.closeResources,
     cwd: spawnInput.cwd,
@@ -364,7 +363,7 @@ async function runFrameOnEntry(
     : ""
   const combinedCommand = preamble ? `${preamble} && {\n${input.command}\n}` : input.command
   const normalizedLines = combinedCommand.replace(/\r\n/g, "\n").split("\n")
-  const wirePayload = `__OC_BEGIN__ ${token} ${normalizedLines.length} -\n${normalizedLines.join("\n")}\n`
+  const wirePayload = `__OC_BEGIN__ ${token} ${normalizedLines.length}\n${normalizedLines.join("\n")}\n`
 
   let rawStdout = ""
   let rawStderr = ""
@@ -564,16 +563,23 @@ async function execute(input: {
   }
   const s = registryState()
   const key = shellKey(input.sessionID, input.shellID)
-  if (input.reset) {
-    const existing = s.byKey.get(key)
-    if (existing) {
-      await destroyShellEntry(s, existing, "explicit reset_shell")
-    }
+  const existing = s.byKey.get(key)
+  const policyDrifted = Boolean(
+    existing &&
+      !existing.closed &&
+      input.spawnInput.sandboxFingerprint !== undefined &&
+      existing.sandboxFingerprint !== input.spawnInput.sandboxFingerprint,
+  )
+  if (existing && (input.reset || policyDrifted)) {
+    await destroyShellEntry(s, existing, input.reset ? "explicit reset_shell" : "sandbox policy changed")
   }
   const initialEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
   const runTask = async (): Promise<PersistentShellExecuteResult> => {
+    const fingerprintMatches =
+      input.spawnInput.sandboxFingerprint === undefined ||
+      initialEntry.sandboxFingerprint === input.spawnInput.sandboxFingerprint
     const activeEntry =
-      !initialEntry.closed && s.byKey.get(key) === initialEntry
+      !initialEntry.closed && s.byKey.get(key) === initialEntry && fingerprintMatches
         ? initialEntry
         : await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
     return runFrameOnEntry(s, activeEntry, {
@@ -607,6 +613,8 @@ function list(sessionID: string): PersistentShellSnapshot[] {
       pid: entry.supervisor.pid ?? null,
       shell: entry.shell,
       cwd: entry.cwd,
+      ...(entry.sandboxFingerprint !== undefined ? { sandboxFingerprint: entry.sandboxFingerprint } : {}),
+      ...(entry.sandboxBackend !== undefined ? { sandboxBackend: entry.sandboxBackend } : {}),
       createdAt: entry.createdAt,
       lastUsedAt: entry.lastUsedAt,
       commandCount: entry.commandCount,

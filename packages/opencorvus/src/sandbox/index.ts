@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -627,6 +628,41 @@ function toPosixShellCommand(wrapped: WrappedShellCommand): string {
   return `exec ${[wrapped.executable, ...wrapped.args].map(posixQuote).join(" ")}`
 }
 
+/**
+ * Deterministic SHA-256 fingerprint of a sandbox security boundary (excluding
+ * transient `cwd`) used by persistent shell reuse to detect mid-session policy
+ * changes and prevent stale permissive shells from outliving stricter rules.
+ */
+function policyFingerprint(
+  rawPolicy: z.input<typeof SandboxPolicySchema>,
+  options?: { executionCapsuleActive?: boolean; homeDir?: string },
+): string {
+  const policy = SandboxPolicySchema.parse(rawPolicy)
+  const workspaceRoot = resolveCanonicalPathSync(policy.workspaceRoot)
+  const allowedDomains = [...new Set(policy.allowedDomains.map((d) => normalizeHostname(d)).filter(Boolean))].sort()
+  const extraWritablePaths = [...new Set(policy.extraWritablePaths.map((p) => resolveCanonicalPathSync(p)))].sort()
+  const protectedWorkspacePaths = [
+    ...new Set(resolvedProtectedWorkspacePaths(workspaceRoot, policy.protectedWorkspaceSubpaths)),
+  ].sort()
+  const deniedSensitivePaths = [
+    ...new Set((policy.deniedSensitiveSubpaths ?? defaultSensitivePaths(options?.homeDir)).map(resolveCanonicalPathSync)),
+  ].sort()
+  const canonical = {
+    v: 1,
+    mode: policy.mode,
+    modeSource: policy.modeSource,
+    workspaceRoot,
+    allowNetwork: policy.allowNetwork,
+    allowedDomains,
+    extraWritablePaths,
+    explicitProtectedWorkspaceSubpaths: policy.protectedWorkspaceSubpaths !== undefined,
+    protectedWorkspacePaths,
+    deniedSensitivePaths,
+    executionCapsuleActive: options?.executionCapsuleActive === true,
+  }
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex")
+}
+
 export const Sandbox = {
   DEFAULT_PROTECTED_WORKSPACE_SUBPATHS,
   SandboxModeSchema,
@@ -643,6 +679,7 @@ export const Sandbox = {
   buildBubblewrapArgs,
   resolvePolicy,
   resolveEnvPolicy,
+  policyFingerprint,
   wrapShellCommand,
   posixQuote,
   toPosixShellCommand,

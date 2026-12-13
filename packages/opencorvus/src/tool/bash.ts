@@ -482,14 +482,27 @@ export const BashTool = Tool.define("bash", async () => {
         if (errors.length === 1) throw errors[0]
         if (errors.length > 1) throw new AggregateError(errors, "Failed to close sandbox network proxy resources")
       }
+      const sandboxFingerprint = Sandbox.policyFingerprint(sandboxPolicy, { executionCapsuleActive })
       const existingPersistentShell = params.shell_id
         ? PersistentShellRegistry.list(ctx.sessionID).find((item) => item.shellID === params.shell_id)
         : undefined
-      const reusingPersistentShell = Boolean(params.shell_id && existingPersistentShell && params.reset_shell !== true)
+      const sandboxPolicyDrifted = Boolean(
+        existingPersistentShell && existingPersistentShell.sandboxFingerprint !== sandboxFingerprint,
+      )
+      const reusingPersistentShell = Boolean(
+        params.shell_id && existingPersistentShell && params.reset_shell !== true && !sandboxPolicyDrifted,
+      )
       const detectedSandboxBackend =
         sandboxPolicy.mode === "full-access" || executionCapsuleActive || reusingPersistentShell
           ? undefined
           : Sandbox.detectBackend()
+      const persistentSandboxBackend = reusingPersistentShell
+        ? (existingPersistentShell?.sandboxBackend ?? "none")
+        : sandboxPolicy.mode === "full-access"
+          ? "none"
+          : executionCapsuleActive
+            ? "execution-capsule"
+            : (detectedSandboxBackend?.backend ?? "none")
       if (
         !reusingPersistentShell &&
         sandboxPolicy.mode !== "full-access" &&
@@ -543,7 +556,9 @@ export const BashTool = Tool.define("bash", async () => {
       log.info("spawning shell", {
         ...spawnDiagnostics,
         sandboxMode: sandboxPolicy.mode,
-        sandboxBackend: reusingPersistentShell ? "persistent-shell-reused" : (sandboxWrapped?.backend ?? "none"),
+        sandboxBackend: params.shell_id ? persistentSandboxBackend : (sandboxWrapped?.backend ?? "none"),
+        ...(params.shell_id ? { persistentShellReused: reusingPersistentShell } : {}),
+        ...(sandboxPolicyDrifted ? { sandboxPolicyDrifted: true } : {}),
         ...(sandboxProxy ? { sandboxProxyPort: sandboxProxy.port } : {}),
         ...(bwrapProxyBridge ? { sandboxProxyBridge: true } : {}),
       })
@@ -578,7 +593,7 @@ export const BashTool = Tool.define("bash", async () => {
           const res = await PersistentShellRegistry.execute({
             sessionID: ctx.sessionID,
             shellID,
-            reset: params.reset_shell === true,
+            reset: params.reset_shell === true || sandboxPolicyDrifted,
             command: localEnvironment.command,
             explicitWorkdir: params.workdir ? cwd : undefined,
             timeoutMs: timeout,
@@ -607,6 +622,8 @@ export const BashTool = Tool.define("bash", async () => {
               shell,
               cwd,
               env: childEnv,
+              sandboxFingerprint,
+              sandboxBackend: persistentSandboxBackend,
               wrapCommand: (workerScript) => {
                 if (sandboxPolicy.mode === "full-access") return workerScript
                 const wrapped = Sandbox.wrapShellCommand({
@@ -648,6 +665,9 @@ export const BashTool = Tool.define("bash", async () => {
             await assertBuildWriteDirectory(ctx, res.cwd, { kind: "cwd" }).catch(() => undefined)
           }
           const resultMetadata: string[] = [`persistent shell_id: ${shellID}`, `persistent shell cwd: ${res.cwd}`]
+          if (sandboxPolicyDrifted) {
+            resultMetadata.push(`persistent shell '${shellID}' reset due to sandbox policy change`)
+          }
           if (res.shellExited) {
             resultMetadata.push(`persistent shell '${shellID}' exited and will recreate cleanly on next call`)
           }

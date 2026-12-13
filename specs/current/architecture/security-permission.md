@@ -51,7 +51,7 @@ The invocation descriptor binds provider kind and identity, provider/config dige
 
 Alongside the exact `resource` and `fingerprint`, `v3` scopes compute a normalized reusable capability pattern (`grant_pattern` and `grant_key`) used by `allow_task` and `allow_project` grants:
 
-- workspace `edit` / `write`: `filesystem_workspace` (workspace root);
+- workspace `edit` / `write` / `apply_patch`: `filesystem_workspace` (workspace root);
 - external `read` / `glob` / `search_code` / `list`: `filesystem_path` (canonical target path, allowing pagination/offset reuse);
 - parsed `bash` (`parse_mode: "ast"`): `shell_prefix` (`working_directory` + `BashArity.prefix`); unparseable commands degrade safely to `parse_mode: "raw"` instead of throwing on `tree-sitter-bash` parse errors;
 - built-in `webfetch`: `network_origin` (normalized `origin`);
@@ -80,7 +80,7 @@ Destructive, credential-release, and general external-effect operations cannot r
 
 ## Durable ledger and recovery
 
-`permission_policy` records the immutable initial Session policy fact captured at its first permission-bearing invocation. `permission_ledger` is the append-only single source of truth for requests (each retaining the immutable live mode and policy revision active when requested), decisions, grant creation/use/revocation, Full-access / static-rule inline admission, execution starts, terminal outcomes, and unknown outcomes. Unique decision, execution-start, and outcome slots enforce compare-and-set settlement and at-most-once execution admission.
+`permission_policy` records the immutable initial Session policy fact captured at its first permission-bearing invocation. `permission_ledger` is the append-only single source of truth for requests (each retaining the immutable live mode and policy revision active when requested), decisions, grant creation/use/revocation, Full-access / static-rule inline admission, execution starts, terminal outcomes, and unknown outcomes. Unique decision, execution-start, and outcome slots enforce compare-and-set settlement and at-most-once execution admission. Every winning decision settlement (both slow-path decision-slot commits and fast-path inline admits/denies) atomically appends a matching `permission_decision` event into `session_event` within the same immediate transaction whenever the owning Session row is still active (not deleted), keeping `SessionEventLog` and `HarnessPort` event streams aligned with `permission_ledger`.
 
 Invocation execution follows a strict **fast/slow dual path**:
 

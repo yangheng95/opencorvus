@@ -11,7 +11,7 @@ import { RequestBudget } from "@/session/request-budget"
 import { CompactionHandoff } from "@/session/compaction-handoff"
 import { CompactionCoverage } from "@/session/compaction-coverage"
 import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
-import { prepareProviderTool } from "@/tool/surface-resolver"
+import { prepareProviderTool } from "@/tool/provider-tool"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 
 /**

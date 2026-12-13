@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 深度正确性与前沿对齐加固方案（同前缀热缓存预算、`apply_patch` 工作区授权、持久 Shell 沙箱防漂移、子代理跨重启持久化、`permission_decision` 事件流闭环与微内核二级解耦）](2026-12-13-harness-correctness-compaction-sandbox-protocol-hardening.md)
+
 - [Harness 架构收敛与做减法深度重构方案（统一执行通道、唤醒中心、持久 Shell 单轨、权限边界与扩展宿主落真）](2026-12-13-harness-convergence-and-subtraction-refactor.md)
 
 - [SOTA Harness P0+P1 深度重构与端到端对齐方案（全 Provider KV Cache 前缀闭环、同前缀热缓存压缩、`Stop`/`PostToolUseFailure` 真实控制流、`AgentLoop.runTurnCycle` 主循环收口与热路径缓存消重）](2026-12-13-sota-harness-p0-p1-overhaul.md)

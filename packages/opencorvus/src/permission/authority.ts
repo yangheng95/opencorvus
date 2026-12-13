@@ -26,6 +26,7 @@ import {
 import { PermissionExecutionResultTable, PermissionLedgerTable, PermissionPolicyTable } from "./permission.sql"
 import { durableExecutionResult, resultFromDurable } from "./execution-result"
 import { SessionTable, MessageTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
+import { SessionEventLog } from "@/session/event-log"
 import { ExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import {
   acquireControlLeaseInTransaction,
@@ -581,19 +582,85 @@ export namespace PermissionAuthority {
     return facts.decision
   }
 
+  function appendPermissionDecisionEventInTransaction(
+    db: Database.TxOrDb,
+    input: {
+      request: Request
+      ledgerEventID: string
+      eventType: "allowed_once" | "grant_created" | "grant_used" | "denied" | "cancelled" | "stale"
+      decision: string
+      decisionScope?: string | null
+      actorID?: string | null
+      reason?: string | null
+      timeCreated?: number
+    },
+  ): void {
+    // Only project onto `session_event` when the owning Session exists and has
+    // not recorded `session.deleted`; historical permission ledger rows outlive
+    // deleted Sessions/Projects and trigger `deleted_session_event_no_insert`
+    // rejects post-deletion inserts.
+    const activeSession = db
+      .select({ id: SessionTable.id })
+      .from(SessionTable)
+      .where(
+        and(
+          eq(SessionTable.id, input.request.sessionID),
+          sql`NOT EXISTS (
+            SELECT 1 FROM protocol_event
+            WHERE aggregate_type = 'session'
+              AND aggregate_id = ${SessionTable.id}
+              AND type = 'session.deleted'
+          )`,
+        ),
+      )
+      .get()
+    if (!activeSession) return
+    SessionEventLog.appendInTransaction(db, {
+      sessionID: input.request.sessionID,
+      kind: "permission_decision",
+      refID: input.request.id,
+      timeCreated: input.timeCreated,
+      payload: {
+        request_id: input.request.id,
+        ledger_event_id: input.ledgerEventID,
+        event_type: input.eventType,
+        tool: input.request.toolName,
+        decision: input.decision,
+        ...(input.decisionScope ? { decision_scope: input.decisionScope } : {}),
+        ...(input.actorID ? { actor_id: input.actorID } : {}),
+        effect_class: input.request.effectClass,
+        mode: input.request.mode,
+        ...(input.reason ? { reason: input.reason } : {}),
+      },
+    })
+  }
+
   function settleDecisionInTransaction(
     db: Database.TxOrDb, request: Request,
     eventType: "allowed_once" | "grant_created" | "grant_used" | "denied" | "cancelled" | "stale",
     extra: Partial<typeof PermissionLedgerTable.$inferInsert>,
   ): { settled: LedgerRow; won: boolean } {
+    const now = Date.now()
     const inserted = db.insert(PermissionLedgerTable).values({
-      id: ledgerEventID(), request_id: request.id, event_type: eventType, time_created: Date.now(),
+      id: ledgerEventID(), request_id: request.id, event_type: eventType, time_created: now,
       ...extra, decision_slot: request.id,
     }).onConflictDoNothing({ target: PermissionLedgerTable.decision_slot }).returning().get()
     const facts = readPermissionRequestFacts(db, request.id)
     if (!facts?.authority) throw new PermissionLedgerIntegrityError("decision_slot_conflict", request.id)
     if (inserted && facts.authority.id !== inserted.id)
       throw new PermissionLedgerIntegrityError("decision_slot_conflict", request.id, [inserted.id, facts.authority.id])
+    if (inserted) {
+      appendPermissionDecisionEventInTransaction(db, {
+        request,
+        ledgerEventID: inserted.id,
+        eventType,
+        decision: eventType === "cancelled" || eventType === "stale" ? eventType : facts.decision,
+        decisionScope: inserted.decision_scope,
+        actorID: inserted.actor_id,
+        reason: inserted.reason,
+        timeCreated: inserted.time_created,
+      })
+    }
     return { settled: facts.authority, won: Boolean(inserted) }
   }
 
@@ -1135,9 +1202,10 @@ export namespace PermissionAuthority {
           })
           .run()
         if (ruleOutcome.decision === "deny") {
+          const deniedEventID = ledgerEventID()
           db.insert(PermissionLedgerTable)
             .values({
-              id: ledgerEventID(),
+              id: deniedEventID,
               request_id: request.id,
               event_type: "denied",
               decision_scope: "invocation",
@@ -1147,6 +1215,16 @@ export namespace PermissionAuthority {
               time_created: now,
             })
             .run()
+          appendPermissionDecisionEventInTransaction(db, {
+            request,
+            ledgerEventID: deniedEventID,
+            eventType: "denied",
+            decision: "deny",
+            decisionScope: "invocation",
+            actorID: "permission-rule-policy",
+            reason: ruleOutcome.reason,
+            timeCreated: now,
+          })
           publication = Bus.publishOwnedInTransaction(Event.Replied, {
             sessionID: request.sessionID,
             requestID: request.id,
@@ -1174,6 +1252,16 @@ export namespace PermissionAuthority {
             time_created: now,
           })
           .run()
+        appendPermissionDecisionEventInTransaction(db, {
+          request,
+          ledgerEventID: decisionEventID,
+          eventType: "allowed_once",
+          decision: "allow_once",
+          decisionScope: isRuleAllow ? "invocation" : undefined,
+          actorID: isRuleAllow ? "permission-rule-policy" : "full-access-policy",
+          reason: isRuleAllow ? ruleOutcome.reason : undefined,
+          timeCreated: now,
+        })
         if (isRuleAllow) {
           publication = Bus.publishOwnedInTransaction(Event.Replied, {
             sessionID: request.sessionID,
@@ -1407,6 +1495,25 @@ export namespace PermissionAuthority {
 
   export const reply = fn(Reply, replyValidated)
   export const replyUser = fn(UserReply, async (input) => replyValidated({ ...input, autoReply: false }))
+
+  export function getRequest(requestIDValue: string): Request | undefined {
+    const requested = Database.use((db) =>
+      db
+        .select()
+        .from(PermissionLedgerTable)
+        .where(
+          and(
+            eq(PermissionLedgerTable.request_id, requestIDValue),
+            eq(PermissionLedgerTable.event_type, "requested"),
+          ),
+        )
+        .get(),
+    )
+    if (!requested) return undefined
+    const request = requestFromRow(requested)
+    if (request.projectID !== Instance.project.id) return undefined
+    return request
+  }
 
   export async function list(): Promise<Request[]> {
     const requested = pendingRequestedRows()

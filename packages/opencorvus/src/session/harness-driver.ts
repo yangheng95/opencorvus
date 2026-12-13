@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto"
+import { clearRewindCursorForSession } from "@/engine/rewind"
+import { PermissionAuthority } from "@/permission/authority"
 import {
   createHarnessEventStream,
   HarnessOpSchema,
@@ -14,6 +16,7 @@ import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
+import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
@@ -126,24 +129,36 @@ export namespace SessionHarnessDriver {
           }
 
           case "compact": {
+            await clearRewindCursorForSession(sessionID)
             const msgs = await Session.messages({ sessionID })
             const lastUser = msgs.findLast(
               (item): item is Message.WithParts & { info: Message.User } => item.info.role === "user",
             )
             if (!lastUser) {
-              throw new Error(`Session ${sessionID} has no user message to anchor compaction`)
+              throw new Error(`Cannot compact session ${sessionID}: no real user message found`)
             }
             const control = await SessionCompaction.create({
               sessionID,
               source: lastUser.info,
               auto: op.auto ?? false,
+              overflow: false,
               ...(op.focus ? { focus: op.focus } : {}),
               ...(op.model ? { model: op.model } : {}),
             })
             let settledMessageID: string | undefined
-            if (!SessionPrompt.hasOwnedPrompt(sessionID, session.directory)) {
-              const settled = await SessionPrompt.loop({ sessionID })
+            let validSummary: boolean | undefined
+            const shouldSettle =
+              op.wait === true || (op.wait !== false && !SessionPrompt.hasOwnedPrompt(sessionID, session.directory))
+            if (shouldSettle) {
+              const settled = await SessionPrompt.loop({
+                sessionID,
+                result_mode: "summary",
+                summary_source_message_id: lastUser.info.id,
+                summary_control_id: control.id,
+              })
               settledMessageID = settled.info.id
+              validSummary =
+                settled.info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(settled.info)
             }
             return {
               submissionID,
@@ -155,6 +170,39 @@ export namespace SessionHarnessDriver {
                 controlID: control.id,
                 kind: control.kind,
                 ...(settledMessageID ? { summaryMessageID: settledMessageID } : {}),
+                ...(validSummary !== undefined ? { validSummary } : {}),
+              },
+            }
+          }
+
+          case "permission_reply": {
+            const target = PermissionAuthority.getRequest(op.requestID)
+            if (!target) {
+              throw new Error(`Permission request not found: ${op.requestID}`)
+            }
+            if (target.sessionID !== sessionID) {
+              throw new Error(
+                `Permission request ${op.requestID} belongs to session ${target.sessionID}, not ${sessionID}`,
+              )
+            }
+            const resolution = await PermissionAuthority.reply({
+              requestID: op.requestID,
+              decision: op.decision,
+              actorID: op.actorID ?? "local-operator",
+              autoReply: false,
+              ...(op.message ? { message: op.message } : {}),
+            })
+            return {
+              submissionID,
+              sessionID,
+              opType: op.type,
+              acceptedAt,
+              latestSeq: SessionEventLog.latestSeq(sessionID),
+              detail: {
+                requestID: resolution.request.id,
+                decision: resolution.decision,
+                eventID: resolution.eventID,
+                tool: resolution.request.toolName,
               },
             }
           }

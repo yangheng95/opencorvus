@@ -407,6 +407,8 @@ export namespace Session {
       sessionID: Identifier.schema("session"),
       messageID: Identifier.schema("message").optional(),
       purpose: z.enum(["fork", "side-chat"]).optional(),
+      title: z.string().optional(),
+      metadata: z.record(z.string(), z.unknown()).optional(),
     }),
     async (input) => {
       const original = await getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
@@ -434,7 +436,7 @@ export namespace Session {
           message: `Cannot open a side chat from a ${reason} source.`,
         })
       }
-      const title = side ? `Side chat · ${original.title}` : getForkedTitle(original.title)
+      const title = side ? `Side chat · ${original.title}` : (input.title ?? getForkedTitle(original.title))
       // A normal standalone fork retains Session ancestry; a side conversation is an
       // independent assistant root with a reference to its source. Both use
       // this single transcript-copy primitive. The target Session and its
@@ -451,7 +453,9 @@ export namespace Session {
               permission: original.permission,
               metadata: { configOverlay: (await EffectiveConfig.overlay({ sessionID: original.id })) ?? {} },
             }
-          : {}),
+          : input.metadata
+            ? { metadata: input.metadata }
+            : {}),
       })
       let msgs = await messages({ sessionID: input.sessionID })
       if (side) {

@@ -386,7 +386,7 @@ function buildGrantPattern(input: {
         : []
       if (paths.length === 0) return null
       if (
-        (input.toolName === "edit" || input.toolName === "write") &&
+        (input.toolName === "edit" || input.toolName === "write" || input.toolName === "apply_patch") &&
         paths.every((p) => projectContainsCanonicalPath(p))
       ) {
         const root = canonicalPath(Instance.worktree) ?? canonicalPath(Instance.directory)

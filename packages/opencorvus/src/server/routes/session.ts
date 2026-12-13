@@ -35,9 +35,6 @@ import { SessionPromptState } from "../../session/prompt/state"
 import { SessionPromptOwner } from "../../session/prompt/owner"
 import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
-import { clearRewindCursorForSession } from "@/engine/rewind"
-import { CompactionHandoff } from "@/session/compaction-handoff"
-import { SessionCompaction } from "@/session/compaction"
 import { SessionSummary } from "@/session/summary"
 import { Message } from "../../session/message"
 import { MessageStore } from "../../session/message-store"
@@ -253,12 +250,6 @@ async function sessionConversationTailProjection(session: ActiveProjectSession, 
     agentView,
     executionEvents,
   }
-}
-
-function latestSummarizableUser(messages: Message.WithParts[]): Message.User | undefined {
-  return messages.findLast(
-    (message): message is Message.WithParts & { info: Message.User } => message.info.role === "user",
-  )?.info
 }
 
 function conversationLaunchReferences(messages: readonly Message.WithParts[]) {
@@ -1710,7 +1701,7 @@ export const SessionRoutes = lazy(() =>
           sessionID: Session.fork.schema.shape.sessionID,
         }),
       ),
-      validator("json", Session.fork.schema.omit({ sessionID: true })),
+      validator("json", Session.fork.schema.pick({ messageID: true, purpose: true })),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")
@@ -1844,34 +1835,20 @@ export const SessionRoutes = lazy(() =>
         const body = c.req.valid("json")
         const session = await getActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.summarize")
-        const result = await SessionContext.provide(session, () =>
+        const receipt = await SessionContext.provide(session, () =>
           provideInitializedProjectExecution({
             directory: session.directory,
-            fn: async () => {
-              await clearRewindCursorForSession(sessionID)
-              const msgs = await Session.messages({ sessionID })
-              const source = latestSummarizableUser(msgs)
-              if (!source) {
-                throw new Error(`Cannot compact session ${sessionID}: no real user message found`)
-              }
-              const control = await SessionCompaction.create({
-                sessionID,
-                source,
+            fn: () =>
+              SessionHarnessDriver.open(sessionID).submit({
+                type: "compact",
                 model: { providerID: body.providerID, modelID: body.modelID },
                 auto: body.auto,
-                overflow: false,
-                focus: body.focus,
-              })
-              return SessionPrompt.loop({
-                sessionID,
-                result_mode: "summary",
-                summary_source_message_id: source.id,
-                summary_control_id: control.id,
-              })
-            },
+                ...(body.focus ? { focus: body.focus } : {}),
+                wait: true,
+              }),
           }),
         )
-        return c.json(result.info.role === "assistant" && CompactionHandoff.isValidSummaryMessage(result.info))
+        return c.json(receipt.detail?.validSummary === true)
       },
     )
     .get(

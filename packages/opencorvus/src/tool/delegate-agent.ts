@@ -461,6 +461,8 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         ...commonTurnInput,
         sourceSessionID: parent.id,
         purpose: "fork",
+        title: `Delegated (fork): ${input.instruction!.slice(0, 72)}`,
+        metadata: delegationMetadata,
       })
     } else {
       handle = await SubagentRuntime.spawn({

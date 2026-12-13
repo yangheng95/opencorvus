@@ -59,6 +59,17 @@ export const HarnessOpSchema = z.discriminatedUnion("type", [
       auto: z.boolean().optional(),
       focus: z.string().min(1).optional(),
       model: HarnessModelRefSchema.optional(),
+      wait: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("permission_reply"),
+      submissionID: z.string().min(1).optional(),
+      requestID: z.string().min(1),
+      decision: z.enum(["allow_once", "allow_task", "allow_project", "deny"]),
+      actorID: z.string().min(1).optional(),
+      message: z.string().optional(),
     })
     .strict(),
   z

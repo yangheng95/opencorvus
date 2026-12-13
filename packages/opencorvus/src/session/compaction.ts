@@ -101,6 +101,11 @@ export namespace SessionCompaction {
   const COMPACTION_CHUNK_CONCURRENCY = 3
   const MIN_COMPACTION_INPUT_TOKENS = 1_024
   const COMPACTION_BUDGET_SAFETY_FACTOR = 0.85
+  const SAME_PREFIX_BUDGET_SAFETY_FACTOR = 0.96
+
+  export function samePrefixCompactionBudget(usableBudget: number): number {
+    return Math.max(MIN_COMPACTION_INPUT_TOKENS, Math.floor(usableBudget * SAME_PREFIX_BUDGET_SAFETY_FACTOR))
+  }
 
   type Turn = {
     start: number
@@ -1471,11 +1476,12 @@ export namespace SessionCompaction {
       selectedHead: selected.head,
       focus: input.focus ?? compactionPart?.focus,
     })
+    const boundary = retainedBoundary(replaceableHistory, selected.tail_start_id)
     const staticPromptText = buildPrompt({
       context: compacting.context,
       runtime,
       dispatchAnchor,
-      retainedBoundary: retainedBoundary(replaceableHistory, selected.tail_start_id),
+      retainedBoundary: boundary,
     })
 
     await assertToolOutputFiles(selected.head)
@@ -1491,18 +1497,24 @@ export namespace SessionCompaction {
       MIN_COMPACTION_INPUT_TOKENS,
       Math.floor(usableBudget * COMPACTION_BUDGET_SAFETY_FACTOR),
     )
+    const samePrefixBudget = samePrefixCompactionBudget(usableBudget)
+    const isOverflow = input.overflow === true || compactionPart?.overflow === true
 
     // SOTA Same-Prefix Continuation Compaction:
-    // When compacting on the same model as the live conversation turn and the
-    // active `tools + system[0] + conversation history + compaction request`
-    // fits within `inputBudget`, reuse the exact Byte-0 tool schemas, frozen
-    // `system[0]`, and raw projected messages with `toolChoice: "none"` so the
-    // provider serves the compaction pass from the warm KV prefix cache (~95-99%
-    // cache hit) instead of re-prefilling an XML-rewritten transcript from scratch.
+    // When compacting on the same model as the live conversation turn (outside
+    // reactive overflow recovery) and the active `tools + system[0] + conversation
+    // history + compaction request` fits within `samePrefixBudget` (96% of
+    // `usableBudget`, strictly above the 90% predictive compaction trigger),
+    // reuse the exact Byte-0 tool schemas, frozen `system[0]`, and raw projected
+    // messages with `toolChoice: "none"` so the provider serves the compaction
+    // pass from the warm KV prefix cache (~95-99% cache hit) instead of
+    // re-prefilling an XML-rewritten transcript from scratch.
     let useSamePrefixRequest = false
     let samePrefixMessages: ModelMessage[] | undefined
+    let samePrefixCandidateTokensEst: number | undefined
     const prefixContext = input.prefixContext
     if (
+      !isOverflow &&
       prefixContext &&
       prefixContext.providerID === model.providerID &&
       prefixContext.modelID === model.id &&
@@ -1518,9 +1530,19 @@ export namespace SessionCompaction {
           ? projectedHead
           : await Message.toModelProjection(prefixSourceMessages, model)
       if (prefixProjected.messages.length > 0 && prefixProjected.messages[0]?.role === "user") {
+        // When `dispatchAnchorMessage` is already present verbatim as the first
+        // message of `prefixSourceMessages`, omit the redundant
+        // `<dispatch-anchor-reference>` excerpt from the compaction instruction.
+        const samePrefixStaticPrompt = dispatchAnchorMessage
+          ? buildPrompt({
+              context: compacting.context,
+              runtime,
+              retainedBoundary: boundary,
+            })
+          : staticPromptText
         const samePrefixPrompt = [
           ...(agent.prompt ? [agent.prompt.trim(), ""] : []),
-          staticPromptText,
+          samePrefixStaticPrompt,
           "",
           "Respond directly with the structured plain-text continuation checkpoint only. Do not call any tools.",
         ].join("\n")
@@ -1533,7 +1555,8 @@ export namespace SessionCompaction {
           tools: prefixContext.tools,
           messages: candidateMessages,
         })
-        if (candidateBudget.totalTokensEst <= inputBudget) {
+        samePrefixCandidateTokensEst = candidateBudget.totalTokensEst
+        if (candidateBudget.totalTokensEst <= samePrefixBudget) {
           useSamePrefixRequest = true
           samePrefixMessages = candidateMessages
         }
@@ -1541,9 +1564,12 @@ export namespace SessionCompaction {
     }
 
     let finalMessages: ModelMessage[]
+    let compactionMode: "same-prefix" | "xml-single-pass" | "xml-chunked-map-reduce" = "same-prefix"
+    let chunkCount = 1
     if (useSamePrefixRequest && samePrefixMessages) {
       finalMessages = samePrefixMessages
     } else {
+      compactionMode = "xml-single-pass"
       const systemPrompt = await LLM.composeSystem({
         agentID: agent.name,
         agent: runtimeAgent,
@@ -1559,6 +1585,7 @@ export namespace SessionCompaction {
 
       finalMessages = singlePass.messages
       if (!singlePass.fits) {
+        compactionMode = "xml-chunked-map-reduce"
         const chunkFoldPrompt =
           "Summarize this chronological segment of conversation history concisely for progressive folding into a final continuation checkpoint. Preserve exact requirements, user corrections, identifiers, file paths, errors, and unresolved items."
         const chunks = partitionCompactionChunks({
@@ -1568,6 +1595,7 @@ export namespace SessionCompaction {
           promptText: chunkFoldPrompt,
           maxTokens: inputBudget,
         })
+        chunkCount = chunks.length
 
         let runningDigest: string | undefined
         try {
@@ -1606,6 +1634,17 @@ export namespace SessionCompaction {
         finalMessages = clampMessagesToTokenBudget(finalRendered.messages, systemPrompt, inputBudget)
       }
     }
+
+    log.info("compaction-mode-selected", {
+      sessionID: input.sessionID,
+      mode: compactionMode,
+      overflow: isOverflow,
+      usableBudget,
+      samePrefixBudget,
+      inputBudget,
+      ...(samePrefixCandidateTokensEst !== undefined ? { samePrefixCandidateTokensEst } : {}),
+      chunkCount,
+    })
 
     const result = await processor.process({
       user: userMessage,
@@ -1722,5 +1761,6 @@ export namespace SessionCompaction {
     repeatedCompactionInput,
     extractDeterministicExecutionLedger,
     foldCompactionChunksBounded,
+    samePrefixCompactionBudget,
   }
 }
