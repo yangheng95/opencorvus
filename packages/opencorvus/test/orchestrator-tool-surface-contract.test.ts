@@ -23,6 +23,7 @@
  */
 import { afterAll, expect, test } from "bun:test"
 import { ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS, TASK_OWNER_REGISTRY_TOOL_IDS } from "../src/agent/tool-pool-data"
+import { PlatformCapabilitySetRegistry } from "../src/agent/platform-capability-sets"
 import { EngineTaskTable } from "../src/engine/engine.sql"
 import { Identifier } from "../src/id/id"
 import { ORCHESTRATOR_DECISION_TOOL_NAMES } from "../src/engine/decision-tool-names"
@@ -128,6 +129,14 @@ test("materializes only the exact scheduler Tool leaf selected by its runtime fa
       expect(materialized).toEqual(["read_context", "wait"])
     },
   })
+})
+
+test("the scheduler base projects project memory through the shared registry", () => {
+  const base = PlatformCapabilitySetRegistry.get(PlatformCapabilitySetRegistry.baseRef({ kind: "scheduler" }))
+  const registered = base.member_refs
+    .filter((ref) => ref.kind === "tool" && TASK_OWNER_REGISTRY_TOOL_IDS.includes(ref.local_ref))
+    .map((ref) => ref.local_ref)
+  expect(registered).toContain("memory")
 })
 
 test("builds every scheduler-projectable built-in Tool an expert-squad manifest may declare", async () => {
@@ -270,6 +279,7 @@ test("refuses a wait decision that joins a dispatch_agent turn on the assembled 
         return coordinator.run(toolExecutionModeOf(tools[name]), async () => name, {
           command: declaration.command,
           commits: declaration.commits(args),
+          allowMultipleSameCommand: declaration.allowMultipleSameCommand,
         })
       }
 

@@ -246,7 +246,7 @@ describe("Stateless Squad Task architecture contract", () => {
 
           // Verify the real Orchestrator tool list exposes the active scheduling tools.
           expect(observedToolLists[0]).toEqual(
-            expect.arrayContaining(["dispatch_agents", "manage_task", "wait", "respond_agent_coordination"]),
+            expect.arrayContaining(["dispatch_agents", "manage_task", "wait", "respond_agent_coordination", "memory"]),
           )
 
           // Send follow-up directly on the same idle Task (no reopen / epoch bump).

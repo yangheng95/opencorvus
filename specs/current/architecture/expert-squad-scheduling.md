@@ -35,6 +35,12 @@ current platform definition. Package freezing does not freeze platform capabilit
 set implementations. An external package may explicitly grant the public single
 dispatch operation; both tools use the same canonical physical executor.
 
+The platform `orchestrator-base` set includes the ordinary `memory` Tool.
+The scheduler uses its registry implementation and permission contract on
+initial execution and resume. The injected Project snapshot captures the
+Session's starting context. A later request can read the current Project
+document and scoped evidence directly through that same Tool.
+
 `capability_projection.virtual_workflows` is optional reference guidance. Omission normalizes to an empty collection through the canonical SDK schema. A reference never requires selection, all nodes, a fixed order, one initial occurrence per node, or exclusive use for the Task. Its `depends_on`, `when` and `repeat_until` fields describe possible input, choice and stopping considerations for the model. The Host does not evaluate conditions, execute graphs, infer the next tool, run all alternatives, count semantic iterations or persist workflow state.
 
 An optional dispatch `turn.workflow_subject` records reference provenance. Omission uses direct dispatch. Different references, repeated referenced nodes and direct dispatch may coexist in one Task. Immutable snapshots remain attached to their actual dispatch; they are not a Task-wide binding. The optional completion `workflow_id` has the same reference meaning. Actual acceptance depends on user obligations, relevant capability evidence contracts, independent review and usable delivery resources.

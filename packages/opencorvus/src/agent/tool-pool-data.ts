@@ -71,9 +71,14 @@ const ORCHESTRATOR_PRIVATE_TOOL_IDS = [
   "expert_squad_author",
 ] as const
 
+// These base grants use the ordinary Tool registry, including on a resumed
+// Task. The scheduler's private lifecycle factories do not implement them.
+const SCHEDULER_BASE_REGISTRY_TOOL_IDS = ["memory"] as const
+
 export const ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS = [
   ...CONTINUOUS_GOAL_TOOL_IDS,
   ...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
+  ...SCHEDULER_BASE_REGISTRY_TOOL_IDS,
   "skill",
   "question",
   "scheduler_message",
@@ -97,16 +102,21 @@ export const ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS = [
 
 // Ordinary Task-owner execution uses the same Registry leaves as other
 // authorized participants; only Task lifecycle/dispatch tools have root factories.
-export const TASK_OWNER_REGISTRY_TOOL_IDS: readonly string[] = [
+const TASK_OWNER_EXECUTION_TOOL_IDS = [
   "read", "glob", "search_code", "bash", "process", "code_intel", "run_script", "edit", "write", "apply_patch",
   "webfetch", "websearch", "external_code_search", "todo",
   "browser_preview", "browser_preview_capture",
+] as const
+
+export const TASK_OWNER_REGISTRY_TOOL_IDS: readonly string[] = [
+  ...SCHEDULER_BASE_REGISTRY_TOOL_IDS,
+  ...TASK_OWNER_EXECUTION_TOOL_IDS,
 ]
 
 export const ORCHESTRATOR_SCHEDULER_PROJECTABLE_TOOL_IDS = [
   ...ORCHESTRATOR_SCHEDULER_ROLE_BASE_TOOL_IDS,
   "dispatch_agent",
-  ...TASK_OWNER_REGISTRY_TOOL_IDS,
+  ...TASK_OWNER_EXECUTION_TOOL_IDS,
   "multica_catalog",
   "multica_preview",
   "multica_import",
@@ -311,6 +321,7 @@ export const roleAssignments = Object.freeze({
     global: [
       ...CONTINUOUS_GOAL_TOOL_IDS,
       ...PLATFORM_CAPABILITY_DISCOVERY_TOOL_IDS,
+      ...SCHEDULER_BASE_REGISTRY_TOOL_IDS,
       "analytics",
       "publish_interactive_artifact",
       "browser_preview",
