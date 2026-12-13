@@ -1,19 +1,7 @@
-Run a terminal command using `${shell}` (write syntax for `${shell}`, not an assumed POSIX bash). Default cwd is `${directory}`; pass `workdir` instead of `cd <dir> && ...` for one-shot directory changes.
-
-Rules:
-- Use specialized file tools (`read`, `glob`, `search_code`, `edit`/`apply_patch`, `write`) for file ops and direct prose for user replies; use `bash` for git, builds, tests, package managers, docker, and binaries file tools cannot handle.
-- Output is UTF-8 decoded JSON with separate `stdout` and `stderr` fields plus exit code/metadata (nonempty stderr does not imply failure). Configure invoked tools for UTF-8 if emitting non-ASCII text.
-- Missing CLI: if a command fails as not found, install the canonical package via the environment's package manager (e.g. `brew`, `apt-get`, `winget`, `scoop`, `npm`, `pipx`, `cargo`) and retry unless privileged/system approval is needed.
-- Process safety: you share a process namespace with the orchestrator. NEVER kill by name (`killall`, `pkill`, `taskkill /IM`, `Stop-Process -Name`, `xargs kill`). Stop only via `process` (`action: "stop"`), exact started PID, or port. Explicitly stop still-running services once verification finishes so ports are not left bound.
-- Foreground vs background: default settles before return (`timeout` defaults to ${defaultTimeout}ms). Pass `yield_time_ms` (e.g. `10000`–`30000`) for commands that may finish quickly or run long/wait on stdin — if still running at deadline, it hands over to background with open `stdin` and returns a `process_id` for `process` (`output`, `input`, `stop`). Pass `background: true` for long-lived servers (`timeout` = readiness wait; `leaseTimeout` defaults to ${defaultBackgroundLease}ms).
-- Persistent shells: pass `shell_id` (e.g. `"default"`, `"venv"`) to keep a live POSIX or PowerShell session (env, vars, functions, virtualenv, cwd) across turns; pass `reset_shell: true` to restart, or manage `shell:<shell_id>` via `process` (`list`/`stop`).
-- Interactive terminals: pass `tty: true` (optional `cols`/`rows`) with `yield_time_ms` or `background: true` for REPLs/TUIs/isatty checks, then drive via `process`.
-- Sandbox escalation: if a command fails under a strict OS sandbox (e.g. `git commit`, `git push`, network install), retry once with `sandbox_permissions: "require_escalated"` and a concise `justification`.
-- Truncation: outputs exceeding ${maxLines} lines or ${maxBytes} bytes are saved to a file; paginate with `read` or search with `search_code`. Always quote paths containing spaces.
-
-# Git & PR Safety Protocol
-Follow user instructions and repository `AGENTS.md`/`CLAUDE.md`:
-- NEVER modify git config, run destructive/irreversible git commands (`push --force`, `reset --hard`), skip hooks (`--no-verify`, `--no-gpg-sign`), or force-push to `main`/`master`.
-- Avoid `git commit --amend` unless explicitly requested or applying pre-commit auto-fixes to an unpushed commit you just created; if a hook rejects a commit, fix the root cause and create a new commit.
-- NEVER commit secrets (`.env`, credentials) or unaudited unrelated workspace changes; inspect `git status`/`git diff`/`git log` and stage only task paths. Avoid interactive flags (`-i`) unless intentionally using `tty: true`.
-- For GitHub PRs/issues/checks, use `gh` after auditing `git status`, `git diff`, and `git log <base>...HEAD`.
+Run a terminal command in `${shell}` (default cwd `${directory}`; pass `workdir` instead of `cd`).
+- Use file tools (`read`, `glob`, `search_code`, `edit`/`apply_patch`, `write`) for file ops; reserve `bash` for git, builds, tests, package managers, and binaries.
+- Returns UTF-8 JSON (`stdout`, `stderr`, exit code; nonempty `stderr` does not imply failure). Missing CLIs may be installed via the OS package manager if no privileged approval is required.
+- Process safety: shared process namespace — NEVER kill by name (`killall`, `pkill`, `taskkill /IM`, `Stop-Process -Name`). Stop only via `process(action:"stop")`, exact started PID, or port; stop started services after verification.
+- Modes: default settles foreground (`timeout` default ${defaultTimeout}ms). Pass `yield_time_ms` to auto-detach slow/stdin commands to background (`process_id` for `process`), `background: true` for servers (`leaseTimeout` default ${defaultBackgroundLease}ms), `shell_id` for persistent shell state (`reset_shell: true` to restart), and `tty: true` for interactive REPLs/TUIs.
+- Escalation & truncation: retry sandbox-blocked commands once with `sandbox_permissions: "require_escalated"` and `justification`. Output over ${maxLines} lines or ${maxBytes} bytes is saved to disk (`read`/`search_code` to inspect). Quote paths with spaces.
+- Git safety: never run destructive git ops (`push --force`, `reset --hard`), bypass hooks (`--no-verify`), amend pushed commits, or commit secrets/unrelated edits; inspect `git status`/`git diff` first. Use `gh` for GitHub PRs/issues.

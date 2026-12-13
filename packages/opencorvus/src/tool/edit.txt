@@ -1,12 +1,4 @@
-Performs exact string replacements in files.
-
-Existing text sources must be complete valid UTF-8; their initial UTF-8 BOM is retained. Unsupported or malformed source bytes return TextDecodingError (INVALID_TEXT_ENCODING) before replacement.
-
-Usage:
-- Read the target file before editing existing content. An empty oldString creates a new file only.
-- When editing text from Read tool output, ensure you preserve the exact indentation (tabs/spaces) as it appears AFTER the line number prefix. The line number prefix format is: line number + colon + space (e.g., `1: `). Everything after that space is the actual file content to match. Never include any part of the line number prefix in the oldString or newString.
-- ALWAYS prefer editing existing files in the codebase. NEVER write new files unless explicitly required.
-- Only use emojis if the user explicitly requests it. Avoid adding emojis to files unless asked.
-- Match the exact text, including whitespace. If the text is missing, read the file again. For multiple matches, include enough surrounding text to identify one match or set `replaceAll` to update all occurrences. Replacement text is always literal.
-- When modifying several separate places in the same file, pass `edits: [{ oldString, newString, replaceAll? }, ...]` to apply all hunks atomically in one call (all hunks succeed together with one formatter/LSP pass, or zero changes are written if any hunk fails).
-- Use `replaceAll` for replacing and renaming strings across the file. This parameter is useful if you want to rename a variable for instance.
+Exact string replacement in valid UTF-8 files (retains initial UTF-8 BOM; invalid bytes return `INVALID_TEXT_ENCODING`).
+- Read existing files before editing; empty `oldString` creates a new file only. Prefer editing existing files over creating new ones.
+- Strip the `read` line-number prefix (`1: `) and preserve exact indentation/whitespace. If `oldString` matches multiple times, add context or pass `replaceAll: true`. Replacement is literal.
+- For multiple changes in one file, pass atomic `edits: [{ oldString, newString, replaceAll? }, ...]` (single formatter/LSP pass; all-or-nothing).

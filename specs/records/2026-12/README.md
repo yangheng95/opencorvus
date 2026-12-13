@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 第九轮根因治理（`FileTime` 有界真 LRU 与删除清理、`Snapshot` 有界批读/跳过二进制解码与宿主中立原子 `syncExclude`、`SubagentRuntime` 父会话上限与窗口函数 SQL 查最新消息、`context-tools` 数值强转与静态停用词、`TodoStore` 脱敏去重读、`Question` 零 JSON 映射键及 Top-6 常驻工具瘦身）与第十轮深度审计方案](2026-12-14-harness-round9-filetime-snapshot-subagent-todo-question-schemas-fixes.md)
+
 - [Harness 第八轮根因治理（`llm/api` Proxy 转发与 `fullStream` 中止、`exa-mcp` 沙箱重定向/DNS 守卫与中止区分、本地二进制附件有界读入与 `PromptInput` 去重序列化、`SkillTool` XML 转义/脱敏/有界与瘦身、`ToolPipeline` 未挂载工具错误配对与投机清理等待、`RequestBudget` 单源系统估算及搜索工具静态化瘦身）与第九轮深度审计方案](2026-12-14-harness-round8-llmapi-exa-attachment-skill-pipeline-budget-fixes.md)
 
 - [Harness 第七轮根因治理（`Sandbox` 单源重定向守卫与 `InstructionPrompt` 安全/单飞/LRU/扫描去重、`MemoryInjection` 真 LRU 单飞、`SubagentWorktree` 流式哈希与有界预览/并行 Git/脱敏/结算栅栏、`MemoryTool` 参数收口与脱敏及 `LLM`/`ProviderTransform` 边界修复）与第八轮深度审计方案](2026-12-14-harness-round7-instruction-worktree-memory-llm-fixes.md)

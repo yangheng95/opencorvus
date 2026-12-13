@@ -43,33 +43,25 @@ function convertToLineEnding(text: string, ending: "\n" | "\r\n") {
 
 const EditHunkSchema = z
   .object({
-    oldString: z.string().describe("The exact text to replace in this hunk"),
-    newString: z.string().describe("The text to replace it with (must be different from oldString)"),
-    replaceAll: z.boolean().optional().describe("Replace all occurrences of oldString in this hunk (default false)"),
+    oldString: z.string().describe("Exact text to replace"),
+    newString: z.string().describe("Replacement text (must differ from oldString)"),
+    replaceAll: z.boolean().optional().describe("Replace all matches (default false)"),
   })
   .strict()
 
 export const EditTool = Tool.define("edit", {
   description: DESCRIPTION,
   parameters: z.object({
-    filePath: z.string().describe("The absolute path to the file to modify"),
-    oldString: z
-      .string()
-      .optional()
-      .describe("The text to replace (provide oldString + newString for a single edit, or edits for atomic multi-hunk edits)"),
-    newString: z
-      .string()
-      .optional()
-      .describe("The text to replace it with (must be different from oldString)"),
-    replaceAll: z.boolean().optional().describe("Replace all occurrences of oldString (default false)"),
+    filePath: z.string().describe("Target file path"),
+    oldString: z.string().optional().describe("Exact text to replace (or pass edits[] for multi-hunk)"),
+    newString: z.string().optional().describe("Replacement text (must differ from oldString)"),
+    replaceAll: z.boolean().optional().describe("Replace all matches (default false)"),
     edits: z
       .array(EditHunkSchema)
       .min(1)
       .max(100)
       .optional()
-      .describe(
-        "Ordered batch of replacements applied atomically in a single file lock, format, and LSP check (if any hunk fails to match, zero changes are written to disk).",
-      ),
+      .describe("Atomic ordered replacements applied in one lock/format/LSP pass"),
   }),
   async execute(params, ctx) {
     const processAuthority = executionProcessAuthority(ctx)

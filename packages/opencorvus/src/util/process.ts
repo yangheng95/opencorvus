@@ -70,11 +70,23 @@ export namespace Process {
     }
   }
 
-  export async function readBytes(source: ProcessByteSource | null): Promise<Buffer> {
+  export async function readBytes(
+    source: ProcessByteSource | null,
+    options?: { maxBytes?: number; label?: string },
+  ): Promise<Buffer> {
     if (!source) return Buffer.alloc(0)
+    const maxBytes = options?.maxBytes
     const chunks: Buffer[] = []
-    for await (const chunk of source) chunks.push(Buffer.from(chunk))
-    return Buffer.concat(chunks)
+    let total = 0
+    for await (const chunk of source) {
+      const buf = Buffer.from(chunk)
+      total += buf.byteLength
+      if (maxBytes !== undefined && total > maxBytes) {
+        throw new Error(`${options?.label ?? "Process output"} exceeded ${maxBytes} byte limit`)
+      }
+      chunks.push(buf)
+    }
+    return Buffer.concat(chunks, total)
   }
 
   export async function readText(source: ProcessByteSource | null): Promise<string> {

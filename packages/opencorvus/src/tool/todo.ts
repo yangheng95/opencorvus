@@ -16,10 +16,10 @@ export const TodoTool = Tool.define("todo", {
       .strict(),
   ]),
   async execute(params, ctx) {
-    if (params.action === "write") {
-      await TodoStore.update({ sessionID: ctx.sessionID, todos: params.todos })
-    }
-    const todos = await TodoStore.get(ctx.sessionID)
+    const todos =
+      params.action === "write"
+        ? await TodoStore.update({ sessionID: ctx.sessionID, todos: params.todos })
+        : TodoStore.get(ctx.sessionID)
     return {
       title: `${todos.filter((x) => x.status === "completed").length}/${todos.length}`,
       metadata: {

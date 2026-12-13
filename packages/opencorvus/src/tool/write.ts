@@ -85,15 +85,7 @@ export const WriteTool = Tool.define("write", {
         const beforeBytes = exists ? await files.readFile(filepath) : Buffer.alloc(0)
         if (exists) priorBytesForCheckpoint = beforeBytes
         if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
-        let oldUtf8Valid = true
-        let contentOld = ""
-        if (exists) {
-          try {
-            contentOld = decodeUtf8Text(beforeBytes)
-          } catch {
-            oldUtf8Valid = false
-          }
-        }
+        const contentOld = exists ? decodeUtf8Text(beforeBytes) : ""
 
         await files.mkdir(path.dirname(filepath), { recursive: true })
         await files.writeFile(filepath, params.content)
@@ -114,7 +106,7 @@ export const WriteTool = Tool.define("write", {
         const contentNew = Buffer.from(afterBytes).toString("utf8")
         finalContentForLsp = contentNew
         formatting = formattingFeedback(filepath, params.content, contentNew)
-        const computeInlineDiff = oldUtf8Valid && contentOld.length + contentNew.length <= MAX_WRITE_INLINE_DIFF_CHARS
+        const computeInlineDiff = contentOld.length + contentNew.length <= MAX_WRITE_INLINE_DIFF_CHARS
         const filediff: FileDiff = {
           file: filepath,
           before: computeInlineDiff ? contentOld : "",
@@ -133,7 +125,7 @@ export const WriteTool = Tool.define("write", {
         } else {
           const newLines = contentNew ? contentNew.split("\n").length : 0
           filediff.additions = newLines
-          diff = `[Inline diff omitted for ${oldUtf8Valid ? "large" : "non-UTF-8 prior"} file (${beforeBytes.byteLength} -> ${afterBytes.byteLength} bytes)]`
+          diff = `[Inline diff omitted for large file (${beforeBytes.byteLength} -> ${afterBytes.byteLength} bytes)]`
         }
         textChange = { diff, filediff }
       }

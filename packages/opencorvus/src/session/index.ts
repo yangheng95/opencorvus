@@ -52,6 +52,7 @@ import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
+import { FileTime } from "@/file/time"
 import { dispatchLifecycleHook } from "@/hooks/runtime"
 import { Instance } from "../project/instance"
 import path from "path"
@@ -1471,6 +1472,7 @@ export namespace Session {
       for (const sessionID of currentSessionIDs) {
         try {
           SystemPrompt.clearSession(sessionID)
+          FileTime.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
           await PersistentShellRegistry.disposeSession(sessionID).catch(() => undefined)
           await FileCheckpoints.clearSession(sessionID).catch(() => undefined)

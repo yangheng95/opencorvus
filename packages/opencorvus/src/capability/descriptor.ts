@@ -266,25 +266,9 @@ export type CapabilityCatalogContext = z.infer<typeof CapabilityCatalogContext>
 export const CapabilitySearchInput = z
   .object({
     queries: z.array(z.string().max(500)).max(4).default([""]),
-    kinds: z
-      .array(CapabilityKind)
-      .max(20)
-      .optional()
-      .describe(
-        'Optional capability kind filters (e.g. "tool", "mcp_tool", "skill", "expert_squad"). Non-empty filters are combined with AND.',
-      ),
-    next_owner_kinds: z
-      .array(CapabilityNextOwnerKind)
-      .max(20)
-      .optional()
-      .describe(
-        'Optional next-step action filters (e.g. ["call_tool"] for callable tools, or ["create_task_with_expert_squad"] for Expert Squads). Omit to match any.',
-      ),
-    owner_refs: z
-      .array(z.string().trim().min(1).max(320))
-      .max(20)
-      .optional()
-      .describe("Optional owner identifiers copied from prior search results. Omit when unknown."),
+    kinds: z.array(CapabilityKind).max(20).optional().describe("Kind filters (AND-combined)"),
+    next_owner_kinds: z.array(CapabilityNextOwnerKind).max(20).optional().describe("Next-step owner filters"),
+    owner_refs: z.array(z.string().trim().min(1).max(320)).max(20).optional().describe("Owner refs from prior results"),
     exact_refs: z
       .array(
         CapabilityRef.refine((ref) => ref.kind !== "capability_set", {
@@ -294,12 +278,7 @@ export const CapabilitySearchInput = z
       .max(5)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
-    auto_reveal: z
-      .boolean()
-      .optional()
-      .describe(
-        "Automatically activate matched authorized extensions in this call (default true for non-empty queries; set false to browse metadata only).",
-      ),
+    auto_reveal: z.boolean().optional().describe("Auto-activate matched extensions (default true for non-empty queries)"),
     limit: z.number().int().min(1).max(5).default(5),
   })
   .strict()

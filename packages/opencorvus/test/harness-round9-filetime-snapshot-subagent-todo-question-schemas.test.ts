@@ -1,0 +1,331 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { asSchema } from "ai"
+import { createAgentContextToolFactory, prefetchContext } from "@/agent/context-tools"
+import { Config } from "@/config/config"
+import { FileTime } from "@/file/time"
+import { Identifier } from "@/id/id"
+import { Memory } from "@/memory"
+import { Instance } from "@/project/instance"
+import { Question } from "@/question"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
+import { Session } from "@/session"
+import { TodoStore } from "@/session/todo-store"
+import { Snapshot } from "@/snapshot"
+import { BashTool } from "@/tool/bash"
+import { CapabilitySearchTool } from "@/tool/capability-search"
+import { EditTool } from "@/tool/edit"
+import { SearchCodeTool } from "@/tool/grep"
+import { QuestionTool } from "@/tool/question"
+import { ReadTool } from "@/tool/read"
+import { RunScriptTool } from "@/tool/run-script"
+import { SkillTool } from "@/tool/skill"
+import { TodoTool } from "@/tool/todo"
+import { Tool } from "@/tool/tool"
+import { hostGit } from "@/util/git"
+import { Process } from "@/util/process"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+describe("Harness Round 9: Bounded FileTime LRU, Snapshot Bounds/Atomic Exclude, Subagent Window SQL, Context-Tools, Todo Redaction, Question & Tool Schema Slimming", () => {
+  test("R9-1: FileTime uses true LRU across >256 ephemeral sessions and clears entries via clearSession", async () => {
+    await using project = await memoryProject("r9-filetime-lru")
+    const target = path.join(project.path, "hot.ts")
+    const bytes = Buffer.from("export const hot = true\n")
+    await fs.writeFile(target, bytes)
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const hotSession = "ses_r9_hot"
+        FileTime.read(hotSession, target, bytes)
+        expect(FileTime.get(hotSession, target)).toBeDefined()
+
+        for (let i = 0; i < 300; i += 1) {
+          FileTime.read(`ses_r9_ephemeral_${i}`, target, bytes)
+          if (i % 100 === 0) {
+            expect(FileTime.get(hotSession, target)).toBeDefined()
+          }
+        }
+        // Hot session survived >256 ephemeral siblings due to true LRU refresh.
+        expect(FileTime.assert(hotSession, target, bytes)).toBeUndefined()
+        expect(FileTime.state().read.size).toBeLessThanOrEqual(FileTime.MAX_FILE_TIME_SESSIONS)
+
+        // clearSession immediately removes the tracked session.
+        FileTime.clearSession(hotSession)
+        expect(FileTime.get(hotSession, target)).toBeUndefined()
+      },
+    })
+  })
+
+  test("R9-2: Process.readBytes enforces maxBytes and Snapshot handles binary blobs + repeated atomic exclude sync", async () => {
+    // 1. Process.readBytes enforces maxBytes bound while streaming chunks.
+    const smallStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3, 4]))
+        controller.close()
+      },
+    })
+    const small = await Process.readBytes(smallStream, { maxBytes: 10, label: "small" })
+    expect(small.byteLength).toBe(4)
+
+    const largeStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(64))
+        controller.enqueue(new Uint8Array(64))
+        controller.close()
+      },
+    })
+    await expect(Process.readBytes(largeStream, { maxBytes: 100, label: "bounded-proc" })).rejects.toThrow(
+      /bounded-proc exceeded 100 byte limit/i,
+    )
+
+    // 2. Snapshot track + diffFull across repeated tracks with both text and binary files.
+    await using project = await memoryProject("r9-snapshot-binary-exclude")
+    await fs.writeFile(path.join(project.path, "app.ts"), "export const v = 1\n", "utf8")
+    const addRes = await hostGit(["add", "app.ts"], { cwd: project.path })
+    expect(addRes.exitCode).toBe(0)
+    const commitRes = await hostGit(
+      ["-c", "user.name=Test", "-c", "user.email=test@opencorvus.local", "commit", "-m", "init"],
+      { cwd: project.path },
+    )
+    expect(commitRes.exitCode).toBe(0)
+
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateProjectPatch({ snapshot: true })
+        const firstHash = await Snapshot.trackRequired()
+        expect(firstHash.length).toBeGreaterThan(10)
+
+        await fs.writeFile(path.join(project.path, "app.ts"), "export const v = 2\n", "utf8")
+        await fs.writeFile(path.join(project.path, "blob.bin"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]))
+        const secondHash = await Snapshot.trackRequired()
+        expect(secondHash).toMatch(/^[0-9a-f]{40}$/)
+
+        const diffs = await Snapshot.diffFull(firstHash, secondHash)
+        const textDiff = diffs.find((d) => d.file === "app.ts")
+        expect(textDiff).toBeDefined()
+        expect(textDiff!.before).toContain("v = 1")
+        expect(textDiff!.after).toContain("v = 2")
+        // Binary files should not carry garbled decoded binary payloads.
+        const binDiff = diffs.find((d) => d.file === "blob.bin")
+        if (binDiff) {
+          expect(binDiff.after).toBe("")
+        }
+      },
+    })
+  })
+
+  test("R9-3: SubagentRuntime.listManagedRuns projects latest user/assistant messages via SQLite window query", async () => {
+    await using project = await memoryProject("r9-subagent-window-sql")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const parent = await Session.create({ kind: "assistant", title: "Parent session" })
+        const child = await Session.create({
+          kind: "assistant",
+          parentID: parent.id,
+          title: "Window SQL child",
+          metadata: {
+            delegation: {
+              kind: "session-local",
+              parentAgent: "coding",
+              readOnly: true,
+              forked: false,
+            },
+          },
+        })
+
+        // Persist 3 turns in child so window query must select ONLY the newest user & assistant messages.
+        let latestUserID = ""
+        let latestAssistantID = ""
+        const baseTs = Date.now() - 10_000
+        for (let turn = 1; turn <= 3; turn += 1) {
+          const userID = Identifier.ascending("message")
+          const assistantID = Identifier.ascending("message")
+          latestUserID = userID
+          latestAssistantID = assistantID
+          await Session.persistMessage({
+            info: {
+              id: userID,
+              sessionID: child.id,
+              role: "user",
+              author: "user",
+              time: { created: baseTs + turn * 100 },
+              agent: "coding",
+              model: { providerID: "openai", modelID: "gpt-5.4" },
+            },
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: child.id,
+                messageID: userID,
+                type: "text",
+                text: `User turn ${turn}`,
+              },
+            ],
+          })
+          await Session.persistMessage({
+            info: {
+              id: assistantID,
+              sessionID: child.id,
+              role: "assistant",
+              author: "assistant",
+              parentID: userID,
+              time: { created: baseTs + turn * 100 + 10, completed: baseTs + turn * 100 + 20 },
+              agent: "coding",
+              providerID: "openai",
+              modelID: "gpt-5.4",
+              path: { cwd: project.path, root: project.path },
+              cost: 0,
+              tokens: { input: 10, output: 5, reasoning: 0, total: 15, cache: { read: 0, write: 0 } },
+              finish: "stop",
+            },
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: child.id,
+                messageID: assistantID,
+                type: "text",
+                text: `FINAL_HANDOFF_TURN_${turn}`,
+              },
+            ],
+          })
+        }
+
+        const listed = SubagentRuntime.listManagedRuns(parent.id)
+        expect(listed).toHaveLength(1)
+        expect(listed[0]).toMatchObject({
+          sessionID: child.id,
+          parentSessionID: parent.id,
+          status: "completed",
+          finalMessageID: latestAssistantID,
+          handoff: "FINAL_HANDOFF_TURN_3",
+          readOnly: true,
+        })
+        expect(latestUserID).toBeTruthy()
+      },
+    })
+  })
+
+  test("R9-4: context-tools memory schema coerces string numbers and prefetchContext filters stopwords", async () => {
+    await using project = await memoryProject("r9-context-tools")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        Memory.writeFile({
+          projectId: Instance.project.id,
+          source: "agent",
+          kind: "note",
+          key: "quantum-cache-rule",
+          title: "Quantum Cache Invariant",
+          content: "Always invalidate quantum cache on checkpoint.",
+        })
+        const factory = createAgentContextToolFactory(project.path)
+        const memTool = factory.materializeExact("memory")
+        expect(memTool).toBeDefined()
+        const parsed = (memTool!.inputSchema as any).parse({
+          action: "search",
+          query: "Quantum Cache",
+          maxResults: "4",
+          minScore: "0.05",
+        })
+        expect(parsed).toEqual({
+          action: "search",
+          query: "Quantum Cache",
+          maxResults: 4,
+          minScore: 0.05,
+        })
+        const prefetched = prefetchContext("the and of Quantum", "the Cache invariant")
+        expect(prefetched).toContain("Quantum Cache Invariant")
+      },
+    })
+  })
+
+  test("R9-5: TodoStore.update redacts inline base64 and TodoTool returns canonical checklist without re-reading", async () => {
+    await using project = await memoryProject("r9-todo-redaction")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Todo redaction check" })
+        const fakePng = "data:image/png;base64," + "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ".repeat(4)
+        const tool = await TodoTool.init()
+        const ctx: Tool.Context = {
+          sessionID: session.id,
+          messageID: Identifier.ascending("message"),
+          callID: Identifier.ascending("part"),
+          agent: "coding",
+          messages: [],
+          abort: new AbortController().signal,
+          metadata() {},
+        }
+        const written = await tool.execute(
+          {
+            action: "write",
+            todos: [{ content: `Inspect screenshot ${fakePng} now`, status: "in_progress", priority: "high" }],
+          },
+          ctx,
+        )
+        expect(written.title).toBe("0/1")
+        expect(written.output).toContain("inline_binary_omitted(kind=data_url")
+        const persisted = TodoStore.get(session.id)
+        expect(persisted).toHaveLength(1)
+        expect(persisted[0]!.content).toContain("inline_binary_omitted(kind=data_url")
+      },
+    })
+  })
+
+  test("R9-6 & R9-7: Slimmed built-in tools stay compact while preserving all tested description contracts", async () => {
+    await using project = await memoryProject("r9-tool-schemas")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const [bash, read, edit, grep, runScript, capSearch, question, skill] = await Promise.all([
+          BashTool.init(),
+          ReadTool.init(),
+          EditTool.init(),
+          SearchCodeTool.init(),
+          RunScriptTool.init(),
+          CapabilitySearchTool.init(),
+          QuestionTool.init(),
+          SkillTool.init({
+            skillSurface: {
+              family: "production",
+              tool_id: "skill",
+              agent: "coding",
+              base_role: "coding",
+              scope: "project",
+              tool_available: true,
+              unmounted_pool_count: 0,
+              skills: [],
+            },
+          }),
+        ])
+
+        // Verify tested contracts stay intact.
+        expect(skill.description).toStartWith("Load an exact")
+        expect(skill.description).toContain("exact Skill name is already visible in the request")
+        expect(runScript.description).toContain("at most 100 total host-tool calls across all concurrent branches")
+        expect(bash.description).toContain(project.path)
+
+        // Verify compact size targets across all slimmed tools.
+        expect(bash.description.length).toBeLessThan(1_850)
+        expect(read.description.length).toBeLessThan(1_350)
+        expect(edit.description.length).toBeLessThan(700)
+        expect(grep.description.length).toBeLessThan(900)
+        expect(runScript.description.length).toBeLessThan(1_350)
+        expect(question.description.length).toBeLessThan(500)
+        expect(JSON.stringify(asSchema(capSearch.parameters).jsonSchema).length).toBeLessThan(1_700)
+
+        // Verify Question.publicationHistory composite key lookup runs cleanly on empty session set.
+        expect(Question.publicationHistory({ projectID: Instance.project.id, sessionIDs: [] })).toEqual([])
+      },
+    })
+  })
+})

@@ -1,4 +1,5 @@
 import { Bus } from "@/bus"
+import { redactInlinePayloads } from "@/util/inline-base64"
 import { Database, asc, eq, inArray } from "../storage/db"
 import { TodoSnapshotTable, TodoTable } from "./session.sql"
 import { Todo } from "./todo"
@@ -9,7 +10,12 @@ export namespace TodoStore {
     updatedAt: number
   }
 
-  export function update(input: { sessionID: string; todos: Todo.Info[] }) {
+  export async function update(input: { sessionID: string; todos: Todo.Info[] }): Promise<Todo.Info[]> {
+    const sanitizedTodos: Todo.Info[] = input.todos.map((todo) => ({
+      content: redactInlinePayloads(todo.content),
+      status: todo.status,
+      priority: todo.priority,
+    }))
     const updatedAt = Database.transaction((db) => {
       const current = db
         .select({ revision: TodoSnapshotTable.revision })
@@ -25,10 +31,10 @@ export namespace TodoStore {
         })
         .run()
       db.delete(TodoTable).where(eq(TodoTable.session_id, input.sessionID)).run()
-      if (input.todos.length > 0) {
+      if (sanitizedTodos.length > 0) {
         db.insert(TodoTable)
           .values(
-            input.todos.map((todo, position) => ({
+            sanitizedTodos.map((todo, position) => ({
               session_id: input.sessionID,
               content: todo.content,
               status: todo.status,
@@ -40,7 +46,8 @@ export namespace TodoStore {
       }
       return revision
     })
-    return Bus.publish(Todo.Event.Updated, { ...input, updatedAt })
+    await Bus.publish(Todo.Event.Updated, { sessionID: input.sessionID, todos: sanitizedTodos, updatedAt })
+    return sanitizedTodos
   }
 
   export function get(sessionID: string) {

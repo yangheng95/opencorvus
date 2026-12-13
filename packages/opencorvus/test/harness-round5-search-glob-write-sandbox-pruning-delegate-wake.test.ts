@@ -126,7 +126,7 @@ describe("Harness Round 5: SearchCode Native Type, Glob True-Newest, Write Rollb
     })
   }, 20_000)
 
-  test("R5-3: WriteTool rolls back on Format.file failure, overwrites non-UTF-8 files cleanly, and bounds large inline diffs", async () => {
+  test("R5-3: WriteTool rolls back on Format.file failure, rejects non-UTF-8 overwrite with INVALID_TEXT_ENCODING, and bounds large inline diffs", async () => {
     await using project = await memoryProject("round5-write-rollback-utf8-diff")
     const existingPath = path.join(project.path, "existing.ts")
     const createdPath = path.join(project.path, "created.ts")
@@ -159,10 +159,17 @@ describe("Harness Round 5: SearchCode Native Type, Glob True-Newest, Write Rollb
         expect(await fs.readFile(existingPath, "utf8")).toBe("export const v = 1\n")
         expect(await fs.stat(createdPath).catch((err: NodeJS.ErrnoException) => err.code)).toBe("ENOENT")
 
-        // 2. Overwriting a non-UTF-8 prior file succeeds cleanly with omission summary.
-        const repaired = await writer.execute({ filePath: nonUtf8Path, content: "clean utf8 replacement\n" }, ctx)
-        expect(await fs.readFile(nonUtf8Path, "utf8")).toBe("clean utf8 replacement\n")
-        expect(repaired.metadata.diff).toContain("Inline diff omitted for non-UTF-8 prior file")
+        // 2. Overwriting a non-UTF-8 prior file fails before writing with strict TextDecodingError.
+        const originalNonUtf8 = await fs.readFile(nonUtf8Path)
+        const nonUtf8Error = await writer
+          .execute({ filePath: nonUtf8Path, content: "clean utf8 replacement\n" }, ctx)
+          .catch((error) => error)
+        expect(nonUtf8Error).toMatchObject({
+          name: "TextDecodingError",
+          code: "INVALID_TEXT_ENCODING",
+          encoding: "utf-8",
+        })
+        expect(await fs.readFile(nonUtf8Path)).toEqual(originalNonUtf8)
 
         // 3. Large file write omits heavy inline Myers diff while writing exact bytes.
         const largeText = "0123456789abcdef\n".repeat(Math.ceil((MAX_WRITE_INLINE_DIFF_CHARS + 1024) / 17))

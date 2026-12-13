@@ -1,16 +1,4 @@
-- Fast local codebase content search tool that works with any repository size
-- Searches file contents in the current repository/workspace using regular expressions
-- Tool name: `search_code`
-- Required input shape: `{"pattern": "<regex>"}`. The search string field is named `pattern`; do not use `query`, `regex`, `search`, or `text`.
-- Use this tool FIRST for repo-local questions: locating files, symbols, imports, config keys, tests, error strings, and existing behavior
-- Prefer this over external code search whenever the answer may already exist in the current project
-- Supports full regex syntax (eg. "log.*Error", "function\s+\w+", etc.)
-- Filter the ignore-aware candidate file list by pattern with the include parameter (eg. "*.js", "*.{ts,tsx}"); include does not override repository ignore rules
-- Directory searches always exclude Git metadata. Use an explicit path when you intentionally need another ignored file or subtree
-- Execution has a hard deadline and output-memory limit; after a bounded-execution error, narrow the path or pattern before retrying
-- Returns file paths and line numbers with at least one match sorted by modification time
-- Displayed matches include file sources using the same CR, LF and CRLF lines as read, with the first reported match's original column (1-based UTF-16). Matches spanning logical lines carry the complete range; records without a reported span retain the full record's line range
-- Search coordinates use original bytes displayed as UTF-8, including a UTF-8 byte-order mark; automatic encoding conversion is disabled so locations agree with file reads
-- Long matching lines show a bounded excerpt around the first reported match span, with `...` at omitted ends; if no span is reported, the excerpt starts at the line beginning. Open the source line for its full contents
-- Use this tool when you need to find files containing specific patterns
-- If you need to identify/count the number of matches within files, use the Bash tool with `rg` (ripgrep) directly. Do NOT shell out to `grep`.
+Fast repo-local regex search (`search_code`); use FIRST for local symbols, files, imports, tests, and config before external search.
+- Required input: `{"pattern": "<regex>"}` (field is `pattern`, not `query`/`regex`/`text`). Filter ignore-aware files via `include` (e.g. `"*.{ts,tsx}"`); Git metadata is excluded unless targeted by explicit `path`.
+- Bounded deadline and output memory: narrow `path` or `pattern` after a bounded-execution error. Results sort by mtime with 1-based line/UTF-16 column matching `read` (original UTF-8 bytes; long lines show bounded `...` excerpts).
+- For match counts, run `rg` via `bash` (never shell out to `grep`).

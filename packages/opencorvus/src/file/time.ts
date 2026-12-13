@@ -6,6 +6,9 @@ import { contentRevision, FileWriteConflictError } from "./content-revision"
 
 export namespace FileTime {
   const log = Log.create({ service: "file.time" })
+  export const MAX_FILE_TIME_SESSIONS = 256
+  export const MAX_FILES_PER_SESSION = 2_048
+
   function fileKey(file: string) {
     return Filesystem.normalizeForCompare(Filesystem.normalizePath(file))
   }
@@ -22,24 +25,57 @@ export namespace FileTime {
         locks,
       }
     },
-    undefined,
+    async (current) => {
+      current.read.clear()
+      current.locks.clear()
+    },
     "file-time",
   )
+
+  export function clearSession(sessionID: string) {
+    for (const { state: current } of state.inspectAll()) {
+      current.read.delete(sessionID)
+    }
+  }
 
   export function read(sessionID: string, file: string, bytes: Uint8Array) {
     log.info("read", { sessionID, file })
     const { read } = state()
     let sessionFiles = read.get(sessionID)
-    if (!sessionFiles) {
+    if (sessionFiles) {
+      read.delete(sessionID)
+    } else {
+      if (read.size >= MAX_FILE_TIME_SESSIONS) {
+        const oldestSession = read.keys().next().value
+        if (oldestSession !== undefined) read.delete(oldestSession)
+      }
       sessionFiles = new Map<string, string>()
-      read.set(sessionID, sessionFiles)
     }
+    read.set(sessionID, sessionFiles)
     const key = fileKey(file)
+    if (sessionFiles.has(key)) {
+      sessionFiles.delete(key)
+    } else if (sessionFiles.size >= MAX_FILES_PER_SESSION) {
+      const oldestFile = sessionFiles.keys().next().value
+      if (oldestFile !== undefined) sessionFiles.delete(oldestFile)
+    }
     sessionFiles.set(key, contentRevision(key, bytes))
   }
 
   export function get(sessionID: string, file: string) {
-    return state().read.get(sessionID)?.get(fileKey(file))
+    const { read } = state()
+    const sessionFiles = read.get(sessionID)
+    if (!sessionFiles) return undefined
+    // Refresh session recency for true LRU eviction.
+    read.delete(sessionID)
+    read.set(sessionID, sessionFiles)
+    const key = fileKey(file)
+    const revision = sessionFiles.get(key)
+    if (revision !== undefined) {
+      sessionFiles.delete(key)
+      sessionFiles.set(key, revision)
+    }
+    return revision
   }
 
   export async function withLock<T>(filepath: string, fn: () => Promise<T>): Promise<T> {
@@ -76,9 +112,12 @@ export namespace FileTime {
     }
 
     filepath = Filesystem.normalizePath(filepath)
-    const observed = get(sessionID, filepath)
+    const key = Filesystem.normalizeForCompare(filepath)
+    const { read } = state()
+    const sessionFiles = read.get(sessionID)
+    const observed = sessionFiles?.get(key)
     if (!observed) throw new Error(`You must read file ${filepath} before overwriting it. Use the Read tool first`)
-    if (observed !== contentRevision(fileKey(filepath), bytes)) {
+    if (observed !== contentRevision(key, bytes)) {
       throw new FileWriteConflictError({
         path: filepath,
         message: `File ${filepath} has been modified since it was last read. Please read the file again before modifying it.`,

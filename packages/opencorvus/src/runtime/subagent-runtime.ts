@@ -182,6 +182,7 @@ interface ManagedSubagentEntry {
 }
 
 const MAX_MANAGED_RUNS_PER_PARENT = 32
+const MAX_TRACKED_PARENTS = 256
 
 function defaultAbortError(signal: AbortSignal, fallbackMessage = "subagent aborted"): Error {
   return signal.reason instanceof Error ? signal.reason : new DOMException(fallbackMessage, "AbortError")
@@ -667,7 +668,11 @@ export namespace SubagentRuntime {
         if (direct) {
           cancelEntryInBackground(direct, `Subagent session ${deletedID} deleted`)
           store.bySessionID.delete(deletedID)
-          store.byParentID.get(direct.parentSessionID)?.delete(deletedID)
+          const parentChildren = store.byParentID.get(direct.parentSessionID)
+          if (parentChildren) {
+            parentChildren.delete(deletedID)
+            if (parentChildren.size === 0) store.byParentID.delete(direct.parentSessionID)
+          }
         }
       })
       return store
@@ -738,12 +743,33 @@ export namespace SubagentRuntime {
     )
     store.bySessionID.set(sessionID, entry)
     let children = store.byParentID.get(input.parentSessionID)
-    if (!children) {
+    if (children) {
+      // Refresh parent recency for bounded LRU eviction of idle parent sessions.
+      store.byParentID.delete(input.parentSessionID)
+    } else {
       children = new Set()
-      store.byParentID.set(input.parentSessionID, children)
     }
+    store.byParentID.set(input.parentSessionID, children)
     children.add(sessionID)
     pruneSettledManagedRuns(store, input.parentSessionID)
+    if (store.byParentID.size > MAX_TRACKED_PARENTS) {
+      for (const [candidateParentID, candidateChildren] of store.byParentID) {
+        if (store.byParentID.size <= MAX_TRACKED_PARENTS) break
+        if (candidateParentID === input.parentSessionID) continue
+        let hasRunning = false
+        for (const childID of candidateChildren) {
+          if (store.bySessionID.get(childID)?.status === "running") {
+            hasRunning = true
+            break
+          }
+        }
+        if (hasRunning) continue
+        for (const childID of candidateChildren) {
+          store.bySessionID.delete(childID)
+        }
+        store.byParentID.delete(candidateParentID)
+      }
+    }
     return toManagedSnapshot(entry)
   }
 
@@ -812,26 +838,55 @@ export namespace SubagentRuntime {
 
         if (rows.length === 0) return []
 
-        // Batch-load messages for all matched child sessions in a single query instead of 1+N.
+        // Fetch ONLY the latest user and latest assistant message per child session
+        // via SQLite window functions instead of pulling full message histories into JS RAM.
         const sessionIDs = rows.map((row) => row.id)
-        const allMessageRows = db
-          .select({
-            id: MessageTable.id,
-            session_id: MessageTable.session_id,
-            time_created: MessageTable.time_created,
-            data: MessageTable.data,
-          })
-          .from(MessageTable)
-          .where(inArray(MessageTable.session_id, sessionIDs))
-          .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-          .all()
+        const latestMessageRows = db.all<{
+          id: string
+          session_id: string
+          time_created: number
+          data: string | Omit<Message.Info, "id" | "sessionID">
+        }>(sql`
+          WITH ranked AS (
+            SELECT
+              id,
+              session_id,
+              time_created,
+              data,
+              ROW_NUMBER() OVER (
+                PARTITION BY session_id, json_extract(data, '$.role')
+                ORDER BY time_created DESC, id DESC
+              ) AS rn
+            FROM message
+            WHERE session_id IN (SELECT value FROM json_each(${JSON.stringify(sessionIDs)}))
+              AND json_extract(data, '$.role') IN ('user', 'assistant')
+          )
+          SELECT id, session_id, time_created, data
+          FROM ranked
+          WHERE rn = 1
+        `)
 
-        const latestUserBySession = new Map<string, (typeof allMessageRows)[number]>()
-        const latestAssistantBySession = new Map<string, (typeof allMessageRows)[number]>()
-        for (const msgRow of allMessageRows) {
-          if (msgRow.data.role === "user" && !latestUserBySession.has(msgRow.session_id)) {
+        const latestUserBySession = new Map<
+          string,
+          { id: string; session_id: string; time_created: number; data: Omit<Message.Info, "id" | "sessionID"> }
+        >()
+        const latestAssistantBySession = new Map<
+          string,
+          { id: string; session_id: string; time_created: number; data: Omit<Message.Info, "id" | "sessionID"> }
+        >()
+        for (const rawRow of latestMessageRows) {
+          const parsedData = (
+            typeof rawRow.data === "string" ? JSON.parse(rawRow.data) : rawRow.data
+          ) as Omit<Message.Info, "id" | "sessionID">
+          const msgRow = {
+            id: rawRow.id,
+            session_id: rawRow.session_id,
+            time_created: rawRow.time_created,
+            data: parsedData,
+          }
+          if (parsedData.role === "user" && !latestUserBySession.has(msgRow.session_id)) {
             latestUserBySession.set(msgRow.session_id, msgRow)
-          } else if (msgRow.data.role === "assistant" && !latestAssistantBySession.has(msgRow.session_id)) {
+          } else if (parsedData.role === "assistant" && !latestAssistantBySession.has(msgRow.session_id)) {
             latestAssistantBySession.set(msgRow.session_id, msgRow)
           }
         }

@@ -292,13 +292,11 @@ async function invokeBridgedTool(
 
 export const RunScriptTool = Tool.define("run_script", {
   description: [
-    "Programmatic Tool Calling (PTC) Code Mode runs parallel or chained host tools in an isolated QuickJS WebAssembly sandbox without ambient file, shell, environment or network access.",
-    `Built-ins subject to the current execution surface: ${PTC_TOOL_NAMES.map((name) => `tools.${name}`).join(", ")}.`,
-    "Default mode (`allow_mutations: false`) permits observation actions only (`todo: read`, `process: list/output`, `delegate_agent: list/wait`). Set `allow_mutations: true` to orchestrate multi-file reads + structured mutations (`apply_patch`, `edit`, `write`, `todo` updates, `memory` writes) in one turn under PermissionAuthority and Sandbox governance. `tools.available()` lists active callable tools.",
-    "Each awaited call returns {title, output, metadata}. For a single file snapshot, read metadata.source.filename, .size and .url. For a batch, metadata.snapshots lists the original indices and sources.",
-    "For Office calculations use const {output} = await tools.work_artifact_inspect({profile, source_url: source.url, source_filename: source.filename}), then const report = JSON.parse(output). Read report.content.data and report.inspection in that same call.",
-    "The host attaches media and original source references from snapshot reads in call order, even for a compact script summary.",
-    `Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches. Return partial results and continuation cursors when more work is needed.`,
+    "Programmatic Tool Calling (PTC) runs parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network).",
+    `Surface-bound tools: ${PTC_TOOL_NAMES.map((name) => `tools.${name}`).join(", ")} (call tools.available()).`,
+    "Default (`allow_mutations: false`) is read-only (`todo: read`, `process: list/output`, `delegate_agent: list/wait`). Set `allow_mutations: true` for multi-file reads + structured writes (`apply_patch`, `edit`, `write`, `todo`, `memory`) under PermissionAuthority/Sandbox.",
+    "Awaited calls return {title, output, metadata} (snapshots expose metadata.source or batch metadata.snapshots; Office inspect: `JSON.parse((await tools.work_artifact_inspect({profile, source_url, source_filename})).output)`). Host attaches snapshot media/sources in call order.",
+    `Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches; return continuation cursors if more work remains.`,
   ].join("\n"),
   parameters: RunScriptParams,
   async execute(params, ctx) {

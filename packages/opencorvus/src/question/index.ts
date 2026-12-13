@@ -153,7 +153,7 @@ export namespace Question {
     )
     const asked: { facts: PublicationFacts; directory: string }[] = []
     const terminals = new Map<string, TerminalPublication>()
-    const key = (sessionID: string, requestID: string) => JSON.stringify([sessionID, requestID])
+    const key = (sessionID: string, requestID: string) => `${sessionID}\0${requestID}`
     for (const row of rows) {
       if (row.event_type === Event.Asked.type) {
         const request = Request.parse(row.properties)

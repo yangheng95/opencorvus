@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import path from "path"
 import fs from "fs/promises"
 import { isUtf8 } from "node:buffer"
@@ -51,6 +52,10 @@ export namespace Snapshot {
   const coreSymlinks =
     process.env.OPENCORVUS_SNAPSHOT_CORE_SYMLINKS || (process.platform === "win32" ? "false" : "true")
   const pendingGitDirs = new Map<string, Promise<void>>()
+  const MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES = 64 * 1024 * 1024
+  const MAX_EXCLUDE_CACHE_ENTRIES = 256
+  const resolvedExcludePaths = new Map<string, string | null>()
+  const lastWrittenExcludes = new Map<string, string>()
 
   function currentProject() {
     return ProjectInstanceContext.use()
@@ -647,7 +652,10 @@ export namespace Snapshot {
       await proc.stdin.write(new TextEncoder().encode(`${objects.join("\n")}\n`))
       await proc.stdin.close()
       const [stdout, stderr, exitCode] = await Promise.all([
-        Process.readBytes(proc.stdout),
+        Process.readBytes(proc.stdout, {
+          maxBytes: MAX_SNAPSHOT_CAT_FILE_BATCH_BYTES,
+          label: "snapshot cat-file",
+        }),
         Process.readText(proc.stderr),
         proc.exited,
       ])
@@ -674,7 +682,8 @@ export namespace Snapshot {
         const end = offset + size
         if (end > bytes.length) throw new Error(`snapshot cat-file truncated blob: ${object}`)
         const body = bytes.subarray(offset, end)
-        out.set(object, { text: decoder.decode(body), isText: isUtf8(body) && !body.includes(0) })
+        const isText = isUtf8(body) && !body.includes(0)
+        out.set(object, { text: isText ? decoder.decode(body) : "", isText })
         offset = end
         if (offset < bytes.length) {
           if (bytes[offset] !== 10) throw new Error(`snapshot cat-file missing separator after ${object}`)
@@ -759,34 +768,56 @@ export namespace Snapshot {
   ].join("\n")
 
   async function syncExclude(git: string) {
-    const file = await excludes()
+    const file = await excludePathForWorktree(git)
     const target = path.join(git, "info", "exclude")
-    await fs.mkdir(path.join(git, "info"), { recursive: true })
-    const userText = file
-      ? await Bun.file(file)
-          .text()
-          .catch(() => "")
-      : ""
+    const userText = file ? await fs.readFile(file, "utf8").catch(() => "") : ""
     // Baseline FIRST, user rules AFTER. gitignore later-rule-wins semantics
     // means the user's `.git/info/exclude` (and any negation via `!path`)
     // continues to take precedence — the baseline is a floor, not a ceiling.
     const merged = BASELINE_EXCLUDE + (userText.endsWith("\n") ? userText : userText + (userText ? "\n" : ""))
-    await Bun.write(target, merged)
+    if (lastWrittenExcludes.get(target) === merged) {
+      const targetExists = await fs
+        .stat(target)
+        .then(() => true)
+        .catch(() => false)
+      if (targetExists) return
+    }
+    await fs.mkdir(path.join(git, "info"), { recursive: true })
+    const tmpTarget = `${target}.${process.pid}.${randomUUID()}.tmp`
+    try {
+      await fs.writeFile(tmpTarget, merged, "utf8")
+      await fs.rename(tmpTarget, target)
+    } catch (error) {
+      await fs.unlink(tmpTarget).catch(() => undefined)
+      throw error
+    }
+    lastWrittenExcludes.delete(target)
+    if (lastWrittenExcludes.size >= MAX_EXCLUDE_CACHE_ENTRIES) {
+      const oldest = lastWrittenExcludes.keys().next().value
+      if (oldest !== undefined) lastWrittenExcludes.delete(oldest)
+    }
+    lastWrittenExcludes.set(target, merged)
   }
 
-  async function excludes() {
+  async function excludePathForWorktree(git: string): Promise<string | undefined> {
+    const worktree = currentProject().worktree
+    const cacheKey = `${git}\0${worktree}`
+    if (resolvedExcludePaths.has(cacheKey)) {
+      const cached = resolvedExcludePaths.get(cacheKey)
+      resolvedExcludePaths.delete(cacheKey)
+      resolvedExcludePaths.set(cacheKey, cached ?? null)
+      return cached ?? undefined
+    }
     const result = await runGit(["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"], {
-      cwd: currentProject().worktree,
+      cwd: worktree,
       timeoutProfile: "fast",
     })
-    if (result.exitCode !== 0) return
-    const file = result.text()
-    if (!file.trim()) return
-    const exists = await fs
-      .stat(file.trim())
-      .then(() => true)
-      .catch(() => false)
-    if (!exists) return
-    return file.trim()
+    const resolved = result.exitCode === 0 ? result.text().trim() || null : null
+    if (resolvedExcludePaths.size >= MAX_EXCLUDE_CACHE_ENTRIES) {
+      const oldest = resolvedExcludePaths.keys().next().value
+      if (oldest !== undefined) resolvedExcludePaths.delete(oldest)
+    }
+    resolvedExcludePaths.set(cacheKey, resolved)
+    return resolved ?? undefined
   }
 }

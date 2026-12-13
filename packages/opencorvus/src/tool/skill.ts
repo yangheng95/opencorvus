@@ -87,9 +87,8 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
     const description = [
-      `Load an exact ${input.label} via {"name":"<name>"} for the full SKILL.md, or read a bundled supporting file via {"name":"<name>","file":"<relative path>"} (never use project read tool for bundled files; page text with offset/column/limit).`,
-      `Current agent: ${surface.agent}`,
-      `Search unknown skills via {"query":"<terms>"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}) or list via {}. Supporting text requires strict UTF-8 or explicit UTF-8/UTF-16 BOM.`,
+      `Load an exact ${input.label} via {"name":"<name>"} when the exact Skill name is already visible in the request, or read a bundled file via {"name","file"} (offset/column/limit; strict UTF-8 or BOM).`,
+      `Current agent: ${surface.agent}. Search via {"query":"<terms>"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}) or list via {}.`,
     ].join("\n")
 
     const parameters = z
