@@ -84,7 +84,9 @@ export namespace MemoryInjection {
 
 Derive the work for this Turn from the delivered conversation and its execution contract. Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session. A remembered goal is background context, not a new request for this Turn. Act on remembered requested work when the delivered conversation or its execution contract requests it.
 
-For current execution progress and completion, use the delivered conversation, its latest valid Session checkpoint, and subsequent tool results. Project MEMORY.MD is a snapshot of captured user-input evidence, not a live execution ledger. An earlier snapshot's missing or unverified work state does not invalidate later observed results.`
+For current execution progress and completion, use the delivered conversation, its latest valid Session checkpoint, and subsequent tool results. Project MEMORY.MD is a snapshot of captured user-input evidence, not a live execution ledger. An earlier snapshot's missing or unverified work state does not invalidate later observed results.
+
+Background organization runs independently of your tool calls. Report a fact as saved or unsaved only with current evidence for that fact and storage location. A frozen snapshot can predate the latest update.`
 
   const MEMORY_RECALL_INSTRUCTION = `## Memory Policy
 

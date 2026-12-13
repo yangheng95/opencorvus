@@ -8,6 +8,7 @@ import { Session } from "../../src/session"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { Database } from "../../src/storage/db"
+import { MemoryTool } from "../../src/tool/memory"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -49,6 +50,7 @@ test("dynamic Project context preserves organized goals and identifies delivered
           expect(context).toContain(markdown.trim())
           expect(context).toContain("Derive the work for this Turn from the delivered conversation and its execution contract.")
           expect(context).toContain("Project MEMORY.MD may already describe goals from user inputs still awaiting delivery, or work in another Session.")
+          expect(context).toContain("Report a fact as saved or unsaved only with current evidence for that fact and storage location.")
         }
       }
       expect(ProjectMemory.read(projectID)).toMatchObject({ revision: 1, content: markdown, pendingCount: 0 })
@@ -58,6 +60,7 @@ test("dynamic Project context preserves organized goals and identifies delivered
       const pointer = await MemoryInjection.systemPromptSection({ projectID, sessionID: session.id, memoryToolAvailable: true })
       expect(pointer).toContain("Project MEMORY.MD is available through memory.project_read")
       expect(pointer).toContain("Act on remembered requested work when the delivered conversation or its execution contract requests it.")
+      expect(pointer).toContain("Background organization runs independently of your tool calls.")
     } finally {
       config.mockRestore()
     }
@@ -66,5 +69,8 @@ test("dynamic Project context preserves organized goals and identifies delivered
   await Instance.provide({ directory: independent.path, fn: async () => {
     expect(new Set([organizedProjectID, Instance.project.id]).size).toBe(2)
     expect(ProjectMemory.read(Instance.project.id)).toMatchObject({ revision: 0, content: "", pendingCount: 0 })
+    const memory = await MemoryTool.init()
+    expect(memory.description).toContain("The Organizer processes eligible user inputs automatically")
+    expect(memory.description).toContain("`write` saves a separate semantic note")
   } })
 })

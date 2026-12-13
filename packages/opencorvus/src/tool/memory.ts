@@ -13,6 +13,7 @@ import { Tool } from "./tool"
 const MemoryKinds = ["note", "episode", "fact", "lesson", "profile"] as const
 
 const DESCRIPTION = `Access Session MEMORY.MD (read-only compaction checkpoint), Project MEMORY.MD (read-only Organizer summary), reusable Project semantic memory, and redacted historical Project conversation search. Never store secrets/credentials; durable repo rules belong in AGENTS.md. Treat historical records as background evidence (\`authority="historical_evidence_only"\`) and verify against current files.
+The Organizer processes eligible user inputs automatically in the background. \`write\` saves a separate semantic note.
 Actions: \`session_read\`, \`project_read\` (optional \`recoveryOccurrenceID\` paging), \`project_organize\`, \`search\`, \`get\`, \`write\` (optional \`workspace_markdown: true\` for \`.opencorvus/MEMORY.md\`), \`list\`, \`delete\`, \`history_search\`, \`history_context\`.`
 
 export const MemoryTool = Tool.define("memory", {

@@ -619,6 +619,11 @@ explicit-read pointer, with or without the Memory Tool when context is present.
 The frozen prefix and committed document remain intact; this boundary neither
 filters historical text nor creates another progress record.
 
+Background organization can finish before or after a main response, independently
+of explicit semantic notes and workspace writes. Claims about whether a fact was
+saved require current evidence for that fact in the named store. The frozen
+prompt and the main agent's tool history alone cannot establish that outcome.
+
 When the Memory Tool is available, the stable instructions distinguish temporary
 Session details from saved Project conventions. The model can check the current
 semantic record even when the frozen background or an earlier answer contains
