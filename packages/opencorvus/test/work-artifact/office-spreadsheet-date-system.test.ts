@@ -48,7 +48,20 @@ test("native 1904 inspection preserves the workbook epoch, numeric dates and lit
       extra: { projectID: Instance.project.id },
       dependencies,
     }
-    const inspected = await inspectOfficeArtifact(operation)
+    const reads: string[][] = []
+    const inspected = await inspectOfficeArtifact({
+      ...operation,
+      dependencies: {
+        ...dependencies,
+        runOfficeCli: async (input) => {
+          const [command, , ...args] = input.args
+          const result = await dependencies.runOfficeCli(input)
+          reads.push([command!, ...args])
+          return result
+        },
+      },
+    })
+    expect(reads).toEqual([["view", "text", "--json"], ["get", "/", "--depth", "3", "--json"]])
     const data = inspected.content.data as {
       dateSystem: string
       sheets: Array<{ name: string; cells: unknown[]; rows: Array<{ row: number; cells: Record<string, string> }> }>

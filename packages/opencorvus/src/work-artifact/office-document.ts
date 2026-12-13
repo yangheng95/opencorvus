@@ -1416,58 +1416,59 @@ const NativeOfficeChart = z.object({
   }).passthrough()),
 }).passthrough()
 
-async function readOfficeSpreadsheetDateSystem(native: ReturnType<typeof runner>, filename: string) {
-  const result = await native.json(["get", filename, "/", "--json"])
-  const workbook = z
-    .object({
-      results: z.array(z.object({
-        path: z.literal("/"),
-        type: z.literal("workbook"),
-        format: z.object({ "workbook.date1904": z.boolean().optional() }),
-      })).length(1),
-    })
-    .parse(result.data).results[0]!
+const NativeWorkbook = z.object({
+  path: z.literal("/"),
+  type: z.literal("workbook"),
+  format: z.object({ "workbook.date1904": z.boolean().optional() }),
+  children: z.array(z.unknown()),
+})
+
+async function readOfficeWorkbook(native: ReturnType<typeof runner>, filename: string, scope: "dates" | "sheets") {
+  // One root read keeps all sheets and their chart inventories on the same
+  // workbook revision. Validation only needs the date system.
+  const result = await native.json(["get", filename, "/", ...(scope === "sheets" ? ["--depth", "3"] : []), "--json"])
+  const workbook = z.object({ results: z.array(NativeWorkbook).length(1) }).parse(result.data).results[0]!
   // OfficeCLI omits the flag for Excel's default 1900 date system.
-  return workbook.format["workbook.date1904"] === true ? "1904" : "1900"
+  return { dateSystem: workbook.format["workbook.date1904"] === true ? "1904" : "1900", sheets: workbook.children }
 }
 
-async function readOfficeSpreadsheetSheet(native: ReturnType<typeof runner>, filename: string, sheetName: string) {
-  const result = await native.json(["get", filename, `/${sheetName}`, "--depth", "1", "--json"])
-  const sheet = z
-    .object({
-      results: z
-        .array(
+const NativeSheet = z.object({
+  type: z.literal("sheet"),
+  path: z.string(),
+  children: z.array(
+    z.union([
+      z.object({
+        type: z.literal("row"),
+        children: z.array(
           z.object({
-            type: z.literal("sheet"),
-            children: z.array(
-              z.union([
-                z.object({
-                  type: z.literal("row"),
-                  children: z.array(
-                    z.object({
-                      type: z.literal("cell"),
-                      path: z.string(),
-                      text: z.string(),
-                      format: z.object({
-                        type: z.string(),
-                        numberformat: z.string().optional(),
-                        formula: z.string().optional(),
-                        computedValue: z.string().optional(),
-                        cachedValue: z.string().optional(),
-                        evaluated: z.boolean().optional(),
-                      }),
-                    }),
-                  ),
-                }),
-                z.object({ type: z.literal("chart"), path: z.string() }),
-                z.object({ type: z.string(), path: z.string().optional() }).passthrough(),
-              ]),
-            ),
+            type: z.literal("cell"),
+            path: z.string(),
+            text: z.string(),
+            format: z.object({
+              type: z.string(),
+              numberformat: z.string().optional(),
+              formula: z.string().optional(),
+              computedValue: z.string().optional(),
+              cachedValue: z.string().optional(),
+              evaluated: z.boolean().optional(),
+            }),
           }),
-        )
-        .length(1),
-    })
-    .parse(result.data).results[0]!
+        ),
+      }),
+      z.object({ type: z.literal("chart"), path: z.string() }),
+      z.object({ type: z.string(), path: z.string().optional() }).passthrough(),
+    ]),
+  ),
+})
+
+async function readOfficeSpreadsheetSheet(
+  native: ReturnType<typeof runner>,
+  filename: string,
+  sheetName: string,
+  node: unknown,
+) {
+  const sheet = NativeSheet.parse(node)
+  if (sheet.path !== `/${sheetName}`) throw new Error("Office spreadsheet returned a different worksheet identity")
   const cells = sheet.children.flatMap((row) =>
     row.type === "row" && "children" in row && Array.isArray(row.children)
       ? row.children.map((cell) => ({
@@ -2836,14 +2837,15 @@ export async function authorOfficeArtifact(input: Operation) {
             ),
           })
           .parse(readback.data)
-        if (content.sheets.length !== plan.sheets.length)
+        const workbook = await readOfficeWorkbook(native, output, "sheets")
+        if (content.sheets.length !== plan.sheets.length || workbook.sheets.length !== plan.sheets.length)
           throw new Error("Office spreadsheet readback does not match the worksheet count")
         for (const [index, sheet] of plan.sheets.entries()) {
           const actual = content.sheets[index]!
           if (actual.name !== sheet.name)
             throw new Error("Office spreadsheet readback does not match the worksheet order and names")
           const headerRow = sheetHeaderRow(sheet)
-          const nativeSheet = await readOfficeSpreadsheetSheet(native, output, sheet.name)
+          const nativeSheet = await readOfficeSpreadsheetSheet(native, output, sheet.name, workbook.sheets[index])
           const cells = new Map(nativeSheet.cells.map((cell) => [cell.address, cell]))
           if (nativeSheet.charts.length !== (sheet.charts?.length ?? 0))
             throw new Error("Office spreadsheet chart readback differs from the complete plan")
@@ -3063,13 +3065,14 @@ export async function inspectOfficeArtifact(input: Operation) {
         const charts = await readOfficeDocumentCharts(native, sourcePath)
         return { ...content, data: { ...(content.data as Record<string, unknown>), ...body, charts } }
       }
-      const dateSystem = await readOfficeSpreadsheetDateSystem(native, sourcePath)
+      const { dateSystem, sheets: nodes } = await readOfficeWorkbook(native, sourcePath, "sheets")
       const data = z.object({ sheets: z.array(z.object({ name: z.string() }).passthrough()) }).parse(content.data)
+      if (data.sheets.length !== nodes.length) throw new Error("Office workbook and text view differ in worksheet count")
       const sheets: Array<{
         name: string
       } & Awaited<ReturnType<typeof readOfficeSpreadsheetSheet>>> = []
-      for (const sheet of data.sheets)
-        sheets.push({ ...sheet, ...await readOfficeSpreadsheetSheet(native, sourcePath, sheet.name) })
+      for (const [index, sheet] of data.sheets.entries())
+        sheets.push({ ...sheet, ...await readOfficeSpreadsheetSheet(native, sourcePath, sheet.name, nodes[index]) })
       return { ...content, data: { ...(content.data as Record<string, unknown>), dateSystem, sheets } }
     },
   )
@@ -3107,7 +3110,7 @@ export async function validateOfficeArtifact(input: Operation) {
         sourcePath = path.join(directory, `candidate.${format(parsed.profile)}`)
       await fs.writeFile(sourcePath, snapshot.bytes, { flag: "wx", mode: 0o600 })
       if (parsed.profile === "office.spreadsheet@1") {
-        const dateSystem = await readOfficeSpreadsheetDateSystem(native, sourcePath)
+        const { dateSystem } = await readOfficeWorkbook(native, sourcePath, "dates")
         if (dateSystem === "1904") {
           throw new WorkArtifactRuntimeError(
             "Office XLSX previews require the 1900 date system; inspection preserves original cells and dateSystem",

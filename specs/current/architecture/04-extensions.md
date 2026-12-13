@@ -774,8 +774,11 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   同一batch在全部单元格/公式和列宽后追加原生add chart，dataRange/categories仅使用同表局部范围，
   原生写出真实带宿主表名的引用，title.lang保留locale；不接受第二份图表数值或任意引用。
   anchor为当前列/行限额内正向格矩形，源列/行/分类字面文本或scatter字面数值X/数字或汇总Y值均在严格计划校验。
-  单一readOfficeSpreadsheetSheet按原生row/chart节点读取，返回原cells及逐图get的完整charts，
-  XLSX inspect另从同一原生get根的workbook.date1904投影content.data.dateSystem为1900/1904字符串，
+  XLSX 创作回读和检查从一次原生工作簿根 get（深度 3）读取所有工作表、行、单元格和图表清单，
+  依次核对工作表数量与路径，按原生 row/chart 节点返回 cells 及逐图 get 的完整 charts。
+  sheet.cells 是按 address 标识的单元格数组，保留值、类型和公式。文本视图
+  sheet.rows 的每行由 row 和 cells 组成，显示文本以 E4 等完整单元格地址为键。
+  XLSX inspect 从同一根的 workbook.date1904 投影 content.data.dateSystem 为 1900/1904 字符串，
   省略原生标志按Excel默认1900；原序列、type及numberFormat保持，不在宿主复制日历转换器。
   固定原生HTML渲染尚未正确消费1904基准，故唯一validate在渲染前以同一根事实返回
   WorkArtifactRuntimeError/evidence.code=unsupported_preview_date_system（dateSystem=1904、supportedDateSystem=1900）；
