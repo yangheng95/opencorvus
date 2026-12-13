@@ -95,7 +95,7 @@ export const MemoryTool = Tool.define("memory", {
         .string()
         .min(1)
         .describe(
-          "Keywords from prior user inputs in this Project. textCoverage=full_message means the entire sanitized input is in excerpt. context.hasOlder/hasNewer indicate messages beyond the returned window.",
+          "Keywords from prior user inputs in this Project. full_message covers the entire sanitized input. For an excerpt, use matchOffset as history_context targetOffset or subtract space for preceding text. context.hasOlder/hasNewer indicate messages beyond the window.",
         ),
       maxResults: z
         .preprocess(

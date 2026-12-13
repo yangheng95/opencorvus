@@ -186,7 +186,7 @@ export namespace MemorySearch {
           bodyMatch ? result.content : result.fileTitle,
           bodyMatch ? result.excerpt : titleExcerpts!.get(result.chunkId)!,
           excerptMarkers!,
-        ),
+        ).text,
       }
     })
     log.info("full-text search", {

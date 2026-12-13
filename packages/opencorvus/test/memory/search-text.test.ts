@@ -26,7 +26,7 @@ test.each([
     } finally {
       statement.finalize()
     }
-    expect(memorySourceExcerpt(source, highlighted, markers)).toBe(source)
+    expect(memorySourceExcerpt(source, highlighted, markers).text).toBe(source)
   } finally {
     sqlite.close(true)
   }
@@ -36,7 +36,32 @@ test("the source context preserves the complete match with an exact bounded orig
   const source = "x".repeat(100) + "结算" + "y".repeat(100)
   const markers = { start: "<match>", end: "</match>" }
   const highlighted = "x".repeat(100) + markers.start + memoryIndexTextV1("结算") + markers.end + "y".repeat(100)
-  expect(memorySourceExcerpt(source, highlighted, markers)).toBe("…" + "x".repeat(80) + "结算" + "y".repeat(80) + "…")
+  expect(memorySourceExcerpt(source, highlighted, markers)).toEqual({
+    text: "…" + "x".repeat(80) + "结算" + "y".repeat(80) + "…",
+    matchOffset: 100,
+  })
+})
+
+test("the highlighted occurrence determines the original offset for repeated text", () => {
+  const markers = memoryExcerptMarkers()
+  const prefix = "🧭和解，𠮷野家再次"
+  const highlighted = memoryIndexTextV1(prefix) + markers.start + memoryIndexTextV1("和解") + markers.end
+  expect(memorySourceExcerpt(prefix + "和解", highlighted, markers)).toEqual({
+    text: prefix + "和解",
+    matchOffset: prefix.length,
+  })
+})
+
+test("compound hits select the closest distinct highlights and retain the first tie", () => {
+  const markers = memoryExcerptMarkers()
+  const mark = (s: string) => markers.start + s + markers.end
+  const prefix = "批 123\n" + "备注".repeat(54) + "批  456\n" + "🧭".repeat(70)
+  const last = "批 456\n" + "验".repeat(90) + "批 456"
+  const source = prefix + last
+  const highlighted = memoryIndexTextV1(source).replace(/批|456/g, mark)
+  const hit = memorySourceExcerpt(source, highlighted, markers)
+  expect(hit.matchOffset).toBe(prefix.length)
+  expect(hit.text).toBe("…" + "🧭".repeat(40) + "批 456\n" + "验".repeat(79) + "…")
 })
 
 test("both source context edges retain whole supplementary Unicode characters", () => {
@@ -45,7 +70,7 @@ test("both source context edges retain whole supplementary Unicode characters", 
   const source = prefix + "结算" + suffix
   const markers = { start: "<match>", end: "</match>" }
   const highlighted = prefix + markers.start + memoryIndexTextV1("结算") + markers.end + suffix
-  expect(memorySourceExcerpt(source, highlighted, markers)).toBe(source)
+  expect(memorySourceExcerpt(source, highlighted, markers)).toEqual({ text: source, matchOffset: prefix.length })
 })
 
 test.each(["different indexed bytes", ""])(
@@ -72,7 +97,7 @@ test("keeps exact context window bounds when lone surrogates sit at slice edges"
   const markers = { start: "<match>", end: "</match>" }
   const highlighted =
     "A" + "\uDC00" + "x".repeat(79) + markers.start + memoryIndexTextV1("结算") + markers.end + "y".repeat(79) + "\uD800" + "Z"
-  expect(memorySourceExcerpt(source, highlighted, markers)).toBe(
+  expect(memorySourceExcerpt(source, highlighted, markers).text).toBe(
     "…" + "\uDC00" + "x".repeat(79) + "结算" + "y".repeat(79) + "\uD800" + "…",
   )
 })

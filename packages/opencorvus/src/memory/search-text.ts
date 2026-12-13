@@ -92,28 +92,66 @@ export function memoryExcerptMarkers(): { start: string; end: string } {
   return { start: `\uE000${identity}\uE001`, end: `\uE002${identity}\uE003` }
 }
 
-/** Keep a complete native match and bounded original context. SQLite's fixed
+/** Keep the last occurrence of each native highlight in document order.
+ * A frequent label alone is weaker evidence than the label next to its value. */
+function highlightedWindow(highlighted: string, markers: { start: string; end: string }) {
+  const recent = new Map<string, number>()
+  let best: { start: number; end: number } | undefined
+  let distinct = 0
+  let removed = 0
+  let cursor = 0
+  while (cursor < highlighted.length) {
+    const open = highlighted.indexOf(markers.start, cursor)
+    const close = highlighted.indexOf(markers.end, cursor)
+    if (open < 0 && close < 0) break
+    const from = open + markers.start.length
+    if (open < 0 || close <= from) throw new MemorySearchExcerptError()
+    const raw = highlighted.slice(from, close)
+    if (raw.includes(markers.start)) throw new MemorySearchExcerptError()
+    const phrase = raw.normalize("NFC").toLowerCase()
+    const start = open - removed
+    const end = close - removed - markers.start.length
+    removed += markers.start.length + markers.end.length
+    cursor = close + markers.end.length
+    recent.delete(phrase)
+    recent.set(phrase, start)
+    let first = recent.entries().next().value!
+    while (recent.size > 1 && end - first[1] > EXCERPT_CONTEXT_CODE_UNITS) {
+      recent.delete(first[0])
+      first = recent.entries().next().value!
+    }
+    const left = first[1]
+    if (
+      !best ||
+      recent.size > distinct ||
+      (recent.size === distinct && distinct > 1 && end - left < best.end - best.start)
+    ) {
+      best = { start: left, end }
+      distinct = recent.size
+    }
+  }
+  if (!best) throw new MemorySearchExcerptError()
+  return best
+}
+
+/** Keep complete native matches and bounded original context. SQLite's fixed
  * token-count snippet can cut a matched phrase at a window boundary. */
 export function memorySourceExcerpt(
   source: string,
   highlighted: string,
   markers: { start: string; end: string },
-): string {
+): { text: string; matchOffset: number } {
   const indexed = memoryIndexTextV1(source)
-  const start = highlighted.indexOf(markers.start)
-  const closing = highlighted.indexOf(markers.end)
   if (
     !markers.start ||
     !markers.end ||
     source.includes(markers.start) ||
     source.includes(markers.end) ||
-    start < 0 ||
-    closing <= start + markers.start.length ||
     highlighted.replaceAll(markers.start, "").replaceAll(markers.end, "") !== indexed
   ) {
     throw new MemorySearchExcerptError()
   }
-  const end = closing - markers.start.length
+  const { start, end } = highlightedWindow(highlighted, markers)
   let sourceOffset = 0
   let indexOffset = 0
   let left: number | undefined
@@ -131,9 +169,10 @@ export function memorySourceExcerpt(
     if (indexOffset >= end) break
   }
   if (left === undefined || right === undefined) throw new MemorySearchExcerptError()
+  const matchOffset = left
   left = Math.max(0, left - EXCERPT_CONTEXT_CODE_UNITS)
   right = Math.min(source.length, right + EXCERPT_CONTEXT_CODE_UNITS)
   if (splitsSurrogatePair(source, left)) left--
   if (splitsSurrogatePair(source, right)) right++
-  return `${left ? "…" : ""}${source.slice(left, right)}${right < source.length ? "…" : ""}`
+  return { text: `${left ? "…" : ""}${source.slice(left, right)}${right < source.length ? "…" : ""}`, matchOffset }
 }

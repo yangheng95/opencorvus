@@ -480,6 +480,59 @@ test("history_context pages a multi-part correction past 4000 code units without
   })
 })
 
+test("historical hits seek directly into the same sanitized message across text parts", async () => {
+  await using project = await memoryProject("history-match-offset")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "不等长手稿" })
+      const reader = await Session.create({ kind: "assistant", title: "跨会话查证" })
+      const preface = "🧭卷首 浮光别签 921 " + "仓库清点记录。".repeat(970)
+      const lead = "𠮷野家 〔"
+      const body = "浮光别签 83455〕\n" + "纸样验收及清点。".repeat(30) + "末条 61277"
+      const first = await persistUserTurn({
+        sessionID: source.id,
+        created: 1000,
+        text: "  " + preface + lead + body + "  ",
+      })
+      const second = await persistUserTurn({
+        sessionID: source.id,
+        created: 1100,
+        text: preface + " credential=synthetic-probe  ",
+        extraParts: [
+          { type: "text", kind: "context", source: "system", text: "宿主信息" },
+          { type: "file", mime: "text/csv", filename: "留样.csv", url: "file:///public/probe.csv" },
+          { type: "text", text: "\n  " + lead + body + "\t" },
+        ],
+      })
+      const tool = await MemoryTool.init()
+      const ctx = toolContext(reader.id, Instance.project.id)
+      const raw = await tool.execute({ action: "history_search", query: "浮光别签 83455", contextWindow: 0 }, ctx)
+      const { results } = JSON.parse(raw.output) as ConversationHistory.SearchResponse
+      for (const [turn, prefix] of [
+        [first, preface],
+        [second, preface + " credential=<redacted>\n\n"],
+      ] as const) {
+        const hit = results.find((item) => item.messageID === turn.messageID)!
+        const offset = prefix.length + lead.length
+        expect(hit).toMatchObject({ textCoverage: "excerpt", matchOffset: offset, totalChars: offset + body.length })
+        const page = await tool.execute(
+          {
+            action: "history_context",
+            sessionID: hit.sessionID,
+            messageID: hit.messageID,
+            targetOffset: hit.matchOffset,
+          },
+          ctx,
+        )
+        expect(JSON.parse(page.output).messages).toMatchObject([
+          { messageID: turn.messageID, offset, nextOffset: null, text: body },
+        ])
+      }
+    },
+  })
+})
+
 test("history_search returns authoritative active matches through edits, archive scope, and deletion", async () => {
   await using project = await memoryProject("history-sync-lifecycle")
 

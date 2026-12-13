@@ -719,6 +719,17 @@ another visible text Part, or a file Part yields `textCoverage="excerpt"`.
 The context flags `hasOlder` and `hasNewer` describe visible messages outside
 the returned window, even when the requested window is zero.
 
+For excerpt hits, `matchOffset` locates the selected highlight in the target
+message, measured in the same UTF-16 coordinates as `history_context`. The
+shared excerpt selection favors nearby distinct highlighted phrases within
+80 indexed code units, then the shortest such span and the earliest tie.
+Single-phrase matches retain the first occurrence.
+`totalChars` describes that complete sanitized projection. The search maps
+the highlighted Part by identity and order, including preceding user text
+and separators. It reports coordinates only when the Part and joined
+projections agree after trimming and redaction. A reader may start directly
+at `matchOffset` or subtract space for preceding context down to zero.
+
 `history_context` pages the target after joining its visible text Parts and
 sanitizing the result. `targetOffset` counts UTF-16 code units from the start
 or, for negative values, from the end. The target reports its actual absolute
