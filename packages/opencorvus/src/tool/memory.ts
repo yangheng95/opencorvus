@@ -121,8 +121,8 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("history_context"),
-      sessionID: z.string().min(1).describe("Session ID from history_search within this Project"),
-      messageID: z.string().min(1).describe("Target Message ID to center the context window on"),
+      sessionID: z.string().min(1).optional().describe("Optional constraint when the source Session ID is known"),
+      messageID: z.string().min(1).describe("Exact Message ID from this Project, including a citation in memory. A message ID alone is sufficient."),
       targetOffset: z
         .preprocess((value) => (typeof value === "string" ? Number(value) : value), z.number().int().optional())
         .describe(
@@ -351,10 +351,11 @@ export const MemoryTool = Tool.define("memory", {
           maxCharsPerMessage: params.maxCharsPerMessage,
         })
         if (!response) {
+          const scope = params.sessionID ? ` in session ${params.sessionID}` : ""
           return {
             title: "Not found",
             output: JSON.stringify({
-              error: `Historical message ${params.messageID} in session ${params.sessionID} not found in this Project`,
+              error: `Historical message ${params.messageID}${scope} not found in this Project`,
             }),
             metadata: {},
           }

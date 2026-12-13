@@ -192,7 +192,7 @@ test("memory history_search and history_context retrieve Chinese/English user in
         ],
       })
       // Add an internal compaction summary message right after target — context reader must skip it
-      await persistAssistantTurn({
+      const checkpoint = await persistAssistantTurn({
         sessionID: prior.id,
         parentID: target.messageID,
         text: "Compaction checkpoint summary",
@@ -221,7 +221,7 @@ test("memory history_search and history_context retrieve Chinese/English user in
 
       // Non-eligible sessions & authors in Project A
       const sysSession = await Session.create({ kind: "system", title: "System Helper" })
-      await persistUserTurn({
+      const internal = await persistUserTurn({
         sessionID: sysSession.id,
         text: "系统内部提及北仓对账零元行",
         created: 2030,
@@ -286,6 +286,17 @@ test("memory history_search and history_context retrieve Chinese/English user in
         { id: target.messageID, target: true },
         { id: targetReply, target: false },
       ])
+      const citation = { action: "history_context", messageID: target.messageID, before: 1, after: 1 } as const
+      const direct = await tool.execute(citation, ctx)
+      expect(JSON.parse(direct.output)).toEqual(contextPayload)
+      const mismatch = await tool.execute({ ...citation, sessionID: active.id }, ctx)
+      expect(JSON.parse(mismatch.output)).toEqual({
+        error: `Historical message ${target.messageID} in session ${active.id} not found in this Project`,
+      })
+      for (const messageID of [checkpoint, internal.messageID, otherMessageID]) {
+        const result = await tool.execute({ action: "history_context", messageID }, ctx)
+        expect(JSON.parse(result.output)).toEqual({ error: `Historical message ${messageID} not found in this Project` })
+      }
 
       // Project isolation: Project B session cannot be read from Project A
       const crossProjectRaw = await tool.execute(
@@ -439,6 +450,10 @@ test("history_context pages a multi-part correction past 4000 code units without
         messages: [{ messageID: target.messageID, offset: 3999, nextOffset: null, text: tail }],
       })
       expect(firstPage.text + last.messages[0]!.text).toBe(prefix + padding + tail)
+      const continued = await tool.execute({
+        action: "history_context", messageID: target.messageID, targetOffset: firstPage.nextOffset!,
+      }, ctx)
+      expect(JSON.parse(continued.output)).toEqual(last)
       expect(firstPage.totalChars).toBe(3999 + tail.length)
       expect((await read(-tail.length)).messages).toEqual(last.messages)
       expect((await read(4000)).messages[0]).toMatchObject({ offset: 3999, nextOffset: null, text: tail })
@@ -582,7 +597,14 @@ test("history_search returns authoritative active matches through edits, archive
         [{ sessionID: activeSession.id, messageID: activeTurn.messageID }],
       )
 
+      const readByID = async () =>
+        JSON.parse((await tool.execute({ action: "history_context", messageID: turn.messageID }, ctx)).output)
+      expect(await readByID()).toMatchObject({
+        session: { id: archivedSession.id, archived: true },
+        messages: [{ messageID: turn.messageID, text: "修订后关键字 beta_marker_更新" }],
+      })
       await Session.removeMessage({ sessionID: archivedSession.id, messageID: turn.messageID })
+      expect(await readByID()).toEqual({ error: `Historical message ${turn.messageID} not found in this Project` })
       const afterDelete = JSON.parse(
         (await tool.execute({ action: "history_search", query: "beta_marker" }, ctx)).output,
       ) as ConversationHistory.SearchResponse

@@ -72,6 +72,9 @@ test("Ask me reads current project and Session memory through the production inv
       expect(await read({ action: "history_context", sessionID: session.id, messageID: "msg_missing" })).toEqual({
         error: `Historical message msg_missing in session ${session.id} not found in this Project`,
       })
+      expect(await read({ action: "history_context", messageID: "msg_missing" })).toEqual({
+        error: "Historical message msg_missing not found in this Project",
+      })
     } finally {
       stop()
       await Promise.all(decisions)

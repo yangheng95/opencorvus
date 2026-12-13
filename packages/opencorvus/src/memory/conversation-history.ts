@@ -668,7 +668,7 @@ export namespace ConversationHistory {
 
   export function readContext(input: {
     projectId: string
-    sessionID: string
+    sessionID?: string
     messageID: string
     targetOffset?: number
     before?: number
@@ -686,39 +686,33 @@ export namespace ConversationHistory {
     )
 
     return Database.transaction((db) => {
-      const session = db
+      const sourceRow = db
         .select({
-          id: SessionTable.id,
-          title: SessionTable.title,
-          kind: SessionTable.kind,
-          time_archived: SessionTable.time_archived,
-          time_created: SessionTable.time_created,
-          time_updated: SessionTable.time_updated,
+          target: { id: MessageTable.id, time_created: MessageTable.time_created, data: MessageTable.data },
+          session: {
+            id: SessionTable.id,
+            title: SessionTable.title,
+            kind: SessionTable.kind,
+            time_archived: SessionTable.time_archived,
+            time_created: SessionTable.time_created,
+            time_updated: SessionTable.time_updated,
+          },
         })
-        .from(SessionTable)
-        .where(
-          and(
-            eq(SessionTable.id, input.sessionID),
-            eq(SessionTable.project_id, input.projectId),
-            sql`${SessionTable.kind} != 'system'`,
-            sessionNotDeletedSql(SessionTable.id),
-          ),
-        )
-        .get()
-      if (!session) return null
-
-      const target = db
-        .select({ id: MessageTable.id, time_created: MessageTable.time_created, data: MessageTable.data })
         .from(MessageTable)
+        .innerJoin(SessionTable, eq(MessageTable.session_id, SessionTable.id))
         .where(
           and(
             eq(MessageTable.id, input.messageID),
-            eq(MessageTable.session_id, session.id),
+            input.sessionID === undefined ? undefined : eq(SessionTable.id, input.sessionID),
+            eq(SessionTable.project_id, input.projectId),
+            sql`${SessionTable.kind} != 'system'`,
+            sessionNotDeletedSql(SessionTable.id),
             visibleConversationMessageCondition(),
           ),
         )
         .get()
-      if (!target) return null
+      if (!sourceRow) return null
+      const { session, target } = sourceRow
 
       const surrounding = loadSurroundingMessages(db, {
         sessionID: session.id,

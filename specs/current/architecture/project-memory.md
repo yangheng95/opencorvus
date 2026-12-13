@@ -737,7 +737,13 @@ and separators. It reports coordinates only when the Part and joined
 projections agree after trimming and redaction. A reader may start directly
 at `matchOffset` or subtract space for preceding context down to zero.
 
-`history_context` pages the target after joining its visible text Parts and
+`history_context` accepts an exact `messageID` from a Project citation
+without a preliminary search. The lookup joins that message to its owning
+Session and enforces live Project membership, Session visibility and message
+visibility together. An optional `sessionID` further restricts the match.
+An inaccessible or missing target returns the same not-found result.
+
+The reader pages the target after joining its visible text Parts and
 sanitizing the result. `targetOffset` counts UTF-16 code units from the start
 or, for negative values, from the end. The target reports its actual absolute
 `offset`, `totalChars` and `nextOffset` (null at the end). Pages preserve text
