@@ -49,6 +49,23 @@ function sheetHeaderRow(sheet: { title?: string; subtitle?: string }): number {
   return 1 + (sheet.title ? 1 : 0) + (sheet.subtitle ? 1 : 0)
 }
 
+const cjkBannerPattern = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/
+
+/** Merged rows do not auto-fit in Excel. Allocate each explicit line its
+ * own wrap budget, including blank lines, within Excel's 409-point limit. */
+export function spreadsheetBannerHeight(kind: "title" | "subtitle", text: string, width: number) {
+  const title = kind === "title"
+  const lineWidth = title ? Math.max(22, width * 0.78) : Math.max(28, width * 1.05)
+  let lines = 0
+  for (const line of text.split(/\r\n|[\r\n]/)) {
+    let weight = 0
+    for (const character of line) weight += cjkBannerPattern.test(character) ? 2 : 1
+    lines += Math.max(1, Math.ceil(weight / lineWidth))
+  }
+  if (lines === 1) return title ? 28 : 22
+  return Math.min(409, title ? lines * 21 : lines * 17 + 4)
+}
+
 const Profile = OfficeSourceInput.shape.profile.extract(["office.document@1", "office.spreadsheet@1"])
 const Digest = z.string().regex(/^[a-f0-9]{64}$/)
 const Text = officeXmlText().max(8_000)
@@ -809,6 +826,17 @@ function normalizedExpressionFormula(cell: z.output<typeof ExpressionCell>): str
   const checked = validateSafeExcelFormula(cell.expr)
   if (!checked.ok) throw new Error(checked.message)
   return checked.formula
+}
+
+function spreadsheetCellContent(value: z.output<typeof Cell>): Record<string, string> {
+  if (value === null) return {}
+  if (isAggregateCell(value)) return { formula: aggregateFormula(value) }
+  if (isExpressionCell(value)) return { formula: normalizedExpressionFormula(value) }
+  return {
+    // OfficeCLI consumes one leading apostrophe as its literal-text prefix.
+    value: typeof value === "string" && value.startsWith("'") ? "'" + value : String(value),
+    type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
+  }
 }
 
 function spreadsheetCellNumberFormat(
@@ -2365,17 +2393,13 @@ export async function authorOfficeArtifact(input: Operation) {
               props: extraSheetProps,
             })
           }
-          const cjkBannerPattern = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/
           const approxBannerWidth = (sheet.column_widths ?? []).reduce<number>(
             (sum, w) => sum + (w ?? 14),
             sheet.column_widths ? 0 : sheet.columns.length * 14,
           )
-          const bannerWeight = (text: string) =>
-            [...text].reduce((sum, ch) => sum + (cjkBannerPattern.test(ch) ? 2.0 : 1.0), 0)
           let bannerRow = 0
           if (sheet.title) {
             bannerRow++
-            const titleLines = Math.max(1, Math.min(2, Math.ceil(bannerWeight(sheet.title) / Math.max(22, approxBannerWidth * 0.78))))
             commands.push({
               command: "set",
               path: `/${sheet.name}/A${bannerRow}`,
@@ -2392,11 +2416,14 @@ export async function authorOfficeArtifact(input: Operation) {
                 ...(!sheet.subtitle ? { "border.bottom": "thin" } : {}),
               },
             })
-            commands.push({ command: "set", path: `/${sheet.name}/row[${bannerRow}]`, props: { height: String(titleLines > 1 ? 42 : 28) } })
+            commands.push({
+              command: "set",
+              path: `/${sheet.name}/row[${bannerRow}]`,
+              props: { height: String(spreadsheetBannerHeight("title", sheet.title, approxBannerWidth)) },
+            })
           }
           if (sheet.subtitle) {
             bannerRow++
-            const subtitleLines = Math.max(1, Math.min(3, Math.ceil(bannerWeight(sheet.subtitle) / Math.max(28, approxBannerWidth * 1.05))))
             commands.push({
               command: "set",
               path: `/${sheet.name}/A${bannerRow}`,
@@ -2415,7 +2442,7 @@ export async function authorOfficeArtifact(input: Operation) {
             commands.push({
               command: "set",
               path: `/${sheet.name}/row[${bannerRow}]`,
-              props: { height: String(subtitleLines === 1 ? 22 : subtitleLines * 17 + 4) },
+              props: { height: String(spreadsheetBannerHeight("subtitle", sheet.subtitle, approxBannerWidth)) },
             })
           }
         })
@@ -2434,12 +2461,16 @@ export async function authorOfficeArtifact(input: Operation) {
             const rows: Array<Array<z.output<typeof Cell>>> = [sheet.columns, ...sheet.rows]
             rows.forEach((row, rowIndex) =>
               row.forEach((value, columnIndex) => {
-                if (value === null || isFormulaCell(value) !== formulas) return
+                if (isFormulaCell(value) !== formulas) return
                 const isHeader = rowIndex === 0
                 const isSummary = !isHeader && summaryRowSet.has(rowIndex)
                 const isSection = !isHeader && !isSummary && sectionRowSet.has(rowIndex)
                 const customStyle = !isHeader ? cellStyleMap.get(`${rowIndex}:${columnIndex + 1}`) : undefined
-                const isZebra = !isHeader && !isSummary && !isSection && useZebra && rowIndex % 2 === 0
+                // Row heights alone don't extend the rendered sheet. Materialize
+                // its far corner and decorated blanks without storing values.
+                const lastCell = rowIndex === sheet.rows.length && columnIndex === sheet.columns.length - 1
+                if (value === null && !customStyle && !isSummary && !isSection && !lastCell) return
+                const isZebra = value !== null && !isHeader && !isSummary && !isSection && useZebra && rowIndex % 2 === 0
                 const numberFormat = spreadsheetCellNumberFormat(value, sheet.column_number_formats?.[columnIndex])
                 const isNumericOrFormula = typeof value === "number" || isFormulaCell(value)
                 const baseAlign =
@@ -2464,15 +2495,7 @@ export async function authorOfficeArtifact(input: Operation) {
                   command: "set",
                   path: `/${sheet.name}/${String.fromCharCode(65 + columnIndex)}${rowIndex + headerRow}`,
                   props: {
-                    ...(isAggregateCell(value)
-                      ? { formula: aggregateFormula(value) }
-                      : isExpressionCell(value)
-                        ? { formula: normalizedExpressionFormula(value) }
-                        : {
-                            // OfficeCLI consumes one leading apostrophe as its literal-text prefix.
-                            value: typeof value === "string" && value.startsWith("'") ? "'" + value : String(value),
-                            type: typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : "string",
-                          }),
+                    ...spreadsheetCellContent(value),
                     "font.size": "11pt",
                     "alignment.vertical": "center",
                     ...(fontColor ? { "font.color": fontColor } : {}),
@@ -2522,19 +2545,6 @@ export async function authorOfficeArtifact(input: Operation) {
               path: `/${sheet.name}/row[${headerRow + dataIdx}]`,
               props: { height: isSummary || isSection ? "24" : "22" },
             })
-            if (isSection || isSummary) {
-              const rowCells = sheet.rows[dataIdx - 1]!
-              rowCells.forEach((cellVal, colIdx) => {
-                if (cellVal !== null) return
-                commands.push({
-                  command: "set",
-                  path: `/${sheet.name}/${String.fromCharCode(65 + colIdx)}${headerRow + dataIdx}`,
-                  props: isSummary
-                    ? { fill: theme.summaryBg, "border.top": "thin", "border.bottom": "double" }
-                    : { fill: theme.zebraBg, "border.top": "thin", "border.bottom": "thin" },
-                })
-              })
-            }
           }
           commands.push({ command: "set", path: `/${sheet.name}`, props: { autofit: "true" } })
           if (!sheet.column_widths) {

@@ -1,7 +1,15 @@
 import { expect, test } from "bun:test"
-import { AuthorOfficeSpreadsheetInput } from "../../src/work-artifact/office-document"
+import { AuthorOfficeSpreadsheetInput, spreadsheetBannerHeight } from "../../src/work-artifact/office-document"
 import { countStoredExcelFunctions, validateSafeExcelFormula } from "../../src/work-artifact/office-formula-safety"
 import { materializeToolExecutionInput } from "../../src/provider/tool-execution-input"
+
+test("merged worksheet banners measure soft wraps within each explicit line", () => {
+  expect(spreadsheetBannerHeight("title", "晨港", 130)).toBe(28)
+  expect(spreadsheetBannerHeight("subtitle", "本批净额 93,264 分\n最高退回率 29.46%", 130)).toBe(38)
+  expect(spreadsheetBannerHeight("title", "标题\r\n\r\n签名", 130)).toBe(63)
+  expect(spreadsheetBannerHeight("subtitle", "费率".repeat(8) + "\n净额", 28)).toBe(55)
+  expect(spreadsheetBannerHeight("subtitle", "运输\n".repeat(25), 130)).toBe(409)
+})
 
 function chartPlan() {
   return {

@@ -128,7 +128,9 @@ completed('modules-loaded');
       });
       await page.addStyleTag({ content:
         'html, body, .sheet-slider { height:auto !important; min-height:0 !important; overflow:visible !important; } .sheet-slider { display:block !important; }' +
-        '.sheet-content tbody tr { height:auto !important; } .sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; padding:5px 10px !important; } .sheet-content td.row-header { padding:3px 6px !important; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
+        // Native row heights are minima in table layout. Preserve the source
+        // column padding so labels that fit in Excel still fit in print.
+        '.sheet-content td { white-space:pre-wrap !important; overflow:visible !important; text-overflow:clip !important; overflow-wrap:anywhere; padding-block:5px !important; } .sheet-content td .spill-text { white-space:pre-wrap !important; overflow:visible !important; max-width:100% !important; }' +
         // Interactive sticky headers paint relative to the capture viewport.
         // Whole-sheet review and PDF pages retain their ordinary grid positions.
         '.sheet-content .col-header, .sheet-content .row-header { position:static !important; }' +

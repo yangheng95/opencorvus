@@ -262,13 +262,17 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                     } }],
                   ],
                 }, {
-                  name: "流水", title: "门店结算", subtitle: "本月流水", columns: ["门店", "状态", "金额", "已核合计"],
+                  name: "流水", title: "门店结算", subtitle: "本月流水\n单位为分", columns: ["门店", "状态", "金额", "已核合计"],
+                  cell_styles: [{ row: 4, col: 4, fill: "#FFF8EA" }],
                   rows: [
                     ["虹桥", "已核", -204.8, { formula: {
                       function: "SUM", column: 3, start_row: 4, end_row: 9, where: { column: 2, equals: "已核" },
                     } }],
                     ["虹桥", "待核", -400], ["虹桥", "已核"], ["青浦", "已核", -500],
                     [], ["昆山", "已核", 4.8],
+                    ["昆山", "退回率", 251, { expr: "C10/7610", number_format: "0.00%" }],
+                    ["签名", "已填", null, { expr: "COUNTA(D7:D8)" }],
+                    [],
                   ],
                 }],
               },
@@ -287,6 +291,14 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               data: { sheets: Array<{ cells: Array<Record<string, unknown>> }> }
             }).data.sheets
             const apostropheCells = literalSheets[0]!.cells
+            expect(literalSheets[1]!.cells.find(cell => cell.address === "A2")).toMatchObject({ value: "本月流水\n单位为分" })
+            expect(literalSheets[1]!.cells.find(cell => cell.address === "D10")).toMatchObject({
+              type: "Number", formula: "C10/7610", numberFormat: "0.00%", value: "3.30%",
+              computedValue: "0.03298291721419185", cachedValue: "0.03298291721419185", evaluated: true,
+            })
+            expect(literalSheets[1]!.cells.find(cell => cell.address === "D11")).toMatchObject({
+              type: "Number", formula: "COUNTA(D7:D8)", computedValue: "0", cachedValue: "0", evaluated: true,
+            })
             expect(apostropheCells.find(cell => cell.address === "B3")).toMatchObject({
               type: "Number", value: "-2.1", numberFormat: "0.00",
             })
