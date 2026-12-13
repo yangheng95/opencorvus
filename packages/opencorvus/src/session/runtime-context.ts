@@ -663,8 +663,9 @@ export namespace SessionRuntimeContext {
       db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
     )
     if (!exists) return undefined
-    const events = SessionEventLog.list(sessionID, {
-      kinds: ["compaction_checkpoint", "session_control"],
+    const events = SessionEventLog.listAfterLatestKind(sessionID, {
+      checkpointKind: "compaction_checkpoint",
+      kinds: ["session_control"],
     })
     return extractSkillBaselineFromEvents(events, agent, toolID)
   }

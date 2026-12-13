@@ -17,11 +17,17 @@ import { FileTime } from "../file/time"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { LspManager } from "@/lsp/manager"
 import { EffectiveConfig } from "@/config/effective"
+import { Filesystem } from "../util/filesystem"
 
 export const MAX_PATCH_INLINE_DIFF_CHARS = 256 * 1024
 
+function resolvePatchTargetPath(rawPath: string): string {
+  const normalized = process.platform === "win32" ? Filesystem.windowsPath(rawPath) : rawPath
+  return path.resolve(Instance.directory, normalized)
+}
+
 const PatchParams = z.object({
-  patchText: z.string().describe("Complete V4A patch envelope (`*** Begin Patch` ... `*** End Patch`)."),
+  patchText: z.string().describe("V4A patch (`*** Begin Patch` ... `*** End Patch`)"),
 })
 
 export const ApplyPatchTool = Tool.define("apply_patch", {
@@ -64,7 +70,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
     // Phase 1: Complete pre-verification of all files, permissions, UTF-8 validity,
     // read-before-edit revision concurrency, and hunk replacements BEFORE any disk write.
     for (const hunk of hunks) {
-      const filePath = path.resolve(Instance.directory, hunk.path)
+      const filePath = resolvePatchTargetPath(hunk.path)
       if (seenSourcePaths.has(filePath)) {
         throw new Error(
           `apply_patch verification failed: duplicate section for ${filePath}; combine all hunks for one file into a single section`,
@@ -110,7 +116,7 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
             throw new Error(`apply_patch verification failed: ${error}`)
           }
 
-          const movePath = hunk.move_path ? path.resolve(Instance.directory, hunk.move_path) : undefined
+          const movePath = hunk.move_path ? resolvePatchTargetPath(hunk.move_path) : undefined
           if (movePath) {
             if (seenDestPaths.has(movePath)) {
               throw new Error(`apply_patch verification failed: duplicate Move to target ${movePath}`)

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks"
+import { isDeepStrictEqual } from "node:util"
 import { Worker } from "node:worker_threads"
 import z from "zod"
 import { harnessGrantedRefs } from "@/capability/harness-projection"
@@ -34,6 +35,7 @@ import { WriteTool } from "./write"
 import { BrowserObserveTool } from "@/browser-use/tools"
 import { ComputerDiscoverTool, ComputerObserveTool } from "@/computer-use/tools"
 import { redactInlinePayloads } from "@/util/inline-base64"
+import { safeStringify } from "@/util/log-safety"
 
 import {
   MAX_RPC_CALLS,
@@ -50,6 +52,31 @@ import {
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 120_000
 export const MAX_PTC_LOG_CHARS = 256 * 1024
+export const MAX_PTC_RPC_RESPONSE_CHARS = 512 * 1024
+
+export function serializePtcRpcResponse(
+  payload: { title: string; output: string; metadata: Record<string, unknown> },
+  maxChars = MAX_PTC_RPC_RESPONSE_CHARS,
+): string {
+  const full = safeStringify(payload)
+  if (full.length <= maxChars) return full
+  const metadataJson = safeStringify(payload.metadata)
+  const boundedMetadata =
+    metadataJson.length <= Math.floor(maxChars / 4)
+      ? payload.metadata
+      : { _ptcMetadataTruncated: true, originalMetadataChars: metadataJson.length }
+  const overhead = safeStringify({ title: payload.title, output: "", metadata: boundedMetadata }).length + 128
+  const outputBudget = Math.max(256, maxChars - overhead)
+  const truncatedOutput =
+    payload.output.length > outputBudget
+      ? `${payload.output.slice(0, outputBudget)}\n[... ${payload.output.length - outputBudget} chars truncated from PTC tool RPC response ...]`
+      : payload.output
+  return safeStringify({
+    title: payload.title,
+    output: truncatedOutput,
+    metadata: boundedMetadata,
+  })
+}
 
 function createBoundedLogBuffer(maxChars = MAX_PTC_LOG_CHARS) {
   const chunks: string[] = []
@@ -126,19 +153,19 @@ const RunScriptParams = z.object({
   code: z
     .string()
     .min(1)
-    .describe("Async JS/TS body calling tools.<name>(args) or tools.call(name, args); return JSON or log."),
+    .describe("Async JS/TS body calling tools.<name>(args) or tools.call(name, args); return JSON or log"),
   allow_mutations: z
     .boolean()
     .optional()
-    .describe("Default false (read-only). Set true to enable workspace/memory/todo mutations."),
-  timeout_ms: z
+    .describe("Default false (read-only); true enables workspace/memory/todo mutations"),
+  timeout_ms: z.coerce
     .number()
     .int()
     .min(500)
     .max(MAX_TIMEOUT_MS)
     .optional()
-    .describe("Timeout in ms (default 30000, max 120000)."),
-  description: z.string().min(1).max(200).optional().describe("Short summary of what this script computes."),
+    .describe("Timeout ms (default 30000, max 120000)"),
+  description: z.string().min(1).max(200).optional().describe("Short script summary"),
 })
 
 function isToolPermittedOnExecutionSurface(toolName: string, ctx: Tool.Context): boolean {
@@ -187,12 +214,14 @@ interface BridgedInvocationOutcome {
   sources?: Message.SourcePayload[]
 }
 
+type InitializedPtcTool = Awaited<ReturnType<Tool.Info["init"]>>
+
 async function invokeBridgedTool(
   toolName: string,
   rawArgs: unknown,
   ctx: Tool.Context,
   rpcIndex: number,
-  options?: { allowMutations?: boolean },
+  options?: { allowMutations?: boolean; initializedTools?: Map<PtcToolName, Promise<InitializedPtcTool>> },
 ): Promise<BridgedInvocationOutcome> {
   const allowMutations = options?.allowMutations === true
   if (CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
@@ -233,7 +262,18 @@ async function invokeBridgedTool(
     throw new Error(`Tool '${toolName}' is not available on the current execution surface`)
   }
   const toolInfo = PTC_ALLOWED_TOOLS[builtinName]
-  const initialized = await toolInfo.init({ agentID: ctx.agent, resultConsumer: "script" })
+  const cache = options?.initializedTools
+  let initPromise = cache?.get(builtinName)
+  if (!initPromise) {
+    initPromise = toolInfo.init({ agentID: ctx.agent, resultConsumer: "script" })
+    if (cache) {
+      cache.set(builtinName, initPromise)
+      void initPromise.catch(() => {
+        if (cache.get(builtinName) === initPromise) cache.delete(builtinName)
+      })
+    }
+  }
+  const initialized = await initPromise
   // A script may use the same strict root union it sees in the model's tool definitions.
   const model = ctx.extra?.model
   const args = model ? ProviderSchema.materializeInput(model, initialized.parameters, rawArgs) : rawArgs
@@ -249,7 +289,9 @@ async function invokeBridgedTool(
           : parsedArgs,
     },
   )
-  const effectiveArgs = initialized.parameters.parse(beforeHookOutput.args)
+  const effectiveArgs = isDeepStrictEqual(parsedArgs, beforeHookOutput.args)
+    ? parsedArgs
+    : initialized.parameters.parse(beforeHookOutput.args)
   if (!allowMutations) {
     assertReadOnlyPtcAction(effectiveArgs)
   }
@@ -292,17 +334,16 @@ async function invokeBridgedTool(
 
 export const RunScriptTool = Tool.define("run_script", {
   description: [
-    "Programmatic Tool Calling (PTC) runs parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network).",
-    `Surface-bound tools: ${PTC_TOOL_NAMES.map((name) => `tools.${name}`).join(", ")} (call tools.available()).`,
-    "Default (`allow_mutations: false`) is read-only (`todo: read`, `process: list/output`, `delegate_agent: list/wait`). Set `allow_mutations: true` for multi-file reads + structured writes (`apply_patch`, `edit`, `write`, `todo`, `memory`) under PermissionAuthority/Sandbox.",
-    "Awaited calls return {title, output, metadata} (snapshots expose metadata.source or batch metadata.snapshots; Office inspect: `JSON.parse((await tools.work_artifact_inspect({profile, source_url, source_filename})).output)`). Host attaches snapshot media/sources in call order.",
-    `Each script can make at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches; return continuation cursors if more work remains.`,
+    "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()` for mounted `tools.<name>` bindings).",
+    "Read-only by default (`allow_mutations: true` enables `apply_patch`, `edit`, `write`, `todo`, `memory` under PermissionAuthority/Sandbox).",
+    `Awaited calls return {title, output, metadata}; host attaches snapshot media/sources in order. Max ${MAX_RPC_CALLS} host-tool calls per script.`,
   ].join("\n"),
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     const allowMutations = params.allow_mutations === true
     const availableTools = resolveAvailablePtcTools(ctx, { allowMutations })
+    const initializedTools = new Map<PtcToolName, Promise<InitializedPtcTool>>()
     const logs = createBoundedLogBuffer()
     const stderrLogs = createBoundedLogBuffer()
     const pendingHostRpcs = new Set<Promise<void>>()
@@ -390,7 +431,8 @@ export const RunScriptTool = Tool.define("run_script", {
               allowMutations &&
               (!isWorkspaceReadOnlyBuiltin(message.tool, args) ||
                 (message.tool === "todo" && (args as { action?: unknown })?.action !== "read"))
-            const runBridged = () => invokeBridgedTool(message.tool, args, rpcCtx, rpcIndex, { allowMutations })
+            const runBridged = () =>
+              invokeBridgedTool(message.tool, args, rpcCtx, rpcIndex, { allowMutations, initializedTools })
             const result = serializeMutation
               ? await (() => {
                   const next = mutationRpcQueue.then(runBridged, runBridged)
@@ -403,7 +445,7 @@ export const RunScriptTool = Tool.define("run_script", {
               : await runBridged()
             if (exited || outcome) return
             const { title, output, metadata, attachments, sources } = result
-            respond(true, JSON.stringify({ title, output, metadata }))
+            respond(true, serializePtcRpcResponse({ title, output, metadata }))
             // An Office or explicit file snapshot has provenance even when it
             // supplies no model media. Keep the whole producing call in order.
             const snapshot = message.tool === ReadTool.id &&

@@ -1,8 +1,8 @@
 import z from "zod"
 import { toolExecutionStatus } from "@opencorvus-ai/transport-protocol"
-import { safeStringify } from "@/util/log-safety"
 import { Session } from "./index"
 import type { Message } from "./message"
+import { RequestBudget } from "./request-budget"
 
 const ToolOutputBreakdownSchema = z.object({
   tool: z.string(),
@@ -156,8 +156,7 @@ export function analyzeMessages(
         assistantTextChars += part.text.length
       } else if (part.type === "tool") {
         totalToolCalls += 1
-        const serializedInput = safeStringify(part.state.input ?? {})
-        toolInputChars += serializedInput.length
+        toolInputChars += RequestBudget.estimateJsonValueChars(part.state.input ?? {})
         const stats = byTool.get(part.tool) ?? { calls: 0, errors: 0, outputChars: 0 }
         stats.calls += 1
         if (part.state.status === "completed") {

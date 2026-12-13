@@ -4,6 +4,7 @@ import * as path from "path"
 import DESCRIPTION from "./ls.txt"
 import { Instance } from "../project/instance"
 import { Ripgrep } from "../file/ripgrep"
+import { Filesystem } from "../util/filesystem"
 import { assertExternalDirectory } from "./external-directory"
 
 const IGNORE_PATTERNS = [
@@ -25,7 +26,6 @@ const IGNORE_PATTERNS = [
   "zig-out",
   ".coverage",
   "coverage/",
-  "vendor/",
   "tmp/",
   "temp/",
   ".cache/",
@@ -38,14 +38,78 @@ const IGNORE_PATTERNS = [
 
 const LIMIT = 100
 
+/** Render a deterministic POSIX-normalized file list into an indented directory tree in $O(D)$. */
+export function renderDirectoryTree(rootLabel: string, relativeFiles: readonly string[]): string {
+  const childrenByDir = new Map<string, Set<string>>()
+  const filesByDir = new Map<string, string[]>()
+
+  const registerChildDir = (parent: string, child: string) => {
+    let set = childrenByDir.get(parent)
+    if (!set) {
+      set = new Set<string>()
+      childrenByDir.set(parent, set)
+    }
+    set.add(child)
+  }
+
+  for (const rawFile of relativeFiles) {
+    const normalized = rawFile.replaceAll("\\", "/")
+    const dir = path.posix.dirname(normalized)
+    const parts = dir === "." ? [] : dir.split("/").filter(Boolean)
+
+    let parent = "."
+    for (let i = 0; i < parts.length; i += 1) {
+      const child = i === 0 ? parts[0]! : `${parent}/${parts[i]!}`
+      registerChildDir(parent, child)
+      parent = child
+    }
+
+    const bucketKey = parts.length === 0 ? "." : parts.join("/")
+    let bucket = filesByDir.get(bucketKey)
+    if (!bucket) {
+      bucket = []
+      filesByDir.set(bucketKey, bucket)
+    }
+    bucket.push(path.posix.basename(normalized))
+  }
+
+  function renderDir(dirPath: string, depth: number): string {
+    const indent = "  ".repeat(depth)
+    let output = ""
+
+    if (depth > 0) {
+      output += `${indent}${path.posix.basename(dirPath)}/\n`
+    }
+
+    const childIndent = "  ".repeat(depth + 1)
+    const children = [...(childrenByDir.get(dirPath) ?? [])].sort()
+    for (const child of children) {
+      output += renderDir(child, depth + 1)
+    }
+
+    const dirFiles = filesByDir.get(dirPath)
+    if (dirFiles) {
+      for (const file of dirFiles.sort()) {
+        output += `${childIndent}${file}\n`
+      }
+    }
+
+    return output
+  }
+
+  return `${rootLabel}/\n` + renderDir(".", 0)
+}
+
 export const ListTool = Tool.define("list", {
   description: DESCRIPTION,
   parameters: z.object({
-    path: z.string().describe("The absolute path to the directory to list (must be absolute, not relative)").optional(),
-    ignore: z.array(z.string()).describe("List of glob patterns to ignore").optional(),
+    path: z.string().describe("Directory path (default workspace root)").optional(),
+    ignore: z.array(z.string()).describe("Extra ignore globs").optional(),
   }),
   async execute(params, ctx) {
-    const searchPath = path.resolve(Instance.directory, params.path || ".")
+    const rawPath =
+      params.path && process.platform === "win32" ? Filesystem.windowsPath(params.path) : params.path
+    const searchPath = path.resolve(Instance.directory, rawPath || ".")
     await assertExternalDirectory(ctx, searchPath, { kind: "directory" })
 
     const ignoreGlobs = IGNORE_PATTERNS.map((p) => `!${p}*`).concat(params.ignore?.map((p) => `!${p}`) || [])
@@ -64,53 +128,7 @@ export const ListTool = Tool.define("list", {
       if (files.length >= LIMIT) break
     }
 
-    // Build directory structure
-    const dirs = new Set<string>()
-    const filesByDir = new Map<string, string[]>()
-
-    for (const file of files) {
-      const dir = path.dirname(file)
-      const parts = dir === "." ? [] : dir.split("/")
-
-      // Add all parent directories
-      for (let i = 0; i <= parts.length; i++) {
-        const dirPath = i === 0 ? "." : parts.slice(0, i).join("/")
-        dirs.add(dirPath)
-      }
-
-      // Add file to its directory
-      if (!filesByDir.has(dir)) filesByDir.set(dir, [])
-      filesByDir.get(dir)!.push(path.basename(file))
-    }
-
-    function renderDir(dirPath: string, depth: number): string {
-      const indent = "  ".repeat(depth)
-      let output = ""
-
-      if (depth > 0) {
-        output += `${indent}${path.basename(dirPath)}/\n`
-      }
-
-      const childIndent = "  ".repeat(depth + 1)
-      const children = Array.from(dirs)
-        .filter((d) => path.dirname(d) === dirPath && d !== dirPath)
-        .sort()
-
-      // Render subdirectories first
-      for (const child of children) {
-        output += renderDir(child, depth + 1)
-      }
-
-      // Render files
-      const files = filesByDir.get(dirPath) || []
-      for (const file of files.sort()) {
-        output += `${childIndent}${file}\n`
-      }
-
-      return output
-    }
-
-    const output = `${searchPath}/\n` + renderDir(".", 0)
+    const output = renderDirectoryTree(searchPath, files)
 
     return {
       title: path.relative(Instance.worktree, searchPath),

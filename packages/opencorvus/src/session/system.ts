@@ -94,7 +94,12 @@ export namespace SystemPrompt {
   }
 
   export function activePrefix(sessionID: string): ActivePrefixSnapshot | undefined {
-    return sessionActivePrefixState().get(sessionID)
+    const snapshots = sessionActivePrefixState()
+    const existing = snapshots.get(sessionID)
+    if (!existing) return undefined
+    snapshots.delete(sessionID)
+    snapshots.set(sessionID, existing)
+    return existing
   }
 
   export function clearSession(sessionID: string) {
@@ -259,28 +264,13 @@ export namespace SystemPrompt {
       `## ${label} Policy`,
       "",
       mission
-        ? "Mission Skills are curated orchestration contracts for coordinating Mission-owned work across one or more fixed-profile Tasks."
-        : "Skills are curated, tested workflows for recurring task shapes (webpage cloning, spec research, acceptance verification, etc.). Each skill bundles the task contract, evidence expectations, and resource files.",
-      `The \`${toolID}\` tool can search mounted skills. Call it without a name to list them, or with \`query\` to fuzzy-search mounted skill titles and SKILL.md contents before loading an exact skill name.`,
-      "",
-      `### Mounted ${label}s`,
-      "The entries below are already mounted for this agent in the current turn. Treat them as the agent's available skill surface, not as optional global suggestions.",
-      "",
-      "### Check First",
-      "1. Before planning or tool use, inspect `<available_skills>` and decide whether the current task overlaps any mounted skill description.",
-      `2. If the task wording is ambiguous, call the \`${toolID}\` tool with \`query\` to fuzzy-search mounted skill titles and SKILL.md contents.`,
-      `3. When a mounted skill is relevant, call the \`${toolID}\` tool with its exact name to load the full instructions into context **before** you start executing.`,
-      `4. When the loaded instructions require a relative supporting file, call the \`${toolID}\` tool again with the same exact \`name\` and that relative \`file\` path. Never send a materialized Skill cache path to the project \`read\` tool.`,
-      "5. Follow the loaded skill's evidence and output contract rather than improvising. Do not repeat acquisition tools once the required evidence artifacts already exist.",
-      "6. If several mounted skills could apply, load the most specific one first; load additional skills only if the task spans their domains.",
-      "",
-      `### Explicit User ${label} Directives`,
-      `A visible user-authored directive in the exact form \`@${directive}("<exact-name>")\` is mandatory, not a search hint. For every such directive, call the \`${toolID}\` tool with that exact name ${
+        ? `Mounted Mission Skills coordinate Mission-owned work across fixed-profile Tasks. Inspect \`<available_skills>\` before planning, call \`${toolID}\` with \`query\` to search or exact \`name\` to load full instructions (and \`file\` for relative supporting files; never pass Skill cache paths to \`read\`), and follow loaded contracts without repeating completed acquisitions.`
+        : `Mounted Skills bundle tested workflows, evidence rules, and supporting files. Inspect \`<available_skills>\` before planning or tool use, call \`${toolID}\` with \`query\` to search or exact \`name\` to load instructions first (and \`file\` for relative supporting files; never pass Skill cache paths to \`read\`), and follow the loaded contract.`,
+      `An explicit user directive \`@${directive}("<exact-name>")\` is mandatory: call \`${toolID}\` with that exact name ${
         mission
           ? "before planning, writing Mission state, or creating a child Task"
-          : "before planning, delegation, or other execution"
-      }. Never substitute a similar name, silently ignore the directive, or claim the ${label} was loaded without the real tool result.`,
-      `Explicit directives are additive: after loading every named ${label}, you may still search for and load other mounted ${label}s when the task spans additional workflows.`,
+          : "before planning, delegation, or execution"
+      } (never substitute or fake loading; additive with other relevant skills).`,
       "",
       "<available_skills>",
       ...skillRows,
@@ -327,7 +317,10 @@ export namespace SystemPrompt {
     const cacheKey = `${input.sessionID}\0${surface.agent}\0${surface.tool_id}`
     const snapshots = sessionSkillsState()
     let existing = snapshots.get(cacheKey)
-    if (!existing) {
+    if (existing) {
+      snapshots.delete(cacheKey)
+      snapshots.set(cacheKey, existing)
+    } else {
       const persisted = SessionRuntimeContext.loadSkillSurfaceBaseline(input.sessionID, surface.agent, surface.tool_id)
       if (persisted) {
         existing = persisted

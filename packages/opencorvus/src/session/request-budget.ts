@@ -173,11 +173,7 @@ export namespace RequestBudget {
     return MEDIA_TOKENS_PER_PART[kind]
   }
 
-  /**
-   * Zero-allocation, cycle-safe, BigInt-safe JSON token estimator sharing the
-   * same script-density rules as `estimateModelMessagePayload`.
-   */
-  export function estimateJsonValueTokens(value: unknown): number {
+  function measureJsonValue(value: unknown): JsonScriptCounts {
     const counts: JsonScriptCounts = { chars: 0, dense: 0, latin: 0 }
     const active = new WeakSet<object>()
 
@@ -260,6 +256,23 @@ export namespace RequestBudget {
     }
 
     visit(value)
+    return counts
+  }
+
+  /**
+   * Zero-allocation, cycle-safe, BigInt-safe JSON character length estimator
+   * sharing the exact walker used for token budgeting.
+   */
+  export function estimateJsonValueChars(value: unknown): number {
+    return measureJsonValue(value).chars
+  }
+
+  /**
+   * Zero-allocation, cycle-safe, BigInt-safe JSON token estimator sharing the
+   * same script-density rules as `estimateModelMessagePayload`.
+   */
+  export function estimateJsonValueTokens(value: unknown): number {
+    const counts = measureJsonValue(value)
     return Token.estimateCounts({ dense: counts.dense, latin: counts.latin })
   }
 
