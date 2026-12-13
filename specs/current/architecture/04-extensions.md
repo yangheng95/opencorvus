@@ -929,6 +929,8 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   禁止增加平行格式 Skill、库或兼容 tool identity。`validate` 生成由 canonical Attachment Store
   持久化、与 source SHA、profile、runtime lock revision、最终 package SHA 和 fresh render SHA
   绑定的 receipt；`deliver` 只消费该精确 receipt，并在发布前重新执行完整校验和逐页渲染。
+  `work_artifact_validate` 保留发布附件的 `write_local` 权限。校验按次使用私有目录，
+  附件库协调相同内容的发布。同一轮内的独立校验可并行，仍与项目文件写入和进程操作互斥。
   OfficeCLI 的结构 `validate` 结果要求错误计数为零；`view issues` 使用同一共享诊断合同，
   要求完整计数/数组及固定 runtime 的明确 severity。Error/Warning 阻断，Info 保留原始路径、
   正文和建议交给模型审阅，并继续生成实际渲染；不按消息关键词、文件名或格式放行。

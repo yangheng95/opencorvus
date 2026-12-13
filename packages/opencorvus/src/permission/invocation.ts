@@ -1,5 +1,6 @@
 import { permissionProjectGrantEligible } from "./ledger-facts"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
+import { WORK_ARTIFACT_VALIDATE_TOOL_ID } from "@/work-artifact/profile-registry"
 import { Instance } from "@/project/instance"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
@@ -98,7 +99,7 @@ const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["artifact_publish", "external_effect"],
   ["publish_interactive_artifact", "external_effect"],
   ["work_artifact_author", "write_local"],
-  ["work_artifact_validate", "write_local"],
+  [WORK_ARTIFACT_VALIDATE_TOOL_ID, "write_local"],
   ["work_artifact_deliver", "external_effect"],
   ["edit", "write_local"],
   ["write", "write_local"],
@@ -131,6 +132,9 @@ if (missingBuiltinIDs.length > 0 || extraBuiltinIDs.length > 0) {
  */
 export function isWorkspaceSerializedBuiltin(toolName: string, args: unknown): boolean {
   if (isWorkspaceReadOnlyBuiltin(toolName, args)) return false
+  // Validation still needs write_local for receipts and previews. Each call owns
+  // a private directory and AttachmentStore coordinates immutable publication.
+  if (toolName === WORK_ARTIFACT_VALIDATE_TOOL_ID) return false
   const effect = BUILTIN_EFFECTS.get(toolName)
   return effect === "write_local" || effect === "process"
 }

@@ -10,7 +10,7 @@ import { Config } from "@/config/config"
 import { DeclarativeHooks } from "@/hooks"
 import { Identifier } from "@/id/id"
 import { PermissionAuthority } from "@/permission/authority"
-import { isWorkspaceSerializedBuiltin } from "@/permission/invocation"
+import { isWorkspaceSerializedBuiltin, permissionDescriptor } from "@/permission/invocation"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
@@ -41,6 +41,7 @@ import { SessionStatus } from "@/session/status"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { ConversationCapability } from "@/conversation/capability"
 import { resolveSessionMessageIdentity } from "@/session/message-identity"
+import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function createMockModel(): ProviderType.Model {
@@ -419,6 +420,8 @@ describe("harness parity defects remediation", () => {
       ["process", { action: "stop", process_id: "bg_1" }, true],
       ["memory", { action: "session_write", content: "note" }, true],
       ["artifact_snapshot", {}, true],
+      ["work_artifact_author", { profile: "office.document@1" }, true],
+      ["work_artifact_validate", { profile: "office.document@1" }, false],
       ["read", { filePath: "a.ts" }, false],
       ["glob", { pattern: "**/*.ts" }, false],
       ["search_code", { pattern: "foo" }, false],
@@ -583,11 +586,7 @@ describe("harness parity defects remediation", () => {
           model,
           abort: new AbortController().signal,
         })
-        const grants = await ConversationCapability.harnessGrants("work", {
-          config,
-          includeMcpTools: false,
-        })
-        const resolved = await SessionLoop.resolveTools({
+        const { tools: resolved } = await resolveTestCapabilityTools({
           agent,
           agentID: "work",
           model,
@@ -595,8 +594,8 @@ describe("harness parity defects remediation", () => {
           processor,
           messages: [userMsg],
           config,
-          harnessGrants: grants,
-          occurrenceID: userMsgID,
+          assistant: assistantInfo,
+          activeLocalRefs: ["work_artifact_validate"],
           includeMcpTools: false,
         })
         expect(toolExecutionModeOf(resolved.read as object, { filePath: "a.ts" })).toBe("ordinary")
@@ -604,6 +603,31 @@ describe("harness parity defects remediation", () => {
           "serialized",
         )
         expect(toolExecutionModeOf(resolved.bash as object, { command: "echo ok" })).toBe("serialized")
+        expect(resolved.work_artifact_validate).toBeDefined()
+        const validate = resolved.work_artifact_validate as object
+        const document = { profile: "office.document@1", source_url: "attachment://project/brief.docx" }
+        const workbook = { profile: "office.spreadsheet@1", source_url: "attachment://project/sales.xlsx" }
+        const permission = await permissionDescriptor({
+          providerKind: "builtin",
+          providerID: "work_artifact_validate",
+          toolName: "work_artifact_validate",
+          args: document,
+        })
+        expect(permission?.effectClass).toBe("write_local")
+        const batch = new ToolTurnExecutionCoordinator()
+        const checks: string[] = []
+        const validations = [document, workbook].map((source) =>
+          batch.run(toolExecutionModeOf(validate, source), async () => {
+            checks.push(source.profile)
+            await Promise.resolve()
+            checks.push("settled")
+          }),
+        )
+        const write = batch.run(toolExecutionModeOf(resolved.edit as object, { filePath: "a.ts" }), async () => {
+          checks.push("edit")
+        })
+        await Promise.all([...validations, write])
+        expect(checks).toEqual([document.profile, workbook.profile, "settled", "settled", "edit"])
         expect(toolExecutionModeOf(resolved.process as object, { action: "output", process_id: "bg_1" })).toBe(
           "ordinary",
         )
