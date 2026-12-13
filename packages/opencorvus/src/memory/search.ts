@@ -198,8 +198,8 @@ export namespace MemorySearch {
    * `profile` hit outranked the strongest `fact` hit unconditionally.
    */
   function compareResults(a: MemorySearchResult, b: MemorySearchResult) {
-    if (Math.abs(b.score - a.score) > 0.001) return b.score - a.score
-    return b.timeCreated - a.timeCreated
+    // FTS5 can rank common terms at the 1e-6 scale. Only exact ties favor recency.
+    return b.score - a.score || b.timeCreated - a.timeCreated
   }
 
   /**

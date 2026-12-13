@@ -384,6 +384,9 @@ carries the selected original passage, score and exact file identity for opening
 its full text. Its preview uses that same passage and query's native matching
 range, preserving the original source spelling. Title-only matches preview the
 actual matched original title; a body match takes precedence for the excerpt.
+File and passage results use the full weighted relevance score before applying
+the result limit. Only exact ties favor newer passages. Display rounding never
+determines the order, including for terms common to a small collection.
 Chunk-level tool and context searches retain their passage ranking. Short
 records are shown in full. For longer records the Memory Tool, stage reader
 and stage prefetch use the native match in the original body for a bounded

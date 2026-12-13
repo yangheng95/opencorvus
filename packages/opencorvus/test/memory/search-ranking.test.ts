@@ -56,6 +56,7 @@ test("temporal decay is opt-in and orders equal candidates by age", () => {
   const candidates = [row({ chunk_id: "old" }), row({ chunk_id: "fresh", time_created: nowMs })]
 
   const undecayed = MemorySearch.rankCandidates(candidates, { nowMs, minScore: 0, limit: 10 })
+  expect(undecayed.map((item) => item.chunkId)).toEqual(["fresh", "old"])
   expect(undecayed[0]!.score).toBeCloseTo(undecayed[1]!.score, 10)
 
   const decayed = MemorySearch.rankCandidates(candidates, { nowMs, temporalDecay: true, minScore: 0, limit: 10 })

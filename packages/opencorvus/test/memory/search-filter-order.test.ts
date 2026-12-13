@@ -1,11 +1,37 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Memory } from "../../src/memory"
+import { MemoryChunkTable } from "../../src/memory/memory.sql"
 import { Instance } from "../../src/project/instance"
+import { Database, eq } from "../../src/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
 describe("Memory exact filter ordering", () => {
+  test("a common term retains the strongest hit ahead of a newer passing mention", async () => {
+    await using project = await memoryProject("memory-common-term")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectId = Instance.project.id
+        const scope = { projectId, source: "user", kind: "fact" } as const
+        const report = Memory.writeFile({ ...scope, title: "河口月报", content: "河口月报按自然月汇总。" })
+        const handoff = Memory.writeFile({ ...scope, title: "库房交接", content: "此流程不影响河口月报。" })
+        Database.use((db) =>
+          db.update(MemoryChunkTable).set({ time_created: 1 }).where(eq(MemoryChunkTable.file_id, report.id)).run(),
+        )
+
+        for (const resultUnit of ["file", "chunk"] as const) {
+          const query = { projectId, query: "河口月报", resultUnit }
+          const hits = Memory.search({ ...query, limit: 2 })
+          expect(hits.map((hit) => hit.fileId)).toEqual([report.id, handoff.id])
+          expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score)
+          expect(Memory.search({ ...query, limit: 1 }).map((hit) => hit.fileId)).toEqual([report.id])
+        }
+      },
+    })
+  })
+
   test("applies kind and source filters before the bounded full-text candidate window", async () => {
     await using project = await memoryProject()
     await Instance.provide({
