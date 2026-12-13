@@ -22,130 +22,96 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("project_read"),
-      recoveryListOffset: z
-        .number()
-        .int()
-        .nonnegative()
-        .optional()
-        .describe("Unresolved source-list offset; continue at document.unresolvedNextOffset until null"),
-      recoveryOccurrenceID: z
-        .string()
-        .min(1)
-        .optional()
-        .describe("Original unresolved occurrence from Project memory status"),
-      offset: z
-        .number()
-        .int()
-        .nonnegative()
-        .optional()
-        .describe("UTF-16 code-unit offset within that original canonical evidence; continue at nextOffset"),
-      limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(4000)
-        .optional()
-        .describe("Maximum evidence UTF-16 code units per page (4000 by default)"),
+      recoveryListOffset: z.number().int().nonnegative().optional().describe("Unresolved list offset; continue at unresolvedNextOffset"),
+      recoveryOccurrenceID: z.string().min(1).optional().describe("Unresolved occurrence ID to inspect"),
+      offset: z.number().int().nonnegative().optional().describe("UTF-16 offset in evidence; continue at nextOffset"),
+      limit: z.number().int().min(1).max(4000).optional().describe("Max UTF-16 units per page (default 4000)"),
     }),
     z.object({
       action: z.literal("project_organize"),
     }),
     z.object({
       action: z.literal("search"),
-      query: z.string().describe(Memory.searchQueryDescription + " Also returns a matching excerpt of the current Project MEMORY.MD separately from notes."),
+      query: z.string().describe(Memory.searchQueryDescription + " Also returns matching Project MEMORY.MD excerpt."),
       maxResults: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(1).max(50).optional(),
         )
-        .describe("Maximum number of ranked memory search results to return"),
+        .describe("Max ranked results (1-50)"),
       minScore: z
         .preprocess((value) => (typeof value === "string" ? Number(value) : value), z.number().min(0).max(1).optional())
-        .describe("Minimum relevance score from 0 to 1"),
+        .describe("Min relevance score (0-1)"),
     }),
     z.object({
       action: z.literal("get"),
-      fileId: z.string().describe("Project semantic-memory file ID to retrieve"),
+      fileId: z.string().describe("Semantic-memory file ID"),
     }),
     z.object({
       action: z.literal("write"),
-      title: z.string().describe("Short descriptive title"),
-      content: z.string().describe("Markdown content containing reusable project knowledge"),
-      kind: z.enum(MemoryKinds).optional().describe("Semantic-memory kind"),
-      key: z.string().optional().describe(
-        "Stable identifier for idempotent project-memory upserts. Omit for a new file; a provided key must retain a Unicode letter or number after normalization.",
-      ),
+      title: z.string().describe("Short title"),
+      content: z.string().describe("Markdown reusable project knowledge"),
+      kind: z.enum(MemoryKinds).optional().describe("Memory kind"),
+      key: z.string().optional().describe("Stable idempotent upsert key (omit for new file; must keep a letter/digit)"),
       workspace_markdown: z
         .boolean()
         .optional()
-        .describe(
-          "When true, also append a concise secret-redacted bullet into human-editable `.opencorvus/MEMORY.md` so future sessions and operators can inspect it directly.",
-        ),
+        .describe("If true, also append a redacted bullet to `.opencorvus/MEMORY.md`"),
     }),
     z.object({
       action: z.literal("list"),
     }),
     z.object({
       action: z.literal("delete"),
-      fileId: z.string().describe("Project semantic-memory file ID to delete"),
+      fileId: z.string().describe("Semantic-memory file ID"),
     }),
     z.object({
       action: z.literal("history_search"),
       query: z
         .string()
         .min(1)
-        .describe(
-          "Keywords from prior user inputs in this Project. full_message covers the entire sanitized input. For an excerpt, use matchOffset as history_context targetOffset or subtract space for preceding text. context.hasOlder/hasNewer indicate messages beyond the window.",
-        ),
+        .describe("Keywords from prior Project user inputs; use matchOffset with history_context for excerpts"),
       maxResults: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(1).max(20).optional(),
         )
-        .describe("Maximum number of matched historical user inputs to return (default 8, max 20)"),
+        .describe("Max hits (default 8, max 20)"),
       contextWindow: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(0).max(3).optional(),
         )
-        .describe("Number of visible messages to include before and after each hit (default 1, max 3)"),
-      sessionID: z.string().min(1).optional().describe("Optional Session ID to restrict search within one Session"),
-      excludeCurrentSession: z
-        .boolean()
-        .optional()
-        .describe("When true, exclude the current Session from results (default false so pre-compaction turns remain searchable)"),
-      includeArchived: z
-        .boolean()
-        .optional()
-        .describe("Whether to include archived Sessions in this Project (default true)"),
+        .describe("Surrounding visible messages per hit (default 1, max 3)"),
+      sessionID: z.string().min(1).optional().describe("Restrict to one Session ID"),
+      excludeCurrentSession: z.boolean().optional().describe("Exclude current Session (default false)"),
+      includeArchived: z.boolean().optional().describe("Include archived Sessions (default true)"),
     }),
     z.object({
       action: z.literal("history_context"),
-      sessionID: z.string().min(1).optional().describe("Optional constraint when the source Session ID is known"),
-      messageID: z.string().min(1).describe("Exact Message ID from this Project, including a citation in memory. A message ID alone is sufficient."),
+      sessionID: z.string().min(1).optional().describe("Optional source Session ID"),
+      messageID: z.string().min(1).describe("Exact Project Message ID"),
       targetOffset: z
         .preprocess((value) => (typeof value === "string" ? Number(value) : value), z.number().int().optional())
-        .describe(
-          "UTF-16 start in the sanitized target. Use its nextOffset to continue until null, or a negative offset from the end (e.g. -500 for the final 500 units). Nonzero offsets default to the target alone.",
-        ),
+        .describe("UTF-16 start offset (use nextOffset or negative from end; nonzero defaults to target alone)"),
       before: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(0).max(10).optional(),
         )
-        .describe("Visible messages before the target (default 2 at offset 0, otherwise 0, max 10)"),
+        .describe("Messages before target (default 2 at offset 0, max 10)"),
       after: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(0).max(10).optional(),
         )
-        .describe("Visible messages after the target (default 4 at offset 0, otherwise 0, max 10)"),
+        .describe("Messages after target (default 4 at offset 0, max 10)"),
       maxCharsPerMessage: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(200).max(4000).optional(),
         )
-        .describe("Maximum UTF-16 code units per returned message (default 1500, range 200-4000)"),
+        .describe("Max UTF-16 units per message (default 1500, 200-4000)"),
     }),
   ]),
   async execute(params, ctx) {

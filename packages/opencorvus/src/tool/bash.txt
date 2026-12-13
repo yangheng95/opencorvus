@@ -1,52 +1,19 @@
-Executes a terminal command with optional timeout, ensuring proper handling and security measures. The current shell is `${shell}`; write commands for that shell, not for an assumed POSIX bash environment.
+Run a terminal command using `${shell}` (write syntax for `${shell}`, not an assumed POSIX bash). Default cwd is `${directory}`; pass `workdir` instead of `cd <dir> && ...` for one-shot directory changes.
 
-All commands run in ${directory} by default. Use the `workdir` parameter if you need to run a command in a different directory. AVOID using `cd <directory> && <command>` patterns when a one-shot `workdir` suffices.
+Rules:
+- Use specialized file tools (`read`, `glob`, `search_code`, `edit`/`apply_patch`, `write`) for file ops and direct prose for user replies; use `bash` for git, builds, tests, package managers, docker, and binaries file tools cannot handle.
+- Output is UTF-8 decoded JSON with separate `stdout` and `stderr` fields plus exit code/metadata (nonempty stderr does not imply failure). Configure invoked tools for UTF-8 if emitting non-ASCII text.
+- Missing CLI: if a command fails as not found, install the canonical package via the environment's package manager (e.g. `brew`, `apt-get`, `winget`, `scoop`, `npm`, `pipx`, `cargo`) and retry unless privileged/system approval is needed.
+- Process safety: you share a process namespace with the orchestrator. NEVER kill by name (`killall`, `pkill`, `taskkill /IM`, `Stop-Process -Name`, `xargs kill`). Stop only via `process` (`action: "stop"`), exact started PID, or port. Explicitly stop still-running services once verification finishes so ports are not left bound.
+- Foreground vs background: default settles before return (`timeout` defaults to ${defaultTimeout}ms). Pass `yield_time_ms` (e.g. `10000`–`30000`) for commands that may finish quickly or run long/wait on stdin — if still running at deadline, it hands over to background with open `stdin` and returns a `process_id` for `process` (`output`, `input`, `stop`). Pass `background: true` for long-lived servers (`timeout` = readiness wait; `leaseTimeout` defaults to ${defaultBackgroundLease}ms).
+- Persistent shells: pass `shell_id` (e.g. `"default"`, `"venv"`) to keep a live POSIX or PowerShell session (env, vars, functions, virtualenv, cwd) across turns; pass `reset_shell: true` to restart, or manage `shell:<shell_id>` via `process` (`list`/`stop`).
+- Interactive terminals: pass `tty: true` (optional `cols`/`rows`) with `yield_time_ms` or `background: true` for REPLs/TUIs/isatty checks, then drive via `process`.
+- Sandbox escalation: if a command fails under a strict OS sandbox (e.g. `git commit`, `git push`, network install), retry once with `sandbox_permissions: "require_escalated"` and a concise `justification`.
+- Truncation: outputs exceeding ${maxLines} lines or ${maxBytes} bytes are saved to a file; paginate with `read` or search with `search_code`. Always quote paths containing spaces.
 
-IMPORTANT: Use the specialized file tools for file operations they support, and this tool for terminal operations like git, npm, bun, cargo, pytest, and docker. When the file tools cannot handle a required format or operation, such as inspecting an archive or processing a binary document, use an appropriate installed program through this tool. Keep the same path, permission, and task ownership boundaries.
-
-Command output is decoded as UTF-8. Configure the invoked program to emit UTF-8 when output may contain non-ASCII text; changing the shell's code page alone may not control a child program's redirected output encoding.
-
-The visible result preserves nonempty command output as JSON with separate `stdout` and `stderr` string fields, followed by the observed exit code and process metadata. An empty field identifies a silent stream; a completely silent command has only process metadata. Stream identity does not indicate success: a successful command can write diagnostics to stderr. Background results contain the output captured at return time, together with their current process status. Live progress remains a combined preview of the real chunks.
-
-Missing tools: if a command fails with "command not found" / "not recognized" / similar, the required CLI is not installed. You are allowed to install it using the platform's package manager (e.g. `brew install`, `apt-get install`, `winget install`, `scoop install`, `npm i -g`, `pipx install`, `cargo install`) before retrying. Prefer the manager already used in the project/environment, pick the canonical package name, and proceed without asking — only pause if the install itself needs privileged access you do not have (e.g. `sudo` prompt) or touches system state the user should approve.
-
-CRITICAL: You share a process namespace with the orchestrator. NEVER kill processes by name (killall, pkill, taskkill /IM, Stop-Process -Name, ps|grep|xargs kill). To stop a server you started, use `process` (`action: "stop"`), the exact PID from the start command, or kill by port. Killing by process name will destroy the orchestrator and all sibling tasks. The orchestrator's PID is protected by a shell-level guard.
-
-Foreground vs background vs yield_time_ms: by default the spawned process tree is settled before this tool call returns. When a command might either finish quickly or run long / prompt on stdin (such as test suites, builds, or interactive CLIs), pass `yield_time_ms` (e.g. `10000`–`30000`): if it finishes within `yield_time_ms`, the complete output and exit code return immediately in one step; if it is still running when `yield_time_ms` elapses, it automatically hands over to the background (keeping `stdin` open) and returns a `process_id` for `process` (`output`, `input`, `stop`) instead of killing the command. To start a long-lived server (dev/preview/serve) immediately, pass `background: true`. If a background command already exited during readiness, its PID is historical and needs no stop.
-
-CRITICAL — explicitly stop your still-running service once acceptance is finished, in the same task flow rather than waiting for its background lease. A live listener retains its port and can cause EADDRINUSE / "port already in use" on the next run.
-
-Usage notes:
-  - The command argument is required, and always quote file paths containing spaces.
-  - Optional `timeout` in milliseconds defaults to ${defaultTimeout}ms (5 minutes) for foreground commands. For `background: true`, `timeout` only controls the readiness wait while `leaseTimeout` defaults to ${defaultBackgroundLease}ms (1 hour).
-  - Pass `shell_id` (e.g. `"default"`, `"venv"`) when you need a persistent live shell process across multiple foreground turns (supported on both POSIX `bash`/`zsh`/`sh` and Windows `pwsh`/`powershell`) so shell functions, variables, environment exports, virtualenvs, and `cd` / `Set-Location` working directories persist natively in memory without cold startup. Pass `reset_shell: true` with `shell_id` to restart it cleanly, or inspect/terminate `shell:<shell_id>` via the `process` tool (`list` / `stop`).
-  - Pass `tty: true` (optionally with `cols` / `rows`) when running interactive REPLs (`python -i`, `node -i`, `psql`), TUI tools, or commands checking `isatty()`; pair `tty: true` with `yield_time_ms` or `background: true` to drive interactive terminal sessions via the `process` tool (`input`, `output`, `stop`).
-  - When a command fails inside a strict OS sandbox (`read-only` or `workspace-write` protecting `.git` or blocking outbound network, e.g. `git commit`, `git push`, or package installation), retry with `sandbox_permissions: "require_escalated"` and a concise `justification` so the operator or policy authority can approve that single host-escalated command cleanly.
-  - If the output exceeds ${maxLines} lines or ${maxBytes} bytes, it is truncated and saved to a file that you can paginate with `read` (`offset`/`limit`) or search with `search_code`.
-  - Prefer dedicated tools over shell equivalents:
-    - File discovery: `glob` (NOT `find` or `ls`)
-    - Content search: `search_code` (NOT `grep` or `rg`)
-    - File reading: `read` (NOT `cat`/`head`/`tail`)
-    - File modification: prefer `apply_patch` for multi-hunk or multi-file edits/additions/deletions/renames, `edit` for targeted replacements, and `write` for full-file creation (NOT `sed`/`awk`/heredocs)
-    - User communication: output text directly (NOT `echo`/`printf`)
-
-# Committing changes with git
-
-Follow the user's request and the repository's project instructions (`AGENTS.md` / `CLAUDE.md`) for commits and pushes. When creating a commit:
-
-Git Safety Protocol:
-- NEVER update the git config
-- NEVER run destructive/irreversible git commands (like push --force, hard reset, etc) unless the user explicitly requests them
-- NEVER skip hooks (--no-verify, --no-gpg-sign, etc) unless the user explicitly requests it
-- NEVER run force push to main/master, warn the user if they request it
-- Avoid `git commit --amend` unless explicitly requested or including pre-commit hook auto-fixes on an unpushed commit you just created; if a commit was rejected by a hook, fix the root cause and create a NEW commit
-- NEVER commit secrets (`.env`, `credentials.json`, etc.) or unrelated workspace changes you have not audited; stage only paths belonging to the current task
-- Avoid interactive git flags (`git rebase -i`, `git add -i`) unless intentionally driving a `tty: true` session
-
-1. Inspect `git status`, `git diff`, and recent `git log` commit style.
-2. Stage only relevant task files, create a concise commit focused on the "why", and verify with `git status`.
-
-# Creating pull requests
-Use `gh` via this tool for GitHub issues, pull requests, checks, and releases when requested:
-1. Inspect `git status`, `git diff`, remote tracking state, and `git log` / `git diff <base>...HEAD` across ALL commits in the branch.
-2. Push the branch with `-u` if needed and create the PR with `gh pr create --title "..." --body "..."`.
+# Git & PR Safety Protocol
+Follow user instructions and repository `AGENTS.md`/`CLAUDE.md`:
+- NEVER modify git config, run destructive/irreversible git commands (`push --force`, `reset --hard`), skip hooks (`--no-verify`, `--no-gpg-sign`), or force-push to `main`/`master`.
+- Avoid `git commit --amend` unless explicitly requested or applying pre-commit auto-fixes to an unpushed commit you just created; if a hook rejects a commit, fix the root cause and create a new commit.
+- NEVER commit secrets (`.env`, credentials) or unaudited unrelated workspace changes; inspect `git status`/`git diff`/`git log` and stage only task paths. Avoid interactive flags (`-i`) unless intentionally using `tty: true`.
+- For GitHub PRs/issues/checks, use `gh` after auditing `git status`, `git diff`, and `git log <base>...HEAD`.

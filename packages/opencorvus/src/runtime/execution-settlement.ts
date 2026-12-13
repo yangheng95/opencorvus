@@ -6,6 +6,7 @@ export type RuntimeExecutionKind =
   | "session_wake_loop"
   | "protocol_publication"
   | "detached_dispatch_pipeline"
+  | "declarative_hook_async"
   | "database_checkpoint"
 
 export class RuntimeExecutionAdmissionClosedError extends Error {

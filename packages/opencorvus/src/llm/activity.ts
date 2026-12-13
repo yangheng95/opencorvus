@@ -48,6 +48,7 @@ export type ErrorClass =
   | "rate_limit"
   | "quota_exhausted"
   | "tls"
+  | "tls_cert"
   | "network"
   | "server_5xx"
   | "stream_protocol"
@@ -236,7 +237,42 @@ export interface LLMActivityPolicy {
   isRetryable(cls: ErrorClass): boolean
   /** Must return ≤ remainingTotalMs; runner will additionally clamp to
    *  remaining and race the sleep against external+total deadlines. */
-  backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number): number
+  backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number, retryAfterMs?: number): number
+}
+
+/**
+ * Parse RFC 9110 `Retry-After` (delta-seconds or HTTP-date) and provider
+ * `retry-after-ms` headers into milliseconds. Returns `undefined` when absent,
+ * malformed, or non-positive.
+ */
+export function parseRetryAfterMs(headers?: Record<string, string>, now = Date.now()): number | undefined {
+  if (!headers) return undefined
+  let retryAfterMsRaw: string | undefined
+  let retryAfterRaw: string | undefined
+  for (const [key, value] of Object.entries(headers)) {
+    const lower = key.toLowerCase()
+    if (lower === "retry-after-ms") retryAfterMsRaw = value
+    else if (lower === "retry-after") retryAfterRaw = value
+  }
+  if (retryAfterMsRaw !== undefined) {
+    const parsed = Number(retryAfterMsRaw.trim())
+    if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed)
+  }
+  if (retryAfterRaw !== undefined) {
+    const trimmed = retryAfterRaw.trim()
+    if (trimmed.length > 0) {
+      const numericSeconds = Number(trimmed)
+      if (Number.isFinite(numericSeconds)) {
+        return numericSeconds > 0 ? Math.ceil(numericSeconds * 1_000) : undefined
+      }
+      const dateMs = Date.parse(trimmed)
+      if (Number.isFinite(dateMs)) {
+        const delta = dateMs - now
+        return delta > 0 ? Math.ceil(delta) : undefined
+      }
+    }
+  }
+  return undefined
 }
 
 export class LLMActivityError extends Error {
@@ -370,7 +406,16 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
   ) {
     return "context_overflow"
   }
-  if (/certificate|TLS|SSL|self.signed|handshake/i.test(message)) return "tls"
+  // Deterministic TLS certificate/trust-store verification errors will fail identically
+  // on every retry; reserve retryable "tls" for transient handshake/connection errors.
+  if (
+    /self.signed|CERT_|UNABLE_TO_VERIFY|ERR_TLS_CERT_ALTNAME|HOSTNAME_MISMATCH|unable to get local issuer|certificate verify failed|invalid certificate|expired certificate|certificate has expired/i.test(
+      message,
+    )
+  ) {
+    return "tls_cert"
+  }
+  if (/certificate|TLS|SSL|handshake/i.test(message)) return "tls"
   if (/Unexpected end|Unterminated|invalid SSE|tool_use missing|malformed stream|invalid frame/i.test(message)) {
     return "stream_protocol"
   }
@@ -409,6 +454,7 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
  */
 const RETRYABLE_CLASSES: ReadonlySet<ErrorClass> = new Set<ErrorClass>([
   "rate_limit",
+  "request_timeout",
   "server_5xx",
   "provider_overload",
   "network",
@@ -422,9 +468,19 @@ function isRetryable(cls: ErrorClass): boolean {
   return RETRYABLE_CLASSES.has(cls)
 }
 
-function backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number): number {
+function backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number, retryAfterMs?: number): number {
+  const maxRemain = Math.max(0, remainingTotalMs)
+  if (
+    retryAfterMs !== undefined &&
+    Number.isFinite(retryAfterMs) &&
+    retryAfterMs > 0 &&
+    (cls === "rate_limit" || cls === "server_5xx" || cls === "provider_overload" || cls === "request_timeout")
+  ) {
+    return Math.min(retryAfterMs, maxRemain)
+  }
   const baseByCls: Partial<Record<ErrorClass, number>> = {
     rate_limit: 5_000,
+    request_timeout: 1_500,
     tls: 1_000,
     network: 1_000,
     server_5xx: 2_000,
@@ -439,7 +495,7 @@ function backoffMs(cls: ErrorClass, attempt: number, remainingTotalMs: number): 
   const cap = capByCls[cls] ?? 30_000
   const exp = Math.min(cap, base * Math.pow(2, attempt))
   const jittered = exp + Math.random() * Math.min(1_000, exp * 0.2)
-  return Math.min(jittered, Math.max(0, remainingTotalMs))
+  return Math.min(jittered, maxRemain)
 }
 
 export const DefaultLLMActivityPolicy: LLMActivityPolicy = {
@@ -825,7 +881,8 @@ export async function withLLMActivity<T>(
           throw new LLMActivityError("total_timeout", attempt, err)
         }
 
-        const wait = Math.max(0, Math.min(policy.backoffMs(cls, attempt, remain), remain))
+        const retryAfterMs = parseRetryAfterMs(apiErr?.responseHeaders)
+        const wait = Math.max(0, Math.min(policy.backoffMs(cls, attempt, remain, retryAfterMs), remain))
         const retryEvent: Extract<LLMActivityEvent, { type: "retry" }> = {
           type: "retry",
           id,

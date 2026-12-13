@@ -11,6 +11,7 @@ import { Token } from "../util/token"
 import { Log } from "../util/log"
 import { SessionProcessor } from "./processor"
 import { LLM } from "./llm"
+import { collectLLMText } from "@/llm/activity"
 import { fn } from "@/util/fn"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
@@ -614,6 +615,19 @@ export namespace SessionCompaction {
     return chunks
   }
 
+  function clampMessageTextContent(msg: ModelMessage, maxChars: number): ModelMessage {
+    if (typeof msg.content === "string") {
+      return { ...msg, content: compactTranscriptField(msg.content, maxChars) } as ModelMessage
+    }
+    if (!Array.isArray(msg.content)) return msg
+    return {
+      ...msg,
+      content: msg.content.map((part) =>
+        part.type === "text" ? { ...part, text: compactTranscriptField(part.text, maxChars) } : part,
+      ),
+    } as ModelMessage
+  }
+
   function clampMessagesToTokenBudget(
     messages: ModelMessage[],
     system: string[],
@@ -621,23 +635,57 @@ export namespace SessionCompaction {
   ): ModelMessage[] {
     const estimate = RequestBudget.estimate({ messages, system }).totalTokensEst
     if (estimate <= maxTokens) return messages
-    const availableForMessages = Math.max(256, maxTokens - RequestBudget.estimate({ system, messages: [] }).totalTokensEst)
+    const systemTokens = RequestBudget.estimate({ system, messages: [] }).totalTokensEst
+    const availableForMessages = Math.max(128, maxTokens - systemTokens)
+
+    // Single-message compaction prompts (e.g., tree-merge consolidation) must be
+    // clamped directly instead of being skipped when `body.length === 0`.
+    if (messages.length === 1) {
+      const onlyMsg = messages[0]!
+      let charBudget = Math.max(128, availableForMessages * 2)
+      let clamped = clampMessageTextContent(onlyMsg, charBudget)
+      for (let round = 0; round < 6; round++) {
+        if (RequestBudget.estimate({ messages: [clamped], system }).totalTokensEst <= maxTokens) {
+          return [clamped]
+        }
+        const nextBudget = Math.max(128, Math.floor(charBudget * 0.65))
+        if (nextBudget === charBudget) break
+        charBudget = nextBudget
+        clamped = clampMessageTextContent(onlyMsg, charBudget)
+      }
+      return [clamped]
+    }
+
     const promptMsg = messages[messages.length - 1]
     const body = messages.slice(0, -1)
     if (!promptMsg || body.length === 0) return messages
     const promptTokens = RequestBudget.estimate({ messages: [promptMsg] }).totalTokensEst
     const bodyTokenBudget = Math.max(128, availableForMessages - promptTokens)
-    // Conservative char budget (~2 chars/token handles dense CJK safely).
-    const perMessageChars = Math.max(256, Math.floor((bodyTokenBudget * 2) / body.length))
-    const boundedBody = body.map((msg): ModelMessage => {
-      if (!Array.isArray(msg.content)) return msg
-      return {
-        ...msg,
-        content: msg.content.map((part) =>
-          part.type === "text" ? { ...part, text: compactTranscriptField(part.text, perMessageChars) } : part,
-        ),
-      } as ModelMessage
-    })
+
+    // When message count alone would exceed budget even with compact per-message slices,
+    // retain the opening anchor plus the most recent tail messages within budget.
+    const maxBodyMessages = Math.max(1, Math.floor(bodyTokenBudget / 48))
+    const selectedBody =
+      body.length <= maxBodyMessages
+        ? body
+        : maxBodyMessages === 1
+          ? [body[body.length - 1]!]
+          : [body[0]!, ...body.slice(-(maxBodyMessages - 1))]
+
+    // Conservative char budget (~2 chars/token handles dense CJK safely) with iterative
+    // tightening so JSON framing overhead cannot push the final request over maxTokens.
+    let perMessageChars = Math.max(64, Math.floor((bodyTokenBudget * 2) / selectedBody.length))
+    let boundedBody = selectedBody.map((msg) => clampMessageTextContent(msg, perMessageChars))
+    for (let round = 0; round < 6; round++) {
+      const candidate = [...boundedBody, promptMsg]
+      if (RequestBudget.estimate({ messages: candidate, system }).totalTokensEst <= maxTokens) {
+        return candidate
+      }
+      const nextChars = Math.max(64, Math.floor(perMessageChars * 0.65))
+      if (nextChars === perMessageChars) break
+      perMessageChars = nextChars
+      boundedBody = selectedBody.map((msg) => clampMessageTextContent(msg, perMessageChars))
+    }
     return [...boundedBody, promptMsg]
   }
 
@@ -652,28 +700,30 @@ export namespace SessionCompaction {
     messages: ModelMessage[]
     maxChars?: number
   }): Promise<string> {
-    const stream = await LLM.stream({
-      user: input.user,
-      agentID: input.agentID,
-      agent: input.agent,
-      abort: input.abort,
-      sessionID: input.sessionID,
-      system: [...input.system],
-      systemPrecomposed: input.system.length > 0,
-      messages: input.messages,
-      tools: {},
-      model: input.model,
-      stopWhen: isStepCount(1),
+    const summary = await collectLLMText({
+      context: {
+        sessionID: input.sessionID,
+        provider: input.model.providerID,
+        model: input.model.id,
+      },
+      external: input.abort,
+      start: (run) =>
+        LLM.stream({
+          activity: { id: run.id, attempt: run.attempt },
+          user: input.user,
+          agentID: input.agentID,
+          agent: input.agent,
+          abort: run.signal,
+          sessionID: input.sessionID,
+          system: [...input.system],
+          systemPrecomposed: input.system.length > 0,
+          messages: input.messages,
+          tools: {},
+          model: input.model,
+          retries: 0,
+          stopWhen: isStepCount(1),
+        }),
     })
-    let summary = ""
-    for await (const chunk of stream.stream) {
-      input.abort.throwIfAborted()
-      if (chunk.type === "text-delta") {
-        summary += chunk.text
-      } else if (chunk.type === "error") {
-        throw chunk.error instanceof Error ? chunk.error : new Error(String(chunk.error))
-      }
-    }
     const trimmed = summary.trim()
     if (!trimmed) {
       throw new Error("Compaction chunk fold stream completed without summary text")
@@ -1780,6 +1830,7 @@ export namespace SessionCompaction {
     partitionCompactionChunks,
     repeatedCompactionInput,
     extractDeterministicExecutionLedger,
+    clampMessagesToTokenBudget,
     foldCompactionChunksBounded,
     samePrefixCompactionBudget,
   }

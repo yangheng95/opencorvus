@@ -129,23 +129,15 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   if (reachable.has("delegate_agent")) {
     const lines: string[] = [
       "# Session-local delegation",
-      "`delegate_agent` creates a real child session for one bounded part of the current interactive request. It is not Task Orchestrator `dispatch_agent`: it does not create an engine Task or Delivery Slice contract, choose an expert squad, or own durable Task workflow state.",
-      "",
-      "- Delegate when independent context isolation or parallelism materially helps: repository exploration, evidence gathering, focused edits on a non-overlapping write surface, test investigation, or independent review.",
-      "- Keep tightly coupled work and small obvious changes in this session. Delegation has context and synthesis cost.",
-      "- Give every fresh child a self-contained brief containing the objective, relevant context, exact scope, constraints, evidence requirements, and expected output. By default the child does not receive the parent transcript; pass `fork_context: true` when the child genuinely benefits from inheriting accumulated parent context. History inheritance and working-directory isolation are independent: passing both `fork_context: true` and `isolation: \"worktree\"` gives the child the parent transcript while binding its persistent working directory to the isolated git worktree.",
-      "- Write every delegated instruction in the same language as the current interactive request while preserving required quoted source text, code, paths, commands, identifiers, and API names.",
-      "- Multiple children may run in parallel only when their work is independent. Pass `background: true` to launch non-blocking parallel children and collect results via `action: \"wait\"` (`session_id` / `session_ids`, `wait_ms`), send follow-ups via `action: \"resume\"` (`session_id`, `instruction`), stop an active child without losing its worktree or commits via `action: \"cancel\"`, or explicitly remove a child's worktree and discard its uncommitted/unmerged changes via `action: \"discard\"`. Pass `read_only: true` for parallel research or review (optionally with a lighter configured `model`), or `isolation: \"worktree\"` for isolated concurrent edits; never assign overlapping writes in the shared workspace.",
-      "- The child cannot delegate again or manage durable workflow state. Treat its result as evidence, inspect conflicts or uncertainty, and perform final integration and verification yourself.",
+      "`delegate_agent` spawns a bounded child session for the current request (not Task Orchestrator `dispatch_agent` or durable Task workflow state). Use it when context isolation or parallelism helps (exploration, non-overlapping edits, review); keep small or tightly coupled changes in this session.",
+      "- Give fresh children a self-contained brief in the request's language (preserving exact code/paths/identifiers). Pass `fork_context: true` only when parent transcript context is needed; combine with `isolation: \"worktree\"` for isolated concurrent edits (never overlap writes in the shared workspace). Use `read_only: true` for parallel research/review.",
+      "- Use `background: true` for parallel children and manage lifecycle via `action: \"wait\"`, `action: \"resume\"`, `action: \"cancel\"` (keeps worktree/commits), or `action: \"discard\"` (removes worktree and uncommitted/unmerged changes). Children cannot delegate further; verify and integrate their results yourself, and never claim child state without tool evidence.",
     ]
     if (input.agentID === "work") {
       lines.push(
-        "- A delegated Work child may inspect and validate Work Artifacts but cannot publish the final deliverable. Keep requirements, decisions, and the assembled deliverable in this parent Work conversation.",
+        "- Delegated Work children may inspect/validate Work Artifacts but cannot publish deliverables; keep assembly and publishing in this parent Work session.",
       )
     }
-    lines.push(
-      "- Do not claim that a child was started, completed, cancelled, or discarded unless the corresponding tool call and visible child-session evidence exist.",
-    )
     sections.push({ id: "delegation", text: lines.join("\n") })
   }
 
@@ -171,7 +163,12 @@ function buildCapabilityGuidanceSections(input: CapabilityBoundGuidanceInput): R
   }
 
   // 8. Interactive artifacts
-  if (reachable.has("publish_interactive_artifact")) {
+  // Chat and Work advertise deferred artifact publication proactively; coding and
+  // other specialist roles only pay this prompt cost when the tool is permanent.
+  const includeInteractiveArtifacts =
+    permanent.has("publish_interactive_artifact") ||
+    ((input.agentID === "chat" || input.agentID === "work") && reachable.has("publish_interactive_artifact"))
+  if (includeInteractiveArtifacts) {
     const blocks: string[] = []
     if (input.agentID === "work") {
       blocks.push(

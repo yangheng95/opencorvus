@@ -6,11 +6,13 @@ import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
 import { Filesystem } from "@/util/filesystem"
 import { Log } from "@/util/log"
+import { splitsSurrogatePair } from "@/util/utf8"
 import { ProcessSupervisor } from "./process-supervisor"
 
 const log = Log.create({ service: "persistent-shell" })
 
 const MAX_SHELLS_PER_SESSION = 8
+const MAX_RETAINED_STREAM_CHARS = 512 * 1024
 const DEFAULT_IDLE_LEASE_MS = 60 * 60 * 1_000
 const STANDALONE_STATE_KEY = "__standalone_persistent_shell_registry__"
 
@@ -80,7 +82,6 @@ interface ManagedPersistentShell {
   commandCount: number
   busy: boolean
   closed: boolean
-  tailQueue: Promise<void>
   idleTimer?: ReturnType<typeof setTimeout>
   activeFrame?: ActiveFrameHandler
   disposing?: Promise<void>
@@ -89,6 +90,7 @@ interface ManagedPersistentShell {
 interface PersistentShellRegistryState {
   byKey: Map<string, ManagedPersistentShell>
   bySession: Map<string, Set<string>>
+  keyQueues: Map<string, Promise<void>>
 }
 
 function currentScopeKey(): string {
@@ -281,6 +283,7 @@ async function disposeAllInState(s: PersistentShellRegistryState, reason: string
   const entries = [...s.byKey.values()]
   s.byKey.clear()
   s.bySession.clear()
+  s.keyQueues.clear()
   await Promise.allSettled(entries.map((entry) => destroyShellEntry(s, entry, reason)))
 }
 
@@ -289,12 +292,33 @@ const registryState = State.create<PersistentShellRegistryState>(
   () => ({
     byKey: new Map(),
     bySession: new Map(),
+    keyQueues: new Map(),
   }),
   async (s) => {
     await disposeAllInState(s, "instance disposed")
   },
   "persistent-shell-registry",
 )
+
+function serializeKeyOperation<T>(
+  s: PersistentShellRegistryState,
+  key: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const prev = s.keyQueues.get(key) ?? Promise.resolve()
+  const run = prev.then(operation, operation)
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  s.keyQueues.set(key, settled)
+  void settled.finally(() => {
+    if (s.keyQueues.get(key) === settled) {
+      s.keyQueues.delete(key)
+    }
+  })
+  return run
+}
 
 function armIdleLease(s: PersistentShellRegistryState, entry: ManagedPersistentShell, leaseMs = DEFAULT_IDLE_LEASE_MS) {
   if (entry.idleTimer) clearTimeout(entry.idleTimer)
@@ -369,7 +393,6 @@ async function ensurePersistentShell(
     commandCount: 0,
     busy: false,
     closed: false,
-    tailQueue: Promise.resolve(),
   }
 
   const stdoutDecoder = new StringDecoder("utf8")
@@ -437,6 +460,8 @@ async function runFrameOnEntry(
   const token = randomUUID().replace(/-/g, "")
   const outMarkerPrefix = `\n__OC_OUT_${token}__:`
   const errMarker = `\n__OC_ERR_${token}__\n`
+  const crlfErrMarker = `\n__OC_ERR_${token}__\r\n`
+  const errMarkerMaxLen = Math.max(errMarker.length, crlfErrMarker.length)
 
   const flavor = detectPersistentShellFlavor(entry.shell)
   const combinedCommand = input.explicitWorkdir
@@ -449,10 +474,16 @@ async function runFrameOnEntry(
   const normalizedLines = combinedCommand.replace(/\r\n/g, "\n").split("\n")
   const wirePayload = `__OC_BEGIN__ ${token} ${normalizedLines.length}\n${normalizedLines.join("\n")}\n`
 
-  let rawStdout = ""
-  let rawStderr = ""
-  let emittedStdoutLen = 0
-  let emittedStderrLen = 0
+  let stdoutBuf = ""
+  let stderrBuf = ""
+  let stdoutBufStart = 0
+  let stderrBufStart = 0
+  let stdoutDroppedBytes = 0
+  let stderrDroppedBytes = 0
+  let stdoutEmittedCursor = 0
+  let stderrEmittedCursor = 0
+  let stdoutScanCursor = 0
+  let stderrScanCursor = 0
   let stdoutDone = false
   let stderrDone = false
   let cleanStdout = ""
@@ -463,23 +494,52 @@ async function runFrameOnEntry(
   let aborted = false
   let shellExited = false
 
+  const formatRetainedStream = (body: string, droppedBytes: number, streamName: "stdout" | "stderr"): string =>
+    droppedBytes > 0
+      ? `[... ${droppedBytes} bytes truncated from earlier persistent shell ${streamName} ...]\n${body}`
+      : body
+
   const flushSafeLivePrefix = (stream: "stdout" | "stderr") => {
     if (!input.onOutput) return
     if (stream === "stdout" && !stdoutDone) {
       // Hold back enough tail characters so partial marker bytes never leak into live preview.
-      const safeEnd = Math.max(emittedStdoutLen, rawStdout.length - (outMarkerPrefix.length + 512))
-      if (safeEnd > emittedStdoutLen) {
-        const delta = rawStdout.slice(emittedStdoutLen, safeEnd)
-        emittedStdoutLen = safeEnd
-        input.onOutput("stdout", delta)
+      const safeEndCursor = stdoutBufStart + stdoutBuf.length - (outMarkerPrefix.length + 512)
+      if (safeEndCursor > stdoutEmittedCursor) {
+        const fromLocal = Math.max(0, stdoutEmittedCursor - stdoutBufStart)
+        const toLocal = Math.max(fromLocal, safeEndCursor - stdoutBufStart)
+        const delta = stdoutBuf.slice(fromLocal, toLocal)
+        stdoutEmittedCursor = stdoutBufStart + toLocal
+        if (delta) input.onOutput("stdout", delta)
       }
     } else if (stream === "stderr" && !stderrDone) {
-      const safeEnd = Math.max(emittedStderrLen, rawStderr.length - (errMarker.length + 16))
-      if (safeEnd > emittedStderrLen) {
-        const delta = rawStderr.slice(emittedStderrLen, safeEnd)
-        emittedStderrLen = safeEnd
-        input.onOutput("stderr", delta)
+      const safeEndCursor = stderrBufStart + stderrBuf.length - (errMarkerMaxLen + 16)
+      if (safeEndCursor > stderrEmittedCursor) {
+        const fromLocal = Math.max(0, stderrEmittedCursor - stderrBufStart)
+        const toLocal = Math.max(fromLocal, safeEndCursor - stderrBufStart)
+        const delta = stderrBuf.slice(fromLocal, toLocal)
+        stderrEmittedCursor = stderrBufStart + toLocal
+        if (delta) input.onOutput("stderr", delta)
       }
+    }
+  }
+
+  const trimBoundedBuffer = (stream: "stdout" | "stderr") => {
+    if (stream === "stdout" && !stdoutDone && stdoutBuf.length > MAX_RETAINED_STREAM_CHARS) {
+      let overflow = stdoutBuf.length - MAX_RETAINED_STREAM_CHARS
+      if (splitsSurrogatePair(stdoutBuf, overflow)) overflow++
+      stdoutDroppedBytes += Buffer.byteLength(stdoutBuf.slice(0, overflow), "utf8")
+      stdoutBuf = stdoutBuf.slice(overflow)
+      stdoutBufStart += overflow
+      if (stdoutEmittedCursor < stdoutBufStart) stdoutEmittedCursor = stdoutBufStart
+      if (stdoutScanCursor < stdoutBufStart) stdoutScanCursor = stdoutBufStart
+    } else if (stream === "stderr" && !stderrDone && stderrBuf.length > MAX_RETAINED_STREAM_CHARS) {
+      let overflow = stderrBuf.length - MAX_RETAINED_STREAM_CHARS
+      if (splitsSurrogatePair(stderrBuf, overflow)) overflow++
+      stderrDroppedBytes += Buffer.byteLength(stderrBuf.slice(0, overflow), "utf8")
+      stderrBuf = stderrBuf.slice(overflow)
+      stderrBufStart += overflow
+      if (stderrEmittedCursor < stderrBufStart) stderrEmittedCursor = stderrBufStart
+      if (stderrScanCursor < stderrBufStart) stderrScanCursor = stderrBufStart
     }
   }
 
@@ -509,8 +569,8 @@ async function runFrameOnEntry(
           return
         }
         resolve({
-          stdout: stdoutDone ? cleanStdout : rawStdout,
-          stderr: stderrDone ? cleanStderr : rawStderr,
+          stdout: stdoutDone ? cleanStdout : formatRetainedStream(stdoutBuf, stdoutDroppedBytes, "stdout"),
+          stderr: stderrDone ? cleanStderr : formatRetainedStream(stderrBuf, stderrDroppedBytes, "stderr"),
           exitCode: parsedExitCode,
           cwd: parsedPwd,
           timedOut,
@@ -524,11 +584,12 @@ async function runFrameOnEntry(
 
     const tryCompleteFromMarkers = () => {
       if (!stdoutDone) {
-        const idx = rawStdout.indexOf(outMarkerPrefix)
+        const searchFrom = Math.max(0, stdoutScanCursor - stdoutBufStart)
+        const idx = stdoutBuf.indexOf(outMarkerPrefix, searchFrom)
         if (idx !== -1) {
-          const lineEnd = rawStdout.indexOf("\n", idx + outMarkerPrefix.length)
+          const lineEnd = stdoutBuf.indexOf("\n", idx + outMarkerPrefix.length)
           if (lineEnd !== -1) {
-            const meta = rawStdout.slice(idx + outMarkerPrefix.length, lineEnd).replace(/\r$/, "")
+            const meta = stdoutBuf.slice(idx + outMarkerPrefix.length, lineEnd).replace(/\r$/, "")
             const colonIdx = meta.indexOf(":")
             if (colonIdx !== -1) {
               const codeNum = Number.parseInt(meta.slice(0, colonIdx), 10)
@@ -539,26 +600,41 @@ async function runFrameOnEntry(
               parsedExitCode = Number.isFinite(codeNum) ? codeNum : 0
             }
             // Strip `\n__OC_OUT_<token>__:<code...>\n` — if `idx === 0`, command emitted 0 bytes.
-            cleanStdout = rawStdout.slice(0, idx)
-            if (input.onOutput && cleanStdout.length > emittedStdoutLen) {
-              input.onOutput("stdout", cleanStdout.slice(emittedStdoutLen))
-              emittedStdoutLen = cleanStdout.length
+            const rawCleanBody = stdoutBuf.slice(0, idx)
+            if (input.onOutput) {
+              const cleanEndCursor = stdoutBufStart + idx
+              if (cleanEndCursor > stdoutEmittedCursor) {
+                const fromLocal = Math.max(0, stdoutEmittedCursor - stdoutBufStart)
+                input.onOutput("stdout", rawCleanBody.slice(fromLocal))
+                stdoutEmittedCursor = cleanEndCursor
+              }
             }
+            cleanStdout = formatRetainedStream(rawCleanBody, stdoutDroppedBytes, "stdout")
             stdoutDone = true
           }
+        } else {
+          // Advance scan cursor linearly while preserving enough overlap for split markers.
+          stdoutScanCursor = Math.max(stdoutScanCursor, stdoutBufStart + stdoutBuf.length - outMarkerPrefix.length)
         }
       }
       if (!stderrDone) {
-        const crlfErrMarker = `\n__OC_ERR_${token}__\r\n`
-        let idx = rawStderr.indexOf(errMarker)
-        if (idx === -1) idx = rawStderr.indexOf(crlfErrMarker)
+        const searchFrom = Math.max(0, stderrScanCursor - stderrBufStart)
+        let idx = stderrBuf.indexOf(errMarker, searchFrom)
+        if (idx === -1) idx = stderrBuf.indexOf(crlfErrMarker, searchFrom)
         if (idx !== -1) {
-          cleanStderr = rawStderr.slice(0, idx)
-          if (input.onOutput && cleanStderr.length > emittedStderrLen) {
-            input.onOutput("stderr", cleanStderr.slice(emittedStderrLen))
-            emittedStderrLen = cleanStderr.length
+          const rawCleanBody = stderrBuf.slice(0, idx)
+          if (input.onOutput) {
+            const cleanEndCursor = stderrBufStart + idx
+            if (cleanEndCursor > stderrEmittedCursor) {
+              const fromLocal = Math.max(0, stderrEmittedCursor - stderrBufStart)
+              input.onOutput("stderr", rawCleanBody.slice(fromLocal))
+              stderrEmittedCursor = cleanEndCursor
+            }
           }
+          cleanStderr = formatRetainedStream(rawCleanBody, stderrDroppedBytes, "stderr")
           stderrDone = true
+        } else {
+          stderrScanCursor = Math.max(stderrScanCursor, stderrBufStart + stderrBuf.length - errMarkerMaxLen)
         }
       }
       if (stdoutDone && stderrDone) {
@@ -574,30 +650,40 @@ async function runFrameOnEntry(
     entry.activeFrame = {
       token,
       onStdoutChunk(chunk) {
-        rawStdout += chunk
+        stdoutBuf += chunk
         tryCompleteFromMarkers()
         flushSafeLivePrefix("stdout")
+        trimBoundedBuffer("stdout")
       },
       onStderrChunk(chunk) {
-        rawStderr += chunk
+        stderrBuf += chunk
         tryCompleteFromMarkers()
         flushSafeLivePrefix("stderr")
+        trimBoundedBuffer("stderr")
       },
       onProcessExit(code) {
         shellExited = true
         if (!stdoutDone) {
-          cleanStdout = rawStdout
-          if (input.onOutput && cleanStdout.length > emittedStdoutLen) {
-            input.onOutput("stdout", cleanStdout.slice(emittedStdoutLen))
-            emittedStdoutLen = cleanStdout.length
+          if (input.onOutput) {
+            const endCursor = stdoutBufStart + stdoutBuf.length
+            if (endCursor > stdoutEmittedCursor) {
+              const fromLocal = Math.max(0, stdoutEmittedCursor - stdoutBufStart)
+              input.onOutput("stdout", stdoutBuf.slice(fromLocal))
+              stdoutEmittedCursor = endCursor
+            }
           }
+          cleanStdout = formatRetainedStream(stdoutBuf, stdoutDroppedBytes, "stdout")
         }
         if (!stderrDone) {
-          cleanStderr = rawStderr
-          if (input.onOutput && cleanStderr.length > emittedStderrLen) {
-            input.onOutput("stderr", cleanStderr.slice(emittedStderrLen))
-            emittedStderrLen = cleanStderr.length
+          if (input.onOutput) {
+            const endCursor = stderrBufStart + stderrBuf.length
+            if (endCursor > stderrEmittedCursor) {
+              const fromLocal = Math.max(0, stderrEmittedCursor - stderrBufStart)
+              input.onOutput("stderr", stderrBuf.slice(fromLocal))
+              stderrEmittedCursor = endCursor
+            }
           }
+          cleanStderr = formatRetainedStream(stderrBuf, stderrDroppedBytes, "stderr")
         }
         parsedExitCode ??= code
         finalize({ destroyReason: "shell exited during command" })
@@ -647,25 +733,20 @@ async function execute(input: {
   }
   const s = registryState()
   const key = shellKey(input.sessionID, input.shellID)
-  const existing = s.byKey.get(key)
-  const policyDrifted = Boolean(
-    existing &&
-      !existing.closed &&
-      input.spawnInput.sandboxFingerprint !== undefined &&
-      existing.sandboxFingerprint !== input.spawnInput.sandboxFingerprint,
-  )
-  if (existing && (input.reset || policyDrifted)) {
-    await destroyShellEntry(s, existing, input.reset ? "explicit reset_shell" : "sandbox policy changed")
-  }
-  const initialEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
-  const runTask = async (): Promise<PersistentShellExecuteResult> => {
-    const fingerprintMatches =
-      input.spawnInput.sandboxFingerprint === undefined ||
-      initialEntry.sandboxFingerprint === input.spawnInput.sandboxFingerprint
-    const activeEntry =
-      !initialEntry.closed && s.byKey.get(key) === initialEntry && fingerprintMatches
-        ? initialEntry
-        : await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
+  // Serialize creation, reset/policy teardown, and frame execution per `(sessionID, shellID)`
+  // so concurrent cold starts never leak orphan shells and `reset_shell` never kills an in-flight command.
+  return serializeKeyOperation(s, key, async () => {
+    const existing = s.byKey.get(key)
+    const policyDrifted = Boolean(
+      existing &&
+        !existing.closed &&
+        input.spawnInput.sandboxFingerprint !== undefined &&
+        existing.sandboxFingerprint !== input.spawnInput.sandboxFingerprint,
+    )
+    if (existing && (input.reset || policyDrifted)) {
+      await destroyShellEntry(s, existing, input.reset ? "explicit reset_shell" : "sandbox policy changed")
+    }
+    const activeEntry = await ensurePersistentShell(s, input.sessionID, input.shellID, input.spawnInput)
     return runFrameOnEntry(s, activeEntry, {
       command: input.command,
       explicitWorkdir: input.explicitWorkdir,
@@ -673,14 +754,7 @@ async function execute(input: {
       abort: input.abort,
       onOutput: input.onOutput,
     })
-  }
-
-  const queued = initialEntry.tailQueue.then(runTask, runTask)
-  initialEntry.tailQueue = queued.then(
-    () => undefined,
-    () => undefined,
-  )
-  return queued
+  })
 }
 
 function list(sessionID: string): PersistentShellSnapshot[] {

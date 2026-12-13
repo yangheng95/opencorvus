@@ -1057,9 +1057,9 @@ export namespace SessionProcessor {
         // classifier + per-class maxRetries + totalMs deadline replace the
         // session/retry.ts SessionRetry namespace and the outer while-true
         // loop that used to wrap this block. Retries are now invisible to
-        // the processor â€” withLLMActivity rethrows LLMActivityError only
+        // the processor — withLLMActivity rethrows LLMActivityError only
         // after exhausting its retry budget OR hitting a class the policy
-        // never granted retryability to (client_4xx, request_timeout,
+        // never granted retryability to (client_4xx, tls_cert,
         // payload_too_large, context_overflow, host_fault, unknown).
         // Aborts from the external signal raise LLMActivityAbortedError,
         // also a single-attempt terminal.

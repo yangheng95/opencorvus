@@ -14,7 +14,7 @@ import {
 } from "@/session/prompt/cancellation"
 import { MessageTable, PartTable, SessionTable, type SessionKind } from "@/session/session.sql"
 import { SessionStatus } from "@/session/status"
-import { Database, and, asc, desc, eq, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 
 const log = Log.create({ service: "runtime.subagent" })
@@ -714,6 +714,9 @@ export namespace SubagentRuntime {
     }
     entry.settledPromise = input.handle.completion.then(
       (outcome) => {
+        // Monotonic terminal guard: if cancelManagedRun already forced a terminal
+        // aborted state after its wait budget expired, never regress back to completed.
+        if (entry.status !== "running") return
         entry.title = outcome.session.title
         entry.status = "completed"
         entry.endedAt = Date.now()
@@ -722,6 +725,7 @@ export namespace SubagentRuntime {
         entry.error = undefined
       },
       (error) => {
+        if (entry.status !== "running") return
         const isAbort =
           Boolean(input.controller?.signal.aborted) ||
           isExecutionCancellationError(error) ||
@@ -806,24 +810,84 @@ export namespace SubagentRuntime {
           .limit(targetSessionID ? 1 : MAX_MANAGED_RUNS_PER_PARENT)
           .all()
 
+        if (rows.length === 0) return []
+
+        // Batch-load messages for all matched child sessions in a single query instead of 1+N.
+        const sessionIDs = rows.map((row) => row.id)
+        const allMessageRows = db
+          .select({
+            id: MessageTable.id,
+            session_id: MessageTable.session_id,
+            time_created: MessageTable.time_created,
+            data: MessageTable.data,
+          })
+          .from(MessageTable)
+          .where(inArray(MessageTable.session_id, sessionIDs))
+          .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+          .all()
+
+        const latestUserBySession = new Map<string, (typeof allMessageRows)[number]>()
+        const latestAssistantBySession = new Map<string, (typeof allMessageRows)[number]>()
+        for (const msgRow of allMessageRows) {
+          if (msgRow.data.role === "user" && !latestUserBySession.has(msgRow.session_id)) {
+            latestUserBySession.set(msgRow.session_id, msgRow)
+          } else if (msgRow.data.role === "assistant" && !latestAssistantBySession.has(msgRow.session_id)) {
+            latestAssistantBySession.set(msgRow.session_id, msgRow)
+          }
+        }
+
+        // Batch-load parts for all completed latest assistant replies in one query instead of N.
+        const completedAssistantIDs: string[] = []
+        for (const row of rows) {
+          const latestUser = latestUserBySession.get(row.id)
+          const latestAssistant = latestAssistantBySession.get(row.id)
+          const assistantInfo =
+            latestAssistant && latestAssistant.data.role === "assistant"
+              ? (latestAssistant.data as Omit<Message.Assistant, "id" | "sessionID">)
+              : undefined
+          if (
+            latestAssistant &&
+            assistantInfo &&
+            (!latestUser || assistantInfo.parentID === latestUser.id) &&
+            !assistantInfo.error &&
+            assistantInfo.time.completed !== undefined
+          ) {
+            completedAssistantIDs.push(latestAssistant.id)
+          }
+        }
+
+        const handoffByMessageID = new Map<string, string>()
+        if (completedAssistantIDs.length > 0) {
+          const partRows = db
+            .select({
+              message_id: PartTable.message_id,
+              data: PartTable.data,
+            })
+            .from(PartTable)
+            .where(inArray(PartTable.message_id, completedAssistantIDs))
+            .orderBy(asc(PartTable.time_created), asc(PartTable.id))
+            .all()
+          const textsByMessage = new Map<string, string[]>()
+          for (const part of partRows) {
+            if (part.data.type !== "text") continue
+            const text = (part.data as { text?: string }).text?.trim()
+            if (!text) continue
+            const bucket = textsByMessage.get(part.message_id)
+            if (bucket) bucket.push(text)
+            else textsByMessage.set(part.message_id, [text])
+          }
+          for (const [messageID, chunks] of textsByMessage) {
+            handoffByMessageID.set(messageID, chunks.join("\n\n"))
+          }
+        }
+
         return rows.map((row) => {
           const delegation =
             row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
               ? ((row.metadata as { delegation?: Record<string, unknown> }).delegation ?? {})
               : {}
-          const msgRows = db
-            .select({
-              id: MessageTable.id,
-              time_created: MessageTable.time_created,
-              data: MessageTable.data,
-            })
-            .from(MessageTable)
-            .where(eq(MessageTable.session_id, row.id))
-            .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
-            .all()
-
-          const latestUser = msgRows.find((m) => m.data.role === "user")
-          const latestAssistant = msgRows.find((m) => m.data.role === "assistant")
+          const latestUser = latestUserBySession.get(row.id)
+          const latestAssistant = latestAssistantBySession.get(row.id)
           const latestUserInfo =
             latestUser && latestUser.data.role === "user"
               ? (latestUser.data as Omit<Message.User, "id" | "sessionID">)
@@ -866,18 +930,7 @@ export namespace SubagentRuntime {
             } else if (latestAssistantInfo.time.completed !== undefined) {
               status = "completed"
               endedAt = latestAssistantInfo.time.completed
-              const partRows = db
-                .select({ data: PartTable.data })
-                .from(PartTable)
-                .where(eq(PartTable.message_id, latestAssistant.id))
-                .orderBy(asc(PartTable.time_created), asc(PartTable.id))
-                .all()
-              const textHandoff = partRows
-                .filter((part) => part.data.type === "text")
-                .map((part) => (part.data as { text?: string }).text?.trim() ?? "")
-                .filter(Boolean)
-                .join("\n\n")
-              if (textHandoff) handoff = textHandoff
+              handoff = handoffByMessageID.get(latestAssistant.id)
             } else {
               status = "aborted"
               endedAt = row.time_updated
@@ -906,7 +959,12 @@ export namespace SubagentRuntime {
           } satisfies ManagedSubagentRunSnapshot
         })
       })
-    } catch {
+    } catch (error) {
+      log.warn("failed to read persisted managed subagent runs", {
+        parentSessionID,
+        ...(targetSessionID ? { targetSessionID } : {}),
+        error: error instanceof Error ? error.message : String(error),
+      })
       return []
     }
   }

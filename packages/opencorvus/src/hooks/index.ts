@@ -5,6 +5,10 @@ import path from "node:path"
 import z from "zod"
 import { Global } from "@/global"
 import { ProviderError } from "@/provider/error"
+import {
+  RuntimeExecutionAdmissionClosedError,
+  RuntimeExecutionSettlement,
+} from "@/runtime/execution-settlement"
 import { resolveCanonicalPathSync } from "@/sandbox"
 import { isPrivateOrLoopbackHost, normalizeHostname } from "@/sandbox/network-proxy"
 import { sanitizeShellEnvironment } from "@/shell/environment"
@@ -372,6 +376,7 @@ async function executeHttpHook(input: {
   event: DeclarativeHookEvent
   payload: Record<string, unknown>
   lookup?: (hostname: string) => Promise<readonly ResolvedHostAddress[]>
+  signal?: AbortSignal
 }): Promise<HookExecutionResult> {
   const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
   const url = input.entry.url
@@ -443,7 +448,16 @@ async function executeHttpHook(input: {
   }
   headers.set("x-opencorvus-hook-event", input.event)
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let timedOutByTimer = false
+  const onExternalAbort = () => controller.abort(input.signal?.reason)
+  if (input.signal?.aborted) {
+    return { exitCode: null, timedOut: false, stdout: "", stderr: "HTTP hook aborted" }
+  }
+  input.signal?.addEventListener("abort", onExternalAbort, { once: true })
+  const timer = setTimeout(() => {
+    timedOutByTimer = true
+    controller.abort()
+  }, timeoutMs)
   timer.unref?.()
   try {
     const response = await fetch(url, {
@@ -462,15 +476,15 @@ async function executeHttpHook(input: {
     }
     return { exitCode: 0, timedOut: false, stdout: text, stderr: "" }
   } catch (error) {
-    const timedOut = controller.signal.aborted
     return {
-      exitCode: timedOut ? null : 1,
-      timedOut,
+      exitCode: timedOutByTimer || input.signal?.aborted ? null : 1,
+      timedOut: timedOutByTimer,
       stdout: "",
       stderr: error instanceof Error ? error.message : String(error),
     }
   } finally {
     clearTimeout(timer)
+    input.signal?.removeEventListener("abort", onExternalAbort)
   }
 }
 
@@ -480,10 +494,14 @@ async function executeHookCommand(input: {
   payload: Record<string, unknown>
   projectDir?: string
   sessionID?: string
+  signal?: AbortSignal
 }): Promise<HookExecutionResult> {
   const kind = input.entry.type ?? (input.entry.url && !input.entry.command ? "http" : "command")
   if (kind === "http") {
-    return executeHttpHook({ entry: input.entry, event: input.event, payload: input.payload })
+    return executeHttpHook({ entry: input.entry, event: input.event, payload: input.payload, signal: input.signal })
+  }
+  if (input.signal?.aborted) {
+    return { exitCode: null, timedOut: false, stdout: "", stderr: "Command hook aborted" }
   }
 
   const timeoutMs = Math.min(input.entry.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
@@ -545,6 +563,14 @@ async function executeHookCommand(input: {
   }
 
   let settled = false
+  const onExternalAbort = () => {
+    void child.terminate().catch(() => undefined)
+  }
+  if (input.signal?.aborted) {
+    onExternalAbort()
+  } else {
+    input.signal?.addEventListener("abort", onExternalAbort, { once: true })
+  }
   const timer = setTimeout(() => {
     timedOut = true
     void child.terminate().catch(() => undefined)
@@ -580,13 +606,14 @@ async function executeHookCommand(input: {
     ])
     settled = true
     return {
-      exitCode: timedOut ? null : exitCode,
+      exitCode: timedOut || input.signal?.aborted ? null : exitCode,
       timedOut,
       stdout: stdout.trim(),
       stderr: stderr.trim(),
     }
   } finally {
     clearTimeout(timer)
+    input.signal?.removeEventListener("abort", onExternalAbort)
     if (!settled) {
       await child.terminate().catch(() => undefined)
     }
@@ -683,6 +710,18 @@ const TOOL_MATCHED_EVENTS = new Set<DeclarativeHookEvent>([
   "PostToolUse",
   "PostToolUseFailure",
   "PermissionRequest",
+])
+
+// Only pre-execution / gate lifecycle events can reject an action cleanly.
+// Post-execution observation hooks run after side effects have already occurred,
+// so exit code 2 / deny decisions are recorded as visible feedback instead of
+// erasing completed tool outcomes.
+const BLOCKABLE_HOOK_EVENTS = new Set<DeclarativeHookEvent>([
+  "PreToolUse",
+  "UserPromptSubmit",
+  "PermissionRequest",
+  "Stop",
+  "PreCompact",
 ])
 
 export interface HookDispatchResult {
@@ -790,23 +829,63 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       !Array.isArray(out.stopControl)
         ? (out.stopControl as StopHookControlOutput)
         : undefined
-    const handleHookBlock = (reason: string): "recorded" | "throw" => {
+    const appendFeedback = (text: string) => {
+      const formatted = `<hook-feedback hook="${escapeHtml(hookName)}">\n${text}\n</hook-feedback>`
+      collectedFeedback.push(formatted)
+      if ((event === "PostToolUse" || event === "PostToolUseFailure") && typeof out.output === "string") {
+        out.output = `${out.output}\n\n${formatted}`
+      } else if (event === "PreCompact" && Array.isArray(out.context)) {
+        ;(out.context as string[]).push(formatted)
+      } else if (Array.isArray(out.feedback)) {
+        ;(out.feedback as string[]).push(formatted)
+      }
+    }
+
+    const handleHookBlock = (reason: string): "recorded" | "observed" | "throw" => {
       if (stopControl) {
         stopControl.blocked = true
         stopControl.hookName = hookName
         stopControl.reason = reason
         return "recorded"
       }
+      if (!BLOCKABLE_HOOK_EVENTS.has(event)) {
+        log.warn("post-execution declarative hook returned block/deny; preserving completed outcome as feedback", {
+          event,
+          hookName,
+          source,
+          reason: reason.slice(0, 500),
+        })
+        appendFeedback(reason)
+        return "observed"
+      }
       throw new DeclarativeHookBlockedError(event, hookName, reason)
     }
 
     if (entry.async === true) {
-      void executeHookCommand({
+      let reservation: ReturnType<typeof RuntimeExecutionSettlement.reserve>
+      try {
+        reservation = RuntimeExecutionSettlement.reserve(
+          "declarative_hook_async",
+          `declarative-hook:${event}:${hookName}`,
+        )
+      } catch (err) {
+        if (err instanceof RuntimeExecutionAdmissionClosedError) {
+          log.info("skipping async declarative hook during runtime shutdown settlement", {
+            event,
+            hookName,
+            source,
+          })
+          continue
+        }
+        throw err
+      }
+      const asyncRun = executeHookCommand({
         entry,
         event,
         payload,
         projectDir: input.projectDir,
         sessionID,
+        signal: reservation.signal,
       }).catch((err) => {
         log.warn("async declarative hook failed", {
           event,
@@ -815,6 +894,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
           error: err instanceof Error ? err.message : String(err),
         })
       })
+      reservation.settleWith(asyncRun)
       continue
     }
 
@@ -834,18 +914,17 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
         timeoutMs: entry.timeout_ms ?? DEFAULT_TIMEOUT_MS,
       })
       if (entry.fail_closed) {
-        if (handleHookBlock(`Hook timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`) === "recorded") {
-          break
-        }
+        const action = handleHookBlock(`Hook timed out after ${entry.timeout_ms ?? DEFAULT_TIMEOUT_MS}ms`)
+        if (action === "recorded") break
       }
       continue
     }
 
     if (result.exitCode === 2) {
       const reason = result.stderr || result.stdout || "Blocked by declarative hook (exit code 2)"
-      if (handleHookBlock(reason) === "recorded") {
-        break
-      }
+      const action = handleHookBlock(reason)
+      if (action === "recorded") break
+      if (action === "observed") continue
     }
 
     if (result.exitCode !== 0) {
@@ -858,9 +937,8 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
       })
       if (entry.fail_closed) {
         const reason = result.stderr || result.stdout || `Hook exited with code ${result.exitCode}`
-        if (handleHookBlock(reason) === "recorded") {
-          break
-        }
+        const action = handleHookBlock(reason)
+        if (action === "recorded") break
       }
       continue
     }
@@ -868,9 +946,9 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
     const parsed = parseJsonHookDecision(result.stdout)
     if (parsed?.decision === "block" || parsed?.decision === "deny") {
       const reason = parsed.reason ?? `Blocked by declarative hook JSON decision (${parsed.decision})`
-      if (handleHookBlock(reason) === "recorded") {
-        break
-      }
+      const action = handleHookBlock(reason)
+      if (action === "recorded") break
+      if (action === "observed") continue
     }
 
     if (event === "PreToolUse" && parsed?.updatedInput) {
@@ -884,16 +962,7 @@ async function dispatchPluginLifecycle(input: DeclarativeHookDispatchInput): Pro
 
     const feedback = parsed?.feedback ?? (parsed ? undefined : result.stdout)
     if (!feedback) continue
-    const formatted = `<hook-feedback hook="${escapeHtml(hookName)}">\n${feedback}\n</hook-feedback>`
-    collectedFeedback.push(formatted)
-
-    if ((event === "PostToolUse" || event === "PostToolUseFailure") && typeof out.output === "string") {
-      out.output = `${out.output}\n\n${formatted}`
-    } else if (event === "PreCompact" && Array.isArray(out.context)) {
-      ;(out.context as string[]).push(formatted)
-    } else if (Array.isArray(out.feedback)) {
-      ;(out.feedback as string[]).push(formatted)
-    }
+    appendFeedback(feedback)
   }
 
   return {

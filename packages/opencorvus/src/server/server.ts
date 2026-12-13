@@ -271,6 +271,7 @@ export namespace Server {
         "session_wake_loop",
         "task_cancellation",
         "detached_dispatch_pipeline",
+        "declarative_hook_async",
         "database_checkpoint",
       ])
       runtimeExecutionGate.requestCancellation(
@@ -280,6 +281,7 @@ export namespace Server {
           "scheduler_automation_fire",
           "session_wake_loop",
           "detached_dispatch_pipeline",
+          "declarative_hook_async",
           "protocol_publication",
           "database_checkpoint",
         ],
@@ -348,6 +350,7 @@ export namespace Server {
           "session_wake_loop",
           "task_cancellation",
           "detached_dispatch_pipeline",
+          "declarative_hook_async",
           "database_checkpoint",
         ],
         settlementInactivityTimeoutMilliseconds,
