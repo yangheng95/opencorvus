@@ -15,7 +15,7 @@ export const ComputerSessionTool = Tool.define<typeof ComputerSessionParamsSchem
     parameters: ComputerSessionParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
-      return getComputerUseService().session(ctx.sessionID, params, { config: initCtx?.config })
+      return getComputerUseService().session(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
     },
   }),
 )
@@ -28,7 +28,7 @@ export const ComputerDiscoverTool = Tool.define<typeof ComputerDiscoverParamsSch
     parameters: ComputerDiscoverParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
-      return getComputerUseService().discover(ctx.sessionID, params, { config: initCtx?.config })
+      return getComputerUseService().discover(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
     },
   }),
 )

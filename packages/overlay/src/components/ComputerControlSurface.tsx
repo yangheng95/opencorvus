@@ -1,11 +1,11 @@
-import { createResource, createSignal, onCleanup, Show } from "solid-js"
+import { createMemo, createRoot, createResource, createSignal, onCleanup, Show } from "solid-js"
 import {
   getComputerOwnership,
   returnComputerControl,
   takeOverComputer,
   type ComputerIdentity,
-  type ComputerOwnership,
 } from "../services/computer"
+import { captureApiAuthority } from "../services/api-state"
 import { listenCompletedConversationTools } from "../services/subagent-conversation"
 import { t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
@@ -15,36 +15,76 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function ComputerControlSurface(props: ComputerIdentity) {
-  const identity = () => ({
-    sessionID: props.sessionID,
-    ...(props.computerID ? { computerID: props.computerID } : {}),
-    ...(props.displayID ? { displayID: props.displayID } : {}),
-  })
-  const [status, { mutate, refetch }] = createResource(identity, getComputerOwnership)
+function createControl(identity: ComputerIdentity) {
+  const [status, { mutate, refetch }] = createResource(() => getComputerOwnership(identity))
   const ownership = () => (status.error ? undefined : status())
   const [operation, setOperation] = createSignal<"takeover" | "return">()
   const [operationError, setOperationError] = createSignal("")
+  let refreshPending = false
 
   onCleanup(
-    listenCompletedConversationTools(() => props.sessionID, (tool) => {
+    listenCompletedConversationTools(() => identity.sessionID, (tool) => {
       if (tool !== "computer_session" && tool !== "computer_observe" && tool !== "computer_act") return
-      if (ownership() !== null) void refetch()
+      if (operation()) refreshPending = true
+      else if (ownership() !== null) void refetch()
     }),
   )
 
-  async function run(kind: "takeover" | "return", action: () => Promise<ComputerOwnership | null>) {
+  async function run(kind: "takeover" | "return") {
+    if (operation() || status.loading || !ownership()) return
     setOperation(kind)
     setOperationError("")
     try {
-      const result = await action()
+      const result = await (kind === "takeover" ? takeOverComputer(identity) : returnComputerControl(identity))
       mutate(result)
     } catch (error) {
       setOperationError(message(error))
     } finally {
       setOperation()
+      if (refreshPending) {
+        refreshPending = false
+        void refetch()
+      }
     }
   }
+
+  function refresh() {
+    setOperationError("")
+    void refetch()
+  }
+  return { ownership, status, operation, operationError, run, refresh }
+}
+
+// Attach, status and escalation can all have visible cards for the same native
+// session. Only mounted cards retain its state and completion subscription.
+type SharedControl = ReturnType<typeof createControl> & { viewers: number; dispose: () => void }
+const controls = new Map<string, SharedControl>()
+
+function retainControl(identity: ComputerIdentity): SharedControl {
+  const key = JSON.stringify([captureApiAuthority().revision, identity.sessionID, identity.computerID, identity.displayID])
+  let control = controls.get(key)
+  if (!control) {
+    control = createRoot((dispose) => ({ ...createControl(identity), viewers: 0, dispose }))
+    controls.set(key, control)
+  }
+  const shared = control
+  shared.viewers++
+  onCleanup(() => {
+    if (--shared.viewers === 0) {
+      controls.delete(key)
+      shared.dispose()
+    }
+  })
+  return shared
+}
+
+export function ComputerControlSurface(props: ComputerIdentity) {
+  const control = createMemo(() => retainControl({
+    sessionID: props.sessionID,
+    computerID: props.computerID,
+    displayID: props.displayID,
+  }))
+  const ownership = () => control().ownership()
 
   const effectiveScopeLabel = () => {
     const scope = ownership()?.effectiveScope
@@ -90,9 +130,9 @@ export function ComputerControlSurface(props: ComputerIdentity) {
         <div class="computer-control-surface__status" data-owner={ownership()?.ownership}>
           <span class="computer-control-surface__status-dot" aria-hidden="true" />
           <span>
-            {status.error
+            {control().status.error
               ? t("computer.control.unavailable")
-              : status.loading
+              : control().status.loading
                 ? t("computer.control.loading")
                 : ownership()?.ownership === "human"
                   ? t("computer.control.human_owned")
@@ -115,10 +155,10 @@ export function ComputerControlSurface(props: ComputerIdentity) {
                 variant="solid"
                 size="sm"
                 tone="accent"
-                disabled={Boolean(operation()) || status.loading || !ownership()}
-                onClick={() => run("takeover", () => takeOverComputer(identity()))}
+                disabled={Boolean(control().operation()) || control().status.loading || !ownership()}
+                onClick={() => control().run("takeover")}
               >
-                {operation() === "takeover" ? t("computer.control.switching") : t("computer.control.takeover")}
+                {control().operation() === "takeover" ? t("computer.control.switching") : t("computer.control.takeover")}
               </Button>
             }
           >
@@ -127,10 +167,10 @@ export function ComputerControlSurface(props: ComputerIdentity) {
               variant="solid"
               size="sm"
               tone="accent"
-              disabled={Boolean(operation()) || status.loading || !ownership()}
-              onClick={() => run("return", () => returnComputerControl(identity()))}
+              disabled={Boolean(control().operation()) || control().status.loading || !ownership()}
+              onClick={() => control().run("return")}
             >
-              {operation() === "return" ? t("computer.control.switching") : t("computer.control.return")}
+              {control().operation() === "return" ? t("computer.control.switching") : t("computer.control.return")}
             </Button>
           </Show>
           <Button
@@ -138,18 +178,15 @@ export function ComputerControlSurface(props: ComputerIdentity) {
             variant="outline"
             size="sm"
             tone="neutral"
-            disabled={status.loading || Boolean(operation())}
-            onClick={() => {
-              setOperationError("")
-              void refetch()
-            }}
+            disabled={control().status.loading || Boolean(control().operation())}
+            onClick={() => control().refresh()}
           >
             {t("common.refresh")}
           </Button>
         </div>
-        <Show when={operationError()}>
+        <Show when={control().operationError()}>
           <div class="computer-control-surface__error" role="status">
-            {operationError()}
+            {control().operationError()}
           </div>
         </Show>
         <Show when={ownership()?.ownership === "agent" && ownership()?.freshObservationRequired}>

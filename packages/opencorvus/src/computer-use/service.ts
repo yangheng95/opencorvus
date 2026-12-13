@@ -129,11 +129,57 @@ async function persistPng(base64: string, label: string): Promise<{
   }
 }
 
+// The conversation owns its only published session and the native operations
+// that must settle before that owner or its project can be released.
+interface ComputerOwner {
+  controller: AbortController
+  operations: Map<Promise<unknown>, string | undefined>
+  session?: ComputerSessionEntry
+  closing?: Promise<void>
+}
+
 export class ComputerUseService {
-  private readonly sessions = new Map<string, ComputerSessionEntry>()
-  private readonly ownerToSession = new Map<string, string>()
+  private readonly owners = new Map<string, ComputerOwner>()
+  private readonly sessionLocks = new Map<string, Promise<unknown>>()
+  private shutdown?: Promise<void>
 
   constructor(private readonly backend: ComputerBackend = new NativeCuaComputerBackend()) {}
+
+  private async run<T>(
+    ownerID: string,
+    caller: AbortSignal | undefined,
+    execute: (owner: ComputerOwner, signal: AbortSignal) => Promise<T>,
+    targetSessionID?: string,
+  ): Promise<T> {
+    if (this.shutdown) throw new ComputerUseError("COMPUTER_RUN_REVOKED", "Computer service disposed.")
+    caller?.throwIfAborted()
+    let owner = this.owners.get(ownerID)
+    if (!owner) {
+      owner = { controller: new AbortController(), operations: new Map() }
+      this.owners.set(ownerID, owner)
+    }
+    const lifetime = owner.controller.signal
+    lifetime.throwIfAborted()
+    const signal = caller ? AbortSignal.any([lifetime, caller]) : lifetime
+    const operation = execute(owner, signal)
+    owner.operations.set(operation, targetSessionID)
+    try {
+      return await operation
+    } finally {
+      owner.operations.delete(operation)
+      if (!owner.session && !owner.closing && !owner.operations.size) this.owners.delete(ownerID)
+    }
+  }
+
+  private async end(owner: ComputerOwner, entry: ComputerSessionEntry, reason: string): Promise<void> {
+    owner.session = undefined
+    this.revoke(entry, reason)
+    // The native driver cannot retract a dispatched call. Let it finish before
+    // releasing its session, independently of operations on other desktops.
+    const running = [...owner.operations].filter(([, target]) => target === entry.sessionId)
+    await Promise.allSettled(running.map(([job]) => job))
+    await this.backend.endSession(entry.sessionId)
+  }
 
   private assertEnabled(config: ComputerUseConfig): void {
     if (!config.enabled) {
@@ -142,8 +188,8 @@ export class ComputerUseService {
   }
 
   private requireSession(ownerSessionID: string, sessionId: string): ComputerSessionEntry {
-    const entry = this.sessions.get(sessionId)
-    if (!entry || entry.ownerSessionID !== ownerSessionID) {
+    const entry = this.owners.get(ownerSessionID)?.session
+    if (!entry || entry.sessionId !== sessionId) {
       throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND", `Computer session ${JSON.stringify(sessionId)} not found.`, {
         sessionId,
       })
@@ -234,133 +280,134 @@ export class ComputerUseService {
   async session(
     ownerSessionID: string,
     input: ComputerSessionParams,
-    options?: { config?: Config.Info },
+    options?: { config?: Config.Info; signal?: AbortSignal },
   ): Promise<ComputerToolResult> {
     const params = ComputerSessionParamsSchema.parse(input)
-    const config = await resolveComputerConfig(options?.config)
-    this.assertEnabled(config)
+    const original = this.owners.get(ownerSessionID)?.session
+    const sessionID = params.session_id ?? original?.sessionId
+    const caller = params.action === "escalate_desktop" && original
+      ? this.operationSignal(original, options?.signal)
+      : options?.signal
+    return this.run(ownerSessionID, caller, (owner, signal) =>
+      withKeyedLock(this.sessionLocks, ownerSessionID, async () => {
+        const config = await resolveComputerConfig(options?.config)
+        this.assertEnabled(config)
+        signal.throwIfAborted()
 
-    if (params.action === "health") {
-      const report = await this.backend.healthReport()
-      return {
-        title: "Computer driver health report",
-        output: JSON.stringify(report, null, 2),
-        metadata: { computer: { health: report } },
-      }
-    }
-
-    if (params.action === "attach") {
-      const existingId = this.ownerToSession.get(ownerSessionID)
-      if (existingId && this.sessions.has(existingId)) {
-        const existing = this.sessions.get(existingId)!
-        this.assertAgentOwned(existing)
-        return {
-          title: `Computer session attached (${existing.effectiveScope})`,
-          output: JSON.stringify(
-            { ...this.toStatus(existing), instructions: builtinGuidance("computer-use") },
-            null,
-            2,
-          ),
-          metadata: { computer: this.toStatus(existing) },
+        if (params.action === "health") {
+          const report = await this.backend.healthReport()
+          return {
+            title: "Computer driver health report",
+            output: JSON.stringify(report, null, 2),
+            metadata: { computer: { health: report } },
+          }
         }
-      }
 
-      const captureScope = params.capture_scope ?? config.default_capture_scope
-      const agentCursor = params.agent_cursor ?? config.agent_cursor
-      const sessionId = `cs_${randomUUID().slice(0, 10)}`
-      const started = await this.backend.startSession({
-        sessionId,
-        captureScope,
-        agentCursor,
-      })
-      const entry: ComputerSessionEntry = {
-        sessionId,
-        ownerSessionID,
-        captureScope,
-        effectiveScope: started.effectiveScope,
-        desktopUnlocked: started.desktopUnlocked,
-        driverVersion: started.driverVersion,
-        ownership: "agent",
-        abortController: new AbortController(),
-        latestWindowSnapshots: new Map(),
-        freshObservationRequired: true,
-      }
-      this.sessions.set(sessionId, entry)
-      this.ownerToSession.set(ownerSessionID, sessionId)
-      this.recordOwnershipEvent(entry)
+        if (params.action === "attach") {
+          let entry = owner.session
+          if (!entry) {
+            const captureScope = params.capture_scope ?? config.default_capture_scope
+            const sessionId = `cs_${randomUUID().slice(0, 10)}`
+            const started = await this.backend.startSession({
+              sessionId,
+              captureScope,
+              agentCursor: params.agent_cursor ?? config.agent_cursor,
+            })
+            if (signal.aborted) {
+              await this.backend.endSession(sessionId)
+              signal.throwIfAborted()
+            }
+            entry = {
+              sessionId,
+              ownerSessionID,
+              captureScope,
+              effectiveScope: started.effectiveScope,
+              desktopUnlocked: started.desktopUnlocked,
+              driverVersion: started.driverVersion,
+              ownership: "agent",
+              abortController: new AbortController(),
+              latestWindowSnapshots: new Map(),
+              freshObservationRequired: true,
+            }
+            owner.session = entry
+            this.recordOwnershipEvent(entry)
+          }
+          this.assertAgentOwned(entry)
+          const status = this.toStatus(entry)
+          return {
+            title: `Computer session attached (${entry.effectiveScope})`,
+            output: JSON.stringify({ ...status, instructions: builtinGuidance("computer-use") }, null, 2),
+            metadata: { computer: status },
+          }
+        }
 
-      return {
-        title: `Computer session attached (${entry.effectiveScope})`,
-        output: JSON.stringify(
-          {
-            ...this.toStatus(entry),
-            instructions: builtinGuidance("computer-use"),
-          },
-          null,
-          2,
-        ),
-        metadata: { computer: this.toStatus(entry) },
-      }
-    }
+        const id = sessionID ?? owner.session?.sessionId
+        if (!id) {
+          throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND", "No active Computer session for this conversation.")
+        }
+        const entry = this.requireSession(ownerSessionID, id)
+        if (params.action === "status") {
+          const status = this.toStatus(entry)
+          return {
+            title: `Computer session status (${status.ownership})`,
+            output: JSON.stringify(status, null, 2),
+            metadata: { computer: status },
+          }
+        }
 
-    const resolvedSessionId = params.session_id ?? this.ownerToSession.get(ownerSessionID)
-    if (!resolvedSessionId) {
-      throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND", "No active Computer session for this conversation.")
-    }
-    const entry = this.requireSession(ownerSessionID, resolvedSessionId)
+        if (params.action === "escalate_desktop") {
+          const control = this.operationSignal(entry, signal)
+          if (!params.reason) {
+            throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "escalate_desktop requires an explicit `reason`.")
+          }
+          const escalated = await this.backend.escalateSession({
+            sessionId: entry.sessionId,
+            reason: params.reason,
+            detail: params.detail,
+          })
+          // An escalation already accepted by the driver changes its actual
+          // scope even if control was handed off while the request was in flight.
+          if (owner.session === entry) {
+            entry.effectiveScope = escalated.effectiveScope
+            entry.desktopUnlocked = escalated.desktopUnlocked
+            this.recordOwnershipEvent(entry)
+          }
+          control.throwIfAborted()
+          const status = this.toStatus(entry)
+          return {
+            title: "Computer session escalated to desktop scope",
+            output: JSON.stringify(status, null, 2),
+            metadata: { computer: status },
+          }
+        }
 
-    if (params.action === "status") {
-      const status = this.toStatus(entry)
-      return {
-        title: `Computer session status (${status.ownership})`,
-        output: JSON.stringify(status, null, 2),
-        metadata: { computer: status },
-      }
-    }
-
-    if (params.action === "escalate_desktop") {
-      this.assertAgentOwned(entry)
-      if (!params.reason) {
-        throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "escalate_desktop requires an explicit `reason`.")
-      }
-      const escalated = await this.backend.escalateSession({
-        sessionId: entry.sessionId,
-        reason: params.reason,
-        detail: params.detail,
-      })
-      entry.effectiveScope = escalated.effectiveScope
-      entry.desktopUnlocked = escalated.desktopUnlocked
-      this.recordOwnershipEvent(entry)
-      const status = this.toStatus(entry)
-      return {
-        title: "Computer session escalated to desktop scope",
-        output: JSON.stringify(status, null, 2),
-        metadata: { computer: status },
-      }
-    }
-
-    // destroy
-    this.revoke(entry, "Computer session destroyed.")
-    await this.backend.endSession(entry.sessionId)
-    this.sessions.delete(entry.sessionId)
-    if (this.ownerToSession.get(ownerSessionID) === entry.sessionId) {
-      this.ownerToSession.delete(ownerSessionID)
-    }
-    return {
-      title: "Computer session destroyed",
-      output: JSON.stringify({ session_id: entry.sessionId, destroyed: true }, null, 2),
-      metadata: { computer: { sessionId: entry.sessionId, destroyed: true } },
-    }
+        await this.end(owner, entry, "Computer session destroyed.")
+        return {
+          title: "Computer session destroyed",
+          output: JSON.stringify({ session_id: entry.sessionId, destroyed: true }, null, 2),
+          metadata: { computer: { sessionId: entry.sessionId, destroyed: true } },
+        }
+      }, undefined, signal),
+    )
   }
 
   async discover(
-    _ownerSessionID: string,
+    ownerSessionID: string,
     input: ComputerDiscoverParams,
-    options?: { config?: Config.Info },
+    options?: { config?: Config.Info; signal?: AbortSignal },
   ): Promise<ComputerToolResult> {
     const params = ComputerDiscoverParamsSchema.parse(input)
-    const config = await resolveComputerConfig(options?.config)
-    this.assertEnabled(config)
+    return this.run(ownerSessionID, options?.signal, async (_, signal) => {
+      const config = await resolveComputerConfig(options?.config)
+      this.assertEnabled(config)
+      signal.throwIfAborted()
+      const result = await this.discoverTargets(params, config)
+      signal.throwIfAborted()
+      return result
+    })
+  }
+
+  private async discoverTargets(params: ComputerDiscoverParams, config: ComputerUseConfig): Promise<ComputerToolResult> {
 
     if (params.action === "list_windows") {
       const rawWindows = await this.backend.listWindows({
@@ -417,11 +464,11 @@ export class ComputerUseService {
   ): Promise<ComputerToolResult> {
     const params = ComputerObserveParamsSchema.parse(input)
     const entry = this.requireSession(ownerSessionID, params.session_id)
-    const signal = this.operationSignal(entry, options?.signal)
+    const control = this.operationSignal(entry, options?.signal)
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
 
-    return withKeyedLock(desktopLock, "physical-desktop", async () => {
+    return this.run(ownerSessionID, control, (_, signal) => withKeyedLock(desktopLock, "physical-desktop", async () => {
       if (params.mode === "desktop") {
         if (!entry.desktopUnlocked) {
           throw new ComputerUseError(
@@ -609,7 +656,7 @@ export class ComputerUseService {
           : {}),
         metadata: { computer: { ...this.toStatus(entry), snapshotId, occlusion } },
       }
-    }, undefined, signal)
+    }, undefined, signal), entry.sessionId)
   }
 
   async act(
@@ -619,11 +666,11 @@ export class ComputerUseService {
   ): Promise<ComputerToolResult> {
     const params = ComputerActParamsSchema.parse(input)
     const entry = this.requireSession(ownerSessionID, params.session_id)
-    const signal = this.operationSignal(entry, options?.signal)
+    const control = this.operationSignal(entry, options?.signal)
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
 
-    return withKeyedLock(desktopLock, "physical-desktop", async () => {
+    return this.run(ownerSessionID, control, (_, signal) => withKeyedLock(desktopLock, "physical-desktop", async () => {
       const hasDesktopAction = params.actions.some(
         (action) => "scope" in action && action.scope === "desktop",
       )
@@ -832,29 +879,25 @@ export class ComputerUseService {
           },
         },
       }
-    }, undefined, signal)
+    }, undefined, signal), entry.sessionId)
   }
 
   private resolveEntry(sessionOrOwnerID: string, computerID?: string): ComputerSessionEntry {
-    if (computerID) {
-      const current = this.ownerToSession.get(sessionOrOwnerID)
-      if (!current) {
-        throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND", "The computer session has ended.")
-      }
-      if (current !== computerID) {
-        throw new ComputerUseError("COMPUTER_SESSION_IDENTITY_MISMATCH", "The computer session has been replaced.")
-      }
-      return this.requireSession(sessionOrOwnerID, computerID)
+    const current = this.owners.get(sessionOrOwnerID)?.session
+    if (computerID && current && current.sessionId !== computerID) {
+      throw new ComputerUseError("COMPUTER_SESSION_IDENTITY_MISMATCH", "The computer session has been replaced.")
     }
-    const direct = this.sessions.get(sessionOrOwnerID)
-    if (direct) return direct
-    const mapped = this.ownerToSession.get(sessionOrOwnerID)
-    if (mapped && this.sessions.has(mapped)) return this.sessions.get(mapped)!
+    if (current) return current
+    if (!computerID) {
+      for (const owner of this.owners.values()) {
+        if (owner.session?.sessionId === sessionOrOwnerID) return owner.session
+      }
+    }
     throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND", `No active Computer session for ${sessionOrOwnerID}.`)
   }
 
   listStatuses(): ComputerOwnershipStatus[] {
-    return [...this.sessions.values()].map((entry) => this.toStatus(entry))
+    return [...this.owners.values()].flatMap(({ session }) => session ? [this.toStatus(session)] : [])
   }
 
   // Host / Overlay ownership routes
@@ -883,25 +926,30 @@ export class ComputerUseService {
   }
 
   async disposeConversation(ownerSessionID: string): Promise<void> {
-    const id = this.ownerToSession.get(ownerSessionID)
-    if (!id) return
-    this.ownerToSession.delete(ownerSessionID)
-    const entry = this.sessions.get(id)
-    this.sessions.delete(id)
-    if (!entry) return
-    this.revoke(entry, "Computer conversation disposed.")
-    await this.backend.endSession(entry.sessionId).catch(() => {})
+    const owner = this.owners.get(ownerSessionID)
+    if (!owner) return
+    if (owner.closing) return owner.closing
+    const reason = "Computer conversation disposed."
+    const entry = owner.session
+    owner.session = undefined
+    owner.controller.abort(new ComputerUseError("COMPUTER_RUN_REVOKED", reason))
+    if (entry) this.revoke(entry, reason)
+    owner.closing = Promise.allSettled(owner.operations.keys()).then(async () => {
+      if (entry) await this.backend.endSession(entry.sessionId)
+    }).finally(() => this.owners.delete(ownerSessionID))
+    return owner.closing
   }
 
-  async disposeAll(): Promise<void> {
-    const entries = [...this.sessions.values()]
-    this.sessions.clear()
-    this.ownerToSession.clear()
-    for (const entry of entries) this.revoke(entry, "Computer service disposed.")
-    for (const entry of entries) {
-      await this.backend.endSession(entry.sessionId).catch(() => {})
-    }
+  disposeAll(): Promise<void> {
+    this.shutdown ??= this.releaseDriver()
+    return this.shutdown
+  }
+
+  private async releaseDriver(): Promise<void> {
+    const results = await Promise.allSettled([...this.owners.keys()].map((owner) => this.disposeConversation(owner)))
     await this.backend.dispose()
+    const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason)
+    if (errors.length) throw new AggregateError(errors, "Failed to end computer sessions")
   }
 }
 

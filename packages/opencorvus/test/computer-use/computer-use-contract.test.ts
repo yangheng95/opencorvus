@@ -181,6 +181,177 @@ describe("Desktop execution lifetime", () => {
     }
   }
 
+  test("concurrent attaches share the native session and a takeover covers both receipts", async () => {
+    const { backend } = createMockBackend([])
+    const service = new ComputerUseService(backend)
+    const started: string[] = []
+    const start = backend.startSession
+    backend.startSession = async (input) => {
+      started.push(input.sessionId)
+      return start(input)
+    }
+    const results = await Promise.all(Array.from({ length: 6 }, () => service.session(owner, { action: "attach" }, options)))
+    const id = JSON.parse(results[0]!.output).sessionId
+    expect(started).toEqual([id])
+    expect(results.map((result) => JSON.parse(result.output).sessionId)).toEqual(Array(6).fill(id))
+    await service.takeover(owner, id)
+    expect(service.listStatuses()).toMatchObject([{ sessionId: id, ownership: "human" }])
+    for (const result of results) {
+      const session_id = JSON.parse(result.output).sessionId
+      const status = await service.session(owner, { action: "status", session_id }, options)
+      expect(JSON.parse(status.output)).toMatchObject({ sessionId: id, ownership: "human" })
+    }
+    await service.disposeAll()
+  })
+
+  test("disposal revokes an opening session and its waiters while a different owner can attach", async () => {
+    const { backend } = createMockBackend([])
+    const service = new ComputerUseService(backend)
+    const start = backend.startSession
+    const pending = holdNext(start)
+    const ended: string[] = []
+    backend.startSession = pending.run
+    backend.endSession = async (id) => { ended.push(id) }
+    const attaching = service.session(owner, { action: "attach" }, options)
+    await pending.entered
+    backend.startSession = start
+    const waiting = service.session(owner, { action: "attach" }, options)
+    const settled = Promise.allSettled([attaching, waiting])
+    const disposing = service.disposeConversation(owner)
+    const other = await service.session("other", { action: "attach" }, options)
+    pending.release()
+    await disposing
+    expect(await settled).toMatchObject([
+      { status: "rejected", reason: { code: "COMPUTER_RUN_REVOKED" } },
+      { status: "rejected", reason: { code: "COMPUTER_RUN_REVOKED" } },
+    ])
+    expect(ended).toEqual([expect.stringMatching(/^cs_/)])
+    expect(service.listStatuses()).toMatchObject([{ ownerSessionID: "other", sessionId: JSON.parse(other.output).sessionId }])
+    await service.disposeAll()
+  })
+
+  test("project shutdown drains a late attach before releasing the driver", async () => {
+    const { backend } = createMockBackend([])
+    const service = new ComputerUseService(backend)
+    const order: string[] = []
+    const pending = holdNext(backend.startSession)
+    backend.startSession = pending.run
+    backend.endSession = async () => { order.push("end") }
+    backend.dispose = async () => { order.push("dispose") }
+    const attaching = service.session(owner, { action: "attach" }, options)
+    const settled = Promise.allSettled([attaching])
+    await pending.entered
+    const disposal = service.disposeAll()
+    pending.release()
+    await disposal
+    expect(await settled).toMatchObject([{ status: "rejected", reason: { code: "COMPUTER_RUN_REVOKED" } }])
+    expect(order).toEqual(["end", "dispose"])
+    await expect(service.session(owner, { action: "attach" }, options)).rejects.toMatchObject({ code: "COMPUTER_RUN_REVOKED" })
+  })
+
+  test("a cancelled attach releases the returned session and the next request starts cleanly", async () => {
+    const { backend } = createMockBackend([])
+    const service = new ComputerUseService(backend)
+    const started: string[] = []
+    const ended: string[] = []
+    const start = backend.startSession
+    const pending = holdNext(start)
+    backend.endSession = async (id) => { ended.push(id) }
+    backend.startSession = async (input) => {
+      started.push(input.sessionId)
+      return started.length === 1 ? pending.run(input) : start(input)
+    }
+    const controller = new AbortController()
+    const attaching = service.session(owner, { action: "attach" }, { ...options, signal: controller.signal })
+    await pending.entered
+    controller.abort(new Error("Task stopped"))
+    const retry = service.session(owner, { action: "attach" }, options)
+    pending.release()
+    await expect(attaching).rejects.toThrow("Task stopped")
+    const current = JSON.parse((await retry).output).sessionId
+    expect(ended).toEqual([started[0]])
+    expect(started).toEqual([ended[0], current])
+    expect(service.statusForConversation(owner).sessionId).toBe(current)
+    await service.disposeAll()
+  })
+
+  test("an attachment during destroy waits for a new usable identity", async () => {
+    const { service, request, backend } = await attached()
+    const paused = holdNext(backend.endSession)
+    backend.endSession = paused.run
+    const ending = service.session(owner, { action: "destroy", session_id: request.session_id }, options)
+    await paused.entered
+    const attaching = service.session(owner, { action: "attach" }, options)
+    await Promise.resolve()
+    paused.release()
+    await ending
+    const current = JSON.parse((await attaching).output).sessionId
+    expect(service.statusForConversation(owner, current)).toMatchObject({ sessionId: current, ownership: "agent" })
+    await expect(service.takeover(owner, request.session_id)).rejects.toMatchObject({ code: "COMPUTER_SESSION_IDENTITY_MISMATCH" })
+    await service.disposeAll()
+  })
+
+  test("a failed driver start releases the owner for the next attachment", async () => {
+    const { backend } = createMockBackend([])
+    const service = new ComputerUseService(backend)
+    const start = backend.startSession
+    backend.startSession = async () => {
+      backend.startSession = start
+      throw new Error("Native driver unavailable")
+    }
+    const attempts = await Promise.allSettled([
+      service.session(owner, { action: "attach" }, options),
+      service.session(owner, { action: "attach" }, options),
+    ])
+    const current = service.statusForConversation(owner)
+    expect(attempts).toMatchObject([
+      { status: "rejected", reason: { message: "Native driver unavailable" } },
+      { status: "fulfilled", value: { metadata: { computer: current } } },
+    ])
+    expect(service.listStatuses()).toEqual([current])
+    await service.disposeAll()
+  })
+
+  test("destroy waits for a dispatched action to settle before ending its native session", async () => {
+    const { service, request, backend } = await attached()
+    const order: string[] = []
+    const pause = holdNext(backend.executeAction)
+    backend.executeAction = async (input) => {
+      const detail = await pause.run(input)
+      order.push("dispatched")
+      return detail
+    }
+    backend.endSession = async () => { order.push("end") }
+    const acting = service.act(owner, { ...request, actions: [action, action] }, options)
+    await pause.entered
+    const destroy = service.session(owner, { action: "destroy" }, options)
+    await Promise.resolve()
+    pause.release()
+    const receipt = JSON.parse((await acting).output)
+    expect(receipt.completed_actions).toMatchObject([{ index: 0, kind: "set_value" }])
+    expect(receipt.failed_action).toMatchObject({ index: 1, code: "COMPUTER_RUN_REVOKED" })
+    expect(JSON.parse((await destroy).output)).toEqual({ session_id: request.session_id, destroyed: true })
+    expect(order).toEqual(["dispatched", "end"])
+    await service.disposeAll()
+  })
+
+  test("an accepted escalation reports the driver scope without reclaiming human control", async () => {
+    const { service, backend, request } = await attached()
+    const pause = holdNext(backend.escalateSession)
+    backend.escalateSession = pause.run
+    const pending = service.session(owner, {
+      action: "escalate_desktop", session_id: request.session_id, reason: "no_window_target",
+    }, options)
+    await pause.entered
+    await service.takeover(owner, request.session_id)
+    pause.release()
+    await expect(pending).rejects.toMatchObject({ code: "COMPUTER_RUN_REVOKED" })
+    expect(service.statusForConversation(owner)).toMatchObject({
+      ownership: "human", effectiveScope: "desktop", desktopUnlocked: true,
+    })
+    await service.disposeAll()
+  })
+
   function minimize(backend: ComputerBackend) {
     const list = backend.listWindows
     const read = backend.getWindowState

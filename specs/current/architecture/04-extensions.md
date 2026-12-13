@@ -1360,6 +1360,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
   - **敏感应用拒绝名单**：默认拦截密码管理器、系统认证/UAC 等敏感应用（`config.computer.app_denylist` / `app_allowlist`），返回 `COMPUTER_SENSITIVE_APP_DENIED`。
   - **Windows DPI 契约**：`src/computer-use/windows-dpi.ts` 在创建原生驱动前通过 Koffi 建立并验证 Per-Monitor V2 DPI 进程默认值。
   - 应用启动使用 `launch_app`。公开的 `app` 映射到驱动的 `name`，Windows 绝对路径使用 `path`，应用用户模型标识（Application User Model ID，AUMID）使用 `aumid`。独立参数数组按顺序传入 `additional_arguments`。点击使用驱动的 `click`，保留作用范围、按钮、次数和修饰键。单键使用 `press_key`，组合键使用 `hotkey`。
+  - **桌面会话生命周期**。同一项目内每个对话只拥有一个有效桌面会话。并发连接按对话串行，后续连接复用已发布的会话。按编号查询、默认查询和控制请求读取同一记录。销毁先撤销原会话，等待该会话已派发的动作和观察结算再结束驱动会话。对话释放中止排队请求并回收迟到的连接，项目释放在全部相关操作结算后关闭驱动。不同对话独立连接，物理桌面操作仍共用进程锁。
   - **人类接管与健康诊断**。Overlay 与 HTTP 路由 `GET /computer/health`、`POST /computer/{status,takeover,return}` 直连 `ComputerUseService`。控制卡绑定对话和桌面会话编号。会话已结束或已被替换时，原卡显示已结束，不能控制后续会话。接管和交还写入 `SessionEventLog`。
   - **取消与恢复**。观察和动作在排队前绑定当前桌面控制权与工具执行轮次，跨项目共用进程内物理桌面锁。接管或销毁撤销该轮等待者及未派发动作，交还不恢复旧请求。已派发动作保留真实回执，中途停止时 `failed_action` 指出首个未派发步骤并标明 `COMPUTER_RUN_REVOKED`。失效轮次的迟到回读不能发布新观察。交还后须重新观察目标窗口，旧引用返回 `STALE_OBSERVATION`。启动应用不依赖已有窗口。
   - **窗口观察的有效性**。遮挡比例按目标范围内前景窗口的矩形并集计算。最小化或不可见窗口仍可返回有效控件或截图。两者都不可用时，观察返回 `COMPUTER_TARGET_OCCLUDED`，先前的观察失效。已执行动作的回读错误通过 `observe_error` 单独报告，`completed_actions` 仍表示实际完成的步骤。
