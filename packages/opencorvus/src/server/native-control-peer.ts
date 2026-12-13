@@ -11,9 +11,15 @@ import { Instance } from "@/project/instance"
 import { Log } from "@/util/log"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionStatus } from "@/session/status"
 import { createInProcessRequest, IN_PROCESS_BASE_URL } from "./in-process-client"
 
 const Control = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("abort"), sessionID: z.string().min(1),
+    surface: z.enum(["session", "chat", "work"]),
+    clearInbox: z.boolean(), inputMessageID: z.string().min(1).nullable(),
+  }),
   z.strictObject({ kind: z.literal("list"), sessionID: z.string().min(1) }),
   z.strictObject({
     kind: z.literal("browser"), sessionID: z.string().min(1),
@@ -32,6 +38,7 @@ type Dispatch = (request: Request) => Response | Promise<Response>
 const HANDSHAKE_MS = 10_000
 const MAX_HEADER_BYTES = 16 * 1024
 const ownerHeader = "x-opencorvus-native-generation"
+const inputHeader = "x-opencorvus-interrupt-input"
 const log = Log.create({ service: "native-control-peer" })
 
 function address(occurrenceID: string) {
@@ -55,12 +62,20 @@ function proof(key: Buffer, challenge: string, owner: Authority, control: Contro
 function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
   const route = control.kind === "list" ? "browser/sessions"
     : control.kind === "browser" ? "browser/" + control.browserSessionID + "/" + control.action
-    : "computer/" + control.action
+    : control.kind === "computer" ? "computer/" + control.action
+    : (control.surface === "session" ? "" : "coding/" + control.surface + "/") +
+      "session/" + encodeURIComponent(control.sessionID) + "/abort"
   const url = new URL(route, IN_PROCESS_BASE_URL)
   url.searchParams.set("directory", owner.directory)
   const headers = new Headers({ [ownerHeader]: owner.generation })
   let body: string | undefined
-  if (control.kind === "computer") {
+  if (control.kind === "abort") {
+    headers.set(inputHeader, control.inputMessageID ?? "")
+    if (control.surface === "session") {
+      headers.set("content-type", "application/json")
+      body = JSON.stringify({ clearInbox: control.clearInbox })
+    }
+  } else if (control.kind === "computer") {
     headers.set("content-type", "application/json")
     const { sessionID, computerID, displayID } = control
     body = JSON.stringify({ sessionID, computerID, displayID })
@@ -68,7 +83,7 @@ function requestFor(control: Control, owner: Authority, signal: AbortSignal) {
     url.searchParams.set("sessionID", control.sessionID)
   }
   return createInProcessRequest(url, {
-    method: control.kind === "list" || control.action === "stream" ? "GET" : "POST",
+    method: control.kind === "list" || (control.kind === "browser" && control.action === "stream") ? "GET" : "POST",
     headers, body, signal,
   })
 }
@@ -219,7 +234,11 @@ function unavailable() {
   return Response.json({ success: false, data: { message }, error: [{ code: "NATIVE_CONTROL_UNAVAILABLE", message }] }, { status: 400 })
 }
 
-export async function nativeControlPeer(request: Request, control: Control) {
+export function sessionAbortPeer(request: Request, sessionID: string, surface: "session" | "chat" | "work", clearInbox = false) {
+  return nativeControlPeer(request, { kind: "abort", sessionID, surface, clearInbox, inputMessageID: null })
+}
+
+export function nativeControlPeer(request: Request, control: Control) {
   const generation = request.headers.get(ownerHeader)
   const owner = SessionPromptOwner.current(control.sessionID)
   const local = currentRuntimeProcessOccurrence()
@@ -229,16 +248,28 @@ export async function nativeControlPeer(request: Request, control: Control) {
   }
   if (owner.owner_occurrence_id === local.occurrenceID) {
     if (generation && generation !== owner.generation) return unavailable()
+    if (generation && control.kind === "abort") {
+      const expected = request.headers.get(inputHeader)
+      const current = SessionStatus.executionOccurrence(control.sessionID)
+      // The same standby owner can run several inputs. A delayed interrupt
+      // must never cross that boundary or clear a successor's queue.
+      if (expected === null || (expected
+        ? current?.inputMessageID !== expected
+        : SessionStatus.isActive(control.sessionID))) return unavailable()
+    }
     return
   }
   if (generation) return unavailable()
   const observation = SessionPromptOwner.observation(owner)
   if (observation === "dead_or_reused") return
   if (observation === "unknown_live") return unavailable()
-  try {
-    return await send(owner, Control.parse(control), request.signal)
-  } catch {
+  if (control.kind === "abort") {
+    const active = SessionPromptOwner.activeExecution(control.sessionID)
+    if (active && (active.authority.generation !== owner.generation || !active.inputMessageID)) return unavailable()
+    control = { ...control, inputMessageID: active?.inputMessageID ?? null }
+  }
+  return send(owner, Control.parse(control), request.signal).catch(() => {
     request.signal.throwIfAborted()
     return unavailable()
-  }
+  })
 }

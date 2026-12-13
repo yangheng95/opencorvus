@@ -5,6 +5,7 @@ import { ComputerRoutes } from "@/server/routes/computer"
 import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
+import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
 
@@ -14,6 +15,12 @@ try {
   const result = await Instance.provide({ directory, fn: async () => {
     const owner = SessionPromptOwner.observeCurrent(sessionID)
     if (!owner || owner.observation !== "exact_live") throw new Error("Expected live peer, got " + owner?.observation + " at " + Database.Path())
+    if (process.argv[4] === "interrupt") {
+      const activity = resolveSessionActivityStatus(sessionID)
+      const input = SessionPromptOwner.activeExecution(sessionID)?.inputMessageID
+      const response = await SessionRoutes().request("/" + sessionID + "/abort", { method: "POST" })
+      return { activity, input, status: response.status, body: await response.json() }
+    }
     const routes = new Hono().route("/browser", BrowserRoutes()).route("/computer", ComputerRoutes())
     const scope = new URLSearchParams({ sessionID })
     const abort = new AbortController()

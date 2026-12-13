@@ -27,6 +27,7 @@ import { FileWatcher } from "@/file/watcher"
 import { ProtocolStore, type ProtocolEventView } from "@/protocol/store"
 import { AutomationDefinitionChanged, AutomationExecutionChanged } from "@/scheduler/automation-service"
 import { Session, SessionStatus } from "@/session"
+import { Message } from "@/session/message"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { EngineService } from "@/task-api"
 import { Event as EngineEvent } from "@/engine/model"
@@ -518,6 +519,7 @@ export function WorkLedgerRoutes() {
           })
           try {
             const readTaskEvents = ProtocolStore.createTaskEventReader()
+            const readPeerActivity = SessionWakeHub.createPeerMessageReader("assistant")
             const projectTaskEvent = (event: ProtocolEventView) => {
               if (isMailboxChangeEventType(event.type, event.payload)) {
                 writeWorkLedgerEventData(writeData, mailboxNotificationEvent(event))
@@ -536,6 +538,13 @@ export function WorkLedgerRoutes() {
               if (closed) return
               try {
                 for (const event of readTaskEvents()) projectTaskEvent(event)
+                for (const { sessionID } of readPeerActivity()) {
+                  if (!sessionID) continue
+                  void Session.get(sessionID).then((info) => {
+                    const changed = workLedgerSessionChangedEvent(Message.Event.Updated.type, info)
+                    if (!closed && changed) writeWorkLedgerEventData(writeData, changed)
+                  }).catch(() => cleanup({ closeStream: true }))
+                }
               } catch {
                 cleanup({ closeStream: true })
               }

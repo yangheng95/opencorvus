@@ -48,6 +48,7 @@ import { Command } from "@/command"
 import { Log } from "../../util/log"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
+import { sessionAbortPeer } from "../native-control-peer"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { completedReplyToUserMessage, isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { ProjectMemory } from "@/memory/project-memory"
@@ -1883,6 +1884,8 @@ export const SessionRoutes = lazy(() =>
         }
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
+        const peer = sessionAbortPeer(c.req.raw, sessionID, "session", parsedAbortBody.data.clearInbox)
+        if (peer) return peer
         await SessionHarnessDriver.open(session.id).submit({
           type: "interrupt",
           submissionID: resolveRequestID(c),

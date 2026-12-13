@@ -17,6 +17,7 @@ import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { Log } from "@/util/log"
+import { Database } from "@/storage/db"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -237,7 +238,9 @@ export namespace SessionHarnessDriver {
           }
 
           case "interrupt": {
-            const session = await Session.get(sessionID)
+            // Keep the owner/turn check in the calling route and the physical
+            // cancellation dispatch in the same synchronous pass.
+            const session = Database.use((db) => Session.readLiveInTransaction(db, { sessionID }))
             const wasActive =
               SessionPrompt.hasOwnedPrompt(sessionID, session.directory) || SessionInbox.isSessionActive(sessionID)
             const origin = createExecutionCancellationOrigin({

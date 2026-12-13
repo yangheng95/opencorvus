@@ -320,7 +320,7 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
             const messages = await Session.messages({ sessionID: session.id })
             const lastUser = messages.findLast((m) => m.info.role === "user")!
             const text = lastUser.parts
-              .filter((p): p is Extract<typeof p, { type: "text" }> => p.type === "text")
+              .filter((p): p is Extract<typeof p, { type: "text" }> => p.type === "text" && p.kind !== "context")
               .map((p) => p.text)
               .join("")
             observedTurns.push({

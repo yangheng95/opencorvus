@@ -210,7 +210,10 @@ export namespace SessionPromptOwner {
   // settle. A later input can already be durable when ownership changes.
   function unfinishedAssistants(db: Database.TxOrDb, sessionID: string) {
     return db
-      .select({ id: MessageTable.id })
+      .select({
+        id: MessageTable.id,
+        inputMessageID: sql<string | null>`json_extract(${MessageTable.data}, '$.parentID')`,
+      })
       .from(MessageTable)
       .where(
         and(
@@ -243,6 +246,7 @@ export namespace SessionPromptOwner {
         active?: {
           authority: Authority
           assistantMessageID: string
+          inputMessageID: string | null
           observation: "exact_live" | "unknown_live"
         }
       } {
@@ -260,6 +264,7 @@ export namespace SessionPromptOwner {
       active: {
         authority,
         assistantMessageID: assistant.id,
+        inputMessageID: assistant.inputMessageID,
         observation,
       },
     }

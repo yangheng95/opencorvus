@@ -1,5 +1,6 @@
 import { Database, eq } from "@/storage/db"
 import { SessionStatus } from "./status"
+import { SessionInbox } from "./inbox"
 import { SessionTable } from "./session.sql"
 
 export interface SessionLifecycleSnapshot {
@@ -39,6 +40,8 @@ export type SessionActivityStatus = "active" | "idle" | "terminal"
  */
 export function resolveSessionActivityStatus(sessionID: string): SessionActivityStatus {
   const lifecycle = resolveSessionLifecycle(sessionID)
-  if (lifecycle.type === "terminal") return "terminal"
-  return SessionStatus.isActive(sessionID) ? "active" : "idle"
+  // The local status retains between-step activity. On another server the
+  // inbox verifies the physical prompt owner and its unfinished assistant.
+  if (SessionStatus.isActive(sessionID) || SessionInbox.isSessionActive(sessionID)) return "active"
+  return lifecycle.type === "terminal" ? "terminal" : "idle"
 }

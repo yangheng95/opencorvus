@@ -3,15 +3,81 @@ import { Hono } from "hono"
 import path from "node:path"
 import { getBrowserUseService } from "@/browser-use/service"
 import { Global } from "@/global"
+import { Identifier } from "@/id/id"
+import { createRightSidebarConversationSession } from "@/chat/session"
 import { Instance } from "@/project/instance"
 import { retainNativeControlPeer } from "@/server/native-control-peer"
 import { BrowserRoutes } from "@/server/routes/browser"
 import { ComputerRoutes } from "@/server/routes/computer"
-import { Session } from "@/session"
+import { SessionRoutes } from "@/server/routes/session"
+import { Session, SessionStatus } from "@/session"
+import { SessionPromptState } from "@/session/prompt/state"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterAll(resetMemoryDatabase)
+
+async function runClient(directory: string, sessionID: string, action: "interrupt" | "controls") {
+  const client = Bun.spawn([
+    process.execPath, "--config=" + path.join(import.meta.dir, "../empty-bunfig.toml"),
+    path.join(import.meta.dir, "../fixture/native-control-client.ts"), directory, sessionID, action,
+  ], {
+    cwd: path.resolve(import.meta.dir, "../../../.."),
+    env: { ...process.env, OPENCORVUS_HOME: Global.Path.root },
+    stdout: "pipe", stderr: "pipe", stdin: "ignore",
+  })
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(client.stdout).text(), new Response(client.stderr).text(), client.exited,
+  ])
+  if (code !== 0) throw new Error(stderr)
+  return JSON.parse(stdout.trim().split("\n").at(-1)!)
+}
+
+test("a live peer interrupt cancels the targeted input and rejects a stale input within the same prompt generation", async () => {
+  await using project = await memoryProject("peer-interrupt")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await createRightSidebarConversationSession("work")
+    const sessionID = session.id
+    const model = { providerID: "test", modelID: "peer" }
+    const input = await Session.updateMessage({
+      id: Identifier.ascending("message"), role: "user", author: "user", sessionID,
+      agent: "work", model, time: { created: Date.now() },
+    })
+    const signal = SessionPromptState.start(sessionID, project.path)
+    if (!signal) throw new Error("Expected a new prompt")
+    const app = new Hono().route("/session", SessionRoutes())
+    const release = retainNativeControlPeer((request) =>
+      Instance.provide({ directory: project.path, fn: async () => app.fetch(request) }))
+    try {
+      SessionStatus.beginExecutionOccurrence(sessionID, input.id, signal)
+      await SessionStatus.set(sessionID, { type: "streaming" }, { inputMessageID: input.id, promptGenerationOwner: signal })
+      await Session.beginAssistantReply({
+        id: Identifier.ascending("message"), role: "assistant", author: "work", sessionID,
+        parentID: input.id, acceptedInputMessageIDs: [input.id], agent: "work", ...model,
+        path: { cwd: project.path, root: project.path }, cost: 0, time: { created: Date.now() },
+        tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+      })
+      const generation = SessionPromptOwner.current(sessionID)!.generation
+      const retired = await app.request("/session/" + sessionID + "/abort", {
+        method: "POST",
+        headers: { "x-opencorvus-native-generation": generation, "x-opencorvus-interrupt-input": Identifier.ascending("message") },
+      })
+      expect(await retired.json()).toMatchObject({ error: [{ code: "NATIVE_CONTROL_UNAVAILABLE" }] })
+      expect(SessionStatus.executionOccurrence(sessionID)).toMatchObject({ inputMessageID: input.id, status: { type: "streaming" } })
+      const settled = Promise.withResolvers<void>()
+      signal.addEventListener("abort", () => {
+        void SessionPromptState.finish(sessionID, signal, project.path, signal.reason).then(settled.resolve, settled.reject)
+      }, { once: true })
+      const result = await runClient(project.path, sessionID, "interrupt")
+      expect(result).toEqual({ activity: "active", input: input.id, status: 200, body: true })
+      await settled.promise
+      expect(signal.reason).toMatchObject({ origin: { actor: "user", source: "session.abort", targetSessionID: sessionID } })
+    } finally {
+      release()
+      await SessionPromptState.finish(sessionID, signal, project.path)
+    }
+  } })
+}, 60_000)
 
 test("the exact peer handles scoped ownership, isolation and stream cancellation through a shared listener", async () => {
   await using project = await memoryProject("native-control-owner")
@@ -38,19 +104,7 @@ test("the exact peer handles scoped ownership, isolation and stream cancellation
     const second = retainNativeControlPeer(dispatch)
     release()
     try {
-      const client = Bun.spawn([
-        process.execPath, "--config=" + path.join(import.meta.dir, "../empty-bunfig.toml"),
-        path.join(import.meta.dir, "../fixture/native-control-client.ts"), project.path, session.id,
-      ], {
-        cwd: path.resolve(import.meta.dir, "../../../.."),
-        env: { ...process.env, OPENCORVUS_HOME: Global.Path.root },
-        stdout: "pipe", stderr: "pipe", stdin: "ignore",
-      })
-      const [stdout, stderr, code] = await Promise.all([
-        new Response(client.stdout).text(), new Response(client.stderr).text(), client.exited,
-      ])
-      if (code !== 0) throw new Error(stderr)
-      const reply = JSON.parse(stdout.trim().split("\n").at(-1)!)
+      const reply = await runClient(project.path, session.id, "controls")
       expect(reply).toMatchObject({
         list: { sessions: [{ sessionId: "bs_alpha", title: "排序", ownership: "agent" }] },
         takeover: { sessionId: "bs_alpha", ownership: "human" },

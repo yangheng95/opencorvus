@@ -38,6 +38,54 @@ export namespace SessionWakeHub {
     return SessionEventLog.subscribeExternalDatabaseWake(listener)
   }
 
+  /** A receipt is only an invalidation. The ledger watches assistant activity
+   * across projects. Transcript subscribers stay scoped to a single generation. */
+  export function createPeerMessageReader(scope: "assistant" | { projectID: string; projectGeneration: string }) {
+    const receipt = BusPublicationDeliveryReceiptTable
+    const publication = BusPublicationOutboxTable
+    const owner = BusPublicationOwnerTable
+    const row = sql<number>`${receipt}.rowid`
+    const tip = () => Database.use((db) =>
+      db.select({ position: row }).from(receipt).orderBy(desc(row)).limit(1).get()?.position ?? 0,
+    )
+    const epoch = Database.physicalConnectionEpoch()
+    let position = tip()
+    return (onExternalCommit?: () => void) => {
+      if (Database.physicalConnectionEpoch() !== epoch) throw new Error("Session stream database changed")
+      onExternalCommit?.()
+      const end = tip()
+      if (end === position) return []
+      if (end < position) throw new Error("Session stream receipt cursor invalidated")
+      const changes = Database.use((db) =>
+        db.selectDistinct({
+          sessionID: sql<string>`coalesce(json_extract(${publication.properties}, '$.info.sessionID'),
+            json_extract(${publication.properties}, '$.part.sessionID'), json_extract(${publication.properties}, '$.sessionID'))`,
+        })
+          .from(receipt)
+          // Keep the new receipt range outermost. Otherwise SQLite can
+          // start with every historical publication in this Project.
+          .crossJoin(publication)
+          .innerJoin(owner, eq(owner.occurrence_id, receipt.occurrence_id))
+          .where(and(
+            gt(row, position), lte(row, end), Bus.peerDeliveryCondition(),
+            eq(publication.occurrence_id, receipt.occurrence_id),
+            scope === "assistant" ? and(
+              eq(publication.event_type, Message.Event.Updated.type),
+              sql`json_extract(${publication.properties}, '$.info.role') = 'assistant'`,
+            ) : and(
+              eq(publication.project_id, scope.projectID), eq(owner.project_generation, scope.projectGeneration),
+              inArray(publication.event_type, [
+                Message.Event.Updated.type, Message.Event.Removed.type,
+                Message.Event.PartUpdated.type, Message.Event.PartRemoved.type,
+              ]),
+            ),
+          )).all(),
+      )
+      position = end
+      return changes
+    }
+  }
+
   /** A peer's in-memory protocol subscriptions cannot reach this process.
    * Use committed delivery receipts only as invalidations. A reader always
    * takes the conversation itself from the canonical Message and Part rows. */
@@ -49,45 +97,10 @@ export namespace SessionWakeHub {
     onExternalCommit?: () => void
     onError: (error: unknown) => void
   }) {
-    const receipt = BusPublicationDeliveryReceiptTable
-    const publication = BusPublicationOutboxTable
-    const owner = BusPublicationOwnerTable
-    const row = sql<number>`${receipt}.rowid`
-    const tip = () => Database.use((db) =>
-      db.select({ position: row }).from(receipt).orderBy(desc(row)).limit(1).get()?.position ?? 0,
-    )
-    const epoch = Database.physicalConnectionEpoch()
-    let position = tip()
+    const readChanges = createPeerMessageReader(input)
     const check = () => {
       try {
-        if (Database.physicalConnectionEpoch() !== epoch) throw new Error("Session stream database changed")
-        // Durable protocol events (including terminal Task receipts) can
-        // commit independently of any Message or Part publication.
-        input.onExternalCommit?.()
-        const end = tip()
-        if (end === position) return
-        if (end < position) throw new Error("Session stream receipt cursor invalidated")
-        const changes = Database.use((db) =>
-          db.selectDistinct({
-            sessionID: sql<string>`coalesce(json_extract(${publication.properties}, '$.info.sessionID'),
-              json_extract(${publication.properties}, '$.part.sessionID'), json_extract(${publication.properties}, '$.sessionID'))`,
-          })
-            .from(receipt)
-            // Keep the new receipt range outermost. Otherwise SQLite can
-            // start with every historical publication in this Project.
-            .crossJoin(publication)
-            .innerJoin(owner, eq(owner.occurrence_id, receipt.occurrence_id))
-            .where(and(
-              gt(row, position), lte(row, end), Bus.peerDeliveryCondition(),
-              eq(publication.occurrence_id, receipt.occurrence_id),
-              eq(publication.project_id, input.projectID), eq(owner.project_generation, input.projectGeneration),
-              inArray(publication.event_type, [
-                Message.Event.Updated.type, Message.Event.Removed.type,
-                Message.Event.PartUpdated.type, Message.Event.PartRemoved.type,
-              ]),
-            )).all(),
-        )
-        position = end
+        const changes = readChanges(input.onExternalCommit)
         if (changes.some(({ sessionID }) => sessionID && input.ownsSession(sessionID))) input.onWake()
       } catch (error) {
         input.onError(error)

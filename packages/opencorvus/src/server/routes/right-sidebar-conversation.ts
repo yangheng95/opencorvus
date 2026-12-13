@@ -11,6 +11,7 @@ import { NotFoundError } from "@/storage/db"
 import { awaitSessionPromptFinishedInScope, cancelSessionPromptInScope } from "@/engine/cancellation-scope"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
 import { requestID as resolveRequestID } from "../error-handler"
+import { sessionAbortPeer } from "../native-control-peer"
 import {
   RightSidebarConversationSessionResponse,
   ProjectConversationCreationConflictError,
@@ -338,6 +339,8 @@ export function RightSidebarConversationRoutes(experience: ConversationExperienc
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const session = await assertRightSidebarConversationSession(sessionID, experience)
+        const peer = sessionAbortPeer(c.req.raw, sessionID, experience)
+        if (peer) return peer
         await closeRightSidebarConversationSession(
           session,
           experience,

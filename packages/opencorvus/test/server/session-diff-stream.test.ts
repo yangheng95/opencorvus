@@ -10,6 +10,7 @@ import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
 import { SessionSummary } from "@/session/summary"
+import { SessionWakeHub } from "@/session/wake-hub"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { createEngineGitCheckpointTask } from "../fixture/engine-git"
 
@@ -155,7 +156,9 @@ test("an open Session stream follows a peer's queued input and its exact assista
           info: { id: messageID, sessionID: session.id, pendingDelivery: true },
           parts: expect.arrayContaining([expect.objectContaining({ type: "text", text: "Please verify the transfer." })]),
         }])
+        const readActivity = SessionWakeHub.createPeerMessageReader("assistant")
         await publishFromPeer(project.path, session.id, messageID, "accept")
+        expect(readActivity()).toEqual([{ sessionID: session.id }])
         for (;;) {
           const { transcript } = (await events.next("session.connected")).payload.conversationSnapshot
           if (transcript.length === 1) continue
