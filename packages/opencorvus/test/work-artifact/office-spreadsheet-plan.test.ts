@@ -351,7 +351,7 @@ test.each(["", { formula: { function: "COUNTA", column: 2, start_row: 2, end_row
 test.each([
   { change: { source_sheet: "字面 北仓" }, field: ["source_sheet"], message: "formula source_sheet must exactly match a declared worksheet name" },
   { change: { end_row: 9 }, field: ["end_row"], message: "formula range must be ordered and within the source worksheet data rows" },
-  { change: { source_sheet: "汇总", column: 1 }, field: ["end_row"], message: "formula range must be ordered and strictly above its cell" },
+  { change: { source_sheet: "汇总", column: 1 }, field: ["end_row"], message: "formula range must be ordered and within the source worksheet data rows" },
 ])("COUNTA retains the source boundary error: $message", ({ change, field, message }) => {
   const plan = structuredClone(recordCountPlan)
   Object.assign((plan.sheets[0]!.rows[0]![0] as { formula: Record<string, unknown> }).formula, change)
@@ -497,15 +497,15 @@ test.each([
     source: 15.2,
   },
   {
-    formula: { function: "COUNT", column: 1, start_row: 2, end_row: 3 },
+    formula: { function: "COUNT", column: 1, start_row: 2, end_row: 4 },
     field: ["end_row"],
-    message: "formula range must be ordered and strictly above its cell",
+    message: "formula range must be ordered and within the source worksheet data rows",
     source: 15.2,
   },
   {
     formula: { function: "SUM", column: 1, start_row: 3, end_row: 2 },
     field: ["end_row"],
-    message: "formula range must be ordered and strictly above its cell",
+    message: "formula range must be ordered and within the source worksheet data rows",
     source: 15.2,
   },
   {
@@ -945,6 +945,37 @@ const crossSheetPlan = {
   ],
 }
 
+test.each([undefined, "核价"])("side-by-side aggregates use literal rows including later entries on %s", (source_sheet) => {
+  const total = { formula: {
+    function: "SUM", source_sheet, column: 2, start_row: 4, end_row: 7,
+    where: { column: 1, equals: "甲" },
+  } }
+  const sheet = {
+    name: "核价", title: "料号核价", subtitle: "入账明细", columns: ["料号", "金额", "分组", "小计"],
+    rows: [["甲", 12.3, "甲", total], ["乙", 49.85], [], ["甲", -2.1]],
+  }
+  const plan = AuthorOfficeSpreadsheetInput.parse({
+    profile: "office.spreadsheet@1", filename: "核价.xlsx", sheets: [sheet],
+  })
+  expect(plan.sheets[0]!.rows).toEqual([
+    ["甲", 12.3, "甲", total], ["乙", 49.85, null, null], [null, null, null, null], ["甲", -2.1, null, null],
+  ])
+})
+
+test.each([
+  { row: [10, 3, "越界"], field: [], message: "row contains more cells than the declared columns" },
+  { row: [10, { formula: { function: "SUM", column: 2, start_row: 2, end_row: 2 } }],
+    field: [1, "formula"], message: "formula range must contain only literal numbers or blanks" },
+  { row: [10, { formula: { function: "SUM", column: 1, start_row: 2, end_row: 2, where: { column: 2, equals: "甲" } } }],
+    field: [1, "formula", "where"], message: "formula condition range must contain only literal text or blanks" },
+])("side-by-side layout reports the exact invalid cell or range: $message", ({ row, field, message }) => {
+  const result = AuthorOfficeSpreadsheetInput.safeParse({
+    profile: "office.spreadsheet@1", filename: "核价.xlsx",
+    sheets: [{ name: "核价", columns: ["金额", "小计"], rows: [row] }],
+  })
+  expect(result.error?.issues).toContainEqual({ code: "custom", path: ["sheets", 0, "rows", 0, ...field], message })
+})
+
 test("top-of-sheet aggregates retain an exact later worksheet reference and both source conditions", () => {
   expect(AuthorOfficeSpreadsheetInput.parse(crossSheetPlan)).toEqual(crossSheetPlan)
 })
@@ -969,7 +1000,7 @@ test.each([
   {
     change: { source_sheet: "汇总", column: 1 },
     field: ["end_row"],
-    message: "formula range must be ordered and strictly above its cell",
+    message: "formula range must be ordered and within the source worksheet data rows",
   },
   { change: { column: 4 }, field: ["column"], message: "formula column must belong to the source worksheet" },
   {

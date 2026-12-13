@@ -26,6 +26,8 @@ Create a new editable XLSX from `filename`, `locale`, optional workbook `theme`,
 
 ## Cell Types & Live Native Formulas
 
+Arrange a summary beside or above its ledger when that makes comparisons easier. A structured aggregate may reference later rows on the same sheet when all value and condition inputs are literal cells or blanks. Short rows leave trailing cells blank, `null` preserves an interior gap, and `[]` reserves a blank row. Include these rows when counting Excel addresses.
+
 Every row cell is one of:
 - Literal `string`, finite `number`, `boolean`, or `null` (blank). Literal strings preserve leading zeros, leading apostrophes, and text starting with `=`.
 - **Safe Native Expression Formula**: `{ expr: string, number_format?: OfficeNumberFormat }`

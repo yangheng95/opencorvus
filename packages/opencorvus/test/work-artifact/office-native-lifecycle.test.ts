@@ -261,9 +261,13 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                     } }],
                   ],
                 }, {
-                  name: "流水", title: "门店结算", subtitle: "本月流水", columns: ["门店", "状态", "金额"],
+                  name: "流水", title: "门店结算", subtitle: "本月流水", columns: ["门店", "状态", "金额", "已核合计"],
                   rows: [
-                    ["虹桥", "已核", -204.8], ["虹桥", "待核", -400], ["虹桥", "已核", null], ["青浦", "已核", -500],
+                    ["虹桥", "已核", -204.8, { formula: {
+                      function: "SUM", column: 3, start_row: 4, end_row: 9, where: { column: 2, equals: "已核" },
+                    } }],
+                    ["虹桥", "待核", -400], ["虹桥", "已核"], ["青浦", "已核", -500],
+                    [], ["昆山", "已核", 4.8],
                   ],
                 }],
               },
@@ -278,9 +282,15 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             expect(literalInspection.inspection).toMatchObject({
               storedFunctionCounts: { "_xlfn.MAXIFS": 1, "_xlfn.MINIFS": 1 },
             })
-            const apostropheCells = (literalInspection.content as {
+            const literalSheets = (literalInspection.content as {
               data: { sheets: Array<{ cells: Array<Record<string, unknown>> }> }
-            }).data.sheets[0]!.cells
+            }).data.sheets
+            const apostropheCells = literalSheets[0]!.cells
+            expect(literalSheets[1]!.cells.find(cell => cell.address === "D4")).toMatchObject({
+              formula: 'SUMPRODUCT(N(B4:B9="已核")*(C4:C9+0))',
+              type: "Number", computedValue: "-700", cachedValue: "-700", evaluated: true,
+            })
+            expect(literalSheets[1]!.cells.find(cell => cell.address === "C9")).toMatchObject({ value: "4.8", type: "Number" })
             for (const [address, value] of [
               ["A1", "'编号"], ["A2", "'甲🙂乙"], ["A3", "''乙"], ["A4", "'"],
               ["A5", "'=SUM(A1:A2)"], ["A6", "_x000D_"], ["D6", "\\r"],
@@ -289,7 +299,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             expect(apostropheCells.find(cell => cell.address === "D4")).toMatchObject({ value: "FALSE", type: "Boolean" })
             expect(apostropheCells.find(cell => cell.address === "D7")).toMatchObject({
               value: "12.45", type: "Number", computedValue: "12.45", evaluated: true, numberFormat: "0.00",
-              formula: "SUMPRODUCT(N(A2:A6=\"'甲🙂乙\")*N(B2:B6))",
+              formula: "SUMPRODUCT(N(A2:A6=\"'甲🙂乙\")*(B2:B6+0))",
             })
             expect(apostropheCells.find(cell => cell.address === "D8")).toMatchObject({
               value: "5", type: "Number", computedValue: "5", evaluated: true, numberFormat: "0", formula: "COUNTA(A2:A6)",
@@ -599,9 +609,9 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             ])
             const literalCells = (data as { sheets: Array<{ cells: Array<Record<string, unknown>> }> }).sheets[6]!.cells
             for (const [address, value, formula, numberFormat] of [
-              ["D17", "1", 'SUMPRODUCT(N(A2:A16="A*B")*N(B2:B16))', "0.00"],
-              ["D20", "16", 'SUMPRODUCT(N(A2:A16="含""引号")*N(B2:B16))', "0.00"],
-              ["D25", "-6", 'SUMPRODUCT(N(A2:A16="退款")*N(B2:B16))', "0.00"],
+              ["D17", "1", 'SUMPRODUCT(N(A2:A16="A*B")*(B2:B16+0))', "0.00"],
+              ["D20", "16", 'SUMPRODUCT(N(A2:A16="含""引号")*(B2:B16+0))', "0.00"],
+              ["D25", "-6", 'SUMPRODUCT(N(A2:A16="退款")*(B2:B16+0))', "0.00"],
               ["E25", "2", 'SUMPRODUCT(N(A2:A16="退款")*N(ISNUMBER(B2:B16)))', "0"],
             ])
               expect(literalCells.find((cell) => cell.address === address)).toMatchObject({
@@ -623,7 +633,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               [15, "未出现", "已结算", "0", "0"],
             ] as const) {
               for (const [column, value, conversion, numberFormat] of [
-                ["G", amount, "N(D2:D9)", "0.00"],
+                ["G", amount, "(D2:D9+0)", "0.00"],
                 ["H", count, "N(ISNUMBER(D2:D9))", "0"],
               ])
                 expect(combined.find((cell) => cell.address === `${column}${row}`)).toMatchObject({
@@ -671,7 +681,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               const values = sourceRow === undefined ? numericValues : `'类型 状''态'!D${sourceRow}`
               const fullRange = sourceRow === undefined ? numericValues : `${values}:D${sourceRow}`
               const identifiers = sourceRow === undefined ? "'类型 状''态'!A2:A9" : `'类型 状''态'!A${sourceRow}`
-              const sum = `SUMPRODUCT(${selected}*N(${values}))`
+              const sum = `SUMPRODUCT(${selected}*(${values}+0))`
               const numericCount = `SUMPRODUCT(${selected}*N(ISNUMBER(${values})))`
               for (const [column, expected, formula, numberFormat] of [
                 ["C", Number(amount), sum, "0.00"],
@@ -699,7 +709,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               [8, "未出现", "已结算", "0", "0", "0"],
             ] as const) {
               for (const [column, value, operation, conversion, numberFormat] of [
-                ["C", amount, "SUM", "N('类型 状''态'!D2:D9)", "0.00"],
+                ["C", amount, "SUM", "('类型 状''态'!D2:D9+0)", "0.00"],
                 ["D", count, "COUNT", "N(ISNUMBER('类型 状''态'!D2:D9))", "0"],
                 ["E", records, "COUNTA", "N(NOT(ISBLANK('类型 状''态'!A2:A9)))", "0"],
               ])
@@ -725,7 +735,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             ] as const) {
               const selected = `N('类型 状''态'!B${sourceRow}="${category}")*N('类型 状''态'!C${sourceRow}="${status}")`
               for (const [column, expected, conversion, numberFormat] of [
-                ["C", amount, `N('类型 状''态'!D${sourceRow})`, "0.00"],
+                ["C", amount, `('类型 状''态'!D${sourceRow}+0)`, "0.00"],
                 ["D", count, `N(ISNUMBER('类型 状''态'!D${sourceRow}))`, "0"],
                 ["E", records, `N(NOT(ISBLANK('类型 状''态'!A${sourceRow})))`, "0"],
               ])

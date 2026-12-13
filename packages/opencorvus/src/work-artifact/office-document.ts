@@ -760,7 +760,7 @@ const AggregateCell = z
           .min(2)
           .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows + 3)
           .describe(
-            "Inclusive Excel row within the selected source worksheet data. Same-sheet ranges must end strictly above this formula cell.",
+            "Inclusive Excel row within the source sheet's data. Same-sheet ranges can be beside or below the aggregate. All source and condition cells must be literals or blanks.",
           ),
         where: AggregateWhere.optional(),
       })
@@ -860,9 +860,11 @@ function aggregateFormula(value: z.output<typeof AggregateCell>): string {
   // from non-empty literal counts. The native engine does all arithmetic.
   const numericMask = `N(ISNUMBER(${values}))`
   if (operation === "MIN" || operation === "MAX") return `${operation}(FILTER(${range},${selection}*${numericMask},0))`
+  // Arithmetic on the numeric range preserves its shape. Some spreadsheet
+  // evaluators implicitly intersect a bare range passed to N at its first cell.
   const conversion =
     operation === "SUM" || operation === "AVERAGE"
-      ? `N(${values})`
+      ? `(${values}+0)`
       : operation === "COUNT"
         ? numericMask
         : `N(NOT(ISBLANK(${values})))`
@@ -1092,9 +1094,10 @@ export const AuthorOfficeSpreadsheetInput = z
               ),
             columns: z.array(Text.min(1).max(120)).min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns),
             rows: z
-              .array(z.array(Cell).min(1).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns))
+              .array(z.array(Cell).max(OFFICE_SPREADSHEET_PLAN_LIMITS.columns))
               .min(1)
-              .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows),
+              .max(OFFICE_SPREADSHEET_PLAN_LIMITS.rows)
+              .describe("Data rows in column order. Omitted trailing cells are blank. Use null for interior blanks and [] for a blank row."),
             charts: z.array(SpreadsheetChart).max(OFFICE_SPREADSHEET_PLAN_LIMITS.chartsPerSheet).optional()
               .describe("Native editable charts (column, bar, line, area, pie, doughnut, scatter) bound to this sheet's cells. Supports single value_column or contiguous multi-series value_columns, optional legend, data_labels, and colors."),
             column_number_formats: z
@@ -1141,6 +1144,13 @@ export const AuthorOfficeSpreadsheetInput = z
             fit_to_page: z.boolean().optional(),
           })
           .strict()
+          .overwrite((sheet) => ({
+            ...sheet,
+            rows: sheet.rows.map((row) => {
+              const missing = sheet.columns.length - row.length
+              return missing > 0 ? row.concat(Array<null>(missing).fill(null)) : row
+            }),
+          }))
           .superRefine((sheet, ctx) => {
             const headerRow = sheetHeaderRow(sheet)
             if (sheet.column_number_formats && sheet.column_number_formats.length !== sheet.columns.length)
@@ -1181,8 +1191,8 @@ export const AuthorOfficeSpreadsheetInput = z
               })
             checkOfficeCellStyles(sheet, ctx)
             sheet.rows.forEach((row, index) => {
-              if (row.length !== sheet.columns.length) {
-                ctx.addIssue({ code: "custom", path: ["rows", index], message: "each row must match the column count" })
+              if (row.length > sheet.columns.length) {
+                ctx.addIssue({ code: "custom", path: ["rows", index], message: "row contains more cells than the declared columns" })
               }
             })
             sheet.charts?.forEach((chart, index) => {
@@ -1259,20 +1269,17 @@ export const AuthorOfficeSpreadsheetInput = z
             return
           }
           const sourceHeaderRow = sheetHeaderRow(source)
-          const currentHeaderRow = sheetHeaderRow(sheet)
+          // Literal inputs are written across the whole workbook before any
+          // formula. Check the actual referenced cells below, independent of layout.
           if (
             formula.start_row < sourceHeaderRow + 1 ||
             formula.end_row < formula.start_row ||
-            formula.end_row > source.rows.length + sourceHeaderRow ||
-            (source === sheet && formula.end_row >= index + currentHeaderRow + 1)
+            formula.end_row > source.rows.length + sourceHeaderRow
           ) {
             ctx.addIssue({
               code: "custom",
               path: [...field, "end_row"],
-              message:
-                source === sheet
-                  ? "formula range must be ordered and strictly above its cell"
-                  : "formula range must be ordered and within the source worksheet data rows",
+              message: "formula range must be ordered and within the source worksheet data rows",
             })
             return
           }

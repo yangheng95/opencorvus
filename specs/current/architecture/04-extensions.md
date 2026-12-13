@@ -881,7 +881,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   可选source_sheet精确匹配本计划声明表名（含大小写），省略时选择当前表；数值列、条件列及闭合行区域统一按来源表校验。
   SUM/COUNT/AVERAGE/MIN/MAX 只引用来源表数据区内的字面数字或 null。COUNTA 允许非空文本、有限数字、布尔或 null，计入 0、false 和空格文本，跳过真实空位。
   原生writer把空字符串写成空单元格，COUNTA来源中的空字符串返回精确范围错误，不混同Excel空文本身份。
-  同表（含显式自身）必须严格在当前格上方，跨表允许汇总顶部引用来源数据行。
+  工作簿短行在右侧补齐空单元格，`[]` 保留为空白行，行内缺项显式使用 `null`。超出表头列数返回行错误。
+  同表（含显式自身）及跨表均按真实来源范围逐格检查。允许在原始数据右侧或上方汇总，
+  汇总值和条件来源仍须为对应类型的字面单元格或空位，引用自身及引用其他公式均返回来源类型错误。
   全部表按计划顺序声明，再先写所有表的字面来源、后写全部聚合公式、最后处理布局，支持计划后方来源；
   原生公式写入时来源已经完整，实际计算、持久缓存与text view保持一致；不在宿主填缓存或跳过读回。
   `expr` 中的函数按允许集声明的工作簿拼写解析。识别到对应的 `_xlfn.` 或 `_xlfn._xlws.`
@@ -900,7 +902,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   where可选and增加一个同范围的文本或数值条件，两者必须在同一行同时匹配，最多两个条件且and不嵌套。
   唯一serializer把文本编译为N(ref="literal")，数值为N(ISNUMBER(ref))*N(ref比较数值字面量)，
   所以真实空位不匹配任何数值条件，包括=0；不解释equals原文为数值criteria或预先筛选行。
-  条件聚合生成单参数SUMPRODUCT：上述谓词乘积乘以N(value)/N(ISNUMBER(value))/N(NOT(ISBLANK(value)))，
+  条件聚合生成单参数SUMPRODUCT，上述谓词乘积乘以(value+0)/N(ISNUMBER(value))/N(NOT(ISBLANK(value)))，
   分别对应SUM/COUNT/COUNTA，保留空位位置。条件单格来源编译为真实单格引用，多格保持完整范围，
   避免固定原生标量函数将一格RangeData误读为0及多参数SUMPRODUCT拒绝标量；无条件仍用原范围。
   COUNT计入数字0、空金额不计；COUNTA可对非空编号统计记录，空金额记录仍可计入记录总数；
