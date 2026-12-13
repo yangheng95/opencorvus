@@ -38,7 +38,7 @@ export const ComputerObserveTool = Tool.define<typeof ComputerObserveParamsSchem
       "Observe a target native window (`mode: 'window'`, returning UIA/AX accessibility tree + `element_token` handles + incremental diff + Z-Order occlusion + optional screenshot), native-res region crop (`mode: 'zoom'`), or full desktop (`mode: 'desktop'`, after explicit escalation).",
     parameters: ComputerObserveParamsSchema,
     async execute(params, ctx) {
-      return getComputerUseService().observe(ctx.sessionID, params, { config: initCtx?.config })
+      return getComputerUseService().observe(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
     },
   }),
 )
@@ -50,7 +50,7 @@ export const ComputerActTool = Tool.define<typeof ComputerActParamsSchema, Recor
       "Execute an ordered batch of desktop actions (`click`, `double_click`, `right_click`, `set_value`, `type_text`, `press_key`, `hotkey`, `scroll`, `drag`, `bring_to_front`, `launch_app`, `close_app`). Prefer Tier-1 window `element_token` with `delivery_mode: 'background'` to avoid stealing focus; enforces stale-state, self-control, and sensitive-app guards.",
     parameters: ComputerActParamsSchema,
     async execute(params, ctx) {
-      return getComputerUseService().act(ctx.sessionID, params, { config: initCtx?.config })
+      return getComputerUseService().act(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
     },
   }),
 )

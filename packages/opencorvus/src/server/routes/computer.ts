@@ -75,9 +75,9 @@ export function ComputerRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         try {
-          return c.json(getComputerUseService().statusForConversation(input.sessionID))
+          return c.json(getComputerUseService().statusForConversation(input.sessionID, input.computerID))
         } catch (error) {
-          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message, [error]), 400)
           throw error
         }
       },
@@ -100,9 +100,9 @@ export function ComputerRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         try {
-          return c.json(await getComputerUseService().takeover(input.sessionID))
+          return c.json(await getComputerUseService().takeover(input.sessionID, input.computerID))
         } catch (error) {
-          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message, [error]), 400)
           throw error
         }
       },
@@ -125,9 +125,9 @@ export function ComputerRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         try {
-          return c.json(getComputerUseService().returnControl(input.sessionID))
+          return c.json(getComputerUseService().returnControl(input.sessionID, input.computerID))
         } catch (error) {
-          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message, [error]), 400)
           throw error
         }
       },

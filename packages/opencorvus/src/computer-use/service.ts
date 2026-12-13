@@ -161,6 +161,22 @@ export class ComputerUseService {
     }
   }
 
+  // Capture the current control lifetime before any await. A handoff rotates
+  // the controller, but must never grant the new lifetime to an older request.
+  private operationSignal(entry: ComputerSessionEntry, caller?: AbortSignal): AbortSignal {
+    this.assertAgentOwned(entry)
+    const control = entry.abortController.signal
+    return caller ? AbortSignal.any([control, caller]) : control
+  }
+
+  private revoke(entry: ComputerSessionEntry, message: string): void {
+    entry.abortController.abort(new ComputerUseError("COMPUTER_RUN_REVOKED", message))
+    entry.latestSnapshotId = undefined
+    entry.latestDesktopObservation = undefined
+    entry.latestWindowSnapshots.clear()
+    entry.freshObservationRequired = true
+  }
+
   private recordOwnershipEvent(entry: ComputerSessionEntry): void {
     try {
       SessionEventLog.append({
@@ -190,7 +206,7 @@ export class ComputerUseService {
       driverVersion: entry.driverVersion,
       ...(entry.activeTarget ? { activeTarget: entry.activeTarget } : {}),
       ...(extras?.desktopPreserved ? { desktopPreserved: true as const } : {}),
-      ...(entry.freshObservationRequired ? { freshObservationRequired: true as const } : {}),
+      ...(entry.ownership === "agent" && entry.freshObservationRequired ? { freshObservationRequired: true as const } : {}),
     }
   }
 
@@ -303,6 +319,7 @@ export class ComputerUseService {
     }
 
     // destroy
+    this.revoke(entry, "Computer session destroyed.")
     await this.backend.endSession(entry.sessionId)
     this.sessions.delete(entry.sessionId)
     if (this.ownerToSession.get(ownerSessionID) === entry.sessionId) {
@@ -375,13 +392,13 @@ export class ComputerUseService {
   async observe(
     ownerSessionID: string,
     input: ComputerObserveParams,
-    options?: { config?: Config.Info },
+    options?: { config?: Config.Info; signal?: AbortSignal },
   ): Promise<ComputerToolResult> {
     const params = ComputerObserveParamsSchema.parse(input)
+    const entry = this.requireSession(ownerSessionID, params.session_id)
+    const signal = this.operationSignal(entry, options?.signal)
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
-    const entry = this.requireSession(ownerSessionID, params.session_id)
-    this.assertAgentOwned(entry)
 
     return withKeyedLock(desktopLock, "physical-desktop", async () => {
       if (params.mode === "desktop") {
@@ -393,7 +410,9 @@ export class ComputerUseService {
           )
         }
         const desktop = await this.backend.getDesktopState(entry.sessionId)
+        signal.throwIfAborted()
         const stored = await persistPng(desktop.screenshotBase64, `computer-desktop-${entry.sessionId}`)
+        signal.throwIfAborted()
         const snapshotId = `csnap_${++snapshotSeq}_${stored.sha.slice(0, 8)}`
         const digest = crypto
           .createHash("sha256")
@@ -444,6 +463,7 @@ export class ComputerUseService {
       }
 
       const rawWindows = await this.backend.listWindows()
+      signal.throwIfAborted()
       const discovered: DiscoveredWindow[] = rawWindows.map((w) => ({
         ...w,
         window_kind: classifyWindowKind(w.app_name),
@@ -464,7 +484,9 @@ export class ComputerUseService {
           windowId: params.window_id,
           ...params.region,
         })
+        signal.throwIfAborted()
         const stored = await persistPng(zoomed.screenshotBase64, `computer-zoom-${params.pid}`)
+        signal.throwIfAborted()
         const payload = {
           session_id: entry.sessionId,
           mode: "zoom",
@@ -493,6 +515,7 @@ export class ComputerUseService {
         maxElements: params.max_elements,
         maxDepth: params.max_depth,
       })
+      signal.throwIfAborted()
       const appName = state.app_name || targetWindow?.app_name || "unknown"
       const title = state.title || targetWindow?.title || ""
       assertWindowAllowed({ pid: params.pid, appName, title }, config)
@@ -515,6 +538,10 @@ export class ComputerUseService {
         .digest("hex")
         .slice(0, 8)}`
 
+      const stored = state.screenshotBase64
+        ? await persistPng(state.screenshotBase64, `computer-win-${params.pid}`)
+        : undefined
+      signal.throwIfAborted()
       entry.latestWindowSnapshots.set(key, {
         snapshotId,
         pid: params.pid,
@@ -527,10 +554,6 @@ export class ComputerUseService {
       entry.latestSnapshotId = snapshotId
       entry.activeTarget = { pid: params.pid, windowId: params.window_id, appName, title }
       entry.freshObservationRequired = false
-
-      const stored = state.screenshotBase64
-        ? await persistPng(state.screenshotBase64, `computer-win-${params.pid}`)
-        : undefined
 
       const header = {
         session_id: entry.sessionId,
@@ -564,23 +587,21 @@ export class ComputerUseService {
           : {}),
         metadata: { computer: { ...this.toStatus(entry), snapshotId, occlusion } },
       }
-    })
+    }, undefined, signal)
   }
 
   async act(
     ownerSessionID: string,
     input: ComputerActParams,
-    options?: { config?: Config.Info },
+    options?: { config?: Config.Info; signal?: AbortSignal },
   ): Promise<ComputerToolResult> {
     const params = ComputerActParamsSchema.parse(input)
+    const entry = this.requireSession(ownerSessionID, params.session_id)
+    const signal = this.operationSignal(entry, options?.signal)
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
-    const entry = this.requireSession(ownerSessionID, params.session_id)
-    this.assertAgentOwned(entry)
 
     return withKeyedLock(desktopLock, "physical-desktop", async () => {
-      this.assertAgentOwned(entry)
-
       const hasDesktopAction = params.actions.some(
         (action) => "scope" in action && action.scope === "desktop",
       )
@@ -625,7 +646,9 @@ export class ComputerUseService {
             }
           }
         }
-      } else if (params.snapshot_id && entry.latestSnapshotId && params.snapshot_id !== entry.latestSnapshotId) {
+      } else if (entry.freshObservationRequired && params.actions.some((action) => action.kind !== "launch_app")) {
+        throw new ComputerUseError("STALE_OBSERVATION", "Observe the target window before acting on it.")
+      } else if (params.snapshot_id && params.snapshot_id !== entry.latestSnapshotId) {
         throw new ComputerUseError(
           "STALE_OBSERVATION",
           `Snapshot ${params.snapshot_id} is stale; latest snapshot is ${entry.latestSnapshotId}. Re-observe before acting.`,
@@ -634,6 +657,7 @@ export class ComputerUseService {
 
       // Enforce Self-Control Prevention + Sensitive App Denylist across ALL actions in the group BEFORE execution
       const rawWindows = await this.backend.listWindows()
+      signal.throwIfAborted()
       const discovered: DiscoveredWindow[] = rawWindows.map((w) => ({
         ...w,
         window_kind: classifyWindowKind(w.app_name),
@@ -659,13 +683,15 @@ export class ComputerUseService {
         }
       }
 
-      const signal = entry.abortController.signal
       const completed: Array<{ index: number; kind: ComputerAction["kind"]; detail: Record<string, unknown> }> = []
       let failed: { index: number; kind: ComputerAction["kind"]; code: string; message: string } | undefined
 
       for (const [index, action] of params.actions.entries()) {
+        if (signal.aborted) {
+          failed = { index, kind: action.kind, code: "COMPUTER_RUN_REVOKED", message: "Control ended before dispatch." }
+          break
+        }
         try {
-          signal.throwIfAborted()
           const detail = await this.backend.executeAction({ sessionId: entry.sessionId, action })
           completed.push({ index, kind: action.kind, detail })
         } catch (error) {
@@ -684,7 +710,7 @@ export class ComputerUseService {
         | { type: "file"; mime: string; filename: string; url: string }
         | undefined
 
-      if (params.return_observe !== "none" && entry.activeTarget && !hasDesktopAction) {
+      if (!signal.aborted && params.return_observe !== "none" && entry.activeTarget && !hasDesktopAction) {
         try {
           const target = entry.activeTarget
           const postState = await this.backend.getWindowState({
@@ -693,6 +719,7 @@ export class ComputerUseService {
             windowId: target.windowId,
             includeScreenshot: params.return_observe === "screenshot",
           })
+          signal.throwIfAborted()
           const key = windowKey(target.pid, target.windowId)
           const previous = entry.latestWindowSnapshots.get(key)
           const diffResult = computeAxTreeDiff(previous?.treeMarkdown, postState.tree_markdown, {
@@ -705,6 +732,10 @@ export class ComputerUseService {
             .update(postState.tree_markdown)
             .digest("hex")
             .slice(0, 8)}`
+          const stored = postState.screenshotBase64
+            ? await persistPng(postState.screenshotBase64, `computer-act-${target.pid}`)
+            : undefined
+          signal.throwIfAborted()
           entry.latestWindowSnapshots.set(key, {
             snapshotId: nextSnapshotId,
             pid: target.pid,
@@ -716,9 +747,6 @@ export class ComputerUseService {
           })
           entry.latestSnapshotId = nextSnapshotId
 
-          const stored = postState.screenshotBase64
-            ? await persistPng(postState.screenshotBase64, `computer-act-${target.pid}`)
-            : undefined
           if (stored) {
             postObserveAttachment = { type: "file", mime: "image/png", filename: stored.filename, url: stored.url }
           }
@@ -768,10 +796,20 @@ export class ComputerUseService {
           },
         },
       }
-    })
+    }, undefined, signal)
   }
 
-  private resolveEntry(sessionOrOwnerID: string): ComputerSessionEntry {
+  private resolveEntry(sessionOrOwnerID: string, computerID?: string): ComputerSessionEntry {
+    if (computerID) {
+      const current = this.ownerToSession.get(sessionOrOwnerID)
+      if (!current) {
+        throw new ComputerUseError("COMPUTER_SESSION_NOT_FOUND", "The computer session has ended.")
+      }
+      if (current !== computerID) {
+        throw new ComputerUseError("COMPUTER_SESSION_IDENTITY_MISMATCH", "The computer session has been replaced.")
+      }
+      return this.requireSession(sessionOrOwnerID, computerID)
+    }
     const direct = this.sessions.get(sessionOrOwnerID)
     if (direct) return direct
     const mapped = this.ownerToSession.get(sessionOrOwnerID)
@@ -784,23 +822,20 @@ export class ComputerUseService {
   }
 
   // Host / Overlay ownership routes
-  statusForConversation(sessionOrOwnerID: string): ComputerOwnershipStatus {
-    return this.toStatus(this.resolveEntry(sessionOrOwnerID))
+  statusForConversation(sessionOrOwnerID: string, computerID?: string): ComputerOwnershipStatus {
+    return this.toStatus(this.resolveEntry(sessionOrOwnerID, computerID))
   }
 
-  async takeover(sessionOrOwnerID: string): Promise<ComputerOwnershipStatus> {
-    const entry = this.resolveEntry(sessionOrOwnerID)
+  async takeover(sessionOrOwnerID: string, computerID?: string): Promise<ComputerOwnershipStatus> {
+    const entry = this.resolveEntry(sessionOrOwnerID, computerID)
     entry.ownership = "human"
-    entry.abortController.abort(new ComputerUseError("COMPUTER_RUN_REVOKED", "Human took over desktop control."))
-    entry.latestSnapshotId = undefined
-    entry.latestDesktopObservation = undefined
-    entry.latestWindowSnapshots.clear()
+    this.revoke(entry, "Human took over desktop control.")
     this.recordOwnershipEvent(entry)
     return this.toStatus(entry, { desktopPreserved: true })
   }
 
-  returnControl(sessionOrOwnerID: string): ComputerOwnershipStatus {
-    const entry = this.resolveEntry(sessionOrOwnerID)
+  returnControl(sessionOrOwnerID: string, computerID?: string): ComputerOwnershipStatus {
+    const entry = this.resolveEntry(sessionOrOwnerID, computerID)
     if (entry.ownership === "agent") {
       throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Computer automation already owns the session.")
     }
@@ -818,7 +853,7 @@ export class ComputerUseService {
     const entry = this.sessions.get(id)
     this.sessions.delete(id)
     if (!entry) return
-    entry.abortController.abort()
+    this.revoke(entry, "Computer conversation disposed.")
     await this.backend.endSession(entry.sessionId).catch(() => {})
   }
 
@@ -826,7 +861,7 @@ export class ComputerUseService {
     const entries = [...this.sessions.values()]
     this.sessions.clear()
     this.ownerToSession.clear()
-    for (const entry of entries) entry.abortController.abort()
+    for (const entry of entries) this.revoke(entry, "Computer service disposed.")
     for (const entry of entries) {
       await this.backend.endSession(entry.sessionId).catch(() => {})
     }

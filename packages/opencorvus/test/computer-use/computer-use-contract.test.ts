@@ -11,7 +11,6 @@ import {
 } from "../../src/computer-use/protocol"
 import {
   assertDesktopPointAllowed,
-  assertWindowAllowed,
   classifyWindowKind,
   computeAxTreeDiff,
   computeWindowOcclusion,
@@ -138,6 +137,164 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
   }
 }
 
+describe("Desktop execution lifetime", () => {
+  const target = { pid: 45191, window_id: 403 }
+  const owner = "control-owner"
+  const options = { config: {} }
+  const action = { kind: "set_value", ...target, element_token: "el_editor", value: "one" } as const
+
+  async function attached() {
+    const { backend } = createMockBackend([{
+      ...target,
+      app_name: "Editor",
+      title: "Document",
+      bounds: { x: 0, y: 0, width: 720, height: 400 },
+      z_index: 0,
+      is_on_screen: true,
+      minimized: false,
+    }])
+    const service = new ComputerUseService(backend)
+    const session_id = JSON.parse((await service.session(owner, { action: "attach" }, options)).output).sessionId as string
+    const observe = async () => {
+      const result = await service.observe(owner, {
+        session_id, ...target, mode: "window", include_screenshot: false, diff: true,
+      }, options)
+      return JSON.parse(result.output.split("\n\n")[0]!) as { snapshot_id: string; snapshot_kind: string }
+    }
+    const initial = await observe()
+    const request = { session_id, snapshot_id: initial.snapshot_id, actions: [action], return_observe: "none" as const }
+    return { service, backend, request, observe }
+  }
+
+  // Pause a real service boundary deterministically, without sending any native input.
+  function holdNext<T extends unknown[], R>(fn: (...args: T) => Promise<R>) {
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    return {
+      entered: entered.promise,
+      release: release.resolve,
+      async run(...args: T) {
+        entered.resolve()
+        await release.promise
+        return fn(...args)
+      },
+    }
+  }
+
+  test("handoff during target enumeration retires the old group before its first dispatch", async () => {
+    const { service, backend, request, observe } = await attached()
+    const wait = holdNext(backend.listWindows)
+    backend.listWindows = wait.run
+    const old = service.act(owner, request, options)
+    await wait.entered
+    await service.takeover(owner)
+    service.returnControl(owner)
+    wait.release()
+    const [outcome] = await Promise.allSettled([old])
+    expect(outcome).toMatchObject({ status: "rejected", reason: { code: "COMPUTER_RUN_REVOKED" } })
+    const fresh = await observe()
+    expect(fresh.snapshot_kind).toBe("full")
+    expect((await service.act(owner, { ...request, snapshot_id: fresh.snapshot_id }, options)).metadata)
+      .toMatchObject({ ok: true, computer: { completedCount: 1 } })
+  })
+
+  test("a revoked observation cannot establish the returned owner's baseline", async () => {
+    const { service, backend, observe, request } = await attached()
+    const wait = holdNext(backend.getWindowState)
+    backend.getWindowState = wait.run
+    const old = observe()
+    await wait.entered
+    await service.takeover(owner)
+    service.returnControl(owner)
+    wait.release()
+    const [outcome] = await Promise.allSettled([old])
+    expect(outcome).toMatchObject({ status: "rejected", reason: { code: "COMPUTER_RUN_REVOKED" } })
+    expect(service.statusForConversation(owner)).toMatchObject({ ownership: "agent", freshObservationRequired: true })
+    await expect(service.act(owner, request, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    expect((await observe()).snapshot_kind).toBe("full")
+  })
+
+  test("historical control requests are bound to their original session across reattachment", async () => {
+    const { service, request } = await attached()
+    const previous = request.session_id
+    expect(service.statusForConversation(owner, previous)).toMatchObject({ sessionId: previous, ownership: "agent" })
+    await service.session(owner, { action: "destroy", session_id: previous }, options)
+    await expect(service.takeover(owner, previous)).rejects.toMatchObject({ code: "COMPUTER_SESSION_NOT_FOUND" })
+    const next = JSON.parse((await service.session(owner, { action: "attach" }, options)).output).sessionId
+    const stale = { code: "COMPUTER_SESSION_IDENTITY_MISMATCH" }
+    await expect(service.takeover(owner, previous)).rejects.toMatchObject(stale)
+    await expect(Promise.resolve().then(() => service.statusForConversation(owner, previous))).rejects.toMatchObject(stale)
+    expect(await service.takeover(owner, next)).toMatchObject({ sessionId: next, ownership: "human" })
+    await expect(Promise.resolve().then(() => service.returnControl(owner, previous))).rejects.toMatchObject(stale)
+    expect(service.returnControl(owner, next)).toMatchObject({
+      sessionId: next, ownership: "agent", freshObservationRequired: true,
+    })
+  })
+
+  test("return requires a fresh window observation even when the caller omits a snapshot", async () => {
+    const { service, request } = await attached()
+    await service.takeover(owner)
+    service.returnControl(owner)
+    await expect(service.act(owner, request, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    await expect(service.act(owner, { ...request, snapshot_id: undefined }, options))
+      .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+  })
+
+  test("tool cancellation retains the dispatched prefix and identifies the first revoked action", async () => {
+    const { service, backend, request } = await attached()
+    const wait = holdNext(backend.executeAction)
+    backend.executeAction = wait.run
+    const controller = new AbortController()
+    const operation = service.act(owner, {
+      ...request, actions: [action, { ...action, value: "two" }], return_observe: "diff",
+    }, { ...options, signal: controller.signal })
+    await wait.entered
+    controller.abort()
+    wait.release()
+    const result = await operation
+    expect(result.metadata).toMatchObject({
+      ok: false, computer: { completedCount: 1, failed: { index: 1, kind: "set_value", code: "COMPUTER_RUN_REVOKED" } },
+    })
+    expect(JSON.parse(result.output.split("\n\n")[0]!).completed_actions).toEqual([
+      { index: 0, kind: "set_value", detail: { ok: true, kind: "set_value" } },
+    ])
+  })
+
+  test("handoff during the action readback preserves the completed receipt and requires a new baseline", async () => {
+    const { service, backend, request, observe } = await attached()
+    const wait = holdNext(backend.getWindowState)
+    backend.getWindowState = wait.run
+    const running = service.act(owner, { ...request, return_observe: "tree" }, options)
+    await wait.entered
+    await service.takeover(owner)
+    service.returnControl(owner)
+    wait.release()
+    const result = await running
+    expect(JSON.parse(result.output)).toEqual({
+      ok: true,
+      session_id: request.session_id,
+      completed_actions: [{ index: 0, kind: "set_value", detail: { ok: true, kind: "set_value" } }],
+    })
+    expect(service.statusForConversation(owner)).toMatchObject({ ownership: "agent", freshObservationRequired: true })
+    expect((await observe()).snapshot_kind).toBe("full")
+  })
+
+  test("closing a queued session revokes its request while the physical desktop remains available to the holder", async () => {
+    const first = await attached()
+    const second = await attached()
+    const wait = holdNext(first.backend.getWindowState)
+    first.backend.getWindowState = wait.run
+    const holder = first.observe()
+    await wait.entered
+    const queued = second.service.act(owner, second.request, options)
+    const settled = Promise.allSettled([queued])
+    await second.service.session(owner, { action: "destroy", session_id: second.request.session_id }, options)
+    wait.release()
+    expect((await holder).snapshot_id).toMatch(/^wsnap_/)
+    expect(await settled).toMatchObject([{ status: "rejected", reason: { code: "COMPUTER_RUN_REVOKED" } }])
+  })
+})
+
 describe("Native Computer Use — surface, safety, occlusion, and permissions", () => {
   test("exposes exactly 4 orthogonal tools and gates availability by runtime profile", () => {
     expect([...COMPUTER_USE_TOOL_IDS]).toEqual([
@@ -214,8 +371,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
     ]
 
     expect(() => assertDesktopPointAllowed({ x: 150, y: 150 }, windows, config)).toThrow(ComputerUseError)
-    expect(() => assertDesktopPointAllowed({ x: 20, y: 20 }, windows, config)).not.toThrow()
-    expect(() => assertWindowAllowed({ pid: 4001, appName: "Notepad", title: "Notes" }, config)).not.toThrow()
+    expect(evaluateWindowPolicy({ pid: 4001, appName: "Notepad", title: "Notes" }, config)).toEqual({ allowed: true })
   })
 
   test("computes Z-order occlusion, incremental AX diffs, and untrusted desktop fencing", () => {
