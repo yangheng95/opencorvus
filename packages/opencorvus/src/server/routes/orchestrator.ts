@@ -92,9 +92,8 @@ import { sessionBelongsToTask, sessionRole, taskIDForSession, taskSession } from
 import { ensureTaskMessageProtocolBridge, projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
 import { BusEvent } from "@/bus/bus-event"
 import { Instance } from "@/project/instance"
+import { Project } from "@/project/project"
 import { taskRootDirectory } from "@/engine/task-directory"
-import { ProjectTable } from "@/project/project.sql"
-import { Database, eq } from "@/storage/db"
 import { compareTimelineOrderKeys, requireTimelineOrderKeyDomain, timelineOrderKey } from "@/timeline/order"
 import { TaskArchiveRequestBody, TaskCancellationRequestBody } from "@opencorvus-ai/transport-protocol"
 import { TaskCancellationProjection } from "@/engine/cancellation-origin"
@@ -578,11 +577,8 @@ export const EngineRoutes = lazy(() =>
         // Task record reads are independent of a live Project instance.
         const task = requireRouteTaskInCurrentProject(taskID)
         taskRootDirectory(task)
-        const project = Database.use((db) =>
-          db.select({ projectID: ProjectTable.id, projectGeneration: ProjectTable.generation })
-            .from(ProjectTable).where(eq(ProjectTable.id, task.project_id)).get(),
-        )
-        if (!project) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
+        const occurrence = Project.occurrence(task.project_id)
+        if (!occurrence) throw new HTTPException(404, { message: `Task not found: ${taskID}` })
         const cursors = c.req.valid("query")
         const after = Math.max(0, parseInt(cursors.after ?? "0", 10) || 0)
         const afterLiveRaw = cursors.after_live
@@ -683,7 +679,8 @@ export const EngineRoutes = lazy(() =>
             })
             const fail = (error: unknown) => cleanup({ closeStream: true, error })
             stopPeer = SessionWakeHub.subscribePeerConversation({
-              ...project,
+              projectID: occurrence.project.id,
+              projectGeneration: occurrence.generation,
               ownsSession: (candidate) => sessionBelongsToTask(candidate, taskID),
               onExternalCommit: bind(() => catchUp()),
               onWake: bind(() => {
