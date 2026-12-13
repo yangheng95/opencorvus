@@ -747,7 +747,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
           }).toMatchObject({
             providerSteps: 1,
             firstProviderPrompt: expect.stringContaining("verified-reader-evidence"),
-            assistant: { summary: true, finish: "stop" },
+            assistant: { summary: true, finish: "stop", parentID: compactSource.id },
             stepStarts: 1,
             stepFinishes: 1,
             reasoning: "Synthesize inline evidence.",
@@ -762,7 +762,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
                   {
                     type: "text",
                     text: [
-                      `<message id="${summary.info.id}" role="assistant" agent="compaction" author="compaction">`,
+                      `<message id="${summary.info.id}" role="assistant" agent="compaction" author="compaction" parent_id="${compactSource.id}">`,
                       `<text part_id="${Message.compactionContinuationTextParts(summary.parts)[0]!.id}">`,
                       checkpoint,
                       "</text>",
