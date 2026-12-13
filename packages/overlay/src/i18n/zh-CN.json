@@ -2998,6 +2998,7 @@
   "goal.field.facts": "关联事实",
   "progress.expand_card": "展开交付成果",
   "progress.collapse_card": "折叠交付成果",
+  "todo.empty": "暂无待办事项",
   "todo.progress_label": "清单进度",
   "todo.progress_value": "{{completed}}/{{total}} 已完成",
   "todo.progress_value_current": "{{completed}}/{{total}} 已完成 · {{current}}",

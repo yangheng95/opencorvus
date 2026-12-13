@@ -21,7 +21,7 @@ export const TodoTool = Tool.define("todo", {
     }
     const todos = await TodoStore.get(ctx.sessionID)
     return {
-      title: `${todos.filter((x) => x.status !== "completed").length} todos`,
+      title: `${todos.filter((x) => x.status === "completed").length}/${todos.length}`,
       metadata: {
         todos,
       },

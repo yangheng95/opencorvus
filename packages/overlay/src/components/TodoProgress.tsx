@@ -1,25 +1,10 @@
 import { Progress } from "@kobalte/core/progress"
 import { Show } from "solid-js"
-import type { TodoSummary } from "../utils/todos"
+import { todoProgressText, type TodoSummary } from "../utils/todos"
 import { t } from "../utils/i18n"
 import { Tooltip } from "./ui/Tooltip"
 
 export type TodoProgressVariant = "card" | "detail" | "subagent"
-
-export function todoProgressText(summary: TodoSummary, terminal = false): string {
-  const vars = {
-    cancelled: String(summary.cancelled),
-    completed: String(summary.completed),
-    current: summary.current,
-    remaining: String(summary.remaining),
-    total: String(summary.total),
-  }
-  if (terminal && summary.remaining > 0) return t("todo.progress_value_terminal", vars)
-  if (summary.cancelled > 0) {
-    return summary.current ? t("todo.progress_value_cancelled_current", vars) : t("todo.progress_value_cancelled", vars)
-  }
-  return summary.current ? t("todo.progress_value_current", vars) : t("todo.progress_value", vars)
-}
 
 export function TodoProgress(props: {
   summary: TodoSummary
@@ -27,7 +12,7 @@ export function TodoProgress(props: {
   terminal?: boolean
   showSummary?: boolean
 }) {
-  const progressText = () => todoProgressText(props.summary, props.terminal)
+  const progressText = () => todoProgressText(props.summary, { terminal: props.terminal, includeCurrent: true })
   const showSummary = () => props.showSummary !== false
 
   return (

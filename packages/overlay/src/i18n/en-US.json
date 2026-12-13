@@ -2999,6 +2999,7 @@
   "goal.field.facts": "Associated facts",
   "progress.expand_card": "Expand deliverables",
   "progress.collapse_card": "Collapse deliverables",
+  "todo.empty": "No checklist items",
   "todo.progress_label": "Checklist progress",
   "todo.progress_value": "{{completed}}/{{total}} done",
   "todo.progress_value_current": "{{completed}}/{{total}} done · {{current}}",

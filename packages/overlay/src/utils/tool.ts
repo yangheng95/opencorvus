@@ -3,6 +3,7 @@
 
 import type { IconName } from "../components/ui/Icon"
 import { localeTag, t, tc } from "./i18n"
+import { extractTodos, summarizeTodos, todoProgressText } from "./todos"
 import { continuousGoalReasonLabel } from "./continuous-goal-presentation"
 import { isWindowsPath, normalizeServerPath } from "./server-path"
 import {
@@ -580,6 +581,11 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   const n = toolNameKey(name)
   const status = failure.cancelled ? "cancelled" : normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
+  if (TODO_TOOLS.has(n)) {
+    if (status === "cancelled") return statusLabel
+    const todos = extractTodos({ ...safeState, input: safeInput })
+    return todos ? todoProgressText(summarizeTodos(todos)) : statusLabel
+  }
   if (n === "runscript") {
     const description = singleLine(firstNonEmptyString(safeInput.description))
     if (description) return description

@@ -85,17 +85,24 @@ describe("consolidated built-in tool effects", () => {
           { content: "Verify tool consolidation", status: "in_progress" as const, priority: "high" as const },
         ]
         const written = await tool.execute({ action: "write", todos }, context)
+        expect(written.title).toBe("0/1")
         expect({ output: JSON.parse(written.output), persisted: TodoStore.get(session.id) }).toEqual({
           output: todos,
           persisted: todos,
         })
         expect(JSON.parse((await tool.execute({ action: "read" }, context)).output)).toEqual(todos)
         const completed = todos.map((item) => ({ ...item, status: "completed" as const }))
-        expect((await tool.execute({ action: "write", todos: completed }, context)).metadata.todos).toEqual(completed)
+        expect(await tool.execute({ action: "write", todos: completed }, context))
+          .toMatchObject({ title: "1/1", metadata: { todos: completed } })
+        const resolved = [...completed, { content: "Optional review", status: "cancelled" as const, priority: "low" as const }]
+        await tool.execute({ action: "write", todos: resolved }, context)
+        expect(await tool.execute({ action: "read" }, context))
+          .toMatchObject({ title: "1/2", metadata: { todos: resolved } })
         expect(
           JSON.parse((await tool.execute({ action: "read" }, { ...context, sessionID: other.id })).output),
         ).toEqual([])
-        expect((await tool.execute({ action: "write", todos: [] }, context)).metadata.todos).toEqual([])
+        expect(await tool.execute({ action: "write", todos: [] }, context))
+          .toMatchObject({ title: "0/0", metadata: { todos: [] } })
       },
     })
   })

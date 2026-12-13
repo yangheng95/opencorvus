@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js"
 import { todoStatusIconName } from "../utils/status-mapping"
-import { extractTodos, summarizeTodos, type TodoItem } from "../utils/todos"
+import { extractTodos, summarizeTodos, todoProgressText, type TodoItem } from "../utils/todos"
 import { Icon } from "./ui/Icon"
 import { TodoProgress } from "./TodoProgress"
 import { t, tc } from "../utils/i18n"
@@ -47,7 +47,7 @@ export function TodoListPart(props: { todos: TodoItem[]; variant?: "inline" | "c
           <span class="msg-todo-card__label">{tc("todo.items_left", counts().remaining)}</span>
         </div>
         <div class="msg-todo-card__meta">
-          {t("todo.progress_value", { completed: counts().completed, total: counts().total })}
+          {todoProgressText(counts())}
         </div>
       </div>
 

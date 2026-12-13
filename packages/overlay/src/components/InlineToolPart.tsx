@@ -7,6 +7,7 @@ import {
   describeToolCall,
   normalizeToolStatus,
   displayToolDetail,
+  TODO_TOOLS,
   readToolResultSummary,
   toolNameKey,
   toolInputCommand,
@@ -45,10 +46,6 @@ const FILE_WRITE_TOOLS = new Set(["write", "writefile"])
 const FILE_EDIT_TOOLS = new Set(["edit", "editfile", "applypatch"])
 const FILE_READ_TOOLS = new Set(["read", "readfile"])
 const SHELL_TOOLS = new Set(["bash", "shellcommand", "runcommand"])
-// Checklist tools render a structured list instead of
-// raw JSON — the output is JSON.stringify of the todos array, which is
-// unreadable and floods the card body. updateplan uses the same shape.
-const TODO_TOOLS = new Set(["todo", "todoupdate", "updateplan"])
 function isRecord(value: unknown): value is Record<string, any> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }

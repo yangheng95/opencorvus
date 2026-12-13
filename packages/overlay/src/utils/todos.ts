@@ -1,3 +1,5 @@
+import { localeTag, t } from "./i18n"
+
 export interface TodoItem {
   content: string
   status: string
@@ -113,6 +115,23 @@ export function summarizeTodos(todos: readonly TodoItem[]): TodoSummary {
     remaining: inProgress + pending,
     current: activeTitle || pendingTitle || terminalTitle,
   }
+}
+
+export function todoProgressText(summary: TodoSummary, options: { terminal?: boolean; includeCurrent?: boolean } = {}): string {
+  if (!summary.total) return t("todo.empty")
+  const number = new Intl.NumberFormat(localeTag())
+  const vars = {
+    cancelled: number.format(summary.cancelled),
+    completed: number.format(summary.completed),
+    current: options.includeCurrent ? summary.current : "",
+    remaining: number.format(summary.remaining),
+    total: number.format(summary.total),
+  }
+  if (options.terminal && summary.remaining > 0) return t("todo.progress_value_terminal", vars)
+  if (summary.cancelled > 0) {
+    return vars.current ? t("todo.progress_value_cancelled_current", vars) : t("todo.progress_value_cancelled", vars)
+  }
+  return vars.current ? t("todo.progress_value_current", vars) : t("todo.progress_value", vars)
 }
 
 function parseOutputTodos(output: unknown): TodoItem[] | null {
