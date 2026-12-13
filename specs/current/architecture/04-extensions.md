@@ -1364,6 +1364,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
   - **人类接管与健康诊断**。Overlay 与 HTTP 路由 `GET /computer/health`、`POST /computer/{status,takeover,return}` 直连 `ComputerUseService`。控制卡绑定对话和桌面会话编号。会话已结束或已被替换时，原卡显示已结束，不能控制后续会话。接管和交还写入 `SessionEventLog`。
   - **取消与恢复**。观察和动作在排队前绑定当前桌面控制权与工具执行轮次，跨项目共用进程内物理桌面锁。接管或销毁撤销该轮等待者及未派发动作，交还不恢复旧请求。已派发动作保留真实回执，中途停止时 `failed_action` 指出首个未派发步骤并标明 `COMPUTER_RUN_REVOKED`。失效轮次的迟到回读不能发布新观察。交还后须重新观察目标窗口，旧引用返回 `STALE_OBSERVATION`。启动应用不依赖已有窗口。
   - **窗口观察的有效性**。遮挡比例按目标范围内前景窗口的矩形并集计算。最小化或不可见窗口仍可返回有效控件或截图。两者都不可用时，观察返回 `COMPUTER_TARGET_OCCLUDED`，先前的观察失效。已执行动作的回读错误通过 `observe_error` 单独报告，`completed_actions` 仍表示实际完成的步骤。
+  - **动作和观察绑定**。窗口与整桌面共享一个当前观察。物理桌面锁内核对入队时观察、显式快照或桌面摘要和整批目标，窗口动作沿用该观察中的进程及窗口号。显式目标或控件不符、混用窗口与桌面时返回 `STALE_OBSERVATION`。纯启动应用独立于窗口。输入派发时消费观察，成功的窗口回读在 `observe` 中给出进程号、窗口号、新快照和控件样本。历史窗口树仅用于差量。
 
 ### 通用项目 MCP 连接契约
 

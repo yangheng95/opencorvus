@@ -48,17 +48,41 @@ export interface ComputerOwnershipStatus {
   freshObservationRequired?: true
 }
 
-interface WindowSnapshotRecord {
+interface WindowObservation {
+  kind: "window"
   snapshotId: string
-  pid: number
-  windowId: number
-  appName: string
-  title: string
-  treeMarkdown: string
-  at: number
+  target: NonNullable<ComputerOwnershipStatus["activeTarget"]>
+  elements: RawWindowState["elements"]
+}
+
+function bindWindowAction(action: ComputerAction, index: number, observation: WindowObservation): ComputerAction {
+  if (action.kind === "launch_app") return action
+  const observed = { pid: observation.target.pid, window_id: observation.target.windowId }
+  const requested = {
+    pid: action.pid ?? observed.pid,
+    window_id: ("window_id" in action ? action.window_id : undefined) ?? observed.window_id,
+  }
+  if (requested.pid !== observed.pid || requested.window_id !== observed.window_id) {
+    throw new ComputerUseError("STALE_OBSERVATION",
+      `Action ${index + 1} targets another window. Observe that window before acting on it.`,
+      { index, observed, requested })
+  }
+  if (action.kind === "close_app") return action
+  const token = "element_token" in action ? action.element_token : undefined
+  const position = "element_index" in action ? action.element_index : undefined
+  if ((token !== undefined || position !== undefined) && !observation.elements.some((element) =>
+    (token === undefined || element.element_token === token) &&
+    (position === undefined || element.element_index === position)
+  )) {
+    throw new ComputerUseError("STALE_OBSERVATION",
+      `Action ${index + 1} references a control outside the current window snapshot. Observe again.`,
+      { index, observed, snapshot_id: observation.snapshotId })
+  }
+  return { ...action, ...requested }
 }
 
 interface DesktopObservationRecord {
+  kind: "desktop"
   snapshotId: string
   observationDigest: string
   displayId: string
@@ -76,11 +100,8 @@ interface ComputerSessionEntry {
   driverVersion: string
   ownership: "agent" | "human"
   abortController: AbortController
-  latestWindowSnapshots: Map<string, WindowSnapshotRecord>
-  latestSnapshotId?: string
-  latestDesktopObservation?: DesktopObservationRecord
-  activeTarget?: { pid: number; windowId: number; appName: string; title: string }
-  freshObservationRequired: boolean
+  windowTrees: Map<string, string>
+  observation?: WindowObservation | DesktopObservationRecord
 }
 
 export interface ComputerToolResult {
@@ -221,10 +242,8 @@ export class ComputerUseService {
   }
 
   private invalidateObservations(entry: ComputerSessionEntry): void {
-    entry.latestSnapshotId = undefined
-    entry.latestDesktopObservation = undefined
-    entry.latestWindowSnapshots.clear()
-    entry.freshObservationRequired = true
+    entry.observation = undefined
+    entry.windowTrees.clear()
   }
 
   private validateWindowObservation(
@@ -256,8 +275,8 @@ export class ComputerUseService {
           ownership: entry.ownership,
           effectiveScope: entry.effectiveScope,
           desktopUnlocked: entry.desktopUnlocked,
-          freshObservationRequired: entry.freshObservationRequired,
-          ...(entry.activeTarget ? { activeTarget: entry.activeTarget } : {}),
+          freshObservationRequired: !entry.observation,
+          ...(entry.observation?.kind === "window" ? { activeTarget: entry.observation.target } : {}),
         },
       })
     } catch {}
@@ -271,9 +290,9 @@ export class ComputerUseService {
       effectiveScope: entry.effectiveScope,
       desktopUnlocked: entry.desktopUnlocked,
       driverVersion: entry.driverVersion,
-      ...(entry.activeTarget ? { activeTarget: entry.activeTarget } : {}),
+      ...(entry.observation?.kind === "window" ? { activeTarget: entry.observation.target } : {}),
       ...(extras?.desktopPreserved ? { desktopPreserved: true as const } : {}),
-      ...(entry.ownership === "agent" && entry.freshObservationRequired ? { freshObservationRequired: true as const } : {}),
+      ...(entry.ownership === "agent" && !entry.observation ? { freshObservationRequired: true as const } : {}),
     }
   }
 
@@ -326,8 +345,7 @@ export class ComputerUseService {
               driverVersion: started.driverVersion,
               ownership: "agent",
               abortController: new AbortController(),
-              latestWindowSnapshots: new Map(),
-              freshObservationRequired: true,
+              windowTrees: new Map(),
             }
             owner.session = entry
             this.recordOwnershipEvent(entry)
@@ -494,7 +512,8 @@ export class ComputerUseService {
           .update("\0")
           .update(stored.sha)
           .digest("hex")
-        entry.latestDesktopObservation = {
+        entry.observation = {
+          kind: "desktop",
           snapshotId,
           observationDigest: digest,
           displayId: desktop.display_id,
@@ -502,8 +521,6 @@ export class ComputerUseService {
           height: stored.height,
           at: Date.now(),
         }
-        entry.latestSnapshotId = snapshotId
-        entry.freshObservationRequired = false
 
         const payload = {
           session_id: entry.sessionId,
@@ -594,8 +611,8 @@ export class ComputerUseService {
         : { state: "clear" as const, covered_ratio: 0, covering_windows: [] }
 
       const key = windowKey(params.pid, params.window_id)
-      const previous = entry.latestWindowSnapshots.get(key)
-      const diffResult = computeAxTreeDiff(previous?.treeMarkdown, state.tree_markdown, {
+      const previous = entry.windowTrees.get(key)
+      const diffResult = computeAxTreeDiff(previous, state.tree_markdown, {
         forceFull: !params.diff || Boolean(params.query),
       })
 
@@ -611,18 +628,13 @@ export class ComputerUseService {
         ? await persistPng(state.screenshotBase64, `computer-win-${params.pid}`)
         : undefined
       signal.throwIfAborted()
-      entry.latestWindowSnapshots.set(key, {
+      entry.windowTrees.set(key, state.tree_markdown)
+      entry.observation = {
+        kind: "window",
         snapshotId,
-        pid: params.pid,
-        windowId: params.window_id,
-        appName,
-        title,
-        treeMarkdown: state.tree_markdown,
-        at: Date.now(),
-      })
-      entry.latestSnapshotId = snapshotId
-      entry.activeTarget = { pid: params.pid, windowId: params.window_id, appName, title }
-      entry.freshObservationRequired = false
+        target: { pid: params.pid, windowId: params.window_id, appName, title },
+        elements: state.elements,
+      }
 
       const header = {
         session_id: entry.sessionId,
@@ -666,14 +678,30 @@ export class ComputerUseService {
   ): Promise<ComputerToolResult> {
     const params = ComputerActParamsSchema.parse(input)
     const entry = this.requireSession(ownerSessionID, params.session_id)
+    const observation = entry.observation
     const control = this.operationSignal(entry, options?.signal)
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
 
     return this.run(ownerSessionID, control, (_, signal) => withKeyedLock(desktopLock, "physical-desktop", async () => {
-      const hasDesktopAction = params.actions.some(
-        (action) => "scope" in action && action.scope === "desktop",
-      )
+      const isDesktop = (action: ComputerAction) => "scope" in action && action.scope === "desktop"
+      const hasDesktopAction = params.actions.some(isDesktop)
+      const hasWindowAction = params.actions.some((action) => action.kind !== "launch_app" && !isDesktop(action))
+      if (hasWindowAction && hasDesktopAction) {
+        throw new ComputerUseError("STALE_OBSERVATION", "Window and desktop actions require separate observations.")
+      }
+      if ((hasWindowAction || hasDesktopAction) && observation !== entry.observation) {
+        throw new ComputerUseError("STALE_OBSERVATION", "The observation changed while this group was queued. Observe again.")
+      }
+      if (params.snapshot_id && params.snapshot_id !== observation?.snapshotId) {
+        throw new ComputerUseError("STALE_OBSERVATION", "The supplied snapshot is stale. Observe again.")
+      }
+      if (params.observation_digest && (observation?.kind !== "desktop" || params.observation_digest !== observation.observationDigest)) {
+        throw new ComputerUseError("STALE_OBSERVATION", "The supplied desktop observation is stale. Observe again.")
+      }
+
+      let actions = params.actions
+      let target: WindowObservation["target"] | undefined
       if (hasDesktopAction) {
         if (!entry.desktopUnlocked) {
           throw new ComputerUseError(
@@ -681,17 +709,10 @@ export class ComputerUseService {
             "Desktop-scope actions require computer_session(action='escalate_desktop') first.",
           )
         }
-        const desktopObs = entry.latestDesktopObservation
-        if (
-          !desktopObs ||
-          (params.observation_digest && desktopObs.observationDigest !== params.observation_digest) ||
-          (params.snapshot_id && desktopObs.snapshotId !== params.snapshot_id)
-        ) {
-          throw new ComputerUseError(
-            "STALE_OBSERVATION",
-            "Desktop action is not bound to the latest exact desktop observation.",
-          )
+        if (observation?.kind !== "desktop") {
+          throw new ComputerUseError("STALE_OBSERVATION", "Observe the desktop before sending desktop input.")
         }
+        const desktopObs = observation
         // Validate pixel bounds before dispatching any input
         for (const action of params.actions) {
           if ("x" in action && typeof action.x === "number" && typeof action.y === "number" && action.scope === "desktop") {
@@ -715,13 +736,12 @@ export class ComputerUseService {
             }
           }
         }
-      } else if (entry.freshObservationRequired && params.actions.some((action) => action.kind !== "launch_app")) {
-        throw new ComputerUseError("STALE_OBSERVATION", "Observe the target window before acting on it.")
-      } else if (params.snapshot_id && params.snapshot_id !== entry.latestSnapshotId) {
-        throw new ComputerUseError(
-          "STALE_OBSERVATION",
-          `Snapshot ${params.snapshot_id} is stale; latest snapshot is ${entry.latestSnapshotId}. Re-observe before acting.`,
-        )
+      } else if (hasWindowAction) {
+        if (observation?.kind !== "window") {
+          throw new ComputerUseError("STALE_OBSERVATION", "Observe the target window before acting on it.")
+        }
+        target = observation.target
+        actions = params.actions.map((action, index) => bindWindowAction(action, index, observation))
       }
 
       // Enforce Self-Control Prevention + Sensitive App Denylist across ALL actions in the group BEFORE execution
@@ -731,7 +751,11 @@ export class ComputerUseService {
         ...w,
         window_kind: classifyWindowKind(w.app_name),
       }))
-      for (const action of params.actions) {
+      if (target && !discovered.some((win) => win.pid === target.pid && win.window_id === target.windowId)) {
+        this.invalidateObservations(entry)
+        throw new ComputerUseError("STALE_OBSERVATION", "The observed window is no longer available. Discover it again.")
+      }
+      for (const action of actions) {
         if ("pid" in action && typeof action.pid === "number") {
           const match = discovered.find(
             (w) => w.pid === action.pid && (!("window_id" in action) || action.window_id === undefined || w.window_id === action.window_id),
@@ -755,7 +779,10 @@ export class ComputerUseService {
       const completed: Array<{ index: number; kind: ComputerAction["kind"]; detail: Record<string, unknown> }> = []
       let failed: { index: number; kind: ComputerAction["kind"]; code: string; message: string } | undefined
 
-      for (const [index, action] of params.actions.entries()) {
+      // Only a successful readback can issue a new handle. Keep the old
+      // tree for a diff, but never reuse its controls after dispatch.
+      entry.observation = undefined
+      for (const [index, action] of actions.entries()) {
         if (signal.aborted) {
           failed = { index, kind: action.kind, code: "COMPUTER_RUN_REVOKED", message: "Control ended before dispatch." }
           break
@@ -770,9 +797,6 @@ export class ComputerUseService {
         }
       }
 
-      // Consume desktop observation after dispatch
-      if (hasDesktopAction) entry.latestDesktopObservation = undefined
-
       let postObserveHeader: Record<string, unknown> | undefined
       let postObserveError: { code: string; message: string } | undefined
       let postObserveBody = ""
@@ -780,9 +804,8 @@ export class ComputerUseService {
         | { type: "file"; mime: string; filename: string; url: string }
         | undefined
 
-      if (!signal.aborted && params.return_observe !== "none" && entry.activeTarget && !hasDesktopAction) {
+      if (!signal.aborted && params.return_observe !== "none" && target) {
         try {
-          const target = entry.activeTarget
           const postState = await this.backend.getWindowState({
             sessionId: entry.sessionId,
             pid: target.pid,
@@ -797,8 +820,8 @@ export class ComputerUseService {
             this.validateWindowObservation(entry, current, postState)
           }
           const key = windowKey(target.pid, target.windowId)
-          const previous = entry.latestWindowSnapshots.get(key)
-          const diffResult = computeAxTreeDiff(previous?.treeMarkdown, postState.tree_markdown, {
+          const previous = entry.windowTrees.get(key)
+          const diffResult = computeAxTreeDiff(previous, postState.tree_markdown, {
             forceFull: params.return_observe === "tree",
           })
           const nextSnapshotId = `wsnap_${++snapshotSeq}_${crypto
@@ -812,25 +835,25 @@ export class ComputerUseService {
             ? await persistPng(postState.screenshotBase64, `computer-act-${target.pid}`)
             : undefined
           signal.throwIfAborted()
-          entry.latestWindowSnapshots.set(key, {
+          entry.windowTrees.set(key, postState.tree_markdown)
+          entry.observation = {
+            kind: "window",
             snapshotId: nextSnapshotId,
-            pid: target.pid,
-            windowId: target.windowId,
-            appName: postState.app_name || target.appName,
-            title: postState.title || target.title,
-            treeMarkdown: postState.tree_markdown,
-            at: Date.now(),
-          })
-          entry.latestSnapshotId = nextSnapshotId
+            target: { ...target, appName: postState.app_name || target.appName, title: postState.title || target.title },
+            elements: postState.elements,
+          }
 
           if (stored) {
             postObserveAttachment = { type: "file", mime: "image/png", filename: stored.filename, url: stored.url }
           }
 
           postObserveHeader = {
+            pid: target.pid,
+            window_id: target.windowId,
             snapshot_id: nextSnapshotId,
             snapshot_kind: diffResult.kind,
             element_count: postState.elements.length,
+            elements_sample: postState.elements.slice(0, 120),
             ...(stored ? { screenshot: { attachmentUrl: stored.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
           }
           postObserveBody = wrapUntrustedDesktopContent({
@@ -864,7 +887,7 @@ export class ComputerUseService {
 
       return {
         title: failed
-          ? `Computer act failed at step ${failed.index} (${failed.kind})`
+          ? `Computer act failed at step ${failed.index + 1} (${failed.kind})`
           : `Computer act completed (${completed.length} actions)`,
         output,
         ...(postObserveAttachment ? { attachments: [postObserveAttachment] } : {}),
@@ -920,7 +943,6 @@ export class ComputerUseService {
     }
     entry.ownership = "agent"
     entry.abortController = new AbortController()
-    entry.freshObservationRequired = true
     this.recordOwnershipEvent(entry)
     return this.toStatus(entry)
   }

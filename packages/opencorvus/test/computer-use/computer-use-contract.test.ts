@@ -94,7 +94,10 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
         app_name: win.app_name,
         title: win.title,
         tree_markdown: filtered.join("\n"),
-        elements: [{ token: "el_editor", role: "Edit" }, { token: "el_save", role: "Button" }],
+        elements: [
+          { element_index: 0, element_token: "el_editor", role: "Edit" },
+          { element_index: 1, element_token: "el_save", role: "Button" },
+        ],
         ...(input.includeScreenshot ? { screenshotBase64: TINY_PNG_BASE64, width: 1, height: 1 } : {}),
       }
     },
@@ -349,6 +352,69 @@ describe("Desktop execution lifetime", () => {
     expect(service.statusForConversation(owner)).toMatchObject({
       ownership: "human", effectiveScope: "desktop", desktopUnlocked: true,
     })
+    await service.disposeAll()
+  })
+
+  test("window batches verify every process and window against the original observation", async () => {
+    const { service, request, backend } = await attached()
+    const [win] = await backend.listWindows()
+    const others = [
+      { ...win!, pid: target.pid + 1 },
+      { ...win!, window_id: target.window_id + 1 },
+    ]
+    backend.listWindows = async () => [win!, ...others]
+    for (const other of others) {
+      await expect(service.act(owner, {
+        ...request,
+        actions: [action, { ...action, pid: other.pid, window_id: other.window_id }],
+      }, options)).rejects.toMatchObject({
+        code: "STALE_OBSERVATION",
+        details: { index: 1, observed: target, requested: { pid: other.pid, window_id: other.window_id } },
+      })
+    }
+    const result = await service.act(owner, { ...request, return_observe: "tree" }, options)
+    expect(JSON.parse(result.output.split("\n\n")[0]!).observe).toMatchObject({
+      ...target, elements_sample: [{ element_index: 0, element_token: "el_editor" }, { element_index: 1, element_token: "el_save" }],
+    })
+    await service.disposeAll()
+  })
+
+  test("implicit window coordinates reach the driver with the observed target and expire on dispatch", async () => {
+    const { service, request, backend } = await attached()
+    const sent: ComputerAction[] = []
+    backend.executeAction = async ({ action }) => { sent.push(action); return { ok: true } }
+    const click = { kind: "click", button: "left", scope: "window", x: 5, y: 5 } as const
+    const batch = { ...request, actions: [click] }
+    await service.act(owner, batch, options)
+    expect(sent).toEqual([{ ...click, ...target, delivery_mode: "background" }])
+    expect(service.statusForConversation(owner)).toMatchObject({ freshObservationRequired: true })
+    await expect(service.act(owner, batch, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    await service.disposeAll()
+  })
+
+  test("a group without an explicit snapshot keeps its admission observation while queued", async () => {
+    const { service, request, backend, observe } = await attached()
+    const paused = holdNext(backend.getWindowState)
+    backend.getWindowState = paused.run
+    const next = observe()
+    await paused.entered
+    const queued = service.act(owner, { ...request, snapshot_id: undefined }, options)
+    paused.release()
+    const fresh = await next
+    await expect(queued).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    const receipt = await service.act(owner, { ...request, snapshot_id: fresh.snapshot_id }, options)
+    expect(receipt.metadata).toMatchObject({ ok: true, computer: { completedCount: 1 } })
+    await service.disposeAll()
+  })
+
+  test("the current window observation owns its control identifiers", async () => {
+    const { service, request } = await attached()
+    const mismatched = [{ element_token: "el_other_window" }, { element_index: 1, element_token: "el_editor" }]
+    for (const handle of mismatched) {
+      await expect(service.act(owner, { ...request, actions: [{ ...action, ...handle }] }, options))
+        .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    }
+    expect((await service.act(owner, request, options)).metadata).toMatchObject({ ok: true })
     await service.disposeAll()
   })
 
@@ -880,6 +946,21 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
             return_observe: "none",
           }),
         ).rejects.toMatchObject({ code: "COMPUTER_SELF_CONTROL_FORBIDDEN" })
+
+        const screenAction = { kind: "click", scope: "desktop", button: "left", x: 3, y: 3 } as const
+        const screenRequest = {
+          session_id: sid, observation_digest: desktopHeader.observation_digest,
+          actions: [screenAction], return_observe: "none" as const,
+        }
+        const windowAction = { kind: "set_value", pid: 4001, window_id: 101, element_token: "el_editor", value: "next" } as const
+        await expect(service.act(owner, { ...screenRequest, actions: [screenAction, windowAction] }))
+          .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+        await expect(service.act(owner, { ...screenRequest, actions: [windowAction], snapshot_id: desktopHeader.snapshot_id }))
+          .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+        await service.observe(owner, {
+          session_id: sid, mode: "window", pid: 4001, window_id: 101, include_screenshot: false, diff: false,
+        })
+        await expect(service.act(owner, screenRequest)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
 
         // 10. Human takeover revokes agent input until returned + freshly observed
         const taken = await service.takeover(sid)
