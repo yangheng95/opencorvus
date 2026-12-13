@@ -46,14 +46,10 @@ export function resolveBrowserInteractionScreenshot(input: {
   const metadata = part.state.metadata
   const nativeTool = part.tool
   const isNativeBrowserProducer = (BROWSER_USE_SCREENSHOT_TOOL_IDS as readonly string[]).includes(nativeTool)
-  const toolRef = isNativeBrowserProducer
-    ? `capability:tool:platform:tool-registry:${nativeTool}`
-    : typeof metadata.default_mcp_tool_ref === "string"
-      ? metadata.default_mcp_tool_ref
-      : ""
   if (!isNativeBrowserProducer) {
     throw new Error(`Tool part ${part.id} is not a canonical Browser Use screenshot producer.`)
   }
+  const toolRef = `capability:tool:platform:tool-registry:${nativeTool}`
   const browser = metadata.browser
   const sourceUrl =
     browser && typeof browser === "object" && "url" in browser && typeof browser.url === "string"
@@ -69,7 +65,7 @@ export function resolveBrowserInteractionScreenshot(input: {
     (candidate) => candidate.url === attachmentUrl && candidate.mime === "image/png",
   )
   if (!attachment || !/^[a-f0-9]{64}$/.test(attachmentSha) || !sourceUrl) {
-    throw new Error(`Browser MCP tool part ${part.id} has no canonical PNG screenshot attachment.`)
+    throw new Error(`Browser Use tool part ${part.id} has no canonical PNG screenshot attachment.`)
   }
   return {
     messageID: part.messageID,
@@ -87,7 +83,7 @@ export const BrowserPreviewCaptureInteractionStateTool = Tool.define(
   BrowserPreviewCaptureInteractionStateToolID,
   {
     description:
-      "Promote one exact PNG produced by a completed Browser MCP screenshot or observe tool part in this Visual QA Session into task-scoped Browser Preview evidence for an explicit persisted viewport and interaction state. The source part, canonical Browser URL against the target origin/path boundary, AttachmentStore bytes, SHA-256, viewport dimensions, target, and state identity are strictly validated.",
+      "Promote one exact PNG produced by a completed Browser Use screenshot or observe tool part in this Visual QA Session into task-scoped Browser Preview evidence for an explicit persisted viewport and interaction state. The source part, canonical Browser URL against the target origin/path boundary, AttachmentStore bytes, SHA-256, viewport dimensions, target, and state identity are strictly validated.",
     parameters: BrowserPreviewCaptureInteractionStateToolParameters,
     async execute(params, ctx: Tool.Context) {
       const taskID = taskExecutionID(ctx, "browser_preview_capture_interaction_state")
@@ -101,13 +97,13 @@ export const BrowserPreviewCaptureInteractionStateTool = Tool.define(
       const located = AttachmentStore.nameFromUrl(source.attachmentUrl)
       const projectID = requireTask(taskID).project_id
       if (!located || located.projectID !== projectID) {
-        throw new Error("Browser MCP screenshot attachment does not belong to the current Task project.")
+        throw new Error("Browser Use screenshot attachment does not belong to the current Task project.")
       }
       const reference = await AttachmentStore.readReference(located.projectID, located.name)
       const screenshotBytes = await AttachmentStore.read(located.projectID, located.name)
       const screenshotSha = crypto.createHash("sha256").update(screenshotBytes).digest("hex")
       if (reference.sha !== source.attachmentSha || screenshotSha !== source.attachmentSha) {
-        throw new Error("Browser MCP screenshot attachment metadata and bytes do not match its recorded SHA-256.")
+        throw new Error("Browser Use screenshot attachment metadata and bytes do not match its recorded SHA-256.")
       }
       const persisted = await persistBrowserPreviewInteractionCapture({
         taskID,

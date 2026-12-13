@@ -32,7 +32,7 @@ export function packagedNodeRuntimePaths(
 ) {
   const execPath = input.execPath ?? process.execPath
   const platform = input.platform ?? process.platform
-  const directory = path.join(path.dirname(execPath), input.directoryName ?? "browser-mcp-node")
+  const directory = path.join(path.dirname(execPath), input.directoryName ?? "browser-runtime-node")
   return {
     directory,
     nodeExecutable: path.join(directory, nodeExecutableName(platform)),

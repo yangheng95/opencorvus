@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Legacy 代码清理与架构减法实施方案（修复 `check:dead-code`、清理孤立 i18n 键、剥离 `browser-mcp-node` 遗留外壳与淘汰 `node-screenshots`）](records/2026-12/2026-12-13-legacy-code-cleanup-and-subtraction.md)
+
 - [新一代 Browser Use 与 Computer Use 架构调查与设计方案（摆脱 Legacy MCP 自环与 45 工具上下文税，升级为 ExtensionHost 原生能力、ARIA Ref 增量快照与 Window/UIA 后台优先控制）](records/2026-12/2026-12-13-next-gen-browser-and-computer-use-architecture.md)
 
 - [Harness 可预测性与一致性四阶段重构方案（子代理隔离与成果保全、能力授权与实时技能目录、角色提示词解耦与按能力装配、可继承运行档案与三轴策略拆解）](records/2026-12/2026-12-13-harness-predictability-and-consistency-plan.md)

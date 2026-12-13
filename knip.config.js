@@ -56,10 +56,8 @@ export default {
         "bin/opencorvus!",
         "src/launcher.ts!",
         "src/overlay-launcher.ts!",
-        "src/mcp/browser/entry.ts!",
-        "src/mcp/browser/stdio.ts!",
-        "src/mcp/browser/http.ts!",
-        "src/mcp/computer/stdio.ts!",
+        // Node.js Playwright sidecar worker bundled dynamically by BrowserRuntimeHost and build scripts.
+        "src/browser-use/worker-entry.ts!",
         // Entry point loaded by `script/check-work-artifact-profile.ts` (`check:work-artifact-profile`).
         "src/work-artifact/qualification-registry.ts!",
       ],

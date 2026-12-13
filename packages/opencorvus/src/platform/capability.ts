@@ -85,15 +85,15 @@ export namespace Capability {
   }
   async function screenCapture() {
     try {
-      requireRuntimePackage("node-screenshots")
-      return line("screen_capture", "Screen capture module", "ok", "node-screenshots")
+      requireRuntimePackage("@trycua/cua-driver")
+      return line("screen_capture", "Screen capture module", "ok", "@trycua/cua-driver")
     } catch (err) {
       return line(
         "screen_capture",
         "Screen capture module",
         "warn",
-        `node-screenshots unavailable: ${text(err)}`,
-        "Screen tool will fail. Reinstall dependencies or platform may not be supported.",
+        `@trycua/cua-driver unavailable: ${text(err)}`,
+        "Desktop screen capture and Computer Use will be unavailable on this platform.",
       )
     }
   }

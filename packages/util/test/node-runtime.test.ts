@@ -28,15 +28,15 @@ describe("shared Node sidecar paths", () => {
         expect(
           packagedNodeRuntimePaths({ execPath: path.join(packageDirectory, executable), platform, directoryName }),
         ).toEqual({
-          directory: path.join(packageDirectory, directoryName ?? "browser-mcp-node"),
-          nodeExecutable: path.join(packageDirectory, directoryName ?? "browser-mcp-node", node),
+          directory: path.join(packageDirectory, directoryName ?? "browser-runtime-node"),
+          nodeExecutable: path.join(packageDirectory, directoryName ?? "browser-runtime-node", node),
         })
       }
     }
   })
 
   test("resolves the default sidecar beside the running native executable", () => {
-    const directory = path.join(path.dirname(process.execPath), "browser-mcp-node")
+    const directory = path.join(path.dirname(process.execPath), "browser-runtime-node")
     expect(packagedNodeRuntimePaths()).toEqual({
       directory,
       nodeExecutable: path.join(directory, process.platform === "win32" ? "node.exe" : "node"),

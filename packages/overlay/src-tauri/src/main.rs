@@ -7892,24 +7892,24 @@ mod tests {
     }
 
     #[test]
-    fn embedded_payload_contains_browser_mcp_runtime() {
+    fn embedded_payload_contains_browser_runtime() {
         assert!(!EMBEDDED_SERVER_FILES.is_empty());
         let node = if cfg!(windows) {
-            "browser-mcp-node/node.exe"
+            "browser-runtime-node/node.exe"
         } else {
-            "browser-mcp-node/node"
+            "browser-runtime-node/node"
         };
         assert!(
             EMBEDDED_SERVER_FILES
                 .iter()
-                .any(|file| file.path == "browser-mcp-node/browser.mjs"),
-            "embedded sidecar payload must include browser-mcp-node/browser.mjs"
+                .any(|file| file.path == "browser-runtime-node/worker.mjs"),
+            "embedded sidecar payload must include browser-runtime-node/worker.mjs"
         );
         assert!(
             EMBEDDED_SERVER_FILES
                 .iter()
-                .any(|file| file.path == "browser-mcp-node/package.json"),
-            "embedded sidecar payload must include browser-mcp-node/package.json"
+                .any(|file| file.path == "browser-runtime-node/package.json"),
+            "embedded sidecar payload must include browser-runtime-node/package.json"
         );
         let node_entry = EMBEDDED_SERVER_FILES
             .iter()
@@ -7965,13 +7965,13 @@ mod tests {
     }
 
     #[test]
-    fn embedded_payload_contains_browser_mcp_node_modules() {
+    fn embedded_payload_contains_browser_runtime_node_modules() {
         assert!(!EMBEDDED_SERVER_FILES.is_empty());
         for package_json in [
             "node_modules/playwright/package.json",
             "node_modules/playwright-core/package.json",
-            "browser-mcp-node/node_modules/playwright/package.json",
-            "browser-mcp-node/node_modules/playwright-core/package.json",
+            "browser-runtime-node/node_modules/playwright/package.json",
+            "browser-runtime-node/node_modules/playwright-core/package.json",
         ] {
             assert!(
                 EMBEDDED_SERVER_FILES

@@ -13,7 +13,7 @@ const connectionOwners = createInstanceState(
     const results = await Promise.allSettled([...owners.values()].map((owner) => owner.close()))
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
     if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) throw new AggregateError(failures, "Host Session builtin MCP cleanup failed")
+    if (failures.length > 1) throw new AggregateError(failures, "Host Session MCP cleanup failed")
   },
   "host-session-runtime-mcp",
 )
@@ -62,7 +62,7 @@ async function settleOwners(sessionID: string, kinds: readonly HostSessionRuntim
   )
   const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
   if (failures.length === 1) throw failures[0]
-  if (failures.length > 1) throw new AggregateError(failures, "Host Session builtin MCP disconnect failed")
+  if (failures.length > 1) throw new AggregateError(failures, "Host Session MCP disconnect failed")
 }
 
 export namespace HostSessionMcpRuntime {

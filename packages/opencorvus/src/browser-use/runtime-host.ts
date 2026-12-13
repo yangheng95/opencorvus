@@ -46,7 +46,7 @@ async function resolveWorkerBundle(): Promise<{ node: string; bundle: string; pa
   const runtime = await resolveBrowserNodeSidecarRuntime()
   if (runtime.packaged) {
     const packaged = packagedBrowserNodeRuntimePaths()
-    return { node: runtime.nodeExecutable, bundle: packaged.mcpBundle, packaged: true }
+    return { node: runtime.nodeExecutable, bundle: packaged.workerBundle, packaged: true }
   }
 
   // Dev/source mode: build a cached Node ESM bundle from worker-entry.ts
@@ -119,8 +119,8 @@ export class BrowserRuntimeHost {
           Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
         ),
         ...(packaged
-          ? { OPENCORVUS_BROWSER_MCP_PACKAGED: "1" }
-          : { OPENCORVUS_BROWSER_MCP_SOURCE_PACKAGE_DIR: packageRoot }),
+          ? { OPENCORVUS_BROWSER_NODE_PACKAGED: "1" }
+          : { OPENCORVUS_BROWSER_NODE_SOURCE_PACKAGE_DIR: packageRoot }),
       }
 
       const handle = await ProcessSupervisor.spawnHostCommand({

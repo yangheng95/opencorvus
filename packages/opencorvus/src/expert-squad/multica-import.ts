@@ -768,7 +768,7 @@ function mcpReplacementKey(agentID: string, sourceName: string): string {
   return JSON.stringify([agentID, sourceName])
 }
 
-function browserMcpReplacement(agentID: string, sourceName: string) {
+function browserUseReplacement(agentID: string, sourceName: string) {
   return MulticaPreviewMcpReplacementSchema.parse({
     agentID,
     sourceName,
@@ -891,7 +891,7 @@ async function analyzePortableMcp(
           )
           continue
         }
-        const replacement = browserMcpReplacement(agent.id, sourceName)
+        const replacement = browserUseReplacement(agent.id, sourceName)
         const replacementKey = mcpReplacementKey(agent.id, sourceName)
         if (requestedReplacements.has(replacementKey)) {
           replacements.push(replacement)

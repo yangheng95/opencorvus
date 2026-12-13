@@ -54,7 +54,10 @@
   "releases.title": "更新日志",
   "titlebar.homepage": "OpenCorvus 官网",
   "provider.form.api_invalid": "请输入以 http:// 或 https:// 开头的完整有效接口地址",
-  "todo.items_left": { "one": "项待完成", "other": "项待完成" },
+  "todo.items_left": {
+    "one": "项待完成",
+    "other": "项待完成"
+  },
   "todo.status.in_progress": "进行中",
   "todo.status.pending": "待开始",
   "todo.status.completed": "已完成",
@@ -62,7 +65,10 @@
   "todo.priority.high": "高",
   "todo.priority.medium": "中",
   "todo.priority.low": "低",
-  "expert_squad.evolution_runs": { "one": "{{count}} 次运行", "other": "{{count}} 次运行" },
+  "expert_squad.evolution_runs": {
+    "one": "{{count}} 次运行",
+    "other": "{{count}} 次运行"
+  },
   "expert_squad.evolution_milliseconds": "{{value}} 毫秒",
   "expert_squad.evolution_statistics": "均值 {{mean}} · 中位数 {{median}} · 方差 {{variance}}",
   "expert_squad.evolution_interval": "置信区间 {{confidence}} [{{lower}}, {{upper}}] · 胜/平/负 {{wins}}/{{ties}}/{{losses}}",
@@ -73,7 +79,10 @@
   "releases.github": "在 GitHub 查看完整日志",
   "releases.search": "搜索版本号、日期或功能",
   "releases.search_page_navigation": "↑ ↓ 浏览版本 · PgUp/PgDn 翻页 · 回车阅读 · Esc 返回搜索",
-  "releases.count": { "one": "{{count}} 个版本", "other": "{{count}} 个版本" },
+  "releases.count": {
+    "one": "{{count}} 个版本",
+    "other": "{{count}} 个版本"
+  },
   "releases.empty": "没有匹配的版本，请尝试其他版本号、日期或关键词。",
   "releases.about_description": "了解当前版本的变化，浏览完整历史记录。",
   "releases.read": "查看更新日志",
@@ -189,12 +198,7 @@
   "agent_rail.status.unobserved": "状态未记录",
   "agent_rail.view": "查看 {{agent}} · {{status}}",
   "subagent.progress.grid_label": "子 Agent 进展",
-  "subagent.progress.ledger_heading": "委派任务（{{count}}）",
-  "subagent.progress.ledger_single": "委派任务",
-  "subagent.progress.toggle_collapse": "收起委派任务列表",
-  "subagent.progress.toggle_expand": "展开委派任务列表",
   "subagent.progress.open": "打开 {{agent}} 的完整会话",
-  "subagent.progress.activity": "{{agent}} 活动",
   "subagent.progress.waiting": "等待活动…",
   "subagent.progress.no_activity": "无已记录活动",
   "subagent.progress.edited_files": "已编辑 {{files}}",
@@ -957,7 +961,6 @@
   "provider.model_refresh.last": "OpenCorvus 模型 · {{when}}",
   "provider.model_refresh.failed": "OpenCorvus 模型刷新失败。",
   "provider.model_refresh.completed_with_issues": "OpenCorvus 模型已刷新，但后续更新失败。",
-  "provider.load.failed": "{{owner}}不可用：{{reason}}",
   "provider.load.resource.catalog": "模型服务商目录",
   "provider.load.resource.auth": "模型服务商登录信息",
   "provider.load.resource.config": "模型服务商配置",
@@ -1052,7 +1055,6 @@
   "automations.subtitle": "让 OpenCorvus 定时执行任务、设置提醒或持续关注更新",
   "automations.search_placeholder": "搜索定时任务",
   "automations.search_page_navigation": "↑ ↓ 浏览任务 · PgUp/PgDn 翻页 · 回车查看详情 · Esc 返回搜索",
-  "automations.search_empty": "没有匹配的定时任务",
   "automations.filtered_empty": "没有符合当前筛选条件的定时任务",
   "automations.clear_filters": "清除筛选",
   "automations.filter_label": "筛选定时任务",
@@ -1292,9 +1294,15 @@
   "tool.office.presentation": "PowerPoint 演示文稿",
   "tool.action.command": "运行命令",
   "tool.action.run_script": "运行脚本",
-  "tool.script_call_count": { "one": "调用工具 {{count}} 次", "other": "调用工具 {{count}} 次" },
+  "tool.script_call_count": {
+    "one": "调用工具 {{count}} 次",
+    "other": "调用工具 {{count}} 次"
+  },
   "tool.action.process": "后台进程",
-  "tool.process.list_count": { "one": "{{count}} 个进程", "other": "{{count}} 个进程" },
+  "tool.process.list_count": {
+    "one": "{{count}} 个进程",
+    "other": "{{count}} 个进程"
+  },
   "tool.process.reading_output": "读取进程输出",
   "tool.process.stopping": "停止进程",
   "tool.action.mcp": "调用 MCP 工具",
@@ -1312,20 +1320,41 @@
   "tool.delegate.wait_settled": "所等任务均已结束",
   "tool.delegate.received": "已收到结果",
   "tool.delegate.started": "已启动",
-  "tool.delegate.list_count": { "one": "{{count}} 项委派", "other": "{{count}} 项委派" },
+  "tool.delegate.list_count": {
+    "one": "{{count}} 项委派",
+    "other": "{{count}} 项委派"
+  },
   "tool.delegate.cancel_requested": "已处理取消请求",
   "tool.action.read_agent_message": "读取成员消息",
-  "tool.agent_evidence.report_count": { "one": "{{count}} 份成员报告", "other": "{{count}} 份成员报告" },
-  "tool.agent_evidence.origin_count": { "one": "{{count}} 份分派前操作记录", "other": "{{count}} 份分派前操作记录" },
-  "tool.agent_evidence.excerpt_count": { "one": "{{count}} 段指定内容", "other": "{{count}} 段指定内容" },
+  "tool.agent_evidence.report_count": {
+    "one": "{{count}} 份成员报告",
+    "other": "{{count}} 份成员报告"
+  },
+  "tool.agent_evidence.origin_count": {
+    "one": "{{count}} 份分派前操作记录",
+    "other": "{{count}} 份分派前操作记录"
+  },
+  "tool.agent_evidence.excerpt_count": {
+    "one": "{{count}} 段指定内容",
+    "other": "{{count}} 段指定内容"
+  },
   "tool.agent_evidence.earlier_records": "较早记录",
   "tool.action.todo": "管理待办",
   "tool.action.question": "询问用户",
-  "tool.question_count": { "one": "{{count}} 个问题", "other": "{{count}} 个问题" },
+  "tool.question_count": {
+    "one": "{{count}} 个问题",
+    "other": "{{count}} 个问题"
+  },
   "tool.action.skill_search": "搜索技能",
   "tool.action.skill_list": "列出技能",
-  "tool.skill.result_count": { "one": "显示 {{count}} 个技能", "other": "显示 {{count}} 个技能" },
-  "tool.changed_file_count": { "one": "{{count}} 个文件", "other": "{{count}} 个文件" },
+  "tool.skill.result_count": {
+    "one": "显示 {{count}} 个技能",
+    "other": "显示 {{count}} 个技能"
+  },
+  "tool.changed_file_count": {
+    "one": "{{count}} 个文件",
+    "other": "{{count}} 个文件"
+  },
   "tool.action.skill": "加载技能",
   "tool.action.memory": "处理记忆",
   "tool.memory.session_read": "读取会话记忆",
@@ -1351,19 +1380,40 @@
   "tool.schedule.action.create_event": "创建事件任务",
   "tool.schedule.action.list_event": "列出事件任务",
   "tool.schedule.action.cancel_event": "取消事件任务",
-  "tool.capability.returned": { "one": "返回 {{count}} 项", "other": "返回 {{count}} 项" },
-  "tool.capability.active": { "one": "当前激活 {{count}} 项", "other": "当前激活 {{count}} 项" },
-  "tool.schedule.automation_count": { "one": "{{count}} 个定时自动化", "other": "{{count}} 个定时自动化" },
-  "tool.schedule.fire_count": { "one": "{{count}} 条触发记录", "other": "{{count}} 条触发记录" },
-  "tool.schedule.event_count": { "one": "{{count}} 个事件任务", "other": "{{count}} 个事件任务" },
+  "tool.capability.returned": {
+    "one": "返回 {{count}} 项",
+    "other": "返回 {{count}} 项"
+  },
+  "tool.capability.active": {
+    "one": "当前激活 {{count}} 项",
+    "other": "当前激活 {{count}} 项"
+  },
+  "tool.schedule.automation_count": {
+    "one": "{{count}} 个定时自动化",
+    "other": "{{count}} 个定时自动化"
+  },
+  "tool.schedule.fire_count": {
+    "one": "{{count}} 条触发记录",
+    "other": "{{count}} 条触发记录"
+  },
+  "tool.schedule.event_count": {
+    "one": "{{count}} 个事件任务",
+    "other": "{{count}} 个事件任务"
+  },
   "tool.action.planner": "规划工作",
   "tool.action.wait": "等待",
   "tool.action.goal_create": "创建持续目标",
   "tool.action.goal_get": "查看持续目标",
   "tool.action.goal_update": "更新持续目标",
   "tool.action.delegate_many": "分派团队工作",
-  "tool.dispatch_collection.request_count": { "one": "{{count}} 项分派", "other": "{{count}} 项分派" },
-  "tool.dispatch_collection.result_count": { "one": "{{count}} 项分派结果", "other": "{{count}} 项分派结果" },
+  "tool.dispatch_collection.request_count": {
+    "one": "{{count}} 项分派",
+    "other": "{{count}} 项分派"
+  },
+  "tool.dispatch_collection.result_count": {
+    "one": "{{count}} 项分派结果",
+    "other": "{{count}} 项分派结果"
+  },
   "tool.dispatch_collection.returned_count": "已返回 {{returned}}/{{total}} 项分派结果",
   "tool.action.read_task_message": "读取任务消息",
   "tool.action.read_context": "读取共享上下文",
@@ -1376,9 +1426,18 @@
   "tool.manage_task.add_goal": "添加交付目标",
   "tool.manage_task.modify_goal": "修改交付目标",
   "tool.manage_task.delete_goal": "移除交付目标",
-  "tool.artifact.file_count": { "one": "{{count}} 个文件", "other": "{{count}} 个文件" },
-  "tool.artifact.query_request_count": { "one": "{{count}} 项查询请求", "other": "{{count}} 项查询请求" },
-  "tool.artifact.read_request_count": { "one": "{{count}} 项读取请求", "other": "{{count}} 项读取请求" },
+  "tool.artifact.file_count": {
+    "one": "{{count}} 个文件",
+    "other": "{{count}} 个文件"
+  },
+  "tool.artifact.query_request_count": {
+    "one": "{{count}} 项查询请求",
+    "other": "{{count}} 项查询请求"
+  },
+  "tool.artifact.read_request_count": {
+    "one": "{{count}} 项读取请求",
+    "other": "{{count}} 项读取请求"
+  },
   "tool.action.mission_state": "管理多步任务状态",
   "tool.action.artifact_search": "检索工作产物",
   "tool.action.artifact_read": "读取工作产物",
@@ -1409,14 +1468,16 @@
   "tool.action.capability_search": "查找专业能力",
   "tool.input_for": "输入 · {{name}}",
   "tool.input": "输入",
-  "tool.read_lines_count": { "one": "{{count}} 行", "other": "{{count}} 行" },
   "tool.read_result_summary": "读取结果：{{summary}}",
   "tool.read_original_note": "原始读取说明",
-  "tool.read_entries_count": { "one": "{{count}} 项", "other": "{{count}} 项" },
-  "tool.read_lines_range": { "one": "第 {{range}} 行，共 {{total}} 行", "other": "第 {{range}} 行，共 {{total}} 行" },
-  "tool.read_line_columns_range": { "one": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行", "other": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行" },
-  "tool.read_lines_columns_range": { "one": "第 {{startLine}} 行 {{start}} 列–第 {{endLine}} 行 {{end}} 列，共 {{total}} 行", "other": "第 {{startLine}} 行 {{start}} 列–第 {{endLine}} 行 {{end}} 列，共 {{total}} 行" },
-  "tool.read_entries_range": { "one": "第 {{range}} 项，共 {{total}} 项", "other": "第 {{range}} 项，共 {{total}} 项" },
+  "tool.read_line_columns_range": {
+    "one": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行",
+    "other": "第 {{line}} 行，第 {{start}}–{{end}} 列，共 {{total}} 行"
+  },
+  "tool.read_lines_columns_range": {
+    "one": "第 {{startLine}} 行 {{start}} 列–第 {{endLine}} 行 {{end}} 列，共 {{total}} 行",
+    "other": "第 {{startLine}} 行 {{start}} 列–第 {{endLine}} 行 {{end}} 列，共 {{total}} 行"
+  },
   "tool.read_requested_range": "请求 {{range}}",
   "tool.read_requested_window": "请求从 {{offset}} 开始，最多 {{limit}}",
   "tool.read_requested_offset": "请求从 {{offset}} 开始",
@@ -1712,7 +1773,6 @@
   "chat.artifacts.delivery_records": "查看交付记录（{{count}}）",
   "chat.artifacts.producer_unknown": "未标识的产物来源",
   "chat.artifacts.producer_mission": "Mission",
-  "chat.artifacts.files": "变更的文件",
   "chat.artifacts.structured": "结构化数据",
   "chat.artifacts.snapshot": "文件快照",
   "chat.artifacts.resource_count": {
@@ -1889,11 +1949,12 @@
   "log.loaded_entries": "已加载的日志条目",
   "log.clear_search": "清除搜索",
   "log.search_empty": "已加载日志中没有匹配项。",
-  "log.search_matches": { "one": "已加载日志中有 {{count}} 条匹配", "other": "已加载日志中有 {{count}} 条匹配" },
+  "log.search_matches": {
+    "one": "已加载日志中有 {{count}} 条匹配",
+    "other": "已加载日志中有 {{count}} 条匹配"
+  },
   "log.fields": "结构化字段",
   "log.filter_level": "日志级别",
-  "log.open_file": "打开文件",
-  "log.open_file_hint": "打开当前服务端日志文件",
   "log.raw": "原始日志",
   "log.refresh_failed": "无法读取服务端日志。选择「刷新」重试。",
   "log.refresh_failed_retained": "无法刷新服务端日志。仍可查看上次加载的日志。选择「刷新」重试。",
@@ -1910,8 +1971,6 @@
   "mcp.add_state_unconfirmed": "{{reply}} 首次核对 {{directory}} 中的 {{name}} 失败。当前列表见服务连接区。",
   "mcp.connect": "连接",
   "mcp.disconnect": "断开连接",
-  "mcp.connect_server": "连接到 {{name}}",
-  "mcp.disconnect_server": "断开 {{name}} 的连接",
   "mcp.arguments": "参数",
   "mcp.arguments_unclosed_quote": "请补上闭合引号 {{quote}}。",
   "mcp.command": "命令 *",
@@ -1984,7 +2043,6 @@
   "memory.none_unselected": "请先从上方选择项目，以阅读项目记忆。",
   "memory.original_content_label": "记忆原文：{{title}}",
   "memory.original_load_failed": "无法加载笔记原文。",
-  "memory.project_required_title": "请选择项目",
   "memory.project_picker_label": "项目",
   "memory.project_picker_description": "按名称或路径查找项目，以阅读共享记忆。此处选择会保留当前打开的对话。",
   "memory.project_picker_loading": "正在加载项目…",
@@ -2043,7 +2101,10 @@
   "permissions.refresh_records_failed": "无法刷新权限记录，现显示上次成功读取的结果。",
   "permissions.no_history": "当前项目还没有权限操作记录。",
   "permissions.unknown_operation": "操作详情不可用",
-  "permissions.operation_count": { "one": "共 {{count}} 次操作", "other": "共 {{count}} 次操作" },
+  "permissions.operation_count": {
+    "one": "共 {{count}} 次操作",
+    "other": "共 {{count}} 次操作"
+  },
   "permissions.show_more": "查看更多（剩余 {{count}} 条）",
   "permissions.revoking": "正在撤销…",
   "permissions.exact_scope": "批准范围",
@@ -2223,9 +2284,7 @@
   "settings.product.source_needs_auth": "需要完成认证",
   "settings.product.source_disabled_in_mcp_config": "已在 MCP 配置中禁用",
   "settings.product.source_failed": "连接失败",
-  "settings.read_only": "只读",
   "expert_squad.selector_instructions_title": "选择指导",
-  "expert_squad.market_title": "专家团市场",
   "expert_squad.market_intro": "发现适合任务的专家团，或安装你自己的能力包。",
   "expert_squad.market_count": {
     "one": "{{count}} 个随附专家团",
@@ -2242,7 +2301,6 @@
   "expert_squad.market_gallery_title": "精选专家团",
   "expert_squad.market_gallery_body": "直接在应用内安装随附专家团，或前往公开市场查看详情。",
   "expert_squad.market_search_placeholder": "搜索随附专家团…",
-  "expert_squad.market_filter_all": "全部",
   "expert_squad.market_filter_code": "开发",
   "expert_squad.market_filter_work": "通用工作",
   "expert_squad.market_empty_results": "未找到匹配的专家团。",
@@ -2285,7 +2343,6 @@
   "expert_squad.update_builtin": "从内置版本更新",
   "expert_squad.update_server": "从服务器更新",
   "expert_squad.updated": "已将 {{id}} 更新到 {{version}}",
-  "expert_squad.scope_global": "所有项目",
   "expert_squad.loading": "正在加载专家团…",
   "expert_squad.load_more": "加载更多",
   "expert_squad.installation_page_failed": "无法加载更多安装。请重试以继续读取下一页。",
@@ -2319,7 +2376,6 @@
   "expert_squad.disabled_connections_title": "所需连接已禁用",
   "expert_squad.disabled_connections_body": "当前生效的专家团需要 {{names}} 才能执行任务。",
   "expert_squad.catalog_recovery_body": "逐个更新下方版本不一致的内置包。若没有候选项，请打开 Squad Market 并从网页重新安装精确 package。",
-  "expert_squad.scope_project": "项目配置",
   "expert_squad.scope_pending_title": "会话作用域加载中",
   "expert_squad.scope_pending_body": "已选任务仍在解析根会话。会话作用域确定后，专家团目录操作会恢复。",
   "expert_squad.scope_unavailable_title": "专家团作用域不可用",
@@ -2583,7 +2639,6 @@
   "explorer.refresh": "刷新",
   "explorer.refresh_success": "资源管理器已刷新。",
   "sidebar.account_menu": "OpenCorvus 菜单",
-  "sidebar.author": "作者",
   "sidebar.restart_backend": "重启后端服务",
   "sidebar.restart_backend_running": "正在重启后端服务…",
   "sidebar.update": "更新",
@@ -2711,7 +2766,6 @@
   "mission_skill.copied": "已复制 {{name}} 的调用指令。",
   "mission_skill.copy_failed": "无法复制调用指令。",
   "mission_skill.source_location": "来源",
-  "mission_skill.open_failed": "无法打开 Mission Skill 路径：{{error}}",
   "mission_skill.directories_title": "多步任务技能目录",
   "mission_skill.directories_intro": "将包含 SKILL.md 的文件夹加入任一规范目录，然后刷新发现结果。",
   "mission_skill.scope_unavailable_title": "多步任务技能目录不可用",
@@ -2940,10 +2994,6 @@
   "file_editor.pdf_navigation": "PDF 阅读控件",
   "file_editor.load_failed": "无法加载此文件",
   "file_editor.load_failed_hint": "确认文件路径和访问权限后重试。",
-  "file_editor.load_invalid_path": "无法从此路径打开文件",
-  "file_editor.load_invalid_path_hint": "请确认文件位置与当前项目，再重新打开。",
-  "file_editor.load_missing": "此路径下找不到文件",
-  "file_editor.load_missing_hint": "文件可能已移动或删除。请确认其当前位置，或在文件恢复后重试。",
   "file_editor.unsaved": "未保存的更改",
   "file_editor.no_unsaved_changes": "没有未保存的更改",
   "file_editor.linked_section_missing": "找不到链接指向的章节。仍可在下方阅读文件。",
@@ -3001,7 +3051,6 @@
   "workspace.editor_launchers": "IDE 快捷入口",
   "workspace.editor_launchers_menu": "选择 IDE",
   "computer.control.computer": "桌面会话",
-  "computer.control.display": "显示器",
   "computer.control.scope": "控制范围",
   "computer.control.scope_window": "窗口级（非抢占）",
   "computer.control.scope_desktop": "已升级为全桌面",
@@ -3028,7 +3077,6 @@
   "browser.live.stream_failed": "实时画面暂不可用：{{error}}",
   "browser.live.frame_alt": "{{url}} 的实时浏览器画面",
   "browser.live.fresh_observation": "控制权已交还 Agent；Agent 将先刷新页面快照再继续操作。",
-  "automation.project_scope_hint": "这些配置作用于当前所选项目，用于控制原生 Browser Use（浏览器操控）与 Computer Use（桌面操控）行为。",
   "automation.browser.title": "Browser Use（浏览器操控）",
   "automation.browser.description": "原生常驻 Playwright 辅助进程，提供语义 ARIA 引用、增量快照、SSRF 安全边界与实时协同接管。",
   "automation.browser.enabled": "启用原生 Browser Use",
@@ -3165,8 +3213,6 @@
   "work_ledger.tooltip.settings": "管理外观、模型服务、连接与共享资源。",
   "work_ledger.tooltip.automations": "打开已保存的计划，让工作在设定时间自动开始。",
   "work_ledger.tooltip.expert_squads": "浏览面向特定工作类型的专家能力包，其中组合了 Agent、Skill 与工具。",
-  "work_ledger.tooltip.multica_import": "通过一个协作 Mission 选择并将 Multica Squad 导入当前项目。",
-  "work_ledger.tooltip.channel": "连接外部消息服务，让 OpenCorvus 能在那里接收并回复对话。",
   "work_ledger.tooltip.organization.by_project": "按项目分组显示对话、多步任务和独立任务。",
   "work_ledger.tooltip.organization.one_list": "把未置顶项目中的工作合并为一个列表；多步任务内仍保留层级。",
   "work_ledger.tooltip.sort.priority": "按任务优先级排列；多步任务采用其最高任务优先级，对话和未含任务的多步任务按普通优先级处理。",
@@ -3247,7 +3293,6 @@
   "mission_board.create.description": "请求与完成要求",
   "mission_board.create.description_placeholder": "写清要完成的工作、预期交付结果和验收标准。",
   "mission_board.create.project": "所属项目",
-  "mission_board.create.project_placeholder": "选择项目",
   "mission_board.create.expert_squad": "专家团",
   "mission_board.create.expert_squad_placeholder": "选择专家团",
   "mission_board.create.squad_search_keyboard_hint": "↑ ↓ 浏览匹配项 · PgUp/PgDn 翻页 · 空格键勾选或取消",
@@ -3469,7 +3514,6 @@
   "artifact.table.empty": "没有匹配的行。",
   "artifact.table.previous": "上一页",
   "artifact.table.next": "下一页",
-
   "artifact.diff.original": "原始版本",
   "artifact.diff.modified": "修改后",
   "artifact.file.loading_text": "正在加载文本…",
@@ -3639,7 +3683,6 @@
   "usage.event_time_note": "按模型调用时间统计",
   "usage.summary_aria": "用量摘要",
   "usage.total_tokens": "令牌总量",
-  "usage.measured_tokens": "实测令牌",
   "usage.peak_tokens": "峰值区间",
   "usage.cost": "计算成本",
   "usage.calls": "模型调用",
@@ -3701,14 +3744,10 @@
   "usage.composition_title": "活跃洞察",
   "usage.trend_description": "本自然周期内已完成的流式模型调用。",
   "usage.chart_aria": "令牌用量活跃度热力图",
-  "usage.grain.hour": "按小时",
-  "usage.grain.day": "按天",
-  "usage.grain.month": "按月",
   "usage.token_input": "输入",
   "usage.token_output": "输出",
   "usage.token_reasoning": "推理",
   "usage.token_cache": "缓存",
-  "usage.empty_title": "本周期暂无模型用量",
   "usage.empty_body": "已完成的流式模型调用会按真实发生时间显示在这里。",
   "usage.providers_title": "模型服务商",
   "usage.providers_description": "按模型服务商汇总实测令牌用量占比。",
@@ -3758,8 +3797,14 @@
   "tool.group_skipped": "{{count}} 个已跳过",
   "tool.group_nonzero_exit": "命令非零退出：{{count}}",
   "tool.command_exit_code": "退出码 {{code}}",
-  "tool.items": {"one":"{{count}} 项","other":"{{count}} 项"},
-  "tool.fields": {"one":"{{count}} 个字段","other":"{{count}} 个字段"},
+  "tool.items": {
+    "one": "{{count}} 项",
+    "other": "{{count}} 项"
+  },
+  "tool.fields": {
+    "one": "{{count}} 个字段",
+    "other": "{{count}} 个字段"
+  },
   "tool.more_items": "继续展开（剩余 {{count}} 项）",
   "tool.readable": "阅读视图",
   "tool.raw": "原始内容",
@@ -3899,8 +3944,14 @@
   "floating_hud.goal_back": "返回",
   "floating_hud.goal_turns_progress": "{{used}}/{{limit}} 轮",
   "floating_hud.goal_tokens_progress": "{{used}}/{{limit}} tok",
-  "floating_hud.turns_count": { "one": "{{count}} 轮", "other": "{{count}} 轮" },
-  "floating_hud.steps_count": { "one": "{{count}} 步", "other": "{{count}} 步" },
+  "floating_hud.turns_count": {
+    "one": "{{count}} 轮",
+    "other": "{{count}} 轮"
+  },
+  "floating_hud.steps_count": {
+    "one": "{{count}} 步",
+    "other": "{{count}} 步"
+  },
   "floating_hud.stats_counts": "{{turns}} {{steps}}",
   "floating_hud.token_count": "{{count}} tok",
   "floating_hud.cache_hit_pill": "缓存命中 {{percent}}%",
@@ -3925,8 +3976,14 @@
   "floating_hud.diag.compactions": "压缩次数",
   "floating_hud.meta.model": "提供方 / 模型",
   "floating_hud.meta.agents": "智能体",
-  "floating_hud.meta.agents_running": { "one": "{{count}} 运行中", "other": "{{count}} 运行中" },
-  "floating_hud.meta.agents_idle": { "one": "{{count}} 空闲", "other": "{{count}} 空闲" },
+  "floating_hud.meta.agents_running": {
+    "one": "{{count}} 运行中",
+    "other": "{{count}} 运行中"
+  },
+  "floating_hud.meta.agents_idle": {
+    "one": "{{count}} 空闲",
+    "other": "{{count}} 空闲"
+  },
   "floating_hud.meta.idle": "空闲",
   "floating_hud.meta.requests": "今日请求",
   "floating_hud.meta.cost": "费用",
@@ -3961,7 +4018,10 @@
   "queue.parked_badge": "已暂停",
   "queue.lane_steer": "引导",
   "queue.steer_lane_hint": "将在当前轮次最近的步边界中途注入",
-  "queue.steer_count": { "one": "其中 {{count}} 条引导", "other": "其中 {{count}} 条引导" },
+  "queue.steer_count": {
+    "one": "其中 {{count}} 条引导",
+    "other": "其中 {{count}} 条引导"
+  },
   "queue.sending": "正在加入队列…",
   "queue.resume_all": "全部继续",
   "queue.clear_all": "清空",
@@ -3979,7 +4039,10 @@
   "queue.send_now": "立即发送",
   "queue.send_now_hint": "置顶并立即恢复发送",
   "queue.remove": "从队列移除",
-  "queue.attachments_count": { "one": "{{count}} 个附件", "other": "{{count}} 个附件" },
+  "queue.attachments_count": {
+    "one": "{{count}} 个附件",
+    "other": "{{count}} 个附件"
+  },
   "queue.attachment_only_preview": "附件消息",
   "queue.error_already_admitted": "该消息已被发送至当前对话。",
   "queue.error_edit_failed": "无法修改该排队消息。",

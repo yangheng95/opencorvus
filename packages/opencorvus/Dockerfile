@@ -33,7 +33,7 @@ RUN rm -rf /opt/opencorvus \
   && mkdir -p /opt/opencorvus /var/lib/opencorvus /workspace \
   && tar -xzf /tmp/opencorvus-bundle.tar.gz -C /opt/opencorvus \
   && rm /tmp/opencorvus-bundle.tar.gz \
-  && chmod 755 /opt/opencorvus/opencorvus /opt/opencorvus/bin/rg /opt/opencorvus/bin/officecli /opt/opencorvus/browser-mcp-node/node /usr/local/bin/opencorvus-container-entrypoint \
+  && chmod 755 /opt/opencorvus/opencorvus /opt/opencorvus/bin/rg /opt/opencorvus/bin/officecli /opt/opencorvus/browser-runtime-node/node /usr/local/bin/opencorvus-container-entrypoint \
   && chmod 0777 /var/lib/opencorvus /workspace \
   && /opt/opencorvus/opencorvus --version \
   && test -x /opt/opencorvus/bin/rg \
@@ -44,10 +44,10 @@ RUN rm -rf /opt/opencorvus \
   && test -f /opt/opencorvus/licenses/OfficeCLI-NOTICE \
   && test -f /opt/opencorvus/licenses/OfficeCLI-THIRD-PARTY-NOTICES.txt \
   && test -f /opt/opencorvus/licenses/WORK-ARTIFACT-RUNTIMES-LOCK.json \
-  && test -x /opt/opencorvus/browser-mcp-node/node \
-  && /opt/opencorvus/browser-mcp-node/node --version \
-  && test -f /opt/opencorvus/browser-mcp-node/browser.mjs \
-  && test -f /opt/opencorvus/browser-mcp-node/node_modules/playwright/index.js \
+  && test -x /opt/opencorvus/browser-runtime-node/node \
+  && /opt/opencorvus/browser-runtime-node/node --version \
+  && test -f /opt/opencorvus/browser-runtime-node/worker.mjs \
+  && test -f /opt/opencorvus/browser-runtime-node/node_modules/playwright/index.js \
   && node --version \
   && git --version \
   && chromium --version

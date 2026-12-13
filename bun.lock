@@ -149,7 +149,6 @@
         "luxon": "catalog:",
         "mime-types": "3.0.2",
         "minimatch": "11.0.10",
-        "node-screenshots": "0.2.8",
         "numfmt": "3.2.6",
         "open": "10.1.2",
         "pagedjs": "0.4.3",
@@ -3329,26 +3328,6 @@
     "node-mock-http": ["node-mock-http@1.0.4", "", {}, "sha512-8DY+kFsDkNXy1sJglUfuODx1/opAGJGyrTuFqEoN90oRc2Vk0ZbD4K2qmKXBBEhZQzdKHIVfEJpDU8Ak2NJEvQ=="],
 
     "node-releases": ["node-releases@2.0.51", "", {}, "sha512-wRNIrw4DmVLKQlbgOMdkMx27Wrpzes2hh5Jtbi2bjPd+4wJstWIqP5A+lscnqbm0xxmT5Bpg8Lec5ItEBwx6BQ=="],
-
-    "node-screenshots": ["node-screenshots@0.2.8", "", { "optionalDependencies": { "node-screenshots-darwin-arm64": "0.2.8", "node-screenshots-darwin-x64": "0.2.8", "node-screenshots-linux-arm64-gnu": "0.2.8", "node-screenshots-linux-loong64-gnu": "0.2.8", "node-screenshots-linux-x64-gnu": "0.2.8", "node-screenshots-linux-x64-musl": "0.2.8", "node-screenshots-win32-arm64-msvc": "0.2.8", "node-screenshots-win32-ia32-msvc": "0.2.8", "node-screenshots-win32-x64-msvc": "0.2.8" } }, "sha512-7O2ab89hkUgiXkrYj9iYCbJjY1iFJqIyZt0vuVtHFKlnajeFoyW+hur4CPxwwrnCUK0ahr0WLWQ5A6rCzF8rWQ=="],
-
-    "node-screenshots-darwin-arm64": ["node-screenshots-darwin-arm64@0.2.8", "", { "os": "darwin", "cpu": "arm64" }, "sha512-CEJE47gG2ceTc1fQRE3T/8lBwCGFJ+0iJiP+CQgCUAll4kKd32DQ7lCANqUseo96/xi6HuDOlrjLkAp7x2TzFw=="],
-
-    "node-screenshots-darwin-x64": ["node-screenshots-darwin-x64@0.2.8", "", { "os": "darwin", "cpu": "x64" }, "sha512-3WIw4QaEP3pIUtSYh2NThwmzQl00H1bTPwPS7sYRLihAzB3NA/FOnIqRmvtadI0KEnnRGX4apdZgIhfXtgbNZA=="],
-
-    "node-screenshots-linux-arm64-gnu": ["node-screenshots-linux-arm64-gnu@0.2.8", "", { "os": "linux", "cpu": "arm64" }, "sha512-aXJKtekSzQLJX6hh/VT5gilyloiN3DE4oE5xu9z7nLcTPyfC089dqVoERXJxnT+aqSQzx0KkI2te8BZNkjaMtQ=="],
-
-    "node-screenshots-linux-loong64-gnu": ["node-screenshots-linux-loong64-gnu@0.2.8", "", { "os": "linux", "cpu": "none" }, "sha512-+982Yn7L7XID/FhYR6W6S2IVTLiueOBcHs/BP1Te5W6MtwlIIRg593zFh5HPQp7G+IaHqEXQzQj6D7kjJhXzsQ=="],
-
-    "node-screenshots-linux-x64-gnu": ["node-screenshots-linux-x64-gnu@0.2.8", "", { "os": "linux", "cpu": "x64" }, "sha512-xF0hLfPMm9NEF4WtiQnbCyCUxU15M25lFkBzK4WS1CGOcxM7e30tvvwyYfmrMp3OtW/hESQFtiTb4cjKcOdaSA=="],
-
-    "node-screenshots-linux-x64-musl": ["node-screenshots-linux-x64-musl@0.2.8", "", { "os": "linux", "cpu": "x64" }, "sha512-mu/sVwDMt2yQM5ql2rtyQm+mq6Im2ycQLzQxXFXVJOB+k5A+Hk9h65J+G+Iy3rn1uNrYVDjgUQGvIkgpkIonCg=="],
-
-    "node-screenshots-win32-arm64-msvc": ["node-screenshots-win32-arm64-msvc@0.2.8", "", { "os": "win32", "cpu": "arm64" }, "sha512-g7nnuoJO2yjO8Ovr+Uz9e+LYJMlYc5eqoGPQq7U7NK1LVc2DpyCJ18VT8WdP2f098lfHvE12D3X7Es8NLFjiPg=="],
-
-    "node-screenshots-win32-ia32-msvc": ["node-screenshots-win32-ia32-msvc@0.2.8", "", { "os": "win32", "cpu": "ia32" }, "sha512-Qsh4Ggs7MzO2XuDPFMRcRxRuiUGxxtHEFuqAfLFL1DiOfBIhLpukZ8JUHlEBdzjPxMFFRJw/4nOm0tnyHP/fiQ=="],
-
-    "node-screenshots-win32-x64-msvc": ["node-screenshots-win32-x64-msvc@0.2.8", "", { "os": "win32", "cpu": "x64" }, "sha512-DdFORB74FghM1L6UtE1TltIR2H0CCCmfQEa8gp2CTSdtBr2b0TKL7ZlbEV6x/wVKRFT59w7Kd6BULdeMmp0X2w=="],
 
     "node-win-x64": ["node-win-x64@22.23.1", "", { "os": "win32", "cpu": "x64", "bin": { "node": "bin/node.exe" } }, "sha512-bjZmNeCsAePhC515GTyU45qwl/Oau48jHoGy3dGhPVETQM8cgFMZ1SvnWaHqHW0621ncbGWud/wRRXlFgAjGYg=="],
 

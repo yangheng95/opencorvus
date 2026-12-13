@@ -7,7 +7,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { classifyEntryBasename } from "../packages/util/src/entry-basename"
 import {
-  artifactBrowserMcpNodeExecutableName,
+  artifactBrowserNodeExecutableName,
   artifactExecutableName,
   artifactRipgrepExecutableName,
 } from "../packages/opencorvus/script/build-artifact"
@@ -195,8 +195,8 @@ export function requiredNativeBundleFiles(
     path.join(artifact.bundleDir, "package.json"),
     ...workArtifactFiles.map((file) => path.join(artifact.bundleDir, ...file.path.split("/"))),
     path.join(artifact.bundleDir, WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST),
-    path.join(artifact.bundleDir, "browser-mcp-node", "browser.mjs"),
-    path.join(artifact.bundleDir, "browser-mcp-node", "node_modules", "playwright", "package.json"),
+    path.join(artifact.bundleDir, "browser-runtime-node", "worker.mjs"),
+    path.join(artifact.bundleDir, "browser-runtime-node", "node_modules", "playwright", "package.json"),
     path.join(artifact.bundleDir, "ui", "index.html"),
   ]
 }
@@ -225,9 +225,9 @@ export function nativeBinarySmokeCommands(
       env: runtime.execution_policy.environment,
     },
     {
-      label: "Browser MCP Node.js",
+      label: "Browser Runtime Node.js",
       argv: [
-        path.join(artifact.bundleDir, "browser-mcp-node", artifactBrowserMcpNodeExecutableName(platform)),
+        path.join(artifact.bundleDir, "browser-runtime-node", artifactBrowserNodeExecutableName(platform)),
         "--version",
       ],
     },

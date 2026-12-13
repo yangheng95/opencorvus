@@ -27,7 +27,7 @@ export function packagedBrowserNodeRuntimePaths(
   return {
     nodeExecutable: packaged.nodeExecutable,
     playwrightRequirePath: path.join(dir, "node_modules", "playwright", "index.js"),
-    mcpBundle: path.join(dir, "browser.mjs"),
+    workerBundle: path.join(dir, "worker.mjs"),
   }
 }
 
@@ -49,7 +49,7 @@ export async function resolveBrowserNodeSidecarRuntime(
 
   if (isBunExecutable(input.execPath ?? process.execPath)) {
     return {
-      nodeExecutable: process.env.OPENCORVUS_BROWSER_MCP_NODE ?? browserNodeExecutableName(platform),
+      nodeExecutable: process.env.OPENCORVUS_BROWSER_NODE ?? browserNodeExecutableName(platform),
       playwrightRequirePath: createRequire(import.meta.url).resolve("playwright"),
       packaged: false,
     }

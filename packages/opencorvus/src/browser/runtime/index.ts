@@ -547,7 +547,7 @@ export namespace BrowserRuntime {
   }
 
   async function sourcePackageRoot(): Promise<string> {
-    const explicit = process.env.OPENCORVUS_BROWSER_MCP_SOURCE_PACKAGE_DIR?.trim()
+    const explicit = process.env.OPENCORVUS_BROWSER_NODE_SOURCE_PACKAGE_DIR?.trim()
     if (explicit) return explicit
 
     let current = import.meta.dir
@@ -562,7 +562,7 @@ export namespace BrowserRuntime {
   }
 
   function isPackagedRuntime() {
-    if (process.env.OPENCORVUS_BROWSER_MCP_PACKAGED === "1") return true
+    if (process.env.OPENCORVUS_BROWSER_NODE_PACKAGED === "1") return true
     const executable = path
       .basename(process.execPath)
       .toLowerCase()

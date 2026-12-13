@@ -15,9 +15,9 @@ process.chdir(dir)
 import { Script } from "@opencorvus-ai/script"
 import pkg from "../package.json"
 import {
-  buildArtifactBrowserMcpNodeBundle,
-  artifactBrowserMcpNodeRuntimeModules,
-  artifactBrowserMcpNodeExecutableName,
+  buildArtifactBrowserNodeBundle,
+  artifactBrowserNodeRuntimeModules,
+  artifactBrowserNodeExecutableName,
   artifactCompileDefines,
   artifactEntrypoints,
   artifactExecutableName,
@@ -255,9 +255,9 @@ async function buildWindowsSupervisorHelper() {
   return windowsSupervisorHelper
 }
 
-async function buildBrowserMcpNodeBundle(outdir: string) {
+async function buildBrowserNodeBundle(outdir: string) {
   await fs.promises.mkdir(outdir, { recursive: true })
-  const result = await buildArtifactBrowserMcpNodeBundle({
+  const result = await buildArtifactBrowserNodeBundle({
     entrypoint: "./src/browser-use/worker-entry.ts",
     outdir,
   })
@@ -265,12 +265,12 @@ async function buildBrowserMcpNodeBundle(outdir: string) {
     const detail = result.logs.map((item) => item.message).join("; ")
     throw new Error(`Failed to build Browser runtime worker node bundle: ${detail}`)
   }
-  await fs.promises.rename(path.join(outdir, "worker-entry.js"), path.join(outdir, "browser.mjs"))
+  await fs.promises.rename(path.join(outdir, "worker-entry.js"), path.join(outdir, "worker.mjs"))
 }
 
-async function copyBrowserMcpNodeRuntime(item: Target, outdir: string) {
-  const nodeName = artifactBrowserMcpNodeExecutableName(item.os)
-  const explicit = process.env.OPENCORVUS_BROWSER_MCP_NODE_BUILD_PATH?.trim()
+async function copyBrowserNodeRuntime(item: Target, outdir: string) {
+  const nodeName = artifactBrowserNodeExecutableName(item.os)
+  const explicit = process.env.OPENCORVUS_BROWSER_NODE_BUILD_PATH?.trim()
   const host = explicit ? undefined : await detectArtifactNodeRuntimeHost()
   const source =
     explicit ||
@@ -279,8 +279,8 @@ async function copyBrowserMcpNodeRuntime(item: Target, outdir: string) {
       : undefined)
   if (!source) {
     throw new Error(
-      `Missing Browser MCP Node runtime for target ${runtimeName(item)}. ` +
-        `Build on the target platform or set OPENCORVUS_BROWSER_MCP_NODE_BUILD_PATH to a ${nodeName} executable.`,
+      `Missing Browser Node runtime for target ${runtimeName(item)}. ` +
+        `Build on the target platform or set OPENCORVUS_BROWSER_NODE_BUILD_PATH to a ${nodeName} executable.`,
     )
   }
   const destination = path.join(outdir, nodeName)
@@ -384,18 +384,18 @@ for (const item of targets) {
       embeddedEnv: embeddedEnvDefine,
     }),
   })
-  const browserMcpRuntimeDir = path.join(dir, "dist", name, "browser-mcp-node")
-  await buildBrowserMcpNodeBundle(browserMcpRuntimeDir)
+  const browserRuntimeDir = path.join(dir, "dist", name, "browser-runtime-node")
+  await buildBrowserNodeBundle(browserRuntimeDir)
   await copyRuntimeNodeModules(item, path.join(dir, "dist", name), dir)
   if (buildFlavor === "overlay-server") {
     await copyRuntimeNodeModules(item, path.join(dir, "dist", name), dir, DEFAULT_PACKAGED_PLUGIN_MODULES)
     await stageDefaultPluginManifests(path.join(dir, "dist", name), item.os as PackagedPluginTargetOS)
   }
-  await copyRuntimeNodeModules(item, browserMcpRuntimeDir, dir, artifactBrowserMcpNodeRuntimeModules())
-  await copyBrowserMcpNodeRuntime(item, browserMcpRuntimeDir)
+  await copyRuntimeNodeModules(item, browserRuntimeDir, dir, artifactBrowserNodeRuntimeModules())
+  await copyBrowserNodeRuntime(item, browserRuntimeDir)
   await writePackagedRuntimePackageJson({
-    name: `${name}-browser-mcp-node`,
-    outdir: browserMcpRuntimeDir,
+    name: `${name}-browser-runtime-node`,
+    outdir: browserRuntimeDir,
     target: item,
     version: Script.version,
   })

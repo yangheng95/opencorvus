@@ -56,7 +56,6 @@ export function artifactExternalModules(): string[] {
     "@parcel/watcher",
     "@parcel/watcher/wrapper",
     "@lydell/node-pty",
-    "node-screenshots",
     "sharp",
     // CUA means Computer Use Agent. Its generated TypeScript binding resolves
     // a target-specific Node-API library from packaged node_modules at runtime.
@@ -65,15 +64,15 @@ export function artifactExternalModules(): string[] {
   ]
 }
 
-export function artifactBrowserMcpNodeExternalModules(): string[] {
+export function artifactBrowserNodeExternalModules(): string[] {
   return artifactExternalModules()
 }
 
-export function artifactBrowserMcpNodeRuntimeModules(): ArtifactRuntimeNodeModule[] {
+export function artifactBrowserNodeRuntimeModules(): ArtifactRuntimeNodeModule[] {
   return [{ name: "playwright" }]
 }
 
-export async function buildArtifactBrowserMcpNodeBundle(input: {
+export async function buildArtifactBrowserNodeBundle(input: {
   entrypoint: string
   outdir?: string
 }) {
@@ -82,7 +81,7 @@ export async function buildArtifactBrowserMcpNodeBundle(input: {
     ...(input.outdir ? { outdir: input.outdir } : {}),
     target: "node",
     conditions: ["source"],
-    external: artifactBrowserMcpNodeExternalModules(),
+    external: artifactBrowserNodeExternalModules(),
   })
 }
 
@@ -90,7 +89,7 @@ export function artifactSourcemap(): "none" {
   return "none"
 }
 
-export function artifactBrowserMcpNodeExecutableName(os: string = process.platform): string {
+export function artifactBrowserNodeExecutableName(os: string = process.platform): string {
   return os === "win32" || os.startsWith("windows") ? "node.exe" : "node"
 }
 
@@ -113,7 +112,7 @@ export function artifactEmbeddedExecutableRelativePaths(os: string = process.pla
     path.join("bin", artifactRipgrepExecutableName(os)),
     path.join("bin", projectIndexExecutableName(os)),
     path.join("bin", artifactOfficeCliExecutableName(os)),
-    path.join("browser-mcp-node", artifactBrowserMcpNodeExecutableName(os)),
+    path.join("browser-runtime-node", artifactBrowserNodeExecutableName(os)),
   ]
   if (os === "win32" || os.startsWith("windows")) executables.push("opencorvus-process-supervisor.exe")
   return executables
@@ -162,7 +161,6 @@ export function artifactRuntimeNodeModules(target: ArtifactNodeRuntimeTarget): A
     { name: "@lydell/node-pty", runtimeDependencies: [nodePtyNativePackageName(target)] },
     { name: "sharp", runtimeDependencies: sharpNativePackageNames(target) },
     { name: "@parcel/watcher", runtimeDependencies: [parcelWatcherNativePackageName(target)] },
-    { name: "node-screenshots", runtimeDependencies: nodeScreenshotsNativePackageNames(target) },
   ]
   const cuaRuntimeDependencies = cuaDriverRuntimePackageNames(target)
   if (target.os === "win32") {
@@ -207,16 +205,6 @@ function parcelWatcherNativePackageName(target: ArtifactNodeRuntimeTarget): stri
 
 function nodePtyNativePackageName(target: ArtifactNodeRuntimeTarget): string {
   return `@lydell/node-pty-${target.os}-${target.arch}`
-}
-
-function nodeScreenshotsNativePackageNames(target: ArtifactNodeRuntimeTarget): string[] {
-  if (target.os === "win32") return [`node-screenshots-win32-${target.arch}-msvc`]
-  if (target.os === "darwin") return [`node-screenshots-darwin-${target.arch}`]
-  if (target.os === "linux") {
-    if (target.arch === "arm64" && target.abi === "musl") return []
-    return [`node-screenshots-linux-${target.arch}-${target.abi === "musl" ? "musl" : "gnu"}`]
-  }
-  return []
 }
 
 function cuaDriverRuntimePackageNames(target: ArtifactNodeRuntimeTarget): string[] {

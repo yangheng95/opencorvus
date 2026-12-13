@@ -118,8 +118,8 @@ if (mode === "cli") {
       requireFile(path.join(root, ...file.path.split("/")))
     }
     requireFile(path.join(root, WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST))
-    requireFile(path.join(root, "browser-mcp-node", "browser.mjs"))
-    requireFile(path.join(root, "browser-mcp-node", "node_modules", "playwright", "package.json"))
+    requireFile(path.join(root, "browser-runtime-node", "worker.mjs"))
+    requireFile(path.join(root, "browser-runtime-node", "node_modules", "playwright", "package.json"))
     requireUiBundle(ui)
     if (requireArchives) {
       const archive = path.join(dir, `opencorvus-${platform}.tar.gz`)
