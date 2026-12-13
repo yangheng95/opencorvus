@@ -1,7 +1,7 @@
 # Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）
 
 - **日期**：2026-12-13
-- **状态**：实施中（P1-1、P0-1、P0-2 已完成；P1-2 待实施；P2 待排期）
+- **状态**：所有 P0/P1 项已完成并推送（P1-1 `fcfc084c8`、P0-1 `ab797d816`、P0-2 `ea6639cd7`、P1-2 已完成；P2 待测量后排期）
 - **关联规格与当前架构**：
   - [SOTA Harness 第三阶段（Wave 3）](2026-12-13-sota-wave3-harness-ergonomics-p0-overhaul.md)
   - [SOTA Harness 第四阶段（Wave 4，并行实施中）](2026-12-13-sota-wave4-streaming-reads-profiles-calendar-overhaul.md)
@@ -190,9 +190,40 @@ Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后�
 
 ## 5. P1-2：请求 JSON schema 时强制结构化输出
 
-- 现状：`runtime/turn-budget.ts:22-23` 描述为 “when it is useful”，`structuredOutputToolChoice` 恒返回 `undefined`。
-- 榜样：Codex `output_schema` 走 Provider 原生结构化输出；Anthropic/OpenAI 工具调用支持指定 `tool_choice`。
-- 方案：保持工具表不变（不破坏缓存），在模型给出最终回答而未调用 `StructuredOutput` 时，用 `tool_choice` 指定 `StructuredOutput` 继续一步；描述改为“必须调用”。先核对各 Provider 适配层对指定工具的支持后再实施。
+### 5.1 现状与代码证据
+
+1. `src/runtime/turn-budget.ts:22-23`：`STRUCTURED_OUTPUT_DESCRIPTION` 写为 `"Record structured data matching the requested schema when it is useful; also summarize the turn in the visible assistant message."`，把 `StructuredOutput` 描述为可选动作。
+2. `src/runtime/turn-budget.ts:170-175`：`structuredOutputToolChoice` 恒返回 `undefined` 且全仓无调用点。
+3. `src/session/message.ts:182-187`：`OutputFormatJsonSchema` 定义了 `retryCount`（默认 `2`），全仓零消费点。
+4. `src/runtime/agent-loop.ts:431-438`：在 `isLastStep && responseEncoder` 时把 `tools` 替换为 `{ StructuredOutput }`，破坏了 Byte-0 工具表并击穿对话前缀 KV Cache；且 `toolChoice` 仍为 `undefined`。
+5. 当模型在 `format.type === "json_schema"` 轮次以纯文本 `finish: "stop"` 结束且未调用 `StructuredOutput` 时，`shouldEnterStandby` 直接放行，调用方静默收到 `structured: undefined` 且无错误。
+
+### 5.2 外部榜样与 Provider 协议取证
+
+- **OpenAI Codex CLI（`output_schema`）**：调用方要求结构化输出时，回合不能以未满足 schema 的纯文本静默成功。
+- **OpenAI / Anthropic / Gemini / Bedrock 强制工具选择**：普通探索步保留完整工具表且不锁死 `tool_choice`，以便先读取/检索证据；在末步或缺失结构化输出的恢复步，通过 `tool_choice: { type: "tool", toolName: "StructuredOutput" }` 强制调用目标工具，同时保持 Byte-0 `tools` 数组字节恒等以命中 KV Cache。
+- **已核对的思维模式与强制 `tool_choice` 兼容性**：
+  - `@ai-sdk/openai`、`@ai-sdk/google`、`@ai-sdk/openai-compatible`、GitHub Copilot 均原生支持 `{ type: "tool", toolName }`。
+  - 已安装 `@ai-sdk/anthropic`（`dist/index.js:1877`）与 `@ai-sdk/amazon-bedrock`（`dist/index.js:353`）在 `rejectsForcedToolUse` 时自动安全降级。
+  - 官方 DeepSeek API 文档明确：`deepseek-reasoner` 在开启思考模式时拒绝 `tool_choice="required"` 或指定函数并返回 HTTP 400，需在强制工具调用请求上附加 `thinking: { type: "disabled" }`；`zai`/`zhipuai` 同理；DashScope Kimi 已在 `ProviderTransform.optionsForToolRequest` 中处理 `enable_thinking: false`。
+
+### 5.3 落盘方案
+
+1. **`src/runtime/turn-budget.ts`（单一事实来源）**：
+   - 更新 `STRUCTURED_OUTPUT_DESCRIPTION`，明确要求在结束本轮前必须调用 `StructuredOutput` 提交符合 schema 的最终结构化结果（可先调用其他工具收集证据）。
+   - 实现 `structuredOutputToolChoice(format, { force })`：`format?.type === "json_schema" && force` 时返回 `{ type: "tool", toolName: "StructuredOutput" }`，其余情况返回 `undefined`。
+   - 提供纯函数契约：`STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY`、`readStructuredOutputEnforcement`、`structuredOutputEnforcementAttempt`、`structuredOutputMaxRetries`、`isStructuredOutputEnforcementMessage`、`formatStructuredOutputEnforcementPrompt`、`missingStructuredOutputError`（复用既有已纳入 `Message.Assistant.error` 联合与 OpenAPI 契约的 `Message.StructuredOutputPayloadError`，零 schema 迁移）。
+2. **`src/provider/transform.ts`（`optionsForToolRequest`）**：
+   - 当 `toolChoiceForcesToolCall(toolChoice)` 为真时，除既有 DashScope Kimi（`enable_thinking: false`）外，对 DeepSeek 推理模型与启用了 `thinking.type === "enabled"` 的 `zai`/`zhipuai` 模型下发 `thinking: { type: "disabled" }`，避免 HTTP 400。
+3. **`src/runtime/agent-loop.ts`**：
+   - `TurnStepConfig` 新增 `forceStructuredOutput?: boolean`；`TurnStepExecutionResult` 新增 `finish?: string`。
+   - 所有步骤（含 `isLastStep` 与 `forceStructuredOutput` 恢复步）一律保留 Byte-0 `prepared.tools` 原样不变，不再裁剪为单工具 `{ StructuredOutput }`；当 `responseEncoder` 已绑定且 `(isLastStep || turnConfig.forceStructuredOutput)` 时下发 `structuredOutputToolChoice(turnConfig.outputFormat, { force: true })`。
+4. **`src/session/loop.ts`**：
+   - `resolveTurnConfig` 将 `isStructuredOutputEnforcementMessage(input.lastUser)` 透传为 `forceStructuredOutput`。
+   - `beforeAssistantCompletion`：若 `format.type === "json_schema"` 且 `localStructured === undefined`、无既有错误、非摘要且 `(message.finish !== "tool-calls" || isLastStep)`，当 `attempt >= maxRetries`（含调用方显式指定 `retryCount: 0`）时，直接写入 `Message.StructuredOutputPayloadError` 并将 `message.finish` 置为 `"error"`。
+   - 新增 `evaluateStructuredOutputContract(message, sourceUser)`（复用既有 `evaluateTurnStopHook` 的持久化控制消息 + `SessionPromptState.retargetReplyCallbacks` 原语）：当 `attempt < maxRetries` 且模型未产生 `structured` 时，持久化一条真实可见的 `author: "orchestrator"`、`kind: "control"`、`source: "system"` 续步消息（携带原 `format` 与递增 `attempt`），不污染 `ProjectMemory` 与用户权威，满足全 Provider 须以 `user` 轮结尾的协议约束，并在下一步强制 `toolChoice: { type: "tool", toolName: "StructuredOutput" }`。
+5. **文档与正向契约测试**：
+   - 更新 `specs/current/architecture/06-provider.md`；更新 `test/runtime/agent-loop.test.ts`；新增 `test/session/structured-output-enforcement.test.ts` 覆盖：多步先查后结构化、纯文本提前停止经强制 `toolChoice` 恢复且 Byte-0 工具表不变、非法参数校验错误后恢复、`retryCount` 耗尽或 `retryCount: 0` 返回明确 `StructuredOutputPayloadError`、以及 DeepSeek/Kimi/Zhipu 思考模式冲突处理。
 
 ## 6. P2（待测量后排期）
 
@@ -218,3 +249,7 @@ Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后�
   - 前端与视觉验收：`packages/overlay/src/components/CardParts.tsx` 复用 `<Disclosure.Root variant="surface">` 折叠呈现三类运行时上下文；`services/conversation-search.ts` 纳入字面搜索；`i18n/zh-CN.json` 与 `i18n/en-US.json` 补齐本地化文案；真实隔离 dev 服务 + 可见桌面浏览器（1440×900）中英文折叠/展开截图验收通过，并在首轮视觉检查中发现并修复了 `packages/overlay/src/utils/timeline-order.ts` 用 `localeCompare` 比较 Base62 `orderKey` 导致同毫秒分片乱序的根因（改为与后端一致的 ASCII 码点比较，二次截图确认顺序为：用户正文 → 日期与时区更新 → 新增已挂载技能）。
   - 验证：`test/session/runtime-context-persistence.test.ts` 5/5、`test/session-user-authority-projection.test.ts` 2/2、`test/sota-wave4-streaming-reads-profiles-calendar.test.ts` 6/6、`test/sota-harness-unified-shell-ptc-escalation.test.ts` 7/7、`test/harness-p0-p1-modernization.test.ts` 6/6、`test/kv-cache-prefix-architecture.test.ts` 7/7、`test/sota-harness-alignment.test.ts` 7/7；`packages/transport-protocol`、`packages/opencorvus`、`packages/overlay` `tsc --noEmit` 0 错误；`check:i18n`、`check:module-topology`、`check:architecture-index`、`docs:check`、`check:dead-code` 均通过。
   - 架构文档：`specs/current/architecture/06-provider.md` 更新为持久化运行时上下文单源契约。
+- 2026-12-13：P1-2 完成（`format.type === "json_schema"` 强制结构化输出、Byte-0 工具表 KV Cache 保护与多 Provider 思维模式防冲突）。
+  - 代码：`src/runtime/turn-budget.ts` 将 `STRUCTURED_OUTPUT_DESCRIPTION` 改为必选约束、实现 `structuredOutputToolChoice(format, { force })` 与结构化强制续步纯函数契约（复用 `Message.StructuredOutputPayloadError`）；`src/provider/transform.ts` 在 `optionsForToolRequest` 中为强制 `toolChoice` 扩展 DeepSeek 推理模型与 Zhipu/ZAI 的 `thinking: { type: "disabled" }`（延续既有 DashScope Kimi 处理，避免 HTTP 400）；`src/runtime/agent-loop.ts` 在 `isLastStep` 与 `forceStructuredOutput` 恢复步保持 Byte-0 `prepared.tools` 原样不变并通过 `toolChoice` 锁至 `StructuredOutput`；`src/session/loop.ts` 与 `src/session/processor.ts` 接入 `evaluateStructuredOutputContract`（按 `format.retryCount` 持久化可见 `author: "orchestrator"`、`kind: "control"` 续步控制消息并重绑回复回调）以及重试耗尽/`retryCount: 0` 时的原子 `StructuredOutputPayloadError`（`finish: "error"`）与 `Session.Event.Error` 发布。
+  - 验证：`test/session/structured-output-enforcement.test.ts` 4/4、`test/runtime/agent-loop.test.ts` 5/5、`test/capability/structured-output-base-budget.test.ts` 2/2、`test/harness-deep-hardening.test.ts` 6/6、`test/provider-tool-literal-schema.test.ts` 10/10、`test/provider-tool-null-values.test.ts` 15/15；`packages/opencorvus` `tsc --noEmit` 0 错误；`check:module-topology`、`check:architecture-index`、`docs:check`、`check:dead-code` 均通过。
+  - 架构文档：`specs/current/architecture/06-provider.md` 同步更新末步 Byte-0 工具表不变性与 `StructuredOutput` 强制/错误契约。

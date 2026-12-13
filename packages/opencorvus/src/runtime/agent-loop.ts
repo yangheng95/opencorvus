@@ -17,6 +17,7 @@ import {
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
   structuredOutputReservation,
+  structuredOutputToolChoice,
   summarizeModelMessagePayloads,
   type ReservedStructuredOutputTool,
 } from "./turn-budget"
@@ -27,20 +28,28 @@ export {
   completedCompactionForSource,
   createStructuredOutputTool,
   estimateTurnRequestBudget,
+  formatStructuredOutputEnforcementPrompt,
   hasCompletedCompactionForSource,
   hasPostCompactionMaterialForSource,
   hasUncompactedRetainedTailForSource,
+  isStructuredOutputEnforcementMessage,
   lastRequestTokenUsage,
+  missingStructuredOutputError,
   parseToolSchemaBudgetRatio,
   predictiveCompactionDecision,
   providerToolResultToModelOutput,
+  readStructuredOutputEnforcement,
   STRUCTURED_OUTPUT_DESCRIPTION,
+  STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY,
+  structuredOutputEnforcementAttempt,
+  structuredOutputMaxRetries,
   structuredOutputReservation,
   structuredOutputToolChoice,
   summarizeModelMessagePayloads,
   validateStructuredOutputPayload,
   type PredictiveCompactionDecision,
   type ReservedStructuredOutputTool,
+  type StructuredOutputEnforcementMetadata,
   type StructuredOutputPayloadValidator,
   type TurnRequestBudgetEstimate,
 } from "./turn-budget"
@@ -236,6 +245,8 @@ export type TurnStepConfig = {
   model: Provider.Model
   config: Config.Info
   outputFormat?: Message.OutputFormat
+  /** When true, pin `toolChoice` directly to `StructuredOutput` while keeping `prepared.tools` intact. */
+  forceStructuredOutput?: boolean
   extraSystemBlocks?: readonly { label: string; text: string }[]
   toolSchemaBudgetRatio?: number
 }
@@ -252,6 +263,7 @@ export type TurnStepPrompt = {
 
 export type TurnStepExecutionResult = {
   disposition: AgentLoopStepDisposition | "deferred"
+  finish?: string
   structuredOutput?: unknown
   assistantError?: Message.Assistant["error"]
   postStepMessages?: Message.WithParts[]
@@ -424,16 +436,19 @@ export namespace AgentLoop {
       })
       const { system, systemLabels, modelMessages } = prompt
 
-      // The final step can encode a requested structured answer, or disable
-      // further tool invocations via `toolChoice: "none"` while keeping the
-      // exact `prepared.tools` table intact at Byte 0 so the final synthesis
-      // request hits 100% of the conversation's KV Cache prefix.
-      const tools =
-        isLastStep && responseEncoder
-          ? { [responseEncoder.name]: responseEncoder.tool }
-          : prepared.tools
-      const toolChoice: LLM.StreamInput["toolChoice"] =
-        isLastStep && !responseEncoder && Object.keys(prepared.tools).length > 0
+      // Always preserve the exact `prepared.tools` table at Byte 0 (including on
+      // `isLastStep` and `StructuredOutput` enforcement steps) so every request
+      // hits 100% of the conversation's KV Cache prefix. Control whether tools
+      // are forced or disabled strictly through `toolChoice`.
+      const tools = prepared.tools
+      const forceStructured = Boolean(
+        responseEncoder &&
+          Object.prototype.hasOwnProperty.call(prepared.tools, responseEncoder.name) &&
+          (isLastStep || turnConfig.forceStructuredOutput === true),
+      )
+      const toolChoice: LLM.StreamInput["toolChoice"] = forceStructured
+        ? structuredOutputToolChoice(turnConfig.outputFormat, { force: true })
+        : isLastStep && !responseEncoder && Object.keys(prepared.tools).length > 0
           ? "none"
           : undefined
 

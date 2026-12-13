@@ -2639,6 +2639,12 @@ export namespace SessionProcessor {
               ...(convergenceFailure ? { convergenceFailure } : {}),
               ...(observationFailures.length > 0 ? { observationFailures } : {}),
             })
+          } else if (!retainAssistantForNextProviderStep && input.assistantMessage.error) {
+            await Bus.publish(Session.Event.Error, {
+              sessionID: input.assistantMessage.sessionID,
+              orderKey: sessionLifecycleOrderKey(input.assistantMessage.sessionID),
+              error: input.assistantMessage.error,
+            })
           }
           // Only a real stop ends the run. Completing one assistant message does
           // not: in the observed loop every iteration was its own completed

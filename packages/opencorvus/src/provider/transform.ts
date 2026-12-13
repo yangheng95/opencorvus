@@ -1302,9 +1302,21 @@ export namespace ProviderTransform {
   ) {
     void input.activeToolCount
     if (!toolChoiceForcesToolCall(input.toolChoice)) return options
-    if (!hasKimiDashScopeThinkingToolChoiceConflict(model)) return options
-    if (options.enable_thinking !== true) return options
-    return { ...options, enable_thinking: false }
+    if (hasKimiDashScopeThinkingToolChoiceConflict(model)) {
+      if (options.enable_thinking !== true) return options
+      return { ...options, enable_thinking: false }
+    }
+    if (hasDeepSeekThinkingToolChoiceConflict(model)) {
+      const current = options.thinking
+      if (current && typeof current === "object" && (current as { type?: unknown }).type === "disabled") {
+        return options
+      }
+      return { ...options, thinking: { type: "disabled" } }
+    }
+    if (hasZhipuThinkingToolChoiceConflict(model, options)) {
+      return { ...options, thinking: { type: "disabled" } }
+    }
+    return options
   }
 
   function toolChoiceForcesToolCall(toolChoice: ToolChoice | undefined) {
@@ -1317,6 +1329,23 @@ export namespace ProviderTransform {
       model.api.npm === "@ai-sdk/openai-compatible" &&
       model.api.url?.includes("dashscope") === true &&
       (modelID.includes("kimi-k2.5") || modelID.includes("kimi-k2p5") || modelID.includes("k2p5"))
+    )
+  }
+
+  function hasDeepSeekThinkingToolChoiceConflict(model: ProviderModel) {
+    if (!model.capabilities?.reasoning) return false
+    if (model.api.npm !== "@ai-sdk/openai-compatible" && model.api.npm !== "@ai-sdk/deepseek") return false
+    const identity = `${model.providerID} ${model.id} ${model.api.id} ${model.api.url ?? ""}`.toLowerCase()
+    return identity.includes("deepseek")
+  }
+
+  function hasZhipuThinkingToolChoiceConflict(model: ProviderModel, options: { [x: string]: any }) {
+    return (
+      ["zai", "zhipuai"].includes(model.providerID) &&
+      model.api.npm === "@ai-sdk/openai-compatible" &&
+      Boolean(options.thinking) &&
+      typeof options.thinking === "object" &&
+      (options.thinking as { type?: unknown }).type === "enabled"
     )
   }
 

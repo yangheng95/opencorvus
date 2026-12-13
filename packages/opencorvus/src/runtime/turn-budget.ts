@@ -20,7 +20,7 @@ import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
  */
 
 export const STRUCTURED_OUTPUT_DESCRIPTION =
-  "Record structured data matching the requested schema when it is useful; also summarize the turn in the visible assistant message."
+  "REQUIRED: Call this tool to submit the final structured response matching the requested JSON schema before ending this turn. You may call other tools first to gather evidence, then call StructuredOutput with valid JSON matching the schema."
 
 // -----------------------------------------------------------------------------
 // Structured-output validation & tool creation
@@ -167,11 +167,92 @@ export function structuredOutputReservation(input: {
   }
 }
 
+export const STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY = "structured_output_enforcement" as const
+
+export type StructuredOutputEnforcementMetadata = {
+  attempt: number
+  max_retries: number
+  origin_user_message_id: string
+  previous_assistant_id: string
+}
+
 export function structuredOutputToolChoice(
-  _format: z.infer<typeof Message.Format>,
-  _model?: { capabilities?: { reasoning?: boolean } },
-): undefined {
-  return undefined
+  format: z.infer<typeof Message.Format> | undefined,
+  options?: { force?: boolean },
+): { type: "tool"; toolName: "StructuredOutput" } | undefined {
+  if (format?.type !== "json_schema") return undefined
+  if (options?.force !== true) return undefined
+  return { type: "tool", toolName: "StructuredOutput" }
+}
+
+export function readStructuredOutputEnforcement(
+  extra: Record<string, unknown> | undefined,
+): StructuredOutputEnforcementMetadata | undefined {
+  const raw = extra?.[STRUCTURED_OUTPUT_ENFORCEMENT_EXTRA_KEY]
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  if (
+    typeof record.attempt !== "number" ||
+    !Number.isInteger(record.attempt) ||
+    record.attempt < 1 ||
+    typeof record.max_retries !== "number" ||
+    !Number.isInteger(record.max_retries) ||
+    record.max_retries < 0 ||
+    typeof record.origin_user_message_id !== "string" ||
+    !record.origin_user_message_id ||
+    typeof record.previous_assistant_id !== "string" ||
+    !record.previous_assistant_id
+  ) {
+    return undefined
+  }
+  return {
+    attempt: record.attempt,
+    max_retries: record.max_retries,
+    origin_user_message_id: record.origin_user_message_id,
+    previous_assistant_id: record.previous_assistant_id,
+  }
+}
+
+export function structuredOutputEnforcementAttempt(user: Pick<Message.User, "extra">): number {
+  return readStructuredOutputEnforcement(user.extra)?.attempt ?? 0
+}
+
+export function isStructuredOutputEnforcementMessage(user: Pick<Message.User, "extra">): boolean {
+  return readStructuredOutputEnforcement(user.extra) !== undefined
+}
+
+export function structuredOutputMaxRetries(
+  format: Extract<Message.OutputFormat, { type: "json_schema" }>,
+): number {
+  return typeof format.retryCount === "number" && Number.isInteger(format.retryCount) && format.retryCount >= 0
+    ? format.retryCount
+    : 2
+}
+
+export function formatStructuredOutputEnforcementPrompt(input: {
+  attempt: number
+  maxRetries: number
+  previousFinish?: string
+}): string {
+  const detail =
+    input.previousFinish === "tool-calls"
+      ? "The previous step ended without a valid `StructuredOutput` tool result."
+      : "The previous response ended without calling the required `StructuredOutput` tool."
+  return [
+    `[StructuredOutput enforcement ${input.attempt}/${input.maxRetries}]`,
+    `${detail} Call the \`StructuredOutput\` tool now with a JSON object that strictly matches the requested schema.`,
+  ].join("\n")
+}
+
+export function missingStructuredOutputError(input: { attempts: number }) {
+  const retrySuffix =
+    input.attempts > 0
+      ? ` after ${input.attempts} enforcement ${input.attempts === 1 ? "retry" : "retries"}`
+      : ""
+  return new Message.StructuredOutputPayloadError({
+    message: `Turn ended without a valid StructuredOutput tool call matching the requested JSON schema${retrySuffix}.`,
+    reason: "StructuredOutput was not called with a schema-valid payload before turn completion.",
+  }).toObject()
 }
 
 // -----------------------------------------------------------------------------

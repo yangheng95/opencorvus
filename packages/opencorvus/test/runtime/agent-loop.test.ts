@@ -226,8 +226,10 @@ describe("AgentLoop business-agnostic microkernel", () => {
               modelMessages: [{ role: "user", content: "return JSON" }] as ModelMessage[],
             }
           },
-          async executeProviderStep({ tools }) {
-            expect(Object.keys(tools)).toEqual(["StructuredOutput"])
+          async executeProviderStep({ tools, toolChoice }) {
+            // Byte-0 `prepared.tools` remains intact on `isLastStep`; enforcement happens via `toolChoice`.
+            expect(Object.keys(tools).sort()).toEqual(["StructuredOutput", "echo"])
+            expect(toolChoice).toEqual({ type: "tool", toolName: "StructuredOutput" })
             const invalid = tools.StructuredOutput.execute!(
               { answer: "not-a-number" },
               { toolCallId: "call_bad", messages: [] },
