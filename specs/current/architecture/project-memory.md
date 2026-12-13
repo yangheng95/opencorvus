@@ -712,4 +712,20 @@ and target page fails with `RangeError`; it never crosses the Tool truncation
 ceiling or returns broken JSON. These projections do not rewrite canonical
 messages, attachments, titles, or the derived search index.
 
+Each history read checks ownership and projects visible evidence in a single
+database snapshot. A `history_search` hit with `textCoverage="full_message"`
+contains the complete sanitized user text in `excerpt`. A partial match,
+another visible text Part, or a file Part yields `textCoverage="excerpt"`.
+The context flags `hasOlder` and `hasNewer` describe visible messages outside
+the returned window, even when the requested window is zero.
+
+`history_context` pages the target after joining its visible text Parts and
+sanitizing the result. `targetOffset` counts UTF-16 code units from the start
+or, for negative values, from the end. The target reports its actual absolute
+`offset`, `totalChars` and `nextOffset` (null at the end). Pages preserve text
+without synthetic ellipses and keep surrogate pairs intact. Nonzero offsets
+default to zero neighbors. Explicit neighbor counts still apply. Neighbor
+text remains a bounded preview. Offsets refer to the current projection of
+the identified message and should be restarted after an edit.
+
 Search queries pass through the same shared sanitizer before FTS matching and response echo, while diagnostic logs record only structural query metrics (such as query length and token count). Canonical user messages and Tool invocation inputs retain their original identities and contents.

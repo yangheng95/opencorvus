@@ -35,7 +35,9 @@ async function persistUserTurn(input: {
   text: string
   author?: string
   created: number
-  extraParts?: Array<Omit<Message.TextPart, "id" | "sessionID" | "messageID">>
+  extraParts?: Array<
+    Omit<Message.TextPart, "id" | "sessionID" | "messageID"> | Omit<Message.FilePart, "id" | "sessionID" | "messageID">
+  >
 }) {
   const messageID = Identifier.ascending("message")
   const partID = Identifier.ascending("part")
@@ -243,6 +245,8 @@ test("memory history_search and history_context retrieve Chinese/English user in
       const hit = searchPayload.results[0]!
       expect(hit.sessionID).toBe(prior.id)
       expect(hit.sessionTitle).toBe("北仓对账与回放设计")
+      expect(hit.textCoverage).toBe("full_message")
+      expect(hit.context).toMatchObject({ hasOlder: true, hasNewer: true })
       expect(hit.excerpt).toContain("北仓对账零元行和PDF原件")
       expect(hit.excerpt).toContain("<redacted>")
       expect(hit.citation).toBe(`history:${prior.id}/${target.messageID}`)
@@ -291,6 +295,187 @@ test("memory history_search and history_context retrieve Chinese/English user in
       expect(JSON.parse(crossProjectRaw.output)).toEqual({
         error: `Historical message ${otherMessageID} in session ${otherSessionID} not found in this Project`,
       })
+    },
+  })
+})
+
+test("a short correction and its sole reply expose complete evidence in one history search", async () => {
+  await using project = await memoryProject("history-complete-turn")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "跨会话更正" })
+      const text = "…交接改在玉兰厅，按箱登记，仍由青禾组接收。"
+      const first = await persistUserTurn({ sessionID: source.id, text, created: 1000 })
+      const reply = await persistAssistantTurn({
+        sessionID: source.id,
+        parentID: first.messageID,
+        text: "确认",
+        created: 1100,
+      })
+      const reader = await Session.create({ kind: "assistant", title: "核对" })
+      const tool = await MemoryTool.init()
+      const ctx = toolContext(reader.id, Instance.project.id)
+      const search = async (contextWindow: number) =>
+        JSON.parse(
+          (
+            await tool.execute(
+              { action: "history_search", query: "玉兰厅", contextWindow, excludeCurrentSession: true },
+              ctx,
+            )
+          ).output,
+        ) as ConversationHistory.SearchResponse
+      expect((await search(1)).results).toMatchObject([
+        {
+          messageID: first.messageID,
+          textCoverage: "full_message",
+          excerpt: text,
+          context: {
+            hasOlder: false,
+            hasNewer: false,
+            after: [{ messageID: reply, text: "确认", truncated: false }],
+          },
+        },
+      ])
+      expect((await search(0)).results[0]!.context).toMatchObject({ hasOlder: false, hasNewer: true })
+      const withFile = await persistUserTurn({
+        sessionID: source.id,
+        created: 1200,
+        text: "玉兰厅更新见清单",
+        extraParts: [{ type: "file", mime: "text/csv", filename: "清单.csv", url: "file:///public/items.csv" }],
+      })
+      const fileHit = (await search(0)).results.find((item) => item.messageID === withFile.messageID)
+      expect(fileHit).toMatchObject({ textCoverage: "excerpt", excerpt: "玉兰厅更新见清单" })
+      const context = ConversationHistory.readContext({
+        projectId: Instance.project.id,
+        sessionID: source.id,
+        messageID: withFile.messageID,
+        targetOffset: -2,
+        before: 1,
+      })
+      expect(context?.messages).toMatchObject([
+        { messageID: reply, text: "确认" },
+        { messageID: withFile.messageID, text: "清单", attachments: ["清单.csv"], nextOffset: null },
+      ])
+    },
+  })
+})
+
+test("both history windows use message identity to resolve equal timestamps", async () => {
+  await using project = await memoryProject("history-time-ties")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "同刻交接" })
+      const turns = []
+      for (const text of ["first-note", "second-note", "third-note"]) {
+        const { messageID } = await persistUserTurn({ sessionID: source.id, created: 1200, text })
+        turns.push({ messageID, text })
+      }
+      // Live appends advance the timestamp. Reproduce historical rows with a preserved tie.
+      Database.transaction((db) => {
+        db.run(sql`UPDATE message SET time_created = 1200, data = json_set(data, '$.time.created', 1200)
+          WHERE session_id = ${source.id}`)
+      })
+      const [before, target, after] = turns.sort((a, b) => (a.messageID < b.messageID ? -1 : 1))
+      const scope = { sessionID: source.id, projectId: Instance.project.id }
+      const result = ConversationHistory.readContext({ ...scope, messageID: target!.messageID })
+      expect(result?.messages.map(({ messageID, text, timeCreated }) => ({ messageID, text, timeCreated }))).toEqual(
+        turns.map((turn) => ({ ...turn, timeCreated: 1200 })),
+      )
+      const search = (contextWindow: number) =>
+        ConversationHistory.search({ ...scope, query: target!.text, contextWindow })
+      expect(search(1).results[0]!.context).toMatchObject({
+        before: [before],
+        after: [after],
+        hasOlder: false,
+        hasNewer: false,
+      })
+      expect(search(0).results[0]!.context).toMatchObject({ hasOlder: true, hasNewer: true })
+    },
+  })
+})
+
+test("history_context pages a multi-part correction past 4000 code units without altering the source projection", async () => {
+  await using project = await memoryProject("history-long-correction")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const source = await Session.create({ kind: "assistant", title: "Long transfer note" })
+      const head = "清河码头初稿按筐核对。"
+      const prefix = head + "\n\n"
+      const padding = "甲".repeat(3999 - prefix.length)
+      const tail = "🧭…最终更正：改为每周二 08:35 按箱登记。"
+      const target = await persistUserTurn({
+        sessionID: source.id,
+        created: 1000,
+        text: head,
+        extraParts: [{ type: "text", kind: "user_content", source: "user", text: padding + tail }],
+      })
+      await persistAssistantTurn({ sessionID: source.id, parentID: target.messageID, text: "确认", created: 1100 })
+      const reader = await Session.create({ kind: "assistant", title: "New reader" })
+      const ctx = toolContext(reader.id, Instance.project.id)
+      const tool = await MemoryTool.init()
+      const read = async (targetOffset: number) => {
+        const result = await tool.execute(
+          {
+            action: "history_context",
+            sessionID: source.id,
+            messageID: target.messageID,
+            maxCharsPerMessage: 4000,
+            targetOffset,
+          },
+          ctx,
+        )
+        expect(Buffer.byteLength(result.output, "utf8")).toBeLessThanOrEqual(ConversationHistory.MAX_RESPONSE_BYTES)
+        return JSON.parse(result.output) as ConversationHistory.ContextResponse
+      }
+      const first = await read(0)
+      const firstPage = first.messages.find((message) => message.isTarget)!
+      expect(firstPage).toMatchObject({ offset: 0, nextOffset: 3999, truncated: true, text: prefix + padding })
+      const last = await read(firstPage.nextOffset!)
+      expect(last).toMatchObject({
+        hasNewer: true,
+        messages: [{ messageID: target.messageID, offset: 3999, nextOffset: null, text: tail }],
+      })
+      expect(firstPage.text + last.messages[0]!.text).toBe(prefix + padding + tail)
+      expect(firstPage.totalChars).toBe(3999 + tail.length)
+      expect((await read(-tail.length)).messages).toEqual(last.messages)
+      expect((await read(4000)).messages[0]).toMatchObject({ offset: 3999, nextOffset: null, text: tail })
+      expect((await read(1 - tail.length)).messages[0]).toMatchObject({
+        offset: 4001,
+        nextOffset: null,
+        text: tail.slice(2),
+      })
+      const search = JSON.parse((await tool.execute({ action: "history_search", query: "清河码头" }, ctx)).output)
+      expect(search.results).toMatchObject([
+        {
+          messageID: target.messageID,
+          partID: target.partID,
+          textCoverage: "excerpt",
+          excerpt: head,
+        },
+      ])
+      const start = "乙".repeat(186) + " password="
+      const masked = await persistUserTurn({
+        sessionID: source.id,
+        created: 1200,
+        text: start + "synthetic-test-value 收货登记",
+      })
+      const page = (targetOffset: number) =>
+        ConversationHistory.readContext({
+          sessionID: source.id,
+          projectId: Instance.project.id,
+          messageID: masked.messageID,
+          targetOffset,
+          before: 0,
+          after: 0,
+          maxCharsPerMessage: 200,
+        })!.messages[0]!
+      const firstMasked = page(0)
+      const secondMasked = page(firstMasked.nextOffset!)
+      expect(firstMasked.text + secondMasked.text).toBe(start + "<redacted> 收货登记")
+      expect(secondMasked).toMatchObject({ offset: 200, nextOffset: null, text: "acted> 收货登记" })
     },
   })
 })
@@ -540,7 +725,9 @@ test("history_context and history_search enforce serialized byte budgets and exa
       ) as ConversationHistory.ContextResponse
       const tightText = tightContext.messages[0]!.text
       expect(tightText.length).toBeLessThanOrEqual(200)
-      expect(tightText.endsWith("…")).toBe(true)
+      expect(tightContext.messages[0]).toMatchObject({
+        offset: 0, nextOffset: 200, text: "budget_probe_turn_10 ".padEnd(200, "x"),
+      })
       expect(tightText.isWellFormed()).toBe(true)
 
       // 20 large hits x contextWindow=3 must also stay strictly <= 32 KiB valid JSON with truncated=true.

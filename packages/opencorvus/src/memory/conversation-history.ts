@@ -1,4 +1,4 @@
-import { Database, and, asc, desc, eq, gt, lt, or, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, sql } from "@/storage/db"
 import {
   MessageTable,
   PartTable,
@@ -9,6 +9,7 @@ import {
 } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
 import { Log } from "@/util/log"
+import { sliceUtf16, splitsSurrogatePair } from "@/util/utf8"
 import { memoryExcerptMarkers, memoryFtsQuery, memoryIndexTextV1, memorySourceExcerpt } from "./search-text"
 import { sanitizeConversationSearchText, sanitizeMemoryText } from "./sanitize-text"
 
@@ -39,6 +40,8 @@ export namespace ConversationHistory {
     author: string
     timeCreated: number
     isTarget?: boolean
+    offset?: number
+    nextOffset?: number | null
     text: string
     truncated: boolean
     totalChars: number
@@ -62,10 +65,13 @@ export namespace ConversationHistory {
     timeCreated: number
     score: number
     excerpt: string
+    textCoverage: "full_message" | "excerpt"
     citation: string
     context: {
       before: ContextMessage[]
       after: ContextMessage[]
+      hasOlder: boolean
+      hasNewer: boolean
     }
   }
 
@@ -147,12 +153,23 @@ export namespace ConversationHistory {
     const totalChars = text.length
     if (totalChars <= maxChars) return { text, truncated: false, totalChars }
     if (maxChars <= 0) return { text: "", truncated: true, totalChars }
-    let end = maxChars - 1
-    if (end > 0) {
-      const last = text.charCodeAt(end - 1)
-      if (last >= 0xd800 && last <= 0xdbff) end -= 1
+    return { text: `${sliceUtf16(text, 0, maxChars - 1)}…`, truncated: true, totalChars }
+  }
+
+  function targetPage(source: ContextMessage, start: number, maxChars: number): ContextMessage {
+    const { text, totalChars } = source
+    let offset = start < 0 ? Math.max(0, totalChars + start) : Math.min(totalChars, start)
+    if (splitsSurrogatePair(text, offset)) offset += start < 0 ? 1 : -1
+    const page = sliceUtf16(text, offset, offset + maxChars)
+    const end = offset + page.length
+    return {
+      ...source,
+      isTarget: true,
+      text: page,
+      offset,
+      nextOffset: end < totalChars ? end : null,
+      truncated: offset > 0 || end < totalChars,
     }
-    return { text: `${text.slice(0, end)}…`, truncated: true, totalChars }
   }
 
   function safeSessionTitle(title: string): string {
@@ -200,6 +217,7 @@ export namespace ConversationHistory {
               results: payload.results.map((item) => ({
                 ...item,
                 context: {
+                  ...item.context,
                   before: item.context.before.map((message) => projectMessageMetadata(message, limit)),
                   after: item.context.after.map((message) => projectMessageMetadata(message, limit)),
                 },
@@ -270,8 +288,7 @@ export namespace ConversationHistory {
   function projectVisibleMessage(
     db: Database.TxOrDb,
     row: { id: string; time_created: number; data: MessageDataLike },
-    maxChars: number,
-    isTarget?: boolean,
+    previewChars?: number,
   ): ContextMessage {
     const role = typeof row.data.role === "string" ? row.data.role : "unknown"
     const author = typeof row.data.author === "string" ? row.data.author : role
@@ -316,16 +333,12 @@ export namespace ConversationHistory {
     }
 
     const sanitized = sanitizeConversationSearchText(textSegments.join("\n\n"))
-    const bounded = truncateUtf16Safe(sanitized, maxChars)
     return {
       messageID: row.id,
       role,
       author,
       timeCreated: row.time_created,
-      ...(isTarget === undefined ? {} : { isTarget }),
-      text: bounded.text,
-      truncated: bounded.truncated,
-      totalChars: bounded.totalChars,
+      ...truncateUtf16Safe(sanitized, previewChars ?? sanitized.length),
       ...(toolNames ? { toolNames } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
     }
@@ -344,13 +357,11 @@ export namespace ConversationHistory {
       after: number
       maxChars: number
     },
-  ): {
-    before: ContextMessage[]
-    after: ContextMessage[]
-    hasOlder: boolean
-    hasNewer: boolean
-  } {
+  ): SearchResultItem["context"] {
     const visibleFilter = visibleConversationMessageCondition()
+    // A row comparison lets SQLite seek to the anchor on message_session_time_idx.
+    const position = sql`(${MessageTable.time_created}, ${MessageTable.id})`
+    const anchor = sql`(${input.anchor.time_created}, ${input.anchor.id})`
     const olderRows = db
       .select({ id: MessageTable.id, time_created: MessageTable.time_created, data: MessageTable.data })
       .from(MessageTable)
@@ -358,10 +369,7 @@ export namespace ConversationHistory {
         and(
           eq(MessageTable.session_id, input.sessionID),
           visibleFilter,
-          or(
-            lt(MessageTable.time_created, input.anchor.time_created),
-            and(eq(MessageTable.time_created, input.anchor.time_created), lt(MessageTable.id, input.anchor.id)),
-          ),
+          sql`${position} < ${anchor}`,
         ),
       )
       .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
@@ -375,10 +383,7 @@ export namespace ConversationHistory {
         and(
           eq(MessageTable.session_id, input.sessionID),
           visibleFilter,
-          or(
-            gt(MessageTable.time_created, input.anchor.time_created),
-            and(eq(MessageTable.time_created, input.anchor.time_created), gt(MessageTable.id, input.anchor.id)),
-          ),
+          sql`${position} > ${anchor}`,
         ),
       )
       .orderBy(asc(MessageTable.time_created), asc(MessageTable.id))
@@ -407,6 +412,15 @@ export namespace ConversationHistory {
     text: string
     rank: number
     highlighted: string
+    has_other_content: number
+  }
+
+  function eligibleUserTextSql(alias: "p" | "sibling") {
+    const data = sql.raw(`${alias}.data`)
+    return sql`json_extract(${data}, '$.type') = 'text'
+      AND json_type(${data}, '$.text') = 'text'
+      AND COALESCE(json_extract(${data}, '$.kind'), 'user_content') = 'user_content'
+      AND COALESCE(json_extract(${data}, '$.source'), 'user') = 'user'`
   }
 
   export function search(input: {
@@ -434,7 +448,7 @@ export namespace ConversationHistory {
     const excludeSessionFilter = input.excludeSessionID ? sql`AND s.id != ${input.excludeSessionID}` : sql``
     const archivedFilter = includeArchived ? sql`` : sql`AND s.time_archived IS NULL`
 
-    const candidates = Database.use((db) => {
+    const candidates = Database.transaction((db) => {
       const rows = db.all<CandidateRow>(sql`
         WITH matches AS MATERIALIZED (
           SELECT
@@ -446,6 +460,7 @@ export namespace ConversationHistory {
             conversation_user_fts.rowid AS fts_rowid
           FROM conversation_user_fts
           JOIN part p ON p.rowid = conversation_user_fts.rowid AND p.id = conversation_user_fts.part_id
+            AND p.message_id = conversation_user_fts.message_id
           JOIN message m ON m.id = conversation_user_fts.message_id
           JOIN session s ON s.id = m.session_id
           WHERE conversation_user_fts MATCH ${ftsQuery}
@@ -455,10 +470,7 @@ export namespace ConversationHistory {
             AND json_extract(m.data, '$.role') = 'user'
             AND json_extract(m.data, '$.author') = 'user'
             AND json_extract(m.data, '$.copySources') IS NULL
-            AND json_extract(p.data, '$.type') = 'text'
-            AND json_type(p.data, '$.text') = 'text'
-            AND (json_extract(p.data, '$.kind') IS NULL OR json_extract(p.data, '$.kind') = 'user_content')
-            AND (json_extract(p.data, '$.source') IS NULL OR json_extract(p.data, '$.source') = 'user')
+            AND ${eligibleUserTextSql("p")}
             ${sessionFilter}
             ${excludeSessionFilter}
             ${archivedFilter}
@@ -489,6 +501,13 @@ export namespace ConversationHistory {
           hit.time_created,
           json_extract(p.data, '$.text') AS text,
           hit.rank,
+          EXISTS (
+            SELECT 1 FROM part sibling
+            WHERE sibling.message_id = hit.message_id AND sibling.id != hit.part_id
+              AND (json_extract(sibling.data, '$.type') = 'file' OR (
+                ${eligibleUserTextSql("sibling")} AND trim(json_extract(sibling.data, '$.text')) != ''
+              ))
+          ) AS has_other_content,
           (
             SELECT highlight(conversation_user_fts, 0, ${markers.start}, ${markers.end})
             FROM conversation_user_fts
@@ -505,16 +524,6 @@ export namespace ConversationHistory {
         const title = truncateUtf16Safe(safeSessionTitle(row.session_title), MAX_METADATA_PREVIEW_CHARS)
         const sanitized = sanitizeConversationSearchText(row.text)
         const excerpt = memorySourceExcerpt(sanitized, row.highlighted, markers)
-        const surrounding =
-          contextWindow > 0
-            ? loadSurroundingMessages(db, {
-                sessionID: row.session_id,
-                anchor: { id: row.message_id, time_created: row.time_created },
-                before: contextWindow,
-                after: contextWindow,
-                maxChars: SEARCH_CONTEXT_MAX_CHARS,
-              })
-            : { before: [], after: [], hasOlder: false, hasNewer: false }
         return {
           sessionID: row.session_id,
           sessionTitle: title.text,
@@ -526,11 +535,15 @@ export namespace ConversationHistory {
           timeCreated: row.time_created,
           score: Number(bm25RankToScore(row.rank).toFixed(4)),
           excerpt,
+          textCoverage: !row.has_other_content && excerpt === sanitized ? "full_message" : "excerpt",
           citation: `history:${row.session_id}/${row.message_id}`,
-          context: {
-            before: surrounding.before,
-            after: surrounding.after,
-          },
+          context: loadSurroundingMessages(db, {
+            sessionID: row.session_id,
+            anchor: { id: row.message_id, time_created: row.time_created },
+            before: contextWindow,
+            after: contextWindow,
+            maxChars: SEARCH_CONTEXT_MAX_CHARS,
+          }),
         }
       })
     })
@@ -552,7 +565,16 @@ export namespace ConversationHistory {
         continue
       }
       if (results.length === 0) {
-        const compact: SearchResultItem = { ...candidate, context: { before: [], after: [] } }
+        const { before, after, hasOlder, hasNewer } = candidate.context
+        const compact: SearchResultItem = {
+          ...candidate,
+          context: {
+            before: [],
+            after: [],
+            hasOlder: hasOlder || before.length > 0,
+            hasNewer: hasNewer || after.length > 0,
+          },
+        }
         const compactTrial: SearchResponse = {
           authority: HISTORICAL_EVIDENCE_AUTHORITY,
           query: echoedQuery,
@@ -563,7 +585,7 @@ export namespace ConversationHistory {
           fitResponseMetadata(compactTrial) ??
           requireResponseBudget({
             ...compactTrial,
-            results: [{ ...compact, excerpt: truncateUtf16Safe(compact.excerpt, 400).text }],
+            results: [{ ...compact, excerpt: truncateUtf16Safe(compact.excerpt, 400).text, textCoverage: "excerpt" }],
           })
         results.push(...fittedCompact.results)
       }
@@ -593,12 +615,14 @@ export namespace ConversationHistory {
     projectId: string
     sessionID: string
     messageID: string
+    targetOffset?: number
     before?: number
     after?: number
     maxCharsPerMessage?: number
   }): ContextResponse | null {
-    const before = clampInt(input.before, DEFAULT_READ_BEFORE, 0, MAX_READ_NEIGHBORS)
-    const after = clampInt(input.after, DEFAULT_READ_AFTER, 0, MAX_READ_NEIGHBORS)
+    const offset = clampInt(input.targetOffset, 0, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER)
+    const before = clampInt(input.before, offset ? 0 : DEFAULT_READ_BEFORE, 0, MAX_READ_NEIGHBORS)
+    const after = clampInt(input.after, offset ? 0 : DEFAULT_READ_AFTER, 0, MAX_READ_NEIGHBORS)
     const maxCharsPerMessage = clampInt(
       input.maxCharsPerMessage,
       DEFAULT_READ_MAX_CHARS,
@@ -606,7 +630,7 @@ export namespace ConversationHistory {
       MAX_READ_MAX_CHARS,
     )
 
-    return Database.use((db) => {
+    return Database.transaction((db) => {
       const session = db
         .select({
           id: SessionTable.id,
@@ -677,17 +701,13 @@ export namespace ConversationHistory {
         messages,
       })
 
-      let targetMessage = projectVisibleMessage(db, target, maxCharsPerMessage, true)
+      const source = projectVisibleMessage(db, target)
+      let targetMessage = targetPage(source, offset, maxCharsPerMessage)
       let byteBudgetTruncated = title.truncated
       // `false` is one serialized byte longer than `true`; reserve the largest final flags.
       let targetPayload = fitResponseMetadata(buildPayload([targetMessage], false, false, byteBudgetTruncated))
       if (!targetPayload) {
-        const reduced = truncateUtf16Safe(targetMessage.text, MIN_READ_MAX_CHARS)
-        targetMessage = {
-          ...targetMessage,
-          text: reduced.text,
-          truncated: targetMessage.truncated || reduced.truncated,
-        }
+        targetMessage = targetPage(source, offset, MIN_READ_MAX_CHARS)
         targetPayload = requireResponseBudget(buildPayload([targetMessage], false, false, true))
         byteBudgetTruncated = true
       }

@@ -91,7 +91,12 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("history_search"),
-      query: z.string().min(1).describe("Keywords or phrases from prior user inputs in this Project"),
+      query: z
+        .string()
+        .min(1)
+        .describe(
+          "Keywords from prior user inputs in this Project. textCoverage=full_message means the entire sanitized input is in excerpt. context.hasOlder/hasNewer indicate messages beyond the returned window.",
+        ),
       maxResults: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
@@ -118,18 +123,23 @@ export const MemoryTool = Tool.define("memory", {
       action: z.literal("history_context"),
       sessionID: z.string().min(1).describe("Session ID from history_search within this Project"),
       messageID: z.string().min(1).describe("Target Message ID to center the context window on"),
+      targetOffset: z
+        .preprocess((value) => (typeof value === "string" ? Number(value) : value), z.number().int().optional())
+        .describe(
+          "UTF-16 start in the sanitized target. Use its nextOffset to continue until null, or a negative offset from the end (e.g. -500 for the final 500 units). Nonzero offsets default to the target alone.",
+        ),
       before: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(0).max(10).optional(),
         )
-        .describe("Number of visible messages before messageID to return (default 2, max 10)"),
+        .describe("Visible messages before the target (default 2 at offset 0, otherwise 0, max 10)"),
       after: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
           z.number().int().min(0).max(10).optional(),
         )
-        .describe("Number of visible messages after messageID to return (default 4, max 10)"),
+        .describe("Visible messages after the target (default 4 at offset 0, otherwise 0, max 10)"),
       maxCharsPerMessage: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
@@ -335,6 +345,7 @@ export const MemoryTool = Tool.define("memory", {
           projectId,
           sessionID: params.sessionID,
           messageID: params.messageID,
+          targetOffset: params.targetOffset,
           before: params.before,
           after: params.after,
           maxCharsPerMessage: params.maxCharsPerMessage,
