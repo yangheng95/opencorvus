@@ -11,6 +11,8 @@ import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { SessionEventLog } from "@/session/event-log"
 import {
   BrowserUseError,
+  browserCancellation,
+  type BrowserWorkerCancel,
   type BrowserScreencastFrameEvent,
   type BrowserWorkerEvent,
   type BrowserWorkerRequest,
@@ -20,7 +22,7 @@ import {
 type PendingCall = {
   resolve: (value: Record<string, unknown>) => void
   reject: (error: unknown) => void
-  timer: ReturnType<typeof setTimeout>
+  finish: () => void
 }
 
 export type BrowserScreencastListener = (frame: BrowserScreencastFrameEvent["payload"]) => void
@@ -44,6 +46,7 @@ export interface BrowserOwnershipState {
 const DEFAULT_RPC_TIMEOUT_MS = 60_000
 const WORKER_BUILD_KEY_FILES = [
   "worker-entry.ts",
+  "execution.ts",
   "protocol.ts",
   "security.ts",
 ]
@@ -106,8 +109,11 @@ export class BrowserRuntimeHost {
   private stdoutBuffer = ""
   private readonly pending = new Map<string, PendingCall>()
   private readonly screencasts = new Map<string, SessionScreencast>()
-  private readonly ownership = new Map<string, BrowserOwnershipState>()
-  private readonly sessionToOwnerKey = new Map<string, string>()
+  private readonly ownership = new Map<string, {
+    state: BrowserOwnershipState
+    ownerKey: string
+    control: AbortController
+  }>()
   private disposed = false
 
   private assertActive(): void {
@@ -158,9 +164,8 @@ export class BrowserRuntimeHost {
         this.child = null
         for (const id of this.ownership.keys()) this.unregisterSessionOwnership(id)
         this.stdoutBuffer = ""
-        for (const [id, entry] of this.pending.entries()) {
-          clearTimeout(entry.timer)
-          this.pending.delete(id)
+        for (const entry of this.pending.values()) {
+          entry.finish()
           entry.reject(new BrowserUseError("BROWSER_WORKER_ERROR", "Browser runtime worker exited unexpectedly."))
         }
       })
@@ -197,8 +202,7 @@ export class BrowserRuntimeHost {
     if (parsed.type === "response") {
       const entry = this.pending.get(parsed.id)
       if (!entry) return
-      clearTimeout(entry.timer)
-      this.pending.delete(parsed.id)
+      entry.finish()
       if (parsed.ok) {
         entry.resolve(parsed.result ?? {})
       } else {
@@ -235,10 +239,19 @@ export class BrowserRuntimeHost {
     ownerKey: string,
     method: BrowserWorkerRequest["method"],
     params: Record<string, unknown> = {},
+    signal?: AbortSignal,
     timeoutMs = DEFAULT_RPC_TIMEOUT_MS,
   ): Promise<Record<string, unknown>> {
+    const cancellation = () => {
+      const reason = signal?.reason
+      if (reason instanceof BrowserUseError &&
+          (reason.code === "BROWSER_HUMAN_TAKEOVER" || reason.code === "BROWSER_SESSION_NOT_FOUND")) return reason.code
+      return "BROWSER_REQUEST_CANCELLED"
+    }
+    if (signal?.aborted) throw browserCancellation(cancellation())
     const worker = await this.ensureWorker()
     this.assertActive()
+    if (signal?.aborted) throw browserCancellation(cancellation())
     const id = randomUUID()
     const message: BrowserWorkerRequest = {
       type: "request",
@@ -248,16 +261,33 @@ export class BrowserRuntimeHost {
       params,
     }
     return new Promise<Record<string, unknown>>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      // Keep the waiter until the worker reports the actual completed prefix.
+      const cancel = () => {
+        const message: BrowserWorkerCancel = { type: "cancel", id, ownerKey, code: cancellation() }
+        try {
+          worker.stdin!.write(`${JSON.stringify(message)}\n`)
+        } catch (error) {
+          finish()
+          reject(new BrowserUseError("BROWSER_WORKER_ERROR", `Failed to cancel browser request: ${String(error)}`))
+        }
+      }
+      const finish = () => {
+        clearTimeout(timer)
+        signal?.removeEventListener("abort", cancel)
         this.pending.delete(id)
-        reject(new BrowserUseError("BROWSER_WORKER_ERROR", `Browser worker request ${method} timed out after ${timeoutMs}ms.`))
+      }
+      const timer = setTimeout(() => {
+        if (!signal?.aborted) cancel()
+        finish()
+        reject(new BrowserUseError("BROWSER_WORKER_ERROR",
+          `Browser worker request ${method} timed out after ${timeoutMs}ms. Check the page before retrying.`))
       }, timeoutMs)
-      this.pending.set(id, { resolve, reject, timer })
+      this.pending.set(id, { resolve, reject, finish })
+      signal?.addEventListener("abort", cancel, { once: true })
       try {
         worker.stdin!.write(`${JSON.stringify(message)}\n`)
       } catch (error) {
-        clearTimeout(timer)
-        this.pending.delete(id)
+        finish()
         reject(new BrowserUseError("BROWSER_WORKER_ERROR", `Failed to write to browser worker: ${String(error)}`))
       }
     })
@@ -269,82 +299,80 @@ export class BrowserRuntimeHost {
     ownerKey: string,
     meta?: { mode?: string; url?: string; title?: string },
   ): void {
-    this.sessionToOwnerKey.set(browserSessionId, ownerKey)
     this.ownership.set(browserSessionId, {
-      sessionId: browserSessionId,
-      ownerSessionID,
-      ownership: "agent",
-      ...(meta?.mode ? { mode: meta.mode } : {}),
-      ...(meta?.url ? { url: meta.url } : {}),
-      ...(meta?.title ? { title: meta.title } : {}),
+      ownerKey,
+      control: new AbortController(),
+      state: { sessionId: browserSessionId, ownerSessionID, ownership: "agent", ...meta },
     })
   }
 
   updateSessionMetadata(browserSessionId: string, meta: { url?: string; title?: string; freshObservationRequired?: false }): void {
-    const current = this.ownership.get(browserSessionId)
-    if (!current) return
-    this.ownership.set(browserSessionId, {
-      ...current,
+    const entry = this.ownership.get(browserSessionId)
+    if (!entry) return
+    entry.state = {
+      ...entry.state,
       ...(meta.url !== undefined ? { url: meta.url } : {}),
       ...(meta.title !== undefined ? { title: meta.title } : {}),
       ...(meta.freshObservationRequired === false ? { freshObservationRequired: false } : {}),
-    })
+    }
   }
 
   unregisterSessionOwnership(browserSessionId: string): void {
+    const entry = this.ownership.get(browserSessionId)
     this.ownership.delete(browserSessionId)
-    this.sessionToOwnerKey.delete(browserSessionId)
+    entry?.control.abort(browserCancellation("BROWSER_SESSION_NOT_FOUND"))
     this.finishScreencast(browserSessionId)
   }
 
   listAllSessions(): BrowserOwnershipState[] {
-    return [...this.ownership.values()]
+    return [...this.ownership.values()].map((entry) => entry.state)
   }
 
   getOwnership(browserSessionId: string): BrowserOwnershipState | undefined {
-    return this.ownership.get(browserSessionId)
+    return this.ownership.get(browserSessionId)?.state
   }
 
   listSessionsForConversation(ownerSessionID: string): BrowserOwnershipState[] {
-    return [...this.ownership.values()].filter((entry) => entry.ownerSessionID === ownerSessionID)
+    return this.listAllSessions().filter((state) => state.ownerSessionID === ownerSessionID)
   }
 
-  assertAgentOwned(browserSessionId: string): void {
-    const state = this.ownership.get(browserSessionId)
-    if (state?.ownership === "human") {
-      throw new BrowserUseError(
-        "BROWSER_HUMAN_TAKEOVER",
-        `Browser session ${browserSessionId} is currently under human takeover. Wait for the user to return control.`,
-        { sessionId: browserSessionId },
-      )
+  bindSession(browserSessionId: string, ownerSessionID: string, write: boolean, signal?: AbortSignal): AbortSignal {
+    const entry = this.ownership.get(browserSessionId)
+    if (!entry || entry.state.ownerSessionID !== ownerSessionID) {
+      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
     }
+    if (write && entry.state.ownership === "human") throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
+    return signal ? AbortSignal.any([entry.control.signal, signal]) : entry.control.signal
   }
 
   async takeover(browserSessionId: string): Promise<BrowserOwnershipState> {
-    const state = this.ownership.get(browserSessionId)
-    if (!state) {
-      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
-    }
-    const next: BrowserOwnershipState = { ...state, ownership: "human", freshObservationRequired: false }
-    this.ownership.set(browserSessionId, next)
-    this.recordOwnershipEvent(next)
-    return next
+    const entry = this.ownership.get(browserSessionId)
+    if (!entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+    const previous = entry.control
+    entry.control = new AbortController()
+    entry.state = { ...entry.state, ownership: "human", freshObservationRequired: false }
+    previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
+    this.recordOwnershipEvent(entry.state)
+    return entry.state
   }
 
   async returnControl(browserSessionId: string): Promise<BrowserOwnershipState> {
-    const state = this.ownership.get(browserSessionId)
-    const ownerKey = this.sessionToOwnerKey.get(browserSessionId)
-    if (!state || !ownerKey) {
-      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
+    const entry = this.ownership.get(browserSessionId)
+    if (!entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+    if (entry.state.ownership === "agent") return entry.state
+    // Invalidate reads in flight before clearing all tab snapshots.
+    const previous = entry.control
+    previous.abort(browserCancellation("BROWSER_HUMAN_TAKEOVER"))
+    try {
+      await this.request(entry.ownerKey, "invalidate_snapshot", { session_id: browserSessionId })
+      if (this.ownership.get(browserSessionId) !== entry) throw browserCancellation("BROWSER_SESSION_NOT_FOUND")
+      if (entry.control !== previous) throw browserCancellation("BROWSER_HUMAN_TAKEOVER")
+      entry.state = { ...entry.state, ownership: "agent", freshObservationRequired: true }
+      this.recordOwnershipEvent(entry.state)
+      return entry.state
+    } finally {
+      if (entry.control === previous) entry.control = new AbortController()
     }
-    await this.request(ownerKey, "invalidate_snapshot", { session_id: browserSessionId })
-    if (!this.ownership.has(browserSessionId)) {
-      throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
-    }
-    const next: BrowserOwnershipState = { ...state, ownership: "agent", freshObservationRequired: true }
-    this.ownership.set(browserSessionId, next)
-    this.recordOwnershipEvent(next)
-    return next
   }
 
   private recordOwnershipEvent(state: BrowserOwnershipState): void {
@@ -378,7 +406,7 @@ export class BrowserRuntimeHost {
     listener: BrowserScreencastListener,
     onClose?: () => void,
   ): Promise<() => Promise<void>> {
-    const ownerKey = this.sessionToOwnerKey.get(browserSessionId)
+    const ownerKey = this.ownership.get(browserSessionId)?.ownerKey
     if (!ownerKey) {
       throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${browserSessionId} not found.`)
     }
@@ -413,8 +441,8 @@ export class BrowserRuntimeHost {
   }
 
   async disposeOwner(ownerKey: string): Promise<void> {
-    for (const [sessionId, mappedOwnerKey] of [...this.sessionToOwnerKey.entries()]) {
-      if (mappedOwnerKey === ownerKey) {
+    for (const [sessionId, entry] of this.ownership) {
+      if (entry.ownerKey === ownerKey) {
         this.unregisterSessionOwnership(sessionId)
       }
     }

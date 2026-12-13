@@ -12,6 +12,8 @@ import {
   BrowserSessionParamsSchema,
   BrowserUseConfigSchema,
   BrowserUseError,
+  browserCancellation,
+  normalizeBrowserError,
   DEFAULT_BROWSER_USE_CONFIG,
   type BrowserActParams,
   type BrowserEvalParams,
@@ -77,6 +79,10 @@ async function persistScreenshot(
 }
 
 export class BrowserUseService {
+  // Opens have no browser session ID until the worker returns. Keep them
+  // cancellable by their owning conversation during startup and navigation.
+  private readonly opening = new Map<AbortController, string>()
+
   constructor(readonly host: BrowserRuntimeHost = new BrowserRuntimeHost()) {}
 
   private assertEnabled(config: BrowserUseConfig): void {
@@ -88,9 +94,32 @@ export class BrowserUseService {
   async session(
     ownerSessionID: string,
     input: BrowserSessionParams,
-    options?: { config?: Config.Info },
+    options?: { config?: Config.Info; signal?: AbortSignal },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserSessionParamsSchema.parse(input)
+    if (params.action !== "open") return this.executeSession(ownerSessionID, params, options)
+    const controller = new AbortController()
+    this.opening.set(controller, ownerSessionID)
+    try {
+      return await this.executeSession(ownerSessionID, params, {
+        config: options?.config,
+        signal: options?.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
+      })
+    } finally {
+      this.opening.delete(controller)
+    }
+  }
+
+  private async executeSession(
+    ownerSessionID: string,
+    params: BrowserSessionParams,
+    options?: { config?: Config.Info; signal?: AbortSignal },
+  ): Promise<BrowserToolExecutionResult> {
+    const write = params.action === "close" || params.action === "select" || params.action === "new_tab" ||
+      (params.action === "storage" && params.storage_op === "import")
+    const signal = write || (params.session_id && params.action !== "open" && params.action !== "status")
+      ? this.host.bindSession(params.session_id ?? "", ownerSessionID, write, options?.signal)
+      : options?.signal
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 
@@ -101,22 +130,6 @@ export class BrowserUseService {
     const ownerKey = ownerKeyForSession(ownerSessionID)
     const resolvedMode: BrowserMode = params.mode ?? config.mode
 
-    if (
-      params.action === "close" ||
-      params.action === "select" ||
-      params.action === "new_tab" ||
-      (params.action === "storage" && params.storage_op === "import")
-    ) {
-      const existing = params.session_id ? this.host.getOwnership(params.session_id) : undefined
-      if (!existing || existing.ownerSessionID !== ownerSessionID) {
-        throw new BrowserUseError(
-          "BROWSER_SESSION_NOT_FOUND",
-          `Browser session ${JSON.stringify(params.session_id ?? "")} not found.`,
-          { sessionId: params.session_id },
-        )
-      }
-      this.host.assertAgentOwned(existing.sessionId)
-    }
     if (params.action === "status") {
       if (params.session_id) {
         const existing = this.host.getOwnership(params.session_id)
@@ -147,12 +160,12 @@ export class BrowserUseService {
       _resolvedMode: resolvedMode,
       ...(config.cdp_endpoint ? { _cdpEndpoint: config.cdp_endpoint } : {}),
       ...(typeof config.headless === "boolean" ? { _headless: config.headless } : {}),
-    })
+    }, signal)
 
     if (params.action === "close" && params.session_id && result.closed === true) {
       this.host.unregisterSessionOwnership(params.session_id)
     }
-    if (params.session_id && (params.action === "new_tab" || params.action === "select" || result.closed_tab_id)) {
+    if (!signal?.aborted && params.session_id && (params.action === "new_tab" || params.action === "select" || result.closed_tab_id)) {
       this.host.updateSessionMetadata(params.session_id, {
         url: typeof result.url === "string" ? result.url : undefined,
         title: typeof result.title === "string" ? result.title : undefined,
@@ -160,6 +173,11 @@ export class BrowserUseService {
     }
 
     if (params.action === "open" && typeof result.session_id === "string") {
+      if (signal?.aborted) {
+        // The successful response can cross the cancellation on the pipe.
+        await this.host.request(ownerKey, "session", { action: "close", session_id: result.session_id })
+        signal.throwIfAborted()
+      }
       this.host.registerSessionOwnership(result.session_id, ownerSessionID, ownerKey, {
         mode: resolvedMode,
         url: typeof result.url === "string" ? result.url : undefined,
@@ -200,25 +218,19 @@ export class BrowserUseService {
   async observe(
     ownerSessionID: string,
     input: BrowserObserveParams,
-    options?: { config?: Config.Info; sourceToolPartID?: string },
+    options?: { config?: Config.Info; sourceToolPartID?: string; signal?: AbortSignal },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserObserveParamsSchema.parse(input)
+    const signal = this.host.bindSession(params.session_id, ownerSessionID, false, options?.signal)
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const before = this.host.getOwnership(params.session_id)
-    const raw = await this.host.request(ownerKey, "observe", params)
+    const raw = await this.host.request(ownerKey, "observe", params, signal)
+    signal.throwIfAborted()
 
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)
-    this.host.updateSessionMetadata(params.session_id, {
-      url,
-      ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-      ...(before?.freshObservationRequired && before === this.host.getOwnership(params.session_id)
-        ? { freshObservationRequired: false as const }
-        : {}),
-    })
 
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined
     if (raw.screenshot && typeof raw.screenshot === "object") {
@@ -227,6 +239,12 @@ export class BrowserUseService {
         `browser-observe-${params.session_id}`,
       )
     }
+    signal.throwIfAborted()
+    this.host.updateSessionMetadata(params.session_id, {
+      url,
+      ...(typeof raw.title === "string" ? { title: raw.title } : {}),
+      ...(this.host.getOwnership(params.session_id)?.freshObservationRequired ? { freshObservationRequired: false } : {}),
+    })
 
     const header = {
       session_id: raw.session_id,
@@ -315,12 +333,15 @@ export class BrowserUseService {
   async act(
     ownerSessionID: string,
     input: BrowserActParams,
-    options?: { config?: Config.Info; sourceToolPartID?: string; downloadDir?: string },
+    options?: { config?: Config.Info; sourceToolPartID?: string; downloadDir?: string; signal?: AbortSignal },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserActParamsSchema.parse(input)
+    const signal = this.host.bindSession(params.session_id, ownerSessionID, true, options?.signal)
+    if (this.host.getOwnership(params.session_id)?.freshObservationRequired) {
+      throw new BrowserUseError("STALE_SNAPSHOT", "Observe the browser again after control has been returned.")
+    }
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
-    this.host.assertAgentOwned(params.session_id)
 
     for (const action of params.actions) {
       if (action.kind === "navigate") {
@@ -340,17 +361,24 @@ export class BrowserUseService {
     const raw = await this.host.request(ownerKey, "act", {
       ...params,
       _downloadDir: downloadDir,
-    })
+    }, signal)
 
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined
-    if (raw.screenshot && typeof raw.screenshot === "object") {
-      materializedScreenshot = await persistScreenshot(
-        raw.screenshot as { dataBase64: string; width: number; height: number; mimeType: "image/png"; url: string },
-        `browser-act-${params.session_id}`,
-      )
+    let readbackError = raw.readback_error
+    if (!signal.aborted && raw.screenshot && typeof raw.screenshot === "object") {
+      try {
+        materializedScreenshot = await persistScreenshot(
+          raw.screenshot as { dataBase64: string; width: number; height: number; mimeType: "image/png"; url: string },
+          `browser-act-${params.session_id}`,
+        )
+      } catch (error) {
+        const { code, message } = normalizeBrowserError(error)
+        readbackError = { code, message }
+      }
     }
 
-    const snap = raw.snapshot as Record<string, unknown> | undefined
+    if (signal.aborted) materializedScreenshot = undefined
+    const snap = signal.aborted ? undefined : raw.snapshot as Record<string, unknown> | undefined
     const snapUrl = typeof snap?.url === "string" ? snap.url : "about:blank"
     const snapOrigin = typeof snap?.origin === "string" ? snap.origin : normalizeOrigin(snapUrl)
     if (snap) {
@@ -366,6 +394,7 @@ export class BrowserUseService {
       tab_id: raw.tab_id,
       completed_actions: raw.completed_actions,
       ...(raw.failed_action ? { failed_action: raw.failed_action } : {}),
+      ...(readbackError ? { readback_error: readbackError } : {}),
       ...(snap
         ? {
             snapshot_id: snap.snapshot_id,
@@ -411,7 +440,7 @@ export class BrowserUseService {
     return {
       title: raw.ok
         ? `Browser act (${Array.isArray(raw.completed_actions) ? raw.completed_actions.length : 0} actions)`
-        : `Browser act failed at step ${(raw.failed_action as any)?.index ?? 0}`,
+        : `Browser act interrupted at step ${((raw.failed_action as { index?: number })?.index ?? 0) + 1}`,
       output,
       ...(materializedScreenshot
         ? {
@@ -442,17 +471,16 @@ export class BrowserUseService {
   async eval(
     ownerSessionID: string,
     input: BrowserEvalParams,
-    options?: { config?: Config.Info },
+    options?: { config?: Config.Info; signal?: AbortSignal },
   ): Promise<BrowserToolExecutionResult> {
     const params = BrowserEvalParamsSchema.parse(input)
+    const signal = this.host.bindSession(params.session_id, ownerSessionID, !params.read_only, options?.signal)
     const config = await resolveBrowserConfig(options?.config)
     this.assertEnabled(config)
-    if (!params.read_only) {
-      this.host.assertAgentOwned(params.session_id)
-    }
 
     const ownerKey = ownerKeyForSession(ownerSessionID)
-    const raw = await this.host.request(ownerKey, "eval", params)
+    const raw = await this.host.request(ownerKey, "eval", params, signal)
+    signal.throwIfAborted()
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)
     this.host.updateSessionMetadata(params.session_id, {
@@ -506,6 +534,9 @@ export class BrowserUseService {
   subscribeScreencast: BrowserRuntimeHost["subscribeScreencast"] = (...args) => this.host.subscribeScreencast(...args)
 
   async disposeConversation(ownerSessionID: string): Promise<void> {
+    for (const [controller, owner] of this.opening) {
+      if (owner === ownerSessionID) controller.abort(browserCancellation("BROWSER_SESSION_NOT_FOUND"))
+    }
     await this.host.disposeOwner(ownerKeyForSession(ownerSessionID))
   }
 }

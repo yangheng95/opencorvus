@@ -12,6 +12,7 @@ import {
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
+import { BrowserWorkerCalls, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
@@ -307,6 +308,125 @@ describe("Next-Gen Native Browser Use contract", () => {
     expect(host.listAllSessions()).toEqual([{ sessionId: "bs_b", ownerSessionID: "other", ownership: "agent" }])
     await host.dispose()
     expect(ended).toEqual(["second", "separate"])
+  })
+
+  test("worker cancellation reports the typed prefix and leaves the parallel request active", async () => {
+    const calls = new BrowserWorkerCalls()
+    const req = { type: "request", method: "act", id: "a", ownerKey: "owner" } as const
+    const cancel = { type: "cancel", id: req.id, ownerKey: req.ownerKey, code: "BROWSER_HUMAN_TAKEOVER" } as const
+    const entered: string[] = []
+    const read = async () => ({ observation: "page" })
+    const first = calls.run(req, (signal) => runBrowserActions(
+      [{ kind: "click", ref: "e1" }, { kind: "type", text: "中🌱文" }, { kind: "back" }],
+      signal,
+      async (action) => {
+        if (action.kind === "type") {
+          await typeBrowserText(action.text, signal, async (char) => {
+            entered.push(char)
+            if (entered.length === 2) calls.cancel(cancel)
+          })
+        }
+        return { done: action.kind }
+      },
+      read,
+    ))
+    const other = calls.run({ ...req, id: "b" }, async (signal) => {
+      await first
+      calls.cancel({ ...cancel, id: "b", ownerKey: "other" })
+      return runBrowserActions([{ kind: "forward" }], signal, async () => ({ done: "forward" }), read)
+    })
+    expect(await first).toMatchObject({
+      ok: false,
+      completed_actions: [{ index: 0, kind: "click", detail: { done: "click" } }],
+      failed_action: { index: 1, kind: "type", code: "BROWSER_HUMAN_TAKEOVER", details: { typed_code_points: 2 } },
+    })
+    expect(entered).toEqual(["中", "🌱"])
+    expect(await other).toEqual({
+      ok: true,
+      completed_actions: [{ index: 0, kind: "forward", detail: { done: "forward" } }],
+      observation: "page",
+    })
+  })
+
+  test("completed steps survive cancellation during an action and failure during readback", async () => {
+    const controller = new AbortController()
+    const completed = [{ index: 0, kind: "back", detail: { done: true } }]
+    const result = await runBrowserActions([{ kind: "back" }, { kind: "forward" }], controller.signal, async () => {
+      controller.abort(new BrowserUseError("BROWSER_REQUEST_CANCELLED", "Stopped"))
+      return { done: true }
+    }, async () => ({}))
+    expect(result).toEqual({
+      ok: false,
+      completed_actions: completed,
+      failed_action: { index: 1, kind: "forward", code: "BROWSER_REQUEST_CANCELLED", message: "Stopped" },
+    })
+    const readback = await runBrowserActions([{ kind: "back" }], new AbortController().signal, async () => ({ done: true }),
+      async () => { throw new BrowserUseError("BROWSER_WORKER_ERROR", "Capture interrupted") },
+    )
+    expect(readback).toEqual({
+      ok: true, completed_actions: completed,
+      readback_error: { code: "BROWSER_WORKER_ERROR", message: "Capture interrupted" },
+    })
+  })
+
+  test("a reclaimed session rejects a delayed return even when its metadata changes", async () => {
+    const invalidate = Promise.withResolvers<Record<string, unknown>>()
+    const host = new class extends BrowserRuntimeHost {
+      override request() { return invalidate.promise }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    await host.takeover("bs_a")
+    const returning = host.returnControl("bs_a")
+    await host.takeover("bs_a")
+    host.updateSessionMetadata("bs_a", { title: "Current page" })
+    invalidate.resolve({ invalidated: true })
+    await expect(returning).rejects.toMatchObject({ code: "BROWSER_HUMAN_TAKEOVER" })
+    expect(host.getOwnership("bs_a")).toMatchObject({ ownership: "human", title: "Current page" })
+    await host.dispose()
+  })
+
+  test("conversation disposal during open closes exactly the late owned session", async () => {
+    const started = Promise.withResolvers<void>()
+    const opened = Promise.withResolvers<Record<string, unknown>>()
+    const closed: string[] = []
+    const host = new class extends BrowserRuntimeHost {
+      override async request(owner: string, _method: string, params: Record<string, unknown> = {}) {
+        if (params.action === "open") {
+          started.resolve()
+          return opened.promise
+        }
+        closed.push(`${owner}/${params.session_id}`)
+        return { closed: true }
+      }
+    }()
+    const service = new BrowserUseService(host)
+    host.registerSessionOwnership("bs_b", "other", "session:other")
+    const opening = service.session("owner", { action: "open" }, { config: {} })
+    await started.promise
+    await service.disposeConversation("owner")
+    opened.resolve({ session_id: "bs_a" })
+    await expect(opening).rejects.toMatchObject({ code: "BROWSER_SESSION_NOT_FOUND" })
+    expect(closed).toEqual(["session:owner/bs_a"])
+    expect(host.listAllSessions()).toEqual([{ sessionId: "bs_b", ownerSessionID: "other", ownership: "agent" }])
+    await host.dispose()
+  })
+
+  test("a task stopped before dispatch produces the cancellation contract", async () => {
+    const host = new BrowserRuntimeHost()
+    const service = new BrowserUseService(host)
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    const options = { config: {}, signal: AbortSignal.abort(), downloadDir: "." }
+    const params = { session_id: "bs_a" }
+    const requests = [
+      service.session("owner", { ...params, action: "new_tab" }, options),
+      service.act("owner", { ...params, actions: [{ kind: "back" }], return_snapshot: "none", return_screenshot: false }, options),
+      service.observe("owner", BrowserObserveParamsSchema.parse(params), options),
+      service.eval("owner", { ...params, expression: "1", read_only: true }, options),
+    ]
+    expect(await Promise.allSettled(requests)).toMatchObject(
+      requests.map(() => ({ status: "rejected", reason: { code: "BROWSER_REQUEST_CANCELLED" } })),
+    )
+    await host.dispose()
   })
 
   test("failed stream startup settles both subscribers and a subsequent subscription can start", async () => {

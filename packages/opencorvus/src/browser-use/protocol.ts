@@ -47,6 +47,7 @@ export const BrowserErrorCodeSchema = z.enum([
   "BROWSER_ORIGIN_BLOCKED",
   "BROWSER_SSRF_BLOCKED",
   "BROWSER_HUMAN_TAKEOVER",
+  "BROWSER_REQUEST_CANCELLED",
   "BROWSER_STORAGE_EXPORT_FORBIDDEN",
   "BROWSER_ATTACH_FAILED",
   "BROWSER_WEBMCP_UNAVAILABLE",
@@ -316,6 +317,21 @@ export interface BrowserWorkerRequest {
     | "shutdown"
   ownerKey: string
   params?: Record<string, unknown>
+}
+
+export interface BrowserWorkerCancel {
+  type: "cancel"
+  id: string
+  ownerKey: string
+  code: "BROWSER_HUMAN_TAKEOVER" | "BROWSER_REQUEST_CANCELLED" | "BROWSER_SESSION_NOT_FOUND"
+}
+
+export function browserCancellation(code: BrowserWorkerCancel["code"]): BrowserUseError {
+  if (code === "BROWSER_HUMAN_TAKEOVER") {
+    return new BrowserUseError(code, "Browser control changed. Wait for the user to return control and observe again.")
+  }
+  if (code === "BROWSER_SESSION_NOT_FOUND") return new BrowserUseError(code, "The browser session has ended.")
+  return new BrowserUseError(code, "Browser request cancelled. Check the current page before retrying.")
 }
 
 export interface BrowserWorkerResponse {

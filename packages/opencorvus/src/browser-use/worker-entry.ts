@@ -12,10 +12,12 @@ import {
   normalizeBrowserError,
   type BrowserAction,
   type BrowserMode,
+  type BrowserWorkerCancel,
   type BrowserWorkerEvent,
   type BrowserWorkerRequest,
   type BrowserWorkerResponse,
 } from "./protocol"
+import { BrowserWorkerCalls, runBrowserActions, typeBrowserText } from "./execution"
 import {
   computeAriaSnapshotDiff,
   filterInteractiveAriaSnapshot,
@@ -66,6 +68,7 @@ interface ManagedTab {
   dialogPolicy: { decision: "accept" | "dismiss"; promptText?: string }
   dialogs: DialogRecord[]
   downloads: DownloadRecord[]
+  navigation: number
   latestSnapshot?: SnapshotState
   previousDeliveredAria?: string
   previousDeliveredUrl?: string
@@ -94,6 +97,7 @@ interface ManagedSession {
   lastActiveAt: number
 }
 
+const calls = new BrowserWorkerCalls()
 const sessionsById = new Map<string, ManagedSession>()
 const ownerSessions = new Map<string, Set<string>>()
 let isolatedBrowser: PlaywrightBrowser | null = null
@@ -193,6 +197,7 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
   })
   page.on("framenavigated", (frame: any) => {
     if (frame === page.mainFrame()) {
+      tab.navigation++
       tab.latestSnapshot = undefined
     }
   })
@@ -227,11 +232,14 @@ async function createManagedTab(
   session: ManagedSession,
   page: PlaywrightPage,
   viewport: { width: number; height: number },
+  signal: AbortSignal,
 ): Promise<ManagedTab> {
   const tabId = `tab_${randomUUID().slice(0, 8)}`
   if (session.ownsContext) {
     await page.setViewportSize(viewport).catch(() => {})
   }
+  signal.throwIfAborted()
+  requireSession(session.ownerKey, session.sessionId)
   const tab: ManagedTab = {
     tabId,
     sessionId: session.sessionId,
@@ -241,6 +249,7 @@ async function createManagedTab(
     dialogPolicy: { decision: "dismiss" },
     dialogs: [],
     downloads: [],
+    navigation: 0,
     opQueue: Promise.resolve(),
   }
   attachTabListeners(session, tab)
@@ -291,6 +300,7 @@ function safeOrigin(url: string): string {
 
 async function captureAriaSnapshot(
   tab: ManagedTab,
+  signal: AbortSignal,
   options: {
     depth?: number
     boxes?: boolean
@@ -299,6 +309,7 @@ async function captureAriaSnapshot(
     interactiveOnly?: boolean
     diff?: boolean
     forceFull?: boolean
+    screenshot?: boolean
   } = {},
 ): Promise<{
   snapshotId: string
@@ -310,8 +321,9 @@ async function captureAriaSnapshot(
   addedLines: number
   removedLines: number
   totalLines: number
+  screenshot?: Awaited<ReturnType<typeof captureViewportScreenshot>>
 }> {
-  const { page } = tab
+  const { page, navigation } = tab
   const snapOpts: Record<string, unknown> = {
     mode: "ai",
     ...(typeof options.depth === "number" ? { depth: options.depth } : {}),
@@ -333,6 +345,12 @@ async function captureAriaSnapshot(
 
   const url = String(page.url?.() ?? "about:blank")
   const title = String((await page.title?.().catch(() => "")) ?? "")
+  signal.throwIfAborted()
+  const screenshot = options.screenshot ? await captureViewportScreenshot(tab) : undefined
+  signal.throwIfAborted()
+  if (tab.navigation !== navigation || page.isClosed()) {
+    throw new BrowserUseError("STALE_SNAPSHOT", "The page changed during capture. Observe again.")
+  }
   const filtered = options.interactiveOnly ? filterInteractiveAriaSnapshot(rawAria) : rawAria
 
   const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(url).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
@@ -363,6 +381,7 @@ async function captureAriaSnapshot(
     addedLines: diffResult.addedLines,
     removedLines: diffResult.removedLines,
     totalLines: diffResult.totalLines,
+    screenshot,
   }
 }
 
@@ -489,6 +508,7 @@ function actionRequiresRef(action: BrowserAction): boolean {
 async function executeSingleAction(
   tab: ManagedTab,
   action: BrowserAction,
+  signal: AbortSignal,
   downloadDir?: string,
 ): Promise<Record<string, unknown>> {
   const { page } = tab
@@ -551,20 +571,25 @@ async function executeSingleAction(
     case "fill": {
       const target = refLocator(action.ref)
       await target.fill(action.value, { timeout: 10_000 })
-      if (action.submit) await target.press("Enter", { timeout: 5_000 })
+      if (action.submit) {
+        signal.throwIfAborted()
+        await target.press("Enter", { timeout: 5_000 })
+      }
       return { ref: action.ref, length: action.value.length }
     }
     case "type": {
-      if (action.ref) {
-        const target = refLocator(action.ref)
-        await target.click({ timeout: 10_000 })
-        await target.pressSequentially(action.text, { delay: action.delay_ms ?? 20, timeout: 15_000 })
-        if (action.submit) await target.press("Enter", { timeout: 5_000 })
-        return { ref: action.ref, length: action.text.length }
+      const target = action.ref ? refLocator(action.ref) : undefined
+      if (target) await target.click({ timeout: 10_000 })
+      const delay = action.delay_ms ?? 20
+      await typeBrowserText(action.text, signal, (character) =>
+        target ? target.pressSequentially(character, { delay, timeout: 15_000 }) : page.keyboard.type(character, { delay }),
+      )
+      if (action.submit) {
+        signal.throwIfAborted()
+        if (target) await target.press("Enter", { timeout: 5_000 })
+        else await page.keyboard.press("Enter")
       }
-      await page.keyboard.type(action.text, { delay: action.delay_ms ?? 20 })
-      if (action.submit) await page.keyboard.press("Enter")
-      return { length: action.text.length }
+      return { ...(action.ref ? { ref: action.ref } : {}), length: action.text.length }
     }
     case "press": {
       if (action.ref) {
@@ -587,11 +612,13 @@ async function executeSingleAction(
       if (action.ref) {
         const box = await refLocator(action.ref).boundingBox({ timeout: 10_000 })
         if (box) {
+          signal.throwIfAborted()
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
         }
       } else if (typeof action.x === "number" && typeof action.y === "number") {
         await page.mouse.move(action.x, action.y)
       }
+      signal.throwIfAborted()
       await page.mouse.wheel(action.delta_x, action.delta_y)
       return { delta_x: action.delta_x, delta_y: action.delta_y }
     }
@@ -602,9 +629,14 @@ async function executeSingleAction(
       }
       if (action.from && action.to) {
         await page.mouse.move(action.from.x, action.from.y)
+        signal.throwIfAborted()
         await page.mouse.down()
-        await page.mouse.move(action.to.x, action.to.y, { steps: 10 })
-        await page.mouse.up()
+        try {
+          signal.throwIfAborted()
+          await page.mouse.move(action.to.x, action.to.y, { steps: 10 })
+        } finally {
+          await page.mouse.up()
+        }
         return { from: action.from, to: action.to }
       }
       throw new BrowserUseError("BROWSER_ACTION_FAILED", "drag requires either from_ref+to_ref or from+to points.")
@@ -619,6 +651,7 @@ async function executeSingleAction(
         throw new BrowserUseError("BROWSER_ACTION_FAILED", "download requires a destination directory.")
       }
       await fs.mkdir(targetDir, { recursive: true })
+      signal.throwIfAborted()
       const [download] = await Promise.all([
         page.waitForEvent("download", { timeout: 20_000 }),
         refLocator(action.ref).click({ timeout: 10_000 }),
@@ -626,6 +659,7 @@ async function executeSingleAction(
       const suggested = String(download.suggestedFilename?.() ?? `download-${Date.now()}`)
       const safeName = path.basename(suggested) || `download-${Date.now()}`
       const savedPath = path.join(targetDir, safeName)
+      signal.throwIfAborted()
       await download.saveAs(savedPath)
       const record: DownloadRecord = {
         at: Date.now(),
@@ -779,7 +813,34 @@ async function closeSession(session: ManagedSession, reason: string): Promise<vo
   })
 }
 
-async function handleSession(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function openTab(
+  session: ManagedSession,
+  viewport: { width: number; height: number },
+  url: string | undefined,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted()
+  const page = await session.context.newPage()
+  try {
+    signal.throwIfAborted()
+    const tab = await createManagedTab(session, page, viewport, signal)
+    signal.throwIfAborted()
+    if (url) await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 })
+    const title = String((await page.title?.().catch(() => "")) ?? "")
+    signal.throwIfAborted()
+    requireTab(session, tab.tabId)
+    return { session_id: session.sessionId, tab_id: tab.tabId, url: String(page.url()), title }
+  } catch (error) {
+    await page.close().catch(() => {})
+    throw error
+  }
+}
+
+async function handleSession(
+  ownerKey: string,
+  rawParams: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
   const { _resolvedMode, _cdpEndpoint, _headless, ...publicParams } = rawParams
   const params = BrowserSessionParamsSchema.parse(publicParams)
   const runtimeMode = (_resolvedMode as BrowserMode | undefined) ?? params.mode ?? "isolated"
@@ -795,6 +856,7 @@ async function handleSession(ownerKey: string, rawParams: Record<string, unknown
 
     if (runtimeMode === "isolated") {
       browser = await ensureIsolatedBrowser(headlessOverride)
+      signal.throwIfAborted()
       context = await browser.newContext({ viewport, acceptDownloads: true })
       ownsContext = true
     } else if (runtimeMode === "attached_chrome") {
@@ -858,21 +920,12 @@ async function handleSession(ownerKey: string, rawParams: Record<string, unknown
     }
     bucket.add(sessionId)
 
-    const page = await context.newPage()
-    const tab = await createManagedTab(session, page, viewport)
-    if (params.url) {
-      await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000 })
-    }
-    const url = String(page.url?.() ?? "about:blank")
-    const title = String((await page.title?.().catch(() => "")) ?? "")
-    return {
-      session_id: sessionId,
-      tab_id: tab.tabId,
-      mode: runtimeMode,
-      url,
-      title,
-      viewport,
-      live_view_ready: true,
+    try {
+      const tab = await openTab(session, viewport, params.url, signal)
+      return { ...tab, mode: runtimeMode, viewport, live_view_ready: true }
+    } catch (error) {
+      await closeSession(session, "open_failed")
+      throw error
     }
   }
 
@@ -902,17 +955,7 @@ async function handleSession(ownerKey: string, rawParams: Record<string, unknown
 
   if (params.action === "new_tab") {
     const viewport = params.viewport ?? { width: 1280, height: 800 }
-    const page = await session.context.newPage()
-    const tab = await createManagedTab(session, page, viewport)
-    if (params.url) {
-      await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000 })
-    }
-    return {
-      session_id: session.sessionId,
-      tab_id: tab.tabId,
-      url: String(page.url?.() ?? "about:blank"),
-      title: String((await page.title?.().catch(() => "")) ?? ""),
-    }
+    return openTab(session, viewport, params.url, signal)
   }
 
   if (params.action === "select") {
@@ -973,12 +1016,17 @@ async function handleSession(ownerKey: string, rawParams: Record<string, unknown
   return { session_id: session.sessionId, closed: true }
 }
 
-async function handleObserve(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function handleObserve(
+  ownerKey: string,
+  rawParams: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
   const params = BrowserObserveParamsSchema.parse(rawParams)
   const session = requireSession(ownerKey, params.session_id)
   const tab = requireTab(session, params.tab_id)
 
   return withTabLock(tab, async () => {
+    signal.throwIfAborted()
     const url = String(tab.page.url?.() ?? "about:blank")
     const title = String((await tab.page.title?.().catch(() => "")) ?? "")
     const origin = safeOrigin(url)
@@ -1046,15 +1094,17 @@ async function handleObserve(ownerKey: string, rawParams: Record<string, unknown
       }
     }
 
-    const snap = await captureAriaSnapshot(tab, {
+    signal.throwIfAborted()
+    const snap = await captureAriaSnapshot(tab, signal, {
       depth: params.depth,
       boxes: params.boxes,
       scopeRef: params.scope_ref,
       frame: params.frame,
       interactiveOnly: params.interactive_only,
       diff: params.diff,
+      screenshot: params.screenshot,
     })
-    const screenshot = params.screenshot ? await captureViewportScreenshot(tab) : undefined
+    const screenshot = snap.screenshot
     return {
       session_id: session.sessionId,
       tab_id: tab.tabId,
@@ -1080,7 +1130,11 @@ async function handleObserve(ownerKey: string, rawParams: Record<string, unknown
   })
 }
 
-async function handleAct(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function handleAct(
+  ownerKey: string,
+  rawParams: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
   const { _downloadDir, ...publicParams } = rawParams
   const params = BrowserActParamsSchema.parse(publicParams)
   const downloadDir = typeof _downloadDir === "string" ? _downloadDir : undefined
@@ -1088,6 +1142,7 @@ async function handleAct(ownerKey: string, rawParams: Record<string, unknown>): 
   const tab = requireTab(session, params.tab_id)
 
   return withTabLock(tab, async () => {
+    signal.throwIfAborted()
     const needsRef = params.actions.some(actionRequiresRef)
     if (needsRef || params.snapshot_id) {
       const latest = tab.latestSnapshot?.snapshotId
@@ -1103,64 +1158,53 @@ async function handleAct(ownerKey: string, rawParams: Record<string, unknown>): 
       }
     }
 
-    const completed: Array<{ index: number; kind: BrowserAction["kind"]; detail: Record<string, unknown> }> = []
-    let failed:
-      | { index: number; kind: BrowserAction["kind"]; code: string; message: string; details?: Record<string, unknown> }
-      | undefined
-
-    for (const [index, action] of params.actions.entries()) {
-      try {
-        const detail = await executeSingleAction(tab, action, downloadDir)
-        completed.push({ index, kind: action.kind, detail })
-      } catch (error) {
-        const normalized = normalizeBrowserError(error)
-        failed = {
-          index,
-          kind: action.kind,
-          code: normalized.code,
-          message: normalized.message,
-          ...(Object.keys(normalized.details).length > 0 ? { details: normalized.details } : {}),
-        }
-        break
+    const receipt = await runBrowserActions(params.actions, signal, async (action) => {
+      if (actionRequiresRef(action) && tab.latestSnapshot?.snapshotId !== params.snapshot_id) {
+        throw new BrowserUseError("STALE_SNAPSHOT", "The page changed during this batch. Observe again before using refs.")
       }
-    }
-
-    let snapshot: Record<string, unknown> | undefined
-    if (params.return_snapshot !== "none" && !tab.page.isClosed?.()) {
-      const snap = await captureAriaSnapshot(tab, {
+      return executeSingleAction(tab, action, signal, downloadDir)
+    }, async () => {
+      if (tab.page.isClosed()) {
+        if (params.return_snapshot !== "none" || params.return_screenshot) {
+          throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", "The tab closed before readback.")
+        }
+        return {}
+      }
+      if (params.return_snapshot === "none") {
+        return params.return_screenshot ? { screenshot: await captureViewportScreenshot(tab) } : {}
+      }
+      const snap = await captureAriaSnapshot(tab, signal, {
         diff: params.return_snapshot === "diff",
         forceFull: params.return_snapshot === "full",
+        screenshot: params.return_screenshot,
       })
-      snapshot = {
-        snapshot_id: snap.snapshotId,
-        snapshot_kind: snap.snapshotKind,
-        url: snap.url,
-        title: snap.title,
-        origin: snap.origin,
-        aria: snap.aria,
+      return {
+        snapshot: {
+          snapshot_id: snap.snapshotId,
+          snapshot_kind: snap.snapshotKind,
+          url: snap.url,
+          title: snap.title,
+          origin: snap.origin,
+          aria: snap.aria,
+        },
+        ...(snap.screenshot ? { screenshot: snap.screenshot } : {}),
       }
-    }
-    const screenshot =
-      params.return_screenshot && !tab.page.isClosed?.() ? await captureViewportScreenshot(tab) : undefined
-
-    return {
-      ok: !failed,
-      session_id: session.sessionId,
-      tab_id: tab.tabId,
-      completed_actions: completed,
-      ...(failed ? { failed_action: failed } : {}),
-      ...(snapshot ? { snapshot } : {}),
-      ...(screenshot ? { screenshot } : {}),
-    }
+    })
+    return { session_id: session.sessionId, tab_id: tab.tabId, ...receipt }
   })
 }
 
-async function handleEval(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function handleEval(
+  ownerKey: string,
+  rawParams: Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
   const params = BrowserEvalParamsSchema.parse(rawParams)
   const session = requireSession(ownerKey, params.session_id)
   const tab = requireTab(session, params.tab_id)
 
   return withTabLock(tab, async () => {
+    signal.throwIfAborted()
     const value = await tab.page.evaluate((expr: string) => {
       // Indirect eval runs in page global scope
       return (0, eval)(`(${expr})`)
@@ -1194,16 +1238,16 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
         result = { ok: true, pid: process.pid }
         break
       case "session":
-        result = await handleSession(req.ownerKey, req.params ?? {})
+        result = await calls.run(req, (signal) => handleSession(req.ownerKey, req.params ?? {}, signal))
         break
       case "observe":
-        result = await handleObserve(req.ownerKey, req.params ?? {})
+        result = await calls.run(req, (signal) => handleObserve(req.ownerKey, req.params ?? {}, signal))
         break
       case "act":
-        result = await handleAct(req.ownerKey, req.params ?? {})
+        result = await calls.run(req, (signal) => handleAct(req.ownerKey, req.params ?? {}, signal))
         break
       case "eval":
-        result = await handleEval(req.ownerKey, req.params ?? {})
+        result = await calls.run(req, (signal) => handleEval(req.ownerKey, req.params ?? {}, signal))
         break
       case "invalidate_snapshot": {
         const sessionId = String(req.params?.session_id ?? "")
@@ -1211,6 +1255,7 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
         for (const tab of session.tabs.values()) {
           tab.latestSnapshot = undefined
           tab.previousDeliveredAria = undefined
+          tab.previousDeliveredUrl = undefined
         }
         result = { invalidated: true }
         break
@@ -1286,13 +1331,14 @@ function main(): void {
   rl.on("line", (line) => {
     const trimmed = line.trim()
     if (!trimmed) return
-    let parsed: BrowserWorkerRequest
+    let parsed: BrowserWorkerRequest | BrowserWorkerCancel
     try {
-      parsed = JSON.parse(trimmed) as BrowserWorkerRequest
+      parsed = JSON.parse(trimmed) as BrowserWorkerRequest | BrowserWorkerCancel
     } catch (error) {
       logStderr(`Invalid JSON line: ${String(error)}`)
       return
     }
+    if (parsed.type === "cancel") calls.cancel(parsed)
     if (parsed.type === "request" && typeof parsed.id === "string") {
       void handleRequest(parsed)
     }

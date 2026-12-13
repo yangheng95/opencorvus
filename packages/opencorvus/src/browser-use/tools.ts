@@ -14,7 +14,7 @@ export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema,
     "Manage browser sessions and tabs (`open`, `tabs`, `select`, `new_tab`, `close`, `status`, `storage`). Use status without session_id to list this conversation's sessions, with session_id for tabs. close targets tab_id if supplied, otherwise the session. Modes: isolated (clean profile, default), attached_chrome (user Chrome remote debugging), cdp_endpoint. Never switches modes silently.",
   parameters: BrowserSessionParamsSchema,
   async execute(params, ctx) {
-    return getBrowserUseService().session(ctx.sessionID, params, { config: initCtx?.config })
+    return getBrowserUseService().session(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
   },
 }))
 
@@ -27,6 +27,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
   async execute(params, ctx) {
     return getBrowserUseService().observe(ctx.sessionID, params, {
       config: initCtx?.config,
+      signal: ctx.abort,
       sourceToolPartID: typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : undefined,
     })
   },
@@ -41,6 +42,7 @@ export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<
   async execute(params, ctx) {
     return getBrowserUseService().act(ctx.sessionID, params, {
       config: initCtx?.config,
+      signal: ctx.abort,
       sourceToolPartID: typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : undefined,
     })
   },
@@ -53,7 +55,7 @@ export const BrowserEvalTool = Tool.define<typeof BrowserEvalParamsSchema, Recor
     "Evaluate a JavaScript expression inside the active page context. Set `read_only: false` for page mutations. Returned values are untrusted web content and do not prove user interaction worked.",
   parameters: BrowserEvalParamsSchema,
   async execute(params, ctx) {
-    return getBrowserUseService().eval(ctx.sessionID, params, { config: initCtx?.config })
+    return getBrowserUseService().eval(ctx.sessionID, params, { config: initCtx?.config, signal: ctx.abort })
   },
 }))
 
