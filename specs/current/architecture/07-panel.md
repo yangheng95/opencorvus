@@ -4544,8 +4544,12 @@ old feedback and its timer. No global toast or alternate clipboard writer is use
 Completed Tool groups and individual calls use a solid circular check with an
 accessible status instead of repeating Completed text.
 
-Transcript prose and document artifacts share one module-worker Markdown
-renderer. The existing Marked lexer/renderer retains reference links, lists,
+Transcript prose and document artifacts share one dedicated Markdown worker.
+Production pages carry the worker code in their own build so the last reader
+can unmount and a later reader can restart rendering after a server update.
+The page supplies the renderer's localized labels with each request so the
+worker uses the same language revision without loading a separate catalog.
+The existing Marked lexer/renderer retains reference links, lists,
 tables, fences and copy/file-link attributes. Fenced code has one normal-flow
 header for its language and native copy control, followed by the independently
 horizontal-scrolling code body. Hover or keyboard focus never places that

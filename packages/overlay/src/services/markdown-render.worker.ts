@@ -1,6 +1,6 @@
 import { lexMarkdown, renderMarkdownToken } from "../utils/markdown"
 import { installIconHtmlRenderer } from "../utils/icon-html"
-import { setLocale } from "../utils/i18n"
+import { setLocale, setLocaleData } from "../utils/i18n"
 import type { MarkdownRenderReply, MarkdownRenderRequest } from "./markdown-render"
 
 const scope = self as unknown as {
@@ -21,6 +21,8 @@ async function drain() {
     while (latest.size) {
       const request = latest.values().next().value!
       try {
+        // The inline worker has a blob URL. Use the page's matching catalog for this render.
+        setLocaleData(request.locale, request.labels)
         await setLocale(request.locale)
         copyIcon = request.copyIcon
         const tokens = lexMarkdown(request.text)

@@ -1,5 +1,6 @@
 import { iconHtml } from "../utils/icon-html"
-import { localeTag } from "../utils/i18n"
+import { localeTag, translationTemplate } from "../utils/i18n"
+import MarkdownWorker from "./markdown-render.worker?worker&inline"
 
 export type MarkdownRenderRequest = {
   owner: number
@@ -8,6 +9,7 @@ export type MarkdownRenderRequest = {
   streaming: boolean
   locale: string
   localeSeq: number
+  labels: Record<string, string>
   copyIcon: string
 }
 
@@ -56,7 +58,8 @@ const subscribers = new Map<number, (reply: MarkdownRenderReply) => void>()
 function rendererWorker(): Worker {
   if (workerFailure) throw new Error(workerFailure)
   if (worker) return worker
-  worker = new Worker(new URL("./markdown-render.worker.ts", import.meta.url), { type: "module" })
+  // A tab can outlive a server update and recreate the worker after all text owners unmount.
+  worker = new MarkdownWorker()
   worker.onmessage = (event: MessageEvent<MarkdownRenderReply>) => subscribers.get(event.data.owner)?.(event.data)
   worker.onerror = (event) => {
     workerFailure = event.message || "Markdown worker failed"
@@ -124,6 +127,12 @@ export function createMarkdownRenderer(receive: (reply: MarkdownRenderReply, req
         streaming,
         locale: localeTag(),
         localeSeq,
+        labels: {
+          "markdown.copy_code": translationTemplate("markdown.copy_code"),
+          "markdown.code_block": translationTemplate("markdown.code_block"),
+          "markdown.display_clipped": translationTemplate("markdown.display_clipped"),
+          "markdown.image_omitted": translationTemplate("markdown.image_omitted"),
+        },
         copyIcon: iconHtml("copy", "compact"),
       }
       if (workerFailure) throw new Error(workerFailure)
