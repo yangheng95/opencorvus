@@ -177,6 +177,7 @@ packagedTest("packaged Work Artifact runtime completes the production typed Tool
       const inspection = JSON.parse(
         inspected.metadata.truncated ? await fs.readFile(String(inspected.metadata.outputPath), "utf8") : inspected.output,
       )
+      expect(inspection.inspection.slideCount).toBe(3)
       expect(inspection.content).toMatchObject({
         success: true,
         data: { matches: 1, results: [{ path: "/", type: "presentation", childCount: 3,

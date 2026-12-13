@@ -758,7 +758,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   保留同一内容的不同下载名称。展示名不参与字节身份、原生工作目录路径和校验凭据，也不改写首次发布元数据。
   PPTX inspect在包安全检查后，以当前会话executionAuthority进入同一隔离Office工作区，
   通过唯一原生get根路径/depth2读取presentation、slide及element的path/text/format，
-  返回实际原件content及既有包摘要；路径可直接定位原生检查问题，格式保留原生几何和字号。
+  返回实际原件content及既有包摘要，路径可直接定位原生检查问题，格式保留原生几何和字号。
+  inspection.slideCount 为页数。按零起点 i 读取 content.data.results[0].children[i]、
+  该页 children 中的原生对象和 notes[i]。同一形状的 text 与其下属段落可能表达相同文字。
   inspect 在同一次原生文字查询中取得备注和表格单元格，按根树中 tr 的原生路径与
   childCount 将 tc 的 path、type、text 放入行的 children，保留空格位置和空单元格。
   重复、缺失或归属不明的单元格按检查失败处理。行内 runs 保留文字边界的空白，
