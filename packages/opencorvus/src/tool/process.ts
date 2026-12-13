@@ -3,6 +3,7 @@ import z from "zod"
 import { Tool } from "./tool"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
 import { PersistentShellRegistry, type PersistentShellSnapshot } from "@/shell/persistent-shell"
+import { redactInlinePayloads } from "@/util/inline-base64"
 
 export const LIVE_PROCESS_POLL_SOFT_THRESHOLD = 25
 export const LIVE_PROCESS_POLL_HARD_THRESHOLD = 30
@@ -46,84 +47,40 @@ interface ProcessToolMetadata {
 const ProcessParams = z.discriminatedUnion("action", [
   z
     .object({
-      action: z
-        .literal("list")
-        .describe("List active/exited background processes and active persistent shell_id sessions."),
+      action: z.literal("list").describe("List background processes and persistent shell_id sessions."),
     })
     .strict(),
   z
     .object({
-      action: z
-        .literal("output")
-        .describe("Read a page of stdout/stderr. has_more indicates buffered output after next_cursor, even after exit."),
-      process_id: z
-        .union([z.string().min(1), z.number().int().positive()])
-        .describe("Background process ID (e.g. bg_...) or numeric PID returned by bash(background: true)."),
-      cursor: z
-        .number()
-        .int()
-        .nonnegative()
-        .optional()
-        .describe("Use next_cursor from output or input (UTF-16 offset, not bytes). Omit to read the earliest retained output."),
-      max_chars: z
-        .number()
-        .int()
-        .min(256)
-        .max(65_536)
-        .optional()
-        .describe("Maximum output characters to return (default 65536)."),
+      action: z.literal("output").describe("Read stdout/stderr page from cursor."),
+      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (bg_...) or PID."),
+      cursor: z.number().int().nonnegative().optional().describe("UTF-16 offset from prior next_cursor."),
+      max_chars: z.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)."),
       wait_ms: z
         .number()
         .int()
         .min(0)
         .max(30_000)
         .optional()
-        .describe(
-          "Optional milliseconds to wait for new output or process exit when currently at EOF (max 30000). Use 15000–30000 for long-running builds, tests, or computations instead of tight 1s polling.",
-        ),
+        .describe("Wait ms at EOF (0-30000; prefer 15000-30000 for long runs)."),
     })
     .strict(),
   z
     .object({
-      action: z
-        .literal("input")
-        .describe(
-          "Write UTF-8 text to stdin of a running background process started with bash(background: true), optionally closing stdin (eof) and waiting for resulting output.",
-        ),
-      process_id: z
-        .union([z.string().min(1), z.number().int().positive()])
-        .describe("Background process ID (e.g. bg_...) or numeric PID returned by bash(background: true)."),
-      input: z
-        .string()
-        .describe("Exact UTF-8 text to write to stdin (include '\\n' when submitting a line to a REPL or CLI prompt)."),
-      eof: z
-        .boolean()
-        .optional()
-        .describe("When true, close stdin (EOF) after writing input so commands reading until EOF can finish."),
-      wait_ms: z
-        .number()
-        .int()
-        .min(0)
-        .max(30_000)
-        .optional()
-        .describe("Milliseconds to wait for new stdout/stderr or process exit after writing stdin (default 1000, max 30000)."),
-      max_chars: z
-        .number()
-        .int()
-        .min(256)
-        .max(65_536)
-        .optional()
-        .describe("Maximum output characters to return (default 65536)."),
+      action: z.literal("input").describe("Write UTF-8 text to stdin of a running background process."),
+      process_id: z.union([z.string().min(1), z.number().int().positive()]).describe("Process ID (bg_...) or PID."),
+      input: z.string().describe("UTF-8 stdin text (include '\\n' for lines)."),
+      eof: z.boolean().optional().describe("Close stdin after writing."),
+      wait_ms: z.number().int().min(0).max(30_000).optional().describe("Wait ms for output after write (default 1000)."),
+      max_chars: z.number().int().min(256).max(65_536).optional().describe("Max chars (default 65536)."),
     })
     .strict(),
   z
     .object({
-      action: z
-        .literal("stop")
-        .describe("Terminate a running background process tree or persistent shell (`shell:<shell_id>`)."),
+      action: z.literal("stop").describe("Terminate background process or persistent shell (`shell:<id>`)."),
       process_id: z
         .union([z.string().min(1), z.number().int().positive()])
-        .describe("Background process ID (bg_...), numeric PID, or persistent shell ID (`shell:<shell_id>`)."),
+        .describe("Process ID, PID, or `shell:<id>`."),
     })
     .strict(),
 ])
@@ -227,10 +184,11 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
         : running
           ? "(no new output yet; process is still running — pass wait_ms 15000–30000 to wait efficiently)"
           : "(no new output)"
+      const safeOutput = output ? redactInlinePayloads(output) : ""
       return {
         title: `${input ? "Input" : "Output"} ${snapshot.id}`,
-        output: `${header}\n\n${output || emptyNote}`,
-        metadata: { ...metadata, pageChars: output.length },
+        output: `${header}\n\n${safeOutput || emptyNote}`,
+        metadata: { ...metadata, pageChars: safeOutput.length },
       }
     }
 
@@ -267,11 +225,12 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     const { snapshot } = stopped
     const exited = snapshot.status === "exited"
     const action = exited ? `Background process ${snapshot.id} already exited` : `Stopped background process ${snapshot.id}`
+    const safeTail = stopped.output ? redactInlinePayloads(stopped.output) : ""
     return {
       title: exited ? `Already exited ${snapshot.id}` : `Stopped ${snapshot.id}`,
       output: [
         `${action} (pid=${snapshot.pid ?? "unknown"}, status=${snapshot.status}, exit=${exitLabel(snapshot)}).`,
-        ...(stopped.output ? ["", "Recent output tail:", stopped.output] : []),
+        ...(safeTail ? ["", "Recent output tail:", safeTail] : []),
       ].join("\n"),
       metadata: {
         snapshot: stopped.snapshot,

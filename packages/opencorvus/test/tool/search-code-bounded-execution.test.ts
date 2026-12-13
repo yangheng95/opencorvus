@@ -547,7 +547,7 @@ describe("search_code bounded execution", () => {
         const context = await conversationContext(session)
         try {
           const result = await SearchCodeTool.init().then((tool) =>
-            tool.execute({ pattern: marker, path: project.path, include: "*.ts" }, context),
+            tool.execute({ pattern: marker, path: project.path, include: "**/*.ts" }, context),
           )
           const contentCalls = spawned.slice(1)
 
@@ -625,7 +625,7 @@ describe("search_code bounded execution", () => {
         let observed: unknown
         try {
           await SearchCodeTool.init().then((tool) =>
-            tool.execute({ pattern: "batch-budget", path: project.path, include: "*.ts" }, context),
+            tool.execute({ pattern: "batch-budget", path: project.path, include: "**/*.ts" }, context),
           )
         } catch (error) {
           observed = error
@@ -718,8 +718,8 @@ describe("search_code bounded execution", () => {
         const session = await Session.create({ kind: "assistant", title: "Search partial zero-result contract" })
         const context = await conversationContext(session)
         const scenarios = [
-          { candidate: path.join(project.path, "visible.js"), include: "*.ts" },
-          { candidate: path.join(project.path, "visible.ts"), include: "*.ts" },
+          { candidate: path.join(project.path, "visible.js"), include: "**/*.ts" },
+          { candidate: path.join(project.path, "visible.ts"), include: "**/*.ts" },
         ]
         const results: Array<{
           error: { name: string; code: string; cause: boolean } | unknown

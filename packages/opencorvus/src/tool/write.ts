@@ -19,6 +19,9 @@ import { EffectiveConfig } from "@/config/effective"
 import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { Filesystem } from "../util/filesystem"
+
+export const MAX_WRITE_INLINE_DIFF_CHARS = 256 * 1024
 
 export const WriteTool = Tool.define("write", {
   description: DESCRIPTION,
@@ -43,9 +46,12 @@ export const WriteTool = Tool.define("write", {
   ]),
   async execute(params, ctx) {
     const processAuthority = executionProcessAuthority(ctx)
-    const filepath = path.isAbsolute(params.filePath) ? params.filePath : path.join(Instance.directory, params.filePath)
-    await assertBuildWriteDirectory(ctx, filepath)
+    const normalizedFilePath = process.platform === "win32" ? Filesystem.windowsPath(params.filePath) : params.filePath
+    const filepath = path.isAbsolute(normalizedFilePath)
+      ? normalizedFilePath
+      : path.join(Instance.directory, normalizedFilePath)
     await assertExternalDirectory(ctx, filepath)
+    await assertBuildWriteDirectory(ctx, filepath)
 
     const written = await FileTime.withLock(filepath, async () => {
       ctx.abort.throwIfAborted()
@@ -79,29 +85,57 @@ export const WriteTool = Tool.define("write", {
         const beforeBytes = exists ? await files.readFile(filepath) : Buffer.alloc(0)
         if (exists) priorBytesForCheckpoint = beforeBytes
         if (exists) FileTime.assert(ctx.sessionID, filepath, beforeBytes)
-        const contentOld = decodeUtf8Text(beforeBytes)
+        let oldUtf8Valid = true
+        let contentOld = ""
+        if (exists) {
+          try {
+            contentOld = decodeUtf8Text(beforeBytes)
+          } catch {
+            oldUtf8Valid = false
+          }
+        }
 
         await files.mkdir(path.dirname(filepath), { recursive: true })
         await files.writeFile(filepath, params.content)
-        await Format.file(filepath, processAuthority)
-        const afterBytes = await files.readFile(filepath)
+        let afterBytes: Uint8Array
+        try {
+          await Format.file(filepath, processAuthority)
+          afterBytes = await files.readFile(filepath)
+        } catch (writeError) {
+          if (exists) {
+            await files.writeFile(filepath, beforeBytes).catch(() => undefined)
+            FileTime.read(ctx.sessionID, filepath, beforeBytes)
+          } else {
+            await files.rm(filepath).catch(() => undefined)
+          }
+          throw writeError
+        }
         committedBytes = afterBytes
-        const contentNew = afterBytes.toString("utf8")
+        const contentNew = Buffer.from(afterBytes).toString("utf8")
         finalContentForLsp = contentNew
         formatting = formattingFeedback(filepath, params.content, contentNew)
+        const computeInlineDiff = oldUtf8Valid && contentOld.length + contentNew.length <= MAX_WRITE_INLINE_DIFF_CHARS
         const filediff: FileDiff = {
           file: filepath,
-          before: contentOld,
-          after: contentNew,
+          before: computeInlineDiff ? contentOld : "",
+          after: computeInlineDiff ? contentNew : "",
           status: exists ? "modified" : "added",
           additions: 0,
           deletions: 0,
         }
-        for (const change of diffLines(contentOld, contentNew)) {
-          if (change.added) filediff.additions += change.count || 0
-          if (change.removed) filediff.deletions += change.count || 0
+        let diff = ""
+        if (computeInlineDiff) {
+          for (const change of diffLines(contentOld, contentNew)) {
+            if (change.added) filediff.additions += change.count || 0
+            if (change.removed) filediff.deletions += change.count || 0
+          }
+          diff = trimDiff(createTwoFilesPatch(filepath, filepath, contentOld, contentNew))
+        } else {
+          const newLines = contentNew ? contentNew.split("\n").length : 0
+          filediff.additions = newLines
+          diff = `[Inline diff omitted for ${oldUtf8Valid ? "large" : "non-UTF-8 prior"} file (${beforeBytes.byteLength} -> ${afterBytes.byteLength} bytes)]`
         }
-        textChange = { diff: trimDiff(createTwoFilesPatch(filepath, filepath, contentOld, contentNew)), filediff }
+        textChange = { diff, filediff }
       }
       await Bus.publish(File.Event.Edited, {
         file: filepath,

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto"
+import { lookup as dnsLookup } from "node:dns/promises"
 import fs from "node:fs"
+import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import z from "zod"
@@ -121,7 +123,7 @@ export function resolveCanonicalPathSync(targetPath: string): string {
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? (error as { code?: unknown }).code : undefined
       if (code !== "ENOENT" && code !== "ENOTDIR") {
-        return path.resolve(targetPath)
+        throw error
       }
       const parent = path.dirname(current)
       if (parent === current) return path.resolve(targetPath)
@@ -182,7 +184,17 @@ function assertFileWriteAllowed(
   const anchoredTarget = path.isAbsolute(targetPath)
     ? targetPath
     : path.resolve(policy.cwd ?? policy.workspaceRoot, targetPath)
-  const resolvedTarget = resolveCanonicalPathSync(anchoredTarget)
+  let resolvedTarget: string
+  try {
+    resolvedTarget = resolveCanonicalPathSync(anchoredTarget)
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new SandboxWriteDeniedError(
+      policy.mode,
+      path.resolve(anchoredTarget),
+      `OS sandbox policy '${policy.mode}' denies write to unresolvable path ${anchoredTarget}: ${detail}`,
+    )
+  }
   if (policy.mode === "read-only") {
     throw new SandboxWriteDeniedError(
       policy.mode,
@@ -296,6 +308,53 @@ function assertNetworkUrlAllowed(
     hostname,
     `Sandbox network policy '${policy.mode}' denies outbound network request to '${hostname}' (allow_network=false)`,
   )
+}
+
+/**
+ * Enforce DNS-level private/loopback target protection alongside lexical URL
+ * allowlist checks when sandbox domain filtering is active, blocking DNS
+ * rebinding to internal/loopback addresses before host fetch connects.
+ */
+async function assertNetworkHostResolvedAllowed(
+  rawPolicy: z.input<typeof SandboxPolicySchema>,
+  targetUrl: string,
+  options?: {
+    enforceDefaultMode?: boolean
+    lookup?: (hostname: string) => Promise<readonly { address: string; family: number }[]>
+  },
+): Promise<void> {
+  assertNetworkUrlAllowed(rawPolicy, targetUrl, options)
+  const policy = SandboxPolicySchema.parse(rawPolicy)
+  if (policy.allowNetwork || policy.allowedDomains.length === 0) return
+
+  const parsed = new URL(targetUrl)
+  const hostname = normalizeHostname(parsed.hostname)
+  if (!hostname || net.isIP(hostname) !== 0) return
+
+  const explicitPrivateMatch = policy.allowedDomains.some((entry) => {
+    const normalized = normalizeHostname(entry)
+    return normalized.length > 0 && !normalized.startsWith("*.") && normalized === hostname && isPrivateOrLoopbackHost(normalized)
+  })
+  if (explicitPrivateMatch) return
+
+  let addresses: readonly { address: string; family: number }[]
+  try {
+    addresses = options?.lookup
+      ? await options.lookup(hostname)
+      : await dnsLookup(hostname, { all: true })
+  } catch {
+    return
+  }
+  for (const entry of addresses) {
+    if (isPrivateOrLoopbackHost(entry.address)) {
+      throw new SandboxNetworkDeniedError(
+        policy.mode,
+        targetUrl,
+        hostname,
+        `Sandbox network policy '${policy.mode}' denies outbound request to '${hostname}' resolving to private address '${entry.address}'`,
+      )
+    }
+  }
 }
 
 const DEFAULT_SENSITIVE_HOME_SUBDIRS = [".ssh", ".aws", ".gnupg", ".kube", ".npmrc", ".netrc"]
@@ -854,6 +913,7 @@ export const Sandbox = {
   resolvedProtectedWorkspacePaths,
   assertFileWriteAllowed,
   assertNetworkUrlAllowed,
+  assertNetworkHostResolvedAllowed,
   defaultSensitivePaths,
   detectBackend,
   describeEnforcement,

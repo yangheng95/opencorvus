@@ -31,6 +31,9 @@ export type SessionWakeNotification =
  * bounded deadline re-arming, and abort cleanup across all session wake paths.
  */
 export namespace SessionWakeHub {
+  /** Max signed 32-bit timer delay supported by Node.js/Bun `setTimeout` (~24.85d). */
+  export const MAX_SETTIMEOUT_DELAY_MS = 2_147_483_647
+
   export function subscribeExternalDatabase(listener: () => void): () => void {
     return SessionEventLog.subscribeExternalDatabaseWake(listener)
   }
@@ -222,7 +225,7 @@ export namespace SessionWakeHub {
           wakeTimer = undefined
           if (Date.now() >= input.wakeAt!) settle()
           else scheduleWakeDeadline()
-        }, remaining)
+        }, Math.min(remaining, MAX_SETTIMEOUT_DELAY_MS))
       }
       scheduleWakeDeadline()
 
@@ -245,12 +248,16 @@ export namespace SessionWakeHub {
     dispose(): void
   } {
     let pendingWake = false
-    let resolveWake: (() => void) | undefined
+    let disposed = false
+    const waiters = new Set<() => void>()
+    const drainWaiters = () => {
+      const pending = [...waiters]
+      waiters.clear()
+      for (const wake of pending) wake()
+    }
     const triggerWake = () => {
-      if (resolveWake) {
-        const wake = resolveWake
-        resolveWake = undefined
-        wake()
+      if (waiters.size > 0) {
+        drainWaiters()
       } else {
         pendingWake = true
       }
@@ -264,6 +271,7 @@ export namespace SessionWakeHub {
 
     return {
       waitNext() {
+        if (disposed) return Promise.resolve()
         if (pendingWake) {
           pendingWake = false
           return Promise.resolve()
@@ -275,22 +283,20 @@ export namespace SessionWakeHub {
             if (settled) return
             settled = true
             if (timer !== undefined) clearTimeout(timer)
-            if (resolveWake === finish) resolveWake = undefined
+            waiters.delete(finish)
             resolve()
           }
-          resolveWake = finish
+          waiters.add(finish)
           if (input.fallbackIntervalMs !== undefined && input.fallbackIntervalMs > 0) {
-            timer = setTimeout(finish, input.fallbackIntervalMs)
+            timer = setTimeout(finish, Math.min(input.fallbackIntervalMs, MAX_SETTIMEOUT_DELAY_MS))
           }
         })
       },
       dispose() {
+        if (disposed) return
+        disposed = true
         unsubscribe()
-        if (resolveWake) {
-          const wake = resolveWake
-          resolveWake = undefined
-          wake()
-        }
+        drainWaiters()
       },
     }
   }

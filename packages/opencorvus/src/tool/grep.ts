@@ -39,15 +39,21 @@ function executionError(cause: unknown) {
   return new SearchCodeExecutionError(`search_code execution failed: ${detail}`, { cause })
 }
 
-function createIncludeMatcher(searchPath: string, searchIsFile: boolean, include: string | undefined) {
-  if (!include) return (_filePath: string) => true
+const STAT_CONCURRENCY = 32
+
+function parseIncludeFilter(searchPath: string, searchIsFile: boolean, include: string | undefined): {
+  match: (filePath: string) => boolean
+  nativeTypeGlobs?: string[]
+} {
+  if (!include) return { match: (_filePath: string) => true }
   const pattern = include.replaceAll("\\", "/")
   let matcher: Minimatch
+  let expanded: string[]
   try {
     if (pattern.length > MAX_INCLUDE_PATTERN_LENGTH) {
       throw new Error(`include exceeds ${MAX_INCLUDE_PATTERN_LENGTH} characters`)
     }
-    const expanded = braceExpand(pattern, { braceExpandMax: MAX_INCLUDE_EXPANSIONS + 1 })
+    expanded = braceExpand(pattern, { braceExpandMax: MAX_INCLUDE_EXPANSIONS + 1 })
     if (expanded.length > MAX_INCLUDE_EXPANSIONS) {
       throw new Error(`include expands to more than ${MAX_INCLUDE_EXPANSIONS} patterns`)
     }
@@ -68,13 +74,39 @@ function createIncludeMatcher(searchPath: string, searchIsFile: boolean, include
   } catch (cause) {
     throw executionError(cause)
   }
-  return (filePath: string) => {
-    const candidate = (searchIsFile ? path.basename(filePath) : path.relative(searchPath, filePath)).replaceAll(
-      "\\",
-      "/",
+  const canUseNativeType =
+    !searchIsFile &&
+    expanded.length > 0 &&
+    expanded.every(
+      (item) => item.length > 0 && !item.includes("/") && !item.startsWith("!") && !item.includes(":"),
     )
-    return matcher.match(candidate)
+  return {
+    match: (filePath: string) => {
+      const candidate = (searchIsFile ? path.basename(filePath) : path.relative(searchPath, filePath)).replaceAll(
+        "\\",
+        "/",
+      )
+      return matcher.match(candidate)
+    },
+    ...(canUseNativeType ? { nativeTypeGlobs: expanded } : {}),
   }
+}
+
+async function statMtimesConcurrently(paths: readonly string[]): Promise<Map<string, number>> {
+  const mtimes = new Map<string, number>()
+  for (let i = 0; i < paths.length; i += STAT_CONCURRENCY) {
+    const batch = paths.slice(i, i + STAT_CONCURRENCY)
+    const results = await Promise.all(
+      batch.map(async (filePath) => {
+        const stat = await fs.stat(filePath).catch(() => undefined)
+        return [filePath, stat ? stat.mtime.getTime() : undefined] as const
+      }),
+    )
+    for (const [filePath, mtime] of results) {
+      if (mtime !== undefined) mtimes.set(filePath, mtime)
+    }
+  }
+  return mtimes
 }
 
 function batches(paths: string[], baseArgumentCharacters: number) {
@@ -121,6 +153,7 @@ export const SearchCodeTool = Tool.define("search_code", {
     }
 
     let searchPath = params.path ?? Instance.directory
+    if (process.platform === "win32") searchPath = Filesystem.windowsPath(searchPath)
     searchPath = path.isAbsolute(searchPath) ? searchPath : path.resolve(Instance.directory, searchPath)
     await assertExternalDirectory(ctx, searchPath)
     const searchStat = await fs.stat(searchPath)
@@ -137,7 +170,8 @@ export const SearchCodeTool = Tool.define("search_code", {
         ? ((await activeExecutionCapsuleRuntimeFact())?.ripgrepPath ?? (await Ripgrep.filepath()))
         : await Ripgrep.filepath()
     const deadlineAt = Date.now() + SEARCH_CODE_TIMEOUT_MS
-    const matchesInclude = createIncludeMatcher(searchPath, searchStat.isFile(), params.include)
+    const includeFilter = parseIncludeFilter(searchPath, searchStat.isFile(), params.include)
+    const matchesInclude = includeFilter.match
     let remainingOutputBytes = SEARCH_CODE_MAX_OUTPUT_BYTES
     const run = async (args: string[], input?: AsyncIterable<Uint8Array>) => {
       const timeoutMs = deadlineAt - Date.now()
@@ -190,7 +224,22 @@ export const SearchCodeTool = Tool.define("search_code", {
       ? FileIgnore.INTERNAL_RUNTIME_RIPGREP_GLOBS.flatMap((glob) => ["--glob", glob])
       : []
 
+    const baseSearchArgs = [
+      "--json",
+      "--line-number",
+      "--encoding=none",
+      "--hidden",
+      "--regexp",
+      params.pattern,
+      "--glob",
+      "!**/.git/**",
+      ...runtimeGlobArgs,
+    ]
+    const baseSearchArgChars =
+      rgPath.length + baseSearchArgs.reduce((total, value) => total + value.length + 3, 0)
+
     let searchTargets: string[][]
+    let nativeTypeArgs: string[] = []
     let hasErrors = false
     let partialErrorDetail = ""
     if (searchStat.isFile()) {
@@ -198,6 +247,16 @@ export const SearchCodeTool = Tool.define("search_code", {
         await validatePattern()
         return noFiles(params.pattern)
       }
+      searchTargets = [[searchPath]]
+    } else if (includeFilter.nativeTypeGlobs) {
+      // Ripgrep --type-add / -t filters strictly AFTER .gitignore/.ignore rules
+      // without overriding repository ignores, avoiding two-phase enumeration and
+      // multi-process CLI batching for basename globs like "*.ts" or "*.{ts,tsx}".
+      nativeTypeArgs = [
+        ...includeFilter.nativeTypeGlobs.flatMap((glob) => ["--type-add", `oc:${glob}`]),
+        "-t",
+        "oc",
+      ]
       searchTargets = [[searchPath]]
     } else if (params.include) {
       const files = await run(["--files", "--null", "--hidden", "--glob", "!**/.git/**", ...runtimeGlobArgs, searchPath])
@@ -233,21 +292,15 @@ export const SearchCodeTool = Tool.define("search_code", {
         }
         return noFiles(params.pattern)
       }
-      searchTargets = batches(candidates, rgPath.length + params.pattern.length + 128)
+      searchTargets = batches(candidates, baseSearchArgChars)
     } else {
       searchTargets = [[searchPath]]
     }
 
     const searchArgs = [
-      "--json",
-      "--line-number",
-      "--encoding=none",
-      "--hidden",
-      "--regexp",
-      params.pattern,
-      "--glob",
-      "!**/.git/**",
-      ...runtimeGlobArgs,
+      ...baseSearchArgs.slice(0, 6),
+      ...nativeTypeArgs,
+      ...baseSearchArgs.slice(6),
     ]
     const records: Ripgrep.ParsedMatch[] = []
 
@@ -293,14 +346,16 @@ export const SearchCodeTool = Tool.define("search_code", {
       }
     }
     const extraLines = searchCodeLineOffsets(prefixRecords)
+    const uniqueMatchedPaths = [...new Set(records.map((record) => record.data.path.text))]
+    const modTimeByPath = await statMtimesConcurrently(uniqueMatchedPaths)
     const matches: Array<SearchCodeLine & { path: string; modTime: number }> = []
     for (const record of records) {
       ctx.abort.throwIfAborted()
       if (Date.now() >= deadlineAt) throw executionError(new Error(`search_code exceeded its ${SEARCH_CODE_TIMEOUT_MS}ms deadline`))
-      const stats = Filesystem.stat(record.data.path.text)
-      if (!stats) continue
+      const modTime = modTimeByPath.get(record.data.path.text)
+      if (modTime === undefined) continue
       for (const line of searchCodeLines(record, extraLines(record.data.path.text, record.data.line_number))) {
-        matches.push({ ...line, path: record.data.path.text, modTime: stats.mtime.getTime() })
+        matches.push({ ...line, path: record.data.path.text, modTime })
       }
     }
 

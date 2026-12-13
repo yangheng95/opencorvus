@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 第五轮根因治理（`search_code` 原生类型过滤与去重异步 stat、`glob` 真最新优先排序、`write` 失败回滚与大文件有界 Diff、沙箱 fail-closed 与 `webfetch` 逐跳重定向 SSRF/DNS 防护、`process` 脱敏与 Schema 瘦身、微压缩零分配码点裁剪、`delegate_agent` 并行巡检收口及 `SessionWakeHub` 溢出/并发修复）与第六轮深度审计方案](2026-12-14-harness-round5-search-glob-write-sandbox-pruning-delegate-wake-fixes.md)
+
 - [Harness 第四轮根因治理（`BashTool`/`PTY` 后台解绑与有界输出缓冲、`apply_patch` 多文件失败原子回滚、Shell AST 级防误杀进程门禁、投机读取符号链接解析与分类去重、工具 Schema 再瘦身及行尾/签名去重）与第五轮深度审计方案](2026-12-14-harness-round4-bash-memory-patch-rollback-ast-guard-speculative-and-schema-fixes.md)
 
 - [Harness 第三轮根因治理（分块压缩探活与真实单消息截断、`Retry-After` 与 408/TLS 分类、持久 Shell 有界缓冲与原子建链、首轮 Token 瘦身、声明式 Hook 停机栅栏与后置语义、子代理终态守卫与批量查询）与第四轮深度审计方案](2026-12-14-harness-round3-compaction-retry-shell-token-hooks-subagent-fixes.md)

@@ -38,70 +38,54 @@ const DelegateAgentParameters = z
     action: z
       .enum(["spawn", "resume", "wait", "cancel", "discard", "list"])
       .optional()
-      .describe(
-        "Subagent lifecycle action: 'spawn' (default) creates or forks a child session; 'resume' sends a follow-up instruction to an existing child session_id in its original execution directory; 'wait' awaits one or more background child sessions; 'cancel' stops a running child session while preserving any worktree artifacts; 'discard' explicitly abandons a child's isolated worktree and reclaims its environment; 'list' inspects child sessions owned by this session.",
-      ),
+      .describe("Action: spawn (default), resume, wait, cancel, discard, or list."),
     instruction: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe(
-        "Complete, self-contained brief for 'spawn', or follow-up prompt for 'resume'. Required when action is 'spawn' (or omitted) or 'resume'.",
-      ),
+      .describe("Self-contained brief for spawn or follow-up prompt for resume."),
     session_id: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe(
-        "Target child session ID returned by a prior spawn (used by 'resume', 'wait', 'cancel', or 'discard').",
-      ),
+      .describe("Child session ID for resume, wait, cancel, or discard."),
     session_ids: z
       .array(z.string().trim().min(1))
       .min(1)
       .max(16)
       .optional()
-      .describe("Batch of child session IDs to await together when action is 'wait'."),
+      .describe("Batch of child session IDs for wait."),
     read_only: z
       .boolean()
       .optional()
-      .describe(
-        "When true, restricts the child session to read-only inspection and research tools (denies file writes, edits, patches, shell commands, and workspace mutations). Recommended for parallel exploration and code review.",
-      ),
+      .describe("Restrict child to read-only inspection tools (no writes/shell)."),
     fork_context: z
       .boolean()
       .optional()
-      .describe(
-        "When true on 'spawn', forks the current parent session transcript into the child session so it inherits prior findings and KV cache prefix instead of starting from an empty transcript.",
-      ),
+      .describe("On spawn, fork parent transcript into child instead of starting empty."),
     background: z
       .boolean()
       .optional()
-      .describe(
-        "When true on 'spawn' or 'resume', starts the child turn asynchronously in the background and immediately returns its session_id; use action='wait' to collect results, action='cancel' to interrupt while preserving artifacts, or action='discard' to reclaim its worktree.",
-      ),
+      .describe("On spawn/resume, run asynchronously and return session_id immediately."),
     wait_ms: z
       .number()
       .int()
       .min(0)
       .max(MAX_SUBAGENT_WAIT_MS)
       .optional()
-      .describe("Maximum milliseconds to wait on action='wait' before returning current status (default 30000, max 120000)."),
+      .describe("Max wait ms on action='wait' (default 30000, max 120000)."),
     model: z
       .string()
       .trim()
       .min(1)
       .optional()
-      .describe(
-        "Optional configured model override in `providerID/modelID` format (for example a faster/lighter model for bounded exploration). Omit to inherit the exact parent model.",
-      ),
+      .describe("Optional model override (`providerID/modelID`); omit to inherit parent."),
     isolation: z
       .enum(["shared", "worktree"])
       .optional()
-      .describe(
-        "Workspace isolation mode on 'spawn': 'shared' (default) runs inside the parent's working directory; 'worktree' creates an isolated Git worktree detached at HEAD so parallel writable subagents never collide on files or the Git index. Isolated worktrees remain active across completion and cancellation so they can be inspected or resumed; call action='discard' to explicitly abandon and remove the worktree.",
-      ),
+      .describe("On spawn: 'shared' (default) or 'worktree' (detached Git worktree)."),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -276,6 +260,94 @@ function subscribeLiveChildProgress(input: {
   })
 }
 
+async function settleManagedSubagentRun(input: {
+  parentSessionID: string
+  agent: "coding" | "chat" | "work"
+  handle: SubagentRunHandle
+  model: ParentModel
+  readOnly: boolean
+  forked: boolean
+  includeForkedFieldOnBackground: boolean
+  background: boolean
+  backgroundController?: AbortController
+  worktreeDirectory?: string
+  delegation: SessionLocalDelegationMetadata
+  publishMetadata: (payload: { title?: string; metadata?: DelegateAgentMetadata }) => void
+}): Promise<{ title: string; metadata: DelegateAgentMetadata; output: string }> {
+  const registered = SubagentRuntime.registerManagedRun({
+    parentSessionID: input.parentSessionID,
+    handle: input.handle,
+    agent: input.agent,
+    model: { providerID: input.model.providerID, modelID: input.model.id },
+    readOnly: input.readOnly,
+    forked: input.forked,
+    controller: input.backgroundController,
+  })
+  if (input.background) {
+    return {
+      title: input.handle.session.title,
+      metadata: {
+        childSessionID: input.handle.session.id,
+        parentSessionID: input.parentSessionID,
+        agent: input.agent,
+        background: true,
+        ...(input.includeForkedFieldOnBackground && input.forked ? { forked: true } : {}),
+        ...(input.worktreeDirectory
+          ? { isolation: "worktree" as const, worktreeDirectory: input.worktreeDirectory }
+          : {}),
+      },
+      output: JSON.stringify({
+        kind: "running",
+        session_id: registered.sessionID,
+        status: "running",
+        read_only: registered.readOnly,
+        ...(input.includeForkedFieldOnBackground ? { forked: registered.forked } : {}),
+        ...(input.worktreeDirectory
+          ? { isolation: "worktree", worktree_path: input.worktreeDirectory }
+          : {}),
+      }),
+    }
+  }
+
+  const unsubProgress = subscribeLiveChildProgress({
+    childSessionID: input.handle.session.id,
+    baseTitle: input.handle.session.title,
+    baseMetadata: {
+      childSessionID: input.handle.session.id,
+      parentSessionID: input.parentSessionID,
+      agent: input.agent,
+      ...(input.worktreeDirectory ? { isolation: "worktree", worktreeDirectory: input.worktreeDirectory } : {}),
+    },
+    publishMetadata: input.publishMetadata,
+  })
+  let outcome: Awaited<ReturnType<typeof SubagentRuntime.awaitResult>>
+  try {
+    outcome = await SubagentRuntime.awaitResult(input.handle)
+  } finally {
+    unsubProgress()
+  }
+
+  const wtSummary = await inspectSubagentWorktree(input.delegation)
+  return {
+    title: outcome.session.title,
+    metadata: {
+      childSessionID: outcome.session.id,
+      parentSessionID: input.parentSessionID,
+      agent: input.agent,
+      ...(wtSummary ? { isolation: "worktree" as const, worktreeDirectory: wtSummary.worktree_path } : {}),
+    },
+    output: JSON.stringify(
+      DelegateAgentOutcomeSchema.parse({
+        kind: "terminal_success",
+        session_id: outcome.session.id,
+        final_message_id: outcome.finalMessageID,
+        handoff: outcome.handoff,
+        ...(wtSummary ? { worktree: wtSummary } : {}),
+      }),
+    ),
+  }
+}
+
 export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, DelegateAgentMetadata>(DELEGATE_AGENT_TOOL_ID, {
   description:
     "Manage session-local child agents for the current Coding, Chat, or Work request (`action`: `spawn` | `resume` | `wait` | `cancel` | `discard` | `list`). Use `spawn` (optionally with `read_only: true`, `isolation: 'worktree'` for parallel writable Git worktree isolation, `fork_context: true` to inherit parent context, `background: true` for non-blocking parallel work, or `model` override), `resume` to send follow-up instructions to an existing `session_id` in its original execution directory, `wait` (`session_id` / `session_ids`, `wait_ms`) to collect background results, `cancel` to stop a running child while preserving its worktree artifacts, `discard` to explicitly abandon and remove an isolated worktree, and `list` to inspect owned child sessions.",
@@ -305,11 +377,10 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     if (action === "wait") {
       const targetIDs = input.session_ids ? [...new Set(input.session_ids)] : [input.session_id!]
-      const ownedByID = new Map<string, SessionLocalDelegationMetadata>()
-      for (const id of targetIDs) {
-        const owned = await assertOwnedChildSession(parent.id, id)
-        ownedByID.set(id, owned.delegation)
-      }
+      const ownedEntries = await Promise.all(
+        targetIDs.map(async (id) => [id, (await assertOwnedChildSession(parent.id, id)).delegation] as const),
+      )
+      const ownedByID = new Map<string, SessionLocalDelegationMetadata>(ownedEntries)
       const waitMs = Math.min(input.wait_ms ?? DEFAULT_SUBAGENT_WAIT_MS, MAX_SUBAGENT_WAIT_MS)
       using deadline = createToolExecutionDeadline({
         timeoutMs: Math.max(1_000, waitMs + 2_000),
@@ -323,14 +394,18 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         waitMs,
         signal: ctx.abort,
       })
-      const worktreeSummaries = new Map<string, SubagentWorktreeSummary>()
-      for (const snap of waited.snapshots) {
-        if (snap.status === "running") continue
-        const delegation = ownedByID.get(snap.sessionID)
-        if (!delegation) continue
-        const summary = await inspectSubagentWorktree(delegation)
-        if (summary) worktreeSummaries.set(snap.sessionID, summary)
-      }
+      const worktreeSummaryEntries = await Promise.all(
+        waited.snapshots.map(async (snap) => {
+          if (snap.status === "running") return undefined
+          const delegation = ownedByID.get(snap.sessionID)
+          if (!delegation) return undefined
+          const summary = await inspectSubagentWorktree(delegation)
+          return summary ? ([snap.sessionID, summary] as const) : undefined
+        }),
+      )
+      const worktreeSummaries = new Map<string, SubagentWorktreeSummary>(
+        worktreeSummaryEntries.filter((entry): entry is readonly [string, SubagentWorktreeSummary] => entry !== undefined),
+      )
       if (targetIDs.length === 1 && waited.allSettled && waited.snapshots[0]?.status === "completed") {
         const single = waited.snapshots[0]
         if (single.finalMessageID && single.handoff) {
@@ -491,70 +566,20 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
           buildHardErrorFromFinalMessage({ kind: session.kind, agentName: agent, finalMessage }),
         createRunError: (kind, message) => new AgentRunError(kind, message),
       })
-      const registered = SubagentRuntime.registerManagedRun({
+      return settleManagedSubagentRun({
         parentSessionID: parent.id,
-        handle,
         agent: ctx.agent,
-        model: { providerID: model.providerID, modelID: model.id },
+        handle,
+        model,
         readOnly,
         forked: delegation.forked === true,
-        controller: backgroundController,
-      })
-      if (background) {
-        return {
-          title: handle.session.title,
-          metadata: {
-            childSessionID: handle.session.id,
-            parentSessionID: parent.id,
-            agent: ctx.agent,
-            background: true,
-            ...(inheritedWorktreeDir ? { isolation: "worktree" as const, worktreeDirectory: inheritedWorktreeDir } : {}),
-          },
-          output: JSON.stringify({
-            kind: "running",
-            session_id: registered.sessionID,
-            status: "running",
-            read_only: registered.readOnly,
-            ...(inheritedWorktreeDir ? { isolation: "worktree", worktree_path: inheritedWorktreeDir } : {}),
-          }),
-        }
-      }
-      const unsubResumeProgress = subscribeLiveChildProgress({
-        childSessionID: handle.session.id,
-        baseTitle: handle.session.title,
-        baseMetadata: {
-          childSessionID: handle.session.id,
-          parentSessionID: parent.id,
-          agent: ctx.agent,
-          ...(inheritedWorktreeDir ? { isolation: "worktree", worktreeDirectory: inheritedWorktreeDir } : {}),
-        },
+        includeForkedFieldOnBackground: false,
+        background,
+        backgroundController,
+        worktreeDirectory: inheritedWorktreeDir,
+        delegation,
         publishMetadata: (payload) => ctx.metadata(payload),
       })
-      let outcome: Awaited<ReturnType<typeof SubagentRuntime.awaitResult>>
-      try {
-        outcome = await SubagentRuntime.awaitResult(handle)
-      } finally {
-        unsubResumeProgress()
-      }
-      const wtSummary = await inspectSubagentWorktree(delegation)
-      return {
-        title: outcome.session.title,
-        metadata: {
-          childSessionID: outcome.session.id,
-          parentSessionID: parent.id,
-          agent: ctx.agent,
-          ...(wtSummary ? { isolation: "worktree" as const, worktreeDirectory: wtSummary.worktree_path } : {}),
-        },
-        output: JSON.stringify(
-          DelegateAgentOutcomeSchema.parse({
-            kind: "terminal_success",
-            session_id: outcome.session.id,
-            final_message_id: outcome.finalMessageID,
-            handoff: outcome.handoff,
-            ...(wtSummary ? { worktree: wtSummary } : {}),
-          }),
-        ),
-      }
     }
 
     // action === "spawn" (or omitted)
@@ -671,76 +696,19 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       throw spawnError
     }
 
-    const registered = SubagentRuntime.registerManagedRun({
+    return settleManagedSubagentRun({
       parentSessionID: parent.id,
-      handle,
       agent: ctx.agent,
-      model: { providerID: model.providerID, modelID: model.id },
+      handle,
+      model,
       readOnly,
       forked: forkContext,
-      controller: backgroundController,
-    })
-
-    if (background) {
-      return {
-        title: handle.session.title,
-        metadata: {
-          childSessionID: handle.session.id,
-          parentSessionID: parent.id,
-          agent: ctx.agent,
-          background: true,
-          ...(forkContext ? { forked: true } : {}),
-          ...(createdWorktree ? { isolation: "worktree" as const, worktreeDirectory: createdWorktree.worktreeDir } : {}),
-        },
-        output: JSON.stringify({
-          kind: "running",
-          session_id: registered.sessionID,
-          status: "running",
-          read_only: registered.readOnly,
-          forked: registered.forked,
-          ...(createdWorktree ? { isolation: "worktree", worktree_path: createdWorktree.worktreeDir } : {}),
-        }),
-      }
-    }
-
-    const unsubProgress = subscribeLiveChildProgress({
-      childSessionID: handle.session.id,
-      baseTitle: handle.session.title,
-      baseMetadata: {
-        childSessionID: handle.session.id,
-        parentSessionID: parent.id,
-        agent: ctx.agent,
-        ...(createdWorktree ? { isolation: "worktree", worktreeDirectory: createdWorktree.worktreeDir } : {}),
-      },
+      includeForkedFieldOnBackground: true,
+      background,
+      backgroundController,
+      worktreeDirectory: createdWorktree?.worktreeDir,
+      delegation: delegationInner,
       publishMetadata: (payload) => ctx.metadata(payload),
     })
-
-    let outcome: Awaited<ReturnType<typeof SubagentRuntime.awaitResult>>
-    try {
-      outcome = await SubagentRuntime.awaitResult(handle)
-    } finally {
-      unsubProgress()
-    }
-
-    const wtSummary = await inspectSubagentWorktree(delegationInner)
-    const output = JSON.stringify(
-      DelegateAgentOutcomeSchema.parse({
-        kind: "terminal_success",
-        session_id: outcome.session.id,
-        final_message_id: outcome.finalMessageID,
-        handoff: outcome.handoff,
-        ...(wtSummary ? { worktree: wtSummary } : {}),
-      }),
-    )
-    return {
-      title: outcome.session.title,
-      metadata: {
-        childSessionID: outcome.session.id,
-        parentSessionID: parent.id,
-        agent: ctx.agent,
-        ...(wtSummary ? { isolation: "worktree" as const, worktreeDirectory: wtSummary.worktree_path } : {}),
-      },
-      output,
-    }
   },
 })

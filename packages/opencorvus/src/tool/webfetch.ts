@@ -22,6 +22,8 @@ import { decodeUtf8Prefix } from "../util/utf8"
 import { isHttpWebpageUrl } from "../util/web-url"
 
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024 // 5MB
+const MAX_REDIRECT_HOPS = 10
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 const DEFAULT_TIMEOUT = 30 * 1000 // 30 seconds
 const MAX_TIMEOUT = 120 * 1000 // 2 minutes
 const TEXT_OUTPUT_MARKER_RESERVE_BYTES = 512
@@ -134,39 +136,64 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
 
   const { signal, clearTimeout } = abortAfterAny(timeout, ctx.abort)
 
-  try {
-    const initial = await fetchHttpResponseOwner(
-      (requestSignal) =>
-        fetch(params.url, proxiedFetchInit({ signal: requestSignal, headers }, proxyUrl, "webResearch")),
-      signal,
-    )
-
-    // Settle the original response before the existing honest-UA retry.
-    let owner = initial
-    if (initial.response.status === 403 && initial.response.headers.get("cf-mitigated") === "challenge") {
-      await disposeHttpResponseBody(initial)
-      owner = await fetchHttpResponseOwner(
+  const fetchHopValidated = async (startUrl: string, requestHeaders: Record<string, string>) => {
+    let currentUrl = startUrl
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+      if (!isHttpWebpageUrl(currentUrl)) {
+        throw new Error(`Redirect target must start with http:// or https://: ${currentUrl}`)
+      }
+      Sandbox.assertNetworkUrlAllowed(sandboxPolicy, currentUrl)
+      if (!proxyUrl) {
+        await Sandbox.assertNetworkHostResolvedAllowed(sandboxPolicy, currentUrl)
+      }
+      ctx.abort.throwIfAborted()
+      const owner = await fetchHttpResponseOwner(
         (requestSignal) =>
           fetch(
-            params.url,
+            currentUrl,
             proxiedFetchInit(
-              { signal: requestSignal, headers: { ...headers, "User-Agent": "opencorvus" } },
+              { signal: requestSignal, headers: requestHeaders, redirect: "manual" },
               proxyUrl,
               "webResearch",
             ),
           ),
         signal,
       )
+      const { response } = owner
+      if (REDIRECT_STATUSES.has(response.status)) {
+        const location = response.headers.get("location")?.trim()
+        if (!location) {
+          return { owner, finalUrl: response.url || currentUrl }
+        }
+        let nextUrl: string
+        try {
+          nextUrl = new URL(location, currentUrl).toString()
+        } catch {
+          const invalid = new Error(`Invalid redirect location header: ${location}`)
+          await disposeHttpResponseBody(owner, invalid)
+          throw invalid
+        }
+        await disposeHttpResponseBody(owner)
+        if (hop === MAX_REDIRECT_HOPS) {
+          throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`)
+        }
+        currentUrl = nextUrl
+        continue
+      }
+      return { owner, finalUrl: response.url || currentUrl }
+    }
+    throw new Error(`Too many redirects (exceeded ${MAX_REDIRECT_HOPS} hops)`)
+  }
+
+  try {
+    let { owner, finalUrl } = await fetchHopValidated(params.url, headers)
+
+    // Settle the original response before the existing honest-UA retry.
+    if (owner.response.status === 403 && owner.response.headers.get("cf-mitigated") === "challenge") {
+      await disposeHttpResponseBody(owner)
+      ;({ owner, finalUrl } = await fetchHopValidated(params.url, { ...headers, "User-Agent": "opencorvus" }))
     }
     const { response } = owner
-    if (response.url && response.url !== params.url) {
-      try {
-        Sandbox.assertNetworkUrlAllowed(sandboxPolicy, response.url)
-      } catch (error) {
-        await disposeHttpResponseBody(owner, error instanceof Error ? error : new Error(String(error)))
-        throw error
-      }
-    }
     if (!response.ok) {
       const error = new Error(`Request failed with status code: ${response.status}`)
       await disposeHttpResponseBody(owner, error)
@@ -191,7 +218,7 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     const mime = mediaType?.essence || ""
     const title = `${params.url} (${contentType})`
     const source = urlSource({
-      url: response.url || params.url,
+      url: finalUrl,
       provider: "opencorvus-webfetch",
     })
 

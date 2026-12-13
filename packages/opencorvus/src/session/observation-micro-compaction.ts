@@ -279,7 +279,7 @@ export namespace SessionObservationMicroCompactor {
             if (hasProtectedObservationMetadata(part.state.metadata)) continue
             if (!isMicroCompactableObservationTool(part.tool, part.state.input)) continue
 
-            const charsBefore = Array.from(part.state.output).length
+            const charsBefore = ToolContextPruning.countCodePoints(part.state.output)
             if (charsBefore <= policy.threshold_chars) continue
             const charsAfter = ToolContextPruning.projectedChars(
               policy,
