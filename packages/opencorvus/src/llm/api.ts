@@ -148,19 +148,23 @@ export function streamText<
     // input so name-normalization keeps working.
     repairToolCall: repairToolCall,
   } as StreamTextInput)
-  // The AI SDK's stream/textStream are AsyncIterableStreams whose
+  // The AI SDK's stream/textStream/fullStream are AsyncIterableStreams whose
   // backing reader.read() can park indefinitely on a stalled upstream
   // socket; the abortSignal closes the connection but does not reject the
   // pending read. Wrap each iterable so consumers' for-await loops throw
   // an AbortError as soon as `composed` flips, no matter what the SDK /
-  // Bun fetch reader does internally. Other properties (usage, response,
-  // toAIStreamResponse, …) pass through unchanged via Proxy.
+  // Bun fetch reader does internally. Other properties and getters (text,
+  // steps, usage, finishReason, output, response, consumeStream, …) MUST
+  // evaluate against `target` (never `receiver`), otherwise AI SDK internal
+  // getters invoke `this.stream.getReader()` on our AsyncGenerator wrapper.
   if (!composed) return result
   return new Proxy(result, {
-    get(target, prop, receiver) {
+    get(target, prop) {
       if (prop === "stream") return abortableIterable(target.stream, composed)
       if (prop === "textStream") return abortableIterable(target.textStream, composed)
-      return Reflect.get(target, prop, receiver)
+      if (prop === "fullStream") return abortableIterable(target.fullStream, composed)
+      const value = Reflect.get(target, prop, target)
+      return typeof value === "function" ? value.bind(target) : value
     },
   })
 }

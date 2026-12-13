@@ -305,6 +305,16 @@ export namespace RequestBudget {
     return { messagePayloadChars, messagePayloadTokensEst, mediaCounts, mediaTokensEst }
   }
 
+  export function estimateSystemPayload(system: readonly string[]): { chars: number; tokensEst: number } {
+    let chars = 0
+    let tokensEst = 0
+    for (const text of system) {
+      chars += text.length
+      tokensEst += Token.estimate(text)
+    }
+    return { chars, tokensEst }
+  }
+
   export function estimate(input: {
     system?: readonly string[]
     messages: ModelMessage[]
@@ -312,7 +322,7 @@ export namespace RequestBudget {
   }) {
     const messages = estimateModelMessagePayload(input.messages)
     const tools = estimateToolPayload(input.tools ?? {})
-    const systemTokensEst = (input.system ?? []).reduce((total, text) => total + Token.estimate(text), 0)
+    const systemTokensEst = estimateSystemPayload(input.system ?? []).tokensEst
     return {
       ...messages,
       systemTokensEst,

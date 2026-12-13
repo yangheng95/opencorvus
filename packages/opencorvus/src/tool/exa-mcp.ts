@@ -1,5 +1,5 @@
 import { abortAfterAny } from "../util/abort"
-import { readHttpResponseBody, fetchHttpResponseOwner } from "../util/http-response-body"
+import { readHttpResponseBody } from "../util/http-response-body"
 import { Config } from "../config/config"
 import { Instance } from "../project/instance"
 import { Sandbox } from "../sandbox"
@@ -168,8 +168,7 @@ export async function exaMcpCall(opts: {
     config: config.sandbox,
     securityPreset: config.security_preset,
   })
-  Sandbox.assertNetworkUrlAllowed(sandboxPolicy, EXA_MCP_URL)
-
+  const proxyUrl = resolveNetworkProxy(config, "webResearch")
   const { signal, clearTimeout } = abortAfterAny(opts.timeoutMs, ...(opts.signal ? [opts.signal] : []))
   try {
     const headers: Record<string, string> = {
@@ -178,30 +177,31 @@ export async function exaMcpCall(opts: {
     }
     const exaKey = process.env.EXA_API_KEY
     if (exaKey) headers["x-api-key"] = exaKey
-    const proxyUrl = resolveNetworkProxy(config, "webResearch")
+    const requestBody = JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: opts.name, arguments: opts.arguments },
+    })
 
-    const owner = await fetchHttpResponseOwner(
-      (requestSignal) =>
-        fetch(
-          EXA_MCP_URL,
-          proxiedFetchInit(
-            {
-              method: "POST",
-              headers,
-              body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 1,
-                method: "tools/call",
-                params: { name: opts.name, arguments: opts.arguments },
-              }),
-              signal: requestSignal,
-            },
-            proxyUrl,
-            "webResearch",
-          ),
-        ),
+    const { owner } = await Sandbox.fetchWithRedirectGuard({
+      policy: sandboxPolicy,
+      url: EXA_MCP_URL,
       signal,
-    )
+      skipDnsResolution: Boolean(proxyUrl),
+      buildInit: (requestSignal) =>
+        proxiedFetchInit(
+          {
+            method: "POST",
+            headers,
+            body: requestBody,
+            signal: requestSignal,
+            redirect: "manual",
+          },
+          proxyUrl,
+          "webResearch",
+        ),
+    })
     const { response } = owner
 
     if (!response.ok) {
@@ -227,8 +227,11 @@ export async function exaMcpCall(opts: {
     )
     return decodeExaMcpResponse(responseText, response.headers.get("content-type") ?? "", opts.name, opts.label)
   } catch (error) {
+    if (opts.signal?.aborted) {
+      throw error
+    }
     if (error instanceof Error && error.name === "AbortError") {
-      throw new Error(`${opts.label} request timed out`)
+      throw new Error(`${opts.label} request timed out`, { cause: error })
     }
     throw error
   } finally {

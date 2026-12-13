@@ -132,6 +132,7 @@ export namespace AttachmentStore {
   }
 
   export const ROUTE_PREFIX = ATTACHMENT_ROUTE_PREFIX
+  export const MAX_LOCAL_FILE_ATTACHMENT_BYTES = 50 * 1024 * 1024
   export const SCREENSHOT_BROWSER_THUMBNAIL_VARIANT = SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
   export const IMAGE_PREVIEW_VARIANT = SHARED_ATTACHMENT_IMAGE_PREVIEW_VARIANT
   export const IMAGE_RENDITION_MIME = "image/webp"
@@ -425,6 +426,25 @@ export namespace AttachmentStore {
   }
 
   /**
+   * Read a local file into memory with an upfront size guard so oversized
+   * binary attachments cannot OOM the host process before persistence.
+   */
+  export async function readBoundedLocalFile(
+    absPath: string,
+    maxBytes = MAX_LOCAL_FILE_ATTACHMENT_BYTES,
+  ): Promise<Buffer> {
+    const stat = await fs.stat(absPath)
+    if (stat.size > maxBytes) {
+      throw new Error(`Local attachment file exceeds ${maxBytes} byte limit (${stat.size} bytes): ${absPath}`)
+    }
+    const bytes = await fs.readFile(absPath)
+    if (bytes.byteLength > maxBytes) {
+      throw new Error(`Local attachment file exceeds ${maxBytes} byte limit (${bytes.byteLength} bytes): ${absPath}`)
+    }
+    return bytes
+  }
+
+  /**
    * Convenience: read a file from absolute path and persist into the
    * content-addressed store. Single source for tool producers (acceptance
    * screenshot/verify, future MCP image migration) so callers never roll
@@ -437,7 +457,7 @@ export namespace AttachmentStore {
     mime?: string,
     filename?: string,
   ): Promise<Reference> {
-    const bytes = await fs.readFile(absPath)
+    const bytes = await readBoundedLocalFile(absPath)
     const resolvedMime = mime ?? mimeFromPath(absPath)
     const resolvedFilename = filename ?? path.basename(absPath)
     return await write(projectID, bytes, resolvedMime, resolvedFilename)

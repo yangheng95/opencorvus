@@ -9,6 +9,7 @@ import type { SkillSurfaceFamily, SkillSurfaceToolID } from "@/skill/surface"
 import { MissionSkillCatalog } from "@/mission-skill/catalog"
 import { Filesystem } from "@/util/filesystem"
 import { redactInlinePayloads } from "@/util/inline-base64"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { DEFAULT_TEXT_FILE_LIMIT, readTextFilePage, renderTextFilePage } from "./text-file"
 import { scoreDiscoveryFields, type DiscoverySearchField } from "@/capability/fuzzy"
 
@@ -86,50 +87,31 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
     const description = [
-      `Load an exact ${input.label} with {"name":"<exact name>"} when the exact Skill name is already visible in the request. This returns the full SKILL.md in one call. Supply only name.`,
+      `Load an exact ${input.label} via {"name":"<name>"} for the full SKILL.md, or read a bundled supporting file via {"name":"<name>","file":"<relative path>"} (never use project read tool for bundled files; page text with offset/column/limit).`,
       `Current agent: ${surface.agent}`,
-      'Supporting file: {"name":"<exact name>","file":"<relative path>"} using a path from the instructions or sampled <skill_files>. Use offset, column and limit only when paging a supporting text file. Read bundled files through this tool, never the project read tool.',
-      `For an unknown Skill, search before planning with {"query":"<terms>"} or list with {}. Search matches names, aliases, titles, descriptions, required tool hints and SKILL.md contents. It returns metadata for up to ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT} results.`,
-      "Text supporting files use an explicit UTF-8 or UTF-16LE/BE byte-order mark; unmarked sources require strict UTF-8. Complete original bytes are validated, including outside the requested page. An actual U+0000 character returns its original byte offset; UTF-16 padding and literal backslash escapes remain original text. Binary or invalid text returns an explicit error.",
+      `Search unknown skills via {"query":"<terms>"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}) or list via {}. Supporting text requires strict UTF-8 or explicit UTF-8/UTF-16 BOM.`,
     ].join("\n")
 
     const parameters = z
       .object({
-        name: z
-          .string()
-          .optional()
-          .describe(
-            "Exact Skill name. Pass name alone for the full SKILL.md. Add file only to read a supporting file. Omit name to search or list.",
-          ),
-        query: z
-          .string()
-          .optional()
-          .describe(
-            "Fuzzy search terms used only when the needed Skill has no exact known name. A different already named Skill does not prevent searching for this unresolved capability. Omit to list compatible skills.",
-          ),
-        file: z
-          .string()
-          .trim()
-          .min(1)
-          .optional()
-          .describe(
-            "Exact forward-slash relative supporting-file path named by the loaded instructions or <skill_files>. Requires name. Never pass an absolute materialized cache path.",
-          ),
-        offset: z.coerce
+        name: z.string().optional().describe("Exact Skill name (omit to search or list)"),
+        query: z.string().optional().describe("Fuzzy search terms when Skill name is unknown"),
+        file: z.string().trim().min(1).optional().describe("Relative supporting-file path (requires name)"),
+        offset: z.coerce.number().int().min(1).optional().describe("1-based start line (requires file)"),
+        column: z.coerce
           .number()
           .int()
-          .min(1)
+          .positive()
+          .max(Number.MAX_SAFE_INTEGER)
           .optional()
-          .describe("Supporting text-file line to start from (1-indexed). Requires file."),
-        column: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional()
-          .describe("1-based UTF-16 column within the offset supporting text-file line (default 1). Follow the returned offset/column to continue long lines. Requires file; text only."),
+          .describe("1-based UTF-16 column on offset line (requires file)"),
         limit: z.coerce
           .number()
           .int()
           .min(1)
           .max(DEFAULT_TEXT_FILE_LIMIT)
           .optional()
-          .describe(`Only with name and file. Return up to this many supporting text lines (maximum ${DEFAULT_TEXT_FILE_LIMIT}). The full SKILL.md has no page limit.`),
+          .describe(`Max text lines (max ${DEFAULT_TEXT_FILE_LIMIT}, requires file)`),
       })
       .superRefine((value, refinement) => {
         if (value.file && !value.name) {
@@ -199,6 +181,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
           if (isImage || isPdf) {
             if (params.column !== undefined) throw new Error("Column is only available for text files")
             const message = `${isImage ? "Image" : "Portable Document Format"} Skill supporting file loaded successfully`
+            const bytes = await AttachmentStore.readBoundedLocalFile(supporting.candidate)
             return {
               title: `Loaded ${input.label} file: ${params.file}`,
               output: message,
@@ -207,7 +190,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
                 {
                   type: "file" as const,
                   mime,
-                  url: `data:${mime};base64,${Buffer.from(await Filesystem.readBytes(supporting.candidate)).toString("base64")}`,
+                  url: `data:${mime};base64,${bytes.toString("base64")}`,
                 },
               ],
             }
@@ -259,10 +242,10 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
         return {
           title: `Loaded ${input.label}: ${skill.name}`,
           output: [
-            `<skill_content name="${skill.name}">`,
+            `<skill_content name="${escapeXml(skill.name)}">`,
             `# Skill: ${skill.name}`,
             "",
-            skill.content.trim(),
+            redactInlinePayloads(skill.content.trim()),
             "",
             ...bundledFileLines,
             "</skill_content>",
@@ -334,7 +317,7 @@ function skillSearchFields(skill: Skill.Info): DiscoverySearchField[] {
 function renderSkillSearch(skills: Skill.Info[], total: number, query: string | undefined): string {
   const header = [
     "<skill_search>",
-    query ? `<query>${query}</query>` : "<query></query>",
+    query ? `<query>${escapeXml(query)}</query>` : "<query></query>",
     `<matched>${skills.length}</matched>`,
     `<total_compatible>${total}</total_compatible>`,
     "Use the exact <name> value with this tool to load full instructions.",
@@ -342,13 +325,13 @@ function renderSkillSearch(skills: Skill.Info[], total: number, query: string | 
   ]
   const rows = skills.flatMap((skill) => [
     "  <skill>",
-    `    <name>${skill.name}</name>`,
-    `    <title>${skillSearchTitle(skill)}</title>`,
-    `    <description>${skill.description}</description>`,
-    `    <aliases>${skill.aliases.join(",") || "none"}</aliases>`,
-    `    <required_tools>${(skill.required_tools ?? []).join(",") || "none"}</required_tools>`,
-    `    <platforms>${skill.platforms.length ? skill.platforms.join(",") : "all"}</platforms>`,
-    `    <location>${renderSkillLocation(skill.location)}</location>`,
+    `    <name>${escapeXml(skill.name)}</name>`,
+    `    <title>${escapeXml(skillSearchTitle(skill))}</title>`,
+    `    <description>${escapeXml(skill.description)}</description>`,
+    `    <aliases>${escapeXml(skill.aliases.join(",") || "none")}</aliases>`,
+    `    <required_tools>${escapeXml((skill.required_tools ?? []).join(",") || "none")}</required_tools>`,
+    `    <platforms>${escapeXml(skill.platforms.length ? skill.platforms.join(",") : "all")}</platforms>`,
+    `    <location>${escapeXml(renderSkillLocation(skill.location))}</location>`,
     "  </skill>",
   ])
   return [...header, ...rows, "</skills>", "</skill_search>"].join("\n")

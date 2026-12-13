@@ -248,9 +248,19 @@ export async function executeCollectedToolCalls(input: {
         fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
         break
       }
-      const definition = input.tools[call.toolName]
+      const definition = Object.prototype.hasOwnProperty.call(input.tools, call.toolName)
+        ? input.tools[call.toolName]
+        : undefined
       const execute = definition?.execute
-      if (!definition || !execute) continue
+      if (!definition || !execute) {
+        discardSpeculative(call.toolCallId)
+        await recordFailure(
+          index,
+          call,
+          new Error(`Tool "${call.toolName}" is not available in the current execution surface.`),
+        )
+        continue
+      }
 
       if (input.beforeExecute) {
         let verdict: Awaited<ReturnType<typeof input.beforeExecute>>
@@ -366,9 +376,21 @@ export async function executeCollectedToolCalls(input: {
 
     return { outcomes: outcomes.filter((outcome) => outcome !== undefined), fatalError }
   } finally {
-    if (input.speculativeExecutions) {
-      for (const spec of input.speculativeExecutions.values()) spec.abort()
+    if (input.speculativeExecutions && input.speculativeExecutions.size > 0) {
+      const pendingSpecs = [...input.speculativeExecutions.values()]
       input.speculativeExecutions.clear()
+      for (const spec of pendingSpecs) spec.abort()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          Promise.allSettled(pendingSpecs.map((spec) => spec.promise)),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, 250)
+          }),
+        ])
+      } finally {
+        if (timer) clearTimeout(timer)
+      }
     }
   }
 }

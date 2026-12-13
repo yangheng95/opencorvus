@@ -40,17 +40,8 @@ export function parseExaCodeSearchSources(text: string): Message.SourceUrlPayloa
 export const ExternalCodeSearchTool = Tool.define("external_code_search", {
   description: DESCRIPTION,
   parameters: z.object({
-    query: z
-      .string()
-      .describe(
-        "Search query to find relevant context for APIs, Libraries, and SDKs. For example, 'React useState hook examples', 'Python pandas dataframe filtering', 'Express.js middleware', 'Next js partial prerendering configuration'",
-      ),
-    numResults: z
-      .number()
-      .int()
-      .positive()
-      .default(8)
-      .describe("Number of code examples or documentation results to request from Exa. Default is 8."),
+    query: z.string().describe("External library/API/SDK query (e.g. 'Express.js middleware')"),
+    numResults: z.number().int().positive().default(8).describe("Result count (default 8)"),
   }),
   async execute(params, ctx) {
     const result = await exaMcpCall({

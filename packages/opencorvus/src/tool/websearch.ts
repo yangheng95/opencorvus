@@ -10,12 +10,10 @@ import {
 
 export const WebSearchTool = Tool.define("websearch", async () => {
   return {
-    get description() {
-      return DESCRIPTION.replace("{{year}}", new Date().getFullYear().toString())
-    },
+    description: DESCRIPTION,
     parameters: z.object({
-      query: z.string().describe("Websearch query"),
-      numResults: z.number().int().min(1).max(50).optional().describe("Number of search results to return"),
+      query: z.string().describe("Web search query"),
+      numResults: z.number().int().min(1).max(50).optional().describe("Result count (1-50, default 8)"),
     }),
     async execute(params, ctx) {
 

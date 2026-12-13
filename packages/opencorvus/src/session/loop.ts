@@ -1245,7 +1245,8 @@ export namespace SessionLoop {
                 model: input.model,
                 config,
                 systemTokens:
-                  Token.estimate(cachedAssembledSystem.join("\n")) + RequestBudget.estimateToolPayload(tools).tokensEst,
+                  RequestBudget.estimateSystemPayload(cachedAssembledSystem).tokensEst +
+                  RequestBudget.estimateToolPayload(tools).tokensEst,
                 promptGeneration: assistantMessage.id,
               })
 

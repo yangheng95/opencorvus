@@ -373,7 +373,9 @@ export async function materializeUserMessage(
   input: PromptInput,
   persistence: Pick<UserMessagePersistenceHooks, "prepared" | "executionAuthorityResolution"> = {},
 ): Promise<MaterializedUserMessage> {
-  const prepared = consumePreparedUserMessage(input, persistence.prepared ?? (await prepareUserMessage(input)))
+  const prepared = persistence.prepared
+    ? consumePreparedUserMessage(input, persistence.prepared)
+    : await prepareUserMessage(input)
   const { config, identity } = prepared
   const { agentID, runtime: agent } = identity
   const { model, variant } = prepared
@@ -652,7 +654,7 @@ export async function materializeUserMessage(
                 // Route through AttachmentStore so the persisted url is a
                 // canonical ref and the bytes round-trip via toModelOutput's
                 // ref → base64 reader at LLM call time.
-                const bytes = await fs.readFile(filepath)
+                const bytes = await AttachmentStore.readBoundedLocalFile(filepath)
                 const fileRef = await AttachmentStore.write(
                   requireByteMaterializationProjectID(input, `binary file part ${part.filename ?? filepath}`),
                   bytes,
@@ -704,7 +706,7 @@ export async function materializeUserMessage(
     },
   )
 
-  const materialized = recursivelyFreezeSnapshot({ info, parts, inputFingerprint: JSON.stringify(input) })
+  const materialized = recursivelyFreezeSnapshot({ info, parts, inputFingerprint: prepared.inputFingerprint })
   materializedUserMessages.add(materialized)
   return materialized
 }
