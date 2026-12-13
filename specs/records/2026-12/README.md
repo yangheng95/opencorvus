@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）](2026-12-13-harness-runtime-context-truthfulness.md)
+
 - [SOTA Harness 第三阶段按优先级推进方案（P0：防误拦进展感知重复调用保护、解锁真实模型上下文窗口与 Provider 权威溢出、Windows 沙箱诚实执法披露与统一安全预设、通用系统提示词去矛盾与工具层运行时目录过滤）](2026-12-13-sota-wave3-harness-ergonomics-p0-overhaul.md)
 
 - [SOTA Harness 第二阶段按优先级递进重构方案（P0 推理思维链同轮/跨轮连续性与默认沙箱零出站网络锁死、P1 前缀缓存安全的水位线观察微压缩 + 双语法 Shell AST `execpolicy` + 子代理 Worktree 物理隔离、P2 跨文件增量 LSP 诊断与 Rollout 量化基准评分卡）](2026-12-13-sota-wave2-thinking-sandbox-microcompaction-ast-worktree-lsp-eval.md)

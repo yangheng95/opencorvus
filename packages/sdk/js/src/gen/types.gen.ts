@@ -6423,7 +6423,7 @@ export type ToolContextPruningReceipt = {
   providerID: string
   sourceMessageID: string
   timeCreated: number
-  version: 1
+  version: 1 | 2
 }
 
 export type ToolFailureCause = {

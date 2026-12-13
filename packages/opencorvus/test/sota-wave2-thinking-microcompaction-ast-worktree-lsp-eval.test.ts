@@ -503,10 +503,14 @@ describe("Wave-2 SOTA Harness Alignment (P0 Thinking & Sandbox Egress, P1 Micro-
         expect(findToolPart(skillPartID!).contextPruning).toBeUndefined()
         expect(findToolPart(recentTailPartC!).contextPruning).toBeUndefined()
 
-        // Projecting to ModelMessages crops the cold reads with ToolContextPruning.MARKER while preserving head & tail locator
+        expect(findToolPart(coldReadPartA!).contextPruning?.version).toBe(ToolContextPruning.CURRENT_VERSION)
+
+        // Projecting to ModelMessages crops the cold reads with a recoverable omission marker while preserving head & tail locator
         const projectedFirst = await Message.toModelMessages(latchedResult.messages, model)
         const serializedFirst = JSON.stringify(projectedFirst)
-        expect(serializedFirst).toContain(ToolContextPruning.MARKER.trim())
+        expect(serializedFirst).toContain(
+          `${Array.from(coldReadA).length - 2_000} of ${Array.from(coldReadA).length} characters omitted from this earlier tool result`,
+        )
         expect(serializedFirst).toContain("TAIL_A_OUTPUT_PATH")
         expect(serializedFirst).toContain("SKILL_SOP_CRITICAL_RULE_".repeat(20))
 

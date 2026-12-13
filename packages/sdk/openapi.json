@@ -22260,8 +22260,16 @@
             "type": "integer"
           },
           "version": {
-            "const": 1,
-            "type": "number"
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "number"
+              },
+              {
+                "const": 2,
+                "type": "number"
+              }
+            ]
           }
         },
         "required": [

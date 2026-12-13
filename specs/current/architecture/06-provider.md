@@ -217,6 +217,7 @@ Part metadata不改写，其他协议沿其普通文本交接合同，不增加�
 在跨越68%软水位（`SessionObservationMicroCompactor.TRIGGER_RATIO = 0.68`）且冷区可释放只读观察字符数达到阈值（`>= 6,000`字符）时，
 `src/session/observation-micro-compaction.ts` 执行**水位线锁存的观察微压缩（Watermark-Latched Observation Micro-Compaction）**：
 绝不在每步动态漂移裁剪位置，而是保护最近至少2个用户轮次与近期保留尾段，一次性在 `SessionEventLog` 追加一条不可变 `session_control`（`control_kind: "observation_micro_compaction"`）水位事实（不改写不可变的 `ToolPartOutcomeTable`），并在 `SessionLoop` 输入投影与 `Session.messages` 读取时确定性挂载 `ToolContextPruning.Receipt`（仅限工作区只读观察型工具，排除 `skill`/`mission_skill`/`todo`/`capability_search` 等活跃指令工具），使后续直至下次水位跨越前的所有步骤共享同一恒定新前缀。
+回执 `version` 决定标记字节：版本 1 回执按原标记 `[... tool result middle pruned ...]` 只读重放；新回执为版本 2，标记写明“省略字符数 / 原始字符数”并提示必要时重新调用原工具（对标 Anthropic `clear_tool_uses_20250919` 的明确清除占位），且仅在投影确实缩短结果时才锁存。
 若有效摘要保留的明确尾段仍使当前完整请求超预算，允许现有重复范围选择一次覆盖该摘要与
 尚未覆盖的整个尾段。旧控制恢复仍绑定原summary，
 新压力控制须在该checkpoint之后以规范Session事件seq产生；覆盖完成后不因同一旧尾段重放摘要。

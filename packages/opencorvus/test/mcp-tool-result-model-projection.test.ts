@@ -89,7 +89,7 @@ for (const is_error of [false, true]) {
         }, model)
         const projected = ToolContextPruning.project(output, {
           threshold_chars: pruned ? 64 : 512, head_chars: 0, tail_chars: 0,
-        })
+        }, 1)
         const encoded = await ProviderTransform.message(messages(projected.output), model, {})
         const actual = result(encoded)
         if (actual.type !== "content") throw Error("Expected the original typed rich content")
@@ -137,7 +137,7 @@ for (const is_error of [false, true]) {
         threshold_chars: 64,
         head_chars: 0,
         tail_chars: 0,
-      }).output
+      }, 1).output
       expect(prunedOutput).toEqual({
         type: is_error ? "error-text" : "text",
         value: ToolContextPruning.MARKER,

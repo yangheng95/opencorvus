@@ -1,0 +1,180 @@
+# Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）
+
+- **日期**：2026-12-13
+- **状态**：实施中（P1-1 已完成；P0-1 等待 Wave 4 提交同文件后实施；P0-2 待与 Wave 4 日历方案协调；P1-2/P2 待排期）
+- **关联规格与当前架构**：
+  - [SOTA Harness 第三阶段（Wave 3）](2026-12-13-sota-wave3-harness-ergonomics-p0-overhaul.md)
+  - [SOTA Harness 第四阶段（Wave 4，并行实施中）](2026-12-13-sota-wave4-streaming-reads-profiles-calendar-overhaul.md)
+  - [03 — 控制面与消息路由](../../current/architecture/03-control.md)
+  - [06 — LLM Provider 适配层](../../current/architecture/06-provider.md)
+
+---
+
+## 0. Recall
+
+### 0.1 用户原始要求
+
+1. 「相比于流行的 deepseek harness，codex 等等，当前 harness 的那些逻辑是奇怪的，不符合直觉的，需要改进的？」——已给出 10 项问题清单（见 §1）。
+2. 「根据优先级逐步推进，做方案要有依据和榜样」。
+
+### 0.2 验收指标
+
+- 每一项改动都有：本仓库代码证据（文件与行号）、外部榜样实现（可核对的源码或官方文档）、正向契约测试与真实运行路径验证。
+- 修复只针对真实根因，不新增 fallback（后备路径）、影子状态或模型/界面双路消息。
+- 与并行任务（Wave 3 已提交、Wave 4 实施中）不重复、不覆盖、不暂存对方未提交改动。
+
+### 0.3 硬约束（摘自 `AGENTS.md`）
+
+- 消息必须由真实参与者产生并完整可见；禁止隐藏消息、伪消息和模型/界面双路消息。
+- 每项能力只有一个当前实现和一个事实来源；替换时同步删除旧路径。
+- 不得用宿主端流程门教模型选择工具和流程。
+- 仅写正向契约测试；UI（User Interface，用户界面）不写自动化测试；持久数据格式演进须提供版本化迁移。
+- 只提交本任务文件；提交后按 upstream 合并再推送。
+
+### 0.4 外部榜样（已核对源码或官方文档）
+
+| 榜样 | 可核对事实 | 用于 |
+|---|---|---|
+| OpenAI Codex CLI `codex-rs/core/src/context/mod.rs` | 所有宿主注入的上下文（`environment_context`、`current_time_reminder`、`turn_aborted`、`token_budget_context`、hook 附加上下文等）都实现为 `ContextualUserFragment`，作为真实 `ResponseItem` 进入历史并写入 rollout（JSONL 会话记录）。 | P0-1、P0-2 |
+| Codex `context/contextual_user_message.rs` | 注释 “Older rollouts stored these harness warnings as user messages”：宿主警告（如 “apply_patch was requested via exec_command”）也是持久化历史条目，而非只发给模型的临时文本。 | P0-1 |
+| Codex `context/current_time_reminder.rs` | 当前时间是独立的 developer 角色上下文片段 `<current_time_reminder>It is YYYY-MM-DD HH:MM:SS UTC.</current_time_reminder>`，不冻结在系统提示里。 | P0-2 |
+| DeepSeek Harness（`deepseek-ai/deepseek-harness`，`npx @deepseek-ai/dsh`） | 基于 Cordis 插件内核；每次上下文注入、工具调用、推理步骤和系统提示都写入只追加会话日志，回放、分叉、恢复基于同一事件流。 | P0-1、P0-2 |
+| Anthropic Claude Code | `<system-reminder>` 以 user 内容或 tool_result 内容进入对话，并写入 `~/.claude/projects/**/<session>.jsonl` 只追加记录。 | P0-1、P0-2 |
+| Anthropic Context Editing `clear_tool_uses_20250919` / Claude Code microcompact | 旧工具结果整段替换为明确占位文本（如 `[Old tool result content cleared]`），告诉模型“这里曾有结果且已被移除”，保留工具输入。 | P1-1 |
+| 本仓库先例 `src/tool/read.ts:383,544` | `read` 把附带指令以 `<system-reminder>` 追加进持久化工具输出，UI 与模型看到同一份文本。 | P0-1 |
+
+### 0.5 已读资料
+
+- `AGENTS.md`；`specs/current/architecture/03-control.md:598`、`06-provider.md:129`。
+- Wave 3、Wave 4 规格全文；`2026-09-14` 提交 `53125b301`（`continued-user-input` 来源）；`36772e053` 等（`VERIFICATION_DISCIPLINE` 来源）。
+- 代码：`src/runtime/{agent-loop,tool-pipeline,turn-budget}.ts`、`src/session/{loop,processor,system,prompt-assembler,observation-micro-compaction,tool-context-pruning,context-budget,compaction}.ts`、`src/provider/transform.ts`、`src/tool/{read,bash}.ts`。
+- 测试：`test/session-repeated-tool-call-loop.test.ts`、`test/session-user-authority-projection.test.ts`、`test/kv-cache-prefix-architecture.test.ts`。
+
+### 0.6 全仓搜索结果
+
+- `stopWhen`：生产代码只有 `session/compaction.ts:666,1683` 传入 `isStepCount(1)`；主循环 `session/loop.ts:1062-1083` 不传。`runtime/tool-pipeline.ts:273` 在 `stopWhen` 为空时返回 `true`。
+- `advisories`：仅 `session/processor.ts:2096-2259` 与 `runtime/tool-pipeline.ts:291,374-396`。
+- `system-reminder`：`runtime/tool-pipeline.ts`（临时追加）、`provider/transform.ts:294,376`（只发给模型的易变块折叠）、`tool/read.ts:383,544`（持久化）。
+- `continued-user-input`：`runtime/agent-loop.ts:205-226,445`、`session/loop.ts:988`、`session/prompt-assembler.ts:14`、`test/session-user-authority-projection.test.ts`。
+- `runtime:calendar`：本规格起草时仅 `prompt-assembler.ts:16` 注册、无生产者；Wave 4 P1-2 正在为其增加生产者。
+
+### 0.7 并行任务协调
+
+- Wave 3（`0abbe9bba`）已交付“进展感知重复调用保护”，但其“向后续模型步附加 `<system-reminder>`”只在测试显式传入 `stopWhen` 的内联多步路径成立（见 P0-1 根因）。
+- Wave 4 正在修改 `session/processor.ts`、`runtime/tool-pipeline.ts`、`permission/invocation.ts` 与两份 `specs/**/README.md`，并已认领：流式只读工具提前派发（原清单 #4）、日历尾增量（原清单 #3）、按模型收敛编辑工具（原清单 #10）。
+- 本规格不重复上述三项；P0-1 须在 Wave 4 提交 `processor.ts`/`tool-pipeline.ts` 后再落地，避免同文件并发写入。
+
+---
+
+## 1. 原问题清单重新定级
+
+| 原编号 | 问题 | 处置 |
+|---|---|---|
+| #1 | 重复调用提醒到不了模型 | **本规格 P0-1** |
+| #2 | 易变运行时块只发给模型、不进历史 | **本规格 P0-2**（与 Wave 4 日历方案存在设计冲突，见 §3） |
+| #3 | 会话日期冻结 | Wave 4 P1-2 已认领；其“易变尾增量”实现方式属于 #2 的同类问题，在 P0-2 中统一收口 |
+| #4 | 流式结束后才执行工具 | Wave 4 P1-1 已认领 |
+| #5 | 重复调用硬熔断终止回合 | P2：Wave 3 已改为进展感知；剩余硬熔断属于成本兜底，待 P0-1 让提醒真正可见后再评估是否仍需要 |
+| #6 | 观察微压缩“砍中间”无恢复提示 | **本规格 P1-1** |
+| #7 | `capability_search` 揭示改变工具表 | P2：需先测量真实缓存命中损失 |
+| #8 | 要求 JSON schema 却不强制 | **本规格 P1-2** |
+| #9 | `VERIFICATION_DISCIPLINE` 夹带仓库规则 | **不改**：提交 `36772e053`（2026-09-20）至 `8cf60e69d`（2026-11-01）证明这是用户有意扩展到产品 agent 的规则 |
+| #10 | 三套编辑工具 | Wave 4 P1-3 已认领 |
+
+另：`continued-user-input` 提示来自 `53125b301`「preserve user authority in provider prompts」，属于用户权威模型的一部分，不按“宿主提示”直接删除；在 P0-2 中只改变其投递方式（持久化），不改变语义。
+
+---
+
+## 2. P0-1：重复调用提醒持久化进工具结果
+
+### 2.1 现象
+
+Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后续模型步附加 `<system-reminder>`。生产环境中模型从未收到该提醒，只有日志 `repeated identical tool call advisory`。
+
+### 2.2 直接触发点
+
+`session/processor.ts:2249-2261`：提醒只在 `buildFollowUpToolStepMessages` 中注入，而上一行 `isStopConditionMet(streamInput.stopWhen, …)` 在 `stopWhen` 为空时返回 `true` 并 `break`。
+
+### 2.3 数据流根因
+
+提醒被设计为“不改写持久化 `ToolPart`、只附加到同轮内存消息”。但主循环每一步都由 `AgentLoop.runTurnCycle` 从数据库重新读取消息（`session/loop.ts:1588`）并经 `Message.toModelProjection` 重建模型输入，处理器内联多步只在测试中被激活。提醒没有持久化，下一步重建时自然消失。即使内联路径被激活，也违反“模型/界面双路消息”约束：模型看到的文本在 UI 和历史中不存在。
+
+### 2.4 旧路径未根治的原因
+
+`test/session-repeated-tool-call-loop.test.ts:499` 直接给 `processor.process` 传 `stopWhen: stepCountIs(10)`，覆盖的是生产不走的路径；`:623-630` 还把“持久化 `ToolPart` 保留原始输出”写成断言。
+
+### 2.5 方案（榜样：Codex 宿主警告入历史、Claude Code tool_result 内 `<system-reminder>`、本仓库 `read.ts`）
+
+1. `session/processor.ts`：
+   - 完成路径：先用 `recordCompletion` 计算提醒，再把 `\n\n<system-reminder>\n{提醒}\n</system-reminder>` 追加到规范化输出文本后交给 `completeToolPart` 持久化。重复判定指纹仍基于工具原始输出计算，不受提醒文本影响。
+   - 失败路径：先用 `recordFailure` 计算提醒，再把同格式提醒追加到持久化 `failure.message`。
+   - `executeCollectedToolCalls` 的 `onCompleted` / `onError` 可返回实际持久化的输出或错误，使批次结果与持久化记录一致。
+2. `runtime/tool-pipeline.ts`：删除 `buildFollowUpToolStepMessages` 的 `advisories` 参数与两处临时拼接，只保留一个事实来源（持久化工具结果）。
+3. 抽一个小函数 `appendSystemReminder(text, reminder)`，`read.ts` 已有的两处同格式拼接不在本次范围内改动。
+4. 架构文档 `03-control.md:598`：把“向后续模型步附加非破坏性 `<system-reminder>`，不改写持久化 `ToolPart` 原件”改为“提醒追加进持久化工具结果，UI 与模型看到同一份文本”。
+
+### 2.6 影响面
+
+- 公共契约：`ToolPart.state.output` / `failure.message` 在出现提醒时多一段 `<system-reminder>`，格式与 `read.ts` 一致，无 schema 变化，无需迁移。
+- UI：工具结果卡片会显示提醒文本，与 `read` 附带指令的现有呈现一致。
+- 缓存：提醒写在当前步最后一条工具结果里，属于只追加内容，不改写历史前缀。
+- 重复判定：`resultKey` 仍基于原始输出，不会因为提醒文本而误判“有进展”。
+
+### 2.7 测试与验收
+
+- 修改 `test/session-repeated-tool-call-loop.test.ts`：去掉 `stopWhen` 依赖，断言（a）持久化 `ToolPart` 输出包含提醒；（b）由持久化消息经 `Message.toModelProjection` 生成的下一步模型输入包含同一提醒；（c）结果有进展时持久化输出与原始输出完全一致。
+- 运行 `session-repeated-tool-call-loop`、`sota-wave3-harness-ergonomics-p0`、`harness-p0-p1-modernization`、`kv-cache-prefix-architecture` 相关测试与 `typecheck`、`check:module-topology`、`check:dead-code`。
+
+---
+
+## 3. P0-2：易变运行时块持久化（设计，待协调后实施）
+
+### 3.1 现状
+
+`provider/transform.ts:360-390` 把 `continued-user-input`、`max-steps`、`runtime:skills-delta`、`runtime:orchestrator-*`（以及 Wave 4 新增的 `runtime:calendar`）在发送前临时移到对话尾部：支持尾部 system 的 Provider 用尾部 system 消息，其余 Provider 折叠进最后一条 user 或 tool_result 的 `<system-reminder>`。两种方式都“零数据库写入”。
+
+### 3.2 问题
+
+- 违反 `AGENTS.md`“禁止隐藏消息、模型/界面双路消息”：模型这一步看到的文本，在历史、UI、压缩输入里都不存在，下一步也消失。
+- 被折叠的尾消息下一步不再带提醒，字节内容变化，该消息处的前缀缓存失效（每步损失一条消息的缓存）。
+
+### 3.3 目标设计（榜样：Codex `ContextualUserFragment`、DeepSeek Harness 只追加日志、Claude Code `<system-reminder>` 入 JSONL）
+
+- 引入“运行时上下文片段”作为持久化事实：由真实参与者（runtime / orchestrator）在其内容发生变化时追加一条，只追加不改写，UI 可见（可折叠），压缩时作为普通历史处理。
+- 只在内容变化时写入（对应 Codex `EnvironmentContext::diff`），避免每步写入同样内容。
+- 日历：会话首次写入完整日期；本地日期变化时追加一条新的日期片段（对应 Codex `CurrentTimeReminder`），不再依赖进程内 `Map` 冻结。
+
+### 3.4 需要决策的冲突
+
+Wave 4 P1-2 正在为 `runtime:calendar` 增加“只发给模型的尾增量”实现，与本节目标设计相反。实施 P0-2 前需要用户确认采用哪一种；在确认前本规格不改动 `transform.ts` 与日历相关代码。
+
+---
+
+## 4. P1-1：观察微压缩改为可恢复的明确标记
+
+- 现状：`session/tool-context-pruning.ts:6` 标记为 `[... tool result middle pruned ...]`，对 `read` 结果保留开头 1200、结尾 800 字符，不说明删了多少、如何恢复。
+- 榜样：Anthropic `clear_tool_uses_20250919` 与 Claude Code microcompact 用明确占位文本说明“结果已被清除”；Codex 截断工具输出时标注省略量。
+- 方案：新增回执版本 2，标记写明原始字符数、省略字符数和“如需完整内容请重新调用原工具”；版本 1 回执继续按原字节重放（保证已发送前缀不变），新回执使用版本 2。
+- 测试：回执版本 1 重放字节不变；版本 2 标记包含省略量与恢复说明。
+
+## 5. P1-2：请求 JSON schema 时强制结构化输出
+
+- 现状：`runtime/turn-budget.ts:22-23` 描述为 “when it is useful”，`structuredOutputToolChoice` 恒返回 `undefined`。
+- 榜样：Codex `output_schema` 走 Provider 原生结构化输出；Anthropic/OpenAI 工具调用支持指定 `tool_choice`。
+- 方案：保持工具表不变（不破坏缓存），在模型给出最终回答而未调用 `StructuredOutput` 时，用 `tool_choice` 指定 `StructuredOutput` 继续一步；描述改为“必须调用”。先核对各 Provider 适配层对指定工具的支持后再实施。
+
+## 6. P2（待测量后排期）
+
+- #5 硬熔断：P0-1 让提醒真正可见后，统计硬熔断触发率，再决定是否只保留成本上限。
+- #7 工具表变化：用 `prompt-composition` 指纹统计揭示前后的缓存命中损失，再决定是否采用服务端延迟加载（如 Anthropic `defer_loading`）。
+
+---
+
+## 7. 实施记录
+
+- 2026-12-13：完成证据收集与本规格；P0-1 等待 Wave 4 提交 `processor.ts` / `tool-pipeline.ts` 后实施。
+- 2026-12-13：P1-1 完成（因 P0-1 所需文件被 Wave 4 占用，先行实施不冲突的 P1-1）。
+  - 代码：`src/session/tool-context-pruning.ts` 新增 `CURRENT_VERSION = 2`、`marker(version, omitted, total)`、`projectedChars`，`project` 显式接收回执版本；回执 `version` 改为 `1 | 2`，校验改为按版本计算 `charsAfter` 并要求投影确实缩短；`src/session/observation-micro-compaction.ts` 新回执写版本 2 且只锁存能缩短的结果；`src/session/message.ts` 按回执版本投影。
+  - 公共契约：重新生成 `packages/sdk/openapi.json` 与 `packages/sdk/js/src/gen/types.gen.ts`，差异仅为 `ToolContextPruningReceipt.version: 1 | 2`；版本 1 已有回执继续按原字节重放，无需数据迁移。
+  - 验证：`test/session/tool-context-pruning.test.ts` 12/12（新增版本 2 标记、计数与回执解析正向用例；既有用例显式固定版本 1 重放）、`test/mcp-tool-result-model-projection.test.ts` 15/15、`test/sota-wave2-thinking-microcompaction-ast-worktree-lsp-eval.test.ts` 7/7（真实水位锁存后投影包含“省略量 / 原始量”标记）；`packages/opencorvus` `tsc --noEmit` 0 错误；`docs:check`、`check:architecture-index` 通过。三个测试文件需分别运行：同进程合并运行会触发测试夹具的 `Bus process settlement is already in progress`，与本改动无关。
+  - 架构文档：`specs/current/architecture/06-provider.md` 微压缩段补充回执版本与标记契约。

@@ -1530,7 +1530,11 @@ export namespace Message {
         const part = toolSources.get(sourceKey(result.toolName, result.toolCallId))?.shift()
         if (!part) throw new HostProcessingFaultError(`Tool result ${result.toolName}/${result.toolCallId} has no source Part`)
         if (part.contextPruning) {
-          const projection = ToolContextPruning.project(result.output, part.contextPruning.policy)
+          const projection = ToolContextPruning.project(
+            result.output,
+            part.contextPruning.policy,
+            part.contextPruning.version,
+          )
           result.output = projection.output
         }
         toolResults.set(part.id, { part, result })

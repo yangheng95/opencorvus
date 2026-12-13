@@ -43,7 +43,7 @@ const model = {
 for (const length of [0, 1, 8192]) {
   test(`replay policy preserves the complete ${length}-code-point result at or under threshold`, () => {
     const output = { type: "text" as const, value: "🙂".repeat(length) }
-    expect(ToolContextPruning.project(output, defaultReplayPolicy)).toEqual({
+    expect(ToolContextPruning.project(output, defaultReplayPolicy, 1)).toEqual({
       output,
       charsBefore: length,
       charsAfter: length,
@@ -54,7 +54,7 @@ for (const length of [0, 1, 8192]) {
 for (const type of ["text", "error-text"] as const) {
   test(`${type} retains Unicode head and tail with one explicit middle marker`, () => {
     const output = { type, value: text, providerOptions: { test: { marker: "original" } } }
-    expect(ToolContextPruning.project(output, policy)).toEqual({
+    expect(ToolContextPruning.project(output, policy, 1)).toEqual({
       output: { ...output, value: expected },
       charsBefore: 100,
       charsAfter: 55,
@@ -68,7 +68,7 @@ test("one shared text budget preserves binary block identity and original block 
     type: "content",
     value: [{ type: "text", text: "甲🙂".repeat(25) }, media, { type: "text", text: "AB".repeat(25) }],
   }
-  const projected = ToolContextPruning.project(output, policy)
+  const projected = ToolContextPruning.project(output, policy, 1)
   expect(projected).toEqual({
     output: {
       type: "content",
@@ -87,8 +87,38 @@ test("one shared text budget preserves binary block identity and original block 
 
 test("zero head and tail retain the explicit compression marker", () => {
   expect(
-    ToolContextPruning.project({ type: "text", value: text }, { threshold_chars: 64, head_chars: 0, tail_chars: 0 }),
+    ToolContextPruning.project({ type: "text", value: text }, { threshold_chars: 64, head_chars: 0, tail_chars: 0 }, 1),
   ).toEqual({ output: { type: "text", value: ToolContextPruning.MARKER }, charsBefore: 100, charsAfter: 39 })
+})
+
+test("current receipts state the omitted size and how to recover it", () => {
+  const largePolicy: ToolContextPruning.Policy = { threshold_chars: 400, head_chars: 8, tail_chars: 8 }
+  const value = "H".repeat(8) + "m".repeat(984) + "T".repeat(8)
+  const marker = ToolContextPruning.marker(ToolContextPruning.CURRENT_VERSION, 984, 1_000)
+  const projected = ToolContextPruning.project({ type: "text", value }, largePolicy, ToolContextPruning.CURRENT_VERSION)
+  expect(marker).toBe(
+    "\n\n[... 984 of 1000 characters omitted from this earlier tool result to save context. " +
+      "Call the tool again, narrowing the range when possible, if the omitted content is needed. ...]\n\n",
+  )
+  expect(projected).toEqual({
+    output: { type: "text", value: "H".repeat(8) + marker + "T".repeat(8) },
+    charsBefore: 1_000,
+    charsAfter: 16 + marker.length,
+  })
+  expect(
+    ToolContextPruning.Receipt.parse({
+      version: ToolContextPruning.CURRENT_VERSION,
+      actor: "orchestrator",
+      policy: largePolicy,
+      providerID: "test",
+      modelID: "context-pruning",
+      charsBefore: 1_000,
+      charsAfter: projected.charsAfter,
+      timeCreated: 1,
+      sourceMessageID: "msg_source",
+      promptGeneration: "prt_generation",
+    }),
+  ).toMatchObject({ version: 2, charsAfter: projected.charsAfter })
 })
 
 test("an omitted middle text block is represented by the shared marker between retained rich blocks", () => {
@@ -104,7 +134,7 @@ test("an omitted middle text block is represented by the shared marker between r
       { type: "text", text: "TAIL".repeat(5) },
     ],
   }
-  expect(ToolContextPruning.project(output, policy)).toEqual({
+  expect(ToolContextPruning.project(output, policy, 1)).toEqual({
     output: {
       type: "content",
       value: [
@@ -121,7 +151,7 @@ test("an omitted middle text block is represented by the shared marker between r
 
 test("structured JSON remains a complete typed result", () => {
   const output: ToolResultOutput = { type: "json", value: { original: text } }
-  expect(ToolContextPruning.project(output, policy)).toEqual({ output, charsBefore: 0, charsAfter: 0 })
+  expect(ToolContextPruning.project(output, policy, 1)).toEqual({ output, charsBefore: 0, charsAfter: 0 })
 })
 
 test("policy schema reports the exact text-budget constraint", () => {

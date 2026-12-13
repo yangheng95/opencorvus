@@ -233,8 +233,6 @@ export namespace SessionObservationMicroCompactor {
       })
 
       if (protectedTailStart > 0) {
-        const charsAfter =
-          policy.head_chars + Array.from(ToolContextPruning.MARKER).length + policy.tail_chars
         const now = Date.now()
         const promptGeneration = input.promptGeneration ?? Identifier.ascending("part")
         const candidateReceipts = new Map<string, ToolContextPruning.Receipt>()
@@ -253,9 +251,15 @@ export namespace SessionObservationMicroCompactor {
 
             const charsBefore = Array.from(part.state.output).length
             if (charsBefore <= policy.threshold_chars) continue
+            const charsAfter = ToolContextPruning.projectedChars(
+              policy,
+              charsBefore,
+              ToolContextPruning.CURRENT_VERSION,
+            )
+            if (charsAfter >= charsBefore) continue
 
             const receipt = ToolContextPruning.Receipt.parse({
-              version: 1,
+              version: ToolContextPruning.CURRENT_VERSION,
               actor: "orchestrator",
               policy,
               providerID: input.model.providerID,
