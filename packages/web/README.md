@@ -21,7 +21,7 @@ bun run --cwd packages/web check
 
 Do not recreate the retired `docs/product/**` tree; public product docs use this package as the single source.
 
-The compiled PoC paper is a self-contained static asset at `public/papers/opencorvus-poc.pdf`. Its localized blog research entry uses `OcResearchPaper.astro` and is explicitly marked as work in progress. No LaTeX source or source-branch fetch is part of the website build.
+The self-authored interactive systems overview lives as a self-contained static asset bundle under `public/papers/self-authored-paper/` (HTML reader, synchronized PDF, and review register). Its localized blog overview entry uses `OcResearchPaper.astro`. No LaTeX source or source-branch fetch is part of the website build.
 
 ## Product story
 

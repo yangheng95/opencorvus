@@ -138,7 +138,7 @@ test("PDF and image readers return exact encoded preview bytes in both file scop
   await using project = await memoryProject("file-reader-media")
   await configure(project.path, "Encoded preview inputs\n")
   const inputs = [
-    ["source.PDF", "../../../web/public/papers/opencorvus-poc.pdf", "application/pdf"],
+    ["source.PDF", "../../../web/public/papers/self-authored-paper/opencorvus-systems-paper.pdf", "application/pdf"],
     ["source.png", "../../../overlay/src-tauri/icons/128x128@2x.png", "image/png"],
   ] as const
   for (const [filename, repositoryPath, mimeType] of inputs) {

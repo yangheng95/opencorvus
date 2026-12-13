@@ -9,45 +9,32 @@ const systemsHtmlHref = `${publicBase}/papers/self-authored-paper/`
 const systemsPdfHref = `${publicBase}/papers/self-authored-paper/opencorvus-systems-paper.pdf`
 const reviewHref = `${publicBase}/papers/self-authored-paper/review-register.md`
 const storyHref = publicPath(locale, "/blog/self-authored-paper/")
-const pocPaperHref = `${publicBase}/papers/opencorvus-poc.pdf`
 
 const copy = zh
   ? {
-      eyebrow: "交互式自述系统论文 · Camera-Ready v2",
+      eyebrow: "系统介绍 · 交互式自述白皮书",
       systemsDesc:
-        "由 OpenCorvus（openai/gpt-6.2-sol）以一份严格规范驱动全链路闭环：锚定主仓 ae772b1d5af8 自述撰写、经 8 角色 Academic Paper Review 独立同行审稿（0 CRITICAL / 8 MAJOR / 5 MINOR），并在单次 52 分 55 秒修订中一次性解决全部 13 项意见，交付内置 9,061 条可检索主张账本的交互式 HTML 论文与 19 页出版级 LaTeX PDF。",
+        "这份由 OpenCorvus（openai/gpt-6.2-sol）以单一规格书驱动生成的交互式技术报告，可作为系统全景介绍阅读：锚定主仓 ae772b1d5af8 完整梳理架构不变量、控制面、多专家编排与四层实证边界，经 8 角色 Academic Paper Review 独立审校并一次性解决全部 13 项意见，提供内置 9,061 条可检索主张账本的交互式 HTML 与 19 页 LaTeX PDF。",
       systemsMeta: "6.39 MB 零依赖交互式 HTML（9,061 条可溯源主张）· 19 页英文 PDF · 2026 年 12 月 8 日",
-      readHtml: "在线交互阅读论文（HTML）",
-      readPdf: "打开 19 页 LaTeX 论文（PDF）",
+      readHtml: "在线交互阅读（HTML）",
+      readPdf: "打开 19 页 PDF 介绍",
       readStory: "阅读工程故事博客",
-      readReview: "8 角色审稿台账",
-      pocEyebrow: "早期概念验证工作稿（历史归档）",
-      pocDescription:
-        "早期关于可复用专家组织、领域专业化与经验驱动更新的概念验证工作稿，包含初步 AutomationBench 结果。",
-      pocMetadata: "英文 PDF · 16 页 · 2026 年 9 月 11 日",
-      pocRead: "阅读早期 PoC 论文（PDF）",
-      newTab: "在新标签页打开",
+      readReview: "8 角色审校台账",
     }
   : {
-      eyebrow: "Interactive Self-Authored Systems Paper · Camera-Ready v2",
+      eyebrow: "Systems Overview · Self-Authored Technical Introduction",
       systemsDesc:
-        "Driven end-to-end from one specification on OpenCorvus (openai/gpt-6.2-sol) against pinned commit ae772b1d5af8: self-authored, independently audited by the 8-role Academic Paper Review squad (0 CRITICAL / 8 MAJOR / 5 MINOR), and sealed after resolving all 13/13 findings in a single 52m 55s revision pass—delivering an interactive web paper with a searchable 9,061-claim ledger alongside a 19-page LaTeX PDF.",
+        "Generated end-to-end from one specification on OpenCorvus (openai/gpt-6.2-sol) against pinned commit ae772b1d5af8, this interactive technical report serves as an architectural introduction to OpenCorvus: covering single-source invariants, durable task control, expert squad composition, and bounded empirical results—audited by the 8-role Academic Paper Review squad with all 13/13 findings resolved into a searchable 9,061-claim web edition and a 19-page LaTeX PDF.",
       systemsMeta: "6.39 MB zero-dependency interactive HTML (9,061 traceable claims) · 19-page English PDF · 8 December 2026",
-      readHtml: "Read Interactive Paper (HTML)",
-      readPdf: "Open 19-Page LaTeX PDF",
+      readHtml: "Read Interactive Overview (HTML)",
+      readPdf: "Open 19-Page PDF",
       readStory: "Read the engineering story",
-      readReview: "8-Role Peer-Review Register",
-      pocEyebrow: "Earlier Proof-of-Concept Working Paper (Archive)",
-      pocDescription:
-        "An earlier proof-of-concept working paper on reusable expert organizations, domain specialization, and experience-driven updates with preliminary AutomationBench results.",
-      pocMetadata: "English PDF · 16 pages · 11 September 2026",
-      pocRead: "Read earlier PoC paper (PDF)",
-      newTab: "Opens in a new tab",
+      readReview: "8-Role Review Register",
     }
 ---
 
 <section class="oc-section-tight oc-anchor" id="research" aria-labelledby="research-title">
-  <div class="oc-container oc-paper-stack">
+  <div class="oc-container">
     <div class="oc-card oc-paper oc-paper--featured">
       <div class="oc-paper-summary">
         <p class="oc-eyebrow oc-paper-kicker">{copy.eyebrow}</p>
@@ -72,7 +59,7 @@ const copy = zh
       <a class="oc-paper-preview" href={systemsHtmlHref} target="_blank" rel="noopener">
         <img
           src={`${publicBase}/media/showcase/case-self-paper-html-hero-v2.png`}
-          alt={zh ? "6.39 MB 零外部依赖 Distill 风格交互式系统论文首页与可点击主张溯源芯片" : "Interactive 6.39 MB zero-dependency Distill-style web paper with clickable claim-ledger chips"}
+          alt={zh ? "6.39 MB 零外部依赖 Distill 风格交互式系统介绍首页与可点击主张溯源芯片" : "Interactive 6.39 MB zero-dependency Distill-style systems overview with clickable claim-ledger chips"}
           width="1440"
           height="900"
           loading="eager"
@@ -80,45 +67,19 @@ const copy = zh
         />
       </a>
     </div>
-
-    <div class="oc-card oc-paper">
-      <div class="oc-paper-summary">
-        <p class="oc-eyebrow">{copy.pocEyebrow}</p>
-        <h3 class="oc-paper-subtitle" lang="en">
-          OpenCorvus: Evolving Expert Organizations for Professional Work
-        </h3>
-        <p class="oc-text-body oc-text-description">{copy.pocDescription}</p>
-      </div>
-      <div class="oc-paper-access">
-        <p class="oc-paper-status">PoC Archive <span aria-hidden="true">·</span> Sep 2026</p>
-        <p class="oc-text-xs oc-text-secondary">{copy.pocMetadata}</p>
-        <a class="oc-btn oc-btn-secondary oc-btn-m" href={pocPaperHref} type="application/pdf" target="_blank" rel="noopener">
-          {copy.pocRead}
-          <span aria-hidden="true">↗</span>
-        </a>
-        <p class="oc-text-xs oc-text-description">{copy.newTab}</p>
-      </div>
-    </div>
   </div>
 </section>
 
 <style>
-  .oc-paper-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--oc-space-5);
-  }
-
   .oc-paper {
     display: grid;
-    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     align-items: center;
     gap: var(--oc-space-7);
     padding: var(--oc-space-7);
   }
 
   .oc-paper--featured {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     background: color-mix(in srgb, #f5f1e8 82%, var(--oc-color-bg-surface-raised));
     border-color: color-mix(in srgb, #c85a32 24%, var(--oc-color-border-default));
   }
@@ -136,8 +97,7 @@ const copy = zh
     color: #f08a62;
   }
 
-  .oc-paper-summary,
-  .oc-paper-access {
+  .oc-paper-summary {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -175,33 +135,8 @@ const copy = zh
     letter-spacing: -0.025em;
   }
 
-  .oc-paper-subtitle {
-    font-family: var(--oc-font-display);
-    font-size: clamp(20px, 1.9vw, 24px);
-    font-weight: 600;
-    line-height: 1.35;
-    letter-spacing: -0.02em;
-    margin: 0;
-  }
-
-  .oc-paper-status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--oc-space-2);
-    padding: var(--oc-space-2) var(--oc-space-3);
-    border: 1px solid var(--oc-color-border-subtle);
-    border-radius: var(--oc-radius-sm);
-    background: var(--oc-color-bg-surface-5);
-    color: var(--oc-color-text-primary);
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.6;
-  }
-
   @media (max-width: 820px) {
-    .oc-paper,
-    .oc-paper--featured {
+    .oc-paper {
       grid-template-columns: minmax(0, 1fr);
       padding: var(--oc-space-5);
       gap: var(--oc-space-5);

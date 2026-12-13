@@ -30,7 +30,7 @@
   <a href="https://opencorvus.com/start/quickstart/">Quickstart</a> ·
   <a href="https://opencorvus.com/market/">122 Expert Squads</a> ·
   <a href="https://opencorvus.com/demos/meridian-quant/">Live Quant Terminal</a> ·
-  <a href="https://opencorvus.com/papers/self-authored-paper/">Systems Paper</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/">Systems Overview</a> ·
   <a href="https://opencorvus.com/games/obsidian-bastion/">Play Obsidian Bastion</a>
 </p>
 
@@ -134,7 +134,7 @@ bun packages/opencorvus/src/index.ts serve
 ## Further Reading
 
 - **Architecture & Mechanisms:** [The Long-Horizon Harness](https://opencorvus.com/blog/long-horizon/) · [Coordinating Multi-Squad Workflows](https://opencorvus.com/blog/squad-composition/) · [User-Accepted Squad Evolution](https://opencorvus.com/blog/squad-evolution/)
-- **Benchmarks & Research:** [AutomationBench Evaluation](https://opencorvus.com/blog/automationbench/) · [Systems Paper Overview](https://opencorvus.com/blog/research/)
+- **Benchmarks & Overview:** [AutomationBench Evaluation](https://opencorvus.com/blog/automationbench/) · [Systems Overview](https://opencorvus.com/blog/research/)
 - **Operations:** [Deployment & Chat Channel Integrations](https://opencorvus.com/blog/deployment-and-integrations/) · [Choosing & Honest Boundaries](https://opencorvus.com/blog/choosing-and-boundaries/)
 - **Community:** [Documentation](https://opencorvus.com/start/quickstart/) · [Contributing](./CONTRIBUTING.md) · [Issues](https://github.com/yangheng95/opencorvus/issues)
 

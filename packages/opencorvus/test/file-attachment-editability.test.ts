@@ -50,7 +50,7 @@ test("same-name attachments expose their original names with each exact text bod
 
 test.each([
   ["研究图（终版）.png", "image/png", "../../overlay/src-tauri/icons/128x128@2x.png"],
-  ["研究报告（终版）.pdf", "application/pdf", "../../web/public/papers/opencorvus-poc.pdf"],
+  ["研究报告（终版）.pdf", "application/pdf", "../../web/public/papers/self-authored-paper/opencorvus-systems-paper.pdf"],
 ])("encoded attachment content retains %s and exact preview bytes", async (displayName, mimeType, source) => {
   await using project = await memoryProject("attachment-media-" + mimeType)
   await Instance.provide({ directory: project.path, fn: async () => {

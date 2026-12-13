@@ -30,7 +30,7 @@
   <a href="https://opencorvus.com/zh-cn/start/quickstart/">快速开始</a> ·
   <a href="https://opencorvus.com/zh-cn/market/">122 支签名专家团</a> ·
   <a href="https://opencorvus.com/demos/meridian-quant/">在线量化回测终端</a> ·
-  <a href="https://opencorvus.com/papers/self-authored-paper/">交互式系统论文</a> ·
+  <a href="https://opencorvus.com/papers/self-authored-paper/">交互式系统介绍</a> ·
   <a href="https://opencorvus.com/games/obsidian-bastion/">在线试玩《黑曜防线》</a>
 </p>
 
@@ -134,7 +134,7 @@ bun packages/opencorvus/src/index.ts serve
 ## 深入阅读
 
 - **架构与机制：** [长程 Harness 核心机制](https://opencorvus.com/zh-cn/blog/long-horizon/) · [多专家团如何接力协作](https://opencorvus.com/zh-cn/blog/squad-composition/) · [经你确认的专家团演进修订](https://opencorvus.com/zh-cn/blog/squad-evolution/)
-- **基准与研究：** [AutomationBench 评测](https://opencorvus.com/zh-cn/blog/automationbench/) · [自述系统论文导读](https://opencorvus.com/zh-cn/blog/research/)
+- **基准与系统介绍：** [AutomationBench 评测](https://opencorvus.com/zh-cn/blog/automationbench/) · [OpenCorvus 系统介绍](https://opencorvus.com/zh-cn/blog/research/)
 - **部署与实践：** [私有化部署与聊天渠道集成](https://opencorvus.com/zh-cn/blog/deployment-and-integrations/) · [选型建议与能力边界](https://opencorvus.com/zh-cn/blog/choosing-and-boundaries/)
 - **社区与支持：** [官方文档](https://opencorvus.com/zh-cn/start/quickstart/) · [贡献指南](./CONTRIBUTING.md) · [问题反馈](https://github.com/yangheng95/opencorvus/issues)
 

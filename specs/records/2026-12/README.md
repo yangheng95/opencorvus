@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [移除早期 2026-09 概念验证论文并将自述系统论文定位为系统介绍方案](2026-12-14-retire-poc-paper-and-reframe-systems-overview.md)
+
 - [Legacy 代码清理与架构减法实施方案（修复 `check:dead-code`、清理孤立 i18n 键、剥离 `browser-mcp-node` 遗留外壳与淘汰 `node-screenshots`）](2026-12-13-legacy-code-cleanup-and-subtraction.md)
 
 - [新一代 Browser Use 与 Computer Use 架构调查与设计方案（摆脱 Legacy MCP 自环与 45 工具上下文税，升级为 ExtensionHost 原生能力、ARIA Ref 增量快照与 Window/UIA 后台优先控制）](2026-12-13-next-gen-browser-and-computer-use-architecture.md)
