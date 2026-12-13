@@ -15,6 +15,7 @@ import { Checkbox } from "./ui/Checkbox"
 import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
 import { TextField } from "./ui/TextField"
+import { DocumentMatchButtons, handleDocumentFindKey } from "./DocumentFind"
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker
 
@@ -768,26 +769,10 @@ export function PdfPreview(props: {
     >
       <div class={["msg-artifact-file__pdf-preview", props.class].filter(Boolean).join(" ")}
         data-finding={findOpen() && findQuery() ? true : undefined}
-        onKeyDown={(event) => {
-          if (event.defaultPrevented || event.isComposing) return
-          if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
-            event.preventDefault()
-            event.stopPropagation()
-            openFind()
-          } else if (!event.altKey && (
-            (event.key === "F3" && !event.ctrlKey && !event.metaKey) ||
-            ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "g")
-          )) {
-            event.preventDefault()
-            event.stopPropagation()
-            if (findQuery()) find(findQuery(), true, event.shiftKey)
-            else openFind()
-          } else if (event.key === "Escape" && findOpen()) {
-            event.preventDefault()
-            event.stopPropagation()
-            closeFind()
-          }
-        }}>
+        onKeyDown={(event) => handleDocumentFindKey(event, {
+          input: findInput, opened: findOpen(), query: findQuery(), open: openFind, close: closeFind,
+          step: (previous) => find(findQuery(), true, previous),
+        })}>
         <style>{`
           ::highlight(${highlightID}) { background-color: var(--pdf-find-match); color: transparent; }
           ::highlight(${selectedHighlightID}) { background-color: var(--pdf-find-current); color: transparent; }
@@ -949,13 +934,7 @@ export function PdfPreview(props: {
               <TextField.Root size="sm" variant="search" class="msg-artifact-file__find-input">
                 <TextField.Input ref={findInput} value={findQuery()} aria-label={t("artifact.file.find_query")}
                   placeholder={t("artifact.file.find_query")} aria-describedby={findStatusID}
-                  onInput={event => find(event.currentTarget.value)}
-                  onKeyDown={event => {
-                    if (event.isComposing || event.key !== "Enter") return
-                    event.preventDefault()
-                    event.stopPropagation()
-                    find(findQuery(), true, event.shiftKey)
-                  }} />
+                  onInput={event => find(event.currentTarget.value)} />
               </TextField.Root>
               <Checkbox checked={findCaseSensitive()} onChange={value => {
                 setFindCaseSensitive(value)
@@ -971,14 +950,7 @@ export function PdfPreview(props: {
               }}>{t("artifact.file.find_match_diacritics")}</Checkbox>
               <div class="msg-artifact-file__find-actions">
                 <span id={findStatusID} role="status" aria-live="polite">{findStatus()}</span>
-                <PdfAction icon="chevron-up" label={t("artifact.file.find_previous")} disabled={!findQuery()}
-                  title={`${t("artifact.file.find_previous")} (Shift+F3, Ctrl/Cmd+Shift+G)`}
-                  aria-keyshortcuts="Shift+F3 Control+Shift+g Meta+Shift+g"
-                  onClick={() => find(findQuery(), true, true)} />
-                <PdfAction icon="chevron-down" label={t("artifact.file.find_next")} disabled={!findQuery()}
-                  title={`${t("artifact.file.find_next")} (F3, Ctrl/Cmd+G)`}
-                  aria-keyshortcuts="F3 Control+g Meta+g"
-                  onClick={() => find(findQuery(), true)} />
+                <DocumentMatchButtons disabled={!findQuery()} step={(previous) => find(findQuery(), true, previous)} />
                 <PdfAction icon="close" label={t("artifact.file.find_close")} onClick={closeFind} />
               </div>
             </div>

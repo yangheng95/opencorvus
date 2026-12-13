@@ -9,6 +9,7 @@ import { localeTag, t } from "../utils/i18n"
 import type { OfficeFormat } from "../utils/office-file"
 import { readSelectedCell, SpreadsheetCellBar } from "./SpreadsheetCellBar"
 import { SlideOverview } from "./SlideOverview"
+import { DocumentMatchButtons, handleDocumentFindKey } from "./DocumentFind"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
@@ -277,11 +278,11 @@ export function OfficePreview(props: {
     }, 180)
     onCleanup(() => clearTimeout(timer))
   })
-  const nextMatch = async (direction: 1 | -1) => {
+  const nextMatch = async (previous: boolean) => {
     if (!viewer || !result()?.total) return
     const revision = searchRevision
     try {
-      const match = await (direction > 0 ? viewer.findNext() : viewer.findPrev())
+      const match = await (previous ? viewer.findPrev() : viewer.findNext())
       if (match && revision === searchRevision) {
         if ("page" in match.location) setIndex(match.location.page)
         setResult((r) => r && { ...r, current: match.matchIndex + 1 })
@@ -292,15 +293,12 @@ export function OfficePreview(props: {
   }
   return (
     <section class="office-preview" data-format={props.source.format} aria-label={props.name} onKeyDown={(event) => {
-      if (ready() && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
-        event.preventDefault()
-        event.stopPropagation()
-        openSearch()
-      } else if (finding() && event.key === "Escape") {
-        event.preventDefault()
-        event.stopPropagation()
-        closeSearch()
-      } else if (deck() && ready() && !(event.target instanceof HTMLInputElement) &&
+      if (!ready() || error() || event.defaultPrevented || event.isComposing) return
+      if (handleDocumentFindKey(event, {
+        input: search, opened: finding(), query: query().trim(), open: openSearch, close: closeSearch, step: nextMatch,
+      })) return
+      if (deck() && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+        !(event.target instanceof HTMLInputElement) &&
         ["ArrowRight", "ArrowLeft", "PageDown", "PageUp"].includes(event.key)) {
         event.preventDefault()
         event.stopPropagation()
@@ -350,14 +348,12 @@ export function OfficePreview(props: {
         <Show when={finding()}>
           <div class="office-preview__toolbar" role="search">
             <input ref={search} type="search" value={query()} placeholder={t("artifact.file.find")}
-              aria-label={t("artifact.file.find")} onInput={(e) => setQuery(e.currentTarget.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") void nextMatch(e.shiftKey ? -1 : 1) }} />
+              aria-label={t("artifact.file.find")} onInput={(e) => setQuery(e.currentTarget.value)} />
             <span role="status">{findFailed() ? t("artifact.file.find_failed") : !query().trim() ? "" :
               !result() ? t("artifact.file.find_pending") : result()!.total ?
                 t("artifact.file.find_count", result()!) : t("artifact.file.find_empty")}</span>
             <div class="office-preview__group">
-              {action("chevron-up", t("artifact.file.find_previous"), () => void nextMatch(-1), !result()?.total)}
-              {action("chevron-down", t("artifact.file.find_next"), () => void nextMatch(1), !result()?.total)}
+              <DocumentMatchButtons disabled={!result()?.total} step={nextMatch} />
               {action("close", t("artifact.file.find_close"), closeSearch)}
             </div>
           </div>
