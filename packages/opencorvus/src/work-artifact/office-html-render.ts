@@ -53,6 +53,32 @@ completed('modules-loaded');
     await page.evaluate(async () => { await document.fonts.ready; });
     completed('content-loaded');
     await page.addStyleTag({ content: '* { animation: none !important; transition: none !important; } .page { transform: none !important; } .sheet-content { display:block !important; overflow:visible !important; flex:none !important; width:max-content; } .table-wrapper { overflow:visible !important; max-height:none !important; flex:none !important; } .sheet-content caption { position:static; clip:auto; width:auto; height:auto; padding:10px; text-align:left; font-size:16px; font-weight:600; }' });
+    // On Windows the default Office faces can resolve Han characters to
+    // DengXian glyphs shared with CJK radicals. Skia then writes the radical
+    // into the PDF's ToUnicode map. Select distinct glyphs before pagination
+    // so the review images and PDF share both layout and source text.
+    if (process.platform === 'win32' && input.format !== 'pptx') {
+      await page.evaluate(async () => {
+        const defaults = new Set(['等线', 'dengxian', 'calibri', 'calibri light', 'segoe ui', 'times new roman']);
+        const targets = new Map();
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const text = walker.currentNode;
+          const parent = text.parentElement;
+          if (!parent || targets.has(parent) || !/[\u3400-\u4dbf\u4e00-\u9fff]/u.test(text.data)) continue;
+          const family = getComputedStyle(parent).fontFamily;
+          const primary = family.split(',')[0].trim().replace(/["']/g, '').toLowerCase();
+          if (defaults.has(primary)) targets.set(parent, family);
+        }
+        if (!targets.size) return;
+        const unicodeRange = 'U+3400-4DBF, U+4E00-9FFF';
+        for (const [weight, face] of [['400', 'Microsoft YaHei'], ['700', 'Microsoft YaHei Bold']]) {
+          document.fonts.add(new FontFace('OfficePreviewHan', 'local("' + face + '")', { weight, unicodeRange }));
+        }
+        for (const [parent, family] of targets) parent.style.fontFamily = 'OfficePreviewHan, ' + family;
+        await document.fonts.ready;
+      });
+    }
     if (input.format === 'pptx') await page.addStyleTag({ content:
       'html,body {margin:0!important;padding:0!important;background:white!important;overflow:visible!important;}' +
       '.slide {margin:0!important;transform:none!important;box-shadow:none!important;flex-shrink:0!important;}' });
@@ -337,7 +363,7 @@ completed('modules-loaded');
       completed('pdf-written', { bytes: pdf.length });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@7' : input.format === 'xlsx' ? '; xlsx-layout@8' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@8' : input.format === 'xlsx' ? '; xlsx-layout@9' : '; pptx-layout@1'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {

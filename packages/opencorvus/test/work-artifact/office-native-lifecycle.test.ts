@@ -836,7 +836,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ),
               ),
             )
-            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@8")
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@9")
             const pdfjs = await import(
               pathToFileURL(
                 path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
@@ -887,7 +887,8 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 expect(Math.abs(page.view[2] - page.view[0] - (image.readUInt32BE(16) + 32) * 0.75)).toBeLessThan(1)
                 expect(Math.abs(page.view[3] - page.view[1] - (image.readUInt32BE(20) + 32) * 0.75)).toBeLessThan(1)
               }
-              const amountText = await (await previewPDF.getPage(4)).getTextContent()
+              const amountText = await (await previewPDF.getPage(4)).getTextContent({ disableNormalization: true })
+              expect(amountText.items.map((item: { str?: string }) => item.str ?? "").join("")).toContain("金额")
               for (const value of ["15.20", "-6.00", "0.00", "2.10"]) {
                 const item = amountText.items.find((item: { str?: string }) => item.str?.trim() === value)
                 expect(item).toMatchObject({ str: value })
@@ -1054,6 +1055,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ).join(" "),
               },
               { kind: "heading", text: "Closing review" },
+              { kind: "paragraph", text: "昆山、青浦、山南的发货金额" },
               { kind: "paragraph", text: "The final body ends here, with the source total 35.60 and refund -2.05." },
             ] as const
             const session = await Session.create({ kind: "orchestrator", title: "Native pagination acceptance" })
@@ -1094,15 +1096,16 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 const nativePage = await pdf.getPage(page)
                 expect(Math.abs(nativePage.view[2] - nativePage.view[0] - 595.3)).toBeLessThan(0.5)
                 expect(Math.abs(nativePage.view[3] - nativePage.view[1] - 841.9)).toBeLessThan(0.5)
-                const content = await nativePage.getTextContent()
+                const content = await nativePage.getTextContent({ disableNormalization: true })
                 pages.push(content.items.map((item: { str?: string }) => item.str ?? "").join(""))
               }
               const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, "")
+              expect(pages.join("")).toContain("昆山、青浦、山南的发货金额")
               expect(normalize(pages.join(""))).toBe(normalize(paragraphs.map((paragraph) => paragraph.text).join("")))
               expect(pdf.numPages).toBeGreaterThan(2)
               expect(validation.renders.length).toBe(pdf.numPages)
               expect(validation.receipt.payload.renderer.version.split("; ")[1]).toBe("pagedjs@0.4.3")
-              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@7")
+              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@8")
               const outline = await pdf.getOutline()
               expect(outline?.map((item: { title: string }) => item.title)).toEqual(
                 paragraphs.filter((paragraph) => paragraph.kind !== "paragraph").map((paragraph) => paragraph.text),
