@@ -65,8 +65,10 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
     }
   })
 
-  const sideChatBlocks = await sideChatSystem(input.sessionID)
-  const continuousGoalBlocks = continuousGoalSystem(input.sessionID)
+  // Project memory may cover several sessions. Its model owner supplies accounting and configuration only.
+  const executionSessionID = input.agentID === "memory" ? undefined : input.sessionID
+  const sideChatBlocks = await sideChatSystem(executionSessionID)
+  const continuousGoalBlocks = continuousGoalSystem(executionSessionID)
   const dynamicRuntimeBlocks = volatileCallerSystem.filter((x) => x)
 
   const composedStable = [

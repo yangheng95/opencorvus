@@ -9,7 +9,6 @@ import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import { LLM } from "@/session/llm"
-import { Message } from "@/session/message"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
 import { Log } from "@/util/log"
@@ -100,13 +99,6 @@ function organizerPrompt(input: {
     "\nORDERED PENDING USER-INPUT EVIDENCE\n",
     JSON.stringify(input.pending),
   ].join("\n")
-}
-
-async function sourceUser(sessionID: string): Promise<Message.User | undefined> {
-  const source = (await Session.messages({ sessionID })).findLast(
-    (message): message is Message.WithParts & { info: Message.User } => message.info.role === "user",
-  )
-  return source?.info
 }
 
 function parseCandidate(text: string) {
@@ -284,7 +276,6 @@ export namespace ProjectMemoryOrganizer {
         pending: selected.entries,
       })
       const sessionID = owner.sessionID
-      const user = await sourceUser(sessionID)
       const messages: ModelMessage[] = [{ role: "user", content: prompt }]
       const external = input?.abort ?? new AbortController().signal
       const candidateText = await collectLLMText({
@@ -295,7 +286,7 @@ export namespace ProjectMemoryOrganizer {
             activity: { id: run.id, attempt: run.attempt },
             agentID: "memory",
             agent: sessionRuntimeFromNativeAgent(helper),
-            ...(user ? { user } : { requestID: selected.entries[0]!.occurrenceID }),
+            requestID: selected.entries[0]!.occurrenceID,
             system: [],
             small: true,
             tools: {},

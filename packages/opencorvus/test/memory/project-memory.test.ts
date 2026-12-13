@@ -1,6 +1,11 @@
 import { APICallError } from "ai"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { Instance } from "../../src/project/instance"
+import { HelperAgentRegistry } from "../../src/agent/helper-agent-registry"
+import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
+import { createContinuousGoal, resolveGoalOwner } from "../../src/continuous-goal/store"
+import { assembleRequestSystemPrompt } from "../../src/session/prompt-assembler"
+import { SystemPrompt } from "../../src/session/system"
 import { Session } from "../../src/session"
 import { Identifier } from "../../src/id/id"
 import {
@@ -962,6 +967,30 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   })
 
+  test("project organization uses the helper protocol while its billing session owns an execution goal", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Owner with a goal" })
+        const owner = resolveGoalOwner({ kind: "chat", id: session.id })
+        const goal = createContinuousGoal(owner, { requestID: "archive-brief", objective: "Finish the archive" }, "user")
+        const helper = await HelperAgentRegistry.get("memory")
+        const assembled = await assembleRequestSystemPrompt({
+          agentID: helper.name,
+          agent: sessionRuntimeFromNativeAgent(helper),
+          sessionID: session.id,
+          model: organizerModel(),
+          system: [],
+        })
+        expect({ owner: goal.owner, assembled }).toEqual({
+          owner: { kind: "chat", id: session.id },
+          assembled: [[helper.prompt, helper.promptAppend, SystemPrompt.requestLanguage()].filter(Boolean).join("\n\n")],
+        })
+      },
+    })
+  })
+
   test("manual organize route uses the pending FIFO owner's canonical Session model", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -1020,7 +1049,6 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           })
           expect(body.document.content).toContain("pending owner's canonical model")
           expect(modelRequests).toContainEqual(model)
-          console.info(JSON.stringify({ contract: "memory collector retry", calls: streamCalls.map((call) => ({ activity: call.activity, sessionID: call.sessionID, userID: call.user?.id, requestID: call.requestID })), result: body.result, document: { revision: body.document.revision, pendingCount: body.document.pendingCount } }))
           expect(streamCalls.map((call) => call.activity?.attempt)).toEqual([0, 1])
           expect(new Set(streamCalls.map((call) => call.activity?.id)).size).toBe(1)
           expect(streamCalls[0]?.activity?.id).toEqual(expect.any(String))
@@ -1028,6 +1056,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
             expect(call).toMatchObject({
               agentID: "memory",
               sessionID: session.id,
+              requestID: pending[0]!.occurrenceID,
               model: { providerID: model.providerID, id: model.modelID },
               config: { model: `${model.providerID}/${model.modelID}` },
             })
@@ -1105,6 +1134,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           expect(streamCalls).toHaveLength(1)
           expect(streamCalls[0]).toMatchObject({
             sessionID: first.root.id,
+            requestID: "fifo-owner-first",
             model: { providerID: firstModel.providerID, id: firstModel.modelID },
             config: { model: `${firstModel.providerID}/${firstModel.modelID}` },
           })
@@ -1390,6 +1420,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           expect(result).toMatchObject({ status: "idle", revision: 1 })
           expect(streamCalls).toHaveLength(1)
           expect(streamCalls[0]).toMatchObject({ agentID: "memory", tools: {}, retries: 0, toolChoice: "none" })
+          expect(LLM.streamRequestIdentity(streamCalls[0]!).requestID).toBe(pending[0]!.occurrenceID)
           expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
             filename: "MEMORY.MD",
             scope: "project",
