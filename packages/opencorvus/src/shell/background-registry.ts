@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer"
 import { ProjectInstanceContext } from "@/project/instance-context"
 import { State } from "@/project/state"
 import { Filesystem } from "@/util/filesystem"
+import { splitsSurrogatePair } from "@/util/utf8"
 
 export interface BackgroundProcessSnapshot {
   id: string
@@ -151,12 +152,6 @@ function toSnapshot(entry: ManagedBackgroundProcess): BackgroundProcessSnapshot 
     droppedBytes: entry.droppedBytes,
     canAcceptInput: entry.status === "running" && Boolean(entry.writeInputFn) && !entry.stdinClosed,
   }
-}
-
-function splitsSurrogatePair(text: string, offset: number): boolean {
-  const before = text.charCodeAt(offset - 1)
-  const after = text.charCodeAt(offset)
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff
 }
 
 function pruneSessionOverflow(s: BackgroundRegistryState, sessionID: string) {

@@ -523,9 +523,11 @@ Project reads expose `unresolvedCount`, `unresolvedOffset`,
 `unresolvedOffset`; `memory.project_read` uses `recoveryListOffset` for this
 list and `recoveryOccurrenceID` plus `offset`/`limit` for the canonical body.
 Body pages contain at most 4,000 UTF-16 code units with exact offsets and a
-continuation cursor. JSON preserves split surrogate units; concatenating pages
-reconstructs the complete original body. A page endpoint need not be a complete
-code point. Project scope is checked against the same stored Entry. Existing old
+continuation cursor. Starting at zero and following the cursor with a limit of
+at least two keeps surrogate pairs together. A one-unit limit or an explicit
+start inside a pair preserves exact UTF-16 offsets. JSON retains those individual
+units. The targeted read uses the original occurrence identities and verifies the
+selected Entry's Project, owner and source Session in one transaction. Existing old
 pending entries may have no publication ID. No separate archive or processed
 state exists, and generic semantic-memory writes cannot adopt these inputs.
 
@@ -556,7 +558,7 @@ Stale or invalid candidates consume nothing.
 
 The oldest pending FIFO occurrence is the Organizer's only model-provenance owner. Its Task-bound root Session, or its owning root Session when no Task exists, supplies one fenced effective configuration snapshot and its canonical top-level `model`; that same snapshot supplies Provider settings and Organizer budgets for the attempt. The hidden `memory` helper has no independent `agent.memory.model` field. Organization request events carry only Project identity, so automatic dispatch, the manual HTTP action, the `memory.project_organize` Tool, retry, coalescing, and restart recovery cannot select different models for the same pending head. A missing owner, root Session, or canonical `model` is an explicit unavailable settlement and never falls back to Provider history, registry order, environment, or caller identity.
 
-Each pending transaction also publishes a durable organization request. One durable subscriber serializes/coalesces runs and survives scheduling and acknowledgement gaps. Project prompt injection is all-or-nothing: it injects the complete committed document when it fits the configured prompt budget, otherwise omits it and leaves a `memory.project_read` pointer. The former host-ranked semantic-memory auto-injection path is not parallel authority.
+Each pending transaction also publishes a durable organization request. One durable subscriber serializes/coalesces runs and survives scheduling and acknowledgement gaps. A new Session prefix reads the committed document and notice directly. Full inbox validation and counts belong to Project status reads and organization. Project prompt injection includes the complete committed document when it fits the configured prompt budget. Otherwise it omits the document and leaves a `memory.project_read` pointer.
 
 The Organizer reads the document and eligible evidence in one database
 transaction. Inbox reads resolve the referenced task and session owners,

@@ -1,4 +1,5 @@
 import { Token } from "@/util/token"
+import { splitsSurrogatePair } from "@/util/utf8"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { Database, and, asc, desc, eq, inArray, lt, or, sql } from "@/storage/db"
@@ -233,14 +234,23 @@ function inboxOwners(db: Database.TxOrDb, kind: "task" | "session", ids: Set<str
   return result
 }
 
-function inboxRows(db: Database.TxOrDb, projectID: string) {
+function inboxRows(db: Database.TxOrDb, projectID: string, occurrenceID?: string) {
+  const candidates = occurrenceID === undefined
+    ? undefined
+    : Entry.shape.occurrenceKind.options.map((kind) => fileID(projectID, kind, occurrenceID))
   const taskIDs = new Set<string>()
   const sessionIDs = new Set<string>()
   const rows = db
     .select({ id: MemoryFileTable.id, content: MemoryChunkTable.content })
     .from(MemoryFileTable)
     .innerJoin(MemoryChunkTable, eq(MemoryChunkTable.file_id, MemoryFileTable.id))
-    .where(and(eq(MemoryFileTable.project_id, projectID), eq(MemoryFileTable.kind, "user_message")))
+    .where(
+      and(
+        eq(MemoryFileTable.project_id, projectID),
+        eq(MemoryFileTable.kind, "user_message"),
+        candidates && inArray(MemoryFileTable.id, candidates),
+      ),
+    )
     .orderBy(asc(MemoryFileTable.time_created), asc(MemoryFileTable.id))
     .all()
     .map((row) => {
@@ -522,6 +532,20 @@ export namespace ProjectMemory {
     )
   }
 
+  function promptDocument(envelope: DocumentEnvelope) {
+    return {
+      content: envelope.markdown,
+      revision: envelope.revision,
+      tokenCount: envelope.tokenCount,
+      notice: envelope.notice,
+    }
+  }
+
+  /** A new prefix needs only the committed document and its current notice. */
+  export function readForPrompt(projectID: string) {
+    return Database.transaction((db) => promptDocument(envelopeInTransaction(db, projectID)))
+  }
+
   export function read(projectID: string, input: { unresolvedOffset?: number } = {}) {
     return Database.transaction((db) => readInTransaction(db, projectID, input))
   }
@@ -539,9 +563,7 @@ export namespace ProjectMemory {
     return {
       filename,
       scope,
-      content: envelope.markdown,
-      revision: envelope.revision,
-      tokenCount: envelope.tokenCount,
+      ...promptDocument(envelope),
       status: envelope.status,
       pendingCount,
       ...(unresolved.length
@@ -559,7 +581,6 @@ export namespace ProjectMemory {
           }
         : {}),
       droppedPendingCount: envelope.droppedPendingCount,
-      notice: envelope.notice,
       timeCreated: envelope.timeCreated,
       timeUpdated: envelope.timeUpdated,
     }
@@ -591,11 +612,13 @@ export namespace ProjectMemory {
       .max(4000)
       .parse(input.limit ?? 4000)
     return Database.transaction((db) => {
-      const row = inboxRows(db, projectID).find(
+      const row = inboxRows(db, projectID, input.occurrenceID).find(
         (row) => row.entry.occurrenceID === input.occurrenceID && row.unresolved,
       )
       if (!row) return { status: "not_found" as const, occurrenceID: input.occurrenceID }
-      const end = Math.min(row.content.length, offset + limit)
+      let end = Math.min(row.content.length, offset + limit)
+      // Preserve an explicit start and make progress even for a one-unit request.
+      if (end - offset > 1 && splitsSurrogatePair(row.content, end)) end--
       return {
         status: "available" as const,
         occurrenceID: input.occurrenceID,

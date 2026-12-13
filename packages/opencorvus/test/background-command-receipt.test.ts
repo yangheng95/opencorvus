@@ -288,18 +288,22 @@ test("repeated input compares full replies while cursors grow for changing, stab
         const args = { action: "input" as const, process_id: started.metadata.process_id!,
           input: mode + "\n", wait_ms: 5000, max_chars: 256 }
         const actions: string[] = []
-        for (let step = 1; step <= 8; step++) {
+        for (let step = 1; step <= Math.min(allowed + 1, 8); step++) {
           const decision = SessionProcessor.RepeatedCallTestHooks.evaluateRepeatedToolCall(
             run, "process", args, Date.now(), String(step), definition,
           )
           actions.push(decision.action)
-          if (decision.action !== "allow") break
+          if (decision.action !== "allow" && decision.action !== "advisory_allow") break
           const result = await tool.execute(args, ctx)
           const value = mode === "stable" ? 1 : mode === "alternating" ? step % 2 : step
           expect(result.output).toContain("凭证🙂" + value)
-          decision.recordCompletion?.(result)
+          const reminder = decision.recordCompletion?.(result)
+          if (step > allowed) {
+            expect(reminder).toEqual(expect.any(String))
+            expect(reminder).toBe(decision.message)
+          }
         }
-        expect(actions).toEqual([...Array(allowed).fill("allow"), ...(allowed < 8 ? ["soft_warn"] : [])])
+        expect(actions).toEqual([...Array(allowed).fill("allow"), ...(allowed < 8 ? ["advisory_allow"] : [])])
       }
     } finally {
       await BackgroundProcessRegistry.disposeSession(ctx.sessionID)

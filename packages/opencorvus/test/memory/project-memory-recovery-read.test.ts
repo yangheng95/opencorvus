@@ -74,6 +74,17 @@ test("mixed owners retain FIFO order and source-session retirement within one ta
       })
       const view = ProjectMemory.read(projectID)
       expect(view).toMatchObject({ pendingCount: 4, unresolvedCount: 2 })
+      expect(ProjectMemory.readForPrompt(projectID)).toEqual({
+        content: view.content,
+        revision: view.revision,
+        tokenCount: view.tokenCount,
+        notice: view.notice,
+      })
+      expect(ProjectMemory.readRecovery(projectID, { occurrenceID: "entry-1" })).toMatchObject({
+        status: "available",
+        occurrenceID: "entry-1",
+        ownerResolution: "unresolved",
+      })
       expect(view.unresolvedOccurrences?.map((row) => row.occurrenceID)).toEqual(["entry-1", "entry-4"])
       const { snapshot, pending } = ProjectMemory.readForOrganization(projectID)
       expect(snapshot.revision).toBe(initial.snapshot.revision)
@@ -110,6 +121,9 @@ test("a conflicting source project is explicit even when the conversation owner 
         context: [],
       }))
       expect(() => ProjectMemory.readForOrganization(projectID)).toThrow(
+        "Project memory occurrence foreign-source has a conflicting source Session Project",
+      )
+      expect(() => ProjectMemory.readRecovery(projectID, { occurrenceID: "foreign-source" })).toThrow(
         "Project memory occurrence foreign-source has a conflicting source Session Project",
       )
     },
@@ -389,6 +403,14 @@ test("unresolved historical evidence remains readable while current input advanc
         original.occurrenceID,
         ...Array.from({ length: 50 }, (_, index) => `additional-original-publication-${index + 1}`),
       ])
+      const pair = JSON.stringify(original).indexOf("𐀀")
+      const readPage = (offset: number, limit: number) =>
+        ProjectMemory.readRecovery(projectID, { occurrenceID: original.occurrenceID, offset, limit })
+      expect(readPage(pair - 1, 2)).toMatchObject({ content: "始", nextOffset: pair })
+      expect(readPage(pair, 3)).toMatchObject({ content: "𐀀", nextOffset: pair + 2 })
+      expect(readPage(pair + 2, 2)).toMatchObject({ content: "🙂", nextOffset: pair + 4 })
+      expect(readPage(pair, 1)).toMatchObject({ content: "\ud800", nextOffset: pair + 1 })
+      expect(readPage(pair + 1, 1)).toMatchObject({ content: "\udc00", nextOffset: pair + 2 })
       let all = "",
         offset = 0
       for (;;) {
@@ -403,7 +425,8 @@ test("unresolved historical evidence remains readable while current input advanc
           ownerResolution: "unresolved",
           offset,
         })
-        all += page.content
+        // Each independently decoded Tool response must preserve its original text.
+        all += Buffer.from(page.content, "utf8").toString("utf8")
         if (page.nextOffset === null) break
         offset = page.nextOffset
       }
