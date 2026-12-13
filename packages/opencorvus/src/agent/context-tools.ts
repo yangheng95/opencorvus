@@ -54,6 +54,7 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
         if (params.action === "search") {
           const results = Memory.search({
             query: params.query,
+            passageExcerpts: true,
             projectId,
             limit: params.maxResults,
             minScore: params.minScore,
@@ -62,7 +63,7 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
           return results
             .map(
               (r, i) =>
-                `[${i + 1}] ${r.fileTitle} (${r.kind}/${r.scope}, score: ${r.score.toFixed(2)}, id: ${r.fileId})\n${r.content.slice(0, 600)}`,
+                `[${i + 1}] ${r.fileTitle} (${r.kind}/${r.scope}, score: ${r.score.toFixed(2)}, id: ${r.fileId})\n${Memory.passagePreview(r, 600)}`,
             )
             .join("\n\n---\n\n")
         }

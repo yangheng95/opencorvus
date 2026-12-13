@@ -1,6 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
+import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/context-tools"
 import { Memory } from "../../src/memory"
 import { Instance } from "../../src/project/instance"
+import { Session } from "../../src/session"
+import { MemoryTool } from "../../src/tool/memory"
+import { Tool } from "../../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -110,6 +114,44 @@ test("a keyed production update keeps its identity and serves the current Han in
           content,
         })),
       ).toEqual([{ fileId: first.id, fileTitle: "当前结算", content }])
+    },
+  })
+})
+
+test("a late native match reaches the memory tool, stage reader and task prefetch", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectId = Instance.project.id
+      const evidence = "𠮷野泊位由琥珀组六号负责，核验数为 893 箱。"
+      const content = Array.from({ length: 72 }, (_, i) => `第${i + 1}段已经登记箱号和班次。`).join("") + evidence
+      const file = Memory.writeFile({ projectId, source: "user", title: "航线分段验收", content })
+      const session = await Session.create({ kind: "assistant", title: "Review the current berth" })
+      const context: Tool.Context = {
+        sessionID: session.id, messageID: "", agent: "work", abort: new AbortController().signal,
+        messages: [], metadata() {}, executionSurface: Tool.executionSurface(["memory"], []),
+      }
+      const memory = await MemoryTool.init()
+      const query = "𠮷野泊位"
+      const response = await memory.execute({ action: "search", query }, context)
+      const [hit] = JSON.parse(response.output).results
+      expect(hit.fileId).toBe(file.id)
+      expect(hit.snippet).toContain(evidence)
+      expect(hit.snippet.length).toBeLessThanOrEqual(700)
+      const stage = createAgentContextToolFactory(project.path).materializeExact("memory")!
+      const result = await stage.execute!(
+        { action: "search", query, maxResults: 3, minScore: 0.1 } as never,
+        { toolCallId: "berth-review", messages: [] },
+      )
+      expect(result).toContain(evidence)
+      expect(prefetchContext(query, "")).toContain(evidence)
+      const read = await memory.execute({ action: "get", fileId: hit.fileId }, context)
+      expect(JSON.parse(read.output).text).toBe(content)
+      const byTitle = await memory.execute({ action: "search", query: "航线分段验收" }, context)
+      expect(JSON.parse(byTitle.output).results[0]).toMatchObject({
+        fileTitle: "航线分段验收", snippet: content.slice(0, 699) + "…",
+      })
     },
   })
 })

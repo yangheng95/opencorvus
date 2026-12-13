@@ -384,8 +384,11 @@ carries the selected original passage, score and exact file identity for opening
 its full text. Its preview uses that same passage and query's native matching
 range, preserving the original source spelling. Title-only matches preview the
 actual matched original title; a body match takes precedence for the excerpt.
-Chunk-level tool and
-context searches retain their passage contract.
+Chunk-level tool and context searches retain their passage ranking. Short
+records are shown in full. For longer records the Memory Tool, stage reader
+and stage prefetch use the native match in the original body for a bounded
+preview. A title-only match keeps the original title and the start of the
+body. Full retrieval still reads the original chunks.
 The sole derived full-text index inserts deterministic boundaries around Unicode
 Han code points. Each original query term uses the same transformation inside
 its native phrase; separate terms retain conjunctive matching and Latin text

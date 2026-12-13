@@ -1,4 +1,5 @@
 import { Token } from "@/util/token"
+import { sliceUtf16 } from "@/util/utf8"
 import { Database, NotFoundError, and, desc, eq, sql } from "@/storage/db"
 import { MemoryFileTable, MemoryChunkTable } from "./memory.sql"
 import { Identifier } from "@/id/id"
@@ -555,6 +556,13 @@ export namespace Memory {
     return MemorySearch.search(input)
   }
 
+  export function passagePreview(result: SearchResult, limit: number): string {
+    if (result.content.length <= limit) return result.content
+    // A title-only hit still needs a sample of the body.
+    const text = result.excerpt === undefined ? result.content : result.excerpt
+    return text.length <= limit ? text : sliceUtf16(text, 0, limit - 1) + "…"
+  }
+
   export function recall(input: {
     query: string
     projectId: string
@@ -569,6 +577,7 @@ export namespace Memory {
         const minScore = Math.max(0.08, (input.minScore ?? 0.15) - idx * 0.03)
         const primary = search({
           query,
+          passageExcerpts: true,
           projectId: input.projectId,
           limit: limit * 2,
           minScore,
@@ -579,6 +588,7 @@ export namespace Memory {
             ? []
             : search({
                 query,
+                passageExcerpts: true,
                 projectId: input.projectId,
                 limit,
                 minScore: Math.max(0.06, minScore - 0.04),
@@ -608,9 +618,8 @@ export namespace Memory {
     const heading = input.heading ?? "Auto-Recalled Memory"
     const lines = [`## ${heading}`, ""]
     for (const item of items) {
-      lines.push(
-        `- [${item.kind}/${item.scope}] ${item.fileTitle}: ${compactText(item.content, item.kind === "episode" ? 180 : 220)}`,
-      )
+      const preview = passagePreview(item, item.kind === "episode" ? 180 : 220)
+      lines.push(`- [${item.kind}/${item.scope}] ${item.fileTitle}: ${preview.replace(/\s+/g, " ").trim()}`)
     }
     lines.push("")
     lines.push("Use memory search for broader history or memory get for full details when needed.")

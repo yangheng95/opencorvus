@@ -57,6 +57,8 @@ export namespace MemorySearch {
     projectId: string
     limit?: number
     resultUnit?: "chunk" | "file"
+    /** Resolve native match positions for short agent-facing passage previews. */
+    passageExcerpts?: boolean
     minScore?: number
     temporalDecay?: boolean
     kinds?: MemoryKind[]
@@ -113,7 +115,7 @@ export namespace MemorySearch {
         ${sourceFilter}
     `
     const fileResults = input.resultUnit === "file"
-    const excerptMarkers = fileResults ? memoryExcerptMarkers() : undefined
+    const excerptMarkers = fileResults || input.passageExcerpts ? memoryExcerptMarkers() : undefined
     const candidateWindow = fileResults
       ? sql`
           WITH matches AS MATERIALIZED (${matches}), ranked AS (
@@ -129,13 +131,16 @@ export namespace MemorySearch {
           LIMIT ${candidates}
         `
       : sql`${matches} ORDER BY memory_fts.rank LIMIT ${candidates}`
-    const excerptColumn = fileResults
+    const excerptColumn = excerptMarkers
       ? sql`, (
-          SELECT highlight(memory_fts, 0, ${excerptMarkers!.start}, ${excerptMarkers!.end})
+          SELECT highlight(memory_fts, 0, ${excerptMarkers.start}, ${excerptMarkers.end})
           FROM memory_fts
           WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
-        ) AS excerpt, (
-          SELECT highlight(memory_fts, 3, ${excerptMarkers!.start}, ${excerptMarkers!.end})
+        ) AS excerpt`
+      : sql``
+    const titleColumn = fileResults && excerptMarkers
+      ? sql`, (
+          SELECT highlight(memory_fts, 3, ${excerptMarkers.start}, ${excerptMarkers.end})
           FROM memory_fts
           WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
         ) AS title_excerpt`
@@ -153,7 +158,7 @@ export namespace MemorySearch {
           mf.importance,
           mf.confidence,
           mc.time_created,
-          candidate.rank${excerptColumn}
+          candidate.rank${excerptColumn}${titleColumn}
         FROM (${candidateWindow}) candidate
         JOIN memory_chunk mc ON mc.id = candidate.chunk_id
         JOIN memory_file mf ON mf.id = mc.file_id
@@ -165,6 +170,8 @@ export namespace MemorySearch {
     const final = rankCandidates(rows, { nowMs, temporalDecay: input.temporalDecay, minScore, limit }).map((result) => {
       if (result.excerpt === undefined) return result
       const bodyMatch = result.excerpt.includes(excerptMarkers!.start)
+      // Passage callers already show the matching title separately from the body.
+      if (!fileResults && !bodyMatch) return { ...result, excerpt: undefined }
       return {
         ...result,
         excerpt: memorySourceExcerpt(

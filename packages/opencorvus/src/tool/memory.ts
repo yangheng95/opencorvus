@@ -187,6 +187,7 @@ export const MemoryTool = Tool.define("memory", {
       case "search": {
         const results = Memory.search({
           query: params.query,
+          passageExcerpts: true,
           projectId,
           limit: params.maxResults,
           minScore: params.minScore,
@@ -201,7 +202,7 @@ export const MemoryTool = Tool.define("memory", {
           importance: result.importance,
           confidence: result.confidence,
           score: Number(result.score.toFixed(4)),
-          snippet: result.content.slice(0, 700),
+          snippet: Memory.passagePreview(result, 700),
           citation: `memory:${result.fileId}`,
         }))
         return {
