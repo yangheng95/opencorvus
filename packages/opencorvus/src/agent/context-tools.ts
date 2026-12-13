@@ -69,11 +69,10 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
             .join("\n\n---\n\n")
         }
 
-        const file = Memory.getFileInProject({ fileId: params.fileId, projectId })
-        if (!file) throw new Error(`Memory file ${params.fileId} not found`)
-        const chunks = Memory.getChunksInProject({ fileId: params.fileId, projectId })
-        const text = chunks.map((c) => c.content).join("\n\n")
-        return `# ${file.title}\nKind: ${file.kind} | Scope: ${file.scope} | Source: ${file.source}\n\n${text}`
+        const record = Memory.readFileInProject({ fileId: params.fileId, projectId })
+        if (!record) throw new Error(`Memory file ${params.fileId} not found`)
+        const { file, content } = record
+        return `# ${file.title}\nKind: ${file.kind} | Scope: ${file.scope} | Source: ${file.source}\n\n${content}`
       },
     })
   return {

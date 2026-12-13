@@ -23,7 +23,7 @@ test("title-only matches return the canonical file, original passage and origina
           Memory.search({ projectId, query, resultUnit: "file" }).map(({ fileId, excerpt }) => ({ fileId, excerpt })),
         ).toEqual([{ fileId: file.id, excerpt: title }])
       }
-      expect(Memory.getChunksInProject({ projectId, fileId: file.id }).map(({ content }) => content)).toEqual([content])
+      expect(Memory.readFileInProject({ projectId, fileId: file.id })!.chunks.map(({ content }) => content)).toEqual([content])
     },
   })
 })

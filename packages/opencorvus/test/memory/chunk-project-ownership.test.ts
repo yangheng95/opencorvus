@@ -71,10 +71,10 @@ test("a file from another project maps to the explicit missing-parent error", as
         message: `Memory file ${ownerFileID} not found for project ${projectID}`,
       })
       expect(
-        Memory.getChunksInProject({ fileId: ownerFileID, projectId: ownerProjectID }).map(({ content }) => content),
+        Memory.readFileInProject({ fileId: ownerFileID, projectId: ownerProjectID })!.chunks.map(({ content }) => content),
       ).toEqual(["owneroriginaltoken original owner content"])
       expect(
-        Memory.getChunksInProject({ fileId: local.id, projectId: projectID }).map(({ content }) => content),
+        Memory.readFileInProject({ fileId: local.id, projectId: projectID })!.chunks.map(({ content }) => content),
       ).toEqual(["calleroriginaltoken original caller content"])
       expect(
         Memory.search({ projectId: projectID, query: "calleroriginaltoken" }).map(({ fileId, content }) => ({

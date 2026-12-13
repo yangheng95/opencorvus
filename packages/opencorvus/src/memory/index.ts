@@ -1,6 +1,6 @@
 import { Token } from "@/util/token"
 import { sliceUtf16 } from "@/util/utf8"
-import { Database, NotFoundError, and, desc, eq, sql } from "@/storage/db"
+import { Database, NotFoundError, and, asc, desc, eq, sql } from "@/storage/db"
 import { MemoryFileTable, MemoryChunkTable } from "./memory.sql"
 import { Identifier } from "@/id/id"
 import { Log } from "@/util/log"
@@ -634,12 +634,6 @@ export namespace Memory {
     return files.filter((row) => kinds.includes(row.kind) && !isHostOwnedMemoryKind(row.kind))
   }
 
-  export function getFile(fileId: string) {
-    const row = Database.use((db) => db.select().from(MemoryFileTable).where(eq(MemoryFileTable.id, fileId)).get())
-    if (!row || isHostOwnedMemoryKind(row.kind)) return null
-    return fromFile(row)
-  }
-
   export function getFileInProject(input: { fileId: string; projectId: string }) {
     const row = Database.use((db) =>
       db
@@ -652,50 +646,28 @@ export namespace Memory {
     return fromFile(row)
   }
 
-  export function getChunks(fileId: string) {
-    const rows = Database.use((db) => {
-      const file = db
-        .select({ kind: MemoryFileTable.kind })
-        .from(MemoryFileTable)
-        .where(eq(MemoryFileTable.id, fileId))
-        .get()
-      if (!file || isHostOwnedMemoryKind(file.kind)) return []
-      return db.select().from(MemoryChunkTable).where(eq(MemoryChunkTable.file_id, fileId)).all()
-    })
-    return rows.map((row) => ({
-      id: row.id,
-      fileId: row.file_id,
-      projectId: row.project_id,
-      content: row.content,
-      tokenCount: row.token_count,
-      timeCreated: row.time_created,
-      timeUpdated: row.time_updated,
-    }))
-  }
-
-  export function getChunksInProject(input: { fileId: string; projectId: string }) {
-    const rows = Database.use((db) => {
-      const file = db
-        .select({ kind: MemoryFileTable.kind })
-        .from(MemoryFileTable)
-        .where(and(eq(MemoryFileTable.id, input.fileId), eq(MemoryFileTable.project_id, input.projectId)))
-        .get()
-      if (!file || isHostOwnedMemoryKind(file.kind)) return []
-      return db
+  export function readFileInProject(input: { fileId: string; projectId: string }) {
+    return Database.transaction((db) => {
+      const file = getFileInProject(input)
+      if (!file) return null
+      // writeChunks replaces the whole file with ascending IDs in source order.
+      const chunks = db
         .select()
         .from(MemoryChunkTable)
         .where(and(eq(MemoryChunkTable.file_id, input.fileId), eq(MemoryChunkTable.project_id, input.projectId)))
+        .orderBy(asc(MemoryChunkTable.id))
         .all()
+        .map((row) => ({
+          id: row.id,
+          fileId: row.file_id,
+          projectId: row.project_id,
+          content: row.content,
+          tokenCount: row.token_count,
+          timeCreated: row.time_created,
+          timeUpdated: row.time_updated,
+        }))
+      return { file, chunks, content: chunks.map((chunk) => chunk.content).join("\n\n") }
     })
-    return rows.map((row) => ({
-      id: row.id,
-      fileId: row.file_id,
-      projectId: row.project_id,
-      content: row.content,
-      tokenCount: row.token_count,
-      timeCreated: row.time_created,
-      timeUpdated: row.time_updated,
-    }))
   }
 
   export function deleteFileInProject(input: { fileId: string; projectId: string }) {

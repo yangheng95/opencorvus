@@ -3,6 +3,8 @@ import { createAgentContextToolFactory, prefetchContext } from "../../src/agent/
 import { Memory } from "../../src/memory"
 import { Instance } from "../../src/project/instance"
 import { Session } from "../../src/session"
+import { Database, sql } from "../../src/storage/db"
+import { Server } from "../../src/server/server"
 import { MemoryTool } from "../../src/tool/memory"
 import { Tool } from "../../src/tool/tool"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -10,6 +12,43 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 afterEach(resetMemoryDatabase)
 
 const original = "已通过正式Office交付北仓类型状态结算.xlsx；最终交付PDF。N07金额为空；N03、N08为数字零。"
+
+test("full memory reads retain the writer's section order across all readers", async () => {
+  await using project = await memoryProject("memory-order")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectId = Instance.project.id
+      const content = "## 原约定\n周一签收。\n\n## 第一次更正\n改周二。\n\n## 当前约定\n现改为周四。"
+      const file = Memory.writeFile({ projectId, source: "user", title: "交接历史", content })
+      const session = await Session.create({ kind: "assistant", title: "Read correction chronology" })
+      const memory = await MemoryTool.init()
+      const stage = createAgentContextToolFactory(project.path).materializeExact("memory")!
+      const previous = Database.use((db) =>
+        db.get<{ reverse_unordered_selects: number }>(sql`PRAGMA reverse_unordered_selects`),
+      )
+      try {
+        Database.use((db) => db.run(sql`PRAGMA reverse_unordered_selects = ON`))
+        const args = { action: "get", fileId: file.id } as const
+        const response = await memory.execute(args, {
+          sessionID: session.id, messageID: "", agent: "work", abort: new AbortController().signal,
+          messages: [], metadata() {}, executionSurface: Tool.executionSurface(["memory"], []),
+        })
+        expect(JSON.parse(response.output)).toMatchObject({ fileId: file.id, title: file.title, text: content })
+        const stageResult = await stage.execute!(args as never, { toolCallId: "history-review", messages: [] })
+        expect(stageResult).toContain(content)
+        const panel = await Server.App().request(`/panel/knowledge/memory/${file.id}`, {
+          headers: { "x-opencorvus-directory": project.path },
+        })
+        expect(await panel.json()).toMatchObject({ file: { id: file.id, title: file.title }, content })
+      } finally {
+        Database.use((db) => db.run(previous?.reverse_unordered_selects
+          ? sql`PRAGMA reverse_unordered_selects = ON`
+          : sql`PRAGMA reverse_unordered_selects = OFF`))
+      }
+    },
+  })
+})
 
 test("decomposed filename queries keep accented words intact in search and stage prefetch", async () => {
   await using project = await memoryProject("accented-filename")
@@ -55,7 +94,7 @@ test("the real writer and index recover whole filenames, short Han phrases and m
         { fileId: file.id, content: original },
       ])
       expect(result[0]!.excerpt).toContain("N03、N08为数字零")
-      expect(Memory.getChunksInProject({ projectId, fileId: file.id }).map(({ content }) => content)).toEqual([
+      expect(Memory.readFileInProject({ projectId, fileId: file.id })!.chunks.map(({ content }) => content)).toEqual([
         original,
       ])
     },

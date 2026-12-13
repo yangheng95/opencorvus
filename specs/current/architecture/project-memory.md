@@ -402,7 +402,11 @@ file is an `excerpt` regardless of how many matches were returned. Short
 records are shown in full. For longer records the Memory Tool, stage reader
 and stage prefetch use the native match in the original body for a bounded
 preview. A title-only match keeps the original title and the start of the
-body. Full retrieval still reads the original chunks.
+body. The full-text reader takes the file metadata and project-owned
+chunks from the same database snapshot. The writer assigns ascending
+chunk identifiers in source order within each whole-file replacement.
+The panel, Memory Tool and stage reader use that order for the complete
+text, including when all sections have the same timestamp.
 Semantic search, historical search and task prefetch compose query text into
 Unicode Normalization Form C before extracting words, retaining combining
 marks within words. Indexed text, stored filenames and excerpts preserve

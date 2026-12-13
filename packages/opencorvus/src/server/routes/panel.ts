@@ -178,11 +178,9 @@ export function PanelRoutes() {
         }),
         async (c) => {
           const id = c.req.param("id")
-          const file = Memory.getFileInProject({ fileId: id, projectId: projectId() })
-          if (!file) throw new NotFoundError({ message: `Memory file not found: ${id}` })
-          const chunks = Memory.getChunksInProject({ fileId: id, projectId: projectId() })
-          const content = chunks.map((ch) => ch.content).join("\n\n")
-          return c.json({ file, content })
+          const record = Memory.readFileInProject({ fileId: id, projectId: projectId() })
+          if (!record) throw new NotFoundError({ message: `Memory file not found: ${id}` })
+          return c.json({ file: record.file, content: record.content })
         },
       )
       .post(

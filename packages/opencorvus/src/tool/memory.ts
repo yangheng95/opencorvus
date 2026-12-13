@@ -213,15 +213,15 @@ export const MemoryTool = Tool.define("memory", {
       }
 
       case "get": {
-        const file = Memory.getFileInProject({ fileId: params.fileId, projectId })
-        if (!file) {
+        const record = Memory.readFileInProject({ fileId: params.fileId, projectId })
+        if (!record) {
           return {
             title: "Not found",
             output: JSON.stringify({ error: `Memory file ${params.fileId} not found` }),
             metadata: {},
           }
         }
-        const chunks = Memory.getChunksInProject({ fileId: params.fileId, projectId })
+        const { file, content } = record
         return {
           title: file.title,
           output: JSON.stringify({
@@ -233,7 +233,7 @@ export const MemoryTool = Tool.define("memory", {
             updatedAt: new Date(file.timeUpdated).toISOString(),
             importance: file.importance,
             confidence: file.confidence,
-            text: chunks.map((chunk) => chunk.content).join("\n\n"),
+            text: content,
           }),
           metadata: {},
         }
