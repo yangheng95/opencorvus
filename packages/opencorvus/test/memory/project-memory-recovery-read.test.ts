@@ -15,6 +15,107 @@ import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
 
+test("mixed owners retain FIFO order and source-session retirement within one task", async () => {
+  await using project = await memoryProject("mixed-inbox")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const chat = await Session.create({ kind: "assistant", title: "Project discussion" })
+      const root = await Session.create({ kind: "root", title: "Review task" })
+      const child = await Session.create({ kind: "assistant", parentID: root.id, title: "Review source" })
+      const taskID = Identifier.ascending("task")
+      Database.immediateTransaction((db) => {
+        db.insert(EngineTaskTable).values({
+          id: taskID,
+          project_id: projectID,
+          session_id: root.id,
+          product_pillar: "work",
+          title: "Review task",
+          request: "Review the ledger",
+          time_created: 1,
+        }).run()
+        for (const [i, sessionID] of [chat.id, child.id, root.id, root.id, child.id, chat.id].entries()) {
+          const isChat = sessionID === chat.id
+          insertEntry(db, {
+            version: 1,
+            projectID,
+            sessionID,
+            occurrenceKind: "interaction_reply",
+            occurrenceID: `entry-${i}`,
+            ...(isChat ? {} : { taskID }),
+            ownerKind: isChat ? "conversation" : "task",
+            ownerID: isChat ? chat.id : taskID,
+            ownerNameAtCapture: isChat ? chat.title : root.title,
+            surface: "test.inbox",
+            timeCreated: 10 + i,
+            text: "Review source " + i,
+            attachments: [],
+            context: [],
+          })
+        }
+      })
+      const initial = ProjectMemory.readForOrganization(projectID)
+      expect(initial.pending.map((entry) => entry.occurrenceID)).toEqual([
+        "entry-0", "entry-1", "entry-2", "entry-3", "entry-4", "entry-5",
+      ])
+      Database.immediateTransaction((db) => {
+        db.insert(ProtocolEventTable).values({
+          id: Identifier.ascending("protocol_event"),
+          kind: "event",
+          type: "session.deleted",
+          aggregate_type: "session",
+          aggregate_id: child.id,
+          source: "session.delete",
+          seq: 1,
+          emitted_at: 800,
+          payload: { cleanupOperationID: crypto.randomUUID() },
+        }).run()
+      })
+      const view = ProjectMemory.read(projectID)
+      expect(view).toMatchObject({ pendingCount: 4, unresolvedCount: 2 })
+      expect(view.unresolvedOccurrences?.map((row) => row.occurrenceID)).toEqual(["entry-1", "entry-4"])
+      const { snapshot, pending } = ProjectMemory.readForOrganization(projectID)
+      expect(snapshot.revision).toBe(initial.snapshot.revision)
+      expect(pending.map((entry) => entry.occurrenceID)).toEqual(["entry-0", "entry-2", "entry-3", "entry-5"])
+    },
+  })
+})
+
+test("a conflicting source project is explicit even when the conversation owner is local", async () => {
+  await using project = await memoryProject("local-inbox")
+  await using other = await memoryProject("foreign-source")
+  const source = await Instance.provide({
+    directory: other.path,
+    fn: () => Session.create({ kind: "assistant", title: "Unrelated source" }),
+  })
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const owner = await Session.create({ kind: "assistant", title: "Local owner" })
+      Database.immediateTransaction((db) => insertEntry(db, {
+        version: 1,
+        projectID,
+        sessionID: source.id,
+        occurrenceKind: "interaction_reply",
+        occurrenceID: "foreign-source",
+        ownerKind: "conversation",
+        ownerID: owner.id,
+        ownerNameAtCapture: owner.title,
+        surface: "test.inbox",
+        timeCreated: 10,
+        text: "Review source",
+        attachments: [],
+        context: [],
+      }))
+      expect(() => ProjectMemory.readForOrganization(projectID)).toThrow(
+        "Project memory occurrence foreign-source has a conflicting source Session Project",
+      )
+    },
+  })
+})
+
 for (const state of ["missing-task", "retired-conversation", "retired-task-source-session"] as const)
   test(`the original ${state} pending Entry projects to review with canonical bytes retained`, async () => {
     await using project = await memoryProject()

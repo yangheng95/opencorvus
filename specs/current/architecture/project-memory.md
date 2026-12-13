@@ -551,6 +551,13 @@ The oldest pending FIFO occurrence is the Organizer's only model-provenance owne
 
 Each pending transaction also publishes a durable organization request. One durable subscriber serializes/coalesces runs and survives scheduling and acknowledgement gaps. Project prompt injection is all-or-nothing: it injects the complete committed document when it fits the configured prompt budget, otherwise omits it and leaves a `memory.project_read` pointer. The former host-ranked semantic-memory auto-injection path is not parallel authority.
 
+The Organizer reads the document and eligible evidence in one database
+transaction. Inbox reads resolve the referenced task and session owners,
+source sessions and deletion events in batches within that read. They retain
+the original occurrence order and distinguish unresolved ownership from
+conflicting projects. Settlement reads the current inbox again before
+consuming a prefix.
+
 An Organizer stream is an internal request identified by the oldest selected
 occurrence across attempts. Its owner Session supplies configuration, physical
 Provider context and usage attribution. Its system instructions come from the

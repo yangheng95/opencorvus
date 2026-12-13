@@ -1,7 +1,7 @@
 import { Token } from "@/util/token"
 import z from "zod"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { Database, and, asc, desc, eq, inArray, lt, or } from "@/storage/db"
+import { Database, and, asc, desc, eq, inArray, lt, or, sql } from "@/storage/db"
 import { MemoryChunkTable, MemoryFileTable } from "./memory.sql"
 import { UserInputProvenance } from "./user-input-provenance"
 import { MessageTable, PartTable, SessionTable } from "@/session/session.sql"
@@ -166,12 +166,7 @@ function envelopeInTransaction(db: Database.TxOrDb, projectID: string): Document
     occurrenceID: "project-context",
   })
   assertChunkOwnership(chunk, { id: cid, fileID: id, projectID, occurrenceID: "project-context" })
-  const existing = db
-    .select({ content: MemoryChunkTable.content })
-    .from(MemoryChunkTable)
-    .where(and(eq(MemoryChunkTable.id, cid), eq(MemoryChunkTable.file_id, id)))
-    .get()
-  if (existing) return DocumentEnvelope.parse(JSON.parse(existing.content))
+  if (chunk) return DocumentEnvelope.parse(JSON.parse(chunk.content))
   const envelope = initialEnvelope()
   const content = JSON.stringify(envelope)
   db.insert(MemoryFileTable)
@@ -222,8 +217,26 @@ function writeEnvelope(db: Database.TxOrDb, projectID: string, envelope: Documen
     .run()
 }
 
+function inboxOwners(db: Database.TxOrDb, kind: "task" | "session", ids: Set<string>) {
+  const result = new Map<string, { projectID: string; deleted: number }>()
+  if (ids.size === 0) return result
+  const table = kind === "task" ? EngineTaskTable : SessionTable
+  const rows = db.all<{ id: string; projectID: string; deleted: number }>(sql`
+    SELECT owner.id, owner.project_id AS projectID, EXISTS (
+      SELECT 1 FROM ${ProtocolEventTable} AS event
+      WHERE event.aggregate_type = ${kind} AND event.aggregate_id = owner.id AND event.type = ${kind + ".deleted"}
+    ) AS deleted
+    FROM ${table} AS owner
+    WHERE owner.id IN (SELECT value FROM json_each(${JSON.stringify([...ids])}))
+  `)
+  for (const row of rows) result.set(row.id, row)
+  return result
+}
+
 function inboxRows(db: Database.TxOrDb, projectID: string) {
-  return db
+  const taskIDs = new Set<string>()
+  const sessionIDs = new Set<string>()
+  const rows = db
     .select({ id: MemoryFileTable.id, content: MemoryChunkTable.content })
     .from(MemoryFileTable)
     .innerJoin(MemoryChunkTable, eq(MemoryChunkTable.file_id, MemoryFileTable.id))
@@ -232,86 +245,56 @@ function inboxRows(db: Database.TxOrDb, projectID: string) {
     .all()
     .map((row) => {
       const entry = Entry.parse(JSON.parse(row.content))
-      if (entry.projectID !== projectID)
-        throw new ProjectMemoryInvariantError({
-          message: `Project memory occurrence ${entry.occurrenceID} has a conflicting source Project`,
-          occurrenceID: entry.occurrenceID,
-          fileID: row.id,
-        })
-      const owner =
-        entry.ownerKind === "task"
-          ? db
-              .select({ projectID: EngineTaskTable.project_id })
-              .from(EngineTaskTable)
-              .where(eq(EngineTaskTable.id, entry.ownerID))
-              .get()
-          : db
-              .select({ projectID: SessionTable.project_id })
-              .from(SessionTable)
-              .where(eq(SessionTable.id, entry.ownerID))
-              .get()
-      if (owner && owner.projectID !== projectID)
-        throw new ProjectMemoryInvariantError({
-          message: `Project memory occurrence ${entry.occurrenceID} has a conflicting owner Project`,
-          occurrenceID: entry.occurrenceID,
-          fileID: row.id,
-        })
-      const deleted =
-        entry.ownerKind === "task" &&
-        db
-          .select({ id: ProtocolEventTable.id })
-          .from(ProtocolEventTable)
-          .where(
-            and(
-              eq(ProtocolEventTable.aggregate_type, "task"),
-              eq(ProtocolEventTable.aggregate_id, entry.ownerID),
-              eq(ProtocolEventTable.type, "task.deleted"),
-            ),
-          )
-          .get()
-      const sessionIDs = new Set(
-        [entry.sessionID, ...(entry.ownerKind === "conversation" ? [entry.ownerID] : [])].filter((id): id is string =>
-          Boolean(id),
-        ),
-      )
-      let sourceSessionUnavailable = false
-      for (const id of sessionIDs) {
-        const source = db
-          .select({ projectID: SessionTable.project_id })
-          .from(SessionTable)
-          .where(eq(SessionTable.id, id))
-          .get()
-        if (source && source.projectID !== projectID)
-          throw new ProjectMemoryInvariantError({
-            message: `Project memory occurrence ${entry.occurrenceID} has a conflicting source Session Project`,
-            occurrenceID: entry.occurrenceID,
-            fileID: row.id,
-          })
-        const tombstone = db
-          .select({ id: ProtocolEventTable.id })
-          .from(ProtocolEventTable)
-          .where(
-            and(
-              eq(ProtocolEventTable.aggregate_type, "session"),
-              eq(ProtocolEventTable.aggregate_id, id),
-              eq(ProtocolEventTable.type, "session.deleted"),
-            ),
-          )
-          .get()
-        sourceSessionUnavailable ||= !source || Boolean(tombstone)
-      }
-      return {
-        fileID: row.id,
-        content: row.content,
-        entry,
-        unresolved:
-          entry.recovery?.ownerResolution === "unresolved" || !owner || Boolean(deleted) || sourceSessionUnavailable,
-      }
+      if (entry.ownerKind === "task") taskIDs.add(entry.ownerID)
+      else sessionIDs.add(entry.ownerID)
+      if (entry.sessionID) sessionIDs.add(entry.sessionID)
+      return { fileID: row.id, content: row.content, entry }
     })
+
+  // Keep ownership and tombstones local to this read. Settlement checks the live inbox again.
+  const tasks = inboxOwners(db, "task", taskIDs)
+  const sessions = inboxOwners(db, "session", sessionIDs)
+  return rows.map(({ fileID, content, entry }) => {
+    const owner = (entry.ownerKind === "task" ? tasks : sessions).get(entry.ownerID)
+    const source = entry.sessionID ? sessions.get(entry.sessionID) : undefined
+    const { occurrenceID } = entry
+    if (entry.projectID !== projectID)
+      throw new ProjectMemoryInvariantError({
+        message: `Project memory occurrence ${occurrenceID} has a conflicting source Project`,
+        occurrenceID,
+        fileID,
+      })
+    if (owner && owner.projectID !== projectID)
+      throw new ProjectMemoryInvariantError({
+        message: `Project memory occurrence ${occurrenceID} has a conflicting owner Project`,
+        occurrenceID,
+        fileID,
+      })
+    if (source && source.projectID !== projectID)
+      throw new ProjectMemoryInvariantError({
+        message: `Project memory occurrence ${occurrenceID} has a conflicting source Session Project`,
+        occurrenceID,
+        fileID,
+      })
+    return {
+      fileID,
+      content,
+      entry,
+      unresolved:
+        entry.recovery?.ownerResolution === "unresolved" ||
+        !owner ||
+        Boolean(owner.deleted) ||
+        Boolean(entry.sessionID && (!source || source.deleted)),
+    }
+  })
 }
 
 function pendingRows(db: Database.TxOrDb, projectID: string) {
   return inboxRows(db, projectID).filter((row) => !row.unresolved)
+}
+
+function pendingEntries(db: Database.TxOrDb, projectID: string) {
+  return pendingRows(db, projectID).map((row) => row.entry)
 }
 
 function safeAttachment(
@@ -583,7 +566,14 @@ export namespace ProjectMemory {
   }
 
   export function pending(projectID: string) {
-    return Database.use((db) => pendingRows(db, projectID).map((item) => item.entry))
+    return Database.transaction((db) => pendingEntries(db, projectID))
+  }
+
+  export function readForOrganization(projectID: string) {
+    return Database.transaction((db) => ({
+      snapshot: envelopeInTransaction(db, projectID),
+      pending: pendingEntries(db, projectID),
+    }))
   }
 
   /** Read the same protected inbox evidence without assigning an unknown old
@@ -600,7 +590,7 @@ export namespace ProjectMemory {
       .min(1)
       .max(4000)
       .parse(input.limit ?? 4000)
-    return Database.use((db) => {
+    return Database.transaction((db) => {
       const row = inboxRows(db, projectID).find(
         (row) => row.entry.occurrenceID === input.occurrenceID && row.unresolved,
       )

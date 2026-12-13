@@ -197,8 +197,7 @@ export namespace ProjectMemoryOrganizer {
     const checkpoint = () => input.abort?.throwIfAborted()
     checkpoint()
     const projectID = input.projectID
-    const snapshot = ProjectMemory.read(projectID)
-    const pending = ProjectMemory.pending(projectID)
+    const { snapshot, pending } = ProjectMemory.readForOrganization(projectID)
     if (pending.length === 0) return { status: "idle" as const, revision: snapshot.revision }
 
     const leaseID = randomUUID()
@@ -288,7 +287,7 @@ export namespace ProjectMemoryOrganizer {
 
       const prompt = organizerPrompt({
         baseRevision: snapshot.revision,
-        document: snapshot.content,
+        document: snapshot.markdown,
         documentTokenLimit,
         pending: selected.entries,
       })
@@ -327,7 +326,7 @@ export namespace ProjectMemoryOrganizer {
         throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
       }
       const unchanged = candidate.disposition === "unchanged"
-      const markdown = candidateMarkdown(candidate, snapshot.content)
+      const markdown = candidateMarkdown(candidate, snapshot.markdown)
       const candidateTokens = unchanged ? snapshot.tokenCount : Token.estimate(markdown + "\n")
       if (candidateTokens > documentTokenLimit) {
         checkpoint()
