@@ -39,7 +39,8 @@ export type TimelineReadingPosition = {
 export type CandlestickReadingPosition = { from: number; to: number }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
 export type NotebookReadingPosition = { left: number; top: number }
-export type OfficeReadingPosition = { index: number; offset?: { x: number; y: number }; scale?: number }
+export type OfficeFit = "auto" | "width" | "page"
+export type OfficeReadingPosition = { index: number; offset?: { x: number; y: number }; zoom: OfficeFit | number }
 export type TerminalReadingPosition = { columns: number; rows: number; line: number; following: boolean }
 export type DiffReadingPosition = {
   original: Pick<CodeEditorReadingPosition, "selection" | "scroll">

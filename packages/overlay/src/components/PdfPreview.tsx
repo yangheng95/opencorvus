@@ -858,7 +858,7 @@ export function PdfPreview(props: {
                 }}
               />
             </div>
-            <div class="msg-artifact-file__zoom-controls">
+            <div class="msg-artifact-file__page-controls">
               <Button ref={outlineTrigger} type="button" variant="outline" size="sm" tone={outlineOpen() ? "accent" : "neutral"} disabled={!pageCount()}
                 aria-expanded={outlineOpen()} aria-controls={outlineID} onClick={() => setOutlineOpen(!outlineOpen())}>
                 {t("artifact.file.outline")}
@@ -867,14 +867,19 @@ export function PdfPreview(props: {
                 aria-expanded={findOpen()} aria-keyshortcuts="Control+f Meta+f" onClick={openFind}>
                 {t("artifact.file.find")}
               </Button>
-              <Button variant="outline" size="sm" tone="neutral" onClick={() => changeZoom(1)}>
+            </div>
+            <div class="msg-artifact-file__zoom-controls">
+              <Button variant={zoomIntent() === 1 ? "solid" : "ghost"} size="sm" tone="neutral"
+                aria-pressed={zoomIntent() === 1} onClick={() => changeZoom(1)}>
                 {t("artifact.file.fit_width")}
               </Button>
-              <Button variant="outline" size="sm" tone={zoomIntent() === "page" ? "accent" : "neutral"} aria-pressed={zoomIntent() === "page"}
+              <Button variant={zoomIntent() === "page" ? "solid" : "ghost"} size="sm" tone="neutral" aria-pressed={zoomIntent() === "page"}
                 title={t("artifact.file.fit_page_keyboard_hint")}
                 onClick={() => changeZoom("page")}>
                 {t("artifact.file.fit_page")}
               </Button>
+            </div>
+            <div class="msg-artifact-file__zoom-controls">
               <PdfAction icon="minimize" label={t("artifact.file.zoom_out")}
                 aria-disabled={!canZoomOut() || undefined}
                 tabIndex={canZoomOut() ? undefined : -1}

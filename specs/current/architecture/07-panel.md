@@ -528,7 +528,9 @@ draft ownership. A project file uses its authorized path. An attachment uses
 its canonical resource URL and verified reference with its selected filename.
 It does not participate in project disk watches or editable drafts.
 
-The existing PDF.js reader takes the current PDF directly. Office Open XML
+The existing PDF.js reader takes the current PDF directly. Its shared font
+measurement canvases stay outside the application layout, including when
+multiple document languages have created distinct text contexts. Office Open XML
 files use the format-specific @silurus/ooxml browser reader, loaded on demand
 with its local WebAssembly parser. Word uses continuous pages, Excel uses the
 native sheet viewport, and PowerPoint uses individual slides with speaker notes.
@@ -536,6 +538,10 @@ Search, zoom and navigation address the opened original. The bounded reading
 store keys page, sheet and viewport intent by resource and API authority.
 Expanding the File pane promotes the same mounted reader to the in-app
 workspace. Fitting a sheet uses the occupied extent, including chart anchors.
+Automatic sheet fitting follows the active worksheet with a legibility floor.
+Explicit width fitting follows the full extent. Manual zoom keeps its scale.
+Slides open fitted to the available page area, including changes in height
+when search or speaker notes are visible. Width fitting remains selectable.
 The pinned Office viewer clips automatically placed outer bar labels to the
 whole chart, preserving text in the margin above or beside the plot.
 Changing the opened resource retires pending reads and the previous viewer.

@@ -2557,10 +2557,6 @@ button.msg-source-chip .msg-source-chip__filename {
   gap: var(--ui-gap-xs);
 }
 
-.msg-artifact-file__zoom-controls {
-  flex-wrap: wrap;
-}
-
 .msg-artifact-file__page-number {
   flex: 0 0 calc(54px * var(--ui-scale));
 }
@@ -3064,6 +3060,12 @@ button.msg-source-chip .msg-source-chip__filename {
 
 .msg-artifact-pdf__annotations[data-main-rotation="270"] .norotate {
   transform: rotate(90deg) translateY(-100%);
+}
+
+/* PDF.js TextLayer appends its font measurement canvases directly to body.
+ * Keep these out of the shell's flex layout, as in pdf_viewer.css. */
+body > canvas.hiddenCanvasElement {
+  display: none;
 }
 
 .msg-artifact-pdf__text-layer {

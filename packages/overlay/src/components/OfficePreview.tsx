@@ -3,7 +3,7 @@ import type { DocxScrollViewer } from "@silurus/ooxml/docx"
 import type { PptxViewer } from "@silurus/ooxml/pptx"
 import type { XlsxViewer } from "@silurus/ooxml/xlsx"
 import type { ApiAuthority } from "../services/api"
-import { officeReadingPosition, setOfficeReadingPosition } from "../store/conversation-ui"
+import { officeReadingPosition, setOfficeReadingPosition, type OfficeFit } from "../store/conversation-ui"
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import type { OfficeFormat } from "../utils/office-file"
@@ -29,7 +29,8 @@ export function OfficePreview(props: {
   let search: HTMLInputElement | undefined
   let viewer: Viewer | undefined
   let searchRevision = 0
-  let fit = true
+  let fittingSheet = false
+  const [fit, setFit] = createSignal<OfficeFit>()
   const [notes, setNotes] = createSignal("")
   const deck = () => props.source.format === "pptx"
   const [attempt, retry] = createSignal(0)
@@ -45,6 +46,28 @@ export function OfficePreview(props: {
   const [findFailed, setFindFailed] = createSignal(false)
   const percent = () => new Intl.NumberFormat(localeTag(), { style: "percent" }).format(scale())
 
+  const fitView = async (active: Viewer) => {
+    const mode = fit()
+    if (!mode || viewer !== active || !host.clientWidth || !host.clientHeight) return
+    if ("sheetIndex" in active) {
+      // The sheet viewer reports both Ctrl+wheel and synchronous fits through onScaleChange.
+      fittingSheet = true
+      try {
+        active.fitWidth()
+        if (mode === "auto" && active.getScale() < 0.5) active.setScale(0.5)
+      } finally {
+        fittingSheet = false
+      }
+    } else if ("goToSlide" in active) {
+      if (mode === "page") await active.fitPage()
+      else await active.fitWidth()
+    } else {
+      const page = index()
+      await active.fitWidth()
+      if (viewer === active && fit() === mode && page > 0 && page < active.pageCount) active.scrollToPage(page)
+    }
+  }
+
   createEffect(() => {
     const source = props.source
     attempt()
@@ -53,7 +76,7 @@ export function OfficePreview(props: {
     const mount = document.createElement("div")
     mount.className = "office-preview__viewport"
     let observer: ResizeObserver | undefined
-    fit = true
+    setFit(undefined)
     host.replaceChildren(mount)
     setReady(false)
     setError(undefined)
@@ -81,7 +104,11 @@ export function OfficePreview(props: {
       enableHyperlinks: false,
       onError: fail,
       onPartFailure: () => { if (!signal.aborted) setPartial(true) },
-      onScaleChange: (value: number) => { if (!signal.aborted) setScale(value) },
+      onScaleChange: (value: number) => {
+        if (signal.aborted) return
+        if (ready() && source.format === "xlsx" && !fittingSheet) setFit(undefined)
+        setScale(value)
+      },
     }
     const scroll = { ...common, enableTextSelection: true, refitOnResize: false, paddingLeft: 12, paddingRight: 12, gap: 14 }
     async function load() {
@@ -99,7 +126,12 @@ export function OfficePreview(props: {
               })
             : import("@silurus/ooxml/xlsx").then(({ XlsxViewer }) =>
                 () => new XlsxViewer(mount, {
-                  ...common, showZoomSlider: false, onSheetChange: visible,
+                  ...common, showZoomSlider: false,
+                  onSheetChange: (sheet, count) => {
+                    if (signal.aborted) return
+                    visible(sheet, count)
+                    if (ready() && viewer) void fitView(viewer).catch(fail)
+                  },
                   minCols: 1, minRows: 1, marginCols: 0, marginRows: 0,
                 })),
       ])
@@ -109,16 +141,7 @@ export function OfficePreview(props: {
       await active.load(buffer)
       signal.throwIfAborted()
       const saved = officeReadingPosition(source.key, source.authority)
-      fit = saved?.scale === undefined
-      const resize = async () => {
-        if (!fit || signal.aborted || !mount.clientWidth) return
-        const page = index()
-        await active.fitWidth()
-        if (signal.aborted) return
-        if ("scrollToPage" in active && page > 0 && page < active.pageCount) active.scrollToPage(page)
-        // Keep wide ledgers legible, with horizontal scrolling for the remaining columns.
-        if ("sheetIndex" in active && active.getScale() < 0.5) active.setScale(0.5)
-      }
+      const zoom = saved?.zoom ?? (format === "pptx" ? "page" : format === "xlsx" ? "auto" : "width")
       if ("sheetIndex" in active) {
         if (saved && saved.index < active.sheetCount) await active.goToSheet(saved.index)
         visible(active.sheetIndex, active.sheetCount)
@@ -133,18 +156,23 @@ export function OfficePreview(props: {
         }
       }
       signal.throwIfAborted()
-      if (saved?.scale) {
-        await active.setScale(saved.scale)
-        if (!signal.aborted && "scrollToPage" in active && saved.index < active.pageCount) active.scrollToPage(saved.index)
-      } else await resize()
+      if (typeof zoom === "number") {
+        await active.setScale(zoom)
+        if (!signal.aborted && saved && "scrollToPage" in active && saved.index < active.pageCount) active.scrollToPage(saved.index)
+      } else {
+        setFit(zoom)
+        await fitView(active)
+      }
       signal.throwIfAborted()
       if ("sheetIndex" in active && saved?.offset) await active.setViewportOffset(saved.offset)
       signal.throwIfAborted()
       let width = mount.clientWidth
+      let height = mount.clientHeight
       observer = new ResizeObserver(() => {
-        if (width === mount.clientWidth) return
+        const changed = width !== mount.clientWidth || (fit() === "page" && height !== mount.clientHeight)
         width = mount.clientWidth
-        void resize().catch(fail)
+        height = mount.clientHeight
+        if (changed) void fitView(active).catch(fail)
       })
       observer.observe(mount)
       setScale(active.getScale())
@@ -161,7 +189,7 @@ export function OfficePreview(props: {
         const position = "sheetIndex" in active
           ? { index: active.sheetIndex, offset: active.getViewportOffset() }
           : { index: index() }
-        setOfficeReadingPosition(source.key, { ...position, scale: fit ? undefined : active.getScale() }, source.authority)
+        setOfficeReadingPosition(source.key, { ...position, zoom: fit() ?? active.getScale() }, source.authority)
       }
       active?.destroy()
       mount.remove()
@@ -179,11 +207,18 @@ export function OfficePreview(props: {
       void active.goToSlide(page).catch((cause) => { if (viewer === active) setError(cause) })
     }
   }
-  const zoom = async (operation: "zoomIn" | "zoomOut" | "fitWidth") => {
+  const zoom = async (operation: "zoomIn" | "zoomOut" | "width" | "page") => {
     const active = viewer
     if (!active) return
-    fit = operation === "fitWidth"
-    try { await active[operation]() } catch (cause) { if (viewer === active) setError(cause) }
+    try {
+      if (operation === "width" || operation === "page") {
+        setFit(operation)
+        await fitView(active)
+      } else {
+        setFit(undefined)
+        await active[operation]()
+      }
+    } catch (cause) { if (viewer === active) setError(cause) }
   }
   const openSearch = () => {
     setFinding(true)
@@ -264,9 +299,16 @@ export function OfficePreview(props: {
             {action("plus", t("artifact.file.zoom_in"), () => void zoom("zoomIn"))}
           </div>
           <div class="office-preview__group">
-            <Button type="button" size="sm" variant="ghost" tone="neutral" onClick={() => void zoom("fitWidth")}>
+            <Button type="button" size="sm" variant={fit() === "width" ? "solid" : "ghost"} tone="neutral"
+              aria-pressed={fit() === "width"} onClick={() => void zoom("width")}>
               {t("artifact.file.fit_width")}
             </Button>
+            <Show when={deck()}>
+              <Button type="button" size="sm" variant={fit() === "page" ? "solid" : "ghost"} tone="neutral"
+                aria-pressed={fit() === "page"} onClick={() => void zoom("page")}>
+                {t("artifact.file.fit_page")}
+              </Button>
+            </Show>
             {action("search", t("artifact.file.find"), finding() ? closeSearch : openSearch)}
           </div>
         </div>
