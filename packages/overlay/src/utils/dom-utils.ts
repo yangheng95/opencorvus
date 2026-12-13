@@ -71,8 +71,18 @@ export function captureTranscriptActionFollow(element: HTMLElement): (() => void
 }
 
 /** An explicit disclosure opens content for reading, independently of new output. */
-export function pauseAutoScrollForReading(element: HTMLElement): void {
-  element.dispatchEvent(new Event(TRANSCRIPT_READING_EVENT, { bubbles: true }))
+export function pauseAutoScrollForReading(element: HTMLElement, reveal?: HTMLElement): void {
+  element.dispatchEvent(new CustomEvent(TRANSCRIPT_READING_EVENT, { bubbles: true, detail: reveal }))
+}
+
+/** Keep the target's start visible, accounting for the transcript header and composer. */
+export function transcriptReadingOffset(scroll: HTMLElement, target: HTMLElement): number {
+  const viewport = scroll.getBoundingClientRect()
+  const rect = target.getBoundingClientRect()
+  const style = getComputedStyle(scroll)
+  const start = Number.parseFloat(style.scrollPaddingTop) || 0
+  const end = Number.parseFloat(style.scrollPaddingBottom) || 0
+  return Math.max(start, Math.min(rect.top - viewport.top, viewport.height - end - rect.height))
 }
 
 export type AutoScrollRestorePosition = {
@@ -177,6 +187,29 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     event.stopPropagation()
     if (pauseCoveredViewport()) return
     releaseFollowForReading()
+    const region = (event as CustomEvent<HTMLElement | null>).detail
+    const trigger = event.target
+    if (!region || !(trigger instanceof HTMLElement)) return
+    // The virtual list may publish its larger scroll extent after the section
+    // first paints. Use the same layout settlement as other reading targets.
+    restoreTop = el.scrollTop
+    restoreGeometry = ""
+    stableRestoreFrames = 0
+    restoration = {
+      kind: "position", top: restoreTop, layoutRoot: region,
+      resolveTop() {
+        if (!region.contains(trigger) || trigger.getAttribute("aria-expanded") !== "true" ||
+          !ownsTranscriptInput(trigger) || !region.clientWidth) {
+          retirePositionRestore()
+          return null
+        }
+        const offset = transcriptReadingOffset(el, region)
+        const delta = region.getBoundingClientRect().top - el.getBoundingClientRect().top - offset
+        return el.scrollTop + Math.max(0, delta)
+      },
+      onRestoreSettled: (restored) => { if (restored) opts.onPositionRestored?.() },
+    }
+    scheduleFollowScroll()
   }
 
   function releaseFollowForReading() {

@@ -652,7 +652,7 @@ export function SourceParts(props: { sources: ConversationSourcePart[]; contextS
             ref={trigger}
             class="msg-sources__heading"
             onClick={(event) => {
-              if (!expanded()) pauseAutoScrollForReading(event.currentTarget)
+              if (!expanded()) pauseAutoScrollForReading(event.currentTarget, group)
             }}
             indicatorPosition="end"
           >

@@ -40,6 +40,7 @@ import { messageIDsForCardRuns } from "../utils/card-message-run"
 import { resolveTurnProcessFold, type CardDisplayGroup } from "../utils/turn-process-fold"
 import type { CardStatus } from "../store/card-tree"
 import { DelegatedContextDisclosure } from "./DelegatedContextDisclosure"
+import { pauseAutoScrollForReading } from "../utils/dom-utils"
 import type { ContextKind } from "../utils/message-origin"
 import { ConversationTurnArtifactSummary } from "./ConversationTurnArtifactSummary"
 import { SourceParts } from "./SourceParts"
@@ -319,6 +320,7 @@ function ExecutionToolIdentity(props: {
 }
 
 function ExecutionEventRun(props: PartCollectionProps) {
+  let section!: HTMLElement
   const key = createMemo(() => executionDisclosureKey(props.parts))
   const expanded = () => cardExpanded(key(), false)
   const directory = selectedConversationDirectory
@@ -350,6 +352,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
   ].filter(Boolean).join(t("card.meta_separator"))
   return (
     <section
+      ref={section}
       class="msg-work-details"
       data-expanded={expanded() ? "true" : "false"}
       data-multiple-tools={tools().length > 1 ? "true" : undefined}
@@ -365,7 +368,10 @@ function ExecutionEventRun(props: PartCollectionProps) {
         aria-expanded={expanded()}
         aria-label={summary()}
         title={summary()}
-        onClick={() => setCardExpanded(key(), !expanded())}
+        onClick={(event) => {
+          if (!expanded()) pauseAutoScrollForReading(event.currentTarget, section)
+          setCardExpanded(key(), !expanded())
+        }}
       >
         <span class="msg-disclosure-leading msg-work-details__tool-icon" aria-hidden="true">
           <Icon name={latest()?.icon ?? "edit"} size="compact" />

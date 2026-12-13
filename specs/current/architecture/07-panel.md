@@ -3912,6 +3912,10 @@ Adjacent execution groups merge only after ownership is resolved, keeping
 assistant activities outside the preceding instruction disclosure.
 An explicit expansion releases the nearest transcript's existing follow mode
 before layout grows, preserving the operator's reading position.
+For context, execution and source-list disclosures the same controller may
+move a newly opened section up once to clear the composer, keeping its header
+visible. A newer reading intent wins. Restoring a disclosure or receiving
+more output does not request this movement.
 The main conversation scrollport keeps native scroll anchoring disabled in both
 reading and follow modes. Its existing Virtua owner compensates virtual-item
 resizes; explicit history restoration, user navigation and bottom following

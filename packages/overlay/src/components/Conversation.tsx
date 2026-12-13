@@ -8,7 +8,7 @@ import { appStore } from "../store/app"
 import { conversationSessionStore } from "../store/conversation-session"
 import { t } from "../utils/i18n"
 import { topLevelCardIDForCard } from "../utils/card-tree"
-import { setupAutoScroll, type AutoScrollController } from "../utils/dom-utils"
+import { setupAutoScroll, transcriptReadingOffset, type AutoScrollController } from "../utils/dom-utils"
 import { captureConversationReadingAnchor, conversationReadingAnchorOwner, resolveConversationReadingTop } from "../utils/conversation-reading-anchor"
 import { taskActivityStatusOrIdleLabel } from "../utils/status-labels"
 import { StoreCardNode } from "./StoreCardNode"
@@ -682,11 +682,7 @@ export function Conversation(props: {
         if (!owner || !ownsReader(owner) || pinnedCard()?.request !== request) return false
         const element = target()
         if (!element?.isConnected) return false
-        const viewport = el.getBoundingClientRect(), rect = element.getBoundingClientRect()
-        const style = getComputedStyle(el)
-        const start = Number.parseFloat(style.scrollPaddingTop) || 0
-        const end = Number.parseFloat(style.scrollPaddingBottom) || 0
-        const offset = Math.max(start, Math.min(rect.top - viewport.top, viewport.height - end - rect.height))
+        const offset = transcriptReadingOffset(el, element)
         let position: MainConversationReadingPosition | undefined
         const current = () => ownsReader(owner) && pinnedCard()?.request === request &&
           (!position || owner.pending === position)

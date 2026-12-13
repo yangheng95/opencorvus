@@ -7,6 +7,7 @@ import { Button } from "./ui/Button"
 import { Icon } from "./ui/Icon"
 
 export function DelegatedContextDisclosure(props: { id: string; kind: ContextKind | "control" | "input"; children: JSX.Element }) {
+  let section!: HTMLElement
   const expanded = () => conversationDisclosureExpanded(props.id)
   const label = () => t(
     props.kind === "compaction" ? "transcript.compaction_context"
@@ -15,7 +16,7 @@ export function DelegatedContextDisclosure(props: { id: string; kind: ContextKin
       : props.kind === "input" ? "transcript.input_context" : "transcript.delegated_context",
   )
   return (
-    <section class="msg-delegated-context" data-expanded={expanded() ? "true" : "false"}>
+    <section ref={section} class="msg-delegated-context" data-expanded={expanded() ? "true" : "false"}>
       <Button
         type="button"
         variant="ghost"
@@ -27,7 +28,7 @@ export function DelegatedContextDisclosure(props: { id: string; kind: ContextKin
         aria-label={label()}
         onClick={(event) => {
           event.stopPropagation()
-          if (!expanded()) pauseAutoScrollForReading(event.currentTarget)
+          if (!expanded()) pauseAutoScrollForReading(event.currentTarget, section)
           setConversationDisclosureExpanded(props.id, !expanded())
         }}
       >
