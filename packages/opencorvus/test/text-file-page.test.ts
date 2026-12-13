@@ -345,10 +345,21 @@ test.each(["production", "mission"] as const)(
           executionSurface: Tool.executionSurface([id], []),
           metadata() {},
         }
+        const rootPage = tool.parameters.safeParse({ name: skill.name, limit: 15 })
+        expect(rootPage.error?.issues).toEqual([{
+          code: "custom",
+          path: ["file"],
+          message: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit.",
+        }])
+        const root = await tool.execute(tool.parameters.parse({ name: skill.name }), context)
+        expect(root.metadata).toMatchObject({ name: skill.name, count: 1 })
+        expect(root.output).toContain(skill.content)
         const first = await tool.execute({ name: skill.name, file: "support.txt" }, context)
         expect(first.metadata).toMatchObject({ file: "support.txt", lines: 25, totalLines: 301, truncated: true })
-        const tail = await tool.execute({ name: skill.name, file: "support.txt", offset: 301 }, context)
-        expect(tail.metadata).toMatchObject({ lines: 1, totalLines: 301, truncated: false })
+        const tail = await tool.execute(tool.parameters.parse({
+          name: skill.name, file: "support.txt", offset: 301, limit: 1,
+        }), context)
+        expect(tail.metadata).toMatchObject({ file: "support.txt", offset: 301, lines: 1, totalLines: 301, truncated: false })
         expect(tail.output).toContain("301: END-OF-SUPPORT\n\n(End of file - total 301 lines)")
         const unicode = await tool.execute({ name: skill.name, file: "unicode.txt" }, context)
         const expected = "a".repeat(1999)

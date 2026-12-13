@@ -86,13 +86,10 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
     const description = [
-      `Load an exact ${input.label} by name when that name is visible; otherwise search mounted Skills for domain-specific instructions and workflows.`,
+      `Load an exact ${input.label} with {"name":"<exact name>"} when the exact Skill name is already visible in the request. This returns the full SKILL.md in one call. Supply only name.`,
       `Current agent: ${surface.agent}`,
-      "Call without a name to search/list skill metadata. Call with an exact name to load the full skill instructions. Call with that name and a relative file path named by the instructions or sampled file list to load a supporting file.",
-      "",
-      "When the exact Skill name is already visible in the request, call this Tool with that name directly. Otherwise use search before planning when the task may match a specialized workflow. Search is fuzzy across mounted skill names, declared aliases, titles, descriptions, required tool hints, and SKILL.md contents.",
-      "",
-      `Search output returns up to ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT} names, descriptions, required tool hints, and locations only. Loading by name returns a \`<skill_content name="...">\` block with the full SKILL.md body and sampled bundled file paths. Read those paths through this tool's \`file\` parameter, never through the project \`read\` tool.`,
+      'Supporting file: {"name":"<exact name>","file":"<relative path>"} using a path from the instructions or sampled <skill_files>. Use offset, column and limit only when paging a supporting text file. Read bundled files through this tool, never the project read tool.',
+      `For an unknown Skill, search before planning with {"query":"<terms>"} or list with {}. Search matches names, aliases, titles, descriptions, required tool hints and SKILL.md contents. It returns metadata for up to ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT} results.`,
       "Text supporting files use an explicit UTF-8 or UTF-16LE/BE byte-order mark; unmarked sources require strict UTF-8. Complete original bytes are validated, including outside the requested page. An actual U+0000 character returns its original byte offset; UTF-16 padding and literal backslash escapes remain original text. Binary or invalid text returns an explicit error.",
     ].join("\n")
 
@@ -102,7 +99,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
           .string()
           .optional()
           .describe(
-            "Exact skill name to load. To load the root SKILL.md, provide name alone and omit file, offset, and limit. Omit name to search/list skills instead of loading full instructions.",
+            "Exact Skill name. Pass name alone for the full SKILL.md. Add file only to read a supporting file. Omit name to search or list.",
           ),
         query: z
           .string()
@@ -132,7 +129,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
           .min(1)
           .max(DEFAULT_TEXT_FILE_LIMIT)
           .optional()
-          .describe(`Maximum supporting text-file lines to return (up to ${DEFAULT_TEXT_FILE_LIMIT}). Requires file.`),
+          .describe(`Only with name and file. Return up to this many supporting text lines (maximum ${DEFAULT_TEXT_FILE_LIMIT}). The full SKILL.md has no page limit.`),
       })
       .superRefine((value, refinement) => {
         if (value.file && !value.name) {
@@ -142,7 +139,7 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
           refinement.addIssue({
             code: "custom",
             path: ["file"],
-            message: "file is required when offset, column or limit is provided",
+            message: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit.",
           })
         }
       })
