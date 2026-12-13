@@ -12,6 +12,7 @@ import {
   normalizeBrowserError,
   type BrowserAction,
   type BrowserMode,
+  type BrowserObserveParams,
   type BrowserWorkerCancel,
   type BrowserWorkerEvent,
   type BrowserWorkerRequest,
@@ -348,10 +349,7 @@ async function captureAriaSnapshot(
 
   const url = String(page.url?.() ?? "about:blank")
   const title = String((await page.title?.().catch(() => "")) ?? "")
-  signal.throwIfAborted()
-  const screenshot = options.screenshot ? await captureViewportScreenshot(tab) : undefined
-  signal.throwIfAborted()
-  assertCaptureStillCurrent(tab, navigation)
+  const screenshot = await captureViewportScreenshot(tab, navigation, signal, Boolean(options.screenshot))
   const filtered = options.interactiveOnly ? filterInteractiveAriaSnapshot(rawAria) : rawAria
 
   const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(url).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
@@ -387,14 +385,24 @@ async function captureAriaSnapshot(
   }
 }
 
-async function captureViewportScreenshot(tab: ManagedTab): Promise<{
+async function captureViewportScreenshot(
+  tab: ManagedTab,
+  navigation: number,
+  signal: AbortSignal,
+  requested: boolean,
+): Promise<{
   dataBase64: string
   width: number
   height: number
   mimeType: "image/png"
   url: string
-}> {
+} | undefined> {
+  signal.throwIfAborted()
+  assertCaptureStillCurrent(tab, navigation)
+  if (!requested) return
   const buffer: Buffer = await tab.page.screenshot({ type: "png", fullPage: false, animations: "disabled" })
+  signal.throwIfAborted()
+  assertCaptureStillCurrent(tab, navigation)
   const viewport = tab.page.viewportSize?.() ?? tab.viewport
   return {
     dataBase64: buffer.toString("base64"),
@@ -1018,6 +1026,44 @@ async function handleSession(
   return { session_id: session.sessionId, closed: true }
 }
 
+async function readPageData(tab: ManagedTab, params: BrowserObserveParams) {
+  if (params.mode === "diagnostics") {
+    return { diagnostics: tab.diagnostics, dialogs: tab.dialogs, downloads: tab.downloads }
+  }
+  if (params.mode === "perf") {
+    const perf = await tab.page.evaluate(() => {
+      const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined
+      return {
+        ttfb_ms: nav ? Math.round(nav.responseStart) : null,
+        dom_content_loaded_ms: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
+        load_ms: nav ? Math.round(nav.loadEventEnd) : null,
+        resource_count: performance.getEntriesByType("resource").length,
+      }
+    })
+    return { perf }
+  }
+  if (params.mode === "webmcp") {
+    const probed = await probeWebMcpTools(tab.page)
+    return { webmcp_available: probed.webmcpAvailable, tools: probed.tools }
+  }
+  if (params.mode !== "text") throw new BrowserUseError("BROWSER_WORKER_ERROR", "Expected a page data observation.")
+  let text = ""
+  if (params.scope_ref) {
+    const loc = tab.page.locator(`aria-ref=${params.scope_ref}`)
+    text = params.attribute
+      ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
+      : String((await loc.innerText({ timeout: 10_000 })) ?? "")
+  } else if (params.selector) {
+    const loc = tab.page.locator(params.selector).first()
+    text = params.attribute
+      ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
+      : String((await loc.innerText({ timeout: 10_000 })) ?? "")
+  } else {
+    text = String((await tab.page.locator("body").innerText({ timeout: 10_000 })) ?? "")
+  }
+  return { text: text.slice(0, 64_000), truncated: text.length > 64_000 }
+}
+
 async function handleObserve(
   ownerKey: string,
   rawParams: Record<string, unknown>,
@@ -1029,74 +1075,21 @@ async function handleObserve(
 
   return withTabLock(tab, async () => {
     signal.throwIfAborted()
-    const url = String(tab.page.url?.() ?? "about:blank")
-    const title = String((await tab.page.title?.().catch(() => "")) ?? "")
-    const origin = safeOrigin(url)
-
-    if (params.mode === "diagnostics") {
-      return {
-        session_id: session.sessionId,
-        tab_id: tab.tabId,
-        url,
-        origin,
-        diagnostics: tab.diagnostics,
-        dialogs: tab.dialogs,
-        downloads: tab.downloads,
-      }
+    const identity = () => ({
+      session_id: session.sessionId,
+      tab_id: tab.tabId,
+      active: tab.tabId === session.activeTabId,
+    })
+    if (params.mode !== "snapshot") {
+      const navigation = tab.navigation
+      const data = await readPageData(tab, params)
+      signal.throwIfAborted()
+      const url = String(tab.page.url())
+      const title = await tab.page.title().catch(() => "")
+      const screenshot = await captureViewportScreenshot(tab, navigation, signal, params.screenshot)
+      return { ...identity(), url, title, origin: safeOrigin(url), ...data, ...(screenshot ? { screenshot } : {}) }
     }
 
-    if (params.mode === "perf") {
-      const perf = await tab.page.evaluate(() => {
-        const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined
-        return {
-          ttfb_ms: nav ? Math.round(nav.responseStart) : null,
-          dom_content_loaded_ms: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
-          load_ms: nav ? Math.round(nav.loadEventEnd) : null,
-          resource_count: performance.getEntriesByType("resource").length,
-        }
-      })
-      return { session_id: session.sessionId, tab_id: tab.tabId, url, origin, perf }
-    }
-
-    if (params.mode === "webmcp") {
-      const probed = await probeWebMcpTools(tab.page)
-      return {
-        session_id: session.sessionId,
-        tab_id: tab.tabId,
-        url,
-        origin,
-        webmcp_available: probed.webmcpAvailable,
-        tools: probed.tools,
-      }
-    }
-
-    if (params.mode === "text") {
-      let text = ""
-      if (params.scope_ref) {
-        const loc = tab.page.locator(`aria-ref=${params.scope_ref}`)
-        text = params.attribute
-          ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
-          : String((await loc.innerText({ timeout: 10_000 })) ?? "")
-      } else if (params.selector) {
-        const loc = tab.page.locator(params.selector).first()
-        text = params.attribute
-          ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
-          : String((await loc.innerText({ timeout: 10_000 })) ?? "")
-      } else {
-        text = String((await tab.page.locator("body").innerText({ timeout: 10_000 })) ?? "")
-      }
-      return {
-        session_id: session.sessionId,
-        tab_id: tab.tabId,
-        url,
-        title,
-        origin,
-        text: text.slice(0, 64_000),
-        truncated: text.length > 64_000,
-      }
-    }
-
-    signal.throwIfAborted()
     const snap = await captureAriaSnapshot(tab, signal, {
       depth: params.depth,
       boxes: params.boxes,
@@ -1108,8 +1101,7 @@ async function handleObserve(
     })
     const screenshot = snap.screenshot
     return {
-      session_id: session.sessionId,
-      tab_id: tab.tabId,
+      ...identity(),
       snapshot_id: snap.snapshotId,
       snapshot_kind: snap.snapshotKind,
       url: snap.url,
@@ -1175,9 +1167,7 @@ async function handleAct(
       if (params.return_snapshot === "none") {
         // The location and validity of the previous refs are independent of
         // whether the caller requested a new accessibility tree.
-        const navigation = tab.navigation
-        const screenshot = params.return_screenshot ? await captureViewportScreenshot(tab) : undefined
-        assertCaptureStillCurrent(tab, navigation)
+        const screenshot = await captureViewportScreenshot(tab, tab.navigation, signal, params.return_screenshot)
         const url = tab.page.url()
         return {
           url,

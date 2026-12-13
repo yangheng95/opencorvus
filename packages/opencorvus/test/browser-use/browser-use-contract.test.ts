@@ -311,6 +311,46 @@ describe("Next-Gen Native Browser Use contract", () => {
     await host.dispose()
   })
 
+  test("reading a background tab preserves the selected page and its pending handoff", async () => {
+    const selected = { url: "https://example.org/selected", title: "Selected" }
+    const background = { url: "https://example.org/background", title: "Background" }
+    const host = new class extends BrowserRuntimeHost {
+      override async request() {
+        return {
+          session_id: "bs_a", tab_id: "second", active: false, ...background,
+          origin: "https://example.org", text: "Requested passage",
+        }
+      }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner", selected)
+    const service = new BrowserUseService(host)
+    await service.takeover("bs_a")
+    await service.returnControl("bs_a")
+    const params = BrowserObserveParamsSchema.parse({ session_id: "bs_a", tab_id: "second", mode: "text" })
+    const result = await service.observe("owner", params, { config: {} })
+    expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({ tab_id: "second", ...background })
+    expect(result.output).toContain("Requested passage")
+    expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
+    await host.dispose()
+  })
+
+  test("an incomplete screenshot receipt identifies the requested observation", async () => {
+    const host = new class extends BrowserRuntimeHost {
+      override async request() {
+        return { session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org", text: "Title" }
+      }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    const service = new BrowserUseService(host)
+    for (const mode of BrowserObserveParamsSchema.shape.mode.unwrap().options) {
+      const params = BrowserObserveParamsSchema.parse({ session_id: "bs_a", mode, screenshot: true })
+      await expect(service.observe("owner", params, { config: {} })).rejects.toMatchObject({
+        code: "BROWSER_WORKER_ERROR", details: { session_id: "bs_a", tab_id: "first", mode },
+      })
+    }
+    await host.dispose()
+  })
+
   test("action receipts bind a background tab's new controls to its own page", async () => {
     const url = "https://example.org/background"
     const origin = "https://example.org"
@@ -360,7 +400,7 @@ describe("Next-Gen Native Browser Use contract", () => {
           return { closed_tab_id: params.tab_id, remaining_tabs: 1, active_tab_id: "first", title: "One page" }
         }
         if (method === "session" && params.action === "close") return { closed: true }
-        if (method === "observe") return { session_id: "bs_a", tab_id: "first", url: "https://example.org" }
+        if (method === "observe") return { session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org" }
         return { streaming: true }
       }
     }()

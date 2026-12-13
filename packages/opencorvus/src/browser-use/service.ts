@@ -232,6 +232,19 @@ export class BrowserUseService {
     const url = typeof raw.url === "string" ? raw.url : "about:blank"
     const origin = typeof raw.origin === "string" ? raw.origin : normalizeOrigin(url)
 
+    if (params.screenshot && (!raw.screenshot || typeof raw.screenshot !== "object")) {
+      throw new BrowserUseError("BROWSER_WORKER_ERROR", "Browser observation omitted the requested screenshot.", {
+        session_id: params.session_id, tab_id: raw.tab_id, mode: params.mode,
+      })
+    }
+
+    // Apply page identity in receipt order, before attachment writes can yield to a later tab selection.
+    if (raw.active === true) {
+      this.host.updateSessionMetadata(params.session_id, {
+        url,
+        ...(typeof raw.title === "string" ? { title: raw.title } : {}),
+      })
+    }
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined
     if (raw.screenshot && typeof raw.screenshot === "object") {
       materializedScreenshot = await persistScreenshot(
@@ -240,11 +253,9 @@ export class BrowserUseService {
       )
     }
     signal.throwIfAborted()
-    this.host.updateSessionMetadata(params.session_id, {
-      url,
-      ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-      ...(this.host.getOwnership(params.session_id)?.freshObservationRequired ? { freshObservationRequired: false } : {}),
-    })
+    if (raw.active === true && this.host.getOwnership(params.session_id)?.freshObservationRequired) {
+      this.host.updateSessionMetadata(params.session_id, { freshObservationRequired: false })
+    }
 
     const header = {
       session_id: raw.session_id,
@@ -363,6 +374,12 @@ export class BrowserUseService {
       _downloadDir: downloadDir,
     }, signal)
 
+    if (!signal.aborted && raw.active === true && typeof raw.url === "string" && typeof raw.origin === "string") {
+      this.host.updateSessionMetadata(params.session_id, {
+        url: raw.url,
+        ...(typeof raw.title === "string" ? { title: raw.title } : {}),
+      })
+    }
     let materializedScreenshot: BrowserScreenshotMaterialized | undefined
     let readbackError = raw.readback_error
     if (!signal.aborted && raw.screenshot && typeof raw.screenshot === "object") {
@@ -381,12 +398,6 @@ export class BrowserUseService {
     const page = !signal.aborted && typeof raw.url === "string" && typeof raw.origin === "string"
       ? { url: raw.url, origin: raw.origin, has_snapshot: raw.has_snapshot === true }
       : undefined
-    if (page && raw.active === true) {
-      this.host.updateSessionMetadata(params.session_id, {
-        url: page.url,
-        ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-      })
-    }
 
     const summary = {
       ok: raw.ok,

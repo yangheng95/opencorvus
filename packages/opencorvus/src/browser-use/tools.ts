@@ -23,7 +23,7 @@ export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema,
   "browser_observe",
   async (initCtx) => ({
   description:
-    "Inspect a live browser tab (`snapshot`, `text`, `diagnostics`, `perf`, `webmcp`). `snapshot` returns a compact ARIA accessibility tree with stable `[ref=eN]` handles, `snapshot_id`, and incremental diff (`diff: true`) by default; set `screenshot: true` only when visual layout verification is needed.",
+    "Inspect a live browser tab (`snapshot`, `text`, `diagnostics`, `perf`, `webmcp`). `snapshot` returns a compact ARIA accessibility tree with stable `[ref=eN]` handles, `snapshot_id`, and incremental diff (`diff: true`) by default. Use observed refs or verified selectors for targeted text. Any mode can include the target tab's viewport with `screenshot: true`.",
   parameters: BrowserObserveParamsSchema,
   previewDirection: "both",
   async execute(params, ctx) {
