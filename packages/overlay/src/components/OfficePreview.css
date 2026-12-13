@@ -77,6 +77,9 @@
   user-select: text;
   scrollbar-width: thin;
 }
+.office-cell textarea[rows="1"] {
+  overflow: hidden;
+}
 .office-preview__stage {
   flex: 1 1 0;
   min-width: 0;
@@ -106,6 +109,43 @@
   display: grid;
   align-items: safe center;
   justify-items: safe center;
+}
+.office-preview .slide-overview {
+  display: flex;
+  justify-content: center;
+  flex: 0 0 100px;
+  min-width: 0;
+  max-height: 24%;
+  border-top: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+}
+.slide-overview > div {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.slide-overview__item {
+  height: 100%;
+  padding: var(--ui-gap-xs);
+}
+.slide-overview__item .slide-overview__button {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-xs);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+.slide-overview__button canvas {
+  flex: 1 1 0;
+  min-height: 0;
+  max-width: 100%;
+  object-fit: contain;
+}
+.slide-overview__button[aria-current="page"] {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--text-strong);
 }
 .office-preview__notes {
   flex: 0 1 auto;

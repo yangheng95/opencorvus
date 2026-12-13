@@ -546,6 +546,9 @@ copy. Range selections do not scan their contents. Blank and incomplete
 selections remain distinct from numeric zero.
 Slides open fitted to the available page area, including changes in height
 when search or speaker notes are visible. Width fitting remains selectable.
+The main slide and the collapsible, virtualized overview borrow a single
+presentation. The reader owns its lifetime. Navigation and search select
+the same slide and keep its thumbnail in view.
 The pinned Office viewer clips automatically placed outer bar labels to the
 whole chart, preserving text in the margin above or beside the plot.
 Changing the opened resource retires pending reads and the previous viewer.

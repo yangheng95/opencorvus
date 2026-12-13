@@ -1,6 +1,6 @@
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import type { DocxScrollViewer } from "@silurus/ooxml/docx"
-import type { PptxViewer } from "@silurus/ooxml/pptx"
+import type { PptxPresentation, PptxViewer } from "@silurus/ooxml/pptx"
 import type { XlsxViewer } from "@silurus/ooxml/xlsx"
 import type { ApiAuthority } from "../services/api"
 import { officeReadingPosition, setOfficeReadingPosition, type OfficeFit } from "../store/conversation-ui"
@@ -8,12 +8,13 @@ import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import type { OfficeFormat } from "../utils/office-file"
 import { readSelectedCell, SpreadsheetCellBar } from "./SpreadsheetCellBar"
+import { SlideOverview } from "./SlideOverview"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
 import "./OfficePreview.css"
 
-type Viewer = DocxScrollViewer | PptxViewer | XlsxViewer
+type Viewer = DocxScrollViewer | Omit<PptxViewer, "load"> | XlsxViewer
 
 function action(icon: IconName, label: string, press: () => void, disabled = false) {
   return <Button type="button" variant="ghost" size="icon" tone="neutral"
@@ -33,6 +34,8 @@ export function OfficePreview(props: {
   let fittingSheet = false
   const [fit, setFit] = createSignal<OfficeFit>()
   const [notes, setNotes] = createSignal("")
+  const [presentation, setPresentation] = createSignal<PptxPresentation>()
+  const [overview, setOverview] = createSignal(true)
   const [cell, setCell] = createSignal<ReturnType<typeof readSelectedCell>>()
   const deck = () => props.source.format === "pptx"
   const [attempt, retry] = createSignal(0)
@@ -116,37 +119,51 @@ export function OfficePreview(props: {
     const scroll = { ...common, enableTextSelection: true, refitOnResize: false, paddingLeft: 12, paddingRight: 12, gap: 14 }
     async function load() {
       const format = source.format
-      const [buffer, create] = await Promise.all([
+      const [buffer, reader] = await Promise.all([
         source.read(signal).then((blob) => blob.arrayBuffer()),
         format === "docx"
-          ? import("@silurus/ooxml/docx").then(({ DocxScrollViewer }) =>
-              () => new DocxScrollViewer(mount, { ...scroll, onVisiblePageChange: visible }))
+          ? import("@silurus/ooxml/docx")
           : format === "pptx"
-            ? import("@silurus/ooxml/pptx").then(({ PptxViewer }) => () => {
-                const canvas = document.createElement("canvas")
-                mount.append(canvas)
-                return new PptxViewer(canvas, { ...common, enableTextSelection: true, onSlideChange: visible })
-              })
-            : import("@silurus/ooxml/xlsx").then(({ XlsxViewer }) =>
-                () => new XlsxViewer(mount, {
-                  ...common, showZoomSlider: false,
-                  onSelectionStateChange: (selection) => {
-                    if (signal.aborted || !viewer || !("sheetIndex" in viewer)) return
-                    setCell(readSelectedCell(viewer, selection))
-                  },
-                  onSheetChange: (sheet, count) => {
-                    if (signal.aborted) return
-                    setCell(undefined)
-                    visible(sheet, count)
-                    if (ready() && viewer) void fitView(viewer).catch(fail)
-                  },
-                  minCols: 1, minRows: 1, marginCols: 0, marginRows: 0,
-                })),
+            ? import("@silurus/ooxml/pptx")
+            : import("@silurus/ooxml/xlsx"),
       ])
       signal.throwIfAborted()
-      const active = create()
-      viewer = active
-      await active.load(buffer)
+      let active: Viewer
+      if ("PptxViewer" in reader) {
+        // The slide viewer borrows the same presentation used by the overview.
+        const documentModel = await reader.PptxPresentation.load(buffer)
+        if (signal.aborted) {
+          documentModel.destroy()
+          return
+        }
+        setPresentation(documentModel)
+        if (documentModel.partFailures.length) setPartial(true)
+        const canvas = document.createElement("canvas")
+        mount.append(canvas)
+        active = reader.PptxViewer.fromPresentation(canvas, documentModel, {
+          ...common, enableTextSelection: true, onSlideChange: visible,
+        })
+        viewer = active
+      } else {
+        active = "DocxScrollViewer" in reader
+          ? new reader.DocxScrollViewer(mount, { ...scroll, onVisiblePageChange: visible })
+          : new reader.XlsxViewer(mount, {
+              ...common, showZoomSlider: false,
+              onSelectionStateChange: (selection) => {
+                if (signal.aborted || !viewer || !("sheetIndex" in viewer)) return
+                setCell(readSelectedCell(viewer, selection))
+              },
+              onSheetChange: (sheet, count) => {
+                if (signal.aborted) return
+                setCell(undefined)
+                visible(sheet, count)
+                if (ready() && viewer) void fitView(viewer).catch(fail)
+              },
+              minCols: 1, minRows: 1, marginCols: 0, marginRows: 0,
+            })
+        viewer = active
+        await active.load(buffer)
+      }
       signal.throwIfAborted()
       const saved = officeReadingPosition(source.key, source.authority)
       const zoom = saved?.zoom ?? (format === "pptx" ? "page" : format === "xlsx" ? "auto" : "width")
@@ -159,7 +176,7 @@ export function OfficePreview(props: {
         if ("pageCount" in active) {
           visible(saved && saved.index < active.pageCount ? saved.index : active.topVisiblePage, active.pageCount)
         } else {
-          if (saved && saved.index < active.slideCount) await active.goToSlide(saved.index)
+          await active.goToSlide(saved && saved.index < active.slideCount ? saved.index : 0)
           visible(active.slideIndex, active.slideCount)
         }
       }
@@ -200,6 +217,9 @@ export function OfficePreview(props: {
         setOfficeReadingPosition(source.key, { ...position, zoom: fit() ?? active.getScale() }, source.authority)
       }
       active?.destroy()
+      const documentModel = presentation()
+      setPresentation(undefined)
+      documentModel?.destroy()
       mount.remove()
     })
   })
@@ -291,6 +311,13 @@ export function OfficePreview(props: {
         <div class="office-preview__toolbar">
           <Show when={props.source.format !== "xlsx"}>
             <div class="office-preview__group">
+              <Show when={deck() && total() > 1}>
+                <Button type="button" size="icon" variant={overview() ? "outline" : "ghost"} tone="neutral"
+                  aria-expanded={overview()} aria-label={t("artifact.presentation.overview")}
+                  title={t("artifact.presentation.overview")} onClick={() => setOverview(!overview())}>
+                  <Icon name="presentation" />
+                </Button>
+              </Show>
               {action("nav-back", t(deck() ? "artifact.presentation.previous" : "artifact.file.previous"), () => move(index() - 1), index() === 0)}
               <input type="text" inputmode="numeric" class="office-preview__page"
                 aria-label={t("artifact.file.page_number", { total: total() })}
@@ -339,6 +366,9 @@ export function OfficePreview(props: {
         <Show when={partial()}><Feedback tone="warning">{t("file_editor.partial_document")}</Feedback></Show>
       </Show>
       <div class="office-preview__stage" ref={host} tabindex="0" hidden={!!error()} />
+      <Show when={ready() && !error() && overview() && total() > 1 && presentation()} keyed>
+        {(model) => <SlideOverview model={model} current={index()} total={total()} onSelect={move} />}
+      </Show>
       <Show when={ready() && !error() && notes()}>
         <div class="office-preview__notes">
           <strong>{t("artifact.presentation.notes")}</strong>
