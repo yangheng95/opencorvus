@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { prefetchContext } from "../../src/agent/context-tools"
 import { Memory } from "../../src/memory"
 import { MemoryChunkTable } from "../../src/memory/memory.sql"
 import { Instance } from "../../src/project/instance"
@@ -107,11 +108,22 @@ describe("Memory exact filter ordering", () => {
 
         const results = Memory.search({ projectId, query, limit: 50, resultUnit: "file" })
         expect(results).toHaveLength(3)
-        expect(new Map(results.map(({ fileId, content }) => [fileId, content]))).toEqual(new Map([
+        const expected = new Map([
           [handbook.id, bestPassage],
           [west.id, westText],
           [east.id, eastText],
-        ]))
+        ])
+        expect(new Map(results.map(({ fileId, content }) => [fileId, content]))).toEqual(expected)
+
+        const recalled = Memory.recall({ projectId, query, limit: 3 })
+        expect(new Map(recalled.map(({ fileId, content }) => [fileId, content]))).toEqual(expected)
+        const context = prefetchContext(query, "")
+        expect(context).toContain(bestPassage.replace(/\s+/g, " "))
+        expect(context).toContain(westText)
+        expect(context).toContain(eastText)
+        const event = Memory.writeFile({ projectId, source: "user", kind: "episode", title: "Unload", content: query })
+        const withEvent = Memory.recall({ projectId, query, limit: 4 })
+        expect(withEvent.map((item) => item.fileId)).toEqual([...recalled.map((item) => item.fileId), event.id])
       },
     })
   })

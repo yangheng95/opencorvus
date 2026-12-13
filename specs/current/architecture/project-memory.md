@@ -387,6 +387,9 @@ actual matched original title; a body match takes precedence for the excerpt.
 File and passage results use the full weighted relevance score before applying
 the result limit. Only exact ties favor newer passages. Display rounding never
 determines the order, including for terms common to a small collection.
+Automatic recall for requirements and task briefs reserves one passage per
+file before limiting each search. The first hit per file across queries is
+retained and retrieval ends when the requested number of files is reached.
 Chunk-level tool and context searches retain their passage ranking. Short
 records are shown in full. For longer records the Memory Tool, stage reader
 and stage prefetch use the native match in the original body for a bounded

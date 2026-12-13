@@ -571,38 +571,24 @@ export namespace Memory {
     includeEpisodes?: boolean
   }) {
     const limit = input.limit ?? 4
-    const seen = new Set<string>()
-    const combined = queryVariants(input.query)
-      .flatMap((query, idx) => {
-        const minScore = Math.max(0.08, (input.minScore ?? 0.15) - idx * 0.03)
-        const primary = search({
-          query,
-          passageExcerpts: true,
-          projectId: input.projectId,
-          limit: limit * 2,
-          minScore,
-          kinds: ["profile", "lesson", "fact", "note"],
-        })
-        const secondary =
-          input.includeEpisodes === false
-            ? []
-            : search({
-                query,
-                passageExcerpts: true,
-                projectId: input.projectId,
-                limit,
-                minScore: Math.max(0.06, minScore - 0.04),
-                kinds: ["episode"],
-                temporalDecay: true,
-              })
-        return [...primary, ...secondary]
-      })
-      .filter((item) => {
-        if (seen.has(item.fileId)) return false
-        seen.add(item.fileId)
-        return true
-      })
-    return combined.slice(0, limit)
+    const files = new Map<string, SearchResult>()
+    function collect(results: SearchResult[]) {
+      for (const item of results) {
+        if (!files.has(item.fileId)) files.set(item.fileId, item)
+        if (files.size >= limit) break
+      }
+    }
+    for (const [idx, query] of queryVariants(input.query).entries()) {
+      if (files.size >= limit) break
+      // Reserve the candidate window per file. Different queries may still find the same file.
+      const scope = { query, projectId: input.projectId, resultUnit: "file", passageExcerpts: true, limit } as const
+      const minScore = Math.max(0.08, (input.minScore ?? 0.15) - idx * 0.03)
+      collect(search({ ...scope, minScore, kinds: ["profile", "lesson", "fact", "note"] }))
+      if (files.size < limit && input.includeEpisodes !== false) {
+        collect(search({ ...scope, minScore: Math.max(0.06, minScore - 0.04), kinds: ["episode"], temporalDecay: true }))
+      }
+    }
+    return [...files.values()]
   }
 
   export function promptSection(input: {

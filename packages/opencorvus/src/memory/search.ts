@@ -138,7 +138,8 @@ export namespace MemorySearch {
           WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
         ) AS excerpt`
       : sql``
-    const titleColumn = fileResults && excerptMarkers
+    const includeTitleExcerpt = fileResults && !input.passageExcerpts
+    const titleColumn = includeTitleExcerpt && excerptMarkers
       ? sql`, (
           SELECT highlight(memory_fts, 3, ${excerptMarkers.start}, ${excerptMarkers.end})
           FROM memory_fts
@@ -166,12 +167,12 @@ export namespace MemorySearch {
       `),
     )
 
-    const titleExcerpts = fileResults ? new Map(rows.map((row) => [row.chunk_id, row.title_excerpt!])) : undefined
+    const titleExcerpts = includeTitleExcerpt ? new Map(rows.map((row) => [row.chunk_id, row.title_excerpt!])) : undefined
     const final = rankCandidates(rows, { nowMs, temporalDecay: input.temporalDecay, minScore, limit }).map((result) => {
       if (result.excerpt === undefined) return result
       const bodyMatch = result.excerpt.includes(excerptMarkers!.start)
       // Passage callers already show the matching title separately from the body.
-      if (!fileResults && !bodyMatch) return { ...result, excerpt: undefined }
+      if (!titleExcerpts && !bodyMatch) return { ...result, excerpt: undefined }
       return {
         ...result,
         excerpt: memorySourceExcerpt(

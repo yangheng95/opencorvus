@@ -149,6 +149,7 @@ test("a late native match reaches the memory tool, stage reader and task prefetc
       const read = await memory.execute({ action: "get", fileId: hit.fileId }, context)
       expect(JSON.parse(read.output).text).toBe(content)
       const byTitle = await memory.execute({ action: "search", query: "航线分段验收" }, context)
+      expect(prefetchContext("航线分段验收", "")).toContain(`航线分段验收: ${content.slice(0, 219)}…`)
       expect(JSON.parse(byTitle.output).results[0]).toMatchObject({
         fileTitle: "航线分段验收", snippet: content.slice(0, 699) + "…",
       })
