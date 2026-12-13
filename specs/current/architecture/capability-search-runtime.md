@@ -72,7 +72,22 @@ universal executable interface.
    contracts. Declared dispatch-stage interfaces also belong to their worker's
    base.
    `capability_search` discovers and activates specialist and extension
-   capabilities that are not already callable. A caller-requested JSON-schema
+   capabilities that are not already callable. On a later input in the same
+   primary conversation, a tool provider that still owns a live conversation
+   session may retain previously revealed registry tools. Only ordered names
+   from earlier search receipts for that conversation and role are candidates.
+   The same input occurrence must have a completed tool receipt for a connection
+   that the provider still owns. A new connection cannot revive tools used only
+   by a previously closed connection in the same conversation.
+   The role-default profile binds the selection once per input, after the
+   routine and skill definitions and before new reveals. Current grants,
+   profile exclusions, permissions and message switches still constrain each
+   rebuild. The registry supplies fresh definitions, included in base payload
+   accounting and active refs at revision zero. Earlier permissions, definitions
+   and revision chains do not transfer. Closing the last session removes that
+   provider's eligibility on the next input. The static on-demand name index
+   stays stable and instructs callers to use already declared tools directly.
+   A caller-requested JSON-schema
    response can additionally use the existing reserved `StructuredOutput`
    response encoder; it is not a capability grant, effect, or permission
    occurrence, but its normalized Provider definition is included in the base

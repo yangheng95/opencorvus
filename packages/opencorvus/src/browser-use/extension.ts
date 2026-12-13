@@ -17,6 +17,10 @@ export const BrowserUseExtension: ExtensionDescriptor = Object.freeze({
       Object.freeze({
         id: BROWSER_USE_EXTENSION_ID,
         listToolIDs: () => BROWSER_USE_TOOL_IDS,
+        conversationSessions: (conversationID: string) => ({
+          metadataKey: "browser",
+          ids: service.listSessionsForConversation(conversationID).map((session) => session.sessionId),
+        }),
         resolveTools: () => BrowserUseTools,
       }),
     )

@@ -159,7 +159,7 @@ export function routineToolPrompt(
       : "The tools declared in your active tool definitions are the complete callable surface for this role. Use them directly according to their input contracts.",
     ...(deferred.length > 0
       ? [
-          `Deferred authorized tools (call capability_search with exact tool names or keywords to load schemas on demand): ${deferred.join(", ")}`,
+          `Deferred authorized tools include ${deferred.join(", ")}. Use active definitions directly. Call capability_search only for missing definitions.`,
         ]
       : []),
     "# Capability and permission recovery",

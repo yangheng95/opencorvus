@@ -222,6 +222,57 @@ const CapabilityRevealReceiptV3 = z
   })
 export type CapabilityRevealReceiptV3 = z.infer<typeof CapabilityRevealReceiptV3>
 
+// Earlier receipts supply only names and ordering. Their definitions, grants
+// and revision chains belong to the old occurrence and cannot be replayed here.
+const PriorRevealIdentity = z.object({
+  schema_version: CapabilityRevealReceiptV3.shape.schema_version,
+  occurrence_id: CapabilityRevealReceiptV3.shape.occurrence_id,
+  search_call_id: CapabilityRevealReceiptV3.shape.search_call_id,
+  active_refs: CapabilityRevealReceiptV3.shape.active_refs,
+})
+
+export function priorRegistryToolNames(input: {
+  messages: readonly Message.WithParts[]
+  sessionID: string
+  agentID: string
+  occurrenceID: string
+  eligible: ReadonlyMap<string, { metadataKey: string; ids: readonly string[] }>
+}): string[] {
+  const candidates: Array<{ occurrence: string; name: string }> = []
+  const connections = new Map<string, Set<string>>()
+  const boundary = input.messages.findIndex(({ info }) => info.role === "user" && info.id === input.occurrenceID)
+  for (let i = 0; i < boundary; i++) {
+    const { info, parts } = input.messages[i]!
+    if (info.role !== "assistant" || info.sessionID !== input.sessionID || info.agent !== input.agentID) continue
+    for (const part of parts) {
+      if (part.type !== "tool" || part.state.status !== "completed") continue
+      const provider = input.eligible.get(part.tool)
+      if (provider) {
+        const binding = part.state.metadata[provider.metadataKey] as { sessionId?: unknown } | undefined
+        if (typeof binding?.sessionId !== "string" || !provider.ids.includes(binding.sessionId)) continue
+        const used = connections.get(info.parentID) ?? new Set<string>()
+        used.add(provider.metadataKey)
+        connections.set(info.parentID, used)
+      }
+      if (part.tool !== "capability_search") continue
+      const receipt = PriorRevealIdentity.safeParse(part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY])
+      if (!receipt.success || receipt.data.occurrence_id !== info.parentID || receipt.data.search_call_id !== part.callID) continue
+      for (const ref of receipt.data.active_refs) {
+        if (ref.kind === "tool" && ref.source === "platform" && ref.owner_ref === "tool-registry" && input.eligible.has(ref.local_ref)) {
+          candidates.push({ occurrence: info.parentID, name: ref.local_ref })
+        }
+      }
+    }
+  }
+  // The reveal usually precedes the open receipt. Join by occurrence only
+  // after locating the sessions that are still owned by this conversation.
+  const ordered = new Set<string>()
+  for (const { occurrence, name } of candidates) {
+    if (connections.get(occurrence)?.has(input.eligible.get(name)!.metadataKey)) ordered.add(name)
+  }
+  return [...ordered]
+}
+
 export class CorruptCapabilityRevealError extends Error {
   override readonly name = "CorruptCapabilityRevealError"
 }

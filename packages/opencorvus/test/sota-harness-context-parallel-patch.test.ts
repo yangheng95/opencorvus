@@ -465,7 +465,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
           ["call_reveal_work_review", "completed"],
         ])
         expect(revealStepSystems).toHaveLength(2)
-        expect(revealStepSystems[0]).toContain("Deferred authorized tools (call capability_search with exact tool names or keywords to load schemas on demand):")
+        expect(revealStepSystems[0]).toContain("Deferred authorized tools include")
         expect(revealStepSystems[0]).toContain("work_artifact_author")
         expect(revealStepSystems[0]).toContain("schedule")
         expect(revealStepSystems[1]).toBe(revealStepSystems[0])

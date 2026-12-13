@@ -14,6 +14,7 @@ import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from 
 import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-publication-authority"
 import { EffectiveConfig } from "@/config/effective"
 import { ConversationCapability } from "@/conversation/capability"
+import { AgentRoleContract } from "@/agent/role-contract"
 import { Plugin } from "@/plugin"
 import { ToolRegistry } from "@/tool/registry"
 import { MCP } from "@/mcp"
@@ -89,6 +90,7 @@ import {
   capabilityRevealBaseDefinitions,
   createTurnCapabilityProjection,
   foldCapabilityRevealReceipts,
+  priorRegistryToolNames,
   providerToolDefinitionChars,
   providerToolDefinitionDigest,
   providerToolDefinitionTokens,
@@ -96,7 +98,7 @@ import {
 } from "@/capability/reveal-receipt"
 import { CAPABILITY_SEARCH_TOOL_ID } from "@/tool/capability-search"
 import { routineToolRefs } from "@/capability/routine-tools"
-import { resolveRuntimeProfile } from "@/runtime/extension-host"
+import { isExtensionToolProviderWithDynamicTools, resolveRuntimeProfile } from "@/runtime/extension-host"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -248,6 +250,7 @@ export function coordinateResolvedToolExecutionSurface(tools: Record<string, AIT
 }
 
 export interface TurnToolSurfaceCache {
+  continuation?: { occurrenceID: string; names: readonly string[] }
   baseToolsKey?: string
   baseTools?: Awaited<ReturnType<typeof ToolRegistry.exactRuntimeTools>>
   skillSurfaceKey?: string
@@ -261,6 +264,7 @@ export interface TurnToolSurfaceCache {
 export function createTurnToolSurfaceCache(): TurnToolSurfaceCache {
   return {
     clear() {
+      this.continuation = undefined
       this.baseToolsKey = undefined
       this.baseTools = undefined
       this.skillSurfaceKey = undefined
@@ -573,6 +577,30 @@ export type ResolveToolSurfaceInput = {
   resolveMissionSearchAuthority?: (sessionID: string) => Promise<MissionCapabilitySearchAuthority>
   /** Optional occurrence-scoped, revision-keyed cache avoiding redundant ToolRegistry/Skill re-init on unchanged consecutive steps. */
   surfaceCache?: TurnToolSurfaceCache
+}
+
+async function conversationContinuationNames(input: ResolveToolSurfaceInput) {
+  const cached = input.surfaceCache?.continuation
+  if (cached?.occurrenceID === input.occurrenceID) return cached.names
+  const eligible = new Map<string, { metadataKey: string; ids: readonly string[] }>()
+  const host = await Plugin.extensionHost()
+  for (const provider of host.listToolProviders().values()) {
+    if (!isExtensionToolProviderWithDynamicTools(provider)) continue
+    const sessions = provider.conversationSessions?.(input.session.id)
+    if (!sessions?.ids.length) continue
+    for (const id of provider.listToolIDs?.() ?? []) eligible.set(id, sessions)
+  }
+  const names = eligible.size
+    ? priorRegistryToolNames({
+        messages: input.messages,
+        sessionID: input.session.id,
+        agentID: input.agentID,
+        occurrenceID: input.occurrenceID,
+        eligible,
+      })
+    : []
+  if (input.surfaceCache) input.surfaceCache.continuation = { occurrenceID: input.occurrenceID, names }
+  return names
 }
 
 export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promise<Record<string, AITool>> {
@@ -1213,15 +1241,36 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   // Phase A: Immutable permanent base tools in deterministic canonical order.
   const explicitProductionSkillNames = visibleChatSkillNames(input.messages)
+  const runtimeProfile = resolveRuntimeProfile()
   const permanentRefs = routineToolRefs({
     harness: executionHarnessProjection,
     visibleToolIDs: visibleOccurrenceToolIDs,
     model: input.model,
-    runtimeProfile: resolveRuntimeProfile(),
+    runtimeProfile,
   })
-  const baseRegistryToolIDs = permanentRefs
+  const routineRegistryIDs = permanentRefs
     .filter((ref) => ref.owner_ref === "tool-registry" && !isSkillLoader(ref.local_ref))
     .map((ref) => ref.local_ref)
+  const continuedRefs: CapabilityRef[] = []
+  if (
+    executionHarnessProjection.context.kind === "conversation" &&
+    AgentRoleContract.tryGet(input.agentID)?.routineCoreTools &&
+    runtimeProfile.toolSurface.mode === "role-default" &&
+    routineRegistryIDs.includes(CAPABILITY_SEARCH_TOOL_ID)
+  ) {
+    // Freeze resource selection for this input, but recheck the current
+    // grant, profile and execution switches every time the table is rebuilt.
+    const names = await conversationContinuationNames(input)
+    const grants = harnessGrantedRefs(executionHarnessProjection, "execute")
+    for (const name of names) {
+      if (routineRegistryIDs.includes(name) || !visibleOccurrenceToolIDs.includes(name) ||
+          runtimeProfile.toolSurface.excludeTools?.includes(name)) continue
+      const ref = grants.find((r) =>
+        r.kind === "tool" && r.source === "platform" && r.owner_ref === "tool-registry" && r.local_ref === name)
+      if (ref) continuedRefs.push(ref)
+    }
+  }
+  const baseRegistryToolIDs = [...routineRegistryIDs, ...continuedRefs.map((ref) => ref.local_ref)]
   const baseToolsCacheKey = input.surfaceCache
     ? JSON.stringify([
         input.occurrenceID,
@@ -1268,7 +1317,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     }
   }
 
-  const routineRegistryTools = baseRegistryToolIDs
+  const routineRegistryTools = routineRegistryIDs
     .filter((toolID) => toolID !== CAPABILITY_SEARCH_TOOL_ID)
     .flatMap((toolID) => {
       const item = baseRegistryToolsByID.get(toolID)
@@ -1391,11 +1440,21 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       ? normalizedProviderToolDefinition(permanentSkillToolID, tools[permanentSkillToolID]!)
       : undefined
 
+  // Keep the original routine + skill prefix in wire order. Bind exactly
+  // the same current definitions for dispatch, projection and budget accounting.
+  const continuedTools = continuedRefs.flatMap((ref) => {
+    const item = baseRegistryToolsByID.get(ref.local_ref)
+    if (!item) return []
+    const tool = bindRegistryTool(item)
+    return [{ ref, definition: normalizedProviderToolDefinition(ref.local_ref, tool) }]
+  })
+
   const searchBaseDefinition = capabilityRevealBaseDefinitions([
     ...(searchDefinition ? [searchDefinition] : []),
     ...routineRegistryTools.map(({ toolID, tool: prepared }) => normalizedProviderToolDefinition(toolID, prepared)),
     ...routineProjectedDefinitions,
     ...(permanentSkillNormalizedDefinition ? [permanentSkillNormalizedDefinition] : []),
+    ...continuedTools.map(({ definition }) => definition),
     ...(input.reservedProviderTools ?? []).map((reservation) =>
       normalizedProviderToolDefinition(reservation.name, reservation.tool),
     ),
@@ -1419,7 +1478,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     harnessProjectionHash: executionHarnessProjection.projection_hash,
     catalogRevision: currentCatalog.snapshot.catalog_revision,
     state: revealState,
-    permanentRefs,
+    permanentRefs: [...permanentRefs, ...continuedTools.map(({ ref }) => ref)],
   })
   surfaceState.capabilityProjection = turnCapabilityProjection
   surfaceState.permanentToolRefs = permanentRefs

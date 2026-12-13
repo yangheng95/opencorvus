@@ -120,7 +120,7 @@ describe("System prompt and routine tool prompt contracts", () => {
     expect(deferred).toEqual(["publish_interactive_artifact", "schedule", "work_artifact_author"])
     const rendered = routineToolPrompt(refs, { deferredToolNames: deferred })
     expect(rendered).toContain(
-      "Deferred authorized tools (call capability_search with exact tool names or keywords to load schemas on demand): publish_interactive_artifact, schedule, work_artifact_author",
+      "Deferred authorized tools include publish_interactive_artifact, schedule, work_artifact_author. Use active definitions directly. Call capability_search only for missing definitions.",
     )
     expect(rendered.split("\n")).toHaveLength(5)
   })

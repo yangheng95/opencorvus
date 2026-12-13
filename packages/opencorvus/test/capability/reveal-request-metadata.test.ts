@@ -6,6 +6,8 @@ import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-run
 import { CapabilitySearchInput } from "../../src/capability/descriptor"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "../../src/capability/reveal-receipt"
 import { Config } from "../../src/config/config"
+import { getBrowserUseService } from "../../src/browser-use/service"
+import { createTurnToolSurfaceCache } from "../../src/tool/surface-resolver"
 import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
@@ -41,10 +43,10 @@ afterEach(async () => {
   await resetMemoryDatabase()
 })
 
-async function occurrence() {
+async function occurrence(prior?: Session.Info) {
   const config = await Config.get()
   const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config }))
-  const session = await Session.create({ kind: "assistant", title: "Provider metadata search" })
+  const session = prior ?? await Session.create({ kind: "assistant", title: "Provider metadata search" })
   const user = await Session.updateMessage({
     id: Identifier.ascending("message"),
     sessionID: session.id,
@@ -86,7 +88,7 @@ async function occurrence() {
   const resolve = () =>
     resolveTestCapabilityTools({ config, model, session, assistant, processor, agent, agentID: "coding", messages: [] })
   const resolved = await resolve()
-  return { session, user, assistant, processor, resolved, resolve }
+  return { session, user, assistant, processor, resolved, resolve, config, agent }
 }
 
 type Occurrence = Awaited<ReturnType<typeof occurrence>>
@@ -97,8 +99,9 @@ async function executeSearch(
   callID: string,
   queries: string[],
   metadata: Message.ToolPart["metadata"],
+  limit = 5,
 ) {
-  const params = CapabilitySearchInput.parse({ queries, limit: 5 })
+  const params = CapabilitySearchInput.parse({ queries, limit })
   const running = await Session.updatePart({
     id: Identifier.ascending("part"),
     sessionID: context.session.id,
@@ -142,6 +145,62 @@ async function executeSearch(
   expect((await MessageStore.parts(context.assistant.id)).find((part) => part.id === running.id)).toEqual(completed)
   return { params, options, result, completed, request, receipt }
 }
+
+test("a live conversation keeps its declared tools in order across inputs under the current grants", async () => {
+  await using project = await memoryProject("live-conversation-projection")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const first = await occurrence()
+      const core = Object.keys(first.resolved.tools)
+      await executeSearch(first, "call_browser", ["browser_act", "browser_observe", "browser_session"], {
+        openai: { itemId: "fc_browser" },
+      }, 3)
+      const active = await first.resolve()
+      const names = Object.keys(active.tools)
+      expect(names.slice(core.length)).toEqual(["browser_act", "browser_observe", "browser_session"])
+      const next = await occurrence(first.session)
+      const messages = await Promise.all([first.user, first.assistant, next.user].map((item) =>
+        MessageStore.get({ sessionID: first.session.id, messageID: item.id })))
+      messages[1]!.parts.push(Message.ToolPart.parse({
+        id: Identifier.ascending("part"), sessionID: first.session.id, messageID: first.assistant.id,
+        type: "tool", tool: "browser_session", callID: "call_open",
+        state: {
+          status: "completed", input: { action: "open" }, title: "Opened", output: "Opened",
+          metadata: { browser: { sessionId: "bs_live" } }, time: { start: 10, end: 20 },
+        },
+      }))
+      const cache = createTurnToolSurfaceCache()
+      const resolve = (tools?: Record<string, boolean>) => SessionLoop.resolveTools({
+        agent: next.agent, agentID: "coding", model, session: next.session, processor: next.processor,
+        messages, config: next.config, tools, harnessGrants: next.resolved.occurrence.grants,
+        occurrenceID: next.user.id, surfaceCache: cache,
+      })
+      const host = getBrowserUseService().host
+      host.registerSessionOwnership("bs_another", "other", "session:other")
+      expect(Object.keys(await resolve())).toEqual(core)
+      cache.clear()
+      host.registerSessionOwnership("bs_live", first.session.id, `session:${first.session.id}`)
+      const continued = await resolve()
+      expect(Object.keys(continued)).toEqual(names)
+      const projection = SessionLoop.capabilityProjectionForResolvedTools(continued)!
+      expect(projection.occurrence_id).toBe(next.user.id)
+      expect(projection.revision).toBe(0)
+      expect(projection.active_refs.map((ref) => ref.local_ref)).toContain("browser_act")
+      expect(projection.active_payload_chars).toBe(SessionLoop.capabilityProjectionForResolvedTools(active.tools)!.active_payload_chars)
+      expect(Object.keys(await resolve({ browser_act: false }))).toEqual([...core, "browser_observe", "browser_session"])
+      host.unregisterSessionOwnership("bs_live")
+      expect(Object.keys(await resolve())).toEqual(names)
+      cache.clear()
+      expect(Object.keys(await resolve())).toEqual(core)
+      host.registerSessionOwnership("bs_reconnected", first.session.id, `session:${first.session.id}`)
+      cache.clear()
+      expect(Object.keys(await resolve())).toEqual(core)
+      host.unregisterSessionOwnership("bs_reconnected")
+      host.unregisterSessionOwnership("bs_another")
+    },
+  })
+})
 
 test("metadata-bearing search commits its current request, current projection and exact replay after process restart", async () => {
   await using project = await memoryProject("reveal-metadata-restart")
