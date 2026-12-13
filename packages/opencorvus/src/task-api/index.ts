@@ -2112,10 +2112,7 @@ export namespace EngineService {
 
   export async function getBrief(input: { taskID: string }) {
     const task = requireTaskInCurrentProject(input.taskID)
-    const brief = compileBrief({
-      taskID: task.id,
-      sessionID: task.session_id ?? undefined,
-    })
+    const brief = compileBrief(task, listCurrentGoals(task.id))
     return TaskBrief.parse({
       content: brief.content,
       goals: brief.goals.map((goal) => ({

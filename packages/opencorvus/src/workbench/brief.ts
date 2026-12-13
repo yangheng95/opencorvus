@@ -1,39 +1,16 @@
 import { Identifier } from "@/id/id"
 import { Memory } from "@/memory"
 import { parseAcceptanceSpecs, renderSpecsAsText } from "@/acceptance/types"
-import { Database, eq } from "@/storage/db"
-import { EngineGoalTable, EngineTaskTable } from "@/engine"
-import { findTask, listCurrentGoals, type TaskRow } from "@/engine/store"
+import { Database, desc, eq } from "@/storage/db"
+import type { EngineGoalTable } from "@/engine"
+import type { TaskRow } from "@/engine/store"
 import { WorkbenchBriefSnapshotTable } from "./workbench.sql"
 
 const BRIEF_VERSION = "brief-v2"
 
-export function compileBrief(input: { taskID: string; sessionID?: string }) {
-  const task = findTask(input.taskID)
-  if (!task) throw new Error(`Task not found: ${input.taskID}`)
-  const goals = listCurrentGoals(task.id)
-  const signature = briefSignature({
-    task,
-    goals,
-    prefs: [],
-  })
-  const snapshot = Database.use((db) =>
-    db
-      .select()
-      .from(WorkbenchBriefSnapshotTable)
-      .where(eq(WorkbenchBriefSnapshotTable.task_id, task.id))
-      .orderBy(WorkbenchBriefSnapshotTable.time_created)
-      .all()
-      .at(-1),
-  )
-  if (snapshot?.inputs?.signature === signature) {
-    return {
-      content: snapshot.content,
-      updatedAt: snapshot.time_created,
-      goals,
-    }
-  }
-
+export function compileBrief(task: TaskRow, goals: Array<typeof EngineGoalTable.$inferSelect>) {
+  const goalUpdated = goals.reduce((max, item) => Math.max(max, item.time_updated), 0)
+  const signature = [task.id, task.time_updated, goals.length, goalUpdated].join("|")
   const memory = recallMemory(task)
   const content = [
     "<assistant-brief>",
@@ -64,13 +41,27 @@ export function compileBrief(input: { taskID: string; sessionID?: string }) {
       : "",
     memory.length > 0
       ? "Relevant memory:\n" +
-        memory.map((item) => `- [${item.scope}] ${item.fileTitle}: ${item.content.slice(0, 200)}`).join("\n")
+        memory.map((item) => `- [${item.scope}] ${item.fileTitle}: ${Memory.passagePreview(item, 200)}`).join("\n")
       : "",
     "</assistant-brief>",
     "Use the brief above to align your work before executing the task.",
   ]
     .filter(Boolean)
     .join("\n\n")
+
+  // Other sessions can change or remove a recalled passage without touching this task.
+  const snapshot = Database.use((db) =>
+    db
+      .select()
+      .from(WorkbenchBriefSnapshotTable)
+      .where(eq(WorkbenchBriefSnapshotTable.task_id, task.id))
+      .orderBy(desc(WorkbenchBriefSnapshotTable.time_created), desc(WorkbenchBriefSnapshotTable.id))
+      .limit(1)
+      .get(),
+  )
+  if (snapshot?.inputs?.signature === signature && snapshot.content === content) {
+    return { content, updatedAt: snapshot.time_created, goals }
+  }
 
   const now = Date.now()
   Database.use((db) =>
@@ -98,21 +89,7 @@ export function compileBrief(input: { taskID: string; sessionID?: string }) {
   }
 }
 
-function briefSignature(input: {
-  task: TaskRow
-  goals: Array<typeof EngineGoalTable.$inferSelect>
-  prefs: unknown[]
-}) {
-  const goalUpdated = input.goals.reduce((max, item) => Math.max(max, item.time_updated), 0)
-  return [
-    input.task.id,
-    input.task.time_updated,
-    input.goals.length,
-    goalUpdated,
-  ].join("|")
-}
-
-function recallMemory(task: typeof EngineTaskTable.$inferSelect) {
+function recallMemory(task: TaskRow) {
   const query = [task.title, task.request]
     .join(" ")
     .replace(/[^\p{L}\p{N}\s_-]+/gu, " ")
@@ -133,11 +110,11 @@ function recallMemory(task: typeof EngineTaskTable.$inferSelect) {
     projectId: task.project_id,
     limit: 3,
   })
-  const seen = new Set(primary.map((item) => item.chunkId))
+  const seen = new Set(primary.map((item) => item.fileId))
   for (const item of secondary) {
-    if (!seen.has(item.chunkId)) {
+    if (!seen.has(item.fileId)) {
       primary.push(item)
-      seen.add(item.chunkId)
+      seen.add(item.fileId)
     }
   }
   return primary.slice(0, 8)

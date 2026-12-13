@@ -390,6 +390,11 @@ determines the order, including for terms common to a small collection.
 Automatic recall for requirements and task briefs reserves one passage per
 file before limiting each search. The first hit per file across queries is
 retained and retrieval ends when the requested number of files is reached.
+The task brief and board read current project memory, using one matched
+passage per file across title and request queries. They reuse the latest
+brief snapshot only when the task and goal signature and the rendered
+content still agree. Corrections in another session can therefore update
+the next read without modifying the task or its earlier snapshots.
 Chunk-level tool and context searches retain their passage ranking. Short
 records are shown in full. For longer records the Memory Tool, stage reader
 and stage prefetch use the native match in the original body for a bounded

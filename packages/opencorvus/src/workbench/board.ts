@@ -79,10 +79,7 @@ function buildBoard(
 ) {
   const goals = listCurrentGoals(task.id)
   const interactions = listInteractions(task.id).toReversed()
-  const brief = compileBrief({
-    taskID: task.id,
-    sessionID: task.session_id ?? undefined,
-  })
+  const brief = compileBrief(task, goals)
   const bindings = Database.use((db) =>
     db
       .select()
