@@ -1,3 +1,2 @@
-Search public web sources via Exa for current events and external evidence beyond knowledge cutoff.
-- Pass `query` and optional `numResults` (1-50, default 8). No explicit domain filter parameter; narrow scope inside `query`.
-- Check source timestamps before treating results as current (not a live quote feed). Include the current year from the session calendar when searching recent events.
+Search public web sources via Exa (`query`, optional `numResults` 1-50 default 8; narrow domain inside `query`).
+- Verify source timestamps (not a live quote feed); include current year from session calendar for recent events.

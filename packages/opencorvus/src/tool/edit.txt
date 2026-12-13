@@ -1,4 +1,3 @@
-Exact string replacement in valid UTF-8 files (retains initial UTF-8 BOM; invalid bytes return `INVALID_TEXT_ENCODING`).
-- Read existing files before editing; empty `oldString` creates a new file only. Prefer editing existing files over creating new ones.
-- Strip the `read` line-number prefix (`1: `) and preserve exact indentation/whitespace. If `oldString` matches multiple times, add context or pass `replaceAll: true`. Replacement is literal.
-- For multiple changes in one file, pass atomic `edits: [{ oldString, newString, replaceAll? }, ...]` (single formatter/LSP pass; all-or-nothing).
+Exact literal replacement in UTF-8 files (retains UTF-8 BOM; invalid bytes return `INVALID_TEXT_ENCODING`).
+- Read existing files first; empty `oldString` creates a new file only. Strip `read` line prefixes (`1: `) and preserve exact indentation.
+- Add context or pass `replaceAll: true` if `oldString` is non-unique; pass atomic `edits` for multi-hunk updates in one pass.

@@ -1,5 +1,2 @@
-Read or replace the current Session's checklist.
-
-- `action: "read"` inspects the saved checklist; `action: "write"` replaces it with the complete `todos` array (`[]` clears it). Preserve unfinished items and update status as work progresses.
-- Both actions return the canonical saved checklist (`content`, `status`, `priority`).
-- Use for substantive multi-step work; these are per-Session checklist items, not engine Tasks or Missions.
+Read or replace this Session's checklist (`action: "read"` or `"write"` with full `todos`; `[]` clears).
+- Preserve unfinished items and update status as work progresses; per-Session only (not engine Tasks/Missions).

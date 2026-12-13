@@ -7,7 +7,7 @@ import TurndownService from "turndown"
 import DESCRIPTION from "./webfetch.txt"
 import { abortAfterAny } from "../util/abort"
 import { Truncate } from "./truncation"
-import { Config } from "../config/config"
+import { EffectiveConfig } from "@/config/effective"
 import { Instance } from "../project/instance"
 import { Sandbox } from "../sandbox"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
@@ -64,13 +64,25 @@ const extractSourceTextFromHTML = compileHtmlToText({
   ],
 })
 
+const htmlToMarkdownService = (() => {
+  const service = new TurndownService({
+    headingStyle: "atx",
+    hr: "---",
+    bulletListMarker: "-",
+    codeBlockStyle: "fenced",
+    emDelimiter: "*",
+  })
+  service.remove(["script", "style", "meta", "link"])
+  return service
+})()
+
 export const WebFetchParameters = z.object({
-  url: z.string().describe("The URL to fetch content from"),
+  url: z.string().describe("HTTP/HTTPS URL to fetch"),
   format: z
     .enum(["text", "markdown", "html"])
     .default("markdown")
-    .describe("The format to return the content in (text, markdown, or html). Defaults to markdown."),
-  timeout: z.number().positive().describe("Optional timeout in seconds (max 120)").optional(),
+    .describe("Output format: markdown (default), text, or html"),
+  timeout: z.coerce.number().finite().positive().describe("Timeout seconds (max 120)").optional(),
 })
 
 export const WebFetchTool = Tool.define("webfetch", {
@@ -117,7 +129,7 @@ export async function executeWebFetch(params: z.infer<typeof WebFetchParameters>
     Accept: acceptHeader,
     "Accept-Language": "en-US,en;q=0.9",
   }
-  const config = await Config.get()
+  const config = await EffectiveConfig.effective({ sessionID: ctx.sessionID }).catch(() => EffectiveConfig.effective())
   let workspaceRoot = process.cwd()
   try {
     workspaceRoot = Instance.directory
@@ -355,13 +367,5 @@ function convertHTMLDocumentToMarkdown(document: ReturnType<typeof createDocumen
       if (target) element.setAttribute(attribute, target.href)
     }
   }
-  const turndownService = new TurndownService({
-    headingStyle: "atx",
-    hr: "---",
-    bulletListMarker: "-",
-    codeBlockStyle: "fenced",
-    emDelimiter: "*",
-  })
-  turndownService.remove(["script", "style", "meta", "link"])
-  return turndownService.turndown(document.documentElement)
+  return htmlToMarkdownService.turndown(document.documentElement)
 }

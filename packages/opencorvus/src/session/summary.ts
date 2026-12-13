@@ -9,10 +9,12 @@ import { Snapshot } from "@/snapshot"
 import { SavedSnapshotFileDiff } from "@/snapshot/types"
 
 import { Bus } from "@/bus"
+import { Database, sql } from "@/storage/db"
 import { Filesystem } from "@/util/filesystem"
 import { withSharedJsonFactLock } from "@/util/process-lock"
 import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
+import { MessageTable, PartTable } from "./session.sql"
 
 export namespace SessionSummary {
   const log = Log.create({ service: "session.summary" })
@@ -88,25 +90,69 @@ export namespace SessionSummary {
     return { stored: true }
   }
 
+  /**
+   * Resolve the earliest `step-start`/`patch` snapshot hash and latest
+   * `step-finish` snapshot hash for a session directly from SQLite without
+   * hydrating full Message and ToolPart outputs into memory.
+   */
+  export function snapshotRangeForSession(sessionID: string): { from?: string; to?: string } {
+    return Database.use((db) => {
+      const earliest = db.all<{ hash: string | null }>(sql`
+        SELECT COALESCE(
+          CASE WHEN json_extract(p.data, '$.type') = 'step-start' THEN NULLIF(json_extract(p.data, '$.snapshot'), '') END,
+          CASE WHEN json_extract(p.data, '$.type') = 'patch' THEN NULLIF(json_extract(p.data, '$.hash'), '') END
+        ) AS hash
+        FROM ${PartTable} p
+        JOIN ${MessageTable} m ON m.id = p.message_id
+        WHERE m.session_id = ${sessionID}
+          AND (
+            (json_extract(p.data, '$.type') = 'step-start' AND json_type(p.data, '$.snapshot') = 'text' AND length(json_extract(p.data, '$.snapshot')) > 0)
+            OR
+            (json_extract(p.data, '$.type') = 'patch' AND json_type(p.data, '$.hash') = 'text' AND length(json_extract(p.data, '$.hash')) > 0)
+          )
+        ORDER BY m.time_created ASC, m.id ASC, p.time_created ASC, p.id ASC
+        LIMIT 1
+      `)[0]
+      const latest = db.all<{ hash: string | null }>(sql`
+        SELECT json_extract(p.data, '$.snapshot') AS hash
+        FROM ${PartTable} p
+        JOIN ${MessageTable} m ON m.id = p.message_id
+        WHERE m.session_id = ${sessionID}
+          AND json_extract(p.data, '$.type') = 'step-finish'
+          AND json_type(p.data, '$.snapshot') = 'text'
+          AND length(json_extract(p.data, '$.snapshot')) > 0
+        ORDER BY m.time_created DESC, m.id DESC, p.time_created DESC, p.id DESC
+        LIMIT 1
+      `)[0]
+      return {
+        ...(earliest?.hash ? { from: earliest.hash } : {}),
+        ...(latest?.hash ? { to: latest.hash } : {}),
+      }
+    })
+  }
+
   export const summarize = fn(
     z.object({
       sessionID: z.string(),
       messageID: z.string(),
     }),
     async (input) => {
-      const all = await Session.messages({ sessionID: input.sessionID })
-      await summarizeSession({ sessionID: input.sessionID, messages: all })
+      await summarizeSession({ sessionID: input.sessionID })
     },
   )
 
-  async function summarizeSession(input: { sessionID: string; messages: Message.WithParts[] }) {
-    const diffs = await computeDiff({ messages: input.messages }).catch((err) => {
-      log.warn("computeDiff failed; refusing to persist session summary from invalid snapshot state", {
-        sessionID: input.sessionID,
-        error: err,
-      })
-      return undefined
-    })
+  async function summarizeSession(input: { sessionID: string }) {
+    const range = snapshotRangeForSession(input.sessionID)
+    const diffs =
+      range.from && range.to
+        ? await Snapshot.diffFull(range.from, range.to).catch((err) => {
+            log.warn("computeDiff failed; refusing to persist session summary from invalid snapshot state", {
+              sessionID: input.sessionID,
+              error: err,
+            })
+            return undefined
+          })
+        : []
     if (!diffs) return
     await Session.setSummary({
       sessionID: input.sessionID,

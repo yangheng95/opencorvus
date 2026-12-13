@@ -209,6 +209,12 @@ export namespace SessionCompaction {
       if (value.length <= TOOL_INPUT_STRING_MAX_CHARS) return value
       return largeTextProjection(value)
     }
+    if (typeof value === "bigint") {
+      return value.toString()
+    }
+    if (typeof value === "symbol" || typeof value === "function") {
+      return `[${typeof value}]`
+    }
     if (value === null || typeof value !== "object") return value
     if (seen.has(value)) return { kind: "compaction_circular_reference" }
     if (depth >= TOOL_INPUT_DEPTH_MAX) {
@@ -290,6 +296,10 @@ export namespace SessionCompaction {
         Math.min(TOOL_INPUT_JSON_MAX_CHARS, DISPATCH_ANCHOR_REFERENCE_MAX_CHARS),
       ),
     }
+  }
+
+  export function projectToolInputForCompaction(value: unknown): unknown {
+    return compactJsonProjection(value)
   }
 
   function compactToolInputProjection(value: unknown): unknown {

@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Harness 第十三轮根因治理（`SessionSummary` 零工具水合索引快照范围、`SessionStatus` 有界真 LRU 回收与零序列化状态比较/轮次校验复用、`PermissionPolicyRules` 正则 LRU 缓存与单次规范路径解析、`WebFetch`/`WebSearch` 会话级有效配置 + `TurndownService` 复用与数字强转、`TodoStore` 分块查询、`SessionCompaction` `BigInt` 安全投影及剩余常驻工具描述瘦身）与第十四轮深度审计方案](records/2026-12/2026-12-14-harness-round13-summary-status-policy-webfetch-todo-compaction-fixes.md)
+
 - [Harness 第十二轮根因治理（`MessageStore`/`tool-part-facts` 批量分块消除三重 N+1、`File` 项目索引真缓存与体积护栏、`ObservationMicroCompaction` SQL 下推与无整串估算、`SessionEventLog.importJsonl` 批量递增写入、`CodeIntelTool`/`LspClient` 取消信号与脱敏及核心工具 `z.coerce.number()`/Schema 瘦身）与第十三轮深度审计方案](records/2026-12/2026-12-14-harness-round12-message-store-file-index-micro-compaction-event-log-code-intel-schema-fixes.md)
 
 - [Harness 第十一轮根因治理（`ReadTool` 流式分页与流式 `FileTime` 修订哈希、`EditTool` 大文件有界 Diff 单遍计算、`Format` 扩展名倒排索引与单飞探测、`BashTool` 零重复预览扫描与零数组计行、`tool-output-authority` 有界读与并发 `stat` / `normalizeToolResult` 安全序列化、`Truncate` 快速零切分与异步预筛、`ProviderTransform.schema` `WeakMap` 缓存及 `system.txt`/高频工具参数瘦身）与第十二轮深度审计方案](records/2026-12/2026-12-14-harness-round11-read-edit-format-bash-authority-truncate-transform-fixes.md)

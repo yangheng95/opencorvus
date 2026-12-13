@@ -1,5 +1,2 @@
-Write text or save raw bytes of a canonical project attachment to the local filesystem.
-
-- Provide `filePath` and exactly one of `content` (text) or `attachmentUrl` (an existing canonical `/attachment/...` URL).
-- `attachmentUrl` preserves exact bytes (including binary/Office files) and requires a new file path (`FileConflictError` if existing).
-- `content` creates or overwrites `filePath`. Existing files must be read first via `read` and must be valid UTF-8 (malformed/non-UTF-8 source bytes return `TextDecodingError` / `INVALID_TEXT_ENCODING` before writing). Prefer editing existing files over creating new ones.
+Write UTF-8 text (`content`) or save verbatim project attachment bytes (`attachmentUrl` `/attachment/...`, new path only, `FileConflictError` if exists) to `filePath`.
+- Read existing files first via `read`; invalid UTF-8 returns `INVALID_TEXT_ENCODING`. Prefer `edit` over overwriting existing files.

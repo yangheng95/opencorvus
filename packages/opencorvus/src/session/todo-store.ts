@@ -63,19 +63,31 @@ export namespace TodoStore {
     )
   }
 
+  const TODO_QUERY_CHUNK_SIZE = 200
+
   export function getBySessionIDs(sessionIDsInput: string[]): Map<string, Snapshot> {
     const sessionIDs = [...new Set(sessionIDsInput.map((sessionID) => sessionID.trim()).filter(Boolean))]
     const snapshots = new Map<string, Snapshot>(sessionIDs.map((sessionID) => [sessionID, { todos: [], updatedAt: 0 }]))
     if (sessionIDs.length === 0) return snapshots
-    const [rows, revisions] = Database.use((db) => [
-      db
-        .select()
-        .from(TodoTable)
-        .where(inArray(TodoTable.session_id, sessionIDs))
-        .orderBy(asc(TodoTable.session_id), asc(TodoTable.position))
-        .all(),
-      db.select().from(TodoSnapshotTable).where(inArray(TodoSnapshotTable.session_id, sessionIDs)).all(),
-    ])
+    const [rows, revisions] = Database.use((db) => {
+      const fetchedRows: (typeof TodoTable.$inferSelect)[] = []
+      const fetchedRevisions: (typeof TodoSnapshotTable.$inferSelect)[] = []
+      for (let index = 0; index < sessionIDs.length; index += TODO_QUERY_CHUNK_SIZE) {
+        const chunk = sessionIDs.slice(index, index + TODO_QUERY_CHUNK_SIZE)
+        fetchedRows.push(
+          ...db
+            .select()
+            .from(TodoTable)
+            .where(inArray(TodoTable.session_id, chunk))
+            .orderBy(asc(TodoTable.session_id), asc(TodoTable.position))
+            .all(),
+        )
+        fetchedRevisions.push(
+          ...db.select().from(TodoSnapshotTable).where(inArray(TodoSnapshotTable.session_id, chunk)).all(),
+        )
+      }
+      return [fetchedRows, fetchedRevisions] as const
+    })
     for (const row of revisions) {
       const snapshot = snapshots.get(row.session_id)
       if (!snapshot) {

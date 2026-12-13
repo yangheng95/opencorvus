@@ -46,8 +46,8 @@ function convertToLineEnding(text: string, ending: "\n" | "\r\n") {
 const EditHunkSchema = z
   .object({
     oldString: z.string().describe("Exact text to replace"),
-    newString: z.string().describe("Replacement text (must differ from oldString)"),
-    replaceAll: z.boolean().optional().describe("Replace all matches (default false)"),
+    newString: z.string().describe("Replacement text (must differ)"),
+    replaceAll: z.boolean().optional().describe("Replace all matches"),
   })
   .strict()
 
@@ -55,15 +55,15 @@ export const EditTool = Tool.define("edit", {
   description: DESCRIPTION,
   parameters: z.object({
     filePath: z.string().describe("Target file path"),
-    oldString: z.string().optional().describe("Exact text to replace (or pass edits[] for multi-hunk)"),
-    newString: z.string().optional().describe("Replacement text (must differ from oldString)"),
-    replaceAll: z.boolean().optional().describe("Replace all matches (default false)"),
+    oldString: z.string().optional().describe("Exact text to replace (or use `edits`)"),
+    newString: z.string().optional().describe("Replacement text (must differ)"),
+    replaceAll: z.boolean().optional().describe("Replace all matches"),
     edits: z
       .array(EditHunkSchema)
       .min(1)
       .max(100)
       .optional()
-      .describe("Atomic ordered replacements applied in one lock/format/LSP pass"),
+      .describe("Atomic ordered replacements in one pass"),
   }),
   async execute(params, ctx) {
     const processAuthority = executionProcessAuthority(ctx)

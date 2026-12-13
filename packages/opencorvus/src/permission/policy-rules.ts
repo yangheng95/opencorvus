@@ -73,8 +73,18 @@ function parsePermissionRule(raw: string): ParsedPermissionRule | undefined {
   }
 }
 
+const MAX_COMPILED_GLOB_CACHE = 512
+const compiledGlobCache = new Map<string, RegExp>()
+
 function globToRegExp(pattern: string, options?: { pathMode?: boolean }): RegExp {
   const pathMode = options?.pathMode === true
+  const cacheKey = `${pathMode ? "p" : "g"}\0${pattern}`
+  const cached = compiledGlobCache.get(cacheKey)
+  if (cached) {
+    compiledGlobCache.delete(cacheKey)
+    compiledGlobCache.set(cacheKey, cached)
+    return cached
+  }
   let out = "^"
   let i = 0
   while (i < pattern.length) {
@@ -114,7 +124,13 @@ function globToRegExp(pattern: string, options?: { pathMode?: boolean }): RegExp
     i += 1
   }
   out += "$"
-  return new RegExp(out, "i")
+  const compiled = new RegExp(out, "i")
+  compiledGlobCache.set(cacheKey, compiled)
+  if (compiledGlobCache.size > MAX_COMPILED_GLOB_CACHE) {
+    const oldest = compiledGlobCache.keys().next().value
+    if (oldest !== undefined) compiledGlobCache.delete(oldest)
+  }
+  return compiled
 }
 
 function matchesToolName(toolPattern: string, toolName: string): boolean {
@@ -130,42 +146,60 @@ function toPosixPath(value: string): string {
   return value.replaceAll("\\", "/")
 }
 
-function matchesPathRule(specifier: string, targetPath: string, workspaceRoot?: string): boolean {
+interface ResolvedTargetPathCandidates {
+  readonly pathCandidates: readonly string[]
+  readonly basenames: readonly string[]
+}
+
+function resolveTargetPathCandidates(
+  targetPaths: readonly string[],
+  workspaceRoot?: string,
+): ResolvedTargetPathCandidates[] {
+  const resolvedWorkspace = workspaceRoot ? path.resolve(workspaceRoot) : undefined
+  const canonicalWorkspace = resolvedWorkspace ? resolveCanonicalPathSync(resolvedWorkspace) : undefined
+  return targetPaths.map((targetPath) => {
+    const resolvedTarget =
+      resolvedWorkspace && !path.isAbsolute(targetPath)
+        ? path.resolve(resolvedWorkspace, targetPath)
+        : path.resolve(targetPath)
+    const canonicalTarget = resolveCanonicalPathSync(resolvedTarget)
+    const pathCandidates = new Set<string>()
+    const basenames = new Set<string>()
+    const addCandidates = (absPath: string, root?: string) => {
+      const posixAbs = toPosixPath(absPath)
+      pathCandidates.add(posixAbs.replace(/^\.\//, ""))
+      basenames.add(path.posix.basename(posixAbs))
+      if (root) {
+        const rel = toPosixPath(path.relative(root, absPath))
+        if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+          pathCandidates.add(rel.replace(/^\.\//, ""))
+        }
+      }
+    }
+    addCandidates(resolvedTarget, resolvedWorkspace)
+    addCandidates(canonicalTarget, canonicalWorkspace)
+    return {
+      pathCandidates: [...pathCandidates],
+      basenames: [...basenames],
+    }
+  })
+}
+
+function matchesResolvedPathRule(specifier: string, resolved: ResolvedTargetPathCandidates): boolean {
   let normalizedSpec = specifier.trim()
   if (normalizedSpec.startsWith("~/")) {
     normalizedSpec = toPosixPath(path.join(os.homedir(), normalizedSpec.slice(2)))
   } else {
     normalizedSpec = toPosixPath(normalizedSpec)
   }
-  const resolvedWorkspace = workspaceRoot ? path.resolve(workspaceRoot) : undefined
-  const canonicalWorkspace = resolvedWorkspace ? resolveCanonicalPathSync(resolvedWorkspace) : undefined
-  const resolvedTarget =
-    resolvedWorkspace && !path.isAbsolute(targetPath)
-      ? path.resolve(resolvedWorkspace, targetPath)
-      : path.resolve(targetPath)
-  const canonicalTarget = resolveCanonicalPathSync(resolvedTarget)
-
-  const candidates = new Set<string>()
-  const addCandidates = (absPath: string, root?: string) => {
-    const posixAbs = toPosixPath(absPath)
-    candidates.add(posixAbs)
-    if (root) {
-      const rel = toPosixPath(path.relative(root, absPath))
-      if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
-        candidates.add(rel)
-        candidates.add(`./${rel}`)
-      }
-    }
-    if (!normalizedSpec.includes("/")) {
-      candidates.add(path.posix.basename(posixAbs))
-    }
-  }
-  addCandidates(resolvedTarget, resolvedWorkspace)
-  addCandidates(canonicalTarget, canonicalWorkspace)
-
   const regex = globToRegExp(normalizedSpec.replace(/^\.\//, ""), { pathMode: true })
-  for (const candidate of candidates) {
-    if (regex.test(candidate.replace(/^\.\//, ""))) return true
+  for (const candidate of resolved.pathCandidates) {
+    if (regex.test(candidate)) return true
+  }
+  if (!normalizedSpec.includes("/")) {
+    for (const basename of resolved.basenames) {
+      if (regex.test(basename)) return true
+    }
   }
   return false
 }
@@ -283,14 +317,22 @@ function extractUrl(input: PermissionRuleEvaluationInput): string | undefined {
   return undefined
 }
 
+interface NonBashEvaluationContext {
+  readonly normalizedTool: string
+  resolvedPaths?: ResolvedTargetPathCandidates[]
+  extractedUrl?: string | null
+  serializedArgs?: string
+}
+
 function matchNonBashRule(
   rule: ParsedPermissionRule,
   input: PermissionRuleEvaluationInput,
   mode: "any" | "all",
+  evalContext: NonBashEvaluationContext,
 ): boolean {
   if (!matchesToolName(rule.toolPattern, input.toolName)) return false
   if (!rule.specifier) return true
-  const tool = normalizeToolPattern(input.toolName)
+  const tool = evalContext.normalizedTool
   if (
     tool === "read" ||
     tool === "edit" ||
@@ -301,19 +343,26 @@ function matchNonBashRule(
     tool === "list" ||
     tool === "code_intel"
   ) {
-    const paths = extractPaths(input)
-    if (paths.length === 0) return false
+    if (evalContext.resolvedPaths === undefined) {
+      const paths = extractPaths(input)
+      evalContext.resolvedPaths = paths.length > 0 ? resolveTargetPathCandidates(paths, input.workspaceRoot) : []
+    }
+    if (evalContext.resolvedPaths.length === 0) return false
     return mode === "all"
-      ? paths.every((p) => matchesPathRule(rule.specifier!, p, input.workspaceRoot))
-      : paths.some((p) => matchesPathRule(rule.specifier!, p, input.workspaceRoot))
+      ? evalContext.resolvedPaths.every((resolved) => matchesResolvedPathRule(rule.specifier!, resolved))
+      : evalContext.resolvedPaths.some((resolved) => matchesResolvedPathRule(rule.specifier!, resolved))
   }
   if (tool === "webfetch") {
-    const url = extractUrl(input)
-    if (!url) return false
-    return matchesWebFetchRule(rule.specifier, url)
+    if (evalContext.extractedUrl === undefined) {
+      evalContext.extractedUrl = extractUrl(input) ?? null
+    }
+    if (!evalContext.extractedUrl) return false
+    return matchesWebFetchRule(rule.specifier, evalContext.extractedUrl)
   }
-  const serialized = safeStringify(input.args ?? {})
-  return globToRegExp(rule.specifier).test(serialized)
+  if (evalContext.serializedArgs === undefined) {
+    evalContext.serializedArgs = safeStringify(input.args ?? {})
+  }
+  return globToRegExp(rule.specifier).test(evalContext.serializedArgs)
 }
 
 async function evaluateBashRules(
@@ -435,18 +484,19 @@ export async function evaluatePermissionRules(
   }
 
   // Strict precedence: deny > ask > allow
+  const evalContext: NonBashEvaluationContext = { normalizedTool: tool }
   for (const rule of deny) {
-    if (matchNonBashRule(rule, input, "any")) {
+    if (matchNonBashRule(rule, input, "any", evalContext)) {
       return { decision: "deny", rule: rule.raw, reason: `Denied by permission rule '${rule.raw}'` }
     }
   }
   for (const rule of ask) {
-    if (matchNonBashRule(rule, input, "any")) {
+    if (matchNonBashRule(rule, input, "any", evalContext)) {
       return { decision: "ask", rule: rule.raw, reason: `Confirmation required by permission rule '${rule.raw}'` }
     }
   }
   for (const rule of allow) {
-    if (matchNonBashRule(rule, input, "all")) {
+    if (matchNonBashRule(rule, input, "all", evalContext)) {
       return { decision: "allow", rule: rule.raw, reason: `Allowed by permission rule '${rule.raw}'` }
     }
   }

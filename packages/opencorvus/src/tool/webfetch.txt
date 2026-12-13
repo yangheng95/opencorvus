@@ -1,5 +1,3 @@
-Fetch text content from an HTTP/HTTPS URL (read-only).
-
-- Formats: `"markdown"` (default), `"text"`, or `"html"`.
-- Use only for pure-text retrieval (docs, READMEs, plain JSON/XML endpoints); does not capture DOM trees, computed styles, screenshots, or visual assets—use a visual webpage tool for design/style extraction.
-- Very large responses may be summarized; successful text reads include a short decoded excerpt.
+Fetch read-only text from an HTTP/HTTPS URL (`markdown` default, `text`, or `html`).
+- Pure-text retrieval only (docs/READMEs/JSON/XML); does not render DOM, styles, or screenshots.
+- Large responses may be clipped; text reads include a short excerpt.

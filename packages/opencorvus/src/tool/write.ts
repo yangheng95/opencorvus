@@ -28,8 +28,8 @@ export const WriteTool = Tool.define("write", {
   parameters: z.union([
     z
       .object({
-        content: z.string().describe("The text content to write to the file"),
-        filePath: z.string().describe("The absolute destination file path"),
+        content: z.string().describe("Text content to write"),
+        filePath: z.string().describe("Target file path"),
       })
       .strict(),
     z
@@ -37,10 +37,10 @@ export const WriteTool = Tool.define("write", {
         attachmentUrl: z
           .string()
           .regex(/^\/attachment\/[^/\\?#]+\/[^/\\?#]+$/)
-          .describe("The exact canonical attachment URL to save as a new local file, preserving its bytes"),
+          .describe("Canonical /attachment/... URL to save verbatim"),
         filePath: z
           .string()
-          .describe("The absolute destination path for a new file; an existing entry returns FileConflictError"),
+          .describe("New destination file path (FileConflictError if existing)"),
       })
       .strict(),
   ]),
