@@ -689,6 +689,12 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
       ? firstNonEmptyString(safeInput.summary) || statusLabel
       : statusLabel
   }
+  if ((n === "read" || n === "readfile") && Array.isArray(safeInput.files)) {
+    const count = status === "completed" ? safeState.metadata?.batchCount : safeInput.files.length
+    if (Number.isSafeInteger(count) && count > 1) {
+      return tc("tool.artifact.file_count", count, { count: count.toLocaleString(localeTag()) })
+    }
+  }
   if (n === "applypatch" && safeState.status === "completed") {
     const identity = conversationToolIdentity(name, safeInput, safeState.metadata)
     if (identity?.kind === "patch" && identity.path) return shortRelativePath(identity.path, base)

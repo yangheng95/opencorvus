@@ -1,16 +1,19 @@
-import { isDecodableText } from "@opencorvus-ai/util/text-mime"
-import { Show, createEffect, createSignal, onCleanup } from "solid-js"
+import { Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, untrack } from "solid-js"
 import { apiJson, isApiAuthorityCurrent } from "../services/api"
 import { attachmentPreviewState, closeAttachmentPreview } from "../services/attachment-preview"
 import { attachmentDownloadFilename, type StoredAttachmentReference } from "../services/attachment-reference"
+import { closeImagePreview, imagePreviewState, openImagePreview } from "../services/image-preview"
 import { boardStore } from "../store/board"
 import { formatErrorDetails } from "../utils/error-details"
-import { t } from "../utils/i18n"
-import { FilePart, isImageFilePart } from "./FilePart"
+import { fileIconName } from "../utils/file-icon"
+import { localeTag, t } from "../utils/i18n"
+import { compactFileType, FilePart, StoredPdfPreview, storedFilePresentation } from "./FilePart"
+import { OriginalFileDownload } from "./OriginalFileDownload"
 import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 import { Button } from "./ui/Button"
 import { Dialog } from "./ui/Dialog"
 import { Feedback } from "./ui/Feedback"
+import { Icon } from "./ui/Icon"
 
 export function AttachmentPreviewHost() {
   const [reference, setReference] = createSignal<StoredAttachmentReference>()
@@ -66,10 +69,30 @@ export function AttachmentPreviewHost() {
     const entry = attachmentPreviewState()
     return entry?.reference ? entry.label : reference()?.filename ?? entry?.label ?? ""
   }
-  const text = () => {
+  const presentation = createMemo(() => {
     const value = reference()
-    return !!value && !isImageFilePart({ type: "file", ...value }) && isDecodableText(value.mime, value.filename)
-  }
+    return value && storedFilePresentation({ type: "file", ...value })
+  })
+  const text = () => presentation() === "text"
+  const downloadOnly = () => presentation() === "download"
+  createEffect(() => {
+    const entry = attachmentPreviewState()
+    if (!entry || !open() || !loading() || error()) return
+    entry.trigger.setAttribute("aria-busy", "true")
+    onCleanup(() => entry.trigger.removeAttribute("aria-busy"))
+  })
+  createEffect(() => {
+    const value = reference()
+    if (!open() || !value || presentation() !== "image") return
+    openImagePreview({ src: value.url, alt: label(), filename: value.filename })
+    const revision = untrack(imagePreviewState).revision
+    createEffect(() => {
+      if (imagePreviewState().revision !== revision) closeAttachmentPreview()
+    })
+    onCleanup(() => {
+      if (untrack(imagePreviewState).revision === revision) closeImagePreview()
+    })
+  })
   const textRead = createResourceTextRead(() => {
     const value = reference()
     return open() && value && text()
@@ -78,8 +101,8 @@ export function AttachmentPreviewHost() {
   })
   return (
     <Dialog
-      open={open()}
-      wide
+      open={open() && (!!error() || (!!reference() && presentation() !== "image"))}
+      wide={!downloadOnly()}
       class="attachment-preview-dialog"
       formClass="attachment-preview-dialog__frame"
       title={label()}
@@ -92,6 +115,10 @@ export function AttachmentPreviewHost() {
         <Button ref={closeButton} type="button" variant="outline" size="sm" tone="neutral" onClick={closeAttachmentPreview}>
           {t("common.close")}
         </Button>
+        <Show when={(downloadOnly() || presentation() === "pdf") && reference()}>{(value) =>
+          <OriginalFileDownload primary url={value().url} name={attachmentDownloadFilename(value())}
+            displayLabel={label()} authority={attachmentPreviewState()?.authority} />
+        }</Show>
       </>}
     >
       <div class="attachment-preview-dialog__body">
@@ -110,10 +137,32 @@ export function AttachmentPreviewHost() {
               </Button>
             }>{t("file.load_failed", { name: label() })}</Feedback>
           }>
-            <Show when={reference()} fallback={<div role="status">{t("common.loading")}</div>}>
-              {(value) => <Show when={text()} fallback={<FilePart part={{ type: "file", ...value() }} displayLabel={label()} />}>
-                <ResourceTextPreview read={textRead} filename={value().filename} label={label()} />
-              </Show>}
+            <Show when={reference()}>
+              {(value) => <Switch>
+                <Match when={presentation() === "content"}>
+                  <FilePart part={{ type: "file", ...value() }} displayLabel={label()} />
+                </Match>
+                <Match when={text()}>
+                  <ResourceTextPreview read={textRead} filename={value().filename} label={label()} />
+                </Match>
+                <Match when={presentation() === "pdf"}>
+                  <StoredPdfPreview url={value().url} name={value().filename} displayLabel={label()} />
+                </Match>
+                <Match when={downloadOnly()}>
+                  <div class="attachment-original">
+                    <span class="attachment-original__icon" aria-hidden="true">
+                      <Icon name={fileIconName(value().filename, value().mime)} size="large" />
+                    </span>
+                    <div>
+                      <div class="attachment-original__facts">
+                        <span title={value().mime}>{compactFileType(value().filename, value().mime)}</span>
+                        <span>{new Intl.NumberFormat(localeTag(), { style: "unit", unit: "byte", unitDisplay: "long" }).format(value().size)}</span>
+                      </div>
+                      <div class="attachment-original__hint">{t("file_editor.binary_download_hint")}</div>
+                    </div>
+                  </div>
+                </Match>
+              </Switch>}
             </Show>
           </Show>
         </Show>

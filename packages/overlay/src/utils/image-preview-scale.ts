@@ -34,7 +34,8 @@ export function calculateImagePreviewOpenScale(imageSize: ImagePreviewSize, view
 
   const imageAspectRatio = imageSize.height / imageSize.width
   const viewportAspectRatio = viewportSize.height / viewportSize.width
-  if (imageAspectRatio > viewportAspectRatio * IMAGE_PREVIEW_LONG_IMAGE_ASPECT_RATIO_MULTIPLIER) {
+  // A wide canvas must not turn a square image into a scrolling document.
+  if (imageAspectRatio > Math.max(1, viewportAspectRatio) * IMAGE_PREVIEW_LONG_IMAGE_ASPECT_RATIO_MULTIPLIER) {
     return calculateImagePreviewWidthScale(imageSize, viewportSize)
   }
 

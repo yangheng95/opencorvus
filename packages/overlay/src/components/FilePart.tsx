@@ -139,10 +139,18 @@ function needsAuthedFetch(url: string): boolean {
   return url.startsWith("/")
 }
 
-function compactFileType(name: string, mime: string): string {
+export function compactFileType(name: string, mime: string): string {
   const extension = name.match(/\.([A-Za-z0-9]{1,8})$/)?.[1]
   if (extension) return extension.toUpperCase()
   return mime
+}
+
+export function storedFilePresentation(part: MessageFilePart) {
+  const kind = kindOf(part)
+  if (kind === "image") return "image"
+  if (kind === "pdf") return "pdf"
+  if (kind !== "other" || isZipArchive(mimeOf(part), part.filename ?? "")) return "content"
+  return isDecodableText(mimeOf(part), part.filename) ? "text" : "download"
 }
 
 export function FilePart(props: {
@@ -407,7 +415,7 @@ function PdfAttachment(props: { url: string; name: string; displayLabel?: string
   const [expanded, setExpanded] = createSignal(false)
   const content = () => (
     <Show when={props.authed} fallback={<div class="msg-pdf-wrap"><PdfContent url={props.url} name={props.displayLabel ?? props.name} /></div>}>
-      <AuthedPdf url={props.url} name={props.name} displayLabel={props.displayLabel} />
+      <StoredPdfPreview url={props.url} name={props.name} displayLabel={props.displayLabel} inlineDownload />
     </Show>
   )
 
@@ -565,7 +573,7 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
   )
 }
 
-function AuthedPdf(props: { url: string; name: string; displayLabel?: string }) {
+export function StoredPdfPreview(props: { url: string; name: string; displayLabel?: string; inlineDownload?: boolean }) {
   const [objectUrl, { refetch }] = createResource(
     () => ({ url: props.url, authority: captureApiAuthority() }),
     (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),
@@ -579,7 +587,9 @@ function AuthedPdf(props: { url: string; name: string; displayLabel?: string }) 
         {(resolved) => (
           <div class="msg-pdf-wrap">
             <PdfContent url={resolved()} name={props.displayLabel ?? props.name} />
-            <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
+            <Show when={props.inlineDownload}>
+              <DownloadLink href={resolved()} name={props.name} displayLabel={props.displayLabel} />
+            </Show>
           </div>
         )}
       </Show>

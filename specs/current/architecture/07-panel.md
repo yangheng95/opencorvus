@@ -791,10 +791,15 @@ while Escape returns through the existing menu lifecycle. Localized failure
 feedback sits with the control, keeps the original diagnostic in a bounded,
 scrollable disclosure, and retires with a new attempt or selection/API authority.
 
-Server-relative canonical attachment links in Markdown open the shared attachment
-preview Dialog, also used by composer attachments. It reads the verified canonical
-reference through the current authorized API connection, then reuses the existing
-strict text reader or FilePart media/download presentation. The reference endpoint
+Server-relative canonical attachment links in Markdown and composer attachments
+use the shared attachment preview host. It reads the verified canonical reference
+through the current authorized API connection. Images open directly in the
+single ImagePreviewHost. The selection owns only the image revision it opened.
+Text, archive and media use the existing strict text reader and FilePart readers.
+The PDF dialog groups its original download and close actions in the footer.
+An inline PDF retains the download beside its own reader.
+Download-only sources use a compact dialog with one filename, the file type,
+localized original byte count and the shared original download action. The reference endpoint
 projects AttachmentStore publication metadata; transport Content-Type and URL
 suffixes do not determine the original media. Canonical links preserve the
 conversation and never send its credentials to an external browser. Selection or
@@ -4513,6 +4518,10 @@ end at or after their start; invalid ranges retain their original path text.
 Both colon ranges and line anchors carry their inclusive end through the same delegated file
 action and canonical workbench range; unknown fragments retain their original
 text. External web links keep their complete authored URL and fragment.
+An inline code span containing a canonical attachment address uses the same
+preview or named download as its explicit Markdown link. Resource recognition
+precedes local path recognition. Code inside an explicit link label retains
+its formatting and the enclosing link owns the action.
 Bare filenames remain code
 prose; explicit Markdown file links retain their authored destinations.
 An authored file destination with a nonempty filename suffix can open a project
@@ -5847,6 +5856,9 @@ node. Zoom, width fit,
 whole-image fit, original size, copy, pan, and modified-wheel zoom remain
 behaviors of that one host; consumers cannot introduce another lightbox or
 parallel image source.
+Initial width fit for scrolling applies when the image's height-to-width
+ratio exceeds both 1.4 and 1.4 times the viewport's height-to-width ratio.
+Other images open fully visible, up to their original size.
 The header menu button provides a keyboard entry for copy, width fit,
 whole-image fit and original size. Its dropdown is mounted inside the dialog.
 Once the displayed image is ready, its header displays the same intrinsic width

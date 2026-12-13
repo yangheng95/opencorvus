@@ -21,6 +21,7 @@ export function OriginalFileDownload(props: {
   authority?: ApiAuthority
   actionLabel?: DownloadActionLabel
   trigger?: HTMLAnchorElement
+  primary?: boolean
 }) {
   type Action = {
     url: string
@@ -133,7 +134,8 @@ export function OriginalFileDownload(props: {
         <Show when={props.trigger} fallback={
           <div class="original-file-download" data-failed={Boolean(failure()) || undefined}>
             <Button
-              type="button" class="msg-file-download" variant="outline" size="sm" tone="neutral"
+              type="button" class={props.primary ? undefined : "msg-file-download"}
+              variant={props.primary ? "solid" : "outline"} size="sm" tone={props.primary ? "accent" : "neutral"}
               aria-disabled={Boolean(operation()) || undefined}
               aria-busy={Boolean(operation()) || undefined}
               aria-label={failure()
@@ -143,7 +145,9 @@ export function OriginalFileDownload(props: {
             >
               {operation()
                 ? t(failure() ? "common.retrying" : "file.downloading")
-                : failure() ? t("file.retry_download") : props.actionLabel?.text ?? t("file.download")}
+                : failure() ? t("file.retry_download")
+                : props.primary && result()?.kind === "started" ? t("artifact.actions.download_started")
+                : props.actionLabel?.text ?? t("file.download")}
             </Button>
             {errorFeedback()}
           </div>

@@ -1,6 +1,6 @@
 // ── Markdown Renderer (powered by marked + highlight.js) ──
 
-import { marked, type Token, type TokensList } from "marked"
+import { marked, Tokenizer, type Token, type TokensList } from "marked"
 import { LinkifyIt } from "linkify-it"
 import hljs from "highlight.js/lib/core"
 import langTS from "highlight.js/lib/languages/typescript"
@@ -139,8 +139,18 @@ function wrapCodeBlock(rawText: string, language: string, highlightedHtml: strin
   ].join("")
 }
 
+function attachmentLink(href: string, label: string, title = "") {
+  return `<a href="#"${title} data-api-resource-url="${escapeAttr(href)}">${label}</a>`
+}
+
 marked.use({
   tokenizer: {
+    codespan(src) {
+      if (!this.lexer.state.inLink) return false
+      // An explicit link owns its destination, including code in its label.
+      const token = Tokenizer.prototype.codespan.call(this, src)
+      return token && { ...token, inLink: true }
+    },
     url() {
       return false
     },
@@ -185,9 +195,14 @@ marked.use({
       const highlighted = hljs.highlight(text, { language }).value
       return wrapCodeBlock(text, language, highlighted)
     },
-    codespan({ text }: { text: string }) {
+    codespan({ text, inLink }: { text: string; inLink?: boolean }) {
       // `text` is the raw codespan content (before HTML escaping). Always
       // escape before emitting — the default renderer does the same.
+      if (inLink) return `<code>${escapeHtml(text)}</code>`
+      const href = text.trim()
+      if (parseAttachmentResourceUrl(href)) {
+        return `<code>${attachmentLink(href, escapeHtml(text))}</code>`
+      }
       const reference = extractFileReference(text)
       if (reference) {
         const attributes = fileReferenceHtmlAttributes(FILE_REFERENCE_PATH_ATTRIBUTE, reference.reference, escapeAttr)
@@ -209,9 +224,7 @@ marked.use({
       const href = safeMarkdownHref(token.href)
       if (!href) return label
       const title = token.title ? ` title="${escapeAttr(token.title)}"` : ""
-      if (parseAttachmentResourceUrl(href)) {
-        return `<a href="#"${title} data-api-resource-url="${escapeAttr(href)}">${label}</a>`
-      }
+      if (parseAttachmentResourceUrl(href)) return attachmentLink(href, label, title)
       const external = isHttpUrl(href) ? ` target="_blank" rel="noopener noreferrer"` : ""
       return `<a href="${escapeAttr(href)}"${title}${external}${browserPreviewAttrs(href)}>${label}</a>`
     },
