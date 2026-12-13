@@ -44,7 +44,7 @@ test("controlled Provider holds primary requests mentioning memory and streams t
             "\nINPUT COVERAGE\n",
             "baseRevision must be 3.",
             'coveredOccurrenceIDs must be exactly ["occurrence-1","occurrence-2"].',
-            "\nORDERED PENDING USER-INPUT EVIDENCE\n",
+            "\nORDERED USER INPUTS AT CAPTURE\n",
             JSON.stringify([{ occurrenceID: "occurrence-1" }, { occurrenceID: "occurrence-2" }]),
           ].join("\n") },
         ],

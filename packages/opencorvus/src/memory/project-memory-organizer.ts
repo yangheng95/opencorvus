@@ -113,7 +113,7 @@ function organizerPrompt(input: {
     "\nINPUT COVERAGE\n",
     `baseRevision must be ${input.baseRevision}.`,
     `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.pending.map((item) => item.occurrenceID))}.`,
-    "\nORDERED PENDING USER-INPUT EVIDENCE\n",
+    "\nORDERED USER INPUTS AT CAPTURE\n",
     JSON.stringify(input.pending),
   ].join("\n")
 }

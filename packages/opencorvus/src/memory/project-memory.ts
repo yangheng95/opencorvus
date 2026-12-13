@@ -327,7 +327,7 @@ function snapshot(info: Message.Info, parts: Message.Part[], projectID?: string)
     author: info.author,
     text: sanitizeText(
       parts
-        .filter((part): part is Message.TextPart => part.type === "text")
+        .filter((part): part is Message.TextPart => part.type === "text" && part.kind !== "context")
         .map((part) => part.text)
         .join("\n\n"),
     ),

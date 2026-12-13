@@ -1421,6 +1421,10 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           expect(streamCalls).toHaveLength(1)
           expect(streamCalls[0]).toMatchObject({ agentID: "memory", tools: {}, retries: 0, toolChoice: "none" })
           expect(LLM.streamRequestIdentity(streamCalls[0]!).requestID).toBe(pending[0]!.occurrenceID)
+          const submitted = String(streamCalls[0]!.messages[0]!.content)
+          const captures = JSON.parse(submitted.split("\n\nORDERED USER INPUTS AT CAPTURE\n\n").at(-1)!)
+          expect(captures).toEqual(pending)
+          expect(captures[1].context).toMatchObject([{ messageID: pending[0]!.occurrenceID, text: pending[0]!.text }])
           expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
             filename: "MEMORY.MD",
             scope: "project",

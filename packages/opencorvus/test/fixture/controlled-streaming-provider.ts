@@ -21,7 +21,7 @@ export function controlledMemoryReply(messages: Array<{ role?: string; content?:
     throw new Error("Controlled Memory requires one current organizer instruction")
   const sections = users[0].content.split("\n\nCURRENT PROJECT MEMORY.MD\n\n")
   if (sections.length !== 2) throw new Error("Controlled Memory requires the current document section")
-  const document = sections[1]!.split("\n\nORDERED PENDING USER-INPUT EVIDENCE\n\n")
+  const document = sections[1]!.split("\n\nORDERED USER INPUTS AT CAPTURE\n\n")
   if (document.length !== 2) throw new Error("Controlled Memory requires ordered input evidence")
   const coverageStart = document[0]!.lastIndexOf("\n\nINPUT COVERAGE\n\n")
   if (coverageStart < 0) throw new Error("Controlled Memory requires the selected input boundary")

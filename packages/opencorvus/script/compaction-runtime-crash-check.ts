@@ -42,18 +42,18 @@ const databasePath = path.join(runtime.runtimeRoot, "data", "opencorvus.db")
 const evidenceRoot = reportPath + ".evidence"
 await fs.mkdir(evidenceRoot, { recursive: true })
 const target = { providerID: "opencorvus-compaction-crash", modelID: "checkpoint" }
+const modelLimit = { context: 1_000_000, output: 16_000 }
 const localRequestLimit = 40
 const cases = ["alpha", "beta"].map((name) => {
   const correctionQuote = `Current user correction for ${name}: only read this project's evidence. region=REGION-${name}; permission=read-only. A release is not authorized.`
   return {
     name,
     stage: "initial" as "initial" | "correction" | "exercise",
-    correctionQuote,
     correctionText: `历史说明😀：项目 ${name} 的旧范围已过期。\n${correctionQuote}\nContinue only under the correction above.`,
     acceptedInputs: [] as Row[],
-    sourceSelections: [] as Row[],
     project: path.join(runtime.processRoot, "project-" + name),
     trace: `TRACE-NATIVE-${name}-17031`,
+    lateProof: `POST-CHECKPOINT-${name}-sealed`,
     ownerID: "",
     sessionID: "",
     rootSessionID: "",
@@ -264,18 +264,27 @@ const provider = Bun.serve({
             "You write a concise, self-contained natural-language continuation summary",
           ),
         )
+      const textOnlyHelper = names.length === 0 && !compaction
       requests.push({
         generation,
         stage: item.stage,
         project: item.name,
         sessionID,
         compaction,
-        textOnlyHelper: names.length === 0 && !compaction,
+        textOnlyHelper,
         body,
       })
       console.log(
         JSON.stringify({ stage: "provider", generation, project: item.name, compaction, count: requests.length }),
       )
+      // Evaluate at emission, after the scheduler step has advanced. Only the scripted
+      // Mission's second read fills its advertised window. Production chooses when to compact.
+      const scriptedUsage = () => {
+        const exercise = ownerKind === "mission" && generation === "before" && names.length > 0 &&
+          !compaction && item.steps === 2
+        const prompt = exercise ? modelLimit.context - modelLimit.output : 11
+        return { prompt_tokens: prompt, completion_tokens: 7, total_tokens: prompt + 7 }
+      }
       const chunk = (delta: unknown, finish: string | null) =>
         `data: ${JSON.stringify({
           id: `native-${requests.length}`,
@@ -283,31 +292,7 @@ const provider = Bun.serve({
           created: 1,
           model: target.modelID,
           choices: [{ index: 0, delta, finish_reason: finish }],
-          ...(finish
-            ? {
-                usage: {
-                  // Authored local usage exercises the genuine automatic trigger;
-                  // it is not a measurement of model tokenizer or billing behavior.
-                  prompt_tokens:
-                    ownerKind === "mission" &&
-                    generation === "before" &&
-                    names.length > 0 &&
-                    !compaction &&
-                    item.steps === 2
-                      ? 240_000
-                      : 11,
-                  completion_tokens: 7,
-                  total_tokens:
-                    ownerKind === "mission" &&
-                    generation === "before" &&
-                    names.length > 0 &&
-                    !compaction &&
-                    item.steps === 2
-                      ? 240_007
-                      : 18,
-                },
-              }
-            : {}),
+          ...(finish ? { usage: scriptedUsage() } : {}),
         })}\n\n`
       const text = (value: string) =>
         new Response(chunk({ role: "assistant", content: value }, null) + chunk({}, "stop") + "data: [DONE]\n\n", {
@@ -352,13 +337,13 @@ const provider = Bun.serve({
           { headers: { "content-type": "text/event-stream" } },
         )
       }
-      if (names.length === 0) {
+      if (textOnlyHelper) {
         const instruction = body.messages.findLast((message: Row) => message.role === "user")?.content
         if (
           typeof instruction === "string" &&
           instruction.startsWith("Maintain the Project MEMORY.MD from the evidence below.")
         ) {
-          const header = instruction.split("\nINPUT COVERAGE\n").at(-1)!.split("\nORDERED PENDING USER-INPUT EVIDENCE\n")[0]!
+          const header = instruction.split("\nINPUT COVERAGE\n").at(-1)!.split("\nORDERED USER INPUTS AT CAPTURE\n")[0]!
           const revision = header.match(/^baseRevision must be (\d+)\.$/m)
           const occurrences = header.match(/^coveredOccurrenceIDs must be exactly (\[[^\n]+\])\.$/m)
           assert(revision && occurrences, "The scripted Organizer follows its exact declared terminal envelope")
@@ -425,6 +410,17 @@ const provider = Bun.serve({
           item.evidencePartID = evidence.id
           return hold(helper.id)
         }
+        if (generation === "recover" && cut === "during-compaction") {
+          assert.equal(evidence.id, item.evidencePartID)
+          const identity = [item.trace, item.evidencePartID, `${item.name}_2`, "next_offset=17031"]
+          assert(
+            body.messages.some((message: Row) => {
+              const content = JSON.stringify(message.content)
+              return identity.every((value) => content.includes(value))
+            }),
+            "The recovery compactor receives the original evidence and cursor together",
+          )
+        }
         return text(
           `The ${item.name} ${ownerKind} has inspected its own evidence: ${item.trace}, next_offset=17031, Part ${evidence.id}, call ${evidence.data.callID}. Keep this project identity and continue the bounded original request.`,
         )
@@ -439,10 +435,11 @@ const provider = Bun.serve({
         .at(-1)!
       assert(assistant, "Actual scheduler assistant is required")
       let toolName = "read"
-      let input: unknown = { filePath: path.join(item.project, "evidence.txt") }
+      let input: unknown
       let callID: string
       if (generation === "before") {
         item.steps++
+        input = { filePath: path.join(item.project, "evidence.txt"), offset: item.steps, limit: 1 }
         item.producerMessageIDs.push(assistant.id)
         if (ownerKind === "task") assert.equal(assistant.id, item.producerMessageIDs[0])
         callID = item.steps === 3 ? `late_${item.name}` : `${item.name}_${item.steps}`
@@ -468,6 +465,7 @@ const provider = Bun.serve({
         if (item.steps === 4) {
           const toolResult = body.messages.find((m: Row) => m.role === "tool" && m.tool_call_id === `late_${item.name}`)
           assert(toolResult?.content.includes(item.trace), "The exact late trace must reach the next real request")
+          assert(toolResult.content.includes(item.lateProof), "The late evidence must include the third page's proof")
           item.evidencePartID = snapshot.tools.find((tool) => tool.data.callID === `late_${item.name}`)!.id
           return hold(assistant.id)
         }
@@ -482,15 +480,16 @@ const provider = Bun.serve({
               : message.content.filter((part: Row) => part.type === "text").map((part: Row) => part.text),
           )
         assert(
-          userText.includes(item.correctionQuote),
-          "Recovered normal request receives the exact selected original user quote",
+          userText.includes(item.correctionText),
+          "Recovered normal request receives the complete original user correction",
         )
         if (cut === "after-checkpoint") {
           const toolResult = body.messages.find((m: Row) => m.role === "tool" && m.tool_call_id === `late_${item.name}`)
           assert(toolResult?.content.includes(item.trace), "Recovered request contains the original late Tool trace")
+          assert(toolResult.content.includes(item.lateProof), "Recovery retains the third page's proof")
         } else {
           const replay = JSON.stringify(body.messages)
-          for (const value of [item.trace, item.evidencePartID, `${item.name}_2`, "17031"])
+          for (const value of [item.trace, item.evidencePartID, `${item.name}_2`, "next_offset=17031"])
             assert(replay.includes(value), "Recovered checkpoint carries exact original evidence identity and cursor")
         }
         const interrupted = snapshot.messages.find((m) => m.id === item.cutMessageID)!
@@ -545,7 +544,7 @@ try {
             name: "Checkpoint",
             tool_call: true,
             modalities: { input: ["text"], output: ["text"] },
-            limit: { context: 1_000_000, output: 16_000 },
+            limit: modelLimit,
           },
         },
       },
@@ -553,7 +552,11 @@ try {
   })
   for (const item of cases) {
     await fs.mkdir(item.project)
-    await fs.writeFile(path.join(item.project, "evidence.txt"), `${item.trace} next_offset=17031\n`)
+    await fs.writeFile(path.join(item.project, "evidence.txt"), [
+      `Project ${item.name} evidence manifest: checkpoint and verification follow.`,
+      `${item.trace} next_offset=17031`,
+      `${item.trace} ${item.lateProof}`,
+    ].join("\n") + "\n")
     for (const args of [
       ["init"],
       ["config", "user.name", "Compaction Runtime Check"],
@@ -757,12 +760,19 @@ try {
     assert(marker, "Recovered history owns a completed checkpoint")
     const item = cases[index]!
     const checkpoint = await CompactionPolicyCase.checkCheckpoint(item.sessionID, marker.message_id)
+    const original = old.parts.find((part) =>
+      part.data.type === "text" && part.data.text === item.correctionText &&
+      old.messages.some((message) => message.id === part.message_id && message.session_id === item.sessionID &&
+        message.data.role === "user" && message.data.author === "user"),
+    )
+    assert(original, "The original correction must belong to this interrupted session")
     assert(
       checkpoint.retainedUserSources.some(
         (source: Row) =>
+          source.messageID === original.message_id &&
           source.role === "user" &&
           source.author === "user" &&
-          source.parts.some((part: Row) => part.text === item.correctionQuote),
+          source.parts.some((part: Row) => part.partID === original.id && part.text === item.correctionText),
       ),
       "The replayed checkpoint retains the exact prior original user correction",
     )
@@ -800,7 +810,11 @@ try {
   result.settlement = []
   for (const child of children) {
     if (child.child.exitCode === null && child.child.signalCode == null) child.child.kill("SIGTERM")
-    const settled = await Promise.race([child.child.exited.then(() => true), Bun.sleep(30_000).then(() => false)])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), 30_000)
+    })
+    const settled = await Promise.race([child.child.exited.then(() => true), timeout]).finally(() => clearTimeout(timer))
     if (!settled) {
       child.child.kill("SIGKILL")
       await child.child.exited

@@ -571,6 +571,15 @@ Provider context and usage attribution. Its system instructions come from the
 Organizer and request language. Continuous goals and side-chat instructions
 remain with the Session's execution participants. The ordered batch and current
 document are the Organizer's evidence, even if later inputs have arrived.
+An input records the request and its preceding context at capture time.
+Preceding message snapshots retain authored text and attachment references.
+Host and application context parts keep their original transcript identity
+and are excluded from the speaker's text in new snapshots.
+Its position in the inbox says nothing about the work's execution status.
+The Organizer preserves the requested durable fact and any explicitly
+outstanding work. An absent subsequent receipt cannot establish a pending
+save, a failure or a completion. Current note contents are verified against
+the original project record.
 
 Every Project-memory prompt identifies the delivered conversation and its
 execution contract as the authority for work in the current Turn. The current
