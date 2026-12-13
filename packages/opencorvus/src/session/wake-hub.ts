@@ -1,11 +1,16 @@
+import { isDeepStrictEqual } from "node:util"
 import { Bus } from "@/bus"
 import { BusPublicationDeliveryReceiptTable, BusPublicationOutboxTable, BusPublicationOwnerTable } from "@/bus/bus.sql"
 import { subscribeControlLeaseRelease } from "@/engine/control-lease"
+import { ProjectTable } from "@/project/project.sql"
+import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
 import { Database, and, desc, eq, gt, inArray, lte, sql } from "@/storage/db"
 import { SessionControl } from "./control"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
 import { Message } from "./message"
+import { MessageStore } from "./message-store"
+import { MessageTable, SessionPromptOwnerTable } from "./session.sql"
 import { SessionRuntimeContractStore } from "./runtime-contract"
 import { SessionStatus } from "./status"
 
@@ -86,29 +91,76 @@ export namespace SessionWakeHub {
     }
   }
 
-  /** A peer's in-memory protocol subscriptions cannot reach this process.
-   * Use committed delivery receipts only as invalidations. A reader always
-   * takes the conversation itself from the canonical Message and Part rows. */
-  export function subscribePeerConversation(input: {
+  type PeerConversation = {
     projectID: string
     projectGeneration: string
     ownsSession: (sessionID: string) => boolean
     onWake: () => void
+    onPart: (part: Message.Part) => void
     onExternalCommit?: () => void
     onError: (error: unknown) => void
-  }) {
-    const readChanges = createPeerMessageReader(input)
+  }
+
+  // Streamed Parts are committed before their process-local publication. They
+  // have no outbox receipt. Observe only open peer turns and publish each new
+  // committed value once through the process-wide protocol bridge.
+  function peerConversationReader({ projectID, projectGeneration, onPart }: PeerConversation) {
+    const listeners = new Set<PeerConversation>()
+    const readChanges = createPeerMessageReader({ projectID, projectGeneration })
+    const local = currentRuntimeProcessOccurrence().occurrenceID
+    let previous = new Map<string, Message.Part>()
     const check = () => {
       try {
-        const changes = readChanges(input.onExternalCommit)
-        if (changes.some(({ sessionID }) => sessionID && input.ownsSession(sessionID))) input.onWake()
+        const changes = readChanges(() => {
+          for (const listener of listeners) listener.onExternalCommit?.()
+        })
+        for (const listener of listeners) {
+          if (changes.some(({ sessionID }) => sessionID && listener.ownsSession(sessionID))) listener.onWake()
+        }
+        if (!listeners.size) return
+        const current = Database.transaction((db) => {
+          const turns = db.select({ sessionID: MessageTable.session_id, messageID: MessageTable.id })
+            .from(SessionPromptOwnerTable)
+            .innerJoin(ProjectTable, eq(ProjectTable.id, SessionPromptOwnerTable.project_id))
+            .innerJoin(MessageTable, eq(MessageTable.session_id, SessionPromptOwnerTable.session_id))
+            .where(and(
+              eq(SessionPromptOwnerTable.project_id, projectID),
+              eq(ProjectTable.generation, projectGeneration),
+              sql`${SessionPromptOwnerTable.owner_occurrence_id} <> ${local}`,
+              sql`json_extract(${MessageTable.data}, '$.role') = 'assistant' AND json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
+            )).all()
+          const parts = new Map<string, Message.Part>()
+          for (const turn of turns) {
+            if (![...listeners].some((listener) => listener.ownsSession(turn.sessionID))) continue
+            for (const part of MessageStore.getInTransaction(db, turn).parts) parts.set(part.id, part)
+          }
+          return parts
+        })
+        const prior = previous
+        previous = current
+        for (const [id, part] of current) {
+          if (!isDeepStrictEqual(prior.get(id), part)) onPart(part)
+        }
       } catch (error) {
-        input.onError(error)
+        for (const listener of listeners) listener.onError(error)
       }
     }
-    const unsubscribe = subscribeExternalDatabase(check)
-    check()
-    return unsubscribe
+    return { listeners, check, stop: subscribeExternalDatabase(check) }
+  }
+
+  const peerConversations = new Map<string, ReturnType<typeof peerConversationReader>>()
+
+  export function subscribePeerConversation(input: PeerConversation) {
+    const key = JSON.stringify([Database.physicalConnectionEpoch(), input.projectID, input.projectGeneration])
+    const reader = peerConversations.get(key) ?? peerConversationReader(input)
+    peerConversations.set(key, reader)
+    reader.listeners.add(input)
+    reader.check()
+    return () => {
+      if (!reader.listeners.delete(input) || reader.listeners.size) return
+      reader.stop()
+      peerConversations.delete(key)
+    }
   }
 
   export function subscribe(input: {

@@ -10,6 +10,7 @@ import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
 import { Server } from "@/server/server"
 import { SessionEventStreamTestHooks } from "@/server/routes/session"
 import { SessionSummary } from "@/session/summary"
+import { Session } from "@/session"
 import { SessionWakeHub } from "@/session/wake-hub"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 import { createEngineGitCheckpointTask } from "../fixture/engine-git"
@@ -26,7 +27,9 @@ function eventReader(response: Response) {
   const decoder = new TextDecoder()
   let buffer = ""
   return {
-    async next(type: string): Promise<any> {
+    async next(type: string, timeout = 3000): Promise<any> {
+      const deadline = Date.now() + timeout
+      let lastEvent = "none"
       for (;;) {
         const boundary = buffer.indexOf("\n\n")
         if (boundary >= 0) {
@@ -36,6 +39,7 @@ function eventReader(response: Response) {
           if (data) {
             const event = JSON.parse(data)
             if (event.type === type) return event
+            lastEvent = event.type
           }
           continue
         }
@@ -44,7 +48,7 @@ function eventReader(response: Response) {
           const item = await Promise.race([
             reader.read(),
             new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error(`Session stream inactive while reading ${type}`)), 3000)
+              timer = setTimeout(() => reject(new Error(`Session stream timed out reading ${type} after ${lastEvent}`)), Math.max(1, deadline - Date.now()))
             }),
           ])
           if (item.done) throw new Error(`Session stream ended while reading ${type}`)
@@ -58,16 +62,21 @@ function eventReader(response: Response) {
   }
 }
 
-async function publishFromPeer(
-  directory: string, sessionID: string, messageID: string, operation: "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear",
-) {
+type PeerOperation = "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear" | "progress"
+
+function startPeer(directory: string, sessionID: string, messageID: string, operation: PeerOperation) {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
   if (!root) throw new Error("The repository test runtime is required")
-  const child = Bun.spawn([
+  return Bun.spawn([
     process.execPath, `--config=${path.resolve(import.meta.dir, "../empty-bunfig.toml")}`,
     path.resolve(import.meta.dir, "../fixture/peer-session-publication.ts"),
     root, Database.Path(), directory, sessionID, messageID, operation,
-  ], { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdout: "ignore", stderr: "pipe" })
+  ], { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdin: "pipe", stdout: "ignore", stderr: "pipe" })
+}
+
+async function publishFromPeer(directory: string, sessionID: string, messageID: string, operation: Exclude<PeerOperation, "progress">) {
+  const child = startPeer(directory, sessionID, messageID, operation)
+  child.stdin.end()
   const [code, diagnostic] = await Promise.all([child.exited, new Response(child.stderr).text()])
   expect(code, diagnostic).toBe(0)
 }
@@ -224,6 +233,73 @@ test("an open Session stream follows a peer's queued input and its exact assista
     },
   })
 }, 60_000)
+
+for (const kind of ["Session", "Task", "Mission"] as const) {
+  test(`two ${kind} observers receive the committed peer text and its shorter revision before completion`, async () => {
+    await using project = await memoryProject("peer-progress")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        ensureSessionProtocolBridge()
+        const taskID = kind === "Task"
+          ? await createEngineGitCheckpointTask({ projectPath: project.path, title: "Live transfer" })
+          : undefined
+        const session = taskID ? await Session.create({
+          kind: "orchestrator", parentID: requireTask(taskID).session_id!, title: "Live transfer",
+        })
+          : kind === "Mission" ? await Session.create({
+            kind: "mission", title: "Live transfer",
+            metadata: { mission: {
+              id: "peer-progress", channelKey: "mission:peer-progress", cwd: project.path,
+              productPillar: "work", visibleExpertSquadIDs: ["base"],
+            } },
+          })
+          : await createRightSidebarConversationSession("work")
+        const input = Identifier.ascending("message")
+        const partID = Identifier.ascending("part")
+        const abort = new AbortController()
+        await publishFromPeer(project.path, session.id, input, "send")
+        await publishFromPeer(project.path, session.id, input, "accept")
+        const connect = async () => {
+          if (taskID) {
+            const response = await runOutsideInstanceContext(() =>
+              Server.App().request(`/task/${taskID}/events?after_live=0`, { signal: abort.signal }),
+            )
+            const events = eventReader(response)
+            expect((await events.next("task.connected")).task_id).toBe(taskID)
+            return events
+          }
+          const response = await Server.App().request(`/session/${session.id}/events`, {
+            headers: { "x-opencorvus-directory": project.path }, signal: abort.signal,
+          })
+          const events = eventReader(response)
+          const initial = await events.next("session.connected")
+          expect(initial.payload.conversationSnapshot.transcript.at(-1).info.parentID).toBe(input)
+          return events
+        }
+        const first = await connect()
+        const second = await connect()
+        const peer = startPeer(project.path, session.id, partID, "progress")
+        const diagnostic = new Response(peer.stderr).text()
+        try {
+          for (const text of ["Transfer review in progress", "Revised total: 11"]) {
+            const events = await Promise.all([first.next("message.part.updated", 15000), second.next("message.part.updated", 15000)])
+            for (const event of events) {
+              expect(event.payload.part).toMatchObject({ id: partID, sessionID: session.id, type: "text", text })
+            }
+            peer.stdin.write("next\n")
+            await peer.stdin.flush()
+          }
+        } finally {
+          abort.abort()
+          peer.stdin.end()
+          await Promise.all([first.close(), second.close()])
+          expect(await peer.exited, await diagnostic).toBe(0)
+        }
+      },
+    })
+  }, 60_000)
+}
 
 for (const phase of ["saved", "buffered"] as const) {
   test(`Session stream connects ${phase} root comparisons and delivers the next live value`, async () => {

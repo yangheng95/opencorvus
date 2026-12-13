@@ -1020,6 +1020,10 @@ async function bridgeEvent(
   }
 }
 
+export function bridgePeerPart(part: Message.Part) {
+  void bridgeEvent(Message.Event.PartUpdated.type, { part })
+}
+
 async function bridgeMovedEvent(properties: Record<string, unknown>) {
   const sessionID = sessionFromProperties(properties)
   if (!sessionID) throw new Error("bridge: message.moved has no target Session identity")

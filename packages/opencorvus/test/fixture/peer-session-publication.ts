@@ -3,6 +3,7 @@ import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
+import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
 import { Bus } from "@/bus"
 import { taskIDForSession } from "@/engine/task-session-lineage"
@@ -19,6 +20,7 @@ try {
     fn: async () => {
       ensureTaskMessageProtocolBridge()
       const session = await Session.get(sessionID)
+      const agent = session.kind === "mission" || session.kind === "orchestrator" ? session.kind : "work"
       if (session.projectID !== Instance.project.id) throw new Error("Unexpected Session owner")
       if (operation === "enqueue") {
         SessionInbox.enqueue({ sessionID, requestID: messageID, parts: [{ type: "text", text: "First request" }] })
@@ -33,7 +35,7 @@ try {
       } else if (operation === "send") {
         await Session.persistMessage({
           info: {
-            id: messageID, sessionID, role: "user", author: "user", agent: "work",
+            id: messageID, sessionID, role: "user", author: "user", agent,
             model: { providerID: "test", modelID: "peer" }, time: { created: Date.now() }, pendingDelivery: true,
           },
           parts: [{
@@ -43,11 +45,26 @@ try {
         })
       } else if (operation === "accept") {
         await Session.beginAssistantReply({
-          id: Identifier.ascending("message"), sessionID, role: "assistant", author: "work", agent: "work",
+          id: Identifier.ascending("message"), sessionID, role: "assistant", author: agent, agent,
           parentID: messageID, acceptedInputMessageIDs: [messageID], modelID: "peer", providerID: "test",
           path: { cwd: directory, root: directory }, cost: 0, time: { created: Date.now() },
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+      } else if (operation === "progress") {
+        const owner = SessionPromptOwner.acquire({ sessionID, projectID: session.projectID, directory })
+        if (!owner.acquired) throw new Error("Expected an independent Prompt owner")
+        const [assistant] = SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
+        if (!assistant) throw new Error("Expected the accepted assistant message")
+        const signal = new AbortController().signal
+        const part = { id: messageID, messageID: assistant, sessionID, type: "text" as const }
+        await Session.updatePartWithSignal(signal, { ...part, text: "Transfer review in progress" })
+        // Keep the physical owner present until the parent observes the committed value.
+        const release = Bun.stdin.stream().getReader()
+        await release.read()
+        await Session.updatePartWithSignal(signal, { ...part, text: "Revised total: 11" })
+        await release.read()
+        release.releaseLock()
+        SessionPromptOwner.release(owner.authority)
       } else if (operation === "settle") {
         const taskID = taskIDForSession(sessionID)
         if (!taskID) throw new Error("Missing Task for settlement")

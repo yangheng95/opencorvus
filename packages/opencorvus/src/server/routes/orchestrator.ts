@@ -89,7 +89,7 @@ import {
   type ConversationAgentSessionLedgerRow,
 } from "@/orchestrator/task-event"
 import { sessionBelongsToTask, sessionRole, taskIDForSession, taskSession } from "@/engine/task-session-lineage"
-import { ensureTaskMessageProtocolBridge, projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
+import { bridgePeerPart, ensureTaskMessageProtocolBridge, projectPersistedTaskMessage } from "@/orchestrator/protocol/message-bridge"
 import { BusEvent } from "@/bus/bus-event"
 import { Instance } from "@/project/instance"
 import { Project } from "@/project/project"
@@ -679,6 +679,7 @@ export const EngineRoutes = lazy(() =>
             })
             const fail = (error: unknown) => cleanup({ closeStream: true, error })
             stopPeer = SessionWakeHub.subscribePeerConversation({
+              onPart: bridgePeerPart,
               projectID: occurrence.project.id,
               projectGeneration: occurrence.generation,
               ownsSession: (candidate) => sessionBelongsToTask(candidate, taskID),

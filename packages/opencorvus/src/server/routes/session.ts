@@ -105,7 +105,7 @@ import { SessionContext } from "@/session/context"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { SessionRewind } from "@/session/rewind"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
-import { projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
+import { bridgePeerPart, projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import {
   CONVERSATION_HISTORY_PAGE_LIMIT,
   CONVERSATION_TAIL_MESSAGE_LIMIT,
@@ -1495,6 +1495,7 @@ export const SessionRoutes = lazy(() =>
             }
             const fail = (error: unknown) => cleanup({ closeStream: true, error })
             stopPeer = SessionWakeHub.subscribePeerConversation({
+              onPart: bridgePeerPart,
               projectID: session.projectID,
               projectGeneration,
               ownsSession: (candidate) => includeSessionTreeEvent(

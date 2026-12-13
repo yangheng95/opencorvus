@@ -541,6 +541,18 @@ settlement after the final Message, catch up from the stream's durable cursor
 on external database commits. A local delivery that overtakes a peer commit
 first reads the intervening sequence range. Neither operation reruns the Task.
 
+An external commit can also contain a streamed Part whose publication was
+local to its writer. Open Task and Session streams share a reader per physical
+database connection and Project generation. The reader selects unfinished
+assistant Messages owned by another process occurrence, restricts the lookup
+to subscribed Session lineages and reads their visible Parts in one database
+snapshot. It sends changed complete values through the existing live Message
+bridge, including shorter revisions. Only committed values are available
+across processes. Individual fragments between commits remain local to the
+writer. The comparison set follows the open turns and the last subscriber
+releases the reader. Durable Message receipts continue to drive terminal
+reconciliation, removals and replay expiration.
+
 The global Work Ledger has no single Task sequence. It consumes newly
 committed Task protocol records in database append order for its connection.
 Local notifications and external database wakes advance the same physical
