@@ -154,6 +154,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             cwd: project.path, abort: new AbortController().signal, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
           })
           expect(JSON.parse(nativeChart.stdout.toString()).data.results[0].format).toMatchObject({
+            tickLabelPos: "low",
             dataLabels: "value", "labelFont.size": "12pt", axisFont: "11", "dataLabels.numFmt": "#,##0.00;[Red]-#,##0.00;0.00",
           })
           const aliasName = profile === "office.document@1" ? "同一图表·简报.docx" : "同一图表·报表.xlsx"

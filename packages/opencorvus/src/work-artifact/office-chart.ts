@@ -72,6 +72,11 @@ export function officeChartLabelProps(chart: ChartLabels): Record<string, string
   const { chart_type: type, data_labels: labels, data_label_font_size_pt: size } = chart
   const props: Record<string, string> = {}
   if (chart.axis_font_size_pt !== undefined) props.axisFont = String(chart.axis_font_size_pt)
+  // Categories next to the zero axis overlap negative bars and their outside
+  // labels. Keep tick text at the plot edge when the series crosses zero.
+  if (["column", "bar", "stackedColumn", "percentStackedColumn", "stackedBar"].includes(type)) {
+    props.tickLabelPos = "low"
+  }
   if (!labels) return props
 
   const circular = type === "pie" || type === "doughnut"

@@ -26,17 +26,23 @@ test("Office labels preserve native contrast, explicit precision and tick size",
     dataLabels: "percent", labelfont: "14:FFFFFF",
   })
   expect(officeChartLabelProps({ chart_type: "stackedColumn", data_labels: "value_percent" })).toEqual({
-    dataLabels: "value,percent", labelfont: "9:FFFFFF",
+    dataLabels: "value,percent", labelfont: "9:FFFFFF", tickLabelPos: "low",
   })
   expect(officeChartLabelProps({
     chart_type: "bar", data_labels: true, axis_font_size_pt: 11,
     data_label_font_size_pt: 12, data_label_number_format: "#,##0.00",
   })).toEqual({
-    dataLabels: "value", labelPos: "outsideEnd", "labelFont.size": "12",
+    dataLabels: "value", labelPos: "outsideEnd", "labelFont.size": "12", tickLabelPos: "low",
     "dataLabels.numFmt": "#,##0.00", axisFont: "11",
   })
   expect(officeChartLabelProps({ chart_type: "line", data_labels: false, axis_font_size_pt: 12 }))
     .toEqual({ axisFont: "12" })
+})
+
+test("bar and column ticks stay on the plot edge even without data labels", () => {
+  for (const chart_type of ["column", "bar", "stackedColumn", "percentStackedColumn", "stackedBar"]) {
+    expect(officeChartLabelProps({ chart_type, data_labels: false })).toEqual({ tickLabelPos: "low" })
+  }
 })
 
 test("multi-section Office chart labels use signed native series values and their own format color", () => {
