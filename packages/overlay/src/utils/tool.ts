@@ -513,8 +513,14 @@ export interface ToolDisplayModel {
   detail: string
   status?: ToolDisplayStatus
   statusLabel: string
+  pendingInputChars?: number
   commandExitCode?: number
   command?: string
+}
+
+export function toolInputProgress(label: string, chars = 0): string {
+  if (!chars) return label
+  return [label, t("tool.input_chars", { count: chars.toLocaleString(localeTag()) })].join(t("card.meta_separator"))
 }
 
 function completedCommandExitCode(name: string, state: any): number | undefined {
@@ -929,6 +935,8 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
     statusLabel: commandExitCode !== undefined
       ? commandExitLabel(commandExitCode)
       : status ? toolStatusLabel(status) : "",
+    // Count the full live snapshot before the preview keeps only its tail.
+    pendingInputChars: status === "pending" && typeof facts.raw === "string" ? facts.raw.length : undefined,
     commandExitCode,
     command: commandExitCode === undefined ? undefined : toolInputCommand(input),
   }

@@ -10,6 +10,7 @@ import {
   TODO_TOOLS,
   readToolResultSummary,
   toolNameKey,
+  toolInputProgress,
   toolInputCommand,
   toolFailurePresentation,
   toolPayloadText,
@@ -312,7 +313,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   }
   const raw = () => {
     const st = state()
-    const r = typeof st.raw === "string" ? (typeof part()._targetRaw === "string" ? part()._targetRaw : st.raw) : ""
+    const r = typeof st.raw === "string" ? st.raw : ""
     return status() === "completed" ? r : visibleStreamingText(r)
   }
   const originalOutput = () => state().output || ""
@@ -607,9 +608,9 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
             {(title) => <div class="msg-tool-state">{title()}</div>}
           </Show>
           <Show when={status() === "pending" || status() === "running"}>
-            <div class="msg-tool-state" role="status">
+            <div class="msg-tool-state" role="status" aria-live={status() === "pending" ? "off" : "polite"}>
               {status() === "pending"
-                ? t("tool.receiving_input")
+                ? toolInputProgress(t("tool.receiving_input"), display().pendingInputChars)
                 : shellProgressOutput().trim()
                   ? display().statusLabel
                   : t("tool.awaiting_result")}

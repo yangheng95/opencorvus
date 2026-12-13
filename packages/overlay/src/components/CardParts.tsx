@@ -18,7 +18,7 @@ import {
   type FilePartPresentation,
   type MessageFilePart,
 } from "./FilePart"
-import { describeToolPart, shortRelativePath, type ToolDisplayModel } from "../utils/tool"
+import { describeToolPart, shortRelativePath, toolInputProgress, type ToolDisplayModel } from "../utils/tool"
 import { selectedConversationDirectory } from "../store/board"
 import { toolToCardNode } from "../utils/tool-card-node"
 import { localeTag, t, tc } from "../utils/i18n"
@@ -338,12 +338,18 @@ function ExecutionEventRun(props: PartCollectionProps) {
   const skippedCount = () => tools().filter((tool) => tool.status === "skipped").length
   const nonzeroExitCount = () => tools().filter((tool) => tool.commandExitCode !== undefined && tool.commandExitCode !== 0).length
   const number = (count: number) => count.toLocaleString(localeTag())
+  const pendingLabel = createMemo(() => {
+    const count = pendingCount()
+    if (!count) return ""
+    const chars = tools().reduce((total, tool) => total + (tool.pendingInputChars ?? 0), 0)
+    return toolInputProgress(t("tool.group_receiving_input", { count: number(count) }), chars)
+  })
   const active = () => Boolean(props.streaming && activeCount() > 0)
   const hasVisibleStatus = () => Boolean(pendingCount() || runningCount() || errorCount() || cancelledCount() || skippedCount() || nonzeroExitCount())
   const summary = () => [
     tools().length > 1 ? t("card.activity.tools", { count: number(tools().length) }) : "",
     latest() ? toolIdentitySummary(latest()!) : t("transcript.execution_patch", { count: props.parts.length }),
-    pendingCount() ? t("tool.group_receiving_input", { count: number(pendingCount()) }) : "",
+    pendingLabel(),
     runningCount() ? t("tool.group_running", { count: number(runningCount()) }) : "",
     errorCount() ? t("tool.group_errors", { count: number(errorCount()) }) : "",
     cancelledCount() ? t("tool.group_cancelled", { count: number(cancelledCount()) }) : "",
@@ -387,7 +393,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
           <span class="msg-disclosure-dot" aria-hidden="true" />
           <span class="msg-work-details__status">
             <Show when={pendingCount()}>
-              <span data-status="pending">{t("tool.group_receiving_input", { count: number(pendingCount()) })}</span>
+              <span data-status="pending">{pendingLabel()}</span>
             </Show>
             <Show when={runningCount()}>
               <span data-status="running">{t("tool.group_running", { count: number(runningCount()) })}</span>
@@ -453,7 +459,10 @@ function ExecutionEventRun(props: PartCollectionProps) {
                               data-status={display().status}
                               data-command-exit={display().commandExitCode !== undefined && display().commandExitCode !== 0 ? "nonzero" : undefined}
                             >
-                              <Show when={display().status === "completed" && display().commandExitCode === undefined} fallback={display().statusLabel}>
+                              <Show
+                                when={display().status === "completed" && display().commandExitCode === undefined}
+                                fallback={toolInputProgress(display().statusLabel, display().pendingInputChars)}
+                              >
                                 <Icon
                                   name="status-completed"
                                   class="msg-tool-complete"
