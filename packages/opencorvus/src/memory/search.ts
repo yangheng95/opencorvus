@@ -146,6 +146,13 @@ export namespace MemorySearch {
           WHERE memory_fts MATCH ${query} AND memory_fts.rowid = candidate.fts_rowid
         ) AS title_excerpt`
       : sql``
+    // A single match can be one of many chunks. Check the original file in the same read.
+    const coverageColumn = input.passageExcerpts && !fileResults
+      ? sql`, NOT EXISTS (
+          SELECT 1 FROM memory_chunk sibling
+          WHERE sibling.file_id = mc.file_id AND sibling.project_id = mc.project_id AND sibling.id <> mc.id
+        ) AS only_chunk`
+      : sql``
     const rows = Database.use((db) =>
       db.all<ScoredCandidateRow>(sql`
         SELECT
@@ -159,7 +166,7 @@ export namespace MemorySearch {
           mf.importance,
           mf.confidence,
           mc.time_created,
-          candidate.rank${excerptColumn}${titleColumn}
+          candidate.rank${excerptColumn}${titleColumn}${coverageColumn}
         FROM (${candidateWindow}) candidate
         JOIN memory_chunk mc ON mc.id = candidate.chunk_id
         JOIN memory_file mf ON mf.id = mc.file_id
@@ -221,6 +228,7 @@ export namespace MemorySearch {
     rank: number
     excerpt?: string
     title_excerpt?: string
+    only_chunk?: number
   }
 
   /**
@@ -253,6 +261,7 @@ export namespace MemorySearch {
         fileId: row.file_id,
         fileTitle: row.title,
         content: row.content,
+        ...(row.only_chunk === undefined ? {} : { onlyChunk: Boolean(row.only_chunk) }),
         ...(row.excerpt === undefined ? {} : { excerpt: row.excerpt }),
         scope: "project",
         source: row.source,

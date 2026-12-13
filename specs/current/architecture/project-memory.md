@@ -395,7 +395,10 @@ passage per file across title and request queries. They reuse the latest
 brief snapshot only when the task and goal signature and the rendered
 content still agree. Corrections in another session can therefore update
 the next read without modifying the task or its earlier snapshots.
-Chunk-level tool and context searches retain their passage ranking. Short
+Chunk-level tool and context searches retain their passage ranking. Both
+readers label the text as `full_file` only when it equals the entire sole
+chunk in that project file. A clipped preview or one passage from a larger
+file is an `excerpt` regardless of how many matches were returned. Short
 records are shown in full. For longer records the Memory Tool, stage reader
 and stage prefetch use the native match in the original body for a bounded
 preview. A title-only match keeps the original title and the start of the

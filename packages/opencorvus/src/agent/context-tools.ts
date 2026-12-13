@@ -38,11 +38,11 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
       description:
         "Read-only scoped memory for prior work, known patterns, gotchas, and architectural decisions. " +
         "ALWAYS search memory before planning to leverage past experience. " +
-        "Use action=search first, then action=get when complete details are needed.",
+        "Search labels each hit full_file or excerpt. Get retrieves the complete file for an excerpt.",
       inputSchema: z.discriminatedUnion("action", [
         z.object({
           action: z.literal("search"),
-          query: z.string().describe("Search query — keywords, phrases, or question about past knowledge"),
+          query: z.string().describe(Memory.searchQueryDescription),
           maxResults: z.number().int().min(1).max(50).default(8).describe("Max results to return"),
           minScore: z.number().min(0).max(1).default(0.1).describe("Minimum relevance score"),
         }),
@@ -62,10 +62,10 @@ export function createAgentContextToolFactory(taskWorkDir?: string, onMaterializ
           })
           if (results.length === 0) return "No memories found for this query."
           return results
-            .map(
-              (r, i) =>
-                `[${i + 1}] ${r.fileTitle} (${r.kind}/${r.scope}, score: ${r.score.toFixed(2)}, id: ${r.fileId})\n${Memory.passagePreview(r, 600)}`,
-            )
+            .map((r, i) => {
+              const { snippet, textCoverage } = Memory.searchPreview(r, 600)
+              return `[${i + 1}] ${r.fileTitle} (${r.kind}/${r.scope}, ${textCoverage}, score: ${r.score.toFixed(2)}, id: ${r.fileId})\n${snippet}`
+            })
             .join("\n\n---\n\n")
         }
 

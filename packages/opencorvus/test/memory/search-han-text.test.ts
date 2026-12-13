@@ -156,6 +156,7 @@ test("a late native match reaches the memory tool, stage reader and task prefetc
       const response = await memory.execute({ action: "search", query }, context)
       const [hit] = JSON.parse(response.output).results
       expect(hit.fileId).toBe(file.id)
+      expect(hit.textCoverage).toBe("excerpt")
       expect(hit.snippet).toContain(evidence)
       expect(hit.snippet.length).toBeLessThanOrEqual(700)
       const stage = createAgentContextToolFactory(project.path).materializeExact("memory")!
@@ -164,14 +165,34 @@ test("a late native match reaches the memory tool, stage reader and task prefetc
         { toolCallId: "berth-review", messages: [] },
       )
       expect(result).toContain(evidence)
+      expect(result).toContain("excerpt")
       expect(prefetchContext(query, "")).toContain(evidence)
       const read = await memory.execute({ action: "get", fileId: hit.fileId }, context)
       expect(JSON.parse(read.output).text).toBe(content)
       const byTitle = await memory.execute({ action: "search", query: "航线分段验收" }, context)
       expect(prefetchContext("航线分段验收", "")).toContain(`航线分段验收: ${content.slice(0, 219)}…`)
       expect(JSON.parse(byTitle.output).results[0]).toMatchObject({
-        fileTitle: "航线分段验收", snippet: content.slice(0, 699) + "…",
+        fileTitle: "航线分段验收", textCoverage: "excerpt", snippet: content.slice(0, 699) + "…",
       })
+      const handoff = "## 复核\n码头核对为十一箱。"
+      const complete = handoff + "\n\n## 归档\n后续以二次复点数为准。"
+      const multi = Memory.writeFile({ projectId, source: "user", title: "记录册", content: complete })
+      const oneSection = await memory.execute({ action: "search", query: "码头核对", maxResults: 1 }, context)
+      expect(JSON.parse(oneSection.output).results).toMatchObject([
+        { fileId: multi.id, snippet: handoff, textCoverage: "excerpt" },
+      ])
+      const full = await memory.execute({ action: "get", fileId: multi.id }, context)
+      expect(JSON.parse(full.output).text).toBe(complete)
+      const short = Memory.writeFile({ projectId, source: "user", title: "黄桥库", content: "点收完毕。" })
+      const shortHit = await memory.execute({ action: "search", query: "黄桥库" }, context)
+      expect(JSON.parse(shortHit.output).results).toMatchObject([
+        { fileId: short.id, snippet: "点收完毕。", textCoverage: "full_file" },
+      ])
+      const stageFull = await stage.execute!(
+        { action: "search", query: "黄桥库", maxResults: 1, minScore: 0.1 } as never,
+        { toolCallId: "title-review", messages: [] },
+      )
+      expect(stageFull).toContain("full_file")
     },
   })
 })

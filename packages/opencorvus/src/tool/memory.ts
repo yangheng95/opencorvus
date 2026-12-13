@@ -51,7 +51,7 @@ export const MemoryTool = Tool.define("memory", {
     }),
     z.object({
       action: z.literal("search"),
-      query: z.string().describe("Keywords, phrases, or a question about reusable project knowledge"),
+      query: z.string().describe(Memory.searchQueryDescription),
       maxResults: z
         .preprocess(
           (value) => (typeof value === "string" ? Number(value) : value),
@@ -202,7 +202,7 @@ export const MemoryTool = Tool.define("memory", {
           importance: result.importance,
           confidence: result.confidence,
           score: Number(result.score.toFixed(4)),
-          snippet: Memory.passagePreview(result, 700),
+          ...Memory.searchPreview(result, 700),
           citation: `memory:${result.fileId}`,
         }))
         return {

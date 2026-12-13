@@ -52,6 +52,7 @@ export interface MemorySearchResult {
   fileTitle: string
   content: string
   excerpt?: string
+  onlyChunk?: boolean
   scope: MemoryScope
   source: MemorySource
   kind: MemoryKind

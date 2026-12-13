@@ -204,6 +204,7 @@ test("the production Memory Tool exposes the named error and then writes a valid
           kind: "note",
           key: "tool-证据",
           chunkCreatedAt: new Date(chunk!.timeCreated).toISOString(),
+          textCoverage: "full_file",
           snippet: "toolkeycurrent actual current revision",
         }),
       ])

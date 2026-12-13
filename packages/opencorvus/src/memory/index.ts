@@ -46,6 +46,7 @@ export namespace Memory {
   export type MemoryFile = MemoryFileRecord
   export type MemoryChunk = MemoryChunkRecord
   export type SearchResult = MemorySearchResult
+  export const searchQueryDescription = "Short, distinctive terms from the saved title or text. All terms must match the same passage and its title considered together."
 
   export const InvalidKeyError = NamedError.create(
     "InvalidMemoryKeyError",
@@ -561,6 +562,12 @@ export namespace Memory {
     // A title-only hit still needs a sample of the body.
     const text = result.excerpt === undefined ? result.content : result.excerpt
     return text.length <= limit ? text : sliceUtf16(text, 0, limit - 1) + "…"
+  }
+
+  export function searchPreview(result: SearchResult, limit: number) {
+    const snippet = passagePreview(result, limit)
+    const textCoverage = result.onlyChunk && snippet === result.content ? "full_file" : "excerpt"
+    return { snippet, textCoverage }
   }
 
   export function recall(input: {
