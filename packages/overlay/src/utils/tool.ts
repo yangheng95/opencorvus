@@ -492,8 +492,15 @@ export function displayToolIconName(name: string): IconName {
   return toolPresentations.get(toolNameKey(name))?.icon ?? "config-tool"
 }
 
-export function displayToolLabel(name: string): string {
-  const presentation = toolPresentations.get(toolNameKey(name))
+export function displayToolLabel(name: string, action?: unknown): string {
+  const key = toolNameKey(name)
+  if (key === "delegateagent") {
+    if (action === "wait") return t("tool.action.delegate_wait")
+    if (action === "list") return t("tool.action.delegate_list")
+    if (action === "resume") return t("tool.action.delegate_resume")
+    if (action === "cancel") return t("tool.action.cancel_agent")
+  }
+  const presentation = toolPresentations.get(key)
   return presentation ? t(presentation.label) : name
 }
 
@@ -581,6 +588,33 @@ export function displayToolDetail(name: string, input: any, state: any, base = "
   const n = toolNameKey(name)
   const status = failure.cancelled ? "cancelled" : normalizeToolStatus(safeState.status)
   const statusLabel = status ? toolStatusLabel(status) : ""
+  if (n === "delegateagent") {
+    if (status === "cancelled") return statusLabel
+    const instruction = singleLine(firstNonEmptyString(safeInput.instruction))
+    if (status !== "completed") return instruction || statusLabel
+    // A wait result describes the instant the call returned. Later work
+    // can finish while this entry remains visible in the conversation.
+    const result = parseDisplayRecord(safeState.output)
+    switch (result?.kind) {
+      case "wait_pending":
+        return t("tool.delegate.wait_pending")
+      case "wait_settled":
+        return t("tool.delegate.wait_settled")
+      case "terminal_success":
+        return instruction || t("tool.delegate.received")
+      case "running":
+        return instruction || t("tool.delegate.started")
+      case "subagent_list":
+        if (Array.isArray(result.subagents)) {
+          const count = result.subagents.length
+          return tc("tool.delegate.list_count", count, { count: count.toLocaleString(localeTag()) })
+        }
+        break
+      case "cancelled":
+        return t("tool.delegate.cancel_requested")
+    }
+    return instruction || statusLabel
+  }
   if (TODO_TOOLS.has(n)) {
     if (status === "cancelled") return statusLabel
     const todos = extractTodos({ ...safeState, input: safeInput })
@@ -878,16 +912,16 @@ export function describeToolCall(name: string, input: unknown, state: unknown, b
     ? ReadToolResultFacts.safeParse(facts.metadata)
     : undefined
   const readsDirectory = readFacts?.success && readFacts.data.readType === "directory"
-  const skillInput = record(input) ? input as Record<string, unknown> : undefined
-  const skillDiscovery = (key === "skill" || key === "missionskill") && skillInput && !skillInput.name &&
+  const fields = record(input) ? input as Record<string, unknown> : undefined
+  const skillDiscovery = (key === "skill" || key === "missionskill") && fields && !fields.name &&
     (status === "running" || status === "completed")
   return {
     name: toolName,
     icon: readsDirectory ? "folder-open" : skillDiscovery ? "search" : displayToolIconName(toolName),
     label: mcp ? `${t("tool.action.mcp")}${t("card.meta_separator")}${mcp.ref.slice(mcp.ref.lastIndexOf("/") + 1)}`
       : readsDirectory ? t("tool.action.read_directory") : skillDiscovery
-      ? t(firstNonEmptyString(skillInput?.query) ? "tool.action.skill_search" : "tool.action.skill_list")
-      : displayToolLabel(toolName),
+      ? t(firstNonEmptyString(fields?.query) ? "tool.action.skill_search" : "tool.action.skill_list")
+      : displayToolLabel(toolName, fields?.action),
     detail: mcp
       ? [mcp.ref, status === "error" || status === "skipped" ? displayToolDetail(toolName, input, state, base) : ""].filter(Boolean).join(t("card.meta_separator"))
       : displayToolDetail(toolName, input, state, base),
