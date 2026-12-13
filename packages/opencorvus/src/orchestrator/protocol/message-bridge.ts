@@ -1020,6 +1020,10 @@ async function bridgeEvent(
   }
 }
 
+export function bridgePeerMessage(info: Message.Assistant) {
+  void bridgeEvent(Message.Event.Updated.type, { info })
+}
+
 export function bridgePeerPart(part: Message.Part) {
   void bridgeEvent(Message.Event.PartUpdated.type, { part })
 }

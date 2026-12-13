@@ -4,7 +4,8 @@ import { BusPublicationDeliveryReceiptTable, BusPublicationOutboxTable, BusPubli
 import { subscribeControlLeaseRelease } from "@/engine/control-lease"
 import { ProjectTable } from "@/project/project.sql"
 import { currentRuntimeProcessOccurrence } from "@/runtime/process-occurrence"
-import { Database, and, desc, eq, gt, inArray, lte, sql } from "@/storage/db"
+import { Database, NotFoundError, and, desc, eq, gt, inArray, lte, sql } from "@/storage/db"
+import { isSettledReplyToUserMessage } from "./completed-reply"
 import { SessionControl } from "./control"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
@@ -55,7 +56,7 @@ export namespace SessionWakeHub {
     )
     const epoch = Database.physicalConnectionEpoch()
     let position = tip()
-    return (onExternalCommit?: () => void) => {
+    return (onExternalCommit?: () => void): Array<{ sessionID: string; messageID?: string | null }> => {
       if (Database.physicalConnectionEpoch() !== epoch) throw new Error("Session stream database changed")
       onExternalCommit?.()
       const end = tip()
@@ -65,6 +66,12 @@ export namespace SessionWakeHub {
         db.selectDistinct({
           sessionID: sql<string>`coalesce(json_extract(${publication.properties}, '$.info.sessionID'),
             json_extract(${publication.properties}, '$.part.sessionID'), json_extract(${publication.properties}, '$.sessionID'))`,
+          messageID: scope === "assistant" ? sql<null>`null` : sql<string | null>`case
+            when json_extract(${publication.properties}, '$.info.role') = 'assistant'
+              then json_extract(${publication.properties}, '$.info.id')
+            when json_extract(${publication.properties}, '$.part.type') = 'tool'
+              then json_extract(${publication.properties}, '$.part.messageID')
+            end`,
         })
           .from(receipt)
           // Keep the new receipt range outermost. Otherwise SQLite can
@@ -87,7 +94,7 @@ export namespace SessionWakeHub {
           )).all(),
       )
       position = end
-      return changes
+      return scope === "assistant" ? changes.map(({ sessionID }) => ({ sessionID })) : changes
     }
   }
 
@@ -96,6 +103,7 @@ export namespace SessionWakeHub {
     projectGeneration: string
     ownsSession: (sessionID: string) => boolean
     onWake: () => void
+    onMessage?: (info: Message.Assistant) => void
     onPart: (part: Message.Part) => void
     onExternalCommit?: () => void
     onError: (error: unknown) => void
@@ -114,11 +122,39 @@ export namespace SessionWakeHub {
         const changes = readChanges(() => {
           for (const listener of listeners) listener.onExternalCommit?.()
         })
-        for (const listener of listeners) {
-          if (changes.some(({ sessionID }) => sessionID && listener.ownsSession(sessionID))) listener.onWake()
-        }
         if (!listeners.size) return
+        const subscribers = [...listeners]
+        const refresh = new Set<string>()
+        const updates = new Map<string, { info: Message.Assistant; publish: (info: Message.Assistant) => void }>()
         const current = Database.transaction((db) => {
+          const parts = new Map<string, Message.Part>()
+          // A tool step can finish between two wakes. Its Message is then
+          // absent from the open turns but still belongs to the live stream.
+          for (const change of changes) {
+            const { sessionID } = change
+            if (!sessionID || refresh.has(sessionID)) continue
+            const publish = subscribers.find((listener) => listener.onMessage && listener.ownsSession(sessionID))?.onMessage
+            if (!publish) continue
+            if (!change.messageID) {
+              refresh.add(sessionID)
+              continue
+            }
+            let message: Message.WithParts
+            try {
+              message = MessageStore.getInTransaction(db, { sessionID, messageID: change.messageID })
+            } catch (error) {
+              if (!NotFoundError.isInstance(error as Error)) throw error
+              refresh.add(sessionID)
+              continue
+            }
+            const { info } = message
+            if (info.role !== "assistant" || info.summary || info.error || isSettledReplyToUserMessage(message, info.parentID)) {
+              refresh.add(sessionID)
+              continue
+            }
+            updates.set(info.id, { info, publish })
+            for (const part of message.parts) parts.set(part.id, part)
+          }
           const turns = db.select({ sessionID: MessageTable.session_id, messageID: MessageTable.id })
             .from(SessionPromptOwnerTable)
             .innerJoin(ProjectTable, eq(ProjectTable.id, SessionPromptOwnerTable.project_id))
@@ -129,15 +165,24 @@ export namespace SessionWakeHub {
               sql`${SessionPromptOwnerTable.owner_occurrence_id} <> ${local}`,
               sql`json_extract(${MessageTable.data}, '$.role') = 'assistant' AND json_extract(${MessageTable.data}, '$.time.completed') IS NULL`,
             )).all()
-          const parts = new Map<string, Message.Part>()
           for (const turn of turns) {
-            if (![...listeners].some((listener) => listener.ownsSession(turn.sessionID))) continue
+            if (updates.has(turn.messageID) || !subscribers.some((listener) => listener.ownsSession(turn.sessionID))) continue
             for (const part of MessageStore.getInTransaction(db, turn).parts) parts.set(part.id, part)
           }
           return parts
         })
         const prior = previous
         previous = current
+        for (const listener of listeners) {
+          // Task replay cursors are process-local. Any receipt still expires
+          // their retained live range, including intermediate tool results.
+          if (changes.some(({ sessionID }) =>
+            sessionID && (!listener.onMessage || refresh.has(sessionID)) && listener.ownsSession(sessionID)
+          )) listener.onWake()
+        }
+        for (const { info, publish } of updates.values()) {
+          if (!refresh.has(info.sessionID)) publish(info)
+        }
         for (const [id, part] of current) {
           if (!isDeepStrictEqual(prior.get(id), part)) onPart(part)
         }

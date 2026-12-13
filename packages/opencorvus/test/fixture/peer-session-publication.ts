@@ -1,7 +1,10 @@
 import { Identifier } from "@/id/id"
 import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
 import { Instance } from "@/project/instance"
-import { Session } from "@/session"
+import { Message, Session } from "@/session"
+import { MessageStore } from "@/session/message-store"
+import { sessionLifecycleOrderKey } from "@/session/status"
+import { publishSessionStatus } from "@/session/status-publication"
 import { SessionInbox } from "@/session/inbox"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
@@ -50,6 +53,29 @@ try {
           path: { cwd: directory, root: directory }, cost: 0, time: { created: Date.now() },
           tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
         })
+      } else if (operation === "retry") {
+        const occurrence = { inputMessageID: messageID }
+        await publishSessionStatus(session, { type: "retry", attempt: 1, next: Date.now() + 200, message: "Peer retry" }, occurrence)
+        await Bus.publish(Session.Event.Error, {
+          sessionID, orderKey: sessionLifecycleOrderKey(sessionID),
+          error: Message.fromError(new Error("Peer connection reset"), { providerID: "test" }),
+        })
+        await publishSessionStatus(session, { type: "streaming" }, occurrence)
+        await publishSessionStatus(session, { type: "idle" }, occurrence)
+      } else if (operation === "tool-step") {
+        const [assistant] = SessionPromptOwner.unfinishedAssistantMessageIDs(sessionID)
+        if (!assistant) throw new Error("Expected an open step")
+        const { info } = await MessageStore.get({ sessionID, messageID: assistant })
+        if (info.role !== "assistant") throw new Error("Expected the assistant owner")
+        const end = Date.now()
+        await Session.updatePart({
+          sessionID, messageID: assistant, type: "tool", id: messageID, callID: "call_transfer", tool: "read",
+          state: {
+            status: "completed", input: { filePath: "shipment.txt" }, output: "11 cartons", title: "Shipment",
+            metadata: {}, time: { start: end - 1, end },
+          },
+        })
+        await Session.updateMessage({ ...info, finish: "tool-calls", time: { ...info.time, completed: Date.now() } })
       } else if (operation === "progress") {
         const owner = SessionPromptOwner.acquire({ sessionID, projectID: session.projectID, directory })
         if (!owner.acquired) throw new Error("Expected an independent Prompt owner")

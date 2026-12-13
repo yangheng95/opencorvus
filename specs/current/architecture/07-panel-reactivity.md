@@ -550,8 +550,20 @@ snapshot. It sends changed complete values through the existing live Message
 bridge, including shorter revisions. Only committed values are available
 across processes. Individual fragments between commits remain local to the
 writer. The comparison set follows the open turns and the last subscriber
-releases the reader. Durable Message receipts continue to drive terminal
-reconciliation, removals and replay expiration.
+releases the reader. Each Project reader also resolves the assistant Message
+named by a peer update or tool receipt, even if that step finished between
+wakes. An intermediate step publishes its committed metadata and Parts once
+through the live bridge. Session input changes, removals, compaction and
+settled replies refresh the bounded snapshot. Task replay expiration still
+applies to every relevant peer receipt.
+
+For a Session tree, local notifications and external commits advance one
+connection cursor over durable lifecycle and error records in append order.
+Session and Task aggregates keep their original event identities and sequences.
+The initial cutover puts history ahead of buffered live events, deduplicated by
+event ID. Subsequent snapshot refreshes carry the current agent view without
+replaying historical lifecycle or error events. The cursor is local to the
+database connection and expires when that connection changes.
 
 The global Work Ledger has no single Task sequence. It consumes newly
 committed Task protocol records in database append order for its connection.

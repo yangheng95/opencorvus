@@ -635,10 +635,10 @@ export namespace ProtocolStore {
     return listTaskEventsAfter(taskID, 0)
   }
 
-  /** A live global projection spans Tasks with independent sequence spaces.
+  /** A connection can span aggregates with independent sequence spaces.
    * Read only the append range since this connection last delivered events.
    * The physical cursor never crosses a database reopen or goes on the wire. */
-  export function createTaskEventReader() {
+  function committedEventReader(accept: (row: EventRow) => boolean) {
     const row = sql<number>`rowid`
     const tip = () => Database.use((db) =>
       db.select({ position: row }).from(ProtocolEventTable).orderBy(desc(row)).limit(1).get()?.position ?? 0,
@@ -646,19 +646,33 @@ export namespace ProtocolStore {
     const epoch = Database.physicalConnectionEpoch()
     let position = tip()
     return () => {
-      if (epoch !== Database.physicalConnectionEpoch()) throw new Error("Task event database changed")
+      if (epoch !== Database.physicalConnectionEpoch()) throw new Error("Protocol event database changed")
       const end = tip()
-      if (end < position) throw new Error("Task event cursor invalidated")
+      if (end < position) throw new Error("Protocol event cursor invalidated")
       if (end === position) return []
       // Filtering by aggregate in this query can make SQLite scan the
       // aggregate index for the complete history of every Task.
       const rows = Database.use((db) =>
         db.select().from(ProtocolEventTable).where(and(gt(row, position), lte(row, end))).orderBy(asc(row)).all(),
       )
-      const events = rows.filter((event) => event.aggregate_type === "task").map(eventView)
+      const events = rows.filter(accept).map(eventView)
       position = end
       return events
     }
+  }
+
+  export function createTaskEventReader() {
+    return committedEventReader((event) => event.aggregate_type === "task")
+  }
+
+  export const sessionExecutionEventTypes: ReadonlySet<string> = SESSION_LIFECYCLE_ORDERED_EVENT_TYPES
+
+  export function createSessionExecutionReader(ownsSession: (sessionID: string) => boolean) {
+    return committedEventReader((event) => {
+      if (!sessionExecutionEventTypes.has(event.type)) return false
+      if (event.aggregate_type === "session") return ownsSession(event.aggregate_id)
+      return event.aggregate_type === "task" && !!event.session_id && ownsSession(event.session_id)
+    })
   }
 
   function compareTextBinary(a: string, b: string): number {

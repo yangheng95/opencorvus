@@ -62,7 +62,7 @@ function eventReader(response: Response) {
   }
 }
 
-type PeerOperation = "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear" | "progress"
+type PeerOperation = "send" | "accept" | "settle" | "enqueue" | "reorder" | "clear" | "progress" | "retry" | "tool-step"
 
 function startPeer(directory: string, sessionID: string, messageID: string, operation: PeerOperation) {
   const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
@@ -233,6 +233,70 @@ test("an open Session stream follows a peer's queued input and its exact assista
     },
   })
 }, 60_000)
+
+for (const operation of ["tool-step", "retry", "cutover"] as const) {
+  test(`a peer ${operation} reaches an open Session through ordered live events`, async () => {
+    await using project = await memoryProject("peer-live")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        ensureSessionProtocolBridge()
+        const session = await createRightSidebarConversationSession("work")
+        const input = Identifier.ascending("message")
+        await publishFromPeer(project.path, session.id, input, "send")
+        await publishFromPeer(project.path, session.id, input, "accept")
+        if (operation === "cutover") {
+          await publishFromPeer(project.path, session.id, input, "retry")
+          SessionEventStreamTestHooks.afterConversationSnapshotRead = async ({ sessionID }) => {
+            if (sessionID === session.id) await publishFromPeer(project.path, sessionID, input, "retry")
+          }
+        }
+        const history = ProtocolStore.latestSessionEvent(session.id, "agent.execution.lifecycle")
+        const abort = new AbortController()
+        const events = eventReader(await Server.App().request(`/session/${session.id}/events`, {
+          headers: { "x-opencorvus-directory": project.path }, signal: abort.signal,
+        }))
+        try {
+          const initial = (await events.next("session.connected")).payload.conversationSnapshot
+          const assistant = initial.transcript.at(-1).info.id
+          if (operation === "tool-step") {
+            const partID = Identifier.ascending("part")
+            await publishFromPeer(project.path, session.id, partID, operation)
+            let step = await events.next("message.updated")
+            const part = await events.next("message.part.updated")
+            expect(part.payload.part).toMatchObject({
+              id: partID, messageID: assistant, type: "tool", state: { status: "completed", output: "11 cartons" },
+            })
+            // The completed Part and step are separate commits. A wake can
+            // land between them and deliver the still-open Message first.
+            if (!step.payload.info.finish) step = await events.next("message.updated")
+            expect(step.payload.info).toMatchObject({ id: assistant, parentID: input, finish: "tool-calls" })
+          } else {
+            if (operation === "cutover") {
+              const restored = await events.next("agent.execution.lifecycle")
+              expect(restored.event_id).toBe(history!.id)
+              expect(restored.payload.status.type).toBe("idle")
+            } else {
+              await publishFromPeer(project.path, session.id, input, operation)
+            }
+            const retry = await events.next("agent.execution.lifecycle")
+            const error = await events.next("session.error")
+            const resumed = await events.next("agent.execution.lifecycle")
+            const idle = await events.next("agent.execution.lifecycle")
+            expect([retry, resumed, idle].map((event) => [event.payload.inputMessageID, event.payload.status.type]))
+              .toEqual([[input, "retry"], [input, "streaming"], [input, "idle"]])
+            expect(error.event_id).toBe(ProtocolStore.latestSessionEvent(session.id, "session.error")!.id)
+            expect([retry, error, resumed, idle].map((event) => event.sequence))
+              .toEqual([retry.sequence, retry.sequence + 1, retry.sequence + 2, retry.sequence + 3])
+          }
+        } finally {
+          abort.abort()
+          await events.close()
+        }
+      },
+    })
+  }, 60_000)
+}
 
 for (const kind of ["Session", "Task", "Mission"] as const) {
   test(`two ${kind} observers receive the committed peer text and its shorter revision before completion`, async () => {

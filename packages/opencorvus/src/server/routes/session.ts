@@ -105,7 +105,7 @@ import { SessionContext } from "@/session/context"
 import { SessionContextDiagnostics } from "@/session/context-diagnostics"
 import { SessionRewind } from "@/session/rewind"
 import { withSkillCatalogReferenceRead } from "@/skill/reference-lock"
-import { bridgePeerPart, projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
+import { bridgePeerMessage, bridgePeerPart, projectPersistedSessionMessage } from "@/orchestrator/protocol/message-bridge"
 import {
   CONVERSATION_HISTORY_PAGE_LIMIT,
   CONVERSATION_TAIL_MESSAGE_LIMIT,
@@ -1360,19 +1360,13 @@ export const SessionRoutes = lazy(() =>
             return writes
           }
           const sessionTreeIDs = new Set([sessionID])
+          const ownsSession = (candidate: string) => includeSessionTreeEvent(
+            { sessionTreeIDs, selectedSessionID: sessionID, projectID: session.projectID },
+            { sessionID: candidate },
+          )
           let inboxRevision: number | undefined
           const receiveProtocolEvent = bind((event: Parameters<typeof protocolSessionEvent>[0]) => {
-            if (
-              !includeSessionTreeEvent(
-                {
-                  sessionTreeIDs,
-                  selectedSessionID: sessionID,
-                  projectID: session.projectID,
-                },
-                event,
-              )
-            )
-              return
+            if (!event.sessionID || !ownsSession(event.sessionID)) return
             if (conversationTransportEventDisposition(event.type, event.payload) === "omit") return
             if (event.sessionID === sessionID && event.type === SessionInbox.Event.Updated.type) {
               const view = event.payload?.view
@@ -1389,13 +1383,31 @@ export const SessionRoutes = lazy(() =>
             void writeData(JSON.stringify(protocolSessionEvent(event)))
           })
           try {
-            const stopSessionProtocol = ProtocolStore.subscribeEvents(receiveProtocolEvent, {
+            // Local notifications may overtake a peer commit. Advance a single
+            // cursor for both, preserving the original ID and sequence.
+            const readExecution = ProtocolStore.createSessionExecutionReader(ownsSession)
+            const fail = (error: unknown) => cleanup({ closeStream: true, error })
+            const deliverExecution = () => {
+              for (const event of readExecution()) receiveProtocolEvent(event)
+            }
+            const receiveLive = bind((event: ProtocolEventView) => {
+              if (closed) return
+              if (event.sequence === 0 || !ProtocolStore.sessionExecutionEventTypes.has(event.type)) {
+                return receiveProtocolEvent(event)
+              }
+              try {
+                if (event.sessionID && ownsSession(event.sessionID)) deliverExecution()
+              } catch (error) {
+                fail(error)
+              }
+            })
+            const stopSessionProtocol = ProtocolStore.subscribeEvents(receiveLive, {
               aggregate: "session",
               types: SessionProtocolEventType.options,
             })
-            const stopTaskLifecycleProtocol = ProtocolStore.subscribeEvents(receiveProtocolEvent, {
+            const stopTaskLifecycleProtocol = ProtocolStore.subscribeEvents(receiveLive, {
               aggregate: "task",
-              types: ["agent.execution.lifecycle", "session.error"],
+              types: [...ProtocolStore.sessionExecutionEventTypes],
             })
             stopProtocol = () => {
               stopSessionProtocol()
@@ -1406,7 +1418,8 @@ export const SessionRoutes = lazy(() =>
               // The message and part tables are the canonical Session transcript.
               // Subscribe first, then read their bounded tail: a message committed
               // before this subscription is in the snapshot. Later local changes
-              // arrive via ProtocolStore and peer changes invalidate the snapshot.
+              // and peer updates use the same live bridge. Structural changes
+              // invalidate the snapshot.
               // Stable message/part IDs
               // are buffered until the snapshot is sent. Complete values supersede
               // older snapshots and their deltas in that buffer, so replay cannot
@@ -1462,14 +1475,22 @@ export const SessionRoutes = lazy(() =>
                   }),
                 ),
               )
-              const reconnectEvents = [
-                ...connectionConversation.executionEvents,
-                ...(initial ? [...sessionTreeIDs] : []).flatMap((treeSessionID) => {
-                  const error = ProtocolStore.latestSessionEvent(treeSessionID, "session.error")
-                  return error ? [error] : []
-                }),
-              ].sort((left, right) => left.time.emitted - right.time.emitted || left.id.localeCompare(right.id))
-              for (const event of reconnectEvents) receiveProtocolEvent(event)
+              if (initial) {
+                const reconnectEvents = [
+                  ...connectionConversation.executionEvents,
+                  ...[...sessionTreeIDs].flatMap((treeSessionID) => {
+                    const error = ProtocolStore.latestSessionEvent(treeSessionID, "session.error")
+                    return error ? [error] : []
+                  }),
+                ].sort((left, right) => left.time.emitted - right.time.emitted || left.id.localeCompare(right.id))
+                deliverExecution()
+                // Only historical events outside the live prefix belong ahead
+                // of it. A newer live idle must win over a snapshot's retry.
+                const liveEvents = bufferedProtocolEvents
+                bufferedProtocolEvents = []
+                for (const event of reconnectEvents) receiveProtocolEvent(event)
+                bufferedProtocolEvents = bufferedProtocolEvents.concat(liveEvents)
+              }
               bufferingProtocolEvents = false
               const releaseWrites = bufferedProtocolEvents
                 .splice(0)
@@ -1493,19 +1514,18 @@ export const SessionRoutes = lazy(() =>
                 refreshing = false
               }
             }
-            const fail = (error: unknown) => cleanup({ closeStream: true, error })
             stopPeer = SessionWakeHub.subscribePeerConversation({
+              onMessage: bridgePeerMessage,
               onPart: bridgePeerPart,
               projectID: session.projectID,
               projectGeneration,
-              ownsSession: (candidate) => includeSessionTreeEvent(
-                { sessionTreeIDs, selectedSessionID: sessionID, projectID: session.projectID },
-                { sessionID: candidate },
-              ),
+              ownsSession,
               onExternalCommit: bind(() => {
+                if (closed) return
+                deliverExecution()
                 // Pending inputs have no Message/Part receipt. Mirror just the
                 // committed inbox projection through the normal live buffer.
-                if (closed || inboxRevision === undefined) return
+                if (inboxRevision === undefined) return
                 const properties = SessionInbox.updateAfter(sessionID, inboxRevision)
                 if (!properties) return
                 inboxRevision = properties.view.revision
