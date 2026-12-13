@@ -234,7 +234,7 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       scope: z.enum(["window", "desktop"]).default("window"),
       pid: z.number().int().positive().optional(),
       window_id: z.number().int().optional(),
-      keys: z.array(z.string().min(1)).min(1).max(8),
+      keys: z.array(z.string().min(1)).min(2).max(8),
       delivery_mode: DeliveryModeSchema.optional(),
     })
     .strict(),
@@ -271,7 +271,7 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("launch_app"),
-      app: z.string().min(1),
+      app: z.string().trim().min(1).describe("App name, absolute executable path or Windows packaged app ID (AUMID). Use the packaged ID for a packaged app's real process and windows."),
       args: z.array(z.string()).optional(),
     })
     .strict(),

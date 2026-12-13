@@ -1,4 +1,5 @@
 import type { CuaDriverLike, ToolResult } from "@trycua/cua-driver"
+import { win32 } from "node:path"
 import {
   ComputerUseError,
   type ComputerAction,
@@ -146,6 +147,53 @@ function mapReasonToEnum(sdk: CuaSdk, reason: EscalateDesktopReason) {
   }
 }
 
+export function nativeActionRequest(
+  session: string,
+  action: ComputerAction,
+  platform = process.platform,
+): { name: string; args: Record<string, unknown> } {
+  switch (action.kind) {
+    case "launch_app": {
+      const { app, args } = action
+      const target =
+        platform === "win32" && win32.isAbsolute(app)
+          ? { path: app }
+          : platform === "win32" && /^[\w.-]+_[\w]+![\w.-]+$/.test(app)
+            ? { aumid: app }
+            : { name: app }
+      return { name: action.kind, args: { ...target, ...(args?.length ? { additional_arguments: args } : {}) } }
+    }
+    case "close_app":
+      return { name: "kill_app", args: { pid: action.pid } }
+    case "bring_to_front": {
+      const { kind, ...args } = action
+      return { name: kind, args }
+    }
+    case "click": {
+      const { kind, modifiers, ...target } = action
+      return { name: kind, args: { session, ...target, ...(modifiers ? { modifier: modifiers } : {}) } }
+    }
+    case "right_click":
+    case "double_click": {
+      const { kind, ...target } = action
+      const double = kind === "double_click"
+      return { name: "click", args: { session, ...target, button: double ? "left" : "right", count: double ? 2 : 1 } }
+    }
+    case "drag": {
+      const { kind, from, to, ...target } = action
+      return { name: kind, args: { session, ...target, from_x: from.x, from_y: from.y, to_x: to.x, to_y: to.y } }
+    }
+    case "set_value":
+    case "type_text":
+    case "press_key":
+    case "hotkey":
+    case "scroll": {
+      const { kind, ...target } = action
+      return { name: kind, args: { session, ...target } }
+    }
+  }
+}
+
 export class NativeCuaComputerBackend implements ComputerBackend {
   private driverPromise: Promise<{ driver: CuaDriverLike; sdk: CuaSdk }> | null = null
 
@@ -200,7 +248,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     const meta = await driver.metadata()
     if (input.agentCursor) {
       await driver
-        .callTool("set_agent_cursor_enabled", JSON.stringify({ session: input.sessionId, enabled: true }))
+        .callTool("set_agent_cursor_enabled", JSON.stringify({ cursor_id: input.sessionId, enabled: true }))
         .catch(() => {})
     }
     return {
@@ -300,6 +348,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     maxDepth?: number
   }): Promise<RawWindowState> {
     const result = await this.call("get_window_state", {
+      session: input.sessionId,
       pid: input.pid,
       window_id: input.windowId,
       include_screenshot: input.includeScreenshot,
@@ -380,127 +429,9 @@ export class NativeCuaComputerBackend implements ComputerBackend {
   }
 
   async executeAction(input: { sessionId: string; action: ComputerAction }): Promise<Record<string, unknown>> {
-    const { action, sessionId } = input
-    switch (action.kind) {
-      case "click":
-      case "double_click":
-      case "right_click": {
-        const toolName =
-          action.kind === "click" && action.button === "right"
-            ? "right_click"
-            : action.kind
-        const payload: Record<string, unknown> = {
-          session: sessionId,
-          scope: action.scope,
-          ...(typeof action.pid === "number" ? { pid: action.pid } : {}),
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-          ...(action.element_token ? { element_token: action.element_token } : {}),
-          ...(typeof action.element_index === "number" ? { element_index: action.element_index } : {}),
-          ...(typeof action.x === "number" ? { x: action.x } : {}),
-          ...(typeof action.y === "number" ? { y: action.y } : {}),
-          ...(action.from_zoom ? { from_zoom: true } : {}),
-          ...(action.delivery_mode ? { delivery_mode: action.delivery_mode } : {}),
-          ...(action.kind === "click" && action.modifiers ? { modifier: action.modifiers } : {}),
-        }
-        const res = await this.call(toolName, payload)
-        return { text: res.text, verified: res.verified, ...parseStructured(res) }
-      }
-      case "set_value": {
-        const res = await this.call("set_value", {
-          session: sessionId,
-          pid: action.pid,
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-          ...(action.element_token ? { element_token: action.element_token } : {}),
-          ...(typeof action.element_index === "number" ? { element_index: action.element_index } : {}),
-          value: action.value,
-        })
-        return { text: res.text, verified: res.verified, ...parseStructured(res) }
-      }
-      case "type_text": {
-        const res = await this.call("type_text", {
-          session: sessionId,
-          scope: action.scope,
-          text: action.text,
-          ...(typeof action.pid === "number" ? { pid: action.pid } : {}),
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-          ...(action.element_token ? { element_token: action.element_token } : {}),
-          ...(typeof action.element_index === "number" ? { element_index: action.element_index } : {}),
-          ...(typeof action.x === "number" ? { x: action.x } : {}),
-          ...(typeof action.y === "number" ? { y: action.y } : {}),
-          ...(typeof action.delay_ms === "number" ? { delay_ms: action.delay_ms } : {}),
-          ...(action.delivery_mode ? { delivery_mode: action.delivery_mode } : {}),
-        })
-        return { text: res.text, verified: res.verified, ...parseStructured(res) }
-      }
-      case "press_key": {
-        const res = await this.call("press_key", {
-          session: sessionId,
-          scope: action.scope,
-          key: action.key,
-          ...(typeof action.pid === "number" ? { pid: action.pid } : {}),
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-          ...(action.modifiers ? { modifiers: action.modifiers } : {}),
-          ...(action.delivery_mode ? { delivery_mode: action.delivery_mode } : {}),
-        })
-        return { text: res.text, verified: res.verified, ...parseStructured(res) }
-      }
-      case "hotkey": {
-        const res = await this.call("hotkey", {
-          session: sessionId,
-          scope: action.scope,
-          keys: action.keys,
-          ...(typeof action.pid === "number" ? { pid: action.pid } : {}),
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-          ...(action.delivery_mode ? { delivery_mode: action.delivery_mode } : {}),
-        })
-        return { text: res.text, verified: res.verified, ...parseStructured(res) }
-      }
-      case "scroll": {
-        const res = await this.call("scroll", {
-          session: sessionId,
-          scope: action.scope,
-          direction: action.direction,
-          amount: action.amount,
-          ...(typeof action.pid === "number" ? { pid: action.pid } : {}),
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-          ...(typeof action.x === "number" ? { x: action.x } : {}),
-          ...(typeof action.y === "number" ? { y: action.y } : {}),
-        })
-        return { text: res.text, verified: res.verified, ...parseStructured(res) }
-      }
-      case "drag": {
-        const res = await this.call("drag", {
-          session: sessionId,
-          scope: action.scope,
-          from_x: action.from.x,
-          from_y: action.from.y,
-          to_x: action.to.x,
-          to_y: action.to.y,
-          duration_ms: action.duration_ms,
-          ...(typeof action.pid === "number" ? { pid: action.pid } : {}),
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-        })
-        return { text: res.text, verified: res.verified, ...parseStructured(res) }
-      }
-      case "bring_to_front": {
-        const res = await this.call("bring_to_front", {
-          pid: action.pid,
-          ...(typeof action.window_id === "number" ? { window_id: action.window_id } : {}),
-        })
-        return { text: res.text, ...parseStructured(res) }
-      }
-      case "launch_app": {
-        const res = await this.call("launch_app", {
-          app: action.app,
-          ...(action.args ? { args: action.args } : {}),
-        })
-        return { text: res.text, ...parseStructured(res) }
-      }
-      case "close_app": {
-        const res = await this.call("kill_app", { pid: action.pid })
-        return { text: res.text, ...parseStructured(res) }
-      }
-    }
+    const { name, args } = nativeActionRequest(input.sessionId, input.action)
+    const result = await this.call(name, args)
+    return { text: result.text, ...("session" in args ? { verified: result.verified } : {}), ...parseStructured(result) }
   }
 
   async dispose(): Promise<void> {

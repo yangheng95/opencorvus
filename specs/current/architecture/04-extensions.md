@@ -1355,6 +1355,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
   - **防自控保护（Self-Control Prevention）**：硬性禁止 Computer Use 观察或操控 OpenCorvus 自身进程 PID、窗口及审批弹窗（含全桌面坐标命中检测），违反即返回 `COMPUTER_SELF_CONTROL_FORBIDDEN`。
   - **敏感应用拒绝名单**：默认拦截密码管理器、系统认证/UAC 等敏感应用（`config.computer.app_denylist` / `app_allowlist`），返回 `COMPUTER_SENSITIVE_APP_DENIED`。
   - **Windows DPI 契约**：`src/computer-use/windows-dpi.ts` 在创建原生驱动前通过 Koffi 建立并验证 Per-Monitor V2 DPI 进程默认值。
+  - 应用启动使用 `launch_app`。公开的 `app` 映射到驱动的 `name`，Windows 绝对路径使用 `path`，应用用户模型标识（Application User Model ID，AUMID）使用 `aumid`。独立参数数组按顺序传入 `additional_arguments`。点击使用驱动的 `click`，保留作用范围、按钮、次数和修饰键。单键使用 `press_key`，组合键使用 `hotkey`。
   - **人类接管与健康诊断**：Overlay 与 HTTP 路由 `GET /computer/health`、`POST /computer/{status,takeover,return}` 直连 `ComputerUseService`，接管立即中止未执行动作并作废观测句柄（返回 `COMPUTER_RUN_REVOKED`），交还后要求重新观察方可执行新动作，并同步写入 `SessionEventLog`。
 
 ### 通用项目 MCP 连接契约
