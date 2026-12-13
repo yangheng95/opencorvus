@@ -530,7 +530,10 @@ It does not participate in project disk watches or editable drafts.
 
 The existing PDF.js reader takes the current PDF directly. Its shared font
 measurement canvases stay outside the application layout, including when
-multiple document languages have created distinct text contexts. Office Open XML
+multiple document languages have created distinct text contexts. Each page
+builds its selectable text layer off-document. The current render attaches
+the original nodes to a stable focus host after canvas, text and links are
+ready, so measuring the next run does not reflow the conversation. Office Open XML
 files use the format-specific @silurus/ooxml browser reader, loaded on demand
 with its local WebAssembly parser. Word uses continuous pages, Excel uses the
 native sheet viewport, and PowerPoint uses individual slides with speaker notes.

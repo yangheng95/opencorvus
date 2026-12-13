@@ -676,10 +676,15 @@ export function PdfPreview(props: {
       target.height = Math.ceil(viewport.height)
       frame.style.width = target.style.width = `${Math.ceil(displayViewport.width)}px`
       frame.style.height = target.style.height = `${Math.ceil(displayViewport.height)}px`
-      textTarget.style.setProperty("--total-scale-factor", String(displayScale * pdfPage.userUnit))
+      // PDF.js alternates canvas text measurements and span insertions.
+      // Lay out the spans off-document to avoid flushing the conversation's
+      // layout between runs. Keep the same focus host and the native text nodes.
+      const textContent = document.createElement("div")
+      textContent.className = "msg-artifact-pdf__text-layer"
+      textContent.style.setProperty("--total-scale-factor", String(displayScale * pdfPage.userUnit))
       textLayer = new pdfjs.TextLayer({
         textContentSource: pdfPage.streamTextContent({ disableNormalization: true }),
-        container: textTarget,
+        container: textContent,
         viewport: displayViewport,
       })
       renderTask = pdfPage.render({ canvas: target, canvasContext: context, viewport })
@@ -710,6 +715,7 @@ export function PdfPreview(props: {
       }
       await Promise.all([renderTask.promise, textLayer.render(), renderLinks()])
       if (!ownsRender()) return
+      textTarget.replaceChildren(textContent)
       frame.append(annotationTarget)
       paintedSize = size
       setPaintedText({ layer: textLayer, page: pageNumber })
@@ -1016,8 +1022,12 @@ export function PdfPreview(props: {
             event.preventDefault()
             event.stopPropagation()
             if (currentPage.loading || currentPage.error || paintedSize !== viewportSize()) return
-            if (event.key === "PageDown" && canNextPage()) changePage(page() + 1)
-            else if (event.key === "PageUp" && canPreviousPage()) changePage(page() - 1)
+            const forward = event.key === "PageDown"
+            if (forward ? !canNextPage() : !canPreviousPage()) return
+            // The page (including its focused text host) is hidden during
+            // paint. Keep keyboard ownership on the persistent reading region.
+            if (event.target !== event.currentTarget) event.currentTarget.focus({ preventScroll: true })
+            changePage(page() + (forward ? 1 : -1))
           }}
           onScroll={rememberReading}
           ref={(element) => {
@@ -1039,7 +1049,7 @@ export function PdfPreview(props: {
               }}
             />
             <div
-              class="msg-artifact-pdf__text-layer"
+              class="msg-artifact-pdf__text-host"
               tabIndex={-1}
               aria-label={props.label}
               ref={(element) => {

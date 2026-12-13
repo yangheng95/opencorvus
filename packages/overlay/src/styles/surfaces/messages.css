@@ -3068,9 +3068,13 @@ body > canvas.hiddenCanvasElement {
   display: none;
 }
 
+.msg-artifact-pdf__text-host,
 .msg-artifact-pdf__text-layer {
   position: absolute;
   inset: 0;
+}
+
+.msg-artifact-pdf__text-layer {
   overflow: clip;
   line-height: var(--ui-line-height-flat);
   text-align: initial;
