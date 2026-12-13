@@ -49,7 +49,8 @@ import { debugCopyFailureMessage } from "../utils/debug-info"
 import { conversationExperienceIcon } from "../services/conversation-experience"
 import { formatUsageStrip } from "../utils/format-usage"
 import type { RightDockPanel } from "./RightDock"
-import { boardStore } from "../store/board"
+import { activeSessionID, boardStore, rootTaskSessionID } from "../store/board"
+import { BrowserSessionMenu, BrowserSessionScope } from "./BrowserLiveViewSurface"
 import { appStore } from "../store/app"
 import { cardTreeStore } from "../store/card-tree"
 import { dialogStore } from "../store/dialog"
@@ -790,6 +791,12 @@ export function App(props: AppProps) {
                           <ConversationAgentRail onOpenSubagentConversation={props.onOpenSubagentConversation} />
                         </div>
                         <div class="center-workbench-activity chat-conversation-activity">
+                          <BrowserSessionScope sessionID={
+                            appStore.connected && props.primarySurface() === "conversation" &&
+                            !props.homeActive && !boardStore.taskSwitching
+                              ? activeSessionID() || rootTaskSessionID()
+                              : ""
+                          }>
                           <section
                             class="chat"
                             id="chatSection"
@@ -833,6 +840,7 @@ export function App(props: AppProps) {
                               </div>
                               <div class="chat-header-meta oc-surface-header__actions">
                                 <div class="chat-header-actions" data-no-drag="true">
+                                  <BrowserSessionMenu />
                                   <Show when={boardStore.selectedSource}>
                                     <Button
                                       variant="ghost"
@@ -965,6 +973,7 @@ export function App(props: AppProps) {
                               </div>
                             </div>
                           </section>
+                          </BrowserSessionScope>
                         </div>
                       </div>
                       <div

@@ -3064,6 +3064,8 @@
   "computer.control.fresh_observation": "The agent needs a fresh view of the target window before sending input.",
   "computer.control.closed": "Desktop session ended",
   "computer.control.unavailable": "Couldn’t check who controls the desktop. Try refreshing.",
+  "browser.live.browser": "Browser",
+  "browser.live.controls": "Browser controls",
   "browser.live.session": "Browser session",
   "browser.live.mode": "Mode",
   "browser.live.loading": "Checking browser session…",

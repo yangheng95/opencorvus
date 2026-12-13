@@ -3969,6 +3969,27 @@
   font-size: var(--ui-font-caption);
 }
 
+.browser-session-menu {
+  display: grid;
+  gap: var(--ui-gap-md);
+  width: min(calc(580px * var(--ui-scale)), 90vw);
+  max-height: 80vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.browser-session-menu .browser-live-surface {
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.browser-session-menu .browser-live-surface + .browser-live-surface {
+  border-top: var(--oc-border-width) solid var(--border);
+  border-radius: 0;
+}
+
 .browser-live-surface {
   display: grid;
   gap: var(--ui-gap-lg);

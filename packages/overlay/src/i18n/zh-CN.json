@@ -3064,6 +3064,8 @@
   "computer.control.fresh_observation": "Agent 需要重新查看目标窗口，才能继续操作。",
   "computer.control.closed": "桌面会话已结束",
   "computer.control.unavailable": "暂时无法确认桌面控制权，请刷新重试。",
+  "browser.live.browser": "浏览器",
+  "browser.live.controls": "浏览器控制",
   "browser.live.session": "浏览器会话",
   "browser.live.mode": "运行模式",
   "browser.live.loading": "正在检查浏览器会话…",

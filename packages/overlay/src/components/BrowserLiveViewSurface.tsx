@@ -1,4 +1,7 @@
-import { createEffect, createResource, createSignal, onCleanup, Show } from "solid-js"
+import { createContext, createEffect, createMemo, createResource, createSignal, For, type JSX, onCleanup, Show, useContext } from "solid-js"
+import { captureApiAuthority } from "../services/api-state"
+import { Popover } from "./ui/Popover"
+import { Icon } from "./ui/Icon"
 import {
   listBrowserSessions,
   openBrowserScreencastStream,
@@ -23,16 +26,77 @@ export interface BrowserLiveViewProps {
   url?: string
 }
 
-export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
-  const fetchOwnership = async (key: { sessionID: string; browserSessionID: string }): Promise<BrowserOwnership | null> => {
-    const sessions = await listBrowserSessions(key.sessionID)
-    return sessions.find((item) => item.sessionId === key.browserSessionID) ?? null
+function createBrowserSessions(sessionID: () => string) {
+  const scope = createMemo(() => {
+    const id = sessionID()
+    return id ? { id, revision: captureApiAuthority().revision } : undefined
+  })
+  const [sessions, { refetch, mutate }] = createResource(scope, async (key) => ({
+    key,
+    items: (await listBrowserSessions(key.id)).filter((item) => item.ownerSessionID === key.id),
+  }))
+  const items = createMemo(() => {
+    const result = sessions.error ? undefined : sessions()
+    return result && result.key === scope() ? result.items : []
+  })
+  createEffect(() => {
+    const key = scope()
+    if (!key) return
+    onCleanup(listenCompletedConversationTools(() => key.id, (tool) => {
+      if (tool === "browser_session" || tool === "browser_act" || tool === "browser_observe" || tool === "browser_eval") {
+        void refetch()
+      }
+    }))
+  })
+  function update(state: BrowserOwnership) {
+    mutate((current) => current && current.key === scope() && current.key.id === state.ownerSessionID
+      ? { ...current, items: current.items.map((item) => item.sessionId === state.sessionId ? state : item) }
+      : current)
   }
+  return { scope, items, refetch, update, loading: () => sessions.loading, error: () => sessions.error }
+}
 
-  const [ownership, { mutate, refetch }] = createResource(
-    () => ({ sessionID: props.sessionID, browserSessionID: props.browserSessionID }),
-    fetchOwnership,
+const BrowserSessions = createContext<ReturnType<typeof createBrowserSessions>>()
+
+export function BrowserSessionScope(props: { sessionID: string; children: JSX.Element }) {
+  const sessions = createBrowserSessions(() => props.sessionID)
+  return <BrowserSessions.Provider value={sessions}>{props.children}</BrowserSessions.Provider>
+}
+
+export function BrowserSessionMenu() {
+  const sessions = useContext(BrowserSessions)!
+  const ids = createMemo(() => sessions.items().map((item) => item.sessionId))
+  return (
+    <Show when={ids().length ? sessions.scope() : undefined} keyed>
+      {(key) => (
+        <Popover.Root placement="bottom-end" gutter={8} fitViewport
+          onOpenChange={(open) => { if (open) void sessions.refetch() }}>
+          <Popover.Trigger as={Button} variant="ghost" size="sm" tone="neutral" type="button"
+            aria-label={t("browser.live.controls")} title={t("browser.live.controls")}>
+            <Icon name="web-search" size="medium" />
+            {t("browser.live.browser")}
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content class="browser-session-menu" aria-label={t("browser.live.controls")}>
+              <For each={ids()}>
+                {(id) => <BrowserLiveViewSurface sessionID={key.id} browserSessionID={id} />}
+              </For>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      )}
+    </Show>
   )
+}
+
+export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
+  const shared = useContext(BrowserSessions)
+  // Nested conversations have their own browser identities.
+  const local = createBrowserSessions(() => shared?.scope()?.id === props.sessionID ? "" : props.sessionID)
+  const sessions = () => shared?.scope()?.id === props.sessionID ? shared : local
+  const ownership = createMemo(() => sessions().items().find((item) => item.sessionId === props.browserSessionID))
+  const refetch = () => sessions().refetch()
+  const sessionActive = createMemo(() => Boolean(ownership()))
   const [operation, setOperation] = createSignal<"takeover" | "return">()
   const [operationError, setOperationError] = createSignal("")
   const [liveEnabled, setLiveEnabled] = createSignal(false)
@@ -40,15 +104,8 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const [streamError, setStreamError] = createSignal("")
   const [latestFrame, setLatestFrame] = createSignal<BrowserScreencastFrame | null>(null)
 
-  onCleanup(
-    listenCompletedConversationTools(() => props.sessionID, (tool) => {
-      if (tool !== "browser_session" && tool !== "browser_act" && tool !== "browser_observe" && tool !== "browser_eval") return
-      if (ownership.error || ownership() !== null) void refetch()
-    }),
-  )
-
   createEffect(() => {
-    const enabled = liveEnabled()
+    const enabled = liveEnabled() && sessionActive()
     const id = props.browserSessionID
     setLatestFrame(null)
     if (!enabled || !id) {
@@ -85,11 +142,13 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   })
 
   async function run(kind: "takeover" | "return", action: () => Promise<BrowserOwnership>) {
+    const origin = sessions()
+    const key = origin.scope()
     setOperation(kind)
     setOperationError("")
     try {
       const updated = await action()
-      mutate(updated)
+      if (key === origin.scope()) origin.update(updated)
     } catch (error) {
       setOperationError(errorMessage(error))
     } finally {
@@ -100,7 +159,6 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const currentMode = () => ownership()?.mode ?? props.mode ?? "isolated"
   const currentUrl = () => latestFrame()?.url || ownership()?.url || props.url || ""
   const currentTitle = () => latestFrame()?.title || ownership()?.title || ""
-  const sessionActive = () => ownership() !== null
   const modeLabel = () => {
     switch (currentMode()) {
       case "attached_chrome":
@@ -127,7 +185,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
         </div>
         <div class="browser-live-surface__badges">
           <Badge tone={ownership()?.ownership === "human" ? "warn" : sessionActive() ? "accent" : "muted"}>
-            {ownership.loading
+            {sessions().loading()
               ? t("browser.live.loading")
               : !sessionActive()
                 ? t("browser.live.closed")
@@ -155,7 +213,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
           variant={liveEnabled() ? "outline" : "solid"}
           size="sm"
           tone="neutral"
-          disabled={!sessionActive() || ownership.loading}
+          disabled={!sessionActive() || sessions().loading()}
           onClick={() => setLiveEnabled((prev) => !prev)}
         >
           {liveEnabled() ? t("browser.live.stop_stream") : t("browser.live.start_stream")}
@@ -170,7 +228,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
                 variant="solid"
                 size="sm"
                 tone="accent"
-                disabled={Boolean(operation()) || ownership.loading}
+                disabled={Boolean(operation()) || sessions().loading()}
                 onClick={() => run("takeover", () => takeOverBrowser(props.browserSessionID))}
               >
                 {operation() === "takeover" ? t("browser.live.switching") : t("browser.live.takeover")}
@@ -182,7 +240,7 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
               variant="solid"
               size="sm"
               tone="accent"
-              disabled={Boolean(operation()) || ownership.loading}
+              disabled={Boolean(operation()) || sessions().loading()}
               onClick={() => run("return", () => returnBrowserControl(props.browserSessionID))}
             >
               {operation() === "return" ? t("browser.live.switching") : t("browser.live.return")}
@@ -195,14 +253,14 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
           variant="outline"
           size="sm"
           tone="neutral"
-          disabled={ownership.loading}
+          disabled={sessions().loading()}
           onClick={() => void refetch()}
         >
           {t("common.refresh")}
         </Button>
       </div>
 
-      <Show when={liveEnabled()}>
+      <Show when={sessionActive() && liveEnabled()}>
         <div class="browser-live-surface__viewport" data-state={streamState()}>
           <Show
             when={latestFrame()}
@@ -232,9 +290,9 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
         </div>
       </Show>
 
-      <Show when={ownership.error || operationError()}>
+      <Show when={sessions().error() || operationError()}>
         <div class="computer-control-surface__error" role="status">
-          {operationError() || errorMessage(ownership.error)}
+          {operationError() || errorMessage(sessions().error())}
         </div>
       </Show>
       <Show when={ownership()?.freshObservationRequired}>
