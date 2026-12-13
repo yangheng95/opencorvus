@@ -44,7 +44,6 @@ import { ToolPartOutcomeTable } from "../src/session/session.sql"
 import { PermissionAuthority } from "../src/permission/authority"
 import { Identifier } from "../src/id/id"
 import { MCP } from "../src/mcp"
-import { computerRuntimeScopeIdentity } from "../src/mcp/computer/runtime-scope"
 import {
   createExactOrchestratorTool,
   createOrchestratorTools,
@@ -292,7 +291,7 @@ async function projectedSchedulerSurface(input: {
     ...(activationID ? { activationID } : {}),
   } as const
   const owner = MCP.createScopedConnectionOwner(
-    computerRuntimeScopeIdentity({ ownerKind: "orchestrator", taskID, sessionID: session.id }),
+    `orchestrator:${taskID}:${session.id}`,
   )
   const dispatchAgents = [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents]
   const materializeBuiltIn = (toolID: string) =>
@@ -492,7 +491,7 @@ async function projectedWorkerDecisionSurface(input: { projectPath: string }) {
     text: "Request one exact scheduler decision.",
   })
   const owner = MCP.createScopedConnectionOwner(
-    computerRuntimeScopeIdentity({ ownerKind: "worker", taskID, sessionID: session.id }),
+    `worker:${taskID}:${session.id}`,
   )
   const contextTools = {}
   const projected = { projectedTools: {}, stageTools: {} }

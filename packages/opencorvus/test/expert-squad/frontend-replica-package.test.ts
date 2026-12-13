@@ -5,7 +5,6 @@ import { Config } from "../../src/config/config"
 import { ExpertSquadPackageManager } from "../../src/expert-squad/manager"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
-import { BrowserMCPBuiltin } from "../../src/mcp/browser/builtin"
 import { Instance } from "../../src/project/instance"
 import { memoryProject } from "../fixture/memory"
 
@@ -57,7 +56,6 @@ describe("Frontend Replica acceptance package", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "frontend-replica" },
-          mcp: { browser: BrowserMCPBuiltin.localConfig() },
         })
         const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
           projectDirectory: project.path,

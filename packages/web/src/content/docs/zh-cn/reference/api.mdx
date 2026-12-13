@@ -393,11 +393,21 @@ OpenAPI 只会给项目作用域操作标注 `directory` query 参数。单个 T
 |---|---|---|---|
 | POST | `/api/v1/notes` | Create QuickNote 错误: `BadRequestError`. | `quicknote.create` |
 
+### Browser
+
+| Method | 路径 | 说明 | operationId |
+|---|---|---|---|
+| GET | `/browser/sessions` | List active native Browser Use sessions for a conversation 错误: `BadRequestError`, `UnknownError`. | `browser.sessions` |
+| POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control 错误: `BadRequestError`, `UnknownError`. | `browser.return` |
+| GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE 错误: `BadRequestError`, `UnknownError`. | `browser.stream` |
+| POST | `/browser/{browserSessionID}/takeover` | Take over a Browser Use session for human co-browsing 错误: `BadRequestError`, `UnknownError`. | `browser.takeover` |
+
 ### Computer
 
 | Method | 路径 | 说明 | operationId |
 |---|---|---|---|
-| POST | `/computer/return` | Return the current desktop to Agent automation 请求体: `computerID`, `displayID`, `sessionID`; 错误: `BadRequestError`, `UnknownError`. | `computer.return` |
+| GET | `/computer/health` | Inspect native Computer Use driver health and OS permissions 错误: `BadRequestError`, `UnknownError`. | `computer.health` |
+| POST | `/computer/return` | Return desktop control to Agent automation 请求体: `computerID`, `displayID`, `sessionID`; 错误: `BadRequestError`, `UnknownError`. | `computer.return` |
 | POST | `/computer/status` | Get Computer desktop ownership 请求体: `computerID`, `displayID`, `sessionID`; 错误: `BadRequestError`, `UnknownError`. | `computer.status` |
 | POST | `/computer/takeover` | Take over the current desktop 请求体: `computerID`, `displayID`, `sessionID`; 错误: `BadRequestError`, `UnknownError`. | `computer.takeover` |
 

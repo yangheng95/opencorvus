@@ -4,7 +4,6 @@ import path from "node:path"
 import { writeFile } from "node:fs/promises"
 import { Config } from "../../src/config/config"
 import { Identifier } from "../../src/id/id"
-import { ComputerMCPBuiltin } from "../../src/mcp/computer/builtin"
 import { Plugin } from "../../src/plugin"
 import { Instance } from "../../src/project/instance"
 import { Provider, type Provider as ProviderType } from "../../src/provider/provider"
@@ -53,7 +52,7 @@ describe("public Session command identity", () => {
       directory: project.path,
       fn: async () => {
         await Config.updateProjectPatch({
-          mcp: { [ComputerMCPBuiltin.ServerName]: { ...ComputerMCPBuiltin.localConfig(), enabled: false } },
+          computer: { enabled: false },
         })
         const filename = "declared source.txt"
         await writeFile(path.join(project.path, filename), "Contents of the declared command file.\n")
@@ -166,7 +165,7 @@ describe("public Session command identity", () => {
       directory: project.path,
       fn: async () => {
         await Config.updateProjectPatch({
-          mcp: { [ComputerMCPBuiltin.ServerName]: { ...ComputerMCPBuiltin.localConfig(), enabled: false } },
+          computer: { enabled: false },
         })
         const session = await Session.create({ kind: "assistant", title: "Init replay identity" })
         const messageID = Identifier.ascending("message")

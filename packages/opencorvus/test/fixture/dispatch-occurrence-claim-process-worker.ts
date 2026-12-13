@@ -13,7 +13,6 @@ import {
 } from "@/engine/task-root-ingress-delivery"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
 import { createOrchestratorTools, OrchestratorToolsTestHooks } from "@/orchestrator/tools"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
 import { Provider } from "@/provider/provider"
@@ -64,7 +63,6 @@ const TOOL_CALL_ID = Identifier.deterministic("call", "cross-process-dispatch-oc
 const config = Config.Info.parse({
   model: "dispatch-admission-test-provider/dispatch-admission-test-model",
   prompt_profile: { active: "base" },
-  mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
 })
 
 const model = {

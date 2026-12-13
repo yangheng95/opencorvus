@@ -28,7 +28,6 @@ import { findPendingTaskStopWave, latestTaskIngressFrontierInTransaction } from 
 import { detachDispatchExecution, waitForDetachedDispatchPipelinesForTest } from "../src/orchestrator/dispatch-agent-tool"
 import { PromptProfileResolver } from "../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../src/id/id"
-import { BrowserMCPBuiltin } from "../src/mcp/browser/builtin"
 import { Instance } from "../src/project/instance"
 import { ProtocolStore } from "../src/protocol/store"
 import { currentRuntimeOccurrenceID } from "../src/runtime/process-occurrence"
@@ -53,7 +52,6 @@ const PEER = currentRuntimeOccurrenceID()
 async function seedPeerOwnedDispatch(projectPath: string, claimOwner = true) {
   const config = Config.Info.parse({
     prompt_profile: { active: "base" },
-    mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
   })
   const scheduler = await PromptProfileResolver.resolveSchedulerCapability({ projectDirectory: projectPath, config })
   const worker = await PromptProfileResolver.resolveWorkerCapability({

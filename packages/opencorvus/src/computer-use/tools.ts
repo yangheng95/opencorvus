@@ -1,0 +1,63 @@
+import { Tool } from "@/tool/tool"
+import {
+  ComputerActParamsSchema,
+  ComputerDiscoverParamsSchema,
+  ComputerObserveParamsSchema,
+  ComputerSessionParamsSchema,
+} from "./protocol"
+import { getComputerUseService } from "./service"
+
+export const ComputerSessionTool = Tool.define<typeof ComputerSessionParamsSchema, Record<string, unknown>>(
+  "computer_session",
+  async (initCtx) => ({
+    description:
+      "Manage native host Computer Use sessions (`attach`, `status`, `escalate_desktop`, `destroy`, `health`). Starts in non-intrusive window-first mode (`capture_scope: 'auto'`) with floating agent cursor. Call `escalate_desktop` only after verifying window/UIA paths are insufficient.",
+    parameters: ComputerSessionParamsSchema,
+    async execute(params, ctx) {
+      return getComputerUseService().session(ctx.sessionID, params, { config: initCtx?.config })
+    },
+  }),
+)
+
+export const ComputerDiscoverTool = Tool.define<typeof ComputerDiscoverParamsSchema, Record<string, unknown>>(
+  "computer_discover",
+  async (initCtx) => ({
+    description:
+      "Read-only desktop inventory (`list_windows`, `list_apps`, `desktop_tree`). Returns window handles (`window_id`, `pid`, `app_name`, `title`, `bounds`, `z_index`, `window_kind`, and policy `blocked_reason`) without stealing focus.",
+    parameters: ComputerDiscoverParamsSchema,
+    async execute(params, ctx) {
+      return getComputerUseService().discover(ctx.sessionID, params, { config: initCtx?.config })
+    },
+  }),
+)
+
+export const ComputerObserveTool = Tool.define<typeof ComputerObserveParamsSchema, Record<string, unknown>>(
+  "computer_observe",
+  async (initCtx) => ({
+    description:
+      "Observe a target native window (`mode: 'window'`, returning UIA/AX accessibility tree + `element_token` handles + incremental diff + Z-Order occlusion + optional screenshot), native-res region crop (`mode: 'zoom'`), or full desktop (`mode: 'desktop'`, after explicit escalation).",
+    parameters: ComputerObserveParamsSchema,
+    async execute(params, ctx) {
+      return getComputerUseService().observe(ctx.sessionID, params, { config: initCtx?.config })
+    },
+  }),
+)
+
+export const ComputerActTool = Tool.define<typeof ComputerActParamsSchema, Record<string, unknown>>(
+  "computer_act",
+  async (initCtx) => ({
+    description:
+      "Execute an ordered batch of desktop actions (`click`, `double_click`, `right_click`, `set_value`, `type_text`, `press_key`, `hotkey`, `scroll`, `drag`, `bring_to_front`, `launch_app`, `close_app`). Prefer Tier-1 window `element_token` with `delivery_mode: 'background'` to avoid stealing focus; enforces stale-state, self-control, and sensitive-app guards.",
+    parameters: ComputerActParamsSchema,
+    async execute(params, ctx) {
+      return getComputerUseService().act(ctx.sessionID, params, { config: initCtx?.config })
+    },
+  }),
+)
+
+export const ComputerUseTools: readonly Tool.Info[] = Object.freeze([
+  ComputerSessionTool,
+  ComputerDiscoverTool,
+  ComputerObserveTool,
+  ComputerActTool,
+])

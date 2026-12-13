@@ -2,49 +2,66 @@ import { Hono } from "hono"
 import { describeRoute, resolver } from "hono-openapi"
 import { validator } from "@/server/validator"
 import { z } from "zod"
-import { sessionRole, taskIDForSession } from "@/engine/task-session-lineage"
-import { ComputerError } from "@/mcp/computer/errors"
-import { computerRuntimeScopeIdentity } from "@/mcp/computer/runtime-scope"
-import { ComputerHostRuntime } from "@/mcp/computer/host-runtime"
-import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
+import { ComputerUseError } from "@/computer-use/protocol"
+import { getComputerUseService } from "@/computer-use/service"
 import { badRequestBody, errors } from "../error"
 
 const ComputerOwnershipInput = z
   .object({
     sessionID: z.string().trim().min(1),
-    computerID: z.string().trim().min(1),
-    displayID: z.string().trim().min(1),
+    computerID: z.string().trim().min(1).optional(),
+    displayID: z.string().trim().min(1).optional(),
   })
   .strict()
 
 const ComputerOwnershipResponse = z
   .object({
+    sessionId: z.string(),
+    ownerSessionID: z.string(),
     ownership: z.enum(["human", "agent"]),
-    computerId: z.string(),
-    displayId: z.string(),
+    effectiveScope: z.enum(["window", "desktop"]),
+    desktopUnlocked: z.boolean(),
     driverVersion: z.string(),
+    activeTarget: z
+      .object({
+        pid: z.number(),
+        windowId: z.number(),
+        appName: z.string(),
+        title: z.string(),
+      })
+      .optional(),
     desktopPreserved: z.literal(true).optional(),
     freshObservationRequired: z.literal(true).optional(),
   })
   .strict()
 
-function computerRuntimeScopeForSession(sessionID: string): string {
-  const taskID = taskIDForSession(sessionID)
-  if (!taskID) return computerRuntimeScopeIdentity({ ownerKind: "session", sessionID })
-  return computerRuntimeScopeIdentity({
-    ownerKind: sessionRole(sessionID) === "orchestrator" ? "orchestrator" : "worker",
-    taskID,
-    sessionID,
-  })
-}
-
 export function ComputerRoutes() {
   return new Hono()
+    .get(
+      "/health",
+      describeRoute({
+        summary: "Inspect native Computer Use driver health and OS permissions",
+        operationId: "computer.health",
+        responses: {
+          200: { description: "Driver health report" },
+          ...errors(400, 500),
+        },
+      }),
+      async (c) => {
+        try {
+          const result = await getComputerUseService().session("health-probe", { action: "health" })
+          return c.json(JSON.parse(result.output))
+        } catch (error) {
+          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
+          throw error
+        }
+      },
+    )
     .post(
       "/status",
       describeRoute({
         summary: "Get Computer desktop ownership",
-        description: "Read the exact host-owned desktop session identity and current input owner.",
+        description: "Read the host-owned native Computer session identity, scope, and current input owner.",
         operationId: "computer.status",
         responses: {
           200: {
@@ -58,15 +75,9 @@ export function ComputerRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         try {
-          return c.json(
-            ComputerHostRuntime.status({
-              runtimeScope: computerRuntimeScopeForSession(input.sessionID),
-              computerId: input.computerID,
-              displayId: input.displayID,
-            }),
-          )
+          return c.json(getComputerUseService().statusForConversation(input.sessionID))
         } catch (error) {
-          if (error instanceof ComputerError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
           throw error
         }
       },
@@ -75,8 +86,7 @@ export function ComputerRoutes() {
       "/takeover",
       describeRoute({
         summary: "Take over the current desktop",
-        description:
-          "Revoke the exact Agent run and disconnect its adapter while preserving the native desktop session for the user.",
+        description: "Revoke the active agent Computer run while preserving desktop windows for human control.",
         operationId: "computer.takeover",
         responses: {
           200: {
@@ -90,16 +100,9 @@ export function ComputerRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         try {
-          const runtimeScope = computerRuntimeScopeForSession(input.sessionID)
-          const result = await ComputerHostRuntime.takeover({
-            runtimeScope,
-            computerId: input.computerID,
-            displayId: input.displayID,
-          })
-          await HostSessionMcpRuntime.disconnectComputer(input.sessionID)
-          return c.json(result)
+          return c.json(await getComputerUseService().takeover(input.sessionID))
         } catch (error) {
-          if (error instanceof ComputerError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
           throw error
         }
       },
@@ -107,9 +110,8 @@ export function ComputerRoutes() {
     .post(
       "/return",
       describeRoute({
-        summary: "Return the current desktop to Agent automation",
-        description:
-          "Issue a new Agent run capability for the preserved desktop session. The next adapter starts without observation authority.",
+        summary: "Return desktop control to Agent automation",
+        description: "Re-enable agent Computer control; requires a fresh observation before any input.",
         operationId: "computer.return",
         responses: {
           200: {
@@ -123,15 +125,9 @@ export function ComputerRoutes() {
       async (c) => {
         const input = c.req.valid("json")
         try {
-          return c.json(
-            ComputerHostRuntime.returnControl({
-              runtimeScope: computerRuntimeScopeForSession(input.sessionID),
-              computerId: input.computerID,
-              displayId: input.displayID,
-            }),
-          )
+          return c.json(getComputerUseService().returnControl(input.sessionID))
         } catch (error) {
-          if (error instanceof ComputerError) return c.json(badRequestBody(error.message), 400)
+          if (error instanceof ComputerUseError) return c.json(badRequestBody(error.message), 400)
           throw error
         }
       },

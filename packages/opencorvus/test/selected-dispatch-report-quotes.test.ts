@@ -7,7 +7,6 @@ import { prepareTaskProcessBinding } from "@/engine/task-execution-capsule-bindi
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import {
@@ -33,7 +32,6 @@ test("selected report projection preserves exact cross-Session sources, bounded 
     fn: async () => {
       const config = Config.Info.parse({
         prompt_profile: { active: "base" },
-        mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
       })
       const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
         projectDirectory: project.path,

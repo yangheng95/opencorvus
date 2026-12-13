@@ -3459,7 +3459,19 @@ export namespace EngineService {
           Instance.tryProvideActive({
             directory,
             fn: async () => {
-              await Promise.all(sessionIDs.map((id) => HostSessionMcpRuntime.dispose(id)))
+              await Promise.all(
+                sessionIDs.map(async (id) => {
+                  const [{ getBrowserUseService }, { getComputerUseService }] = await Promise.all([
+                    import("@/browser-use/service"),
+                    import("@/computer-use/service"),
+                  ])
+                  await Promise.allSettled([
+                    HostSessionMcpRuntime.dispose(id),
+                    getBrowserUseService().disposeConversation(id),
+                    getComputerUseService().disposeConversation(id),
+                  ])
+                }),
+              )
             },
           }),
         ),

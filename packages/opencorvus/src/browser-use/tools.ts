@@ -1,0 +1,65 @@
+import { Tool } from "@/tool/tool"
+import {
+  BrowserActParamsSchema,
+  BrowserEvalParamsSchema,
+  BrowserObserveParamsSchema,
+  BrowserSessionParamsSchema,
+} from "./protocol"
+import { getBrowserUseService } from "./service"
+
+export const BrowserSessionTool = Tool.define<typeof BrowserSessionParamsSchema, Record<string, unknown>>(
+  "browser_session",
+  async (initCtx) => ({
+  description:
+    "Manage native OpenCorvus browser sessions and tabs (`open`, `tabs`, `select`, `new_tab`, `close`, `status`, `storage`). Modes: `isolated` (clean ephemeral profile, default), `attached_chrome` (user Chrome remote debugging), or `cdp_endpoint`. Never switches modes silently.",
+  parameters: BrowserSessionParamsSchema,
+  async execute(params, ctx) {
+    return getBrowserUseService().session(ctx.sessionID, params, { config: initCtx?.config })
+  },
+}))
+
+export const BrowserObserveTool = Tool.define<typeof BrowserObserveParamsSchema, Record<string, unknown>>(
+  "browser_observe",
+  async (initCtx) => ({
+  description:
+    "Inspect a live browser tab (`snapshot`, `text`, `diagnostics`, `perf`, `webmcp`). `snapshot` returns a compact ARIA accessibility tree with stable `[ref=eN]` handles, `snapshot_id`, and incremental diff (`diff: true`) by default; set `screenshot: true` only when visual layout verification is needed.",
+  parameters: BrowserObserveParamsSchema,
+  async execute(params, ctx) {
+    return getBrowserUseService().observe(ctx.sessionID, params, {
+      config: initCtx?.config,
+      sourceToolPartID: typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : undefined,
+    })
+  },
+}))
+
+export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<string, unknown>>(
+  "browser_act",
+  async (initCtx) => ({
+  description:
+    "Execute an ordered batch of browser actions (`navigate`, `click`, `fill`, `type`, `press`, `select`, `check`, `scroll`, `drag`, `upload`, `download`, `dialog`, `wait`, `webmcp_call`, etc.) bound to `snapshot_id` for stale-ref protection. Prefer `ref` handles from `browser_observe`; stops on first failure with a prefix receipt and updated diff.",
+  parameters: BrowserActParamsSchema,
+  async execute(params, ctx) {
+    return getBrowserUseService().act(ctx.sessionID, params, {
+      config: initCtx?.config,
+      sourceToolPartID: typeof ctx.extra?.toolPartID === "string" ? ctx.extra.toolPartID : undefined,
+    })
+  },
+}))
+
+export const BrowserEvalTool = Tool.define<typeof BrowserEvalParamsSchema, Record<string, unknown>>(
+  "browser_eval",
+  async (initCtx) => ({
+  description:
+    "Evaluate a JavaScript expression inside the active page context. Set `read_only: false` for page mutations. Returned values are untrusted web content and do not prove user interaction worked.",
+  parameters: BrowserEvalParamsSchema,
+  async execute(params, ctx) {
+    return getBrowserUseService().eval(ctx.sessionID, params, { config: initCtx?.config })
+  },
+}))
+
+export const BrowserUseTools: readonly Tool.Info[] = Object.freeze([
+  BrowserSessionTool,
+  BrowserObserveTool,
+  BrowserActTool,
+  BrowserEvalTool,
+])

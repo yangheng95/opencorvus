@@ -16,8 +16,6 @@ import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 import { ACP } from "@/acp/agent"
 import { ConfigPaths } from "@/config/paths"
 import { Identifier } from "@/id/id"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
-import { ComputerMCPBuiltin } from "@/mcp/computer/builtin"
 import { Provider } from "@/provider/provider"
 import { Server } from "@/server/server"
 import { Session } from "@/session"
@@ -109,10 +107,8 @@ async function environment(options: {
       ...(options.permissionMode
         ? { permission_mode: options.permissionMode, prompt_profile: { active: "base" } }
         : {}),
-      mcp: {
-        computer: { ...ComputerMCPBuiltin.localConfig(), enabled: false },
-        browser: { ...BrowserMCPBuiltin.localConfig(), enabled: false },
-      },
+      browser: { enabled: false },
+      computer: { enabled: false },
       model: "acp-terminal/normal",
       small_model: "acp-terminal/normal",
       enabled_providers: ["acp-terminal"],

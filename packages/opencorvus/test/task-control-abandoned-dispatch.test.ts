@@ -37,7 +37,6 @@ import { writeDispatchCollectionProgress } from "../src/engine/dispatch-collecti
 import { exactEngineArtifactLocator } from "../src/artifact-catalog"
 import { PromptProfileResolver } from "../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../src/id/id"
-import { BrowserMCPBuiltin } from "../src/mcp/browser/builtin"
 import { taskRequestSHA256 } from "../src/orchestrator/dispatch-turn-projection"
 import { currentOrchestratorControlMessage } from "../src/orchestrator/agent"
 import { DispatchAgentsToolTestHooks } from "../src/orchestrator/dispatch-agents-tool"
@@ -174,7 +173,7 @@ describe("abandoned dispatch recovery", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "base" },
-          mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
           projectDirectory: project.path,
@@ -847,7 +846,7 @@ describe("abandoned dispatch recovery", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "base" },
-          mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
           projectDirectory: project.path,
@@ -1269,7 +1268,7 @@ describe("abandoned dispatch recovery", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "base" },
-          mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
           projectDirectory: project.path,
@@ -1673,7 +1672,7 @@ describe("abandoned dispatch recovery", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "base" },
-          mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
           projectDirectory: project.path,
@@ -2072,7 +2071,7 @@ describe("abandoned dispatch recovery", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "base" },
-          mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
           projectDirectory: project.path,

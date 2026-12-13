@@ -38,8 +38,8 @@ import { Lock } from "@/util/lock"
 import { AgentRoleContract } from "@/agent/role-contract"
 import { PromptProfileConfigSchema, PromptProfileOverlaySchema } from "@/agent/prompt-profile"
 import { isModelReference } from "@/provider/model-ref"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
-import { ComputerMCPBuiltin } from "@/mcp/computer/builtin"
+import { BrowserUseConfigSchema } from "@/browser-use/protocol"
+import { ComputerUseConfigSchema } from "@/computer-use/protocol"
 import { McpConfigSchema } from "./mcp-schema"
 import { SkillMountOverlaySchema, SkillMountProjectConfigSchema } from "@/skill/mount-config"
 import {
@@ -628,7 +628,7 @@ export namespace Config {
     }
 
     result.plugin = deduplicatePlugins(result.plugin ?? [])
-    result = materializeBuiltinMcp(parseEffectiveConfig(result, managedFile))
+    result = parseEffectiveConfig(result, managedFile)
 
     // NOTE: first-load auto-write of resolved config to the project directory
     // was removed (spec §6-2, rule 7/8). It wrote `result.model ??= DEFAULT_MODEL`
@@ -864,18 +864,37 @@ export namespace Config {
     return ext.length ? file.slice(0, -ext.length) : file
   }
 
-  function materializeBuiltinMcp(config: Info): Info {
-    const browser = config.mcp?.[BrowserMCPBuiltin.ServerName]
-    const computer = config.mcp?.[ComputerMCPBuiltin.ServerName]
-    if (browser && computer) return config
-    return {
-      ...config,
-      mcp: {
-        ...(config.mcp ?? {}),
-        ...(browser ? {} : { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() }),
-        ...(computer ? {} : { [ComputerMCPBuiltin.ServerName]: ComputerMCPBuiltin.localConfig() }),
-      },
+  function migrateLegacyBuiltinMcp(value: Record<string, unknown>): Record<string, unknown> {
+    const rawMcp = value.mcp
+    if (!isRecord(rawMcp)) return value
+    let nextMcp: Record<string, unknown> | undefined
+    const next: Record<string, unknown> = { ...value }
+
+    for (const kind of ["browser", "computer"] as const) {
+      if (!Object.hasOwn(rawMcp, kind)) continue
+      const entry = rawMcp[kind]
+      const isLegacyDisabled = isRecord(entry) && entry.type === undefined && entry.enabled === false
+      const isLegacyBuiltinLocal =
+        isRecord(entry) &&
+        entry.type === "local" &&
+        Array.isArray(entry.command) &&
+        ((entry.command.length >= 2 &&
+          entry.command[entry.command.length - 2] === "mcp" &&
+          entry.command[entry.command.length - 1] === kind) ||
+          (kind === "computer" &&
+            entry.command.some((arg) => typeof arg === "string" && arg.replaceAll("\\", "/").endsWith("mcp/computer/stdio.ts"))))
+      if (!isLegacyDisabled && !isLegacyBuiltinLocal) continue
+
+      nextMcp ??= { ...rawMcp }
+      delete nextMcp[kind]
+      if (next[kind] === undefined) {
+        const enabled = isLegacyDisabled ? false : entry.enabled !== false
+        next[kind] = { enabled }
+      }
     }
+
+    if (nextMcp) next.mcp = nextMcp
+    return next
   }
 
   async function loadCommand(dir: string) {
@@ -1997,35 +2016,11 @@ export namespace Config {
             .describe("Persistent memory configuration"),
         })
         .optional(),
+      browser: BrowserUseConfigSchema.optional().describe("Built-in native Browser Use configuration"),
+      computer: ComputerUseConfigSchema.optional().describe("Built-in native Computer Use configuration"),
     })
     .strict()
     .superRefine((config, ctx) => {
-      const browser = config.mcp?.[BrowserMCPBuiltin.ServerName]
-      if (browser) {
-        try {
-          BrowserMCPBuiltin.configuredDeclaration(browser)
-        } catch (error) {
-          if (!BrowserMCPBuiltin.ConfigurationError.isInstance(error)) throw error
-          ctx.addIssue({
-            code: "custom",
-            path: ["mcp", BrowserMCPBuiltin.ServerName, error.data.providerType === "local" ? "command" : "type"],
-            message: error.data.message,
-          })
-        }
-      }
-      const computer = config.mcp?.[ComputerMCPBuiltin.ServerName]
-      if (computer) {
-        try {
-          ComputerMCPBuiltin.configuredDeclaration(computer)
-        } catch (error) {
-          if (!ComputerMCPBuiltin.ConfigurationError.isInstance(error)) throw error
-          ctx.addIssue({
-            code: "custom",
-            path: ["mcp", ComputerMCPBuiltin.ServerName, "type"],
-            message: error.data.message,
-          })
-        }
-      }
       for (const [agentID, agentConfig] of Object.entries(config.agent ?? {})) {
         if (!agentConfig) continue
         const role = AgentRoleContract.get(agentID)
@@ -2071,7 +2066,8 @@ export namespace Config {
   export type Source = DeclaredFields<z.input<typeof Info>>
 
   function parseEffectiveConfig(value: unknown, source: string): Info {
-    const expanded = isRecord(value) ? applySecurityPresetOverlay(value, value) : value
+    const migrated = isRecord(value) ? migrateLegacyBuiltinMcp(value) : value
+    const expanded = isRecord(migrated) ? applySecurityPresetOverlay(migrated, migrated) : migrated
     const parsed = Info.safeParse(expanded)
     if (parsed.success) return parsed.data
     throw new InvalidError({ path: source, issues: parsed.error.issues })
@@ -2089,8 +2085,9 @@ export namespace Config {
   function parseSourceLayer(value: unknown, source: string, base: Info = Info.parse({})): Source {
     // Normalize each declared array as its own value. Extension-list accumulation
     // belongs to the actual layer merge, not the source's writable projection.
-    const effective = parseEffectiveConfig(isRecord(value) ? mergeDeep(base, value) : value, source)
-    return declaredValues(value, effective) as Source
+    const migratedValue = isRecord(value) ? migrateLegacyBuiltinMcp(value) : value
+    const effective = parseEffectiveConfig(isRecord(migratedValue) ? mergeDeep(base, migratedValue) : migratedValue, source)
+    return declaredValues(migratedValue, effective) as Source
   }
 
   async function loadGlobalConfig(

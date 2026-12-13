@@ -31,7 +31,6 @@ import { DispatchAdapterContractRegistry } from "../src/agent/dispatch-adapter-c
 import { coordinationHandoffPrompt } from "../src/prompt/fragments/coordination-handoff"
 import { textSHA256 } from "../src/expert-squad/projection-hash"
 import { MCP } from "../src/mcp"
-import { computerRuntimeScopeIdentity } from "../src/mcp/computer/runtime-scope"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { createRequirementsOutputToolFactory } from "../src/requirements/output-tools"
@@ -883,7 +882,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         })
         const contextTools = {}
         const owner = MCP.createScopedConnectionOwner(
-          computerRuntimeScopeIdentity({ ownerKind: "worker", taskID, sessionID: session.id }),
+          `worker:${taskID}:${session.id}`,
         )
         const projectedTools = { projectedTools: {}, stageTools: {} }
         const runtimeHarness = workerHarness({
@@ -1182,7 +1181,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         }
         const architectContextTools = { ...architectRuntimeTools }
         const architectOwner = MCP.createScopedConnectionOwner(
-          computerRuntimeScopeIdentity({ ownerKind: "worker", taskID, sessionID: architectSession.id }),
+          `worker:${taskID}:${architectSession.id}`,
         )
         const architectStageOwned = Object.keys(architectRuntimeTools)
         const architectProjectedTools = { projectedTools: {}, stageTools: architectContextTools }
@@ -1372,7 +1371,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         })
         const contextTools = { ...requirementsRuntimeTools }
         const owner = MCP.createScopedConnectionOwner(
-          computerRuntimeScopeIdentity({ ownerKind: "worker", taskID, sessionID: session.id }),
+          `worker:${taskID}:${session.id}`,
         )
         const projectedTools = { projectedTools: {}, stageTools: contextTools }
         const materializer = stageToolMaterializerBindingOf(projectedTools.stageTools.register_decision as object)
@@ -1659,7 +1658,7 @@ describe("SessionLoop Tool execution authority integration", () => {
         })
         const contextTools = { ...requirementsRuntimeTools }
         const owner = MCP.createScopedConnectionOwner(
-          computerRuntimeScopeIdentity({ ownerKind: "worker", taskID, sessionID: session.id }),
+          `worker:${taskID}:${session.id}`,
         )
         const projected = { projectedTools: {}, stageTools: contextTools }
         const materializer = stageToolMaterializerBindingOf(projected.stageTools.register_decision as object)

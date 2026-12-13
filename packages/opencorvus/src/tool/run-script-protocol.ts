@@ -17,6 +17,9 @@ export const PTC_TOOL_NAMES = [
   "artifact_read",
   "work_artifact_inspect",
   "get_continuous_goal",
+  "browser_observe",
+  "computer_discover",
+  "computer_observe",
   ...PTC_MUTATION_ONLY_TOOL_NAMES,
 ] as const
 export type PtcToolName = (typeof PTC_TOOL_NAMES)[number]

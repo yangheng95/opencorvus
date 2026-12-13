@@ -1,0 +1,1282 @@
+import { createHash, randomUUID } from "node:crypto"
+import fs from "node:fs/promises"
+import path from "node:path"
+import readline from "node:readline"
+import { BrowserRuntime } from "../browser/runtime/index"
+import {
+  BrowserActParamsSchema,
+  BrowserEvalParamsSchema,
+  BrowserObserveParamsSchema,
+  BrowserSessionParamsSchema,
+  BrowserUseError,
+  normalizeBrowserError,
+  type BrowserAction,
+  type BrowserMode,
+  type BrowserWorkerEvent,
+  type BrowserWorkerRequest,
+  type BrowserWorkerResponse,
+} from "./protocol"
+import {
+  computeAriaSnapshotDiff,
+  filterInteractiveAriaSnapshot,
+  normalizeOrigin,
+} from "./security"
+
+type PlaywrightBrowser = any
+type PlaywrightContext = any
+type PlaywrightPage = any
+type PlaywrightCdpSession = any
+
+interface TabDiagnostics {
+  consoleErrors: Array<{ type: string; text: string; url?: string; lineNumber?: number }>
+  pageErrors: Array<{ message: string; stack?: string }>
+  failedRequests: Array<{ url: string; method: string; resourceType: string; reason: string }>
+  httpErrors: Array<{ url: string; status: number; statusText: string; resourceType: string }>
+}
+
+interface DialogRecord {
+  at: number
+  type: string
+  message: string
+  defaultValue: string
+  decision: "accept" | "dismiss"
+  url: string
+}
+
+interface DownloadRecord {
+  at: number
+  suggestedFilename: string
+  path: string
+  url: string
+}
+
+interface SnapshotState {
+  snapshotId: string
+  url: string
+  rawAria: string
+  at: number
+}
+
+interface ManagedTab {
+  tabId: string
+  sessionId: string
+  page: PlaywrightPage
+  viewport: { width: number; height: number }
+  diagnostics: TabDiagnostics
+  dialogPolicy: { decision: "accept" | "dismiss"; promptText?: string }
+  dialogs: DialogRecord[]
+  downloads: DownloadRecord[]
+  latestSnapshot?: SnapshotState
+  previousDeliveredAria?: string
+  previousDeliveredUrl?: string
+  screencastCdp?: PlaywrightCdpSession
+  screencastActive: boolean
+  lastFrameAt: number
+  opQueue: Promise<void>
+}
+
+interface ManagedSession {
+  sessionId: string
+  ownerKey: string
+  mode: BrowserMode
+  cdpEndpoint?: string
+  browser: PlaywrightBrowser
+  context: PlaywrightContext
+  ownsContext: boolean
+  ownsBrowser: boolean
+  activeTabId: string
+  tabs: Map<string, ManagedTab>
+  createdAt: number
+  lastActiveAt: number
+}
+
+const sessionsById = new Map<string, ManagedSession>()
+const ownerSessions = new Map<string, Set<string>>()
+let isolatedBrowser: PlaywrightBrowser | null = null
+let isolatedBrowserLaunch: Promise<PlaywrightBrowser> | null = null
+let snapshotCounter = 0
+let shuttingDown = false
+let shutdownPromise: Promise<void> | null = null
+
+function writeMessage(payload: BrowserWorkerResponse | BrowserWorkerEvent): void {
+  process.stdout.write(`${JSON.stringify(payload)}\n`)
+}
+
+function logStderr(message: string): void {
+  process.stderr.write(`[browser-worker] ${message}\n`)
+}
+
+function shouldRunHeadless(explicit?: boolean): boolean {
+  if (typeof explicit === "boolean") return explicit
+  if (process.env.BROWSER_HEADLESS === "true" || process.env.OPENCORVUS_BROWSER_HEADLESS === "1") return true
+  if (process.env.BROWSER_HEADLESS === "false" || process.env.OPENCORVUS_BROWSER_HEADLESS === "0") return false
+  if (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return true
+  return false
+}
+
+async function ensureIsolatedBrowser(headlessOverride?: boolean): Promise<PlaywrightBrowser> {
+  if (isolatedBrowser && isolatedBrowser.isConnected?.()) return isolatedBrowser
+  if (isolatedBrowserLaunch) return isolatedBrowserLaunch
+  isolatedBrowserLaunch = (async () => {
+    const browser = await BrowserRuntime.launchPlaywrightBrowserInNodeProcess({
+      headless: shouldRunHeadless(headlessOverride),
+      args: BrowserRuntime.defaultLaunchArgs(),
+    })
+    browser.on?.("disconnected", () => {
+      if (isolatedBrowser === browser) isolatedBrowser = null
+    })
+    isolatedBrowser = browser
+    return browser
+  })()
+  try {
+    return await isolatedBrowserLaunch
+  } finally {
+    isolatedBrowserLaunch = null
+  }
+}
+
+function createDiagnostics(): TabDiagnostics {
+  return {
+    consoleErrors: [],
+    pageErrors: [],
+    failedRequests: [],
+    httpErrors: [],
+  }
+}
+
+function pushBounded<T>(list: T[], item: T, max = 50): void {
+  list.push(item)
+  if (list.length > max) list.splice(0, list.length - max)
+}
+
+function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
+  const { page } = tab
+  page.on("console", (msg: any) => {
+    if (msg.type?.() === "error" || msg.type?.() === "warning") {
+      const loc = msg.location?.()
+      pushBounded(tab.diagnostics.consoleErrors, {
+        type: msg.type(),
+        text: String(msg.text?.() ?? "").slice(0, 500),
+        ...(loc?.url ? { url: loc.url } : {}),
+        ...(typeof loc?.lineNumber === "number" ? { lineNumber: loc.lineNumber } : {}),
+      })
+    }
+  })
+  page.on("pageerror", (err: any) => {
+    pushBounded(tab.diagnostics.pageErrors, {
+      message: String(err?.message ?? err).slice(0, 500),
+      ...(err?.stack ? { stack: String(err.stack).slice(0, 800) } : {}),
+    })
+  })
+  page.on("requestfailed", (req: any) => {
+    pushBounded(tab.diagnostics.failedRequests, {
+      url: String(req.url?.() ?? ""),
+      method: String(req.method?.() ?? "GET"),
+      resourceType: String(req.resourceType?.() ?? "other"),
+      reason: String(req.failure?.()?.errorText ?? "failed"),
+    })
+  })
+  page.on("response", (res: any) => {
+    const status = typeof res.status === "function" ? res.status() : 200
+    if (status >= 400) {
+      pushBounded(tab.diagnostics.httpErrors, {
+        url: String(res.url?.() ?? ""),
+        status,
+        statusText: String(res.statusText?.() ?? ""),
+        resourceType: String(res.request?.()?.resourceType?.() ?? "other"),
+      })
+    }
+  })
+  page.on("framenavigated", (frame: any) => {
+    if (frame === page.mainFrame()) {
+      tab.latestSnapshot = undefined
+    }
+  })
+  page.on("dialog", async (dialog: any) => {
+    const decision = tab.dialogPolicy.decision
+    const promptText = tab.dialogPolicy.promptText
+    pushBounded(tab.dialogs, {
+      at: Date.now(),
+      type: String(dialog.type?.() ?? "alert"),
+      message: String(dialog.message?.() ?? "").slice(0, 500),
+      defaultValue: String(dialog.defaultValue?.() ?? "").slice(0, 200),
+      decision,
+      url: String(page.url?.() ?? ""),
+    })
+    try {
+      if (decision === "accept") await dialog.accept(promptText)
+      else await dialog.dismiss()
+    } catch {}
+  })
+  page.on("close", () => {
+    void stopTabScreencast(tab)
+    session.tabs.delete(tab.tabId)
+    if (session.activeTabId === tab.tabId) {
+      const next = session.tabs.keys().next().value
+      session.activeTabId = next ?? ""
+    }
+  })
+}
+
+async function createManagedTab(
+  session: ManagedSession,
+  page: PlaywrightPage,
+  viewport: { width: number; height: number },
+): Promise<ManagedTab> {
+  const tabId = `tab_${randomUUID().slice(0, 8)}`
+  if (session.ownsContext) {
+    await page.setViewportSize(viewport).catch(() => {})
+  }
+  const tab: ManagedTab = {
+    tabId,
+    sessionId: session.sessionId,
+    page,
+    viewport,
+    diagnostics: createDiagnostics(),
+    dialogPolicy: { decision: "dismiss" },
+    dialogs: [],
+    downloads: [],
+    screencastActive: false,
+    lastFrameAt: 0,
+    opQueue: Promise.resolve(),
+  }
+  attachTabListeners(session, tab)
+  session.tabs.set(tabId, tab)
+  session.activeTabId = tabId
+  return tab
+}
+
+function withTabLock<T>(tab: ManagedTab, fn: () => Promise<T>): Promise<T> {
+  const next = tab.opQueue.then(fn, fn)
+  tab.opQueue = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
+}
+
+function requireSession(ownerKey: string, sessionId: string): ManagedSession {
+  const session = sessionsById.get(sessionId)
+  if (!session || session.ownerKey !== ownerKey) {
+    throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `Browser session ${JSON.stringify(sessionId)} not found.`, {
+      sessionId,
+    })
+  }
+  session.lastActiveAt = Date.now()
+  return session
+}
+
+function requireTab(session: ManagedSession, tabId?: string): ManagedTab {
+  const resolvedId = tabId ?? session.activeTabId
+  const tab = session.tabs.get(resolvedId)
+  if (!tab || tab.page.isClosed?.()) {
+    throw new BrowserUseError("BROWSER_TAB_NOT_FOUND", `Browser tab ${JSON.stringify(resolvedId)} is not available.`, {
+      sessionId: session.sessionId,
+      tabId: resolvedId,
+    })
+  }
+  return tab
+}
+
+function safeOrigin(url: string): string {
+  try {
+    return normalizeOrigin(url)
+  } catch {
+    return url || "about:blank"
+  }
+}
+
+async function captureAriaSnapshot(
+  tab: ManagedTab,
+  options: {
+    depth?: number
+    boxes?: boolean
+    scopeRef?: string
+    frame?: string
+    interactiveOnly?: boolean
+    diff?: boolean
+    forceFull?: boolean
+  } = {},
+): Promise<{
+  snapshotId: string
+  url: string
+  title: string
+  origin: string
+  snapshotKind: "full" | "diff"
+  aria: string
+  addedLines: number
+  removedLines: number
+  totalLines: number
+}> {
+  const { page } = tab
+  const snapOpts: Record<string, unknown> = {
+    mode: "ai",
+    ...(typeof options.depth === "number" ? { depth: options.depth } : {}),
+    ...(options.boxes ? { boxes: true } : {}),
+  }
+
+  let rawAria: string
+  if (options.frame) {
+    const frameTarget = page.frameLocator(options.frame)
+    const locator = options.scopeRef ? frameTarget.locator(`aria-ref=${options.scopeRef}`) : frameTarget.locator(":root")
+    rawAria = await locator.ariaSnapshot(snapOpts)
+  } else if (options.scopeRef) {
+    rawAria = await page.locator(`aria-ref=${options.scopeRef}`).ariaSnapshot(snapOpts)
+  } else if (typeof page.ariaSnapshot === "function") {
+    rawAria = await page.ariaSnapshot(snapOpts)
+  } else {
+    rawAria = await page.locator("body").ariaSnapshot(snapOpts)
+  }
+
+  const url = String(page.url?.() ?? "about:blank")
+  const title = String((await page.title?.().catch(() => "")) ?? "")
+  const filtered = options.interactiveOnly ? filterInteractiveAriaSnapshot(rawAria) : rawAria
+
+  const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(url).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
+  tab.latestSnapshot = {
+    snapshotId,
+    url,
+    rawAria,
+    at: Date.now(),
+  }
+
+  const urlChanged = tab.previousDeliveredUrl !== undefined && tab.previousDeliveredUrl !== url
+  const diffResult = computeAriaSnapshotDiff(tab.previousDeliveredAria, filtered, {
+    forceFull: Boolean(options.forceFull || !options.diff || urlChanged || options.scopeRef || options.frame),
+  })
+
+  if (!options.scopeRef && !options.frame) {
+    tab.previousDeliveredAria = filtered
+    tab.previousDeliveredUrl = url
+  }
+
+  return {
+    snapshotId,
+    url,
+    title,
+    origin: safeOrigin(url),
+    snapshotKind: diffResult.kind,
+    aria: diffResult.content,
+    addedLines: diffResult.addedLines,
+    removedLines: diffResult.removedLines,
+    totalLines: diffResult.totalLines,
+  }
+}
+
+async function captureViewportScreenshot(tab: ManagedTab): Promise<{
+  dataBase64: string
+  width: number
+  height: number
+  mimeType: "image/png"
+  url: string
+}> {
+  const buffer: Buffer = await tab.page.screenshot({ type: "png", fullPage: false, animations: "disabled" })
+  const viewport = tab.page.viewportSize?.() ?? tab.viewport
+  return {
+    dataBase64: buffer.toString("base64"),
+    width: viewport?.width ?? tab.viewport.width,
+    height: viewport?.height ?? tab.viewport.height,
+    mimeType: "image/png",
+    url: String(tab.page.url?.() ?? "about:blank"),
+  }
+}
+
+async function probeWebMcpTools(page: PlaywrightPage): Promise<{
+  webmcpAvailable: boolean
+  tools: Array<{
+    name: string
+    description: string
+    inputSchema?: unknown
+    readOnlyHint?: boolean
+    untrustedContentHint?: boolean
+  }>
+}> {
+  return page.evaluate(async () => {
+    const mc = (document as any).modelContext ?? (navigator as any).modelContext
+    if (!mc || typeof mc !== "object") {
+      return { webmcpAvailable: false, tools: [] }
+    }
+    let rawTools: any[] = []
+    try {
+      if (typeof mc.listTools === "function") {
+        const res = await mc.listTools()
+        rawTools = Array.isArray(res) ? res : Array.isArray(res?.tools) ? res.tools : []
+      } else if (typeof mc.getTools === "function") {
+        const res = await mc.getTools()
+        rawTools = Array.isArray(res) ? res : []
+      } else if (Array.isArray(mc.tools)) {
+        rawTools = mc.tools
+      }
+    } catch {
+      return { webmcpAvailable: true, tools: [] }
+    }
+    return {
+      webmcpAvailable: true,
+      tools: rawTools.slice(0, 50).map((tool: any) => ({
+        name: String(tool?.name ?? ""),
+        description: String(tool?.description ?? "").slice(0, 300),
+        ...(tool?.inputSchema ? { inputSchema: tool.inputSchema } : {}),
+        ...(typeof tool?.annotations?.readOnlyHint === "boolean"
+          ? { readOnlyHint: tool.annotations.readOnlyHint }
+          : typeof tool?.readOnlyHint === "boolean"
+            ? { readOnlyHint: tool.readOnlyHint }
+            : {}),
+        ...(typeof tool?.annotations?.untrustedContentHint === "boolean"
+          ? { untrustedContentHint: tool.annotations.untrustedContentHint }
+          : {}),
+      })),
+    }
+  })
+}
+
+async function invokeWebMcpTool(
+  page: PlaywrightPage,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  const outcome = await page.evaluate(
+    async ({ name, inputArgs }: { name: string; inputArgs: Record<string, unknown> }) => {
+      const mc = (document as any).modelContext ?? (navigator as any).modelContext
+      if (!mc || typeof mc !== "object") {
+        return { ok: false, reason: "unavailable" as const }
+      }
+      if (typeof mc.callTool === "function") {
+        return { ok: true, result: await mc.callTool(name, inputArgs) }
+      }
+      if (typeof mc.executeTool === "function") {
+        return { ok: true, result: await mc.executeTool(name, inputArgs) }
+      }
+      return { ok: false, reason: "no_executor" as const }
+    },
+    { name: toolName, inputArgs: args },
+  )
+  if (!outcome.ok) {
+    throw new BrowserUseError(
+      "BROWSER_WEBMCP_UNAVAILABLE",
+      `Page does not expose a callable WebMCP document.modelContext runtime (${outcome.reason}).`,
+      { toolName },
+    )
+  }
+  return outcome.result
+}
+
+function actionRequiresRef(action: BrowserAction): boolean {
+  switch (action.kind) {
+    case "click":
+    case "dblclick":
+    case "hover":
+    case "type":
+    case "press":
+    case "scroll":
+    case "wait":
+      return Boolean(action.ref)
+    case "fill":
+    case "select":
+    case "check":
+    case "upload":
+    case "download":
+      return true
+    case "drag":
+      return Boolean(action.from_ref || action.to_ref)
+    default:
+      return false
+  }
+}
+
+async function executeSingleAction(
+  tab: ManagedTab,
+  action: BrowserAction,
+  downloadDir?: string,
+): Promise<Record<string, unknown>> {
+  const { page } = tab
+  const refLocator = (ref: string) => page.locator(`aria-ref=${ref}`)
+
+  switch (action.kind) {
+    case "navigate": {
+      await page.goto(action.url, { waitUntil: action.wait_until ?? "domcontentloaded", timeout: 30_000 })
+      return { url: String(page.url?.() ?? action.url) }
+    }
+    case "back": {
+      await page.goBack({ waitUntil: "domcontentloaded", timeout: 15_000 })
+      return { url: String(page.url?.() ?? "") }
+    }
+    case "forward": {
+      await page.goForward({ waitUntil: "domcontentloaded", timeout: 15_000 })
+      return { url: String(page.url?.() ?? "") }
+    }
+    case "reload": {
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 20_000 })
+      return { url: String(page.url?.() ?? "") }
+    }
+    case "click": {
+      if (action.ref) {
+        await refLocator(action.ref).click({
+          button: action.button ?? "left",
+          modifiers: action.modifiers,
+          timeout: 10_000,
+        })
+        return { ref: action.ref }
+      }
+      if (typeof action.x === "number" && typeof action.y === "number") {
+        await page.mouse.click(action.x, action.y, { button: action.button ?? "left" })
+        return { x: action.x, y: action.y }
+      }
+      throw new BrowserUseError("BROWSER_ACTION_FAILED", "click requires either `ref` or both `x` and `y`.")
+    }
+    case "dblclick": {
+      if (action.ref) {
+        await refLocator(action.ref).dblclick({ timeout: 10_000 })
+        return { ref: action.ref }
+      }
+      if (typeof action.x === "number" && typeof action.y === "number") {
+        await page.mouse.dblclick(action.x, action.y)
+        return { x: action.x, y: action.y }
+      }
+      throw new BrowserUseError("BROWSER_ACTION_FAILED", "dblclick requires either `ref` or both `x` and `y`.")
+    }
+    case "hover": {
+      if (action.ref) {
+        await refLocator(action.ref).hover({ timeout: 10_000 })
+        return { ref: action.ref }
+      }
+      if (typeof action.x === "number" && typeof action.y === "number") {
+        await page.mouse.move(action.x, action.y)
+        return { x: action.x, y: action.y }
+      }
+      throw new BrowserUseError("BROWSER_ACTION_FAILED", "hover requires either `ref` or both `x` and `y`.")
+    }
+    case "fill": {
+      const target = refLocator(action.ref)
+      await target.fill(action.value, { timeout: 10_000 })
+      if (action.submit) await target.press("Enter", { timeout: 5_000 })
+      return { ref: action.ref, length: action.value.length }
+    }
+    case "type": {
+      if (action.ref) {
+        const target = refLocator(action.ref)
+        await target.click({ timeout: 10_000 })
+        await target.pressSequentially(action.text, { delay: action.delay_ms ?? 20, timeout: 15_000 })
+        if (action.submit) await target.press("Enter", { timeout: 5_000 })
+        return { ref: action.ref, length: action.text.length }
+      }
+      await page.keyboard.type(action.text, { delay: action.delay_ms ?? 20 })
+      if (action.submit) await page.keyboard.press("Enter")
+      return { length: action.text.length }
+    }
+    case "press": {
+      if (action.ref) {
+        await refLocator(action.ref).press(action.key, { timeout: 10_000 })
+        return { ref: action.ref, key: action.key }
+      }
+      await page.keyboard.press(action.key)
+      return { key: action.key }
+    }
+    case "select": {
+      const selected = await refLocator(action.ref).selectOption(action.values, { timeout: 10_000 })
+      return { ref: action.ref, selected }
+    }
+    case "check": {
+      if (action.checked) await refLocator(action.ref).check({ timeout: 10_000 })
+      else await refLocator(action.ref).uncheck({ timeout: 10_000 })
+      return { ref: action.ref, checked: action.checked }
+    }
+    case "scroll": {
+      if (action.ref) {
+        const box = await refLocator(action.ref).boundingBox({ timeout: 10_000 })
+        if (box) {
+          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+        }
+      } else if (typeof action.x === "number" && typeof action.y === "number") {
+        await page.mouse.move(action.x, action.y)
+      }
+      await page.mouse.wheel(action.delta_x, action.delta_y)
+      return { delta_x: action.delta_x, delta_y: action.delta_y }
+    }
+    case "drag": {
+      if (action.from_ref && action.to_ref) {
+        await refLocator(action.from_ref).dragTo(refLocator(action.to_ref), { timeout: 10_000 })
+        return { from_ref: action.from_ref, to_ref: action.to_ref }
+      }
+      if (action.from && action.to) {
+        await page.mouse.move(action.from.x, action.from.y)
+        await page.mouse.down()
+        await page.mouse.move(action.to.x, action.to.y, { steps: 10 })
+        await page.mouse.up()
+        return { from: action.from, to: action.to }
+      }
+      throw new BrowserUseError("BROWSER_ACTION_FAILED", "drag requires either from_ref+to_ref or from+to points.")
+    }
+    case "upload": {
+      await refLocator(action.ref).setInputFiles(action.files, { timeout: 10_000 })
+      return { ref: action.ref, count: action.files.length }
+    }
+    case "download": {
+      const targetDir = action.destination_dir ?? downloadDir
+      if (!targetDir) {
+        throw new BrowserUseError("BROWSER_ACTION_FAILED", "download requires a destination directory.")
+      }
+      await fs.mkdir(targetDir, { recursive: true })
+      const [download] = await Promise.all([
+        page.waitForEvent("download", { timeout: 20_000 }),
+        refLocator(action.ref).click({ timeout: 10_000 }),
+      ])
+      const suggested = String(download.suggestedFilename?.() ?? `download-${Date.now()}`)
+      const safeName = path.basename(suggested) || `download-${Date.now()}`
+      const savedPath = path.join(targetDir, safeName)
+      await download.saveAs(savedPath)
+      const record: DownloadRecord = {
+        at: Date.now(),
+        suggestedFilename: safeName,
+        path: savedPath,
+        url: String(download.url?.() ?? ""),
+      }
+      pushBounded(tab.downloads, record)
+      return { ...record }
+    }
+    case "dialog": {
+      tab.dialogPolicy = {
+        decision: action.decision,
+        ...(action.prompt_text !== undefined ? { promptText: action.prompt_text } : {}),
+      }
+      return { decision: action.decision }
+    }
+    case "wait": {
+      const timeout = action.timeout_ms ?? 10_000
+      if (action.ref) {
+        await refLocator(action.ref).waitFor({ state: "visible", timeout })
+        return { ref: action.ref }
+      }
+      if (action.text) {
+        await page.getByText(action.text).first().waitFor({ state: "visible", timeout })
+        return { text: action.text }
+      }
+      if (action.url) {
+        await page.waitForURL(action.url, { timeout })
+        return { url: String(page.url?.() ?? "") }
+      }
+      await page.waitForLoadState(action.state ?? "domcontentloaded", { timeout })
+      return { state: action.state ?? "domcontentloaded" }
+    }
+    case "webmcp_call": {
+      const result = await invokeWebMcpTool(page, action.tool_name, action.args)
+      return { tool_name: action.tool_name, result }
+    }
+  }
+}
+
+async function stopTabScreencast(tab: ManagedTab): Promise<void> {
+  if (!tab.screencastActive && !tab.screencastCdp) return
+  tab.screencastActive = false
+  const cdp = tab.screencastCdp
+  tab.screencastCdp = undefined
+  if (!cdp) return
+  try {
+    await cdp.send("Page.stopScreencast").catch(() => {})
+    await cdp.detach().catch(() => {})
+  } catch {}
+}
+
+async function startTabScreencast(
+  tab: ManagedTab,
+  options: { quality?: number; maxWidth?: number; maxHeight?: number; everyNthFrame?: number } = {},
+): Promise<void> {
+  if (tab.screencastActive && tab.screencastCdp) return
+  const cdp = await tab.page.context().newCDPSession(tab.page)
+  tab.screencastCdp = cdp
+  tab.screencastActive = true
+  cdp.on("Page.screencastFrame", async (frame: { data: string; metadata: any; sessionId: number }) => {
+    try {
+      await cdp.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {})
+    } catch {}
+    if (!tab.screencastActive) return
+    const now = Date.now()
+    if (now - tab.lastFrameAt < 150) return
+    tab.lastFrameAt = now
+    const viewport = tab.page.viewportSize?.() ?? tab.viewport
+    const title = await tab.page.title?.().catch(() => "")
+    writeMessage({
+      type: "event",
+      event: "screencast.frame",
+      payload: {
+        sessionId: tab.sessionId,
+        tabId: tab.tabId,
+        mimeType: "image/jpeg",
+        dataBase64: frame.data,
+        width: frame.metadata?.deviceWidth ?? viewport.width,
+        height: frame.metadata?.deviceHeight ?? viewport.height,
+        url: String(tab.page.url?.() ?? "about:blank"),
+        title: String(title ?? ""),
+        timestamp: now,
+      },
+    })
+  })
+  await cdp.send("Page.startScreencast", {
+    format: "jpeg",
+    quality: options.quality ?? 70,
+    maxWidth: options.maxWidth ?? 1280,
+    maxHeight: options.maxHeight ?? 800,
+    everyNthFrame: options.everyNthFrame ?? 2,
+  })
+}
+
+async function closeSession(session: ManagedSession, reason: string): Promise<void> {
+  sessionsById.delete(session.sessionId)
+  const bucket = ownerSessions.get(session.ownerKey)
+  bucket?.delete(session.sessionId)
+  if (bucket && bucket.size === 0) ownerSessions.delete(session.ownerKey)
+
+  for (const tab of session.tabs.values()) {
+    await stopTabScreencast(tab)
+    if (!tab.page.isClosed?.()) {
+      await tab.page.close().catch(() => {})
+    }
+  }
+  session.tabs.clear()
+
+  if (session.ownsContext) {
+    await session.context.close().catch(() => {})
+  }
+  if (session.ownsBrowser && session.browser !== isolatedBrowser) {
+    await session.browser.close().catch(() => {})
+  }
+
+  writeMessage({
+    type: "event",
+    event: "session.closed",
+    payload: { ownerKey: session.ownerKey, sessionId: session.sessionId, reason },
+  })
+}
+
+async function handleSession(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { _resolvedMode, _cdpEndpoint, _headless, ...publicParams } = rawParams
+  const params = BrowserSessionParamsSchema.parse(publicParams)
+  const runtimeMode = (_resolvedMode as BrowserMode | undefined) ?? params.mode ?? "isolated"
+  const cdpEndpoint = typeof _cdpEndpoint === "string" ? _cdpEndpoint : undefined
+  const headlessOverride = typeof _headless === "boolean" ? _headless : undefined
+
+  if (params.action === "open") {
+    const viewport = params.viewport ?? { width: 1280, height: 800 }
+    let browser: PlaywrightBrowser
+    let context: PlaywrightContext
+    let ownsContext = false
+    let ownsBrowser = false
+
+    if (runtimeMode === "isolated") {
+      browser = await ensureIsolatedBrowser(headlessOverride)
+      context = await browser.newContext({ viewport, acceptDownloads: true })
+      ownsContext = true
+    } else if (runtimeMode === "attached_chrome") {
+      try {
+        browser = await BrowserRuntime.connectPlaywrightBrowserToChromeChannelInNodeProcess()
+      } catch (error) {
+        throw new BrowserUseError(
+          "BROWSER_ATTACH_FAILED",
+          error instanceof Error ? error.message : String(error),
+          { mode: "attached_chrome" },
+        )
+      }
+      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, acceptDownloads: true }))
+      ownsContext = false
+      ownsBrowser = false
+    } else {
+      if (!cdpEndpoint) {
+        throw new BrowserUseError(
+          "BROWSER_ATTACH_FAILED",
+          "cdp_endpoint mode requires browser.cdp_endpoint to be configured.",
+          { mode: "cdp_endpoint" },
+        )
+      }
+      try {
+        browser = await BrowserRuntime.connectPlaywrightBrowserOverCdpInNodeProcess({
+          endpointURL: cdpEndpoint,
+          target: "endpoint",
+        })
+      } catch (error) {
+        throw new BrowserUseError(
+          "BROWSER_ATTACH_FAILED",
+          error instanceof Error ? error.message : String(error),
+          { mode: "cdp_endpoint", cdpEndpoint },
+        )
+      }
+      context = browser.contexts()[0] ?? (await browser.newContext({ viewport, acceptDownloads: true }))
+      ownsContext = false
+      ownsBrowser = false
+    }
+
+    const sessionId = `bs_${randomUUID().slice(0, 10)}`
+    const session: ManagedSession = {
+      sessionId,
+      ownerKey,
+      mode: runtimeMode,
+      cdpEndpoint,
+      browser,
+      context,
+      ownsContext,
+      ownsBrowser,
+      activeTabId: "",
+      tabs: new Map(),
+      createdAt: Date.now(),
+      lastActiveAt: Date.now(),
+    }
+    sessionsById.set(sessionId, session)
+    let bucket = ownerSessions.get(ownerKey)
+    if (!bucket) {
+      bucket = new Set()
+      ownerSessions.set(ownerKey, bucket)
+    }
+    bucket.add(sessionId)
+
+    const page = await context.newPage()
+    const tab = await createManagedTab(session, page, viewport)
+    if (params.url) {
+      await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000 })
+    }
+    const url = String(page.url?.() ?? "about:blank")
+    const title = String((await page.title?.().catch(() => "")) ?? "")
+    return {
+      session_id: sessionId,
+      tab_id: tab.tabId,
+      mode: runtimeMode,
+      url,
+      title,
+      viewport,
+      live_view_ready: true,
+    }
+  }
+
+  const sessionId = params.session_id
+  if (!sessionId) {
+    throw new BrowserUseError("BROWSER_SESSION_NOT_FOUND", `session_id is required for action=${params.action}.`)
+  }
+  const session = requireSession(ownerKey, sessionId)
+
+  if (params.action === "tabs" || params.action === "status") {
+    const tabs = await Promise.all(
+      [...session.tabs.values()].map(async (tab) => ({
+        tab_id: tab.tabId,
+        url: String(tab.page.url?.() ?? "about:blank"),
+        title: String((await tab.page.title?.().catch(() => "")) ?? ""),
+        active: tab.tabId === session.activeTabId,
+        has_snapshot: Boolean(tab.latestSnapshot),
+      })),
+    )
+    return {
+      session_id: session.sessionId,
+      mode: session.mode,
+      active_tab_id: session.activeTabId,
+      tabs,
+    }
+  }
+
+  if (params.action === "new_tab") {
+    const viewport = params.viewport ?? { width: 1280, height: 800 }
+    const page = await session.context.newPage()
+    const tab = await createManagedTab(session, page, viewport)
+    if (params.url) {
+      await page.goto(params.url, { waitUntil: "domcontentloaded", timeout: 30_000 })
+    }
+    return {
+      session_id: session.sessionId,
+      tab_id: tab.tabId,
+      url: String(page.url?.() ?? "about:blank"),
+      title: String((await page.title?.().catch(() => "")) ?? ""),
+    }
+  }
+
+  if (params.action === "select") {
+    const tab = requireTab(session, params.tab_id)
+    session.activeTabId = tab.tabId
+    await tab.page.bringToFront?.().catch(() => {})
+    return {
+      session_id: session.sessionId,
+      active_tab_id: tab.tabId,
+      url: String(tab.page.url?.() ?? "about:blank"),
+      title: String((await tab.page.title?.().catch(() => "")) ?? ""),
+    }
+  }
+
+  if (params.action === "storage") {
+    if (params.storage_op === "export") {
+      if (session.mode !== "isolated") {
+        throw new BrowserUseError(
+          "BROWSER_STORAGE_EXPORT_FORBIDDEN",
+          "Exporting storage state is forbidden on attached or external CDP browsers; use isolated mode.",
+          { mode: session.mode },
+        )
+      }
+      const state = await session.context.storageState()
+      return { session_id: session.sessionId, storage_state: state }
+    }
+    if (params.storage_op === "import") {
+      if (session.mode !== "isolated") {
+        throw new BrowserUseError(
+          "BROWSER_STORAGE_EXPORT_FORBIDDEN",
+          "Importing storage state is only supported on isolated sessions.",
+          { mode: session.mode },
+        )
+      }
+      const cookies = Array.isArray((params.storage_state as any)?.cookies) ? (params.storage_state as any).cookies : []
+      if (cookies.length > 0) await session.context.addCookies(cookies)
+      return { session_id: session.sessionId, imported_cookies: cookies.length }
+    }
+    throw new BrowserUseError("BROWSER_ACTION_FAILED", "storage action requires storage_op: export | import.")
+  }
+
+  // close
+  if (params.tab_id && session.tabs.size > 1) {
+    const tab = requireTab(session, params.tab_id)
+    await stopTabScreencast(tab)
+    await tab.page.close().catch(() => {})
+    session.tabs.delete(tab.tabId)
+    if (session.activeTabId === tab.tabId) {
+      session.activeTabId = session.tabs.keys().next().value ?? ""
+    }
+    return { session_id: session.sessionId, closed_tab_id: tab.tabId, remaining_tabs: session.tabs.size }
+  }
+  await closeSession(session, "closed_by_tool")
+  return { session_id: session.sessionId, closed: true }
+}
+
+async function handleObserve(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const params = BrowserObserveParamsSchema.parse(rawParams)
+  const session = requireSession(ownerKey, params.session_id)
+  const tab = requireTab(session, params.tab_id)
+
+  return withTabLock(tab, async () => {
+    const url = String(tab.page.url?.() ?? "about:blank")
+    const title = String((await tab.page.title?.().catch(() => "")) ?? "")
+    const origin = safeOrigin(url)
+
+    if (params.mode === "diagnostics") {
+      return {
+        session_id: session.sessionId,
+        tab_id: tab.tabId,
+        url,
+        origin,
+        diagnostics: tab.diagnostics,
+        dialogs: tab.dialogs,
+        downloads: tab.downloads,
+      }
+    }
+
+    if (params.mode === "perf") {
+      const perf = await tab.page.evaluate(() => {
+        const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined
+        return {
+          ttfb_ms: nav ? Math.round(nav.responseStart) : null,
+          dom_content_loaded_ms: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
+          load_ms: nav ? Math.round(nav.loadEventEnd) : null,
+          resource_count: performance.getEntriesByType("resource").length,
+        }
+      })
+      return { session_id: session.sessionId, tab_id: tab.tabId, url, origin, perf }
+    }
+
+    if (params.mode === "webmcp") {
+      const probed = await probeWebMcpTools(tab.page)
+      return {
+        session_id: session.sessionId,
+        tab_id: tab.tabId,
+        url,
+        origin,
+        webmcp_available: probed.webmcpAvailable,
+        tools: probed.tools,
+      }
+    }
+
+    if (params.mode === "text") {
+      let text = ""
+      if (params.scope_ref) {
+        const loc = tab.page.locator(`aria-ref=${params.scope_ref}`)
+        text = params.attribute
+          ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
+          : String((await loc.innerText({ timeout: 10_000 })) ?? "")
+      } else if (params.selector) {
+        const loc = tab.page.locator(params.selector).first()
+        text = params.attribute
+          ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
+          : String((await loc.innerText({ timeout: 10_000 })) ?? "")
+      } else {
+        text = String((await tab.page.locator("body").innerText({ timeout: 10_000 })) ?? "")
+      }
+      return {
+        session_id: session.sessionId,
+        tab_id: tab.tabId,
+        url,
+        title,
+        origin,
+        text: text.slice(0, 64_000),
+        truncated: text.length > 64_000,
+      }
+    }
+
+    const snap = await captureAriaSnapshot(tab, {
+      depth: params.depth,
+      boxes: params.boxes,
+      scopeRef: params.scope_ref,
+      frame: params.frame,
+      interactiveOnly: params.interactive_only,
+      diff: params.diff,
+    })
+    const screenshot = params.screenshot ? await captureViewportScreenshot(tab) : undefined
+    return {
+      session_id: session.sessionId,
+      tab_id: tab.tabId,
+      snapshot_id: snap.snapshotId,
+      snapshot_kind: snap.snapshotKind,
+      url: snap.url,
+      title: snap.title,
+      origin: snap.origin,
+      aria: snap.aria,
+      stats: {
+        added_lines: snap.addedLines,
+        removed_lines: snap.removedLines,
+        total_lines: snap.totalLines,
+      },
+      diagnostics_summary: {
+        console_errors: tab.diagnostics.consoleErrors.length,
+        page_errors: tab.diagnostics.pageErrors.length,
+        failed_requests: tab.diagnostics.failedRequests.length,
+        http_errors: tab.diagnostics.httpErrors.length,
+      },
+      ...(screenshot ? { screenshot } : {}),
+    }
+  })
+}
+
+async function handleAct(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { _downloadDir, ...publicParams } = rawParams
+  const params = BrowserActParamsSchema.parse(publicParams)
+  const downloadDir = typeof _downloadDir === "string" ? _downloadDir : undefined
+  const session = requireSession(ownerKey, params.session_id)
+  const tab = requireTab(session, params.tab_id)
+
+  return withTabLock(tab, async () => {
+    const needsRef = params.actions.some(actionRequiresRef)
+    if (needsRef || params.snapshot_id) {
+      const latest = tab.latestSnapshot?.snapshotId
+      if (!params.snapshot_id || !latest || params.snapshot_id !== latest) {
+        throw new BrowserUseError(
+          "STALE_SNAPSHOT",
+          `Browser action snapshot_id ${JSON.stringify(params.snapshot_id ?? null)} does not match latest snapshot ${JSON.stringify(latest ?? null)}. Call browser_observe before acting on refs.`,
+          {
+            supplied_snapshot_id: params.snapshot_id ?? null,
+            latest_snapshot_id: latest ?? null,
+          },
+        )
+      }
+    }
+
+    const completed: Array<{ index: number; kind: BrowserAction["kind"]; detail: Record<string, unknown> }> = []
+    let failed:
+      | { index: number; kind: BrowserAction["kind"]; code: string; message: string; details?: Record<string, unknown> }
+      | undefined
+
+    for (const [index, action] of params.actions.entries()) {
+      try {
+        const detail = await executeSingleAction(tab, action, downloadDir)
+        completed.push({ index, kind: action.kind, detail })
+      } catch (error) {
+        const normalized = normalizeBrowserError(error)
+        failed = {
+          index,
+          kind: action.kind,
+          code: normalized.code,
+          message: normalized.message,
+          ...(Object.keys(normalized.details).length > 0 ? { details: normalized.details } : {}),
+        }
+        break
+      }
+    }
+
+    let snapshot: Record<string, unknown> | undefined
+    if (params.return_snapshot !== "none" && !tab.page.isClosed?.()) {
+      const snap = await captureAriaSnapshot(tab, {
+        diff: params.return_snapshot === "diff",
+        forceFull: params.return_snapshot === "full",
+      })
+      snapshot = {
+        snapshot_id: snap.snapshotId,
+        snapshot_kind: snap.snapshotKind,
+        url: snap.url,
+        title: snap.title,
+        origin: snap.origin,
+        aria: snap.aria,
+      }
+    }
+    const screenshot =
+      params.return_screenshot && !tab.page.isClosed?.() ? await captureViewportScreenshot(tab) : undefined
+
+    return {
+      ok: !failed,
+      session_id: session.sessionId,
+      tab_id: tab.tabId,
+      completed_actions: completed,
+      ...(failed ? { failed_action: failed } : {}),
+      ...(snapshot ? { snapshot } : {}),
+      ...(screenshot ? { screenshot } : {}),
+    }
+  })
+}
+
+async function handleEval(ownerKey: string, rawParams: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const params = BrowserEvalParamsSchema.parse(rawParams)
+  const session = requireSession(ownerKey, params.session_id)
+  const tab = requireTab(session, params.tab_id)
+
+  return withTabLock(tab, async () => {
+    const value = await tab.page.evaluate((expr: string) => {
+      // Indirect eval runs in page global scope
+      return (0, eval)(`(${expr})`)
+    }, params.expression)
+    const url = String(tab.page.url?.() ?? "about:blank")
+    return {
+      session_id: session.sessionId,
+      tab_id: tab.tabId,
+      url,
+      origin: safeOrigin(url),
+      value: value ?? null,
+    }
+  })
+}
+
+async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
+  if (shuttingDown && req.method !== "shutdown") {
+    writeMessage({
+      type: "response",
+      id: req.id,
+      ok: false,
+      error: { code: "BROWSER_WORKER_ERROR", message: "Browser runtime worker is shutting down." },
+    })
+    return
+  }
+
+  try {
+    let result: Record<string, unknown>
+    switch (req.method) {
+      case "ping":
+        result = { ok: true, pid: process.pid }
+        break
+      case "session":
+        result = await handleSession(req.ownerKey, req.params ?? {})
+        break
+      case "observe":
+        result = await handleObserve(req.ownerKey, req.params ?? {})
+        break
+      case "act":
+        result = await handleAct(req.ownerKey, req.params ?? {})
+        break
+      case "eval":
+        result = await handleEval(req.ownerKey, req.params ?? {})
+        break
+      case "invalidate_snapshot": {
+        const sessionId = String(req.params?.session_id ?? "")
+        const session = requireSession(req.ownerKey, sessionId)
+        for (const tab of session.tabs.values()) {
+          tab.latestSnapshot = undefined
+          tab.previousDeliveredAria = undefined
+        }
+        result = { invalidated: true }
+        break
+      }
+      case "start_screencast": {
+        const sessionId = String(req.params?.session_id ?? "")
+        const session = requireSession(req.ownerKey, sessionId)
+        const tab = requireTab(session, typeof req.params?.tab_id === "string" ? req.params.tab_id : undefined)
+        await startTabScreencast(tab, {
+          quality: typeof req.params?.quality === "number" ? req.params.quality : undefined,
+          maxWidth: typeof req.params?.max_width === "number" ? req.params.max_width : undefined,
+          maxHeight: typeof req.params?.max_height === "number" ? req.params.max_height : undefined,
+        })
+        result = { streaming: true, session_id: session.sessionId, tab_id: tab.tabId }
+        break
+      }
+      case "stop_screencast": {
+        const sessionId = String(req.params?.session_id ?? "")
+        const session = sessionsById.get(sessionId)
+        if (session && session.ownerKey === req.ownerKey) {
+          for (const tab of session.tabs.values()) {
+            await stopTabScreencast(tab)
+          }
+        }
+        result = { streaming: false }
+        break
+      }
+      case "dispose_owner": {
+        const ids = [...(ownerSessions.get(req.ownerKey) ?? [])]
+        for (const id of ids) {
+          const session = sessionsById.get(id)
+          if (session) await closeSession(session, "owner_disposed")
+        }
+        result = { disposed_sessions: ids.length }
+        break
+      }
+      case "shutdown": {
+        result = { shutting_down: true }
+        writeMessage({ type: "response", id: req.id, ok: true, result })
+        await shutdownAll("rpc_shutdown")
+        return
+      }
+    }
+    writeMessage({ type: "response", id: req.id, ok: true, result })
+  } catch (error) {
+    const normalized = normalizeBrowserError(error)
+    writeMessage({
+      type: "response",
+      id: req.id,
+      ok: false,
+      error: {
+        code: normalized.code,
+        message: normalized.message,
+        ...(Object.keys(normalized.details).length > 0 ? { details: normalized.details } : {}),
+      },
+    })
+  }
+}
+
+async function shutdownAll(reason: string): Promise<void> {
+  if (shutdownPromise) return shutdownPromise
+  shuttingDown = true
+  shutdownPromise = (async () => {
+    const all = [...sessionsById.values()]
+    for (const session of all) {
+      await closeSession(session, reason).catch((err) => logStderr(`closeSession error: ${String(err)}`))
+    }
+    if (isolatedBrowser) {
+      const b = isolatedBrowser
+      isolatedBrowser = null
+      await b.close().catch((err: unknown) => logStderr(`isolatedBrowser close error: ${String(err)}`))
+    }
+  })()
+  await shutdownPromise
+}
+
+function main(): void {
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
+  rl.on("line", (line) => {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    let parsed: BrowserWorkerRequest
+    try {
+      parsed = JSON.parse(trimmed) as BrowserWorkerRequest
+    } catch (error) {
+      logStderr(`Invalid JSON line: ${String(error)}`)
+      return
+    }
+    if (parsed.type === "request" && typeof parsed.id === "string") {
+      void handleRequest(parsed)
+    }
+  })
+
+  const onClose = (reason: string, exitCode: number) => {
+    void shutdownAll(reason).finally(() => {
+      process.exit(exitCode)
+    })
+  }
+
+  rl.on("close", () => onClose("stdin_closed", 0))
+  process.once("SIGINT", () => onClose("SIGINT", 0))
+  process.once("SIGTERM", () => onClose("SIGTERM", 0))
+}
+
+main()

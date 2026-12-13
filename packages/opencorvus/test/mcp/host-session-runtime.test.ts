@@ -5,13 +5,10 @@ import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { MCP } from "@/mcp"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
-import { ComputerMCPBuiltin } from "@/mcp/computer/builtin"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import { Session } from "@/session"
-import { SessionLoop } from "@/session/loop"
 import { SessionProcessor } from "@/session/processor"
 import { EngineService } from "@/task-api"
 import { Worktree } from "@/worktree"
@@ -38,40 +35,40 @@ function providerModel(): Provider.Model {
   } as Provider.Model
 }
 
+const SAMPLE_MCP_CONFIG = {
+  alpha_mcp: {
+    type: "remote" as const,
+    transport: "streamable-http" as const,
+    url: "https://alpha.example.test/mcp",
+    enabled: true,
+  },
+  beta_mcp: {
+    type: "remote" as const,
+    transport: "streamable-http" as const,
+    url: "https://beta.example.test/mcp",
+    enabled: true,
+  },
+}
+
+const ownerID = (sessionID: string, serverName: string) => `session:${sessionID}:mcp:${serverName}`
+
 afterEach(async () => {
   await Instance.disposeAll()
   await resetMemoryDatabase()
 })
 
 describe("host-owned native Session MCP composition", () => {
-  test("publishes Browser and Computer inventory through independent owners for one native Session", async () => {
+  test("publishes external project MCP inventory through independent owners for one native Session", async () => {
     await using project = await memoryProject()
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ mcp: SAMPLE_MCP_CONFIG })
         const sessionID = "ses_host_native_mcp"
-        const discoveredServers: Array<{
-          key: string
-          connectionIdentity: string | undefined
-          runtimeScope?: string
-          hasEndpoint?: boolean
-          hasAuthorization?: boolean
-        }> = []
+        const discoveredServers: Array<{ key: string; connectionIdentity: string | undefined }> = []
         const inspect = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockImplementation(async (input) => {
-          const environment = input.mcp.type === "local" ? input.mcp.environment : undefined
-          discoveredServers.push({
-            key: input.key,
-            connectionIdentity: input.connectionIdentity,
-            runtimeScope: environment?.OPENCORVUS_COMPUTER_RUNTIME_SCOPE,
-            hasEndpoint: Boolean(environment?.OPENCORVUS_COMPUTER_HOST_ENDPOINT),
-            hasAuthorization: Boolean(environment?.OPENCORVUS_COMPUTER_HOST_AUTHORIZATION),
-          })
-          const names =
-            input.key === BrowserMCPBuiltin.ServerName
-              ? ["tabs"]
-              : input.key === ComputerMCPBuiltin.ServerName
-                ? [...ComputerMCPBuiltin.ImportableToolNames]
-                : []
+          discoveredServers.push({ key: input.key, connectionIdentity: input.connectionIdentity })
+          const names = input.key === "alpha_mcp" ? ["ping"] : input.key === "beta_mcp" ? ["status", "query"] : []
           return {
             tool_definitions: names.map((name) => ({
               name,
@@ -85,30 +82,15 @@ describe("host-owned native Session MCP composition", () => {
         })
         try {
           const config = await Config.get()
-          await HostSessionMcpRuntime.prepareCatalog(config, sessionID, [
-            BrowserMCPBuiltin.ServerName,
-            ComputerMCPBuiltin.ServerName,
-          ])
+          await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["alpha_mcp", "beta_mcp"])
           const names = HostSessionMcpRuntime.catalogSnapshots(sessionID)
             .flatMap((snapshot) => Object.keys(snapshot.tool_bindings))
             .sort()
-          expect(names).toEqual(
-            ["browser_tabs", ...ComputerMCPBuiltin.ImportableToolNames.map((name) => `computer_${name}`)].sort(),
-          )
-          expect(discoveredServers[0]).toEqual({
-            key: BrowserMCPBuiltin.ServerName,
-            connectionIdentity: "session:ses_host_native_mcp:browser",
-            runtimeScope: undefined,
-            hasEndpoint: false,
-            hasAuthorization: false,
-          })
-          expect(discoveredServers[1]).toEqual({
-            key: ComputerMCPBuiltin.ServerName,
-            connectionIdentity: "session:ses_host_native_mcp:computer",
-            runtimeScope: "session:ses_host_native_mcp:computer",
-            hasEndpoint: true,
-            hasAuthorization: true,
-          })
+          expect(names).toEqual(["alpha_mcp_ping", "beta_mcp_query", "beta_mcp_status"])
+          expect(discoveredServers).toEqual([
+            { key: "alpha_mcp", connectionIdentity: ownerID(sessionID, "alpha_mcp") },
+            { key: "beta_mcp", connectionIdentity: ownerID(sessionID, "beta_mcp") },
+          ])
           await HostSessionMcpRuntime.dispose(sessionID)
         } finally {
           inspect.mockRestore()
@@ -122,224 +104,62 @@ describe("host-owned native Session MCP composition", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ mcp: SAMPLE_MCP_CONFIG })
         const sessionID = "ses_host_exact_recovery"
+        const inspect = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockImplementation(async (input) => {
+          const names = input.key === "alpha_mcp" ? ["ping"] : ["status"]
+          return {
+            tool_definitions: names.map((name) => ({
+              name,
+              description: `Owned ${input.key} ${name}`,
+              inputSchema: { type: "object", properties: {} },
+            })),
+            prompt_definitions: [],
+            resource_definitions: [],
+            inventory_revision: "1".repeat(64),
+          }
+        })
         try {
           const config = await Config.get()
-          await HostSessionMcpRuntime.prepareCatalog(config, sessionID, [
-            BrowserMCPBuiltin.ServerName,
-            ComputerMCPBuiltin.ServerName,
-          ])
+          await HostSessionMcpRuntime.prepareCatalog(config, sessionID, ["alpha_mcp", "beta_mcp"])
           const originals = new Map(
             HostSessionMcpRuntime.catalogSnapshots(sessionID).map((snapshot) => [snapshot.owner.owner_id, snapshot]),
           )
-          const originalBrowser = originals.get(HostSessionMcpRuntime.browserOwnerIdentity(sessionID))
-          const originalComputer = originals.get(HostSessionMcpRuntime.computerOwnerIdentity(sessionID))
-          if (!originalBrowser || !originalComputer) throw new Error("Host Session MCP owners were not prepared.")
+          const originalAlpha = originals.get(ownerID(sessionID, "alpha_mcp"))
+          const originalBeta = originals.get(ownerID(sessionID, "beta_mcp"))
+          if (!originalAlpha || !originalBeta) throw new Error("Host Session MCP owners were not prepared.")
 
           await HostSessionMcpRuntime.dispose(sessionID)
-          await HostSessionMcpRuntime.ensureCatalog(config, sessionID, [BrowserMCPBuiltin.ServerName])
-          const afterBrowser = HostSessionMcpRuntime.catalogSnapshots(sessionID).map((item) => item.owner.owner_id)
-          await HostSessionMcpRuntime.ensureCatalog(config, sessionID, [ComputerMCPBuiltin.ServerName])
-          const recoveredBrowser = await HostSessionMcpRuntime.exactTool(
-            config,
-            sessionID,
-            "browser_session_status",
-            originalBrowser.owner_revision,
-          )
-          const recoveredComputer = await HostSessionMcpRuntime.exactTool(
-            config,
-            sessionID,
-            "computer_session_destroy",
-            originalComputer.owner_revision,
-          )
+          await HostSessionMcpRuntime.ensureCatalog(config, sessionID, ["alpha_mcp"])
+          const afterAlpha = HostSessionMcpRuntime.catalogSnapshots(sessionID).map((item) => item.owner.owner_id)
+          await HostSessionMcpRuntime.ensureCatalog(config, sessionID, ["beta_mcp"])
 
           expect({
-            afterBrowser,
+            afterAlpha,
             afterDisposeAndPrepare: HostSessionMcpRuntime.catalogSnapshots(sessionID).map((item) => ({
               ownerID: item.owner.owner_id,
               revision: item.owner_revision,
               toolIDs: item.tool_ids,
             })),
-            authorities: [MCP.toolAuthorityBinding(recoveredBrowser), MCP.toolAuthorityBinding(recoveredComputer)],
           }).toEqual({
-            afterBrowser: [HostSessionMcpRuntime.browserOwnerIdentity(sessionID)],
+            afterAlpha: [ownerID(sessionID, "alpha_mcp")],
             afterDisposeAndPrepare: expect.arrayContaining([
               {
-                ownerID: HostSessionMcpRuntime.browserOwnerIdentity(sessionID),
-                revision: originalBrowser.owner_revision,
-                toolIDs: originalBrowser.tool_ids,
+                ownerID: ownerID(sessionID, "alpha_mcp"),
+                revision: originalAlpha.owner_revision,
+                toolIDs: originalAlpha.tool_ids,
               },
               {
-                ownerID: HostSessionMcpRuntime.computerOwnerIdentity(sessionID),
-                revision: originalComputer.owner_revision,
-                toolIDs: originalComputer.tool_ids,
+                ownerID: ownerID(sessionID, "beta_mcp"),
+                revision: originalBeta.owner_revision,
+                toolIDs: originalBeta.tool_ids,
               },
             ]),
-            authorities: [
-              expect.objectContaining({ serverID: BrowserMCPBuiltin.ServerName }),
-              expect.objectContaining({ serverID: ComputerMCPBuiltin.ServerName }),
-            ],
           })
         } finally {
           await HostSessionMcpRuntime.dispose(sessionID)
+          inspect.mockRestore()
         }
-      },
-    })
-  }, 60_000)
-
-  test("reveals a dormant Host MCP leaf after restart and retains it while revealing a sibling", async () => {
-    await using project = await memoryProject()
-    await Instance.provide({
-      directory: project.path,
-      fn: async () => {
-        const model = providerModel()
-        const config = await Config.get()
-        const runtime = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding", { config }))
-        const session = await Session.create({ kind: "assistant", title: "Host MCP exact reveal recovery" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "coding",
-          agent: "coding",
-          time: { created: Date.now() },
-          model: { providerID: model.providerID, modelID: model.id },
-        })
-        await Session.updatePart({
-          id: Identifier.ascending("part"),
-          sessionID: session.id,
-          messageID: user.id,
-          type: "text",
-          text: "Reveal exact Host MCP leaves across owner recovery.",
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          parentID: user.id,
-          sessionID: session.id,
-          role: "assistant",
-          author: "coding",
-          agent: "coding",
-          path: { cwd: project.path, root: project.path },
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          modelID: model.id,
-          providerID: model.providerID,
-          time: { created: Date.now() },
-        })
-        const abort = new AbortController().signal
-        const processor = SessionProcessor.create({ assistantMessage: assistant, sessionID: session.id, model, abort })
-        const resolve = () =>
-          resolveTestCapabilityTools({
-            agent: runtime,
-            agentID: "coding",
-            model,
-            session,
-            assistant,
-            processor,
-            messages: [],
-            config,
-          })
-        const reveal = async (
-          resolved: Awaited<ReturnType<typeof resolveTestCapabilityTools>>,
-          localRef: string,
-          callID: string,
-        ) => {
-          const matches = resolved.occurrence.liveCatalog.snapshot.views.filter(
-            (view) =>
-              view.descriptor_ref.local_ref === localRef &&
-              view.discoverable_by.includes("conversation") &&
-              view.availability === "visible" &&
-              view.next_owner.kind === "call_tool",
-          )
-          if (matches.length !== 1) throw new Error(`Catalog publishes ${matches.length} exact refs for ${localRef}.`)
-          const search = resolved.tools.capability_search
-          if (!search?.execute) throw new Error("Recovered occurrence has no capability_search Tool.")
-          await search.execute(
-            { queries: [""], exact_refs: [matches[0]!.descriptor_ref], limit: 5 },
-            { toolCallId: callID, messages: [], abortSignal: abort },
-          )
-        }
-
-        const prepare = spyOn(HostSessionMcpRuntime, "prepareCatalog")
-        const revisionZero = await resolve()
-        await HostSessionMcpRuntime.dispose(session.id)
-        const restartedRevisionZero = await resolve()
-        await reveal(restartedRevisionZero, "browser_session_status", "call_reveal_browser_after_restart")
-        const browserActive = await resolve()
-        await HostSessionMcpRuntime.dispose(session.id)
-        const restoredBrowser = await resolve()
-        await reveal(restoredBrowser, "browser_tabs", "call_reveal_browser_sibling_after_recovery")
-        const twoBrowserLeaves = await resolve()
-        await reveal(twoBrowserLeaves, "computer_session_destroy", "call_reveal_computer_after_browser_recovery")
-        const bothActive = await resolve()
-        const computer = bothActive.tools.computer_session_destroy
-        if (!computer?.execute) throw new Error("Recovered occurrence did not materialize Computer destroy.")
-        const result = await computer.execute(
-          { computer_id: "host-mcp-recovery-missing" },
-          { toolCallId: "call_execute_recovered_computer", messages: [], abortSignal: abort },
-        )
-        const recoveredOwners = HostSessionMcpRuntime.catalogSnapshots(session.id)
-          .map((item) => item.owner.owner_id)
-          .sort()
-        await HostSessionMcpRuntime.dispose(session.id)
-        const unavailable = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockResolvedValue({
-          tool_definitions: [],
-          prompt_definitions: [],
-          resource_definitions: [],
-          inventory_revision: "9".repeat(64),
-        })
-        const afterUnavailable = await resolve()
-        unavailable.mockRestore()
-
-        const codingBase = [
-          "apply_patch",
-          "bash",
-          "capability_search",
-          "code_intel",
-          "delegate_agent",
-          "edit",
-          "glob",
-          "memory",
-          "process",
-          "question",
-          "read",
-          "run_script",
-          "search_code",
-          "skill",
-          "todo",
-          "webfetch",
-          "websearch",
-          "write",
-        ]
-        expect({
-          revisionZero: Object.keys(revisionZero.tools).sort(),
-          restartedRevisionZero: Object.keys(restartedRevisionZero.tools).sort(),
-          browserActive: Object.keys(browserActive.tools).sort(),
-          restoredBrowser: Object.keys(restoredBrowser.tools).sort(),
-          twoBrowserLeaves: Object.keys(twoBrowserLeaves.tools).sort(),
-          bothActive: Object.keys(bothActive.tools).sort(),
-          prepareCalls: prepare.mock.calls.map((call) => [...call[2]].sort()),
-          owners: recoveredOwners,
-          computer: JSON.stringify(result),
-          afterUnavailable: Object.keys(afterUnavailable.tools).sort(),
-        }).toEqual({
-          revisionZero: codingBase,
-          restartedRevisionZero: codingBase,
-          browserActive: [...codingBase, "browser_session_status"].sort(),
-          restoredBrowser: [...codingBase, "browser_session_status"].sort(),
-          twoBrowserLeaves: [...codingBase, "browser_session_status", "browser_tabs"].sort(),
-          bothActive: [...codingBase, "browser_session_status", "browser_tabs", "computer_session_destroy"].sort(),
-          prepareCalls: expect.arrayContaining([
-            [BrowserMCPBuiltin.ServerName, ComputerMCPBuiltin.ServerName].sort(),
-          ]),
-          owners: [
-            HostSessionMcpRuntime.browserOwnerIdentity(session.id),
-            HostSessionMcpRuntime.computerOwnerIdentity(session.id),
-          ].sort(),
-          computer: expect.stringContaining("COMPUTER_SESSION_NOT_FOUND"),
-          afterUnavailable: codingBase,
-        })
-        prepare.mockRestore()
       },
     })
   }, 60_000)
@@ -349,6 +169,7 @@ describe("host-owned native Session MCP composition", () => {
     await Instance.provide({
       directory: project.path,
       fn: async () => {
+        await Config.updateProjectPatch({ mcp: SAMPLE_MCP_CONFIG })
         const model = providerModel()
         const config = await Config.get()
         const mission = await ensureMissionSession({
@@ -416,60 +237,13 @@ describe("host-owned native Session MCP composition", () => {
             config,
             activeLocalRefs: ["wait"],
           })
-          expect(resolved.map((entry) => entry.key).sort()).toEqual(Object.keys(config.mcp ?? {}).sort())
+          expect(resolved.map((entry) => entry.key).sort()).toEqual(["alpha_mcp", "beta_mcp"])
           expect(
             HostSessionMcpRuntime.catalogSnapshots(mission.id)
               .map((snapshot) => snapshot.owner.owner_id)
               .sort(),
-          ).toEqual(
-            resolved
-              .map((entry) => entry.connectionIdentity)
-              .filter((entry): entry is string => Boolean(entry))
-              .sort(),
-          )
-          expect(Object.keys(tools).sort()).toEqual([
-            "apply_patch",
-            "bash",
-            "capability_search",
-            "code_intel",
-            "create_continuous_goal",
-            "edit",
-            "external_code_search",
-            "get_continuous_goal",
-            "glob",
-            "memory",
-            "mission_skill",
-            "mission_state",
-            "panel_block_mission",
-            "panel_cancel_task",
-            "panel_complete_mission",
-            "panel_create_task",
-            "panel_expert_squad_inspect",
-            "panel_extend_task_acceptance",
-            "panel_multica_catalog",
-            "panel_query_task",
-            "panel_query_task_artifacts",
-            "panel_read_task_artifact",
-            "panel_read_task_dispatch_evidence",
-            "panel_read_task_message",
-            "panel_respond_interaction",
-            "panel_resume_task",
-            "process",
-            "publish_interactive_artifact",
-            "question",
-            "read",
-            "run_script",
-            "schedule",
-            "scheduler_message",
-            "search_code",
-            "skill_market",
-            "todo",
-            "update_continuous_goal",
-            "wait",
-            "webfetch",
-            "websearch",
-            "write",
-          ])
+          ).toEqual([ownerID(mission.id, "alpha_mcp"), ownerID(mission.id, "beta_mcp")].sort())
+          expect(Object.keys(tools)).toEqual(expect.arrayContaining(["apply_patch", "bash", "capability_search", "wait"]))
         } finally {
           native.mockRestore()
         }
@@ -498,7 +272,7 @@ describe("host-owned native Session MCP composition", () => {
       owners.set(id, owner)
       return owner
     })
-    const browser = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockResolvedValue({
+    const inspect = spyOn(MCP, "inspectScopedCapabilitySnapshot").mockResolvedValue({
       tool_definitions: [],
       prompt_definitions: [],
       resource_definitions: [],
@@ -508,14 +282,16 @@ describe("host-owned native Session MCP composition", () => {
       const root = await Instance.provide({
         directory: project.path,
         fn: async () => {
+          await Config.updateProjectPatch({ mcp: SAMPLE_MCP_CONFIG })
           const session = await Session.create({ kind: "root", title: "Cross-directory runtime root" })
-          await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session.id, [BrowserMCPBuiltin.ServerName])
+          await HostSessionMcpRuntime.prepareCatalog(await Config.get(), session.id, ["alpha_mcp"])
           return session
         },
       })
       const { child, unrelated } = await Instance.provide({
         directory: nestedDirectory,
         fn: async () => {
+          await Config.updateProjectPatch({ mcp: SAMPLE_MCP_CONFIG })
           const child = await Session.create({
             kind: "assistant",
             parentID: root.id,
@@ -523,8 +299,8 @@ describe("host-owned native Session MCP composition", () => {
           })
           const unrelated = await Session.create({ kind: "root", title: "Unrelated retained runtime" })
           const config = await Config.get()
-          await HostSessionMcpRuntime.prepareCatalog(config, child.id, [BrowserMCPBuiltin.ServerName])
-          await HostSessionMcpRuntime.prepareCatalog(config, unrelated.id, [BrowserMCPBuiltin.ServerName])
+          await HostSessionMcpRuntime.prepareCatalog(config, child.id, ["alpha_mcp"])
+          await HostSessionMcpRuntime.prepareCatalog(config, unrelated.id, ["alpha_mcp"])
           return { child, unrelated }
         },
       })
@@ -536,27 +312,27 @@ describe("host-owned native Session MCP composition", () => {
 
       expect(
         [root.id, child.id, unrelated.id].map((id) => ({
-          owner: HostSessionMcpRuntime.browserOwnerIdentity(id),
-          closed: closed.get(HostSessionMcpRuntime.browserOwnerIdentity(id)) ?? 0,
+          owner: ownerID(id, "alpha_mcp"),
+          closed: closed.get(ownerID(id, "alpha_mcp")) ?? 0,
         })),
       ).toEqual([
-        { owner: HostSessionMcpRuntime.browserOwnerIdentity(root.id), closed: 1 },
-        { owner: HostSessionMcpRuntime.browserOwnerIdentity(child.id), closed: 1 },
-        { owner: HostSessionMcpRuntime.browserOwnerIdentity(unrelated.id), closed: 0 },
+        { owner: ownerID(root.id, "alpha_mcp"), closed: 1 },
+        { owner: ownerID(child.id, "alpha_mcp"), closed: 1 },
+        { owner: ownerID(unrelated.id, "alpha_mcp"), closed: 0 },
       ])
 
       await Instance.provide({
         directory: nestedDirectory,
         fn: async () => {
           const before = owners.size
-          await HostSessionMcpRuntime.prepareCatalog(await Config.get(), unrelated.id, [BrowserMCPBuiltin.ServerName])
+          await HostSessionMcpRuntime.prepareCatalog(await Config.get(), unrelated.id, ["alpha_mcp"])
           expect(owners.size).toBe(before)
           await HostSessionMcpRuntime.dispose(unrelated.id)
         },
       })
-      expect(closed.get(HostSessionMcpRuntime.browserOwnerIdentity(unrelated.id))).toBe(1)
+      expect(closed.get(ownerID(unrelated.id, "alpha_mcp"))).toBe(1)
     } finally {
-      browser.mockRestore()
+      inspect.mockRestore()
       createOwner.mockRestore()
     }
   }, 60_000)

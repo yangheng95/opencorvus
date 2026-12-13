@@ -20,8 +20,7 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 import { textSHA256 } from "@/expert-squad/projection-hash"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
-import { createComputerRuntimeConnectionOwner } from "@/mcp/computer/runtime-owner"
-import { computerRuntimeScopeIdentity } from "@/mcp/computer/runtime-scope"
+import { MCP } from "@/mcp"
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
 import { PermissionAuthority } from "@/permission/authority"
 import { coordinationHandoffPrompt } from "@/prompt/fragments/coordination-handoff"
@@ -111,13 +110,7 @@ export async function reconstructProjectedPermissionRuntime(
     )
   }
   const contextToolFactory = createAgentContextToolFactory(input.session.directory)
-  const owner = createComputerRuntimeConnectionOwner(
-    computerRuntimeScopeIdentity({
-      ownerKind: "worker",
-      taskID: payload.lifecycle.taskID,
-      sessionID: input.session.id,
-    }),
-  )
+  const owner = MCP.createScopedConnectionOwner(`worker:${payload.lifecycle.taskID}:${input.session.id}`)
   try {
     const stageBindings = deriveDispatchStageOccurrenceBindingsFromPayload(payload)
     if (stageBindings.length !== 1) {
@@ -315,9 +308,7 @@ async function reconstructProjectedSchedulerPermissionRuntime(
       "The projected scheduler model changed after restart",
     )
   }
-  const owner = createComputerRuntimeConnectionOwner(
-    computerRuntimeScopeIdentity({ ownerKind: "orchestrator", taskID, sessionID: input.session.id }),
-  )
+  const owner = MCP.createScopedConnectionOwner(`orchestrator:${taskID}:${input.session.id}`)
   try {
     const projectedToolIDs = PromptProfileResolver.schedulerRuntimeToolIDs(schedulerCapability)
     if (!PromptProfileResolver.activeProjectedSchedulerToolIDs(schedulerCapability).includes(input.request.toolName)) {

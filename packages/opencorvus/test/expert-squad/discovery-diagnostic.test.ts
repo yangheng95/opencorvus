@@ -131,25 +131,80 @@ test("real project HTTP bootstrap serves VCS and skill mounts alongside an inval
 
 test("serves catalog inspection and skill assignment while a required project MCP connection is disabled", async () => {
   await using project = await memoryProject()
+  const squadDir = path.join(ExpertSquadPackageLocations.project(project.path).packagesRoot, "local", "mcp-dependent")
+  await mkdir(path.join(squadDir, "agents", "orchestrator"), { recursive: true })
+  await mkdir(path.join(squadDir, "agents", "mcp-worker"), { recursive: true })
+  await writeFile(path.join(squadDir, "README.md"), "# MCP Dependent Squad\n")
+  await writeFile(path.join(squadDir, "selector.md"), "Use only for MCP diagnostic test.\n")
+  await writeFile(path.join(squadDir, "agents", "orchestrator", "system.md"), "Orchestrate.\n")
+  await writeFile(path.join(squadDir, "agents", "mcp-worker", "system.md"), "Work.\n")
+  await writeFile(
+    path.join(squadDir, ExpertSquadRegistry.MANIFEST),
+    JSON.stringify(
+      {
+        schema_version: 2,
+        namespace: "local",
+        id: "mcp-dependent",
+        label: "MCP Dependent",
+        version: "2026.12.13.1",
+        product_pillars: ["code"],
+        readme: "README.md",
+        selector: {
+          summary: "Requires an external project MCP server.",
+          selection_guidance: "Use only in diagnostic test.",
+          instructions: "selector.md",
+        },
+        capability_sets: {},
+        capability_projection: {
+          scheduler: {
+            base_role: "orchestrator",
+            prompt: "agents/orchestrator/system.md",
+            capability_refs: [
+              "capability:capability_set:platform:tool-registry:orchestrator-base",
+              "capability:capability_set:platform:tool-registry:scheduler-transport",
+            ],
+          },
+          agents: {
+            "mcp-worker": {
+              label: "MCP Worker",
+              description: "Uses external sample_ext MCP server.",
+              base_role: "build",
+              prompt: "agents/mcp-worker/system.md",
+              capability_refs: [
+                "capability:capability_set:platform:tool-registry:build-base",
+                "capability:mcp_tool:project:default-mcp-registry:default%2Fmcp%2Fsample_ext%2Ftool%2Fping",
+              ],
+            },
+          },
+        },
+      },
+      null,
+      2,
+    ),
+  )
+  await ExpertSquadRegistry.invalidateAvailable()
   const session = await Instance.provide({
     directory: project.path,
     async fn() {
-      await Config.updateProjectPatch({ mcp: { browser: { enabled: false } } })
-      return Session.create({ kind: "assistant", title: "Disabled Browser settings" })
+      await Config.updateProjectPatch({
+        prompt_profile: { active: "mcp-dependent" },
+        mcp: { sample_ext: { enabled: false } },
+      })
+      return Session.create({ kind: "assistant", title: "Disabled MCP settings" })
     },
   })
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: Server.App().fetch, idleTimeout: 0 })
   const origin = `http://${server.hostname}:${server.port}`
   const headers = { "x-opencorvus-directory": project.path, "Content-Type": "application/json" }
-  const agentID = "dynamic-builder"
+  const agentID = "mcp-worker"
   const skillRef = "default/skill/grill-me"
   try {
     const catalog = await fetch(`${origin}/expert-squad/catalog?sessionID=${session.id}`, { headers })
     expect(catalog.status).toBe(200)
     expect(await catalog.json()).toMatchObject({
-      active: { effective: "dynamic" },
+      active: { effective: "mcp-dependent" },
       scope: { kind: "session", sessionID: session.id },
-      disabled_default_mcp_servers: ["browser"],
+      disabled_default_mcp_servers: ["sample_ext"],
       active_agent_projection: {
         agents: expect.arrayContaining([expect.objectContaining({ agent_id: agentID })]),
       },
@@ -159,17 +214,17 @@ test("serves catalog inspection and skill assignment while a required project MC
       method: "PATCH",
       headers,
       body: JSON.stringify({
-        scope: "project", expertSquadID: "dynamic", agentID, defaultSkillRef: skillRef, override: true,
+        scope: "project", expertSquadID: "mcp-dependent", agentID, defaultSkillRef: skillRef, override: true,
       }),
     })
     expect(mount.status).toBe(200)
-    expect(await mount.json()).toMatchObject({ scope: "project", disabled_default_mcp_servers: ["browser"] })
+    expect(await mount.json()).toMatchObject({ scope: "project", disabled_default_mcp_servers: ["sample_ext"] })
 
     const persisted = await fetch(`${origin}/skill/mounts?sessionID=${session.id}`, { headers })
     expect(persisted.status).toBe(200)
     expect(await persisted.json()).toMatchObject({
       scope: "session",
-      disabled_default_mcp_servers: ["browser"],
+      disabled_default_mcp_servers: ["sample_ext"],
       matrix: expect.arrayContaining([expect.objectContaining({
         agent_id: agentID,
         grants: expect.arrayContaining([expect.objectContaining({
@@ -181,13 +236,14 @@ test("serves catalog inspection and skill assignment while a required project MC
     await Instance.provide({
       directory: project.path,
       async fn() {
-        await expect(PromptProfileResolver.resolveSchedulerTurnProjection({
-          projectDirectory: project.path, config: await Config.get(),
-        })).rejects.toThrow("Active expert squad projects default MCP server default/mcp/browser, which configuration has disabled.")
+        await expect(PromptProfileResolver.resolveWorkerTurnProjection({
+          projectDirectory: project.path, config: await Config.get(), agentID,
+        })).rejects.toThrow("Active expert squad projects default MCP server default/mcp/sample_ext, which configuration has disabled.")
       },
     })
   } finally {
     server.stop(true)
     await Instance.disposeAll()
+    await ExpertSquadRegistry.invalidateAvailable()
   }
 }, 60_000)

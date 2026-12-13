@@ -18,8 +18,6 @@ import { Plugin } from "@/plugin"
 import { ToolRegistry } from "@/tool/registry"
 import { MCP } from "@/mcp"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
-import { browserMcpPermissionKeyOf } from "@/mcp/browser/permission-plan"
-import { computerMcpPermissionKeyOf } from "@/mcp/computer/permission-plan"
 import { mcpToolProviderKind } from "@/mcp/provider-kind"
 import type { SessionProcessor } from "@/session/processor"
 import { MissionSkillTool, SkillTool } from "@/tool/skill"
@@ -384,8 +382,6 @@ function wrapExtraTool(
   const original = raw as AITool & { execute?: (...args: any[]) => any }
   if (!original.execute) return raw
   const execute = original.execute
-  const browserPermissionKey = browserMcpPermissionKeyOf(raw)
-  const computerPermissionKey = computerMcpPermissionKeyOf(raw)
   const mcpAuthorityBinding = MCP.toolAuthorityBinding(raw as object)
   const assertExactMcpCurrent = MCP.exactToolAssertion(raw as object)
   const stageMaterializerBinding = stageToolMaterializerBindingOf(raw as object)
@@ -408,8 +404,6 @@ function wrapExtraTool(
   if (nativeTaskBinding) {
     if (
       !runtimeContract ||
-      browserPermissionKey ||
-      computerPermissionKey ||
       mcpAuthorityBinding ||
       ctx.mcpAppLifecycle ||
       projectedBinding ||
@@ -428,8 +422,6 @@ function wrapExtraTool(
     }
   }
   if (
-    !browserPermissionKey &&
-    !computerPermissionKey &&
     !mcpAuthorityBinding &&
     !projectedBinding &&
     !nativeTaskBinding &&
@@ -457,8 +449,6 @@ function wrapExtraTool(
     }
   }
   if (
-    !browserPermissionKey &&
-    !computerPermissionKey &&
     !mcpAuthorityBinding &&
     !projectedBinding &&
     !stageMaterializerBinding &&
@@ -494,17 +484,13 @@ function wrapExtraTool(
         toolCallID,
         toolPartID: toolPart.id,
         providerName: name,
-        providerKind: browserPermissionKey
-          ? ("browser" as const)
-          : computerPermissionKey
-            ? ("computer" as const)
-            : ctx.mcpAppLifecycle
-              ? ("mcp_app" as const)
-              : nativeTaskBinding
-                ? nativeTaskBinding.providerKind
-                : internalStageBinding
-                  ? ("internal" as const)
-                  : ("projected" as const),
+        providerKind: ctx.mcpAppLifecycle
+          ? ("mcp_app" as const)
+          : nativeTaskBinding
+            ? nativeTaskBinding.providerKind
+            : internalStageBinding
+              ? ("internal" as const)
+              : ("projected" as const),
         providerID:
           mcpAuthorityBinding?.serverID ??
           stageMaterializerBinding?.id ??

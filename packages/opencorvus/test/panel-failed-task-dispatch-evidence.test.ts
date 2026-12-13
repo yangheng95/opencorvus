@@ -14,7 +14,6 @@ import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
 import { panelLeafToolID } from "@/panel/action-ids"
 import { Instance } from "@/project/instance"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
 import { Session } from "@/session"
 import { Database } from "@/storage/db"
 import { PartTable, ToolPartRequestTable, ToolPartOutcomeTable } from "@/session/session.sql"
@@ -40,7 +39,6 @@ test("Mission reads a failed child Task's settled worker report and causal Tool 
     fn: async () => {
       const config = Config.Info.parse({
         prompt_profile: { active: "base" },
-        mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
       })
       const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
         projectDirectory: project.path,

@@ -11,7 +11,8 @@ const sourcePrefix = "packages/opencorvus/src/"
 const retainedComponentBudgets = [] as const
 const cleanImportEntrypoints = [
   "packages/opencorvus/src/project/implicit-project.ts",
-  "packages/opencorvus/src/mcp/browser/builtin.ts",
+  "packages/opencorvus/src/browser-use/extension.ts",
+  "packages/opencorvus/src/computer-use/extension.ts",
   "packages/opencorvus/src/runtime/agent-loop.ts",
   "packages/opencorvus/src/runtime/subagent-runtime.ts",
   "packages/opencorvus/src/runtime/extension-host.ts",

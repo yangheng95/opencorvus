@@ -22,14 +22,12 @@ import { persistEstablishedTask } from "./fixture/engine-task"
 import { recordTestDispatchLineage } from "./fixture/dispatch-lineage"
 import { recordTestAcceptedWorkerTurn } from "./fixture/settled-worker-report"
 import { childProcessIdentity } from "./fixture/process-liveness"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
 
 afterEach(resetMemoryDatabase)
 
 async function establishWorker() {
   const config = Config.Info.parse({
     prompt_profile: { active: "base" },
-    mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
   })
   const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
     projectDirectory: Instance.directory,

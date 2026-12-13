@@ -10,7 +10,6 @@ import { selectedWorkflowBinding } from "../src/engine/workflow-binding"
 import { prepareTaskProcessBinding } from "../src/engine/task-execution-capsule-binding"
 import { PromptProfileResolver } from "../src/expert-squad/prompt-profile-resolver"
 import { Identifier } from "../src/id/id"
-import { BrowserMCPBuiltin } from "../src/mcp/browser/builtin"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { persistEstablishedTask as persistTask } from "./fixture/engine-task"
@@ -29,7 +28,6 @@ describe("dispatch occurrence recovery authority", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "base" },
-          mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
         })
         const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
           projectDirectory: project.path,

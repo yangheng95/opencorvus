@@ -68,8 +68,6 @@ export const McpCommand = cmd({
   describe: "manage MCP (Model Context Protocol) servers",
   builder: (yargs) =>
     yargs
-      .command(McpBrowserCommand)
-      .command(McpComputerCommand)
       .command(McpAddCommand)
       .command(McpListCommand)
       .command(McpAuthCommand)
@@ -77,28 +75,6 @@ export const McpCommand = cmd({
       .command(McpDebugCommand)
       .demandCommand(),
   async handler() {},
-})
-
-const McpBrowserCommand = cmd({
-  command: "browser",
-  describe: false,
-  async handler() {
-    const { BrowserMCPNodeLauncher } = await import("../../mcp/browser/node-launcher")
-    if (process.env.MCP_TRANSPORT === "http") {
-      await BrowserMCPNodeLauncher.serveHttp()
-      return
-    }
-    await BrowserMCPNodeLauncher.serveHostStdio()
-  },
-})
-
-const McpComputerCommand = cmd({
-  command: "computer",
-  describe: false,
-  async handler() {
-    const { ComputerMCP } = await import("../../mcp/computer")
-    await ComputerMCP.serveStdio()
-  },
 })
 
 const McpListCommand = cmd({

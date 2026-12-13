@@ -1,5 +1,8 @@
 import type { Tool } from "./tool"
 import { Flag } from "@/flag/flag"
+import { resolveRuntimeProfile } from "@/runtime/extension-host"
+import { BROWSER_USE_TOOL_ID_SET } from "@/browser-use/protocol"
+import { COMPUTER_USE_TOOL_ID_SET } from "@/computer-use/protocol"
 import { requireControlPlaneToolLoaders } from "./control-plane-tool-provider"
 import { isSkillFamilyToolID } from "./skill"
 
@@ -12,6 +15,12 @@ export function builtInToolProviderState(
   _environment: BuiltInToolProviderEnvironment,
 ): BuiltInToolProviderState {
   if (isSkillFamilyToolID(toolID)) return "deferred"
+  if (BROWSER_USE_TOOL_ID_SET.has(toolID)) {
+    return resolveRuntimeProfile().features.browserUse ? "available" : "unavailable"
+  }
+  if (COMPUTER_USE_TOOL_ID_SET.has(toolID)) {
+    return resolveRuntimeProfile().features.computerUse ? "available" : "unavailable"
+  }
   if (toolID === "question") {
     return ["app", "cli", "desktop"].includes(Flag.OPENCORVUS_CLIENT) || Flag.OPENCORVUS_ENABLE_QUESTION_TOOL
       ? "available"

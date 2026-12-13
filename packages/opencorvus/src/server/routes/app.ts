@@ -48,6 +48,7 @@ import { MailboxRoutes } from "./mailbox"
 import { BrowserPreviewRoutes } from "./browser-preview"
 import { InteractiveArtifactRoutes } from "./interactive-artifact"
 import { PluginRoutes } from "./plugin"
+import { BrowserRoutes } from "./browser"
 import { ComputerRoutes } from "./computer"
 import { QuickNoteRoutes } from "@/quicknote/routes"
 import {
@@ -175,6 +176,7 @@ export function AppRoutes() {
     .route("/skill", SkillRoutes())
     .route("/mission-skill", MissionSkillRoutes())
     .route("/expert-squad", ExpertSquadRoutes())
+    .route("/browser", BrowserRoutes())
     .route("/computer", ComputerRoutes())
     .route("/chat", ConversationCapabilityRoutes("chat"))
     .route("/work", ConversationCapabilityRoutes("work"))

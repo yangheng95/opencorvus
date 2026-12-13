@@ -31,6 +31,8 @@ import { WebFetchTool } from "./webfetch"
 import { WebSearchTool } from "./websearch"
 import { WorkArtifactInspectTool } from "./work-artifact"
 import { WriteTool } from "./write"
+import { BrowserObserveTool } from "@/browser-use/tools"
+import { ComputerDiscoverTool, ComputerObserveTool } from "@/computer-use/tools"
 
 import {
   MAX_RPC_CALLS,
@@ -76,6 +78,9 @@ const PTC_ALLOWED_TOOLS = {
   artifact_read: ArtifactReadTool,
   work_artifact_inspect: WorkArtifactInspectTool,
   get_continuous_goal: GetContinuousGoalTool,
+  browser_observe: BrowserObserveTool,
+  computer_discover: ComputerDiscoverTool,
+  computer_observe: ComputerObserveTool,
   apply_patch: ApplyPatchTool,
   edit: EditTool,
   write: WriteTool,

@@ -393,11 +393,21 @@ OpenAPI marks project-scoped operations with a `directory` query parameter. Thes
 |---|---|---|---|
 | POST | `/api/v1/notes` | Create QuickNote Errors: `BadRequestError`. | `quicknote.create` |
 
+### Browser
+
+| Method | Path | Summary | operationId |
+|---|---|---|---|
+| GET | `/browser/sessions` | List active native Browser Use sessions for a conversation Errors: `BadRequestError`, `UnknownError`. | `browser.sessions` |
+| POST | `/browser/{browserSessionID}/return` | Return a Browser Use session to agent control Errors: `BadRequestError`, `UnknownError`. | `browser.return` |
+| GET | `/browser/{browserSessionID}/stream` | Stream live CDP screencast frames for a Browser Use session over SSE Errors: `BadRequestError`, `UnknownError`. | `browser.stream` |
+| POST | `/browser/{browserSessionID}/takeover` | Take over a Browser Use session for human co-browsing Errors: `BadRequestError`, `UnknownError`. | `browser.takeover` |
+
 ### Computer
 
 | Method | Path | Summary | operationId |
 |---|---|---|---|
-| POST | `/computer/return` | Return the current desktop to Agent automation Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `UnknownError`. | `computer.return` |
+| GET | `/computer/health` | Inspect native Computer Use driver health and OS permissions Errors: `BadRequestError`, `UnknownError`. | `computer.health` |
+| POST | `/computer/return` | Return desktop control to Agent automation Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `UnknownError`. | `computer.return` |
 | POST | `/computer/status` | Get Computer desktop ownership Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `UnknownError`. | `computer.status` |
 | POST | `/computer/takeover` | Take over the current desktop Body: `computerID`, `displayID`, `sessionID`; Errors: `BadRequestError`, `UnknownError`. | `computer.takeover` |
 

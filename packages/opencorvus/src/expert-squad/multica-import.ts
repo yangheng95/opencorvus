@@ -10,7 +10,7 @@ import { ExpertSquadRegistry } from "./registry"
 import { ExpertSquadIDSchema } from "./id"
 import { ExpertSquadVersionSchema, expertSquadVersionForTimestamp } from "./version"
 import { MCP } from "../mcp"
-import { BrowserMCPBuiltin } from "../mcp/browser/builtin"
+import { BROWSER_USE_TOOL_IDS } from "../browser-use/protocol"
 import { Global } from "../global"
 import { PlatformCapabilitySetRegistry } from "../agent/platform-capability-sets"
 import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
@@ -298,7 +298,7 @@ const MulticaPreviewMcpReplacementSchema = z
     agentID: UUID,
     sourceName: z.string().min(1),
     target: MulticaMcpReplacementTargetSchema,
-    targetToolRefs: z.array(z.string().regex(/^default\/mcp\/browser\/tool\/[a-z0-9_-]+$/)),
+    targetToolRefs: z.array(z.string().regex(/^browser_[a-z0-9_]+$/)),
   })
   .strict()
 
@@ -773,7 +773,7 @@ function browserMcpReplacement(agentID: string, sourceName: string) {
     agentID,
     sourceName,
     target: "opencorvus-browser",
-    targetToolRefs: [...BrowserMCPBuiltin.ImportableToolRefs],
+    targetToolRefs: [...BROWSER_USE_TOOL_IDS],
   })
 }
 
@@ -1203,7 +1203,7 @@ function packageFiles(
   const approvedMcpReplacements = preview.mcpReplacements
     .map((replacement) => {
       const agent = agentByID.get(replacement.agentID)
-      return `- Agent \`${replacement.agentID}\` (${agent?.name ?? "unknown"}), source server \`${replacement.sourceName}\` \u2192 OpenCorvus Browser MCP (${replacement.targetToolRefs.length} projected tools)`
+      return `- Agent \`${replacement.agentID}\` (${agent?.name ?? "unknown"}), source server \`${replacement.sourceName}\` \u2192 OpenCorvus Native Browser Use (${replacement.targetToolRefs.length} projected tools)`
     })
     .join("\n")
   const approvedMcpOmissions = preview.mcpOmissions
@@ -1252,7 +1252,7 @@ function packageFiles(
       .filter((server) => server.agentID === agent.id)
       .map((server) => `${preview.targetID}/${agentID}/${server.targetServerID}`)
       .sort()
-    const defaultMcpToolRefs = [
+    const nativeBrowserToolIDs = [
       ...new Set(
         preview.mcpReplacements
           .filter((replacement) => replacement.agentID === agent.id)
@@ -1275,12 +1275,12 @@ function packageFiles(
         ...mcpServerRefs.map((localRef) =>
           capabilityRef({ kind: "mcp_server", source: "package", owner_ref: preview.targetID, local_ref: localRef }),
         ),
-        ...defaultMcpToolRefs.map((localRef) =>
+        ...nativeBrowserToolIDs.map((toolID) =>
           capabilityRef({
-            kind: "mcp_tool",
-            source: "project",
-            owner_ref: "default-mcp-registry",
-            local_ref: localRef,
+            kind: "tool",
+            source: "platform",
+            owner_ref: "tool-registry",
+            local_ref: toolID,
           }),
         ),
       ]),

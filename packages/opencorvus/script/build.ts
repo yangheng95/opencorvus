@@ -232,14 +232,14 @@ async function buildWindowsSupervisorHelper() {
 async function buildBrowserMcpNodeBundle(outdir: string) {
   await fs.promises.mkdir(outdir, { recursive: true })
   const result = await buildArtifactBrowserMcpNodeBundle({
-    entrypoint: "./src/mcp/browser/entry.ts",
+    entrypoint: "./src/browser-use/worker-entry.ts",
     outdir,
   })
   if (!result.success) {
     const detail = result.logs.map((item) => item.message).join("; ")
-    throw new Error(`Failed to build Browser MCP node bundle: ${detail}`)
+    throw new Error(`Failed to build Browser runtime worker node bundle: ${detail}`)
   }
-  await fs.promises.rename(path.join(outdir, "entry.js"), path.join(outdir, "browser.mjs"))
+  await fs.promises.rename(path.join(outdir, "worker-entry.js"), path.join(outdir, "browser.mjs"))
 }
 
 async function copyBrowserMcpNodeRuntime(item: Target, outdir: string) {

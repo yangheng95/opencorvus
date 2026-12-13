@@ -7,7 +7,7 @@ import {
 import { taskBrowserPreviewTarget } from "@/browser-preview/target"
 import { readBrowserPreviewEvidenceByID, findBrowserPreviewTargetByID } from "@/browser-preview/persist"
 import { browserPreviewTaskEvidenceRoot } from "@/browser-preview/task-evidence-root"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
+import { BROWSER_USE_SCREENSHOT_TOOL_IDS } from "@/browser-use/protocol"
 import { requireTask } from "@/engine/store"
 import type { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -44,9 +44,15 @@ export function resolveBrowserInteractionScreenshot(input: {
     throw new Error(`Browser interaction source tool part is not completed in this Session: ${input.sourceToolPartID}`)
   }
   const metadata = part.state.metadata
-  const toolRef = typeof metadata.default_mcp_tool_ref === "string" ? metadata.default_mcp_tool_ref : ""
-  if (!BrowserMCPBuiltin.ScreenshotEvidenceToolRefs.includes(toolRef)) {
-    throw new Error(`Tool part ${part.id} is not a canonical Browser MCP screenshot producer.`)
+  const nativeTool = part.tool
+  const isNativeBrowserProducer = (BROWSER_USE_SCREENSHOT_TOOL_IDS as readonly string[]).includes(nativeTool)
+  const toolRef = isNativeBrowserProducer
+    ? `capability:tool:platform:tool-registry:${nativeTool}`
+    : typeof metadata.default_mcp_tool_ref === "string"
+      ? metadata.default_mcp_tool_ref
+      : ""
+  if (!isNativeBrowserProducer) {
+    throw new Error(`Tool part ${part.id} is not a canonical Browser Use screenshot producer.`)
   }
   const browser = metadata.browser
   const sourceUrl =

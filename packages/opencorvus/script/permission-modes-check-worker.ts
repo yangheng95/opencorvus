@@ -21,8 +21,6 @@ import { handleMcpAppHostRequest } from "@/interactive-artifact/mcp-app-host"
 import { MessageStore } from "@/session/message-store"
 import { SessionPrompt } from "@/session/prompt"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
-import { ComputerMCPBuiltin } from "@/mcp/computer/builtin"
-import { ComputerHostRuntime } from "@/mcp/computer/host-runtime"
 import { MCP } from "@/mcp"
 import { RuntimeCapabilityCatalog } from "@/tool/capability-runtime-catalog"
 import { ToolRegistry } from "@/tool/registry"
@@ -640,8 +638,6 @@ async function main() {
       directory: projectDirectory,
       init: InstanceBootstrap,
       fn: async () => {
-        const computerRuntimeScope = `permission-check:${Instance.project.id}`
-        const computerAdapter = ComputerHostRuntime.adapter({ runtimeScope: computerRuntimeScope })
         await Config.updateProjectPatch({
           permission_mode: "full_access",
           model: "permission-check-provider/permission-check-model",
@@ -673,7 +669,6 @@ async function main() {
               enabled: true,
               timeout: 10_000,
             },
-            [ComputerMCPBuiltin.ServerName]: ComputerMCPBuiltin.localConfig({ hostAdapter: computerAdapter }),
           },
         })
 
@@ -729,8 +724,8 @@ async function main() {
 
         const mcpRun = await resolveSessionTools("Permission checker real MCP", [
           "permission_check_mcp_controlled_echo",
-          "computer_session_destroy",
-          "browser_session_status",
+          "computer_session",
+          "browser_session",
           "schedule",
         ])
         const mcpTool = mcpRun.tools.permission_check_mcp_controlled_echo
@@ -764,32 +759,44 @@ async function main() {
           }),
           "controlled MCP App",
         )
-        const computerDestroyTool = mcpRun.tools.computer_session_destroy
-        if (!computerDestroyTool) throw new Error("SessionLoop did not project the built-in Computer MCP Tool")
-        const computerResult = await allowPendingExecution(
-          mcpRun.session.id,
-          executeTool(
-            computerDestroyTool,
-            { computer_id: "permission-check-missing-computer" },
-            "call_permission_check_computer",
-            mcpRun.abort,
-            mcpRun.processor,
-          ),
-          "Computer MCP",
-        )
-        const browserStatusTool = mcpRun.tools.browser_session_status
-        if (!browserStatusTool) throw new Error("SessionLoop did not project the Browser MCP status Tool")
-        const browserStatus = await allowPendingExecution(
-          mcpRun.session.id,
-          executeTool(
-            browserStatusTool,
-            { sessionId: "permission-check-missing-session" },
-            "call_permission_check_browser_status",
-            mcpRun.abort,
-            mcpRun.processor,
-          ),
-          "Browser MCP",
-        )
+        const computerSessionTool = mcpRun.tools.computer_session
+        if (!computerSessionTool) throw new Error("SessionLoop did not project the built-in computer_session Tool")
+        let computerError = ""
+        try {
+          await allowPendingExecution(
+            mcpRun.session.id,
+            executeTool(
+              computerSessionTool,
+              { action: "destroy", session_id: "permission-check-missing-computer" },
+              "call_permission_check_computer",
+              mcpRun.abort,
+              mcpRun.processor,
+            ),
+            "Computer Use",
+          )
+        } catch (error) {
+          computerError = error instanceof Error ? error.message : String(error)
+        }
+        const computerResult = { error: computerError }
+        const browserSessionTool = mcpRun.tools.browser_session
+        if (!browserSessionTool) throw new Error("SessionLoop did not project the built-in browser_session Tool")
+        let browserError = ""
+        try {
+          await allowPendingExecution(
+            mcpRun.session.id,
+            executeTool(
+              browserSessionTool,
+              { action: "close", session_id: "permission-check-missing-session" },
+              "call_permission_check_browser_close",
+              mcpRun.abort,
+              mcpRun.processor,
+            ),
+            "Browser Use",
+          )
+        } catch (error) {
+          browserError = error instanceof Error ? error.message : String(error)
+        }
+        const browserStatus = { error: browserError }
         const scheduleTool = mcpRun.tools.schedule
         if (!scheduleTool) throw new Error("SessionLoop did not project the schedule Tool")
         // The target must be idle before another session asks the scheduler to
@@ -921,6 +928,7 @@ async function main() {
           modes: history.map((row) => row.mode),
           actors: history.map((row) => row.actor_id),
           providers: history.map((row) => row.provider_kind),
+          toolNames: history.map((row) => row.tool_name),
           decisions: history.filter((row) => row.decision_scope).map((row) => row.decision_scope),
         }
         markActivity("matrix:return-evidence")
@@ -980,7 +988,7 @@ async function main() {
       evidence.askFile !== "approved" ||
       !JSON.stringify(evidence.mcpResult).includes("controlled") ||
       !JSON.stringify(evidence.mcpAppResult).includes("controlled-mcp-app") ||
-      !JSON.stringify(evidence.computer).includes("COMPUTER_SESSION_NOT_FOUND") ||
+      !JSON.stringify(evidence.computer).includes("not found") ||
       !JSON.stringify(evidence.browserStatus).includes("permission-check-missing-session") ||
       !JSON.stringify(evidence.schedule).includes("Permission checker future schedule") ||
       !evidence.plugin.some((entry: any) => entry.phase === "before" && entry.tool === "write") ||
@@ -988,8 +996,8 @@ async function main() {
       evidence.pending !== 1 ||
       !evidence.providers.includes("mcp") ||
       !evidence.providers.includes("mcp_app") ||
-      !evidence.providers.includes("browser") ||
-      !evidence.providers.includes("computer")
+      !evidence.toolNames.includes("browser_session") ||
+      !evidence.toolNames.includes("computer_session")
     ) {
       throw new Error(`Permission checker result mismatch: ${JSON.stringify(evidence)}`)
     }

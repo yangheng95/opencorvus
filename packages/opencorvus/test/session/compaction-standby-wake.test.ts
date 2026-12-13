@@ -11,7 +11,6 @@ import { acquireControlLease, releaseControlLease, currentControlLease } from "@
 import { Config } from "@/config/config"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { MCP } from "@/mcp"
-import { computerRuntimeScopeIdentity } from "@/mcp/computer/runtime-scope"
 import { createRuntimeToolOwner } from "@/session/runtime-tool-owner"
 import { testRuntimeToolFactories } from "../fixture/runtime-tool-owner"
 import { createExactOrchestratorTool } from "@/orchestrator/tools"
@@ -73,9 +72,7 @@ test("the registered standby boundary resumes a newly armed staged wake", async 
           }),
         ]),
       )
-      const mcp = MCP.createScopedConnectionOwner(
-        computerRuntimeScopeIdentity({ ownerKind: "orchestrator", taskID, sessionID: session.id }),
-      )
+      const mcp = MCP.createScopedConnectionOwner(`orchestrator:${taskID}:${session.id}`)
       const contract = SessionRuntimeContractStore.set(
         session.id,
         {

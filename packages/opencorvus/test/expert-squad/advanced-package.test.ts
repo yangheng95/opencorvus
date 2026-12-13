@@ -6,7 +6,6 @@ import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-run
 import { Config } from "../../src/config/config"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
-import { BrowserMCPBuiltin } from "../../src/mcp/browser/builtin"
 import { Instance } from "../../src/project/instance"
 import { SkillManager } from "../../src/skill/manager"
 import { SkillMount } from "../../src/skill/mounts"
@@ -545,7 +544,7 @@ describe("built-in interface review workflow authority", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "base" },
-          mcp: { browser: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const projection = await PromptProfileResolver.resolveWorkerTurnProjection({
           projectDirectory: project.path,
@@ -581,7 +580,7 @@ describe("built-in interface review workflow authority", () => {
       fn: async () => {
         const config = Config.Info.parse({
           prompt_profile: { active: "advanced" },
-          mcp: { browser: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const turn = await PromptProfileResolver.resolveWorkerTurnProjection({
           projectDirectory: project.path,
@@ -736,7 +735,7 @@ describe("built-in interface review workflow authority", () => {
         const baseConfig = Config.Info.parse({
           ...(await Config.get()),
           prompt_profile: { active: "base" },
-          mcp: { browser: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const baseSkillProjection = await PromptProfileResolver.resolveSkillProjection({
           projectDirectory: project.path,
@@ -833,7 +832,7 @@ describe("built-in interface review workflow authority", () => {
         const effectiveConfig = Config.Info.parse({
           ...(await Config.get()),
           prompt_profile: { active: "advanced" },
-          mcp: { browser: BrowserMCPBuiltin.localConfig() },
+          mcp: {},
         })
         const skillProjection = await PromptProfileResolver.resolveSkillProjection({
           projectDirectory: project.path,

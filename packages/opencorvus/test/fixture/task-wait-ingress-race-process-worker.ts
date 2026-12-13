@@ -11,7 +11,6 @@ import {
 import { listTaskWaits } from "@/engine/task-wait"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
 import { currentOrchestratorControlMessage } from "@/orchestrator/agent"
 import { Instance } from "@/project/instance"
 import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
@@ -49,7 +48,6 @@ const providerID = "task-wait-race-provider"
 const config = Config.Info.parse({
   model: `${providerID}/${modelID}`,
   prompt_profile: { active: "base" },
-  mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
   provider: {
     [providerID]: {
       name: "Task wait race Provider",

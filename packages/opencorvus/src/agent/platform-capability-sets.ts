@@ -2,6 +2,8 @@ import { AgentToolPool } from "./tool-pool-contract"
 import { RuntimeTemplateID, type RuntimeTemplateID as RuntimeTemplateIDValue } from "./runtime-template-id"
 import type { CapabilitySetDescriptor } from "@/capability/descriptor"
 import {
+  BROWSER_USE_TOOL_IDS,
+  COMPUTER_USE_TOOL_IDS,
   TASK_ARTIFACT_SCHEDULER_TOOL_IDS,
   TASK_ARTIFACT_TOOL_IDS,
   TASK_PARTICIPANT_EVIDENCE_TOOL_IDS,
@@ -13,6 +15,8 @@ const OWNER_REF = "tool-registry"
 const ORCHESTRATOR_BASE = "orchestrator-base"
 const SCHEDULER_TRANSPORT = "scheduler-transport"
 const WORKER_TRANSPORT = "worker-transport"
+const BROWSER_USE_SET = "browser"
+const COMPUTER_USE_SET = "computer"
 
 function toolRef(toolID: string): CapabilityRef {
   return capabilityRef({ kind: "tool", source: "platform", owner_ref: OWNER_REF, local_ref: toolID })
@@ -78,6 +82,18 @@ const definitions = Object.freeze([
     "Platform-owned Task artifact and participant evidence transport appended to every projected worker.",
     workerTransportIDs,
   ),
+  definition(
+    BROWSER_USE_SET,
+    "Browser Use",
+    "Native OpenCorvus browser automation tools (session, ARIA snapshot observe, batched ref actions, page eval).",
+    BROWSER_USE_TOOL_IDS,
+  ),
+  definition(
+    COMPUTER_USE_SET,
+    "Computer Use",
+    "Native OpenCorvus host desktop automation tools (window-first UIA/AX discovery, observation, zoom, and background-first batched actions).",
+    COMPUTER_USE_TOOL_IDS,
+  ),
 ])
 
 const byRef = new Map(definitions.map((set) => [CapabilityRefCodec.encode(set.ref), set]))
@@ -89,6 +105,14 @@ export namespace PlatformCapabilitySetRegistry {
 
   export function transportRef(kind: "scheduler" | "worker") {
     return setRef(kind === "scheduler" ? SCHEDULER_TRANSPORT : WORKER_TRANSPORT)
+  }
+
+  export function browserRef() {
+    return setRef(BROWSER_USE_SET)
+  }
+
+  export function computerRef() {
+    return setRef(COMPUTER_USE_SET)
   }
 
   export function all(): readonly CapabilitySetDescriptor[] {

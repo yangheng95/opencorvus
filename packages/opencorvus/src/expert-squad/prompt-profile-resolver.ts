@@ -28,10 +28,6 @@ import { Truncate } from "@/tool/truncation"
 import { projectedMcpToolMetadata } from "@/tool/projected-task-tool-runtime-binding"
 import { MCP } from "@/mcp"
 import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
-import { bindBrowserMcpPermissionKey, browserMcpToolKey } from "@/mcp/browser/permission-plan"
-import { ComputerMCPBuiltin } from "@/mcp/computer/builtin"
-import { ComputerHostRuntime } from "@/mcp/computer/host-runtime"
-import { bindComputerMcpPermissionKey, computerMcpToolKey } from "@/mcp/computer/permission-plan"
 import { withTaskScopedPluginToolHost } from "@/tool/plugin-tool-host"
 import { SkillReadDiagnostics } from "@/skill/read-diagnostics"
 import { assertSkillProjectionExecutable } from "@/skill/eligibility"
@@ -1144,10 +1140,6 @@ export namespace PromptProfileResolver {
         disabled.add(serverName)
         continue
       }
-      if (serverName === ComputerMCPBuiltin.ServerName) {
-        servers.set(serverName, ComputerMCPBuiltin.requireEnabledConfiguredDeclaration(server))
-        continue
-      }
       if (!("type" in server)) {
         throw new Error(
           `Active expert squad projects default MCP server default/mcp/${serverName}, which configuration has disabled.`,
@@ -2104,17 +2096,7 @@ export namespace PromptProfileResolver {
     globalMcpTimeout?: number
   }) {
     const { serverName, toolName } = defaultMcpToolPartsFromRef(input.ref)
-    const configuredMcp = input.mcpServers[serverName]
-    const mcp =
-      serverName === ComputerMCPBuiltin.ServerName && configuredMcp?.type === "local"
-        ? ComputerMCPBuiltin.withRuntimeScope(
-            configuredMcp,
-            input.connectionOwner.id,
-            ComputerHostRuntime.adapter({
-              runtimeScope: input.connectionOwner.id,
-            }),
-          )
-        : configuredMcp
+    const mcp = input.mcpServers[serverName]
     if (!mcp) throw new Error(`Active expert squad projects missing default MCP server default/mcp/${serverName}.`)
     const rawTool = await MCP.exactScopedTool({
       key: input.providerName,
@@ -2167,10 +2149,6 @@ export namespace PromptProfileResolver {
       },
     }
     MCP.copyAppToolBinding(rawTool as object, runtimeTool)
-    const permissionKey = browserMcpToolKey(serverName, toolName)
-    if (permissionKey) bindBrowserMcpPermissionKey(runtimeTool, permissionKey)
-    const computerPermissionKey = computerMcpToolKey(serverName, toolName)
-    if (computerPermissionKey) bindComputerMcpPermissionKey(runtimeTool, computerPermissionKey)
     return bindProjectedTaskToolRuntime(runtimeTool, input.binding)
   }
 

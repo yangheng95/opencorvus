@@ -790,6 +790,14 @@ export namespace Plugin {
         },
       })
     }
+    if (host.profile.features.browserUse) {
+      const { BrowserUseExtension } = await import("@/browser-use/extension")
+      await host.register(BrowserUseExtension)
+    }
+    if (host.profile.features.computerUse) {
+      const { ComputerUseExtension } = await import("@/computer-use/extension")
+      await host.register(ComputerUseExtension)
+    }
     if (host.profile.features.eventLog) {
       await host.register({
         id: "builtin:event-log",

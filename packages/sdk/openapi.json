@@ -2098,6 +2098,60 @@
             ],
             "description": "Automatically update to the latest version. Set to true to auto-update, false to disable, or 'notify' to show update notifications"
           },
+          "browser": {
+            "additionalProperties": false,
+            "description": "Built-in native Browser Use configuration",
+            "properties": {
+              "allow_private_network": {
+                "default": false,
+                "type": "boolean"
+              },
+              "allowed_origins": {
+                "default": [],
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "blocked_origins": {
+                "default": [],
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "cdp_endpoint": {
+                "anyOf": [
+                  {
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "enabled": {
+                "default": true,
+                "type": "boolean"
+              },
+              "headless": {
+                "type": "boolean"
+              },
+              "mode": {
+                "default": "isolated",
+                "enum": [
+                  "isolated",
+                  "attached_chrome",
+                  "cdp_endpoint"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "channel": {
             "$ref": "#/components/schemas/ChannelConfig"
           },
@@ -2169,6 +2223,55 @@
                 "maximum": 1,
                 "minimum": 0.1,
                 "type": "number"
+              }
+            },
+            "type": "object"
+          },
+          "computer": {
+            "additionalProperties": false,
+            "description": "Built-in native Computer Use configuration",
+            "properties": {
+              "agent_cursor": {
+                "default": true,
+                "type": "boolean"
+              },
+              "app_allowlist": {
+                "default": [],
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "app_denylist": {
+                "default": [
+                  "1password",
+                  "bitwarden",
+                  "keepass",
+                  "keepassxc",
+                  "lastpass",
+                  "dashlane",
+                  "keychain access",
+                  "credential manager",
+                  "consent"
+                ],
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "default_capture_scope": {
+                "default": "auto",
+                "enum": [
+                  "auto",
+                  "window"
+                ],
+                "type": "string"
+              },
+              "enabled": {
+                "default": true,
+                "type": "boolean"
               }
             },
             "type": "object"
@@ -26087,6 +26190,354 @@
         ]
       }
     },
+    "/browser/sessions": {
+      "get": {
+        "operationId": "browser.sessions",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "sessions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "freshObservationRequired": {
+                            "type": "boolean"
+                          },
+                          "mode": {
+                            "type": "string"
+                          },
+                          "ownerSessionID": {
+                            "type": "string"
+                          },
+                          "ownership": {
+                            "enum": [
+                              "agent",
+                              "human"
+                            ],
+                            "type": "string"
+                          },
+                          "sessionId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "sessionId",
+                          "ownerSessionID",
+                          "ownership"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "sessions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Active browser sessions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "List active native Browser Use sessions for a conversation",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.sessions({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/browser/{browserSessionID}/return": {
+      "post": {
+        "operationId": "browser.return",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "freshObservationRequired": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "ownerSessionID": {
+                      "type": "string"
+                    },
+                    "ownership": {
+                      "enum": [
+                        "agent",
+                        "human"
+                      ],
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "ownerSessionID",
+                    "ownership"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated browser ownership"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Return a Browser Use session to agent control",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.return({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/browser/{browserSessionID}/stream": {
+      "get": {
+        "operationId": "browser.stream",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events screencast frame stream"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Stream live CDP screencast frames for a Browser Use session over SSE",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.stream({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/browser/{browserSessionID}/takeover": {
+      "post": {
+        "operationId": "browser.takeover",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "browserSessionID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "freshObservationRequired": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "ownerSessionID": {
+                      "type": "string"
+                    },
+                    "ownership": {
+                      "enum": [
+                        "agent",
+                        "human"
+                      ],
+                      "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "ownerSessionID",
+                    "ownership"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Updated browser ownership"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Take over a Browser Use session for human co-browsing",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.browser.takeover({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/channel": {
       "get": {
         "description": "Get available channel integrations, configuration status, and runtime status.",
@@ -29475,9 +29926,57 @@
         ]
       }
     },
+    "/computer/health": {
+      "get": {
+        "operationId": "computer.health",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Driver health report"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnknownError"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "summary": "Inspect native Computer Use driver health and OS permissions",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.computer.health({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/computer/return": {
       "post": {
-        "description": "Issue a new Agent run capability for the preserved desktop session. The next adapter starts without observation authority.",
+        "description": "Re-enable agent Computer control; requires a fresh observation before any input.",
         "operationId": "computer.return",
         "parameters": [
           {
@@ -29510,9 +30009,7 @@
                   }
                 },
                 "required": [
-                  "sessionID",
-                  "computerID",
-                  "displayID"
+                  "sessionID"
                 ],
                 "type": "object"
               }
@@ -29527,22 +30024,52 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
-                    "computerId": {
-                      "type": "string"
+                    "activeTarget": {
+                      "properties": {
+                        "appName": {
+                          "type": "string"
+                        },
+                        "pid": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "windowId": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "pid",
+                        "windowId",
+                        "appName",
+                        "title"
+                      ],
+                      "type": "object"
                     },
                     "desktopPreserved": {
                       "const": true,
                       "type": "boolean"
                     },
-                    "displayId": {
-                      "type": "string"
+                    "desktopUnlocked": {
+                      "type": "boolean"
                     },
                     "driverVersion": {
+                      "type": "string"
+                    },
+                    "effectiveScope": {
+                      "enum": [
+                        "window",
+                        "desktop"
+                      ],
                       "type": "string"
                     },
                     "freshObservationRequired": {
                       "const": true,
                       "type": "boolean"
+                    },
+                    "ownerSessionID": {
+                      "type": "string"
                     },
                     "ownership": {
                       "enum": [
@@ -29550,12 +30077,17 @@
                         "agent"
                       ],
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
                     }
                   },
                   "required": [
+                    "sessionId",
+                    "ownerSessionID",
                     "ownership",
-                    "computerId",
-                    "displayId",
+                    "effectiveScope",
+                    "desktopUnlocked",
                     "driverVersion"
                   ],
                   "type": "object"
@@ -29585,7 +30117,7 @@
             "description": "Internal server error"
           }
         },
-        "summary": "Return the current desktop to Agent automation",
+        "summary": "Return desktop control to Agent automation",
         "x-codeSamples": [
           {
             "lang": "js",
@@ -29596,7 +30128,7 @@
     },
     "/computer/status": {
       "post": {
-        "description": "Read the exact host-owned desktop session identity and current input owner.",
+        "description": "Read the host-owned native Computer session identity, scope, and current input owner.",
         "operationId": "computer.status",
         "parameters": [
           {
@@ -29629,9 +30161,7 @@
                   }
                 },
                 "required": [
-                  "sessionID",
-                  "computerID",
-                  "displayID"
+                  "sessionID"
                 ],
                 "type": "object"
               }
@@ -29646,22 +30176,52 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
-                    "computerId": {
-                      "type": "string"
+                    "activeTarget": {
+                      "properties": {
+                        "appName": {
+                          "type": "string"
+                        },
+                        "pid": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "windowId": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "pid",
+                        "windowId",
+                        "appName",
+                        "title"
+                      ],
+                      "type": "object"
                     },
                     "desktopPreserved": {
                       "const": true,
                       "type": "boolean"
                     },
-                    "displayId": {
-                      "type": "string"
+                    "desktopUnlocked": {
+                      "type": "boolean"
                     },
                     "driverVersion": {
+                      "type": "string"
+                    },
+                    "effectiveScope": {
+                      "enum": [
+                        "window",
+                        "desktop"
+                      ],
                       "type": "string"
                     },
                     "freshObservationRequired": {
                       "const": true,
                       "type": "boolean"
+                    },
+                    "ownerSessionID": {
+                      "type": "string"
                     },
                     "ownership": {
                       "enum": [
@@ -29669,12 +30229,17 @@
                         "agent"
                       ],
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
                     }
                   },
                   "required": [
+                    "sessionId",
+                    "ownerSessionID",
                     "ownership",
-                    "computerId",
-                    "displayId",
+                    "effectiveScope",
+                    "desktopUnlocked",
                     "driverVersion"
                   ],
                   "type": "object"
@@ -29715,7 +30280,7 @@
     },
     "/computer/takeover": {
       "post": {
-        "description": "Revoke the exact Agent run and disconnect its adapter while preserving the native desktop session for the user.",
+        "description": "Revoke the active agent Computer run while preserving desktop windows for human control.",
         "operationId": "computer.takeover",
         "parameters": [
           {
@@ -29748,9 +30313,7 @@
                   }
                 },
                 "required": [
-                  "sessionID",
-                  "computerID",
-                  "displayID"
+                  "sessionID"
                 ],
                 "type": "object"
               }
@@ -29765,22 +30328,52 @@
                 "schema": {
                   "additionalProperties": false,
                   "properties": {
-                    "computerId": {
-                      "type": "string"
+                    "activeTarget": {
+                      "properties": {
+                        "appName": {
+                          "type": "string"
+                        },
+                        "pid": {
+                          "type": "number"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "windowId": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "pid",
+                        "windowId",
+                        "appName",
+                        "title"
+                      ],
+                      "type": "object"
                     },
                     "desktopPreserved": {
                       "const": true,
                       "type": "boolean"
                     },
-                    "displayId": {
-                      "type": "string"
+                    "desktopUnlocked": {
+                      "type": "boolean"
                     },
                     "driverVersion": {
+                      "type": "string"
+                    },
+                    "effectiveScope": {
+                      "enum": [
+                        "window",
+                        "desktop"
+                      ],
                       "type": "string"
                     },
                     "freshObservationRequired": {
                       "const": true,
                       "type": "boolean"
+                    },
+                    "ownerSessionID": {
+                      "type": "string"
                     },
                     "ownership": {
                       "enum": [
@@ -29788,12 +30381,17 @@
                         "agent"
                       ],
                       "type": "string"
+                    },
+                    "sessionId": {
+                      "type": "string"
                     }
                   },
                   "required": [
+                    "sessionId",
+                    "ownerSessionID",
                     "ownership",
-                    "computerId",
-                    "displayId",
+                    "effectiveScope",
+                    "desktopUnlocked",
                     "driverVersion"
                   ],
                   "type": "object"
@@ -71424,7 +72022,7 @@
                           },
                           "targetToolRefs": {
                             "items": {
-                              "pattern": "^default\\/mcp\\/browser\\/tool\\/[a-z0-9_-]+$",
+                              "pattern": "^browser_[a-z0-9_]+$",
                               "type": "string"
                             },
                             "type": "array"
@@ -71459,7 +72057,7 @@
                           },
                           "targetToolRefs": {
                             "items": {
-                              "pattern": "^default\\/mcp\\/browser\\/tool\\/[a-z0-9_-]+$",
+                              "pattern": "^browser_[a-z0-9_]+$",
                               "type": "string"
                             },
                             "type": "array"

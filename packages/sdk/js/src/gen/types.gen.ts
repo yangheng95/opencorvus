@@ -597,6 +597,18 @@ export type Config = {
    * Automatically update to the latest version. Set to true to auto-update, false to disable, or 'notify' to show update notifications
    */
   autoupdate?: boolean | "notify"
+  /**
+   * Built-in native Browser Use configuration
+   */
+  browser?: {
+    allow_private_network?: boolean
+    allowed_origins?: Array<string>
+    blocked_origins?: Array<string>
+    cdp_endpoint?: string | null
+    enabled?: boolean
+    headless?: boolean
+    mode?: "isolated" | "attached_chrome" | "cdp_endpoint"
+  }
   channel?: ChannelConfig
   /**
    * Command configuration, see https://opencorvus.ai/docs/commands
@@ -634,6 +646,16 @@ export type Config = {
      * Fraction of usable context (after reserved buffer) that must be consumed before auto-compaction triggers. Defaults to 0.9 — compact late enough to use more of the available prompt window while still preserving reserved reply headroom.
      */
     threshold?: number
+  }
+  /**
+   * Built-in native Computer Use configuration
+   */
+  computer?: {
+    agent_cursor?: boolean
+    app_allowlist?: Array<string>
+    app_denylist?: Array<string>
+    default_capture_scope?: "auto" | "window"
+    enabled?: boolean
   }
   /**
    * Default agent to use when none is specified. Must be a primary agent. When omitted, the built-in default is 'coding'; an invalid configured agent is an error.
@@ -7620,6 +7642,172 @@ export type AuthSetResponses = {
 
 export type AuthSetResponse = AuthSetResponses[keyof AuthSetResponses]
 
+export type BrowserSessionsData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/browser/sessions"
+}
+
+export type BrowserSessionsErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserSessionsError = BrowserSessionsErrors[keyof BrowserSessionsErrors]
+
+export type BrowserSessionsResponses = {
+  /**
+   * Active browser sessions
+   */
+  200: {
+    sessions: Array<{
+      freshObservationRequired?: boolean
+      mode?: string
+      ownerSessionID: string
+      ownership: "agent" | "human"
+      sessionId: string
+      title?: string
+      url?: string
+    }>
+  }
+}
+
+export type BrowserSessionsResponse = BrowserSessionsResponses[keyof BrowserSessionsResponses]
+
+export type BrowserReturnData = {
+  body?: never
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/return"
+}
+
+export type BrowserReturnErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserReturnError = BrowserReturnErrors[keyof BrowserReturnErrors]
+
+export type BrowserReturnResponses = {
+  /**
+   * Updated browser ownership
+   */
+  200: {
+    freshObservationRequired?: boolean
+    mode?: string
+    ownerSessionID: string
+    ownership: "agent" | "human"
+    sessionId: string
+    title?: string
+    url?: string
+  }
+}
+
+export type BrowserReturnResponse = BrowserReturnResponses[keyof BrowserReturnResponses]
+
+export type BrowserStreamData = {
+  body?: never
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/stream"
+}
+
+export type BrowserStreamErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserStreamError = BrowserStreamErrors[keyof BrowserStreamErrors]
+
+export type BrowserStreamResponses = {
+  /**
+   * Server-Sent Events screencast frame stream
+   */
+  200: unknown
+}
+
+export type BrowserTakeoverData = {
+  body?: never
+  path: {
+    browserSessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/browser/{browserSessionID}/takeover"
+}
+
+export type BrowserTakeoverErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type BrowserTakeoverError = BrowserTakeoverErrors[keyof BrowserTakeoverErrors]
+
+export type BrowserTakeoverResponses = {
+  /**
+   * Updated browser ownership
+   */
+  200: {
+    freshObservationRequired?: boolean
+    mode?: string
+    ownerSessionID: string
+    ownership: "agent" | "human"
+    sessionId: string
+    title?: string
+    url?: string
+  }
+}
+
+export type BrowserTakeoverResponse = BrowserTakeoverResponses[keyof BrowserTakeoverResponses]
+
 export type ChannelListData = {
   body?: never
   path?: never
@@ -8976,10 +9164,42 @@ export type CommandListResponses = {
 
 export type CommandListResponse = CommandListResponses[keyof CommandListResponses]
 
+export type ComputerHealthData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/computer/health"
+}
+
+export type ComputerHealthErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Internal server error
+   */
+  500: UnknownError
+}
+
+export type ComputerHealthError = ComputerHealthErrors[keyof ComputerHealthErrors]
+
+export type ComputerHealthResponses = {
+  /**
+   * Driver health report
+   */
+  200: unknown
+}
+
 export type ComputerReturnData = {
   body: {
-    computerID: string
-    displayID: string
+    computerID?: string
+    displayID?: string
     sessionID: string
   }
   path?: never
@@ -9010,12 +9230,20 @@ export type ComputerReturnResponses = {
    * New Agent Computer ownership
    */
   200: {
-    computerId: string
+    activeTarget?: {
+      appName: string
+      pid: number
+      title: string
+      windowId: number
+    }
     desktopPreserved?: true
-    displayId: string
+    desktopUnlocked: boolean
     driverVersion: string
+    effectiveScope: "window" | "desktop"
     freshObservationRequired?: true
+    ownerSessionID: string
     ownership: "human" | "agent"
+    sessionId: string
   }
 }
 
@@ -9023,8 +9251,8 @@ export type ComputerReturnResponse = ComputerReturnResponses[keyof ComputerRetur
 
 export type ComputerStatusData = {
   body: {
-    computerID: string
-    displayID: string
+    computerID?: string
+    displayID?: string
     sessionID: string
   }
   path?: never
@@ -9055,12 +9283,20 @@ export type ComputerStatusResponses = {
    * Current Computer ownership
    */
   200: {
-    computerId: string
+    activeTarget?: {
+      appName: string
+      pid: number
+      title: string
+      windowId: number
+    }
     desktopPreserved?: true
-    displayId: string
+    desktopUnlocked: boolean
     driverVersion: string
+    effectiveScope: "window" | "desktop"
     freshObservationRequired?: true
+    ownerSessionID: string
     ownership: "human" | "agent"
+    sessionId: string
   }
 }
 
@@ -9068,8 +9304,8 @@ export type ComputerStatusResponse = ComputerStatusResponses[keyof ComputerStatu
 
 export type ComputerTakeoverData = {
   body: {
-    computerID: string
-    displayID: string
+    computerID?: string
+    displayID?: string
     sessionID: string
   }
   path?: never
@@ -9100,12 +9336,20 @@ export type ComputerTakeoverResponses = {
    * Human Computer ownership
    */
   200: {
-    computerId: string
+    activeTarget?: {
+      appName: string
+      pid: number
+      title: string
+      windowId: number
+    }
     desktopPreserved?: true
-    displayId: string
+    desktopUnlocked: boolean
     driverVersion: string
+    effectiveScope: "window" | "desktop"
     freshObservationRequired?: true
+    ownerSessionID: string
     ownership: "human" | "agent"
+    sessionId: string
   }
 }
 

@@ -2,14 +2,10 @@ import type { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { MCP } from "."
-import { BrowserMCPBuiltin } from "./browser/builtin"
-import { ComputerMCPBuiltin } from "./computer/builtin"
-import { ComputerHostRuntime } from "./computer/host-runtime"
-import { computerRuntimeScopeIdentity } from "./computer/runtime-scope"
 import { canonicalDigestSource, compareCanonicalStrings } from "@/util/canonical-digest"
 import { capabilityRef, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 
-type HostSessionRuntimeKind = "browser" | "computer" | `mcp:${string}`
+type HostSessionRuntimeKind = `mcp:${string}`
 
 const connectionOwners = createInstanceState(
   () => new Map<string, MCP.ScopedConnectionOwner>(),
@@ -138,16 +134,6 @@ export namespace HostSessionMcpRuntime {
     )
   }
 
-  export function computerOwnerIdentity(sessionID: string): string {
-    return computerRuntimeScopeIdentity({ ownerKind: "session", sessionID })
-  }
-
-  export function browserOwnerIdentity(sessionID: string): string {
-    const normalized = sessionID.trim()
-    if (!normalized) throw new Error("Browser runtime scope requires a non-empty Session identity")
-    return `session:${normalized}:browser`
-  }
-
   function runtimeScope(input: {
     config: Config.Info
     sessionID: string
@@ -158,45 +144,6 @@ export namespace HostSessionMcpRuntime {
   } | undefined {
     const configured = input.config.mcp?.[input.serverName]
     if (!configured || !("type" in configured) || configured.enabled === false) return
-    if (input.serverName === BrowserMCPBuiltin.ServerName) {
-      const declaration = BrowserMCPBuiltin.configuredDeclaration(configured)
-      if (declaration.status !== "enabled") return
-      const owner = connectionOwner("browser", input.sessionID, browserOwnerIdentity(input.sessionID))
-      return {
-        owner,
-        scope: {
-          key: input.serverName,
-          mcp: declaration.config,
-          cwd: Instance.directory,
-          processAuthority: MCP.hostProcessAuthority(Instance.directory),
-          globalTimeout: input.config.experimental?.mcp_timeout,
-          connectionOwner: owner,
-          connectionIdentity: owner.id,
-        },
-      }
-    }
-    if (input.serverName === ComputerMCPBuiltin.ServerName) {
-      const declaration = ComputerMCPBuiltin.configuredDeclaration(configured)
-      if (declaration.status !== "enabled") return
-      const owner = connectionOwner("computer", input.sessionID, computerOwnerIdentity(input.sessionID))
-      const mcp = ComputerMCPBuiltin.withRuntimeScope(
-        declaration.config,
-        owner.id,
-        ComputerHostRuntime.adapter({ runtimeScope: owner.id }),
-      )
-      return {
-        owner,
-        scope: {
-          key: input.serverName,
-          mcp,
-          cwd: Instance.directory,
-          processAuthority: MCP.hostProcessAuthority(Instance.directory),
-          globalTimeout: input.config.experimental?.mcp_timeout,
-          connectionOwner: owner,
-          connectionIdentity: owner.id,
-        },
-      }
-    }
     const owner = connectionOwner(
       `mcp:${input.serverName}`,
       input.sessionID,
@@ -227,8 +174,6 @@ export namespace HostSessionMcpRuntime {
       selected.flatMap((serverName) => {
         const configured = config.mcp?.[serverName]
         if (!configured || !("type" in configured) || configured.enabled === false) return []
-        if (serverName === BrowserMCPBuiltin.ServerName) return ["browser" as const]
-        if (serverName === ComputerMCPBuiltin.ServerName) return ["computer" as const]
         return [`mcp:${serverName}` as const]
       }),
     )
@@ -364,28 +309,11 @@ export namespace HostSessionMcpRuntime {
     return tool
   }
 
-  export async function disconnectComputer(sessionID: string): Promise<void> {
-    await settleOwners(sessionID, ["computer"])
-  }
-
   export async function dispose(sessionID: string): Promise<void> {
-    const runtimeScope = computerOwnerIdentity(sessionID)
-    const failures: unknown[] = []
-    try {
-      const ownedKinds = [...connectionOwners().keys()]
-        .filter((key) => key.endsWith(`:${sessionID}`))
-        .map((key) => key.slice(0, -(`:${sessionID}`).length) as HostSessionRuntimeKind)
-      await settleOwners(sessionID, ownedKinds)
-    } catch (error) {
-      failures.push(error)
-    }
-    try {
-      await ComputerHostRuntime.destroy(runtimeScope)
-    } catch (error) {
-      failures.push(error)
-    }
-    if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) throw new AggregateError(failures, "Host Session builtin runtime cleanup failed")
+    const ownedKinds = [...connectionOwners().keys()]
+      .filter((key) => key.endsWith(`:${sessionID}`))
+      .map((key) => key.slice(0, -(`:${sessionID}`).length) as HostSessionRuntimeKind)
+    await settleOwners(sessionID, ownedKinds)
   }
 
 }

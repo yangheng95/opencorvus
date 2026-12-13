@@ -50,6 +50,7 @@ const OBSERVATION_ONLY_BUILTINS = new Set<string>([
   "skill",
   "mission_skill",
   "run_script",
+  "computer_discover",
 ])
 
 const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
@@ -57,6 +58,8 @@ const OBSERVATION_ONLY_BUILTIN_ACTIONS = new Map<string, ReadonlySet<unknown>>([
   ["schedule", new Set(["list", "history", "list_event"])],
   ["process", new Set(["list", "output"])],
   ["delegate_agent", new Set(["list", "wait"])],
+  ["browser_session", new Set(["tabs", "status"])],
+  ["computer_session", new Set(["status", "health"])],
 ])
 
 const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
@@ -65,6 +68,8 @@ const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
   "external_code_search",
   "browser_preview_capture",
   "browser_preview_capture_interaction_state",
+  "browser_observe",
+  "computer_observe",
 ])
 
 /**
@@ -175,6 +180,13 @@ const BUILTIN_EFFECTS = new Map<string, PermissionEffectClass>([
   ["browser_preview", "process"],
   ["browser_preview_capture", "network_read"],
   ["browser_preview_capture_interaction_state", "network_read"],
+  ["browser_session", "network_read"],
+  ["browser_observe", "network_read"],
+  ["browser_act", "external_effect"],
+  ["browser_eval", "network_read"],
+  ["computer_session", "external_effect"],
+  ["computer_observe", "read_local"],
+  ["computer_act", "external_effect"],
   ["artifact_snapshot", "write_local"],
   ["artifact_publish", "external_effect"],
   ["publish_interactive_artifact", "external_effect"],
@@ -521,6 +533,61 @@ function buildGrantPattern(input: {
         origin: `${ep.scheme}://${ep.hostname}:${ep.port ?? (ep.scheme === "https" ? "443" : "80")}`,
       }
     }
+    if (input.toolName === "browser_observe") {
+      return { kind: "tool_operation", tool_name: "browser_observe", effect_class: "network_read" }
+    }
+    if (input.toolName === "browser_session") {
+      const rawArgs = input.resource.arguments as Record<string, unknown> | undefined
+      const action =
+        typeof input.resource.action === "string"
+          ? input.resource.action
+          : typeof rawArgs?.action === "string"
+            ? rawArgs.action
+            : undefined
+      const mode = typeof rawArgs?.mode === "string" ? rawArgs.mode : undefined
+      return action ? { kind: "tool_action", tool_name: "browser_session", action, ...(mode ? { mode } : {}) } : null
+    }
+    if (input.toolName === "browser_act") {
+      if (input.effectClass === "network_read") {
+        return { kind: "tool_operation", tool_name: "browser_act", effect_class: "network_read" }
+      }
+      const sessionId =
+        typeof (input.resource.arguments as Record<string, unknown> | undefined)?.session_id === "string"
+          ? String((input.resource.arguments as Record<string, unknown>).session_id)
+          : undefined
+      return sessionId ? { kind: "browser_session_interact", session_id: sessionId } : null
+    }
+    if (input.toolName === "browser_eval") {
+      return input.effectClass === "network_read"
+        ? { kind: "tool_operation", tool_name: "browser_eval", effect_class: "network_read" }
+        : null
+    }
+    if (input.toolName === "computer_session") {
+      const rawArgs = input.resource.arguments as Record<string, unknown> | undefined
+      const action =
+        typeof input.resource.action === "string"
+          ? input.resource.action
+          : typeof rawArgs?.action === "string"
+            ? rawArgs.action
+            : undefined
+      if (action === "escalate_desktop") return null
+      return action ? { kind: "tool_action", tool_name: "computer_session", action } : null
+    }
+    if (input.toolName === "computer_observe") {
+      return input.effectClass === "read_local"
+        ? { kind: "tool_operation", tool_name: "computer_observe", effect_class: "read_local" }
+        : null
+    }
+    if (input.toolName === "computer_act") {
+      const rawArgs = input.resource.arguments as Record<string, unknown> | undefined
+      const actions = Array.isArray(rawArgs?.actions) ? (rawArgs.actions as Array<Record<string, unknown>>) : []
+      const hasEscalated = actions.some(
+        (item) => item?.scope === "desktop" || item?.delivery_mode === "foreground" || item?.kind === "bring_to_front",
+      )
+      if (hasEscalated) return null
+      const sessionId = typeof rawArgs?.session_id === "string" ? rawArgs.session_id : undefined
+      return sessionId ? { kind: "computer_window_session", session_id: sessionId } : null
+    }
     if (input.toolName === "websearch" || input.toolName === "external_code_search") {
       return { kind: "tool_operation", tool_name: input.toolName }
     }
@@ -577,6 +644,46 @@ export async function permissionDescriptor(input: {
     }
     if (input.toolName === "skill_market" && action === "install") {
       effectClass = "write_local"
+    }
+    if (input.toolName === "browser_session") {
+      const storageOp = (input.args as Record<string, unknown>).storage_op
+      if (action === "storage" && storageOp === "export") effectClass = "credential_release"
+      else if (action === "storage" && storageOp === "import") effectClass = "external_effect"
+    }
+    if (input.toolName === "browser_act") {
+      const actions = Array.isArray((input.args as Record<string, unknown>).actions)
+        ? ((input.args as Record<string, unknown>).actions as Array<{ kind?: unknown }>)
+        : []
+      const kinds = actions.map((item) => String(item?.kind ?? ""))
+      if (kinds.includes("upload")) {
+        effectClass = "credential_release"
+      } else if (kinds.includes("download")) {
+        effectClass = "write_local"
+      } else if (
+        kinds.length > 0 &&
+        kinds.every((k) => k === "navigate" || k === "back" || k === "forward" || k === "reload" || k === "wait" || k === "scroll")
+      ) {
+        effectClass = "network_read"
+      } else {
+        effectClass = "external_effect"
+      }
+    }
+    if (input.toolName === "browser_eval") {
+      effectClass = (input.args as Record<string, unknown>).read_only === false ? "external_effect" : "network_read"
+    }
+    if (input.toolName === "computer_observe") {
+      const mode = (input.args as Record<string, unknown>).mode
+      effectClass = mode === "desktop" ? "external_effect" : "read_local"
+    }
+    if (input.toolName === "computer_act") {
+      const actions = Array.isArray((input.args as Record<string, unknown>).actions)
+        ? ((input.args as Record<string, unknown>).actions as Array<{ kind?: unknown }>)
+        : []
+      if (actions.some((item) => item?.kind === "close_app")) {
+        effectClass = "destructive"
+      } else {
+        effectClass = "external_effect"
+      }
     }
   }
   if (input.providerKind === "builtin" && !effectClass) {

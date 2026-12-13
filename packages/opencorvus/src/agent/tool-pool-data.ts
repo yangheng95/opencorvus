@@ -7,6 +7,8 @@ import {
   WEBPAGE_EVIDENCE_DEFAULT_HOST_TOOL_IDS,
 } from "@/tool/non-base-tool-ids"
 import {
+  BROWSER_USE_TOOL_IDS,
+  COMPUTER_USE_TOOL_IDS,
   GLOBAL_TOOL_IDS,
   GLOBAL_TOOL_ID_SET,
   NATIVE_MISSION_TRANSPORT_TOOL_IDS,
@@ -106,6 +108,8 @@ const TASK_OWNER_EXECUTION_TOOL_IDS = [
   "read", "glob", "search_code", "bash", "process", "code_intel", "run_script", "edit", "write", "apply_patch",
   "webfetch", "websearch", "external_code_search", "todo",
   "browser_preview", "browser_preview_capture",
+  ...BROWSER_USE_TOOL_IDS,
+  ...COMPUTER_USE_TOOL_IDS,
 ] as const
 
 export const TASK_OWNER_REGISTRY_TOOL_IDS: readonly string[] = [
@@ -190,7 +194,14 @@ const missionExecutionGlobal = primaryExecutionGlobal.filter(
   (toolID) => toolID !== "skill" && !NATIVE_MISSION_TRANSPORT_TOOL_IDS.some((transportToolID) => transportToolID === toolID),
 )
 
-const codingGlobal = ["delegate_agent", SKILL_MARKET_TOOL_ID, ...CONTINUOUS_GOAL_TOOL_IDS, ...primaryExecutionGlobal] as const
+const codingGlobal = [
+  "delegate_agent",
+  SKILL_MARKET_TOOL_ID,
+  ...CONTINUOUS_GOAL_TOOL_IDS,
+  ...BROWSER_USE_TOOL_IDS,
+  ...COMPUTER_USE_TOOL_IDS,
+  ...primaryExecutionGlobal,
+] as const
 
 const taskBuildGlobal = [
   ...primaryExecutionGlobal,

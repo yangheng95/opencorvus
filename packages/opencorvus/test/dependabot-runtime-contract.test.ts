@@ -12,8 +12,6 @@ import { createOpenCorvusClient } from "@opencorvus-ai/sdk"
 import { createFireworks } from "ai-gateway-provider/providers/fireworks"
 import { Config } from "@/config/config"
 import { ACP } from "@/acp/agent"
-import { ComputerMCPBuiltin } from "@/mcp/computer/builtin"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
 import { ConfigPaths } from "@/config/paths"
 import { Provider } from "@/provider/provider"
 import { ProviderLLM } from "@/provider/llm"
@@ -169,10 +167,8 @@ test("ACP 1.4 routes session configuration, listing, fork and resume in a declar
   await fs.writeFile(
     ConfigPaths.projectFile(project.path),
     JSON.stringify({
-      mcp: {
-        computer: { ...ComputerMCPBuiltin.localConfig(), enabled: false },
-        browser: { ...BrowserMCPBuiltin.localConfig(), enabled: false },
-      },
+      browser: { enabled: false },
+      computer: { enabled: false },
       model: "dependabot-local/first",
       enabled_providers: ["dependabot-local"],
       provider: {

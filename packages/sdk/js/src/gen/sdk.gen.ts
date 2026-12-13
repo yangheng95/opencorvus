@@ -34,6 +34,14 @@ import type {
   BrowserPreviewSelectTaskTargetResponses,
   BrowserPreviewTaskTargetErrors,
   BrowserPreviewTaskTargetResponses,
+  BrowserReturnErrors,
+  BrowserReturnResponses,
+  BrowserSessionsErrors,
+  BrowserSessionsResponses,
+  BrowserStreamErrors,
+  BrowserStreamResponses,
+  BrowserTakeoverErrors,
+  BrowserTakeoverResponses,
   ChannelAttachmentCreateErrors,
   ChannelAttachmentCreateResponses,
   ChannelAttachmentGetErrors,
@@ -86,6 +94,8 @@ import type {
   CodingWorkSessionUpdateResponses,
   CommandListErrors,
   CommandListResponses,
+  ComputerHealthErrors,
+  ComputerHealthResponses,
   ComputerReturnErrors,
   ComputerReturnResponses,
   ComputerStatusErrors,
@@ -1053,6 +1063,109 @@ export class Auth extends HeyApiClient {
         ...options?.headers,
         ...params.headers,
       },
+    })
+  }
+}
+
+export class Browser extends HeyApiClient {
+  /**
+   * List active native Browser Use sessions for a conversation
+   */
+  public sessions<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<BrowserSessionsResponses, BrowserSessionsErrors, ThrowOnError>({
+      url: "/browser/sessions",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Return a Browser Use session to agent control
+   */
+  public return<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserReturnResponses, BrowserReturnErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/return",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Stream live CDP screencast frames for a Browser Use session over SSE
+   */
+  public stream<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<BrowserStreamResponses, BrowserStreamErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/stream",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Take over a Browser Use session for human co-browsing
+   */
+  public takeover<ThrowOnError extends boolean = false>(
+    parameters: {
+      browserSessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "browserSessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).post<BrowserTakeoverResponses, BrowserTakeoverErrors, ThrowOnError>({
+      url: "/browser/{browserSessionID}/takeover",
+      ...options,
+      ...params,
     })
   }
 }
@@ -2198,15 +2311,32 @@ export class Command extends HeyApiClient {
 
 export class Computer extends HeyApiClient {
   /**
-   * Return the current desktop to Agent automation
+   * Inspect native Computer Use driver health and OS permissions
+   */
+  public health<ThrowOnError extends boolean = false>(
+    parameters?: {
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "query", key: "directory" }] }])
+    return (options?.client ?? this.client).get<ComputerHealthResponses, ComputerHealthErrors, ThrowOnError>({
+      url: "/computer/health",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Return desktop control to Agent automation
    *
-   * Issue a new Agent run capability for the preserved desktop session. The next adapter starts without observation authority.
+   * Re-enable agent Computer control; requires a fresh observation before any input.
    */
   public return<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
-      computerID: string
-      displayID: string
+      computerID?: string
+      displayID?: string
       sessionID: string
     },
     options?: Options<never, ThrowOnError>,
@@ -2239,13 +2369,13 @@ export class Computer extends HeyApiClient {
   /**
    * Get Computer desktop ownership
    *
-   * Read the exact host-owned desktop session identity and current input owner.
+   * Read the host-owned native Computer session identity, scope, and current input owner.
    */
   public status<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
-      computerID: string
-      displayID: string
+      computerID?: string
+      displayID?: string
       sessionID: string
     },
     options?: Options<never, ThrowOnError>,
@@ -2278,13 +2408,13 @@ export class Computer extends HeyApiClient {
   /**
    * Take over the current desktop
    *
-   * Revoke the exact Agent run and disconnect its adapter while preserving the native desktop session for the user.
+   * Revoke the active agent Computer run while preserving desktop windows for human control.
    */
   public takeover<ThrowOnError extends boolean = false>(
     parameters: {
       directory?: string
-      computerID: string
-      displayID: string
+      computerID?: string
+      displayID?: string
       sessionID: string
     },
     options?: Options<never, ThrowOnError>,
@@ -15436,6 +15566,11 @@ export class OpenCorvusClient extends HeyApiClient {
   private _auth?: Auth
   get auth(): Auth {
     return (this._auth ??= new Auth({ client: this.client }))
+  }
+
+  private _browser?: Browser
+  get browser(): Browser {
+    return (this._browser ??= new Browser({ client: this.client }))
   }
 
   private _channel?: Channel

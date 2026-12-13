@@ -14,6 +14,8 @@ export interface RuntimeProfileFeatures {
   readonly jsPlugins: boolean
   readonly mcp: boolean
   readonly skills: boolean
+  readonly browserUse: boolean
+  readonly computerUse: boolean
   readonly fileWatcher: boolean
   readonly vcs: boolean
   readonly backgroundGC: boolean
@@ -73,6 +75,8 @@ export const RUNTIME_PROFILES: Readonly<Record<BuiltinRuntimeProfileID, RuntimeP
       jsPlugins: true,
       mcp: true,
       skills: true,
+      browserUse: false,
+      computerUse: false,
       fileWatcher: false,
       vcs: false,
       backgroundGC: false,
@@ -98,6 +102,8 @@ export const RUNTIME_PROFILES: Readonly<Record<BuiltinRuntimeProfileID, RuntimeP
       jsPlugins: true,
       mcp: true,
       skills: true,
+      browserUse: true,
+      computerUse: true,
       fileWatcher: true,
       vcs: true,
       backgroundGC: true,

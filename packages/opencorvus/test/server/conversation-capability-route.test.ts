@@ -5,8 +5,8 @@ import { Instance } from "../../src/project/instance"
 import { Config } from "../../src/config/config"
 import { ConversationCapability } from "../../src/conversation/capability"
 import { HostSessionMcpRuntime } from "../../src/mcp/host-session-runtime"
-import { BrowserMCPBuiltin } from "../../src/mcp/browser/builtin"
-import { ComputerMCPBuiltin } from "../../src/mcp/computer/builtin"
+import { BROWSER_USE_TOOL_IDS } from "../../src/browser-use/protocol"
+import { COMPUTER_USE_TOOL_IDS } from "../../src/computer-use/protocol"
 import { prepareConversationMcpCatalog } from "../fixture/conversation-mcp"
 
 afterEach(async () => {
@@ -65,13 +65,15 @@ describe("native conversation capability routes", () => {
       expect.arrayContaining(["design-taste-frontend", "web-artifacts-builder", "research-report"]),
     )
     expect(workSettings.skills.installed.map((skill) => skill.name)).toContain("work-artifacts")
-    expect(workSettings.mcp.configured_server_refs).toEqual(expect.arrayContaining(["browser", "computer"]))
-    expect(workSettings.mcp.effective_server_refs).toEqual(expect.arrayContaining(["browser", "computer"]))
-    expect(chatSettings.mcp.configured_server_refs).toEqual(expect.arrayContaining(["browser", "computer"]))
-    expect(chatSettings.mcp.effective_server_refs).toEqual(expect.arrayContaining(["browser", "computer"]))
+    expect(workSettings.mcp.configured_server_refs).toEqual([])
+    expect(workSettings.mcp.effective_server_refs).toEqual([])
+    expect(chatSettings.mcp.configured_server_refs).toEqual([])
+    expect(chatSettings.mcp.effective_server_refs).toEqual([])
     expect(workSettings.tools.declared).toEqual(
       expect.arrayContaining([
         "skill",
+        ...BROWSER_USE_TOOL_IDS,
+        ...COMPUTER_USE_TOOL_IDS,
         "work_artifact_inspect",
         "work_artifact_author",
         "work_artifact_validate",
@@ -101,6 +103,16 @@ describe("native conversation capability routes", () => {
 
   test("persists explicit project-owned Work MCP assignments", async () => {
     await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: () =>
+        Config.updateProjectPatch({
+          mcp: {
+            docs_mcp: { type: "remote", transport: "streamable-http", url: "https://docs.example.test/mcp", enabled: true },
+            metrics_mcp: { type: "remote", transport: "streamable-http", url: "https://metrics.example.test/mcp", enabled: true },
+          },
+        }),
+    })
     const headers = {
       "content-type": "application/json",
       "x-opencorvus-directory": project.path,
@@ -111,7 +123,7 @@ describe("native conversation capability routes", () => {
       body: JSON.stringify({ kind: "policy", domain: "mcp_servers", policy: "explicit" }),
     })
     expect(policyRes.status).toBe(200)
-    for (const ref of ["browser", "computer"]) {
+    for (const ref of ["docs_mcp", "metrics_mcp"]) {
       const update = await Server.App().request("/work/capability", {
         method: "PATCH",
         headers,
@@ -127,7 +139,7 @@ describe("native conversation capability routes", () => {
         agent_id: "work",
         mcp: expect.objectContaining({
           policy: "explicit",
-          effective_server_refs: ["browser", "computer"],
+          effective_server_refs: ["docs_mcp", "metrics_mcp"],
         }),
       }),
     )
@@ -184,7 +196,7 @@ describe("native conversation capability routes", () => {
         }
       }
       expect(exactBody.agent_id).toBe(experience)
-      expect(exactBody.mcp.configured_server_refs).toEqual(["", " review-tools ", "browser", "computer", "review-tools"])
+      expect(exactBody.mcp.configured_server_refs).toEqual(["", " review-tools ", "review-tools"])
       expect(exactBody.mcp.items.find((item) => item.ref === "review-tools")).toEqual({
         ref: "review-tools",
         effective: false,
@@ -194,41 +206,27 @@ describe("native conversation capability routes", () => {
     }
   }, 90_000)
 
-  test("projects explicitly assigned Browser and Computer tool catalogs into Work", async () => {
+  test("exposes native Browser and Computer tools in Work without external MCP server bloat", async () => {
     await using project = await memoryProject()
     const headers = {
       "content-type": "application/json",
       "x-opencorvus-directory": project.path,
     }
-    const setExplicit = await Server.App().request("/work/capability", {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({ kind: "policy", domain: "mcp_servers", policy: "explicit" }),
-    })
-    expect(setExplicit.status).toBe(200)
-    for (const ref of ["browser", "computer"]) {
-      const update = await Server.App().request("/work/capability", {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({ kind: "mcp_server", ref, state: "enabled" }),
-      })
-      expect(update.status).toBe(200)
+    const response = await Server.App().request("/work/capability", { headers })
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as {
+      tools: { declared: string[] }
+      mcp: { configured_server_refs: string[]; effective_server_refs: string[] }
     }
+    expect(body.tools.declared).toEqual(expect.arrayContaining([...BROWSER_USE_TOOL_IDS, ...COMPUTER_USE_TOOL_IDS]))
+    expect(body.mcp.configured_server_refs).toEqual([])
     await Instance.provide({
       directory: project.path,
       fn: async () => {
         const sessionID = "default-browser-computer-catalog"
         try {
           const catalog = await prepareConversationMcpCatalog(await Config.get(), "work", sessionID)
-          const toolNames = catalog.names
-          const browserToolNames = toolNames.filter((name) => name.startsWith(`${BrowserMCPBuiltin.ServerName}_`))
-          const computerToolNames = toolNames.filter((name) => name.startsWith(`${ComputerMCPBuiltin.ServerName}_`))
-          expect({ total: toolNames.length, browser: browserToolNames.length, computer: computerToolNames }).toEqual({
-            total: 46 + ComputerMCPBuiltin.ImportableToolNames.length,
-            browser: 46,
-            computer: ComputerMCPBuiltin.ImportableToolNames.map((name) => `computer_${name}`).sort(),
-          })
-          expect(toolNames.length).toBeGreaterThan(0)
+          expect(catalog.names).toEqual([])
         } finally {
           await HostSessionMcpRuntime.dispose(sessionID)
         }
@@ -250,7 +248,7 @@ describe("native conversation capability routes", () => {
       mcp: { effective_server_refs: string[] }
     }
     expect(before.skills.effective_refs).toContain("research-report")
-    expect(before.mcp.effective_server_refs).toEqual(expect.arrayContaining(["browser", "computer"]))
+    expect(before.mcp.effective_server_refs).toEqual([])
 
     const disableRes = await Server.App().request("/work/capability", {
       method: "PATCH",

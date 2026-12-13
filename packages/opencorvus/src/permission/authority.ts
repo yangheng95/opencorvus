@@ -1291,8 +1291,6 @@ export namespace PermissionAuthority {
       !input.requiresMcpExecutionContext &&
       request.providerKind !== "mcp" &&
       request.providerKind !== "mcp_app" &&
-      request.providerKind !== "browser" &&
-      request.providerKind !== "computer" &&
       (ruleOutcome.decision === "deny" ||
         (!escalationRequiresApproval &&
           (request.mode === "full_access" || ruleOutcome.decision === "allow" || workspaceAutoAdmitted)))

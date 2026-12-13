@@ -48,6 +48,7 @@
     "control": { "title_en": "Control", "title_zh": "Control", "order": 56 },
     "export": { "title_en": "Export", "title_zh": "Export", "order": 57 },
     "api": { "title_en": "QuickNote", "title_zh": "QuickNote", "order": 58 },
+    "browser": { "title_en": "Browser", "title_zh": "Browser", "order": 58.5 },
     "computer": { "title_en": "Computer", "title_zh": "Computer", "order": 59 },
     "mcp": { "title_en": "MCP", "title_zh": "MCP", "order": 60 },
     "permission": { "title_en": "Permission", "title_zh": "Permission", "order": 65 },

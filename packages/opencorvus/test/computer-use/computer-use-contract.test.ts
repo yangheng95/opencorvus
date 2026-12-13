@@ -1,0 +1,594 @@
+import { describe, expect, test } from "bun:test"
+import { PNG } from "pngjs"
+import {
+  COMPUTER_USE_TOOL_IDS,
+  ComputerUseConfigSchema,
+  ComputerUseError,
+  type ComputerAction,
+  type ComputerCaptureScope,
+  type DiscoveredWindow,
+  type EscalateDesktopReason,
+} from "../../src/computer-use/protocol"
+import {
+  assertDesktopPointAllowed,
+  assertWindowAllowed,
+  classifyWindowKind,
+  computeAxTreeDiff,
+  computeWindowOcclusion,
+  evaluateWindowPolicy,
+  isSelfControlWindow,
+  wrapUntrustedDesktopContent,
+} from "../../src/computer-use/safety"
+import {
+  NativeCuaComputerBackend,
+  type ComputerBackend,
+  type RawDesktopState,
+  type RawWindowRecord,
+  type RawWindowState,
+  type RawZoomResult,
+} from "../../src/computer-use/backend"
+import { ComputerUseService } from "../../src/computer-use/service"
+import { permissionDescriptor } from "../../src/permission/invocation"
+import { builtInToolProviderState } from "../../src/tool/global-tools"
+import { Config } from "../../src/config/config"
+import { Instance } from "../../src/project/instance"
+import { tmpdir } from "../fixture/fixture"
+import fs from "node:fs/promises"
+import path from "node:path"
+
+// Valid 20x20 PNG generated via pngjs so desktop bounds + self-control point guards can both be exercised
+const TINY_PNG_BASE64 = PNG.sync.write(new PNG({ width: 20, height: 20 })).toString("base64")
+
+function createMockBackend(initialWindows: RawWindowRecord[]) {
+  let windows = [...initialWindows]
+  let treeLines = [
+    "- Window 'Notes' [token=el_root]",
+    "  - Edit 'Editor' value='' [token=el_editor]",
+    "  - Button 'Save' [token=el_save]",
+    "  - Button 'Export' [token=el_export]",
+    "  - StatusBar 'Ready' [token=el_status]",
+  ]
+  const executedActions: Array<{ sessionId: string; action: ComputerAction }> = []
+  let escalatedCount = 0
+
+  const backend: ComputerBackend = {
+    async startSession(input: { sessionId: string; captureScope: ComputerCaptureScope; agentCursor: boolean }) {
+      const desktopUnlocked = input.captureScope === "desktop"
+      return {
+        driverVersion: "0.12.2-mock",
+        effectiveScope: desktopUnlocked ? "desktop" : "window",
+        desktopUnlocked,
+      }
+    },
+    async escalateSession(_input: { sessionId: string; reason: EscalateDesktopReason; detail?: string }) {
+      escalatedCount += 1
+      return { effectiveScope: "desktop", desktopUnlocked: true }
+    },
+    async endSession() {},
+    async healthReport() {
+      return { available: true, driver_version: "0.12.2-mock", platform: process.platform }
+    },
+    async listWindows(input) {
+      return windows.filter((w) => {
+        if (typeof input?.pid === "number" && w.pid !== input.pid) return false
+        if (input?.onScreenOnly && (!w.is_on_screen || w.minimized)) return false
+        return true
+      })
+    },
+    async listApps() {
+      return [
+        { pid: 4001, app_name: "Notepad" },
+        { pid: process.pid, app_name: "OpenCorvus" },
+      ]
+    },
+    async getDesktopAccessibilityTree() {
+      return { windows: windows.length, nodes: 12 }
+    },
+    async getWindowState(input): Promise<RawWindowState> {
+      const win = windows.find((w) => w.window_id === input.windowId) ?? windows[0]!
+      const filtered = input.query
+        ? treeLines.filter((line) => line.toLowerCase().includes(input.query!.toLowerCase()))
+        : treeLines
+      return {
+        pid: win.pid,
+        window_id: win.window_id,
+        app_name: win.app_name,
+        title: win.title,
+        tree_markdown: filtered.join("\n"),
+        elements: [{ token: "el_editor", role: "Edit" }, { token: "el_save", role: "Button" }],
+        ...(input.includeScreenshot ? { screenshotBase64: TINY_PNG_BASE64, width: 1, height: 1 } : {}),
+      }
+    },
+    async zoom(): Promise<RawZoomResult> {
+      return {
+        screenshotBase64: TINY_PNG_BASE64,
+        width: 1,
+        height: 1,
+        structured: { region: { x1: 0, y1: 0, x2: 100, y2: 100 } },
+      }
+    },
+    async getDesktopState(): Promise<RawDesktopState> {
+      return {
+        display_id: "display:0",
+        platform: process.platform,
+        width: 1920,
+        height: 1080,
+        screenshotBase64: TINY_PNG_BASE64,
+      }
+    },
+    async executeAction(input) {
+      executedActions.push(input)
+      if (input.action.kind === "set_value") {
+        treeLines = treeLines.map((line) =>
+          line.includes("el_editor") ? `  - Edit 'Editor' value='${input.action.value}' [token=el_editor]` : line,
+        )
+      }
+      return { ok: true, kind: input.action.kind }
+    },
+    async dispose() {},
+  }
+
+  return {
+    backend,
+    executedActions,
+    getEscalatedCount: () => escalatedCount,
+    setWindows(next: RawWindowRecord[]) {
+      windows = [...next]
+    },
+  }
+}
+
+describe("Native Computer Use — surface, safety, occlusion, and permissions", () => {
+  test("exposes exactly 4 orthogonal tools and gates availability by runtime profile", () => {
+    expect([...COMPUTER_USE_TOOL_IDS]).toEqual([
+      "computer_session",
+      "computer_discover",
+      "computer_observe",
+      "computer_act",
+    ])
+    const prevProfile = process.env.OPENCORVUS_RUNTIME_PROFILE
+    try {
+      process.env.OPENCORVUS_RUNTIME_PROFILE = "studio-full"
+      for (const toolID of COMPUTER_USE_TOOL_IDS) {
+        expect(builtInToolProviderState(toolID, {})).toBe("available")
+      }
+      process.env.OPENCORVUS_RUNTIME_PROFILE = "cli-minimal"
+      for (const toolID of COMPUTER_USE_TOOL_IDS) {
+        expect(builtInToolProviderState(toolID, {})).toBe("unavailable")
+      }
+    } finally {
+      if (prevProfile === undefined) delete process.env.OPENCORVUS_RUNTIME_PROFILE
+      else process.env.OPENCORVUS_RUNTIME_PROFILE = prevProfile
+    }
+  })
+
+  test("enforces self-control prevention and sensitive-app denylist/allowlist", () => {
+    const config = ComputerUseConfigSchema.parse({})
+    expect(classifyWindowKind("Google Chrome")).toBe("browser")
+    expect(classifyWindowKind("WindowsTerminal")).toBe("terminal")
+    expect(classifyWindowKind("Notepad")).toBe("desktop")
+
+    expect(isSelfControlWindow({ pid: process.pid, appName: "bun", title: "Worker" })).toBe(true)
+    expect(isSelfControlWindow({ pid: 999999, appName: "OpenCorvus", title: "Studio" })).toBe(true)
+    expect(isSelfControlWindow({ pid: 999999, appName: "Electron", title: "OpenCorvus Approval" })).toBe(true)
+    expect(isSelfControlWindow({ pid: 999999, appName: "Notepad", title: "Notes" })).toBe(false)
+
+    const selfVerdict = evaluateWindowPolicy({ pid: process.pid, appName: "OpenCorvus" }, config)
+    expect(selfVerdict).toMatchObject({ allowed: false, code: "COMPUTER_SELF_CONTROL_FORBIDDEN" })
+
+    const deniedVerdict = evaluateWindowPolicy({ pid: 5001, appName: "1Password", title: "Vault" }, config)
+    expect(deniedVerdict).toMatchObject({ allowed: false, code: "COMPUTER_SENSITIVE_APP_DENIED" })
+
+    const allowlistConfig = ComputerUseConfigSchema.parse({ app_allowlist: ["Notepad"] })
+    expect(evaluateWindowPolicy({ pid: 4001, appName: "Notepad", title: "Doc" }, allowlistConfig)).toEqual({
+      allowed: true,
+    })
+    expect(evaluateWindowPolicy({ pid: 4002, appName: "Calculator", title: "Calc" }, allowlistConfig)).toMatchObject({
+      allowed: false,
+      code: "COMPUTER_SENSITIVE_APP_DENIED",
+    })
+
+    const windows: DiscoveredWindow[] = [
+      {
+        window_id: 1,
+        pid: process.pid,
+        app_name: "OpenCorvus",
+        title: "OpenCorvus Overlay",
+        kind: "desktop",
+        bounds: { x: 100, y: 100, width: 400, height: 300 },
+        z_index: 0,
+        is_on_screen: true,
+        minimized: false,
+      },
+      {
+        window_id: 2,
+        pid: 4001,
+        app_name: "Notepad",
+        title: "Notes",
+        kind: "desktop",
+        bounds: { x: 0, y: 0, width: 1200, height: 800 },
+        z_index: 1,
+        is_on_screen: true,
+        minimized: false,
+      },
+    ]
+
+    expect(() => assertDesktopPointAllowed({ x: 150, y: 150 }, windows, config)).toThrow(ComputerUseError)
+    expect(() => assertDesktopPointAllowed({ x: 20, y: 20 }, windows, config)).not.toThrow()
+    expect(() => assertWindowAllowed({ pid: 4001, appName: "Notepad", title: "Notes" }, config)).not.toThrow()
+  })
+
+  test("computes Z-order occlusion, incremental AX diffs, and untrusted desktop fencing", () => {
+    const target: DiscoveredWindow = {
+      window_id: 10,
+      pid: 4001,
+      app_name: "Notepad",
+      title: "Notes",
+      kind: "desktop",
+      bounds: { x: 0, y: 0, width: 200, height: 200 },
+      z_index: 2,
+      is_on_screen: true,
+      minimized: false,
+    }
+    const partialCover: DiscoveredWindow = {
+      window_id: 11,
+      pid: 4002,
+      app_name: "Calc",
+      title: "Calc",
+      kind: "desktop",
+      bounds: { x: 0, y: 0, width: 100, height: 200 },
+      z_index: 1,
+      is_on_screen: true,
+      minimized: false,
+    }
+    const fullCover: DiscoveredWindow = {
+      ...partialCover,
+      window_id: 12,
+      bounds: { x: 0, y: 0, width: 200, height: 200 },
+      z_index: 0,
+    }
+
+    expect(computeWindowOcclusion(target, [target])).toMatchObject({ state: "clear", covered_ratio: 0 })
+    expect(computeWindowOcclusion(target, [target, partialCover])).toMatchObject({ state: "partial", covered_ratio: 0.5 })
+    expect(computeWindowOcclusion(target, [target, fullCover])).toMatchObject({ state: "occluded", covered_ratio: 1 })
+
+    const prev = ["line1", "line2", "line3", "line4", "line5"].join("\n")
+    const next = ["line1", "line2", "line3-changed", "line4", "line5"].join("\n")
+    const diff = computeAxTreeDiff(prev, next)
+    expect(diff.kind).toBe("diff")
+    expect(diff.content).toContain("- line3")
+    expect(diff.content).toContain("+ line3-changed")
+
+    const fenced = wrapUntrustedDesktopContent({
+      appName: "Notepad",
+      pid: 4001,
+      windowId: 10,
+      kind: "window_ax_tree",
+      body: "- Button 'Save'",
+    })
+    expect(fenced).toContain('<untrusted_desktop_data app="Notepad" pid="4001" window_id="10" kind="window_ax_tree">')
+    expect(fenced).toContain("</untrusted_desktop_data>")
+  })
+
+  test("classifies Computer Use permissions granularly by action, scope, and delivery mode", async () => {
+    const discover = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_discover",
+      args: { kind: "windows" },
+    })
+    expect(discover).toBeUndefined()
+
+    const health = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_session",
+      args: { action: "health" },
+    })
+    expect(health).toBeUndefined()
+
+    const attach = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_session",
+      args: { action: "attach", target: { app_name: "Notepad" } },
+    })
+    expect(attach?.effectClass).toBe("external_effect")
+    expect(attach?.scope.grant_pattern).toEqual({ kind: "tool_action", tool_name: "computer_session", action: "attach" })
+
+    const escalate = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_session",
+      args: { action: "escalate_desktop", session_id: "cs_1", reason: "no_window_target" },
+    })
+    expect(escalate?.effectClass).toBe("external_effect")
+    expect(escalate?.scope.grant_pattern).toBeNull()
+
+    const windowObserve = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_observe",
+      args: { session_id: "cs_1", mode: "window" },
+    })
+    expect(windowObserve?.effectClass).toBe("read_local")
+
+    const desktopObserve = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_observe",
+      args: { session_id: "cs_1", mode: "desktop" },
+    })
+    expect(desktopObserve?.effectClass).toBe("external_effect")
+
+    const bgAct = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_act",
+      args: {
+        session_id: "cs_1",
+        observation_id: "obs_1",
+        observation_digest: "a".repeat(64),
+        actions: [{ kind: "click", element_token: "el_save", delivery_mode: "background" }],
+      },
+    })
+    expect(bgAct?.effectClass).toBe("external_effect")
+    expect(bgAct?.scope.grant_pattern).toEqual({ kind: "computer_window_session", session_id: "cs_1" })
+
+    const fgAct = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_act",
+      args: {
+        session_id: "cs_1",
+        observation_id: "obs_1",
+        observation_digest: "a".repeat(64),
+        actions: [{ kind: "click", element_token: "el_save", delivery_mode: "foreground" }],
+      },
+    })
+    expect(fgAct?.scope.grant_pattern).toBeNull()
+
+    const closeApp = await permissionDescriptor({
+      providerKind: "builtin",
+      providerID: "builtin",
+      toolName: "computer_act",
+      args: {
+        session_id: "cs_1",
+        observation_id: "obs_1",
+        observation_digest: "a".repeat(64),
+        actions: [{ kind: "close_app", pid: 4001 }],
+      },
+    })
+    expect(closeApp?.effectClass).toBe("destructive")
+    expect(closeApp?.scope.grant_pattern).toBeNull()
+  })
+})
+
+describe("Native Computer Use — service lifecycle, stale fence, takeover, and legacy migration", () => {
+  test("drives full window-first discover -> attach -> observe -> background act -> diff -> escalate -> takeover -> return", async () => {
+    await using fixture = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: fixture.path,
+      fn: async () => {
+        const mock = createMockBackend([
+          {
+            window_id: 101,
+            pid: 4001,
+            app_name: "Notepad",
+            title: "Notes",
+            bounds: { x: 50, y: 50, width: 800, height: 600 },
+            z_index: 1,
+            is_on_screen: true,
+            minimized: false,
+          },
+          {
+            window_id: 102,
+            pid: process.pid,
+            app_name: "OpenCorvus",
+            title: "OpenCorvus Studio",
+            bounds: { x: 10, y: 0, width: 10, height: 10 },
+            z_index: 0,
+            is_on_screen: true,
+            minimized: false,
+          },
+        ])
+        const service = new ComputerUseService(mock.backend)
+        const owner = "ses_computer_test"
+
+        // 1. Discover marks OpenCorvus window as blocked while keeping Notepad selectable
+        const disc = await service.discover(owner, { action: "list_windows", on_screen_only: false })
+        const discJson = JSON.parse(disc.output)
+        expect(discJson.windows).toHaveLength(2)
+        const selfWin = discJson.windows.find((w: any) => w.window_id === 102)
+        const notepadWin = discJson.windows.find((w: any) => w.window_id === 101)
+        expect(selfWin.blocked_reason).toBe("self_control_protected")
+        expect(notepadWin.blocked_reason).toBeUndefined()
+
+        // 2. Attach window-first session (auto capture scope -> window-scoped)
+        const attached = await service.session(owner, { action: "attach" })
+        const attachData = JSON.parse(attached.output)
+        expect(attachData.effectiveScope).toBe("window")
+        expect(attachData.desktopUnlocked).toBe(false)
+        const sid = attachData.sessionId as string
+
+        // 3. Observing self window is refused by host self-control fence
+        await expect(
+          service.observe(owner, { session_id: sid, mode: "window", pid: process.pid, window_id: 102, include_screenshot: false, diff: false }),
+        ).rejects.toMatchObject({
+          code: "COMPUTER_SELF_CONTROL_FORBIDDEN",
+        })
+
+        // 4. Desktop observe fails before explicit escalation
+        await expect(
+          service.observe(owner, { session_id: sid, mode: "desktop", include_screenshot: true, diff: false }),
+        ).rejects.toMatchObject({
+          code: "COMPUTER_DESKTOP_NOT_ESCALATED",
+        })
+
+        // 5. Window observe returns AX tree wrapped in untrusted fence + observation digest
+        const obs1 = await service.observe(owner, {
+          session_id: sid,
+          mode: "window",
+          pid: 4001,
+          window_id: 101,
+          include_screenshot: true,
+          diff: false,
+        })
+        expect(obs1.attachments?.length).toBe(1)
+        expect(obs1.output).toContain("<untrusted_desktop_data")
+        const obs1Header = JSON.parse(obs1.output.split("\n\n<untrusted_desktop_data")[0]!)
+        expect(obs1Header.snapshot_id).toMatch(/^wsnap_/)
+        expect(obs1Header.occlusion.state).toBe("clear")
+
+        // 6. Stale snapshot_id is rejected
+        await expect(
+          service.act(owner, {
+            session_id: sid,
+            snapshot_id: "wsnap_stale_000",
+            actions: [{ kind: "click", scope: "window", button: "left", element_token: "el_save" }],
+            return_observe: "diff",
+          }),
+        ).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+
+        // 7. Batched background set_value + click succeeds and updates AX tree
+        const act1 = await service.act(owner, {
+          session_id: sid,
+          snapshot_id: obs1Header.snapshot_id,
+          actions: [
+            { kind: "set_value", pid: 4001, element_token: "el_editor", value: "hello" },
+            { kind: "click", scope: "window", pid: 4001, button: "left", element_token: "el_save", delivery_mode: "background" },
+          ],
+          return_observe: "diff",
+        })
+        expect(mock.executedActions).toHaveLength(2)
+        expect(act1.output).toContain("hello")
+
+        // 8. Incremental observe(diff: true) detects unchanged/changed tree cleanly
+        const obs2 = await service.observe(owner, {
+          session_id: sid,
+          mode: "window",
+          pid: 4001,
+          window_id: 101,
+          include_screenshot: false,
+          diff: true,
+        })
+        expect(obs2.output).toContain('"snapshot_kind": "diff"')
+        const obs2Header = JSON.parse(obs2.output.split("\n\n<untrusted_desktop_data")[0]!)
+
+        // 9. Explicit desktop escalation unlocks desktop observe while still enforcing self-control point guard
+        const esc = await service.session(owner, {
+          action: "escalate_desktop",
+          session_id: sid,
+          reason: "no_window_target",
+        })
+        expect(JSON.parse(esc.output).desktopUnlocked).toBe(true)
+        expect(mock.getEscalatedCount()).toBe(1)
+
+        const desktopObs = await service.observe(owner, {
+          session_id: sid,
+          mode: "desktop",
+          include_screenshot: true,
+          diff: false,
+        })
+        const desktopHeader = JSON.parse(desktopObs.output)
+        expect(desktopHeader.display_id).toBe("display:0")
+
+        // Out-of-bounds desktop coordinates are rejected before dispatch
+        await expect(
+          service.act(owner, {
+            session_id: sid,
+            observation_digest: desktopHeader.observation_digest,
+            actions: [{ kind: "click", scope: "desktop", button: "left", x: 950, y: 100 }],
+            return_observe: "none",
+          }),
+        ).rejects.toMatchObject({ code: "COMPUTER_INPUT_OUT_OF_BOUNDS" })
+
+        // Clicking inside OpenCorvus's desktop rectangle (10..20, 0..10) is blocked by self-control guard!
+        await expect(
+          service.act(owner, {
+            session_id: sid,
+            observation_digest: desktopHeader.observation_digest,
+            actions: [{ kind: "click", scope: "desktop", button: "left", x: 12, y: 5 }],
+            return_observe: "none",
+          }),
+        ).rejects.toMatchObject({ code: "COMPUTER_SELF_CONTROL_FORBIDDEN" })
+
+        // 10. Human takeover revokes agent input until returned + freshly observed
+        const taken = await service.takeover(sid)
+        expect(taken.ownership).toBe("human")
+        await expect(
+          service.act(owner, {
+            session_id: sid,
+            snapshot_id: obs2Header.snapshot_id,
+            actions: [{ kind: "click", scope: "window", button: "left", element_token: "el_save" }],
+            return_observe: "none",
+          }),
+        ).rejects.toMatchObject({ code: "COMPUTER_RUN_REVOKED" })
+
+        const returned = await service.returnControl(sid)
+        expect(returned.ownership).toBe("agent")
+        expect(returned.freshObservationRequired).toBe(true)
+
+        await service.session(owner, { action: "destroy", session_id: sid })
+        expect(service.listStatuses()).toHaveLength(0)
+      },
+    })
+  })
+
+  test("migrates legacy mcp.browser and mcp.computer config entries idempotently", async () => {
+    await using fixture = await tmpdir({ git: true })
+    await fs.mkdir(path.join(fixture.path, ".opencorvus"), { recursive: true })
+    await fs.writeFile(
+      path.join(fixture.path, ".opencorvus", "opencorvus.jsonc"),
+      JSON.stringify(
+        {
+          mcp: {
+            browser: { enabled: false },
+            computer: { type: "local", command: ["opencorvus", "mcp", "computer"], enabled: true },
+            custom_external: {
+              type: "remote",
+              transport: "streamable-http",
+              url: "https://example.com/mcp",
+              enabled: true,
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    )
+    await Instance.provide({
+      directory: fixture.path,
+      fn: async () => {
+        const effective = await Config.get()
+        expect(effective.browser?.enabled).toBe(false)
+        expect(effective.computer?.enabled).toBe(true)
+        expect(effective.mcp?.custom_external).toBeDefined()
+        expect(effective.mcp?.browser).toBeUndefined()
+        expect(effective.mcp?.computer).toBeUndefined()
+      },
+    })
+    expect(Config.Info.parse({ browser: { mode: "attached_chrome" }, computer: { agent_cursor: false } })).toMatchObject(
+      {
+        browser: { mode: "attached_chrome", enabled: true },
+        computer: { agent_cursor: false, enabled: true },
+      },
+    )
+  })
+})
+
+describe.skipIf(process.platform !== "win32")("Native Computer Use — real @trycua/cua-driver read-only smoke", () => {
+  test("queries live health_report, list_windows, and list_apps in-process without sending input", async () => {
+    const backend = new NativeCuaComputerBackend()
+    try {
+      const health = await backend.healthReport()
+      expect(health).toBeTruthy()
+      const windows = await backend.listWindows({ onScreenOnly: true })
+      expect(Array.isArray(windows)).toBe(true)
+      const apps = await backend.listApps()
+      expect(Array.isArray(apps)).toBe(true)
+    } finally {
+      await backend.dispose()
+    }
+  }, 30_000)
+})

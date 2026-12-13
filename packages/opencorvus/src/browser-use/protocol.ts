@@ -1,0 +1,343 @@
+import z from "zod"
+
+export const BROWSER_USE_TOOL_IDS = [
+  "browser_session",
+  "browser_observe",
+  "browser_act",
+  "browser_eval",
+] as const
+
+export type BrowserUseToolID = (typeof BROWSER_USE_TOOL_IDS)[number]
+
+export const BROWSER_USE_TOOL_ID_SET = new Set<string>(BROWSER_USE_TOOL_IDS)
+
+export const BROWSER_USE_SCREENSHOT_TOOL_IDS = ["browser_observe", "browser_act"] as const
+
+export const BrowserModeSchema = z.enum(["isolated", "attached_chrome", "cdp_endpoint"])
+export type BrowserMode = z.infer<typeof BrowserModeSchema>
+
+export const BrowserUseConfigSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    mode: BrowserModeSchema.default("isolated"),
+    cdp_endpoint: z.string().url().nullable().optional(),
+    allowed_origins: z.array(z.string().min(1)).default([]),
+    blocked_origins: z.array(z.string().min(1)).default([]),
+    allow_private_network: z.boolean().default(false),
+    headless: z.boolean().optional(),
+  })
+  .strict()
+
+export type BrowserUseConfig = z.infer<typeof BrowserUseConfigSchema>
+
+export const DEFAULT_BROWSER_USE_CONFIG: Readonly<BrowserUseConfig> = Object.freeze({
+  enabled: true,
+  mode: "isolated",
+  cdp_endpoint: null,
+  allowed_origins: [],
+  blocked_origins: [],
+  allow_private_network: false,
+})
+
+export const BrowserErrorCodeSchema = z.enum([
+  "BROWSER_DISABLED",
+  "BROWSER_SESSION_NOT_FOUND",
+  "BROWSER_TAB_NOT_FOUND",
+  "STALE_SNAPSHOT",
+  "BROWSER_ORIGIN_BLOCKED",
+  "BROWSER_SSRF_BLOCKED",
+  "BROWSER_HUMAN_TAKEOVER",
+  "BROWSER_STORAGE_EXPORT_FORBIDDEN",
+  "BROWSER_ATTACH_FAILED",
+  "BROWSER_WEBMCP_UNAVAILABLE",
+  "BROWSER_ACTION_FAILED",
+  "BROWSER_WORKER_ERROR",
+])
+export type BrowserErrorCode = z.infer<typeof BrowserErrorCodeSchema>
+
+export class BrowserUseError extends Error {
+  override readonly name = "BrowserUseError"
+  constructor(
+    readonly code: BrowserErrorCode,
+    message: string,
+    readonly details: Record<string, unknown> = {},
+    options?: ErrorOptions,
+  ) {
+    super(message, options)
+  }
+}
+
+export const BrowserViewportSchema = z
+  .object({
+    width: z.number().int().min(320).max(3840),
+    height: z.number().int().min(240).max(2160),
+  })
+  .strict()
+
+export const BrowserSessionParamsSchema = z
+  .object({
+    action: z.enum(["open", "tabs", "select", "new_tab", "close", "status", "storage"]),
+    session_id: z.string().min(1).optional(),
+    mode: BrowserModeSchema.optional(),
+    url: z.string().min(1).optional(),
+    viewport: BrowserViewportSchema.optional(),
+    tab_id: z.string().min(1).optional(),
+    storage_op: z.enum(["export", "import"]).optional(),
+    storage_state: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict()
+export type BrowserSessionParams = z.infer<typeof BrowserSessionParamsSchema>
+
+export const BrowserObserveParamsSchema = z
+  .object({
+    session_id: z.string().min(1),
+    tab_id: z.string().min(1).optional(),
+    mode: z.enum(["snapshot", "text", "diagnostics", "perf", "webmcp"]).default("snapshot"),
+    diff: z.boolean().default(true),
+    interactive_only: z.boolean().default(false),
+    depth: z.number().int().min(1).max(30).optional(),
+    scope_ref: z.string().min(1).optional(),
+    frame: z.string().min(1).optional(),
+    selector: z.string().min(1).optional(),
+    attribute: z.string().min(1).optional(),
+    screenshot: z.boolean().default(false),
+    boxes: z.boolean().default(false),
+  })
+  .strict()
+export type BrowserObserveParams = z.infer<typeof BrowserObserveParamsSchema>
+
+const BrowserPointSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+})
+
+export const BrowserActionSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("navigate"),
+      url: z.string().min(1),
+      wait_until: z.enum(["load", "domcontentloaded", "networkidle", "commit"]).optional(),
+    })
+    .strict(),
+  z.object({ kind: z.literal("back") }).strict(),
+  z.object({ kind: z.literal("forward") }).strict(),
+  z.object({ kind: z.literal("reload") }).strict(),
+  z
+    .object({
+      kind: z.literal("click"),
+      ref: z.string().min(1).optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+      button: z.enum(["left", "right", "middle"]).optional(),
+      modifiers: z.array(z.enum(["Alt", "Control", "Meta", "Shift"])).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("dblclick"),
+      ref: z.string().min(1).optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("hover"),
+      ref: z.string().min(1).optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("fill"),
+      ref: z.string().min(1),
+      value: z.string(),
+      submit: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("type"),
+      ref: z.string().min(1).optional(),
+      text: z.string(),
+      delay_ms: z.number().int().min(0).max(200).optional(),
+      submit: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("press"),
+      key: z.string().min(1),
+      ref: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("select"),
+      ref: z.string().min(1),
+      values: z.array(z.string()).min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("check"),
+      ref: z.string().min(1),
+      checked: z.boolean().default(true),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("scroll"),
+      ref: z.string().min(1).optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+      delta_x: z.number().default(0),
+      delta_y: z.number().default(400),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("drag"),
+      from_ref: z.string().min(1).optional(),
+      to_ref: z.string().min(1).optional(),
+      from: BrowserPointSchema.optional(),
+      to: BrowserPointSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("upload"),
+      ref: z.string().min(1),
+      files: z.array(z.string().min(1)).min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("download"),
+      ref: z.string().min(1),
+      destination_dir: z.string().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("dialog"),
+      decision: z.enum(["accept", "dismiss"]),
+      prompt_text: z.string().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("wait"),
+      ref: z.string().min(1).optional(),
+      text: z.string().min(1).optional(),
+      url: z.string().min(1).optional(),
+      state: z.enum(["load", "domcontentloaded", "networkidle"]).optional(),
+      timeout_ms: z.number().int().min(100).max(30_000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("webmcp_call"),
+      tool_name: z.string().min(1),
+      args: z.record(z.string(), z.unknown()).default({}),
+    })
+    .strict(),
+])
+
+export type BrowserAction = z.infer<typeof BrowserActionSchema>
+
+export const BrowserActParamsSchema = z
+  .object({
+    session_id: z.string().min(1),
+    tab_id: z.string().min(1).optional(),
+    snapshot_id: z.string().min(1).optional(),
+    actions: z.array(BrowserActionSchema).min(1).max(20),
+    return_snapshot: z.enum(["diff", "full", "none"]).default("diff"),
+    return_screenshot: z.boolean().default(false),
+  })
+  .strict()
+export type BrowserActParams = z.infer<typeof BrowserActParamsSchema>
+
+export const BrowserEvalParamsSchema = z
+  .object({
+    session_id: z.string().min(1),
+    tab_id: z.string().min(1).optional(),
+    expression: z.string().min(1),
+    read_only: z.boolean().default(true),
+  })
+  .strict()
+export type BrowserEvalParams = z.infer<typeof BrowserEvalParamsSchema>
+
+export interface BrowserScreencastFrameEvent {
+  type: "event"
+  event: "screencast.frame"
+  payload: {
+    sessionId: string
+    tabId: string
+    mimeType: "image/jpeg" | "image/webp" | "image/png"
+    dataBase64: string
+    width: number
+    height: number
+    url: string
+    title: string
+    timestamp: number
+  }
+}
+
+export interface BrowserSessionClosedEvent {
+  type: "event"
+  event: "session.closed"
+  payload: {
+    ownerKey: string
+    sessionId: string
+    reason: string
+  }
+}
+
+export type BrowserWorkerEvent = BrowserScreencastFrameEvent | BrowserSessionClosedEvent
+
+export interface BrowserWorkerRequest {
+  type: "request"
+  id: string
+  method:
+    | "ping"
+    | "session"
+    | "observe"
+    | "act"
+    | "eval"
+    | "invalidate_snapshot"
+    | "start_screencast"
+    | "stop_screencast"
+    | "dispose_owner"
+    | "shutdown"
+  ownerKey: string
+  params?: Record<string, unknown>
+}
+
+export interface BrowserWorkerResponse {
+  type: "response"
+  id: string
+  ok: boolean
+  result?: Record<string, unknown>
+  error?: {
+    code: BrowserErrorCode
+    message: string
+    details?: Record<string, unknown>
+  }
+}
+
+export function normalizeBrowserError(error: unknown): BrowserUseError {
+  if (error instanceof BrowserUseError) return error
+  if (error && typeof error === "object" && "code" in error && "message" in error) {
+    const candidate = error as { code: unknown; message: unknown; details?: Record<string, unknown> }
+    const parsedCode = BrowserErrorCodeSchema.safeParse(candidate.code)
+    if (parsedCode.success && typeof candidate.message === "string") {
+      return new BrowserUseError(parsedCode.data, candidate.message, candidate.details ?? {})
+    }
+  }
+  return new BrowserUseError(
+    "BROWSER_WORKER_ERROR",
+    error instanceof Error ? error.message : String(error),
+  )
+}

@@ -124,8 +124,6 @@ import { SessionPromptState } from "@/session/prompt/state"
 import { completedReplyToUserMessage } from "@/session/completed-reply"
 import { SessionRuntimeContractStore } from "@/session/runtime-contract"
 import { MCP } from "@/mcp"
-import { createComputerRuntimeConnectionOwner } from "@/mcp/computer/runtime-owner"
-import { computerRuntimeScopeIdentity } from "@/mcp/computer/runtime-scope"
 import { toolResultControl } from "@/session/tool-result-control"
 import { ProtocolStore } from "@/protocol/store"
 import { Database } from "@/storage/db"
@@ -1329,11 +1327,7 @@ async function runAgentSessionInner<C>(input: RunAgentSessionInput<C>): Promise<
     let abortBridge: SubagentAbortBridge | undefined
 
     const installedMcpOwner = SessionRuntimeContractStore.get(session.id)?.resources?.mcp
-    const mcpOwner =
-      installedMcpOwner ??
-      createComputerRuntimeConnectionOwner(
-        computerRuntimeScopeIdentity({ ownerKind: "worker", taskID: input.taskID, sessionID: session.id }),
-      )
+    const mcpOwner = installedMcpOwner ?? MCP.createScopedConnectionOwner(`worker:${input.taskID}:${session.id}`)
     if (!installedMcpOwner) untransferredMcpOwner = mcpOwner
     // ── 6. Admit exact Tool factories without constructing Tool objects ──
     const permissionBearingStageToolIDs = DispatchAdapterContractRegistry.permissionBearingStageToolIDSet(

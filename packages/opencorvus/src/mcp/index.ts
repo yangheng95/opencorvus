@@ -48,8 +48,6 @@ import { McpOAuthProvider, McpOAuthTokenCommitUncertainError } from "./oauth-pro
 import { McpOAuthCallback, type CallbackResolution, type OAuthPageLocale } from "./oauth-callback"
 import { oauthAuthorizationLogFields, oauthConnectionFailureLogFields } from "./oauth-log"
 import { McpAuth } from "./auth"
-import { BrowserMCPBuiltin } from "./browser/builtin"
-import { ComputerMCPBuiltin } from "./computer/builtin"
 import { BusEvent } from "../bus/bus-event"
 import { Bus } from "@/bus"
 import { GlobalBus } from "@/bus/global"
@@ -58,7 +56,6 @@ import open from "open"
 import { entries, values as objectValues } from "@/util/object"
 import { ServeRuntimeMemoryMetrics } from "@/runtime/memory-metrics"
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js"
-import { browserMcpBridgeEnvironment } from "./browser/proxy-env"
 import { Env } from "@/runtime/env"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { createHash } from "node:crypto"
@@ -1624,8 +1621,8 @@ export namespace MCP {
       (entry as { enabled?: unknown }).enabled === false
     )
   }
-  function isExecutionOwnedServer(name: string) {
-    return name === BrowserMCPBuiltin.ServerName || name === ComputerMCPBuiltin.ServerName
+  function isExecutionOwnedServer(_name: string) {
+    return false
   }
 
   function requireProjectConnectionOwner(name: string) {
@@ -2156,12 +2153,8 @@ export namespace MCP {
     return JSON.stringify(canonicalConfigValue({ ...mcp, enabled: mcp.enabled !== false }))
   }
 
-  function mcpConfigDigest(serverID: string, mcp: McpEntry) {
-    const identity =
-      serverID === ComputerMCPBuiltin.ServerName && isMcpConfigured(mcp) && mcp.type === "local"
-        ? ComputerMCPBuiltin.catalogIdentityConfig(mcp)
-        : mcp
-    const value = isMcpConfigured(identity) ? { ...identity, enabled: identity.enabled !== false } : identity
+  function mcpConfigDigest(_serverID: string, mcp: McpEntry) {
+    const value = isMcpConfigured(mcp) ? { ...mcp, enabled: mcp.enabled !== false } : mcp
     return createHash("sha256")
       .update(JSON.stringify(canonicalConfigValue(value)))
       .digest("hex")
@@ -3435,7 +3428,6 @@ export namespace MCP {
     const globalTimeout = options.globalTimeout ?? cfg?.experimental?.mcp_timeout
     const requestTimeout = effectiveTimeout(mcp, globalTimeout)
     const directory = options.cwd ?? Instance.directory
-    const builtinBrowser = mcp.type === "local" && BrowserMCPBuiltin.isBuiltinLocalConfig(mcp)
 
     log.info("found", { key, type: mcp.type })
     let mcpClient: MCPClient | undefined
@@ -3636,15 +3628,11 @@ export namespace MCP {
       let transport: SupervisedStdioClientTransport | undefined
       let client: Client | undefined
       try {
-        const processPlan = builtinBrowser
-          ? await BrowserMCPBuiltin.resolveStdioProcess({
-              env: await browserMcpBridgeEnvironment(baseEnvironment),
-            })
-          : {
-              executable: configuredCommand,
-              args: configuredArgs,
-              env: baseEnvironment,
-            }
+        const processPlan = {
+          executable: configuredCommand,
+          args: configuredArgs,
+          env: baseEnvironment,
+        }
         const cwd = directory
         connectionCwd = cwd
         const env = Object.fromEntries(
@@ -3740,7 +3728,7 @@ export namespace MCP {
       cwd: connectionCwd,
       createdAt: Date.now(),
       lastUsedAt: Date.now(),
-      sharedProjectScoped: builtinBrowser,
+      sharedProjectScoped: false,
       configIdentity: mcpConfigIdentity(mcp),
     }
     registerNotificationHandlers(mcpClient, key, directory, mcpConnection, requestTimeout)

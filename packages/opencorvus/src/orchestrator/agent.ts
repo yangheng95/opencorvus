@@ -51,8 +51,6 @@ import { ProviderTransform } from "@/provider/transform"
 import { EffectiveConfig } from "@/config/effective"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { MCP } from "@/mcp"
-import { createComputerRuntimeConnectionOwner } from "@/mcp/computer/runtime-owner"
-import { computerRuntimeScopeIdentity } from "@/mcp/computer/runtime-scope"
 import { resolveAgentModel } from "@/agent/model"
 import { HostAgentRegistry } from "@/agent/host-agent-registry"
 import { appendSchedulerProjectSourceBoundary } from "@/prompt/scoped-project-source-boundary"
@@ -508,9 +506,7 @@ export namespace Orchestrator {
       //    the durable task-level Orchestrator Session is reused on every wake.
       const schedulerDispatchAgents = [...skillProjection.schedulerOnlyAgents, ...skillProjection.projectedAgents]
 
-      schedulerMcpOwner = createComputerRuntimeConnectionOwner(
-        computerRuntimeScopeIdentity({ ownerKind: "orchestrator", taskID, sessionID: agentSession.id }),
-      )
+      schedulerMcpOwner = MCP.createScopedConnectionOwner(`orchestrator:${taskID}:${agentSession.id}`)
       const projectedToolIDs = PromptProfileResolver.schedulerRuntimeToolIDs(schedulerCapability)
       const builtInToolIDs = new Set(schedulerCapability.builtInToolIDs)
       const materializeBuiltInTool = (toolID: string) =>

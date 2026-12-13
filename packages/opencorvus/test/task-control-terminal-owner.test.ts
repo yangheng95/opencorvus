@@ -10,7 +10,6 @@ import { TestHooks, reconcileSettledDispatchDelivery } from "@/engine/task-root-
 import { selectedWorkflowBinding } from "@/engine/workflow-binding"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { Identifier } from "@/id/id"
-import { BrowserMCPBuiltin } from "@/mcp/browser/builtin"
 import { detachDispatchExecution, waitForDetachedDispatchPipelinesForTest } from "@/orchestrator/dispatch-agent-tool"
 import { Instance } from "@/project/instance"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
@@ -30,7 +29,6 @@ afterEach(async () => {
 async function prepareTerminalWorker(peerOwner?: string) {
   const config = Config.Info.parse({
     prompt_profile: { active: "base" },
-    mcp: { [BrowserMCPBuiltin.ServerName]: BrowserMCPBuiltin.localConfig() },
   })
   const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
     projectDirectory: Instance.directory,

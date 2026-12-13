@@ -8,7 +8,6 @@ import { Config } from "../../src/config/config"
 import { PromptProfileResolver } from "../../src/expert-squad/prompt-profile-resolver"
 import { ExpertSquadRegistry } from "../../src/expert-squad/registry"
 import { readExpertSquadInstallationMetadata } from "../../src/expert-squad/installation-metadata"
-import { BrowserMCPBuiltin } from "../../src/mcp/browser/builtin"
 import { Instance } from "../../src/project/instance"
 import { Skill } from "../../src/skill/skill"
 import { SkillMount } from "../../src/skill/mounts"
@@ -96,7 +95,6 @@ describe("Generate Expert Squads expert squad", () => {
         fn: async () => {
           const config = Config.Info.parse({
             prompt_profile: { active: "squad-sdk" },
-            mcp: { browser: BrowserMCPBuiltin.localConfig() },
           })
           const scheduler = await PromptProfileResolver.resolveSchedulerCapability({
             projectDirectory: project.path,
