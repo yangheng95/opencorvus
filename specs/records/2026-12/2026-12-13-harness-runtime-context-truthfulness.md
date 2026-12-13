@@ -1,7 +1,7 @@
 # Harness 运行时上下文真实化按优先级推进方案（重复调用提醒持久化、隐藏运行时提醒收口、观察裁剪可恢复标记、结构化输出强约束）
 
 - **日期**：2026-12-13
-- **状态**：实施中（P1-1、P0-1 已完成；P0-2 已获用户确认采用 Codex 方式，待实施；P1-2/P2 待排期）
+- **状态**：实施中（P1-1、P0-1、P0-2 已完成；P1-2 待实施；P2 待排期）
 - **关联规格与当前架构**：
   - [SOTA Harness 第三阶段（Wave 3）](2026-12-13-sota-wave3-harness-ergonomics-p0-overhaul.md)
   - [SOTA Harness 第四阶段（Wave 4，并行实施中）](2026-12-13-sota-wave4-streaming-reads-profiles-calendar-overhaul.md)
@@ -144,15 +144,40 @@ Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后�
 - 只在内容变化时写入（对应 Codex `EnvironmentContext::diff`），避免每步写入同样内容。
 - 日历：会话首次写入完整日期；本地日期变化时追加一条新的日期片段（对应 Codex `CurrentTimeReminder`），不再依赖进程内 `Map` 冻结。
 
-### 3.4 决策与分期
+### 3.4 决策与详细实施方案
 
 2026-12-13 用户确认：按 Codex 方式，运行时上下文在变化时作为真实、可见、只追加的历史条目持久化，替换只发给模型的折叠路径；在 Wave 4（`6ca6fb2ee`）之上修改。
 
-- **形态**：与 Codex `ContextualUserFragment`（user 角色、带宿主标注、不构成用户授权）对应，采用 `author: "runtime"` 的 user 角色消息。仓库已有同类真实参与者：`author: "hook"`（`session/loop.ts` Stop hook）、`"goal-controller"`、`"mission"`；用户权威模型（`53125b301`）已按参与者区分权威，非 `user` 作者不构成用户授权。
-- **只在变化时写入**：对应 Codex `EnvironmentContext::diff`。
-- **Phase A（日历）**：在用户消息持久化的唯一入口同一事务内，若本地日期/时区相对“会话创建日或最近一条 runtime 日历消息”发生变化，先写入一条 runtime 日历消息；删除 Wave 4 的 `runtime:calendar` 易变尾增量（单一事实来源）；UI 为 `runtime` 作者增加本地化标签并做真实页面截图验收。开工前须完成全部用户消息入口（直接 prompt、收件箱准入、Mission 唤醒、goal-controller、Stop hook、Task 根入口）的横向审计。
-- **Phase B**：`runtime:skills-delta` 改为由真实的 `capability_search` / `skill` 工具结果承载；`max-steps` 与 `continued-user-input` 的持久化形态需先证明不破坏 DeepSeek 等推理模型同轮 `reasoning_content` 连续性；orchestrator 易变块单独评估。
-- 未完成 Phase A/B 前，现有折叠路径保持不变。
+#### 关键架构取证（复用项目现有 primitive）
+
+全仓审计 `role === "user"` 的 40+ 处消费点（`collectLoopState`、`shouldEnterStandby`、`CompactionRetainedUsers`、`SessionObservationMicroCompactor`、`assertTaskRootMessageMutable`、`deepseek-reasoner` 跨 `user` 边界清零 `reasoning_content`）以及 `Message.TextPart` 定义（`src/session/message.ts:221-238`）后确认：
+- OpenCorvus 已存在完整、前后端共享的可见可折叠系统上下文原语：`TextPart { type: "text", kind: "context", source: "system", metadata }`（`src/session/prompt/parts.ts:48-68` 的 `localFileContextParts` 与 `packages/overlay/src/components/CardParts.tsx:219-263` 的 `<Disclosure.Root>` 折叠渲染已在使用）。
+- `expert-squad/mutation-authorization.ts:74` 已明确要求 `part.kind === "user_content" && part.source === "user"`，因此 `kind: "context", source: "system"` 天然不构成用户授权；`ProjectMemory.captureMessageInTransaction` 读取 `UserInputProvenance.literalText`，不会被上下文分片污染。
+- 采用该现有原语（而非插入独立 `role: "user"` 消息）可同时保证：不破坏 `lastUser`/`anchor_id`/`shouldEnterStandby`/用户轮次计数、不破坏 `deepseek-reasoner` 同轮思考链、零数据库表迁移、全 Provider（OpenAI / Anthropic / DeepSeek / Gemini / Bedrock / OpenRouter）追加写 100% 命中 KV Cache（彻底消除原尾部折叠在非尾部-system Provider 上每步改写上一尾消息导致的缓存击穿）。
+
+#### 落盘方案
+
+1. **共享协议契约（`packages/transport-protocol/src/index.ts`）**：
+   - 在 `LOCAL_FILE_CONTEXT_METADATA_KEY` 旁新增 `RUNTIME_CONTEXT_METADATA_KEY = "runtime_context"` 与 `RuntimeContextMetadataSchema`（`{ version: 1, kind: "calendar" | "skills_delta" | "continued_user_input", snapshot: string }`）。
+2. **单一事实来源模块（`packages/opencorvus/src/session/runtime-context.ts`）**：
+   - 统一日历格式化（`formatCalendar`）、`<current_time_reminder>` 文本（对标 Codex `CurrentTimeReminder`）、`<newly-mounted-skills>` 文本、以及中插用户输入提醒文本。
+   - `latestActiveCalendarInTransaction(db, sessionID, sessionCreatedAt)`：以最新已完成压缩检查点为界，查询其后最新一条携带 `runtime_context(kind="calendar")` 的 `PartTable` 或 `ToolPartOutcomeTable` 记录；若无则回退至 `formatCalendar(new Date(sessionCreatedAt))`。
+   - `buildUserMessageRuntimeContextPartsInTransaction(db, input)`：在 `Session.persistMessageBundleRows` 为新 `role === "user"` 消息落盘时，同一 SQLite 事务内原子附加：
+     - **日期/时区变化（`calendar`）**：当 `formatCalendar(new Date(info.time.created))` 异于 `latestActiveCalendarInTransaction` 时附加一条（同日零写入、同新日后续消息零重复、跨重启与跨压缩后均精确感知）。
+     - **轮次中插用户输入（`continued_user_input`）**：当 `info.deliveryLane === "next_step" && info.author === "user"` 且存在非空用户正文时附加一条（原用户正文 `TextPart` 保持逐字不变，保留 `53125b301` 用户权威契约）。
+   - `loadSkillSurfaceBaseline` / `saveSkillSurfaceBaseline`：将首轮（及压缩后首轮）`<available_skills>` 基线写入 `SessionEventLog`（`control_kind: "skill_surface_baseline"`），跨重启仍保持 `system[0]` 100% 字节恒等；`announcedSkillNamesFromMessages` 汇总活跃历史中已通过 `skills_delta` 或已完成 `capability_search` 宣布过的技能，避免重复写入。
+3. **移除旧隐藏路径（单一事实来源）**：
+   - `src/session/index.ts`：`persistMessageBundleRows` 原子写入用户消息运行时上下文分片；导出 `Session.appendRuntimeContextPart`（幂等且遵守 `taskRootMessageIsImmutable` 不可变边界）。
+   - `src/session/first-message-title.ts`：`openingTitle` 跳过 `part.kind === "context"`。
+   - `src/session/processor.ts`：单轮长工具执行跨越午夜且无新用户消息到达时，在首批落盘工具结果的 `output` 与 `metadata[RUNTIME_CONTEXT_METADATA_KEY]` 上原子记录一次 `<current_time_reminder>`（在重复调用指纹计算之后，同批至多记录一次）。
+   - `src/session/system.ts`：删除 `sessionCalendarBlocks` 的 `volatileDelta` 产出，改为纯静态 `sessionCalendarBaseline`；`sessionSkills` 改为持久化基线 + 返回纯结构化 `newlyMounted`（删除 `volatileDelta`）。
+   - `src/session/loop.ts`：删除 `runtime:calendar`、`runtime:skills-delta`、`continued-user-input` 三个易变 system 注入；在 `buildPrompt`（`admitTurn` 之前）对尚未宣布的新增技能及跨午夜延迟投递场景通过 `Session.appendRuntimeContextPart` 持久化并投影。
+   - `src/runtime/agent-loop.ts`：删除 `continuedUserInputSystem` 与 `buildPrompt` 中的 `continuedUserSystem` 参数。
+   - `src/session/prompt-assembler.ts`：从 `VOLATILE_SYSTEM_LABELS` 删除 `"runtime:calendar"`、`"runtime:skills-delta"`、`"continued-user-input"`；仅保留终态单步 `"max-steps"`、`"session-state"` 与 Task Orchestrator 实时派生视图 `"runtime:orchestrator-*"`。
+4. **前端可见折叠渲染与国际化（`packages/overlay/src/`）**：
+   - `components/CardParts.tsx` 复用 `<Disclosure.Root variant="surface">` 折叠展示三种 `runtime_context` 分片；`services/conversation-search.ts` 将其纳入原文字面检索；`i18n/zh-CN.json` 与 `i18n/en-US.json` 补齐全部本地化标签；启动隔离真实 dev 服务并通过可见浏览器截图验收中英文折叠/展开状态。
+5. **文档与测试**：
+   - 更新 `specs/current/architecture/06-provider.md`；新增 `test/session/runtime-context-persistence.test.ts` 正向契约测试，并按新契约更新 `test/sota-wave4-streaming-reads-profiles-calendar.test.ts`、`test/sota-harness-unified-shell-ptc-escalation.test.ts`、`test/session-user-authority-projection.test.ts`、`test/harness-p0-p1-modernization.test.ts`。
 
 ---
 
@@ -188,3 +213,8 @@ Wave 3 声称：跨步重复且结果未变时，工具照常执行，并向后�
   - 代码：`src/session/processor.ts` 在持久化前计算提醒，完成路径把 `<system-reminder>` 追加进 `ToolPart.state.output`，失败路径追加进 `failure.message`；重复判定指纹仍用原始输出。`src/runtime/tool-pipeline.ts` 的 `onCompleted` / `onError` 可返回已持久化的结果或错误，批次结果与持久化记录一致；删除 `buildFollowUpToolStepMessages` 的 `advisories` 临时拼接。
   - 验证：`test/runtime/tool-pipeline.test.ts` 7/7（新增“批次结果携带已持久化文本”用例）、`test/session-repeated-tool-call-loop.test.ts` 27/27（含两条不传 `stopWhen` 的真实生产多消息步进用例，分别验证工具完成与工具失败路径下提醒写入持久化 `ToolPart` 且进入下一步真实 HTTP 请求体）、`test/sota-wave3-harness-ergonomics-p0.test.ts` 4/4；`tsc --noEmit`、`check:module-topology`、`check:architecture-index`、`docs:check`、`check:dead-code` 均 0 错误。
   - 架构文档：`specs/current/architecture/03-control.md` 重复调用契约改为“提醒追加进持久化工具结果”。
+- 2026-12-13：P0-2 完成（按用户确认的 Codex 方案，在 Wave 4 `6ca6fb2ee` 之上以可见、只追加的持久化 `TextPart(kind="context", source="system")` 替换三类只发给模型的隐藏运行时提醒）。
+  - 共享协议与后端：`packages/transport-protocol/src/index.ts` 新增 `RUNTIME_CONTEXT_METADATA_KEY` 与 `RuntimeContextMetadataSchema`（`calendar` / `skills_delta` / `continued_user_input`）；新增单一事实来源 `src/session/runtime-context.ts`；`src/session/index.ts` 在 `persistMessageBundleRows` 同事务原子落盘跨日日历与 `next_step` 真人用户输入提醒，并导出幂等且遵守不可变边界的 `Session.appendRuntimeContextPart`；`src/session/processor.ts` 在长工具跨午夜落盘时于首个结算 `ToolPart` 记录一次 `<current_time_reminder>`；`src/session/system.ts` 移除 `sessionCalendarBlocks`/`sessionSkills` 的 `volatileDelta` 隐藏块并持久化 `<available_skills>` 基线；`src/session/loop.ts` 将待落盘的运行时上下文与技能基线延迟至 `ensureTurnAdmitted()`（预准入预测压缩门控之后）落盘，保持预测压缩前零幽灵写库与事件日志行；`src/runtime/agent-loop.ts` 删除 `continuedUserInputSystem`；`src/session/prompt-assembler.ts` 从 `VOLATILE_SYSTEM_LABELS` 移除 `continued-user-input`、`runtime:calendar`、`runtime:skills-delta`；`src/session/first-message-title.ts` 跳过 `kind === "context"` 分片。
+  - 前端与视觉验收：`packages/overlay/src/components/CardParts.tsx` 复用 `<Disclosure.Root variant="surface">` 折叠呈现三类运行时上下文；`services/conversation-search.ts` 纳入字面搜索；`i18n/zh-CN.json` 与 `i18n/en-US.json` 补齐本地化文案；真实隔离 dev 服务 + 可见桌面浏览器（1440×900）中英文折叠/展开截图验收通过，并在首轮视觉检查中发现并修复了 `packages/overlay/src/utils/timeline-order.ts` 用 `localeCompare` 比较 Base62 `orderKey` 导致同毫秒分片乱序的根因（改为与后端一致的 ASCII 码点比较，二次截图确认顺序为：用户正文 → 日期与时区更新 → 新增已挂载技能）。
+  - 验证：`test/session/runtime-context-persistence.test.ts` 5/5、`test/session-user-authority-projection.test.ts` 2/2、`test/sota-wave4-streaming-reads-profiles-calendar.test.ts` 6/6、`test/sota-harness-unified-shell-ptc-escalation.test.ts` 7/7、`test/harness-p0-p1-modernization.test.ts` 6/6、`test/kv-cache-prefix-architecture.test.ts` 7/7、`test/sota-harness-alignment.test.ts` 7/7；`packages/transport-protocol`、`packages/opencorvus`、`packages/overlay` `tsc --noEmit` 0 错误；`check:i18n`、`check:module-topology`、`check:architecture-index`、`docs:check`、`check:dead-code` 均通过。
+  - 架构文档：`specs/current/architecture/06-provider.md` 更新为持久化运行时上下文单源契约。

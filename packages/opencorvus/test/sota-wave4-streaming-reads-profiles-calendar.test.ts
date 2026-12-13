@@ -453,7 +453,7 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
     })
   }, 30_000)
 
-  test("P1-2: sessionCalendarBlocks preserves deterministic system[0] across midnight and process restart while folding live date into volatile runtime:calendar tail", async () => {
+  test("P1-2: sessionCalendarBaseline preserves deterministic system[0] across midnight and process restart while persisting live date updates once into history", async () => {
     await using project = await memoryProject("wave4-p1-2-calendar-blocks")
     await Instance.provide({
       directory: project.path,
@@ -463,34 +463,90 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         const day2Morning = new Date(2026, 11, 14, 8, 5, 0)
         const createdAt = day1Morning.getTime()
 
-        const sameDay = SystemPrompt.sessionCalendarBlocks({
+        const sameDayBaseline = SystemPrompt.sessionCalendarBaseline({
           sessionID: "ses_p1_2_cal",
           sessionCreatedAt: createdAt,
           now: day1Evening,
         })
-        expect(sameDay.stable).toBe(SystemPrompt.calendar(day1Morning))
-        expect(sameDay.volatileDelta).toBeUndefined()
+        expect(sameDayBaseline).toBe(SystemPrompt.calendar(day1Morning))
 
-        const afterMidnight = SystemPrompt.sessionCalendarBlocks({
+        const afterMidnightBaseline = SystemPrompt.sessionCalendarBaseline({
           sessionID: "ses_p1_2_cal",
           sessionCreatedAt: createdAt,
           now: day2Morning,
         })
-        expect(afterMidnight.stable).toBe(sameDay.stable)
-        expect(afterMidnight.volatileDelta).toContain("Current date and timezone update")
-        expect(afterMidnight.volatileDelta).toContain(SystemPrompt.calendar(day2Morning))
+        expect(afterMidnightBaseline).toBe(sameDayBaseline)
 
         // Simulate full process restart (clearing all in-memory session snapshots).
         SystemPrompt.clearSession("ses_p1_2_cal")
-        const afterRestart = SystemPrompt.sessionCalendarBlocks({
+        const afterRestartBaseline = SystemPrompt.sessionCalendarBaseline({
           sessionID: "ses_p1_2_cal",
           sessionCreatedAt: createdAt,
           now: day2Morning,
         })
-        expect(afterRestart.stable).toBe(sameDay.stable)
-        expect(afterRestart.volatileDelta).toBe(afterMidnight.volatileDelta)
+        expect(afterRestartBaseline).toBe(sameDayBaseline)
 
-        // Verify full LLM.composeSystem + ProviderTransform KV Cache invariance across providers.
+        // Real persisted session: Day 2 user message records one visible append-only calendar
+        // context TextPart while `system[0]` stays 100% byte-identical across OpenAI and DeepSeek.
+        const session = await Session.create({ kind: "assistant", title: "Calendar Persistence" })
+        const { Database, eq } = await import("@/storage/db")
+        const { SessionTable } = await import("@/session/session.sql")
+        Database.use((db) =>
+          db.update(SessionTable).set({ time_created: createdAt }).where(eq(SessionTable.id, session.id)).run(),
+        )
+        const modelRef = { providerID: "deepseek", modelID: "deepseek-reasoner" }
+        const day1UserID = Identifier.ascending("message")
+        const day1Persisted = await Session.persistMessage({
+          info: {
+            id: day1UserID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: day1Evening.getTime() },
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID: session.id, messageID: day1UserID, type: "text", text: "Yesterday request" }],
+        })
+        expect(day1Persisted.parts).toHaveLength(1)
+
+        const day2UserID = Identifier.ascending("message")
+        const day2Persisted = await Session.persistMessage({
+          info: {
+            id: day2UserID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: day2Morning.getTime() },
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID: session.id, messageID: day2UserID, type: "text", text: "What is today's date?" }],
+        })
+        expect(day2Persisted.parts).toHaveLength(2)
+        expect(day2Persisted.parts[1]).toMatchObject({
+          type: "text",
+          kind: "context",
+          source: "system",
+          text: expect.stringContaining(SystemPrompt.calendar(day2Morning)),
+        })
+
+        // Subsequent message on Day 2 emits zero duplicate calendar context parts.
+        const day2SecondID = Identifier.ascending("message")
+        const day2Second = await Session.persistMessage({
+          info: {
+            id: day2SecondID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "coding",
+            model: modelRef,
+            time: { created: new Date(2026, 11, 14, 15, 30, 0).getTime() },
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID: session.id, messageID: day2SecondID, type: "text", text: "Follow up on Day 2" }],
+        })
+        expect(day2Second.parts).toHaveLength(1)
+
         const openaiModel = makeModel({ providerID: "openai", id: "gpt-5.4", npm: "@ai-sdk/openai" })
         const deepseekModel = makeModel({
           providerID: "deepseek",
@@ -500,43 +556,38 @@ describe("Wave 4 P1 SOTA Harness Overhaul", () => {
         })
         const agent = { name: "coding", options: {} } as any
 
-        const day1System = await LLM.composeSystem({
+        const system1 = await LLM.composeSystem({
           agentID: "coding",
           agent,
           model: openaiModel,
           systemLabels: ["environment[0]", "environment:calendar"],
-          system: ["STATIC_ENV", sameDay.stable],
+          system: ["STATIC_ENV", sameDayBaseline],
         })
-        const day2System = await LLM.composeSystem({
+        const system2 = await LLM.composeSystem({
           agentID: "coding",
           agent,
           model: openaiModel,
-          systemLabels: ["environment[0]", "environment:calendar", "runtime:calendar"],
-          system: ["STATIC_ENV", afterRestart.stable, afterRestart.volatileDelta!],
+          systemLabels: ["environment[0]", "environment:calendar"],
+          system: ["STATIC_ENV", afterRestartBaseline],
         })
+        expect(system1).toHaveLength(1)
+        expect(system2).toEqual(system1)
 
-        expect(day1System).toHaveLength(1)
-        expect(day2System).toHaveLength(2)
-        expect(day2System[0]).toBe(day1System[0])
-        expect(day2System[1]).toContain(SystemPrompt.calendar(day2Morning))
-
-        const day2Messages: ModelMessage[] = [
-          { role: "system", content: day2System[0]! },
-          { role: "system", content: day2System[1]! },
-          { role: "user", content: "Yesterday request" },
-          { role: "assistant", content: "Yesterday reply" },
-          { role: "user", content: "What is today's date?" },
-        ]
-        const openaiWire = await ProviderTransform.message(day2Messages, openaiModel, {})
-        expect(openaiWire.map((m) => m.role)).toEqual(["system", "user", "assistant", "user", "system"])
-        expect(openaiWire[0]?.content).toBe(day1System[0])
-        expect(openaiWire[openaiWire.length - 1]?.content).toContain(SystemPrompt.calendar(day2Morning))
-
-        const deepseekWire = await ProviderTransform.message(day2Messages, deepseekModel, {})
-        expect(deepseekWire.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"])
-        expect(deepseekWire[0]?.content).toBe(day1System[0])
-        expect(String(deepseekWire[3]?.content)).toContain("<system-reminder>")
-        expect(String(deepseekWire[3]?.content)).toContain(SystemPrompt.calendar(day2Morning))
+        const { Message } = await import("@/session/message")
+        const projected = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), deepseekModel)
+        const deepseekWire = await ProviderTransform.message(
+          [{ role: "system", content: system2[0]! }, ...projected],
+          deepseekModel,
+          {},
+        )
+        expect(deepseekWire[0]?.content).toBe(system1[0])
+        const day2WireTexts = Array.isArray(deepseekWire[2]?.content)
+          ? deepseekWire[2]!.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+          : typeof deepseekWire[2]?.content === "string"
+            ? [deepseekWire[2].content]
+            : []
+        expect(day2WireTexts.join("\n")).toContain("<current_time_reminder>")
+        expect(day2WireTexts.join("\n")).toContain(SystemPrompt.calendar(day2Morning))
       },
     })
   })

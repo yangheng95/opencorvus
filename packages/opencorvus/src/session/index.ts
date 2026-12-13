@@ -42,6 +42,7 @@ import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { SessionEvents } from "./events"
+import { SessionRuntimeContext } from "./runtime-context"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
@@ -1943,8 +1944,15 @@ export namespace Session {
         const createdInfo = messageWithPersistedCreated(input.info, initialPersisted.time.created)
         Bus.publishOwnedInTransaction(Message.Event.Created, { info: createdInfo })
       }
+      const finalPersistedInitialInfo = messageWithPersistedCreated(input.info, initialPersisted.time.created)
+      const runtimeContextParts = existing
+        ? []
+        : SessionRuntimeContext.buildUserMessagePartsInTransaction(db, {
+            info: finalPersistedInitialInfo,
+            parts: input.parts,
+          })
       const writtenParts: Message.Part[] = []
-      for (const part of input.parts) {
+      for (const part of [...input.parts, ...runtimeContextParts]) {
         const written = updatePartRow(part, { publish: false })
         if (written.wrotePart) writtenParts.push(written.outputPart)
       }
@@ -1986,6 +1994,57 @@ export namespace Session {
   ) {
     const persisted = persistMessageWithCommitInTransaction(input, commit ?? (() => undefined), beforeVisibilityEffects)
     return persisted.complete()
+  }
+
+  /**
+   * Append a visible, persisted runtime context `TextPart` (`kind: "context"`,
+   * `source: "system"`) onto a still-mutable `role: "user"` message before its
+   * first Provider request. Returns `undefined` without throwing when the
+   * message is already immutable or already carries an identical `(kind, snapshot)`
+   * runtime context part.
+   */
+  export function appendRuntimeContextPart(input: {
+    sessionID: string
+    messageID: string
+    kind: "calendar" | "skills_delta" | "continued_user_input"
+    snapshot: string
+    text: string
+  }): Message.TextPart | undefined {
+    return Database.immediateTransaction((db) => {
+      assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
+      const message = db
+        .select({ id: MessageTable.id, data: MessageTable.data, timeCreated: MessageTable.time_created })
+        .from(MessageTable)
+        .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
+        .get()
+      if (!message || message.data.role !== "user") return undefined
+      if (taskRootMessageIsImmutable(db, input.messageID)) return undefined
+      const existingParts = db
+        .select({ data: PartTable.data })
+        .from(PartTable)
+        .where(eq(PartTable.message_id, input.messageID))
+        .all()
+      const duplicate = existingParts.some((row) => {
+        if (row.data.type !== "text") return false
+        const meta = SessionRuntimeContext.readMetadata(row.data.metadata)
+        return meta?.kind === input.kind && meta.snapshot === input.snapshot
+      })
+      if (duplicate) return undefined
+      const part = SessionRuntimeContext.buildContextPart(input)
+      const written = updatePartRow(part, { publish: false })
+      if (!written.wrotePart) return undefined
+      const orderKey = timelineMessageOrderKey({
+        info: messageWithPersistedCreated(
+          { ...message.data, id: message.id, sessionID: input.sessionID } as Message.Info,
+          message.timeCreated,
+        ),
+      })
+      Bus.publishOwnedInTransaction(Message.Event.PartUpdated, {
+        orderKey,
+        part: written.outputPart as Message.VisiblePart,
+      })
+      return written.outputPart as Message.TextPart
+    })
   }
 
   export const persistMessage = fn(PersistMessageInput, async (input) => persistMessageBundle(input))

@@ -1364,6 +1364,14 @@ export const LocalFileContextMetadataSchema = z.object({
 }).strict()
 export type LocalFileContextMetadata = z.infer<typeof LocalFileContextMetadataSchema>
 
+export const RUNTIME_CONTEXT_METADATA_KEY = "runtime_context"
+export const RuntimeContextMetadataSchema = z.object({
+  version: z.literal(1),
+  kind: z.enum(["calendar", "skills_delta", "continued_user_input"]),
+  snapshot: z.string().min(1),
+}).strict()
+export type RuntimeContextMetadata = z.infer<typeof RuntimeContextMetadataSchema>
+
 export interface BrowserPreviewNativeBounds {
   x: number
   y: number

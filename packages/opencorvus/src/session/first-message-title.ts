@@ -30,7 +30,10 @@ function isMissionControl(session: Session.Info): boolean {
 }
 
 function openingTitle(parts: Message.Part[]): string | undefined {
-  const text = parts.find((part): part is Message.TextPart => part.type === "text" && Boolean(part.text.trim()))
+  const text = parts.find(
+    (part): part is Message.TextPart =>
+      part.type === "text" && part.kind !== "context" && Boolean(part.text.trim()),
+  )
   if (text) return deriveTitle(text.text)
   for (const part of parts) {
     if (part.type !== "file" || !part.filename || !attachmentIndexText(part)) continue

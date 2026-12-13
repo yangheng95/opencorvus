@@ -30,5 +30,7 @@ export function requireTimelineOrderKeyDomain(value: unknown, label: string, exp
 }
 
 export function compareTimelineOrderKeys(left: unknown, right: unknown, label = "timeline item"): number {
-  return requireTimelineOrderKey(left, `${label} left`).localeCompare(requireTimelineOrderKey(right, `${label} right`))
+  const a = requireTimelineOrderKey(left, `${label} left`)
+  const b = requireTimelineOrderKey(right, `${label} right`)
+  return a < b ? -1 : a > b ? 1 : 0
 }

@@ -555,7 +555,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           model: fakeModel,
           sessionID: session.id,
           system: ["STATIC_BLOCK", "VOLATILE_BLOCK"],
-          systemLabels: ["environment[0]", "runtime:calendar"],
+          systemLabels: ["environment[0]", "max-steps"],
         })
         const assembled2 = await assembleRequestSystemPrompt({
           agentID: "coding",
@@ -563,7 +563,7 @@ describe("Harness P0+P1 Modernization Contracts", () => {
           model: fakeModel,
           sessionID: session.id,
           system: ["STATIC_BLOCK", "VOLATILE_BLOCK_2"],
-          systemLabels: ["environment[0]", "runtime:calendar"],
+          systemLabels: ["environment[0]", "max-steps"],
         })
         expect(assembled1).toHaveLength(2)
         expect(assembled1[0]).toBe(assembled2[0])

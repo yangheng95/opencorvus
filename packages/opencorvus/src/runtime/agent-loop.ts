@@ -7,7 +7,6 @@ import { Message } from "@/session/message"
 import { ContextBudget } from "@/session/context-budget"
 import { isCompletedReplyToUserMessage, isSettledReplyToUserMessage } from "@/session/completed-reply"
 import MAX_STEPS from "@/session/prompt/max-steps.txt"
-import { compareTimelineOrderKeys, timelineMessageOrderKey } from "@/timeline/order"
 import {
   alreadyCompactedPromptBudgetError,
   estimateTurnRequestBudget,
@@ -202,29 +201,6 @@ export function maintenanceSummaryFailureMessage(message: Message.WithParts) {
   return `Session prompt loop ended after internal ${agent} summary checkpoint before continuation`
 }
 
-export function continuedUserInputSystem(input: {
-  step: number
-  lastFinished?: { info: { id: string; time: { created: number }; orderKey?: string } }
-  msgs: ReadonlyArray<{
-    info: { id: string; role: string; author?: string; time: { created: number }; orderKey?: string }
-    parts: ReadonlyArray<{ type: string; text?: string }>
-  }>
-}): string | undefined {
-  if (input.step <= 1 || !input.lastFinished) return
-  const lastFinishedOrderKey = input.lastFinished.info.orderKey ?? timelineMessageOrderKey(input.lastFinished)
-  const hasLaterUserText = input.msgs.some(
-    (message) =>
-      message.info.role === "user" &&
-      message.info.author === "user" &&
-      compareTimelineOrderKeys(message.info.orderKey ?? timelineMessageOrderKey(message), lastFinishedOrderKey) > 0 &&
-      message.parts.some(
-        (part) => part.type === "text" && typeof part.text === "string" && part.text.trim().length > 0,
-      ),
-  )
-  if (!hasLaterUserText) return
-  return "A real user message arrived after the last completed assistant response. Address that message as current input, then continue the active work."
-}
-
 export async function providerInputProjection(input: {
   system: readonly string[]
   systemLabels: readonly string[]
@@ -287,7 +263,6 @@ export type PreparedTurnStep = {
   buildPrompt: (input: {
     isLastStep: boolean
     maxStepsPrompt: string | undefined
-    continuedUserSystem: string | undefined
     extraSystemBlocks: readonly { label: string; text: string }[] | undefined
   }) => Promise<TurnStepPrompt>
   /**
@@ -442,16 +417,9 @@ export namespace AgentLoop {
     })
 
     try {
-      const continuedUserSystem = continuedUserInputSystem({
-        step: input.step,
-        lastFinished: input.lastFinished ? { info: input.lastFinished } : undefined,
-        msgs: input.msgs,
-      })
-
       const prompt = await prepared.buildPrompt({
         isLastStep,
         maxStepsPrompt: isLastStep ? MAX_STEPS : undefined,
-        continuedUserSystem,
         extraSystemBlocks: turnConfig.extraSystemBlocks,
       })
       const { system, systemLabels, modelMessages } = prompt

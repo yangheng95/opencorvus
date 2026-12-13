@@ -3,6 +3,7 @@ import { Instance } from "../project/instance"
 import { createInstanceState } from "../project/instance-state"
 import { MemoryInjection } from "@/memory/injection"
 import { InstructionPrompt } from "./instruction"
+import { SessionRuntimeContext } from "./runtime-context"
 import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
 import { EffectiveConfig } from "@/config/effective"
@@ -32,15 +33,6 @@ function displayServer(): string | undefined {
   if (process.env.WAYLAND_DISPLAY) return process.env.DISPLAY ? "Wayland (XWayland available)" : "Wayland"
   if (process.env.DISPLAY) return "X11"
   return "headless"
-}
-
-function utcOffset(now: Date): string {
-  const min = -now.getTimezoneOffset()
-  const sign = min >= 0 ? "+" : "-"
-  const abs = Math.abs(min)
-  const h = String(Math.floor(abs / 60)).padStart(2, "0")
-  const m = String(abs % 60).padStart(2, "0")
-  return `${sign}${h}:${m}`
 }
 
 export namespace SystemPrompt {
@@ -147,14 +139,12 @@ export namespace SystemPrompt {
   }
 
   export function calendar(now = new Date()): string {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown"
-    return `Today's date: ${now.toDateString()}\nLocal timezone: ${zone} (UTC${utcOffset(now)})`
+    return SessionRuntimeContext.formatCalendar(now)
   }
 
   /**
-   * Session-frozen calendar snapshot so ordinary multi-step and cross-midnight
-   * turns keep a single byte-identical `system[0]` KV Cache prefix across all
-   * providers (refreshed on `SystemPrompt.clearSession` / compaction checkpoint).
+   * Session-frozen calendar snapshot when no persisted `sessionCreatedAt`
+   * timestamp is available.
    */
   export function sessionCalendar(sessionID?: string, now = new Date()): string {
     if (!sessionID) return calendar(now)
@@ -171,33 +161,21 @@ export namespace SystemPrompt {
   }
 
   /**
-   * Split session calendar projection into:
-   * - `stable`: deterministic baseline derived from persisted `sessionCreatedAt`
-   *   (falls back to `sessionCalendar(sessionID, now)` when no creation timestamp
-   *   is supplied) so `system[0]` stays 100% byte-identical across midnight and
-   *   across process restarts;
-   * - `volatileDelta`: compact `"runtime:calendar"` tail update emitted only when
-   *   the live date or timezone differs from `stable`.
+   * Deterministic static `environment:calendar` baseline for `system[0]`,
+   * derived from persisted `sessionCreatedAt` so `system[0]` stays 100%
+   * byte-identical across midnight and across process restarts. Subsequent
+   * date/timezone changes are persisted as visible `runtime_context` history
+   * parts rather than wire-only volatile system blocks.
    */
-  export function sessionCalendarBlocks(input?: {
+  export function sessionCalendarBaseline(input?: {
     sessionID?: string
     sessionCreatedAt?: number
     now?: Date
-  }): { stable: string; volatileDelta?: string } {
-    const now = input?.now ?? new Date()
-    const stable =
-      typeof input?.sessionCreatedAt === "number" && Number.isFinite(input.sessionCreatedAt)
-        ? calendar(new Date(input.sessionCreatedAt))
-        : sessionCalendar(input?.sessionID, now)
-    const current = calendar(now)
-    if (current === stable) return { stable }
-    return {
-      stable,
-      volatileDelta: [
-        "Current date and timezone update (this session started on an earlier date):",
-        current,
-      ].join("\n"),
+  }): string {
+    if (typeof input?.sessionCreatedAt === "number" && Number.isFinite(input.sessionCreatedAt)) {
+      return calendar(new Date(input.sessionCreatedAt))
     }
+    return sessionCalendar(input?.sessionID, input?.now ?? new Date())
   }
 
   export async function environment(model: Provider.Model, opts?: { sessionID?: string }) {
@@ -293,53 +271,81 @@ export namespace SystemPrompt {
 
   /**
    * Freeze the initial `<available_skills>` section per `(sessionID, agent, tool_id)` inside
-   * immutable `system[0]` so mid-session `@skill(...)` mentions or `capability_search` reveals
-   * never invalidate the conversation's cached prefix; newly mounted skills emit as a compact
-   * volatile tail delta (`runtime:skills-delta`).
+   * immutable `system[0]` (and persist the baseline into `SessionEventLog` so it survives
+   * process restarts until the next compaction checkpoint). Returns newly mounted skills
+   * separately so `SessionLoop` persists them once as visible `runtime_context` history
+   * rather than injecting a wire-only volatile system block.
    */
   export async function sessionSkills(
     agent: SessionAgentRuntime,
-    input: { sessionID?: string; surface: ResolvedSkillSurface },
-  ): Promise<{ stable?: string; volatileDelta?: string }> {
+    input: { sessionID?: string; surface: ResolvedSkillSurface; deferPersistBaseline?: boolean },
+  ): Promise<{
+    stable?: string
+    newlyMounted: Array<{ name: string; description: string }>
+    commitBaseline?: () => void
+  }> {
     const surface = input.surface
-    if (!surface.tool_available) return {}
+    if (!surface.tool_available) return { newlyMounted: [] }
     const compatible = surface.skills
       .filter((skill) => skill.enabled)
       .slice()
       .sort((left, right) => left.name.localeCompare(right.name))
     if (!input.sessionID) {
-      return { stable: await skills(agent, { surface }) }
+      return { stable: await skills(agent, { surface }), newlyMounted: [] }
     }
     const cacheKey = `${input.sessionID}\0${surface.agent}\0${surface.tool_id}`
     const snapshots = sessionSkillsState()
     let existing = snapshots.get(cacheKey)
     if (!existing) {
-      const stableSection = await skills(agent, { surface })
-      existing = {
-        stableSection,
-        baselineNames: new Set(compatible.map((item) => item.name)),
+      const persisted = SessionRuntimeContext.loadSkillSurfaceBaseline(input.sessionID, surface.agent, surface.tool_id)
+      if (persisted) {
+        existing = persisted
+        snapshots.set(cacheKey, existing)
+        while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
+          const oldest = snapshots.keys().next().value
+          if (!oldest) break
+          snapshots.delete(oldest)
+        }
+      } else {
+        const stableSection = await skills(agent, { surface })
+        const baselineList = compatible.map((item) => item.name)
+        const nextBaseline = {
+          stableSection,
+          baselineNames: new Set(baselineList),
+        }
+        const sessionID = input.sessionID
+        const commitBaseline = () => {
+          SessionRuntimeContext.saveSkillSurfaceBaseline({
+            sessionID,
+            agent: surface.agent,
+            toolID: surface.tool_id,
+            baselineNames: baselineList,
+            stableSection,
+          })
+          snapshots.set(cacheKey, nextBaseline)
+          while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
+            const oldest = snapshots.keys().next().value
+            if (!oldest) break
+            snapshots.delete(oldest)
+          }
+        }
+        if (input.deferPersistBaseline) {
+          return {
+            stable: stableSection,
+            newlyMounted: [],
+            commitBaseline,
+          }
+        }
+        commitBaseline()
+        existing = nextBaseline
       }
-      snapshots.set(cacheKey, existing)
-      while (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
-        const oldest = snapshots.keys().next().value
-        if (!oldest) break
-        snapshots.delete(oldest)
-      }
-      return { stable: existing.stableSection }
     }
-    const newlyMounted = compatible.filter((item) => !existing!.baselineNames.has(item.name))
-    if (newlyMounted.length === 0) {
-      return { stable: existing.stableSection }
-    }
-    const volatileDelta = [
-      "<newly-mounted-skills>",
-      `Additional skills mounted during this session (callable via \`${surface.tool_id}\`):`,
-      ...newlyMounted.map((item) => `- ${item.name}: ${item.description}`),
-      "</newly-mounted-skills>",
-    ].join("\n")
+    const newlyMounted = compatible
+      .filter((item) => !existing!.baselineNames.has(item.name))
+      .map((item) => ({ name: item.name, description: item.description }))
     return {
       stable: existing.stableSection,
-      volatileDelta,
+      newlyMounted,
     }
   }
 }

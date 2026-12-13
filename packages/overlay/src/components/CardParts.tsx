@@ -3,7 +3,10 @@ import { Key } from "@solid-primitives/keyed"
 import {
   LOCAL_FILE_CONTEXT_METADATA_KEY,
   LocalFileContextMetadataSchema,
+  RUNTIME_CONTEXT_METADATA_KEY,
+  RuntimeContextMetadataSchema,
   type LocalFileContextMetadata,
+  type RuntimeContextMetadata,
 } from "@opencorvus-ai/transport-protocol"
 import type { CardNode } from "../store/card-tree"
 import { TextPart } from "./TextPart"
@@ -198,10 +201,28 @@ type FileContextRenderRun = {
   messageID?: string
   parts: { text: string }[]
 }
+type RuntimeContextRenderRun = {
+  kind: "runtime-context"
+  runtime: RuntimeContextMetadata
+  messageID?: string
+  parts: { text: string }[]
+}
 type BodyRenderRun =
   | { kind: "source"; parts: ConversationSourcePart[] }
   | { kind: "part"; parts: any[] }
   | FileContextRenderRun
+  | RuntimeContextRenderRun
+
+function runtimeContextLabelKey(kind: RuntimeContextMetadata["kind"]) {
+  switch (kind) {
+    case "calendar":
+      return "chat.runtime_context_calendar" as const
+    case "skills_delta":
+      return "chat.runtime_context_skills" as const
+    case "continued_user_input":
+      return "chat.runtime_context_steered_input" as const
+  }
+}
 
 function sourceParts(parts: any[]) {
   return parts.filter(isConversationSourcePart)
@@ -227,6 +248,20 @@ function bodyRenderRuns(parts: any[]): BodyRenderRun[] {
         }
         continue
       }
+      const runtime = RuntimeContextMetadataSchema.safeParse(part.metadata?.[RUNTIME_CONTEXT_METADATA_KEY])
+      if (runtime.success) {
+        if (
+          previous?.kind === "runtime-context" &&
+          previous.messageID === part.messageID &&
+          previous.runtime.kind === runtime.data.kind &&
+          previous.runtime.snapshot === runtime.data.snapshot
+        ) {
+          previous.parts.push(part)
+        } else {
+          runs.push({ kind: "runtime-context", runtime: runtime.data, messageID: part.messageID, parts: [part] })
+        }
+        continue
+      }
     }
     if (previous?.kind === "part") previous.parts.push(part)
     else runs.push({ kind: "part", parts: [part] })
@@ -242,6 +277,10 @@ function BodyParts(props: PartCollectionProps) {
           const current = run()
           if (current.kind === "file-context") return current
         }
+        const runtimeContext = () => {
+          const current = run()
+          if (current.kind === "runtime-context") return current
+        }
         return (
           <Switch>
             <Match when={run().kind === "source"}>
@@ -252,6 +291,20 @@ function BodyParts(props: PartCollectionProps) {
                 <Disclosure.Root class="msg-local-file-context" variant="surface">
                   <Disclosure.Trigger indicatorPosition="end">
                     {t(context().capture.kind === "directory" ? "chat.captured_folder_context" : "chat.captured_file_context")}
+                  </Disclosure.Trigger>
+                  <Disclosure.Content class="msg-local-file-context__content">
+                    <Index each={context().parts}>
+                      {(part) => <pre class="msg-local-file-context__text">{part().text}</pre>}
+                    </Index>
+                  </Disclosure.Content>
+                </Disclosure.Root>
+              )}
+            </Match>
+            <Match when={runtimeContext()}>
+              {(context) => (
+                <Disclosure.Root class="msg-local-file-context" variant="surface">
+                  <Disclosure.Trigger indicatorPosition="end">
+                    {t(runtimeContextLabelKey(context().runtime.kind))}
                   </Disclosure.Trigger>
                   <Disclosure.Content class="msg-local-file-context__content">
                     <Index each={context().parts}>

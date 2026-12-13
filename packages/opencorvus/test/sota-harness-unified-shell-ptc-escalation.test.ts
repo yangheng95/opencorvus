@@ -256,7 +256,7 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
           surface: surfaceTurn1,
         })
         expect(turn1Skills.stable).toContain("- alpha-guide: Alpha domain guide")
-        expect(turn1Skills.volatileDelta).toBeUndefined()
+        expect(turn1Skills.newlyMounted).toEqual([])
 
         const surfaceTurn2 = buildSurface(visibleChatSkillNames([m1, m2]))
         const turn2Skills = await SystemPrompt.sessionSkills(codingAgent!, {
@@ -264,16 +264,17 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
           surface: surfaceTurn2,
         })
         expect(turn2Skills.stable).toBe(turn1Skills.stable)
-        expect(turn2Skills.volatileDelta).toBeUndefined()
+        expect(turn2Skills.newlyMounted).toEqual([])
 
+        // Simulate full process restart: durable SessionEventLog baseline keeps `system[0]` byte-identical!
+        SystemPrompt.clearSession(session.id)
         const surfaceTurn3 = buildSurface(visibleChatSkillNames([m1, m2, m3]))
         const turn3Skills = await SystemPrompt.sessionSkills(codingAgent!, {
           sessionID: session.id,
           surface: surfaceTurn3,
         })
         expect(turn3Skills.stable).toBe(turn1Skills.stable)
-        expect(turn3Skills.volatileDelta).toContain("<newly-mounted-skills>")
-        expect(turn3Skills.volatileDelta).toContain("- beta-guide: Beta domain guide")
+        expect(turn3Skills.newlyMounted).toEqual([{ name: "beta-guide", description: "Beta domain guide" }])
 
         const runtimeAgent = sessionRuntimeFromNativeAgent(codingAgent!)
         const fakeModel = makeFakeModel({
@@ -294,11 +295,10 @@ describe("SOTA Harness Alignment: KV Cache, Cross-Platform Persistent Shell, Con
           agent: runtimeAgent,
           model: fakeModel,
           sessionID: session.id,
-          system: [turn3Skills.stable ?? "", turn3Skills.volatileDelta ?? ""],
-          systemLabels: ["skills", "runtime:skills-delta"],
+          system: [turn3Skills.stable ?? ""],
+          systemLabels: ["skills"],
         })
-        expect(assembled3[0]).toBe(assembled1[0])
-        expect(assembled3[1]).toContain("<newly-mounted-skills>")
+        expect(assembled3).toEqual(assembled1)
       },
     })
   })

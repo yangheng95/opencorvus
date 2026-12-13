@@ -4,7 +4,12 @@ import { assistantMessageFailure, assistantStructuredResponseText } from "../uti
 import type { ConversationSearchSnapshot } from "./conversation-snapshot"
 import { conversationSourceLocation, isConversationSourcePart } from "../utils/conversation-source"
 import { markdownPreviewText } from "@opencorvus-ai/util/markdown-preview"
-import { LOCAL_FILE_CONTEXT_METADATA_KEY, LocalFileContextMetadataSchema } from "@opencorvus-ai/transport-protocol"
+import {
+  LOCAL_FILE_CONTEXT_METADATA_KEY,
+  LocalFileContextMetadataSchema,
+  RUNTIME_CONTEXT_METADATA_KEY,
+  RuntimeContextMetadataSchema,
+} from "@opencorvus-ai/transport-protocol"
 
 export type ConversationSearchHit = Pick<
   ConversationSearchSnapshot["messages"][number],
@@ -35,7 +40,8 @@ export function createConversationSearch(
         const literalContext =
           part.kind === "context" &&
           part.source === "system" &&
-          LocalFileContextMetadataSchema.safeParse(metadata?.[LOCAL_FILE_CONTEXT_METADATA_KEY]).success
+          (LocalFileContextMetadataSchema.safeParse(metadata?.[LOCAL_FILE_CONTEXT_METADATA_KEY]).success ||
+            RuntimeContextMetadataSchema.safeParse(metadata?.[RUNTIME_CONTEXT_METADATA_KEY]).success)
         return [
           {
             text: literalContext

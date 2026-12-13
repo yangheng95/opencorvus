@@ -11,10 +11,7 @@ import { SystemPrompt } from "./system"
 
 const VOLATILE_SYSTEM_LABELS = new Set([
   "session-state",
-  "continued-user-input",
   "max-steps",
-  "runtime:calendar",
-  "runtime:skills-delta",
   "runtime:orchestrator-live-task-render",
   "runtime:orchestrator-live-task-delta",
   "runtime:orchestrator-current-ingress",

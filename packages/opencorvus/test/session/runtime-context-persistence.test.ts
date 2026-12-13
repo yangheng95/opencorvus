@@ -1,0 +1,645 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { tool } from "ai"
+import z from "zod"
+import {
+  RUNTIME_CONTEXT_METADATA_KEY,
+  RuntimeContextMetadataSchema,
+} from "@opencorvus-ai/transport-protocol"
+import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
+import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
+import { RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE, rightSidebarConversationMetadata } from "@/chat/identity"
+import { Config } from "@/config/config"
+import { Identifier } from "@/id/id"
+import { Instance } from "@/project/instance"
+import { Provider } from "@/provider/provider"
+import { ProviderTransform } from "@/provider/transform"
+import { Session } from "@/session"
+import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
+import { Message } from "@/session/message"
+import { SessionProcessor } from "@/session/processor"
+import { SessionRuntimeContext } from "@/session/runtime-context"
+import { SessionTable } from "@/session/session.sql"
+import { SystemPrompt } from "@/session/system"
+import { Database, eq } from "@/storage/db"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(resetMemoryDatabase)
+
+const deepseekModel = {
+  id: "deepseek-reasoner",
+  providerID: "deepseek",
+  name: "DeepSeek Reasoner",
+  api: { id: "deepseek-reasoner", url: "https://api.deepseek.com", npm: "@ai-sdk/openai-compatible" },
+  limit: { context: 128_000, input: 120_000, output: 8_192 },
+  capabilities: {
+    toolcall: true,
+    attachment: false,
+    reasoning: true,
+    temperature: true,
+    interleaved: { field: "reasoning_content" as const },
+    input: { text: true, image: false, audio: false, video: false, pdf: false },
+    output: { text: true, image: false, audio: false, video: false, pdf: false },
+  },
+  cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+  options: {},
+  headers: {},
+  status: "active",
+  release_date: "2026-12-01",
+} as Provider.Model
+
+const modelRef = { providerID: deepseekModel.providerID, modelID: deepseekModel.id }
+
+async function persistUserTurn(input: {
+  sessionID: string
+  text: string
+  created: number
+  author?: string
+  deliveryLane?: "next_turn" | "next_step"
+}) {
+  const id = Identifier.ascending("message")
+  return Session.persistMessage({
+    info: {
+      id,
+      sessionID: input.sessionID,
+      role: "user",
+      author: input.author ?? "user",
+      agent: "coding",
+      model: modelRef,
+      ...(input.deliveryLane ? { deliveryLane: input.deliveryLane } : {}),
+      time: { created: input.created },
+    },
+    parts: [
+      {
+        id: Identifier.ascending("part"),
+        sessionID: input.sessionID,
+        messageID: id,
+        type: "text",
+        kind: "user_content",
+        source: "user",
+        text: input.text,
+      },
+    ],
+  })
+}
+
+describe("Persisted append-only runtime context", () => {
+  test("persists calendar updates once per date transition and keeps multi-step DeepSeek wire prefix 100% append-only", async () => {
+    await using project = await memoryProject("runtime-context-calendar-days")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const day1 = new Date(2026, 11, 13, 9, 0, 0)
+        const day1Later = new Date(2026, 11, 13, 21, 0, 0)
+        const day2Morning = new Date(2026, 11, 14, 8, 30, 0)
+        const day2Evening = new Date(2026, 11, 14, 19, 0, 0)
+        const day3Morning = new Date(2026, 11, 15, 7, 0, 0)
+
+        const session = await Session.create({ kind: "assistant", title: "Cross-day append-only" })
+        Database.use((db) =>
+          db.update(SessionTable).set({ time_created: day1.getTime() }).where(eq(SessionTable.id, session.id)).run(),
+        )
+
+        const u1 = await persistUserTurn({ sessionID: session.id, text: "Day 1 work", created: day1Later.getTime() })
+        expect(u1.parts).toHaveLength(1)
+
+        const u2 = await persistUserTurn({ sessionID: session.id, text: "Day 2 start", created: day2Morning.getTime() })
+        expect(u2.parts).toHaveLength(2)
+        const day2Context = u2.parts[1] as Message.TextPart
+        expect(day2Context).toMatchObject({
+          type: "text",
+          kind: "context",
+          source: "system",
+        })
+        expect(day2Context.text).toContain("<current_time_reminder>")
+        const meta2 = RuntimeContextMetadataSchema.parse(
+          (day2Context as Message.TextPart).metadata?.[RUNTIME_CONTEXT_METADATA_KEY],
+        )
+        expect(meta2).toEqual({
+          version: 1,
+          kind: "calendar",
+          snapshot: SystemPrompt.calendar(day2Morning),
+        })
+
+        // Simulate Step 1 wire payload on Day 2, then an assistant + tool step, then Step 2 wire payload on Day 2.
+        const system0 = SystemPrompt.sessionCalendarBaseline({ sessionCreatedAt: day1.getTime() })
+        const step1Messages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), deepseekModel)
+        const step1Wire = await ProviderTransform.message(
+          [{ role: "system", content: system0 }, ...step1Messages],
+          deepseekModel,
+          {},
+        )
+
+        const a2ID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: a2ID,
+            sessionID: session.id,
+            parentID: u2.info.id,
+            role: "assistant",
+            author: "coding",
+            agent: "coding",
+            modelID: deepseekModel.id,
+            providerID: deepseekModel.providerID,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 10, input: 8, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+            finish: "stop",
+            time: { created: day2Morning.getTime() + 1000, completed: day2Morning.getTime() + 2000 },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: a2ID,
+              type: "text",
+              text: "Confirmed Day 2.",
+            },
+          ],
+        })
+
+        // Second message on Day 2 writes zero duplicate calendar context parts.
+        const u2b = await persistUserTurn({ sessionID: session.id, text: "Day 2 evening", created: day2Evening.getTime() })
+        expect(u2b.parts).toHaveLength(1)
+
+        const step2Messages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), deepseekModel)
+        const step2Wire = await ProviderTransform.message(
+          [{ role: "system", content: system0 }, ...step2Messages],
+          deepseekModel,
+          {},
+        )
+
+        // Every single wire entry from Step 1 is 100% byte-identical in Step 2 (pure append-only KV prefix).
+        expect(step2Wire.slice(0, step1Wire.length)).toEqual(step1Wire)
+
+        // Day 3 message persists exactly one Day 3 calendar update.
+        const u3 = await persistUserTurn({ sessionID: session.id, text: "Day 3 start", created: day3Morning.getTime() })
+        expect(u3.parts).toHaveLength(2)
+        expect(u3.parts[1]).toMatchObject({
+          type: "text",
+          kind: "context",
+          source: "system",
+        })
+        expect((u3.parts[1] as Message.TextPart).text).toContain(SystemPrompt.calendar(day3Morning))
+      },
+    })
+  }, 30_000)
+
+  test("re-records calendar after compaction drops an older calendar update, and skips duplication when retained in compaction tail", async () => {
+    await using project = await memoryProject("runtime-context-compaction")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const day1 = new Date(2026, 11, 13, 9, 0, 0)
+        const day2T1 = new Date(2026, 11, 14, 9, 0, 0)
+        const day2T2 = new Date(2026, 11, 14, 10, 0, 0)
+        const day2T3 = new Date(2026, 11, 14, 11, 0, 0)
+        const day2T4 = new Date(2026, 11, 14, 12, 0, 0)
+
+        const session = await Session.create({ kind: "assistant", title: "Compaction calendar" })
+        Database.use((db) =>
+          db.update(SessionTable).set({ time_created: day1.getTime() }).where(eq(SessionTable.id, session.id)).run(),
+        )
+
+        // Day 2 turn 1 records Day 2 calendar.
+        const u2 = await persistUserTurn({ sessionID: session.id, text: "Day 2 turn 1", created: day2T1.getTime() })
+        expect(u2.parts).toHaveLength(2)
+
+        // Compaction summary WITHOUT tail_start_id compacts u2 away -> post-compaction active history
+        // only has session.time_created (Day 1) in system[0].
+        const summary1ID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: summary1ID,
+            sessionID: session.id,
+            parentID: u2.info.id,
+            role: "assistant",
+            author: "compaction",
+            agent: "compaction",
+            summary: true,
+            modelID: deepseekModel.id,
+            providerID: deepseekModel.providerID,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 10, input: 8, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+            finish: "stop",
+            time: { created: day2T1.getTime() + 5000, completed: day2T1.getTime() + 6000 },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: summary1ID,
+              type: "text",
+              text: "Compacted summary.",
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: summary1ID,
+              type: "compaction",
+              auto: true,
+            },
+          ],
+        })
+
+        // Next Day 2 message re-records Day 2 once after compaction.
+        const u2Post = await persistUserTurn({ sessionID: session.id, text: "After compaction", created: day2T2.getTime() })
+        expect(u2Post.parts).toHaveLength(2)
+        expect(u2Post.parts[1]).toMatchObject({
+          type: "text",
+          kind: "context",
+          source: "system",
+        })
+        expect((u2Post.parts[1] as Message.TextPart).text).toContain(SystemPrompt.calendar(day2T2))
+
+        // Second compaction summary RETAINING u2Post via tail_start_id -> Day 2 calendar stays visible in active tail!
+        const summary2ID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: summary2ID,
+            sessionID: session.id,
+            parentID: u2Post.info.id,
+            role: "assistant",
+            author: "compaction",
+            agent: "compaction",
+            summary: true,
+            modelID: deepseekModel.id,
+            providerID: deepseekModel.providerID,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 10, input: 8, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+            finish: "stop",
+            time: { created: day2T3.getTime(), completed: day2T3.getTime() + 1000 },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: summary2ID,
+              type: "text",
+              text: "Second compacted summary.",
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: summary2ID,
+              type: "compaction",
+              auto: true,
+              tail_start_id: u2Post.info.id,
+            },
+          ],
+        })
+
+        // Next Day 2 message sees u2Post in the retained tail and does NOT duplicate calendar context.
+        const u2AfterRetained = await persistUserTurn({
+          sessionID: session.id,
+          text: "After tail-retaining compaction",
+          created: day2T4.getTime(),
+        })
+        expect(u2AfterRetained.parts).toHaveLength(1)
+      },
+    })
+  }, 30_000)
+
+  test("mid-turn midnight crossing during tool execution persists <current_time_reminder> once on the settled ToolPart", async () => {
+    const target = { providerID: "cal-tool-local", modelID: "runner" }
+    const requests: any[] = []
+    let step = 0
+    const sseChunk = (id: string, delta: unknown, finish: string | null) =>
+      `data: ${JSON.stringify({
+        id,
+        object: "chat.completion.chunk",
+        created: 1,
+        model: target.modelID,
+        choices: [{ index: 0, delta, finish_reason: finish }],
+        ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}),
+      })}\n\n`
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        requests.push(await request.json())
+        step += 1
+        if (step <= 2) {
+          return new Response(
+            sseChunk(
+              `s-${step}`,
+              {
+                role: "assistant",
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: `call_midnight_${step}`,
+                    type: "function",
+                    function: { name: "check_job", arguments: JSON.stringify({ step }) },
+                  },
+                ],
+              },
+              null,
+            ) +
+              sseChunk(`s-${step}-end`, {}, "tool_calls") +
+              "data: [DONE]\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          )
+        }
+        return new Response(
+          sseChunk("s-final", { role: "assistant", content: "Done." }, null) +
+            sseChunk("s-final-end", {}, "stop") +
+            "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        )
+      },
+    })
+
+    try {
+      await using project = await memoryProject("runtime-context-midturn-midnight")
+      await Instance.provide({
+        directory: project.path,
+        fn: async () => {
+          await Config.updateProjectPatch({
+            model: `${target.providerID}/${target.modelID}`,
+            enabled_providers: [target.providerID],
+            provider: {
+              [target.providerID]: {
+                name: "Local midnight transport",
+                npm: "@ai-sdk/openai-compatible",
+                api: `http://127.0.0.1:${server.port}/v1`,
+                models: {
+                  [target.modelID]: {
+                    name: "Runner",
+                    tool_call: true,
+                    modalities: { input: ["text"], output: ["text"] },
+                    limit: { context: 128_000, output: 4_096 },
+                  },
+                },
+              },
+            },
+          })
+          const model = await Provider.getModel(target.providerID, target.modelID)
+          const yesterday = Date.now() - 24 * 60 * 60 * 1000
+          const session = await Session.create({ kind: "assistant", title: "Mid-turn midnight" })
+          Database.use((db) =>
+            db.update(SessionTable).set({ time_created: yesterday }).where(eq(SessionTable.id, session.id)).run(),
+          )
+          // User message arrived on yesterday (same day as session creation -> zero calendar part on user).
+          const uid = Identifier.ascending("message")
+          const user = await Session.persistMessage({
+            info: {
+              id: uid,
+              sessionID: session.id,
+              role: "user",
+              author: "user",
+              agent: "coding",
+              model: target,
+              time: { created: yesterday + 60_000 },
+            },
+            parts: [
+              {
+                id: Identifier.ascending("part"),
+                sessionID: session.id,
+                messageID: uid,
+                type: "text",
+                text: "Run overnight job",
+              },
+            ],
+          })
+          expect(user.parts).toHaveLength(1)
+
+          const toolLoop = SessionProcessor.createToolLoopState(session.id)
+          const agent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding"))
+          const checkJob = tool({
+            description: "Check job status.",
+            inputSchema: z.object({ step: z.number() }),
+            execute: async ({ step: n }) => ({ title: `Step ${n}`, output: `job-step-${n}`, metadata: {} }),
+          })
+
+          for (let i = 1; i <= 3; i += 1) {
+            const assistant = await Session.updateMessage({
+              id: Identifier.ascending("message"),
+              sessionID: session.id,
+              role: "assistant",
+              author: "coding",
+              parentID: user.info.id,
+              agent: "coding",
+              modelID: target.modelID,
+              providerID: target.providerID,
+              path: { cwd: project.path, root: project.path },
+              cost: 0,
+              tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              time: { created: Date.now() },
+            })
+            if (assistant.role !== "assistant") throw new Error("Expected assistant")
+            const messages = await Message.toModelMessages(await Session.messages({ sessionID: session.id }), model)
+            const processor = SessionProcessor.create({
+              assistantMessage: assistant,
+              toolLoop,
+              sessionID: session.id,
+              model,
+              abort: AbortSignal.timeout(30_000),
+            })
+            await processor.process({
+              user: user.info as Message.User,
+              sessionID: session.id,
+              model,
+              agentID: "coding",
+              agent,
+              system: [],
+              messages,
+              tools: { check_job: checkJob },
+              abort: AbortSignal.timeout(30_000),
+            })
+          }
+
+          const allToolParts = (await Session.messages({ sessionID: session.id }))
+            .flatMap((m) => m.parts)
+            .filter((p): p is Message.ToolPart => p.type === "tool")
+          const call1 = allToolParts.find((p) => p.callID === "call_midnight_1")
+          const call2 = allToolParts.find((p) => p.callID === "call_midnight_2")
+
+          // Call 1 settled after midnight -> carries persisted <current_time_reminder> once.
+          expect(call1?.state).toMatchObject({
+            status: "completed",
+            metadata: {
+              [RUNTIME_CONTEXT_METADATA_KEY]: {
+                version: 1,
+                kind: "calendar",
+                snapshot: SystemPrompt.calendar(new Date()),
+              },
+            },
+          })
+          expect(call1?.state.status === "completed" ? call1.state.output : "").toContain("<current_time_reminder>")
+          // Call 2 settles on the same new date -> raw output verbatim without duplication.
+          expect(call2?.state).toMatchObject({
+            status: "completed",
+            output: "job-step-2",
+          })
+          // Step 2 HTTP request actually received the persisted <current_time_reminder> in call 1's tool message.
+          const step2ToolMsg = (requests[1]?.messages ?? []).find(
+            (m: { role?: string; tool_call_id?: string }) => m.role === "tool" && m.tool_call_id === "call_midnight_1",
+          )
+          expect(step2ToolMsg?.content).toContain("<current_time_reminder>")
+        },
+      })
+    } finally {
+      await server.stop(true)
+    }
+  }, 30_000)
+
+  test("deduplicates skills already announced via skills_delta or capability_search and keeps appendRuntimeContextPart idempotent & immutability-safe", async () => {
+    await using project = await memoryProject("runtime-context-skills-and-immutability")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Skills delta persistence" })
+        const u1 = await persistUserTurn({ sessionID: session.id, text: "Use newly mounted skill", created: Date.now() })
+
+        const appended = Session.appendRuntimeContextPart({
+          sessionID: session.id,
+          messageID: u1.info.id,
+          kind: "skills_delta",
+          snapshot: JSON.stringify(["beta-guide"]),
+          text: SessionRuntimeContext.formatSkillsDeltaText(
+            [{ name: "beta-guide", description: "Beta guide" }],
+            "skill",
+          ),
+        })
+        expect(appended).toBeDefined()
+
+        // Idempotent duplicate call returns undefined without creating a second part.
+        const duplicate = Session.appendRuntimeContextPart({
+          sessionID: session.id,
+          messageID: u1.info.id,
+          kind: "skills_delta",
+          snapshot: JSON.stringify(["beta-guide"]),
+          text: SessionRuntimeContext.formatSkillsDeltaText(
+            [{ name: "beta-guide", description: "Beta guide" }],
+            "skill",
+          ),
+        })
+        expect(duplicate).toBeUndefined()
+
+        // Also simulate a completed capability_search revealing "gamma-guide".
+        const a1ID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: a1ID,
+            sessionID: session.id,
+            parentID: u1.info.id,
+            role: "assistant",
+            author: "coding",
+            agent: "coding",
+            modelID: deepseekModel.id,
+            providerID: deepseekModel.providerID,
+            path: { cwd: project.path, root: project.path },
+            cost: 0,
+            tokens: { total: 5, input: 3, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+            finish: "stop",
+            time: { created: Date.now(), completed: Date.now() + 10 },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: a1ID,
+              type: "tool",
+              callID: "call_reveal_gamma",
+              tool: "capability_search",
+              state: {
+                status: "completed",
+                input: { exact_refs: ["skill:project:skills:gamma-guide"] },
+                output: "{}",
+                title: "Capability search",
+                metadata: {
+                  [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: {
+                    activated: [{ requested_ref: { kind: "skill", local_ref: "gamma-guide" } }],
+                  },
+                },
+                time: { start: 0, end: 1 },
+              },
+            },
+          ],
+        })
+
+        const announced = SessionRuntimeContext.announcedSkillNamesFromMessages(
+          await Session.messages({ sessionID: session.id }),
+        )
+        expect([...announced].sort()).toEqual(["beta-guide", "gamma-guide"])
+
+        // Once u1 has an assistant reply, appendRuntimeContextPart refuses to mutate historical u1.
+        const afterReply = Session.appendRuntimeContextPart({
+          sessionID: session.id,
+          messageID: u1.info.id,
+          kind: "skills_delta",
+          snapshot: JSON.stringify(["delta-guide"]),
+          text: SessionRuntimeContext.formatSkillsDeltaText(
+            [{ name: "delta-guide", description: "Delta guide" }],
+            "skill",
+          ),
+        })
+        expect(afterReply).toBeUndefined()
+      },
+    })
+  }, 30_000)
+
+  test("first-message title ignores persisted context TextParts and uses the user's real text or filename", async () => {
+    await using project = await memoryProject("runtime-context-title")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const day1 = new Date(2026, 11, 13, 9, 0, 0)
+        const day2 = new Date(2026, 11, 14, 9, 0, 0)
+        const session = await Session.create({
+          kind: "assistant",
+          title: RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE,
+          metadata: rightSidebarConversationMetadata("chat"),
+        })
+        Database.use((db) =>
+          db.update(SessionTable).set({ time_created: day1.getTime() }).where(eq(SessionTable.id, session.id)).run(),
+        )
+        const u1ID = Identifier.ascending("message")
+        const persisted = await Session.persistMessage({
+          info: {
+            id: u1ID,
+            sessionID: session.id,
+            role: "user",
+            author: "user",
+            agent: "chat",
+            model: modelRef,
+            time: { created: day2.getTime() },
+          },
+          parts: [
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: u1ID,
+              type: "text",
+              kind: "context",
+              source: "system",
+              text: "Host-provided file context",
+            },
+            {
+              id: Identifier.ascending("part"),
+              sessionID: session.id,
+              messageID: u1ID,
+              type: "text",
+              kind: "user_content",
+              source: "user",
+              text: "Audit quarterly ledger anomalies",
+            },
+          ],
+        })
+        // Calendar context part was also appended automatically for Day 2.
+        expect(persisted.parts.some((p) => p.type === "text" && SessionRuntimeContext.readMetadata(p.metadata)?.kind === "calendar")).toBe(true)
+
+        const updated = await setSessionTitleFromFirstUserMessage({
+          sessionID: session.id,
+          messageID: persisted.info.id,
+          parts: persisted.parts,
+        })
+        expect(updated?.title).toBe("Audit quarterly ledger anomalies")
+      },
+    })
+  }, 30_000)
+})

@@ -71,6 +71,8 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
+import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
+import { SessionRuntimeContext } from "./runtime-context"
 import { requiresSettledSiblings, toolExecutionModeOf, toolRepeatCallPolicyOf } from "@/tool/execution-mode"
 
 export namespace SessionProcessor {
@@ -2206,6 +2208,7 @@ export namespace SessionProcessor {
               const completions = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordCompletion"]>>()
               const failures = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordFailure"]>>()
               const settlements = new Map<CollectedToolCall, NonNullable<RepeatedToolCallDecision["recordSettlementTime"]>>()
+              let calendarRecordedThisStep = false
               let batchResult: Awaited<ReturnType<typeof executeCollectedToolCalls>>
               try {
                 batchResult = await executeCollectedToolCalls({
@@ -2268,7 +2271,26 @@ export namespace SessionProcessor {
                         toolCallId: call.toolCallId,
                       })
                     }
-                    const persistedOutput = advisory ? withSystemReminder(output.output, advisory) : output.output
+                    let persistedOutput = advisory ? withSystemReminder(output.output, advisory) : output.output
+                    let persistedMetadata = output.metadata
+                    // If a long-running tool crossed midnight without a new user message,
+                    // persist the date update once on this settled ToolPart so UI, later
+                    // steps, and compaction share one append-only record.
+                    let recordedCalendar = false
+                    if (!calendarRecordedThisStep) {
+                      const calendarUpdate = SessionRuntimeContext.pendingCalendarUpdate(input.sessionID)
+                      if (calendarUpdate) {
+                        calendarRecordedThisStep = true
+                        recordedCalendar = true
+                        persistedOutput = persistedOutput
+                          ? `${persistedOutput}\n\n${calendarUpdate.text}`
+                          : calendarUpdate.text
+                        persistedMetadata = {
+                          ...output.metadata,
+                          [RUNTIME_CONTEXT_METADATA_KEY]: calendarUpdate.metadata,
+                        }
+                      }
+                    }
                     const control = await completeToolPart(
                       {
                         toolCallId: call.toolCallId,
@@ -2276,7 +2298,7 @@ export namespace SessionProcessor {
                         output: {
                           output: persistedOutput,
                           title: output.title,
-                          metadata: output.metadata,
+                          metadata: persistedMetadata,
                           ...(Array.isArray(output.attachments)
                             ? { attachments: output.attachments as Message.FilePart[] }
                             : {}),
@@ -2287,7 +2309,7 @@ export namespace SessionProcessor {
                       (partID) => trackCreatedPart(lastAttemptNumber, partID),
                     )
                     applyToolResultControl(control)
-                    if (!advisory) return undefined
+                    if (!advisory && !recordedCalendar) return undefined
                     return rawOutput && typeof rawOutput === "object"
                       ? { ...(rawOutput as Record<string, unknown>), output: persistedOutput }
                       : persistedOutput

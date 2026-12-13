@@ -1,0 +1,468 @@
+import {
+  RUNTIME_CONTEXT_METADATA_KEY,
+  RuntimeContextMetadataSchema,
+  type RuntimeContextMetadata,
+} from "@opencorvus-ai/transport-protocol"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
+import { Identifier } from "@/id/id"
+import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
+import { CompactionHandoff } from "./compaction-handoff"
+import { SessionEventLog, type SessionEventRecord } from "./event-log"
+import type { Message } from "./message"
+import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
+
+const SKILL_SURFACE_BASELINE_CONTROL_KIND = "skill_surface_baseline" as const
+
+function utcOffset(now: Date): string {
+  const min = -now.getTimezoneOffset()
+  const sign = min >= 0 ? "+" : "-"
+  const abs = Math.abs(min)
+  const h = String(Math.floor(abs / 60)).padStart(2, "0")
+  const m = String(abs % 60).padStart(2, "0")
+  return `${sign}${h}:${m}`
+}
+
+export namespace SessionRuntimeContext {
+  export const SKILL_BASELINE_CONTROL_KIND = SKILL_SURFACE_BASELINE_CONTROL_KIND
+
+  export function formatCalendar(now = new Date()): string {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "unknown"
+    return `Today's date: ${now.toDateString()}\nLocal timezone: ${zone} (UTC${utcOffset(now)})`
+  }
+
+  export function formatCalendarUpdateText(calendar: string): string {
+    return [
+      "<current_time_reminder>",
+      "Current date and timezone update (this session started on an earlier date):",
+      calendar,
+      "</current_time_reminder>",
+    ].join("\n")
+  }
+
+  export function formatSkillsDeltaText(
+    skills: ReadonlyArray<{ name: string; description: string }>,
+    toolID: string,
+  ): string {
+    return [
+      "<newly-mounted-skills>",
+      `Additional skills mounted during this session (callable via \`${toolID}\`):`,
+      ...skills.map((item) => `- ${item.name}: ${item.description}`),
+      "</newly-mounted-skills>",
+    ].join("\n")
+  }
+
+  export function formatContinuedUserInputText(): string {
+    return [
+      "<system-reminder>",
+      "A real user message arrived after the last completed assistant response. Address that message as current input, then continue the active work.",
+      "</system-reminder>",
+    ].join("\n")
+  }
+
+  export function readMetadata(metadata: Record<string, unknown> | undefined): RuntimeContextMetadata | undefined {
+    const parsed = RuntimeContextMetadataSchema.safeParse(metadata?.[RUNTIME_CONTEXT_METADATA_KEY])
+    return parsed.success ? parsed.data : undefined
+  }
+
+  export function buildContextPart(input: {
+    sessionID: string
+    messageID: string
+    kind: RuntimeContextMetadata["kind"]
+    snapshot: string
+    text: string
+  }): Message.TextPart {
+    const metadata: RuntimeContextMetadata = RuntimeContextMetadataSchema.parse({
+      version: 1,
+      kind: input.kind,
+      snapshot: input.snapshot,
+    })
+    return {
+      id: Identifier.ascending("part"),
+      sessionID: input.sessionID,
+      messageID: input.messageID,
+      type: "text",
+      kind: "context",
+      source: "system",
+      text: input.text,
+      metadata: {
+        [RUNTIME_CONTEXT_METADATA_KEY]: metadata,
+      },
+    }
+  }
+
+  type ActiveWindowBoundary = {
+    timeCreated: number
+    messageID: string
+    inclusive: boolean
+  }
+
+  function activeCompactionWindowInTransaction(
+    db: Database.TxOrDb,
+    sessionID: string,
+  ): ActiveWindowBoundary | undefined {
+    const summaryCandidates = db
+      .select({
+        id: MessageTable.id,
+        timeCreated: MessageTable.time_created,
+        data: MessageTable.data,
+      })
+      .from(MessageTable)
+      .where(
+        and(
+          eq(MessageTable.session_id, sessionID),
+          sql`json_extract(${MessageTable.data}, '$.role') = 'assistant'`,
+          sql`json_extract(${MessageTable.data}, '$.summary') = 1`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id))
+      .all()
+
+    const latestSummary = summaryCandidates.find(
+      (row) =>
+        row.data.role === "assistant" &&
+        row.data.summary === true &&
+        CompactionHandoff.isValidSummaryMessage({
+          role: "assistant",
+          summary: true,
+          finish: "finish" in row.data ? row.data.finish : undefined,
+          error: "error" in row.data ? row.data.error : undefined,
+          structured: "structured" in row.data ? row.data.structured : undefined,
+        }),
+    )
+    if (!latestSummary) return undefined
+
+    const compactionPart = db
+      .select({ data: PartTable.data })
+      .from(PartTable)
+      .where(
+        and(
+          eq(PartTable.message_id, latestSummary.id),
+          sql`json_extract(${PartTable.data}, '$.type') = 'compaction'`,
+        ),
+      )
+      .get()
+    const tailStartID =
+      compactionPart?.data && "tail_start_id" in compactionPart.data && typeof compactionPart.data.tail_start_id === "string"
+        ? compactionPart.data.tail_start_id
+        : undefined
+    if (tailStartID) {
+      const tailRow = db
+        .select({ id: MessageTable.id, timeCreated: MessageTable.time_created })
+        .from(MessageTable)
+        .where(and(eq(MessageTable.session_id, sessionID), eq(MessageTable.id, tailStartID)))
+        .get()
+      if (tailRow) {
+        return {
+          timeCreated: tailRow.timeCreated,
+          messageID: tailRow.id,
+          inclusive: true,
+        }
+      }
+    }
+    return {
+      timeCreated: latestSummary.timeCreated,
+      messageID: latestSummary.id,
+      inclusive: false,
+    }
+  }
+
+  function messageAfterBoundaryCondition(boundary: ActiveWindowBoundary | undefined) {
+    if (!boundary) return undefined
+    return or(
+      gt(MessageTable.time_created, boundary.timeCreated),
+      and(
+        eq(MessageTable.time_created, boundary.timeCreated),
+        boundary.inclusive
+          ? gte(MessageTable.id, boundary.messageID)
+          : gt(MessageTable.id, boundary.messageID),
+      ),
+    )
+  }
+
+  /**
+   * Return the latest calendar snapshot visible to the model in the session's
+   * active (post-compaction) history, falling back to the immutable
+   * `session.time.created` baseline rendered in `system[0]`.
+   */
+  export function latestActiveCalendarInTransaction(
+    db: Database.TxOrDb,
+    sessionID: string,
+    sessionCreatedAt: number,
+  ): string {
+    const boundary = activeCompactionWindowInTransaction(db, sessionID)
+    const boundaryFilter = messageAfterBoundaryCondition(boundary)
+
+    const partRow = db
+      .select({
+        messageTime: MessageTable.time_created,
+        messageID: MessageTable.id,
+        partID: PartTable.id,
+        data: PartTable.data,
+      })
+      .from(PartTable)
+      .innerJoin(MessageTable, eq(PartTable.message_id, MessageTable.id))
+      .where(
+        and(
+          eq(MessageTable.session_id, sessionID),
+          ...(boundaryFilter ? [boundaryFilter] : []),
+          sql`json_extract(${PartTable.data}, '$.metadata.runtime_context.kind') = 'calendar'`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), desc(PartTable.id))
+      .limit(1)
+      .get()
+
+    const outcomeRow = db
+      .select({
+        messageTime: MessageTable.time_created,
+        messageID: MessageTable.id,
+        partID: ToolPartOutcomeTable.id,
+        data: ToolPartOutcomeTable.data,
+      })
+      .from(ToolPartOutcomeTable)
+      .innerJoin(ToolPartRequestTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
+      .innerJoin(MessageTable, eq(ToolPartRequestTable.message_id, MessageTable.id))
+      .where(
+        and(
+          eq(MessageTable.session_id, sessionID),
+          ...(boundaryFilter ? [boundaryFilter] : []),
+          sql`json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context.kind') = 'calendar'`,
+        ),
+      )
+      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), desc(ToolPartOutcomeTable.id))
+      .limit(1)
+      .get()
+
+    const partMeta = partRow && "metadata" in partRow.data ? readMetadata(partRow.data.metadata) : undefined
+    const outcomeMeta = outcomeRow && "metadata" in outcomeRow.data ? readMetadata(outcomeRow.data.metadata) : undefined
+
+    if (partMeta && outcomeMeta && partRow && outcomeRow) {
+      const outcomeNewer =
+        outcomeRow.messageTime > partRow.messageTime ||
+        (outcomeRow.messageTime === partRow.messageTime && outcomeRow.messageID > partRow.messageID)
+      return outcomeNewer ? outcomeMeta.snapshot : partMeta.snapshot
+    }
+    if (partMeta) return partMeta.snapshot
+    if (outcomeMeta) return outcomeMeta.snapshot
+    return formatCalendar(new Date(sessionCreatedAt))
+  }
+
+  export function pendingCalendarUpdate(
+    sessionID: string,
+    now = new Date(),
+  ): { calendar: string; text: string; metadata: RuntimeContextMetadata } | undefined {
+    return Database.use((db) => {
+      const session = db
+        .select({ timeCreated: SessionTable.time_created })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, sessionID))
+        .get()
+      if (!session) return undefined
+      const current = formatCalendar(now)
+      const known = latestActiveCalendarInTransaction(db, sessionID, session.timeCreated)
+      if (current === known) return undefined
+      return {
+        calendar: current,
+        text: formatCalendarUpdateText(current),
+        metadata: RuntimeContextMetadataSchema.parse({
+          version: 1,
+          kind: "calendar",
+          snapshot: current,
+        }),
+      }
+    })
+  }
+
+  /**
+   * Derive any persisted runtime context parts that belong atomically to a
+   * brand-new `role: "user"` message at write time:
+   * - `calendar`: emitted once when the message's local date/timezone differs
+   *   from the session's active calendar baseline.
+   * - `continued_user_input`: emitted once on mid-turn steered (`next_step`)
+   *   real-user messages so the user's own text remains verbatim while the
+   *   guidance is persisted and visible to UI, model, and compaction alike.
+   */
+  export function buildUserMessagePartsInTransaction(
+    db: Database.TxOrDb,
+    input: {
+      info: Message.Info
+      parts: readonly Message.Part[]
+    },
+  ): Message.TextPart[] {
+    if (input.info.role !== "user") return []
+    const extra: Message.TextPart[] = []
+
+    const hasCalendarPart = input.parts.some(
+      (part) => part.type === "text" && readMetadata(part.metadata)?.kind === "calendar",
+    )
+    if (!hasCalendarPart) {
+      const session = db
+        .select({ timeCreated: SessionTable.time_created })
+        .from(SessionTable)
+        .where(eq(SessionTable.id, input.info.sessionID))
+        .get()
+      if (session) {
+        const current = formatCalendar(new Date(input.info.time.created))
+        const known = latestActiveCalendarInTransaction(db, input.info.sessionID, session.timeCreated)
+        if (current !== known) {
+          extra.push(
+            buildContextPart({
+              sessionID: input.info.sessionID,
+              messageID: input.info.id,
+              kind: "calendar",
+              snapshot: current,
+              text: formatCalendarUpdateText(current),
+            }),
+          )
+        }
+      }
+    }
+
+    const hasContinuedPart = input.parts.some(
+      (part) => part.type === "text" && readMetadata(part.metadata)?.kind === "continued_user_input",
+    )
+    const hasUserText = input.parts.some(
+      (part) => part.type === "text" && part.kind !== "context" && part.text.trim().length > 0,
+    )
+    if (!hasContinuedPart && input.info.deliveryLane === "next_step" && input.info.author === "user" && hasUserText) {
+      extra.push(
+        buildContextPart({
+          sessionID: input.info.sessionID,
+          messageID: input.info.id,
+          kind: "continued_user_input",
+          snapshot: "next_step",
+          text: formatContinuedUserInputText(),
+        }),
+      )
+    }
+
+    return extra
+  }
+
+  /**
+   * Collect all skill names already announced in active (post-compaction)
+   * conversation history — either via persisted `runtime_context(skills_delta)`
+   * parts or via completed `capability_search` reveal receipts.
+   */
+  export function announcedSkillNamesFromMessages(messages: readonly Message.WithParts[]): Set<string> {
+    const names = new Set<string>()
+    for (const msg of messages) {
+      for (const part of msg.parts) {
+        if (part.type === "text") {
+          const meta = readMetadata(part.metadata)
+          if (meta?.kind === "skills_delta") {
+            try {
+              const parsed = JSON.parse(meta.snapshot)
+              if (Array.isArray(parsed)) {
+                for (const item of parsed) {
+                  if (typeof item === "string" && item.length > 0) names.add(item)
+                }
+              }
+            } catch {
+              // Ignore malformed legacy snapshot strings.
+            }
+          }
+        }
+        if (part.type === "tool" && part.tool === "capability_search" && part.state.status === "completed") {
+          const receipt = part.state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] as
+            | { activated?: Array<{ requested_ref?: { kind?: unknown; local_ref?: unknown } }> }
+            | undefined
+          if (Array.isArray(receipt?.activated)) {
+            for (const entry of receipt.activated) {
+              const ref = entry?.requested_ref
+              if (
+                (ref?.kind === "skill" || ref?.kind === "mission_skill") &&
+                typeof ref.local_ref === "string" &&
+                ref.local_ref.length > 0
+              ) {
+                names.add(ref.local_ref)
+              }
+            }
+          }
+        }
+      }
+    }
+    return names
+  }
+
+  export interface PersistedSkillSurfaceBaseline {
+    readonly stableSection: string | undefined
+    readonly baselineNames: ReadonlySet<string>
+  }
+
+  function extractSkillBaselineFromEvents(
+    events: readonly SessionEventRecord[],
+    agent: string,
+    toolID: string,
+  ): PersistedSkillSurfaceBaseline | undefined {
+    let lastCompactionSeq = 0
+    for (const event of events) {
+      if (event.kind === "compaction_checkpoint" && event.seq > lastCompactionSeq) {
+        lastCompactionSeq = event.seq
+      }
+    }
+    for (const event of events) {
+      if (event.kind !== "session_control" || event.seq <= lastCompactionSeq) continue
+      if (event.payload.control_kind !== SKILL_SURFACE_BASELINE_CONTROL_KIND) continue
+      if (event.payload.agent !== agent || event.payload.tool_id !== toolID) continue
+      const names = event.payload.baseline_names
+      const stable = event.payload.stable_section
+      if (!Array.isArray(names) || (stable !== undefined && typeof stable !== "string")) continue
+      return {
+        stableSection: stable,
+        baselineNames: new Set(names.filter((item): item is string => typeof item === "string")),
+      }
+    }
+    return undefined
+  }
+
+  /**
+   * Load the durable initial `<available_skills>` baseline recorded for this
+   * `(sessionID, agent, toolID)` since the latest compaction checkpoint.
+   */
+  export function loadSkillSurfaceBaseline(
+    sessionID: string,
+    agent: string,
+    toolID: string,
+  ): PersistedSkillSurfaceBaseline | undefined {
+    const exists = Database.use((db) =>
+      db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
+    )
+    if (!exists) return undefined
+    const events = SessionEventLog.list(sessionID, {
+      kinds: ["compaction_checkpoint", "session_control"],
+    })
+    return extractSkillBaselineFromEvents(events, agent, toolID)
+  }
+
+  /**
+   * Persist the immutable initial `<available_skills>` baseline into
+   * `SessionEventLog` so `system[0]` stays 100% byte-identical across turns
+   * and process restarts until the next compaction boundary.
+   */
+  export function saveSkillSurfaceBaseline(input: {
+    sessionID: string
+    agent: string
+    toolID: string
+    baselineNames: readonly string[]
+    stableSection: string | undefined
+  }): boolean {
+    const exists = Database.use((db) =>
+      db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, input.sessionID)).get(),
+    )
+    if (!exists) return false
+    SessionEventLog.append({
+      sessionID: input.sessionID,
+      kind: "session_control",
+      refID: `${input.agent}:${input.toolID}`,
+      payload: {
+        control_kind: SKILL_SURFACE_BASELINE_CONTROL_KIND,
+        agent: input.agent,
+        tool_id: input.toolID,
+        baseline_names: [...input.baselineNames],
+        ...(input.stableSection !== undefined ? { stable_section: input.stableSection } : {}),
+      },
+    })
+    return true
+  }
+}

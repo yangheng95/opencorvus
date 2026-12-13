@@ -104,11 +104,11 @@ import {
 import { reconstructProjectedPermissionRuntime } from "@/agent/projected-permission-runtime"
 import { settleSessionDelaysAtAssistantAcceptanceInTransaction } from "@/scheduler/session-delay-admission"
 import { completedReplyToUserMessage, isSettledReplyToUserMessage } from "./completed-reply"
+import { SessionRuntimeContext } from "./runtime-context"
 import {
   AgentLoop,
   collectLoopState,
   completedCompactionForSource as completedCompactionForSourceImpl,
-  continuedUserInputSystem,
   createStructuredOutputTool as createStructuredOutputToolImpl,
   currentUnacceptedInputBatch,
   failedAcceptedInputBatch,
@@ -879,10 +879,26 @@ export namespace SessionLoop {
           }
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
           let cachedAssembledSystem: string[] | undefined
+          let pendingSkillBaselineCommit: (() => void) | undefined
+          let pendingRuntimeContextParts: Array<{
+            kind: "calendar" | "skills_delta"
+            snapshot: string
+            text: string
+          }> = []
           let turnAdmitted = false
           const ensureTurnAdmitted = async () => {
             if (turnAdmitted) return
             stepInput.abort.throwIfAborted()
+            for (const pending of pendingRuntimeContextParts) {
+              Session.appendRuntimeContextPart({
+                sessionID: stepInput.sessionID,
+                messageID: stepInput.lastUser.id,
+                kind: pending.kind,
+                snapshot: pending.snapshot,
+                text: pending.text,
+              })
+            }
+            pendingRuntimeContextParts = []
             await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
               settleSessionDelaysAtAssistantAcceptanceInTransaction(db, {
                 sessionID: assistantMessage.sessionID,
@@ -891,6 +907,9 @@ export namespace SessionLoop {
                 now: Date.now(),
               })
             })
+            const commitSkillBaseline = pendingSkillBaselineCommit
+            pendingSkillBaselineCommit = undefined
+            commitSkillBaseline?.()
             SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
             turnAdmitted = true
             await SessionStatus.set(
@@ -910,27 +929,94 @@ export namespace SessionLoop {
             assistantMessageID: processor.message.id,
             tools,
             admitTurn: ensureTurnAdmitted,
-            async buildPrompt({ maxStepsPrompt, continuedUserSystem, extraSystemBlocks }) {
+            async buildPrompt({ maxStepsPrompt, extraSystemBlocks }) {
               await Plugin.trigger("experimental.chat.messages.transform", {}, { messages: stepInput.msgs })
 
               // Keep `system[0]` sections invariant across all steps (including `isLastStep` max-steps
               // synthesis) so the final synthesis request hits the exact cached conversation prefix;
-              // `AgentLoop` already strips `tools` and appends `MAX_STEPS` in volatile `system[1]`.
+              // `AgentLoop` already keeps `tools` intact and sets `toolChoice: "none"` on `isLastStep`.
               const sessionSkillSections = skillSurface
                 ? await SystemPrompt.sessionSkills(agent, {
                     sessionID: stepInput.sessionID,
                     surface: skillSurface,
+                    deferPersistBaseline: true,
                   })
                 : undefined
+              pendingSkillBaselineCommit = sessionSkillSections?.commitBaseline
               const skillsSection = sessionSkillSections?.stable
-              const skillsDeltaSection = sessionSkillSections?.volatileDelta
               const environmentSystem = await SystemPrompt.environment(input.model, {
                 sessionID: stepInput.sessionID,
               })
-              const calendarBlocks = SystemPrompt.sessionCalendarBlocks({
+              const calendarBaseline = SystemPrompt.sessionCalendarBaseline({
                 sessionID: stepInput.sessionID,
                 sessionCreatedAt: input.session.time.created,
               })
+
+              // Prepare any pending runtime context changes (cross-midnight delivery or
+              // newly mounted skills) as visible, append-only `TextPart(kind="context",
+              // source="system")` entries on the turn's still-mutable user message.
+              // Persistence is deferred to `ensureTurnAdmitted()` so pre-admission
+              // predictive compaction never leaves phantom rows or event-log entries.
+              const previewRuntimeParts: Message.TextPart[] = []
+              const nextPendingRuntimeParts: typeof pendingRuntimeContextParts = []
+              const lastUserWithParts = stepInput.msgs.find((msg) => msg.info.id === stepInput.lastUser.id)
+              const hasExistingRuntimePart = (kind: "calendar" | "skills_delta", snapshot: string) =>
+                Boolean(
+                  lastUserWithParts?.parts.some((part) => {
+                    if (part.type !== "text") return false
+                    const meta = SessionRuntimeContext.readMetadata(part.metadata)
+                    return meta?.kind === kind && meta.snapshot === snapshot
+                  }),
+                )
+              if (!Session.isTaskRootCausalMessage(stepInput.lastUser.id)) {
+                const pendingCalendar = SessionRuntimeContext.pendingCalendarUpdate(stepInput.sessionID)
+                if (pendingCalendar && !hasExistingRuntimePart("calendar", pendingCalendar.calendar)) {
+                  nextPendingRuntimeParts.push({
+                    kind: "calendar",
+                    snapshot: pendingCalendar.calendar,
+                    text: pendingCalendar.text,
+                  })
+                  previewRuntimeParts.push(
+                    SessionRuntimeContext.buildContextPart({
+                      sessionID: stepInput.sessionID,
+                      messageID: stepInput.lastUser.id,
+                      kind: "calendar",
+                      snapshot: pendingCalendar.calendar,
+                      text: pendingCalendar.text,
+                    }),
+                  )
+                }
+                if (skillSurface && sessionSkillSections && sessionSkillSections.newlyMounted.length > 0) {
+                  const announced = SessionRuntimeContext.announcedSkillNamesFromMessages(stepInput.msgs)
+                  const unannounced = sessionSkillSections.newlyMounted.filter((item) => !announced.has(item.name))
+                  if (unannounced.length > 0) {
+                    const snapshot = JSON.stringify(unannounced.map((item) => item.name).sort())
+                    const text = SessionRuntimeContext.formatSkillsDeltaText(unannounced, skillSurface.tool_id)
+                    if (!hasExistingRuntimePart("skills_delta", snapshot)) {
+                      nextPendingRuntimeParts.push({ kind: "skills_delta", snapshot, text })
+                      previewRuntimeParts.push(
+                        SessionRuntimeContext.buildContextPart({
+                          sessionID: stepInput.sessionID,
+                          messageID: stepInput.lastUser.id,
+                          kind: "skills_delta",
+                          snapshot,
+                          text,
+                        }),
+                      )
+                    }
+                  }
+                }
+              }
+              pendingRuntimeContextParts = nextPendingRuntimeParts
+              const turnMessages =
+                previewRuntimeParts.length === 0
+                  ? stepInput.msgs
+                  : stepInput.msgs.map((msg) =>
+                      msg.info.id === stepInput.lastUser.id
+                        ? { ...msg, parts: [...msg.parts, ...previewRuntimeParts] }
+                        : msg,
+                    )
+
               const instructionSystem = await InstructionPrompt.sessionSystem(stepInput.sessionID)
               const runtimeSystemResolution =
                 typeof runtimeContract?.system === "function" ? await runtimeContract.system() : runtimeContract?.system
@@ -984,7 +1070,7 @@ export namespace SessionLoop {
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
-                { label: "environment:calendar", text: calendarBlocks.stable },
+                { label: "environment:calendar", text: calendarBaseline },
                 ...(routineSystem ? [{ label: "routine-capabilities", text: routineSystem }] : []),
                 ...(skillsSection ? [{ label: "skills", text: skillsSection }] : []),
                 ...instructionSystem.map((text, index) => ({ label: `instructions[${index}]`, text })),
@@ -993,11 +1079,6 @@ export namespace SessionLoop {
                   label: runtimeSystemLabels?.[index] ?? `runtime-system[${index}]`,
                   text,
                 })),
-                ...(skillsDeltaSection ? [{ label: "runtime:skills-delta", text: skillsDeltaSection }] : []),
-                ...(calendarBlocks.volatileDelta
-                  ? [{ label: "runtime:calendar", text: calendarBlocks.volatileDelta }]
-                  : []),
-                ...(continuedUserSystem ? [{ label: "continued-user-input", text: continuedUserSystem }] : []),
                 ...messageProjectionSystem.map((text, index) => ({
                   label: `message-projection-system[${index}]`,
                   text,
@@ -1016,7 +1097,7 @@ export namespace SessionLoop {
 
               const microCompacted = SessionObservationMicroCompactor.applyToMessages({
                 sessionID: stepInput.sessionID,
-                messages: stepInput.msgs,
+                messages: turnMessages,
                 model: input.model,
                 config,
                 systemTokens:
@@ -2236,7 +2317,6 @@ export namespace SessionLoop {
     executeCompactionControl,
     isSettledReplyToUserMessage,
     projectMemoryContext,
-    continuedUserInputSystem,
     providerInputProjection,
     waitForUserMessage,
     beginStandby,
