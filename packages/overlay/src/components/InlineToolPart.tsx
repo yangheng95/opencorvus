@@ -37,6 +37,7 @@ import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { localeTag, t, tc } from "../utils/i18n"
 import { ComputerControlSurface } from "./ComputerControlSurface"
+import { BrowserLiveViewSurface } from "./BrowserLiveViewSurface"
 import { ToolPayload } from "./ToolPayload"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { shouldCollapseCompletedToolOutput, unwrapSkillToolOutput } from "../utils/tool-payload-format"
@@ -412,14 +413,28 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
       diagnosticText,
     }
   })
+  const browserLiveView = createMemo(() => {
+    if (status() !== "completed" || key() !== "browsersession") return null
+    const metadata = isRecord(state().metadata) ? state().metadata : {}
+    const browser = isRecord(metadata.browser) ? metadata.browser : {}
+    const sessionID = firstString(part()?.sessionID)
+    const browserSessionID = firstString(browser.sessionId)
+    if (!sessionID || !browserSessionID || browser.liveViewReady !== true) return null
+    return {
+      sessionID,
+      browserSessionID,
+      mode: firstString(browser.mode),
+      url: firstString(browser.url),
+    }
+  })
   const computerControl = createMemo(() => {
-    if (status() !== "completed" || key() !== "computersessioncreate") return null
+    if (status() !== "completed" || key() !== "computersession") return null
     const metadata = isRecord(state().metadata) ? state().metadata : {}
     const computer = isRecord(metadata.computer) ? metadata.computer : {}
     const sessionID = firstString(part()?.sessionID)
-    const computerID = firstString(computer.computerId)
-    const displayID = firstString(computer.displayId)
-    return sessionID && computerID && displayID ? { sessionID, computerID, displayID } : null
+    const computerID = firstString(computer.sessionId, computer.computerId)
+    if (!sessionID || !computerID || computer.destroyed === true) return null
+    return { sessionID, computerID }
   })
   const showPlainOutput = createMemo(() => {
     if (status() !== "completed" || !output().trim() || readView()) return false
@@ -459,6 +474,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
         readView()?.note ||
         readView()?.reminder ||
         browserEvidence() ||
+        browserLiveView() ||
         computerControl() ||
         attachments().length > 0 ||
         shellProgressOutput().trim() ||
@@ -724,6 +740,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     </section>
                   )}
                 </Show>
+                <Show when={browserLiveView()}>{(live) => <BrowserLiveViewSurface {...live()} />}</Show>
                 <Show when={computerControl()}>{(identity) => <ComputerControlSurface {...identity()} />}</Show>
                 <Show when={attachments().length > 0}>
                   <section class="msg-tool-attachments">

@@ -1,0 +1,482 @@
+import { createEffect, createMemo, createResource, createSignal, Show } from "solid-js"
+import { appStore } from "../../store/app"
+import { currentProjectConfigRequestOptions, patchConfig } from "../../services/config"
+import { getComputerHealth } from "../../services/computer"
+import { activeProjectDirectory } from "../../services/project-directory"
+import { t } from "../../utils/i18n"
+import { formatErrorDetails } from "../../utils/error-details"
+import { Badge } from "../ui/Badge"
+import { Button } from "../ui/Button"
+import { Feedback } from "../ui/Feedback"
+import { SegmentedControl, type SegmentedControlOption } from "../ui/SegmentedControl"
+import { Switch } from "../ui/Switch"
+import { TextField } from "../ui/TextField"
+import { SettingsGroup, SettingsPanel, SettingsRow } from "./layout"
+import { SettingsProjectScope } from "./SettingsProjectScope"
+import { createSettingsProjectFolderPicker, SettingsProjectFolderButton } from "./SettingsProjectFolderButton"
+
+type BrowserMode = "isolated" | "attached_chrome" | "cdp_endpoint"
+type ComputerCaptureScope = "auto" | "window" | "desktop"
+
+const DEFAULT_SENSITIVE_APPS = [
+  "1Password",
+  "Bitwarden",
+  "KeePass",
+  "KeePassXC",
+  "Keychain Access",
+  "Credential Manager",
+  "SecurityAgent",
+  "UserAccountControl",
+]
+
+function parseBrowserConfig(config: Record<string, any> | null | undefined) {
+  const browser = config?.browser && typeof config.browser === "object" ? config.browser : {}
+  const mode: BrowserMode =
+    browser.mode === "attached_chrome" || browser.mode === "cdp_endpoint" ? browser.mode : "isolated"
+  return {
+    enabled: browser.enabled !== false,
+    mode,
+    cdpEndpoint: typeof browser.cdp_endpoint === "string" ? browser.cdp_endpoint : "",
+    allowPrivateNetwork: browser.allow_private_network === true,
+    headless: browser.headless === true,
+  }
+}
+
+function parseComputerConfig(config: Record<string, any> | null | undefined) {
+  const computer = config?.computer && typeof config.computer === "object" ? config.computer : {}
+  const scope: ComputerCaptureScope =
+    computer.default_capture_scope === "window" || computer.default_capture_scope === "desktop"
+      ? computer.default_capture_scope
+      : "auto"
+  const denylist = Array.isArray(computer.app_denylist)
+    ? computer.app_denylist.filter((item: unknown): item is string => typeof item === "string" && item.trim().length > 0)
+    : DEFAULT_SENSITIVE_APPS
+  return {
+    enabled: computer.enabled !== false,
+    defaultCaptureScope: scope,
+    agentCursor: computer.agent_cursor !== false,
+    appDenylist: denylist.join(", "),
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export default function BrowserComputerPanel() {
+  const directory = createMemo(() => activeProjectDirectory().trim())
+  let projectScopeTrigger: HTMLElement | undefined
+  const projectPicker = createSettingsProjectFolderPicker({
+    directory,
+    projectScopeTrigger: () => projectScopeTrigger,
+  })
+
+  const [browserEnabled, setBrowserEnabled] = createSignal(true)
+  const [browserMode, setBrowserMode] = createSignal<BrowserMode>("isolated")
+  const [cdpEndpoint, setCdpEndpoint] = createSignal("")
+  const [allowPrivateNetwork, setAllowPrivateNetwork] = createSignal(false)
+  const [browserHeadless, setBrowserHeadless] = createSignal(false)
+
+  const [computerEnabled, setComputerEnabled] = createSignal(true)
+  const [captureScope, setCaptureScope] = createSignal<ComputerCaptureScope>("auto")
+  const [agentCursor, setAgentCursor] = createSignal(true)
+  const [appDenylist, setAppDenylist] = createSignal(DEFAULT_SENSITIVE_APPS.join(", "))
+
+  const [saving, setSaving] = createSignal(false)
+  const [saveNotice, setSaveNotice] = createSignal("")
+  const [saveError, setSaveError] = createSignal<{ message: string; details?: string } | null>(null)
+  const [dirty, setDirty] = createSignal(false)
+
+  const [health, { refetch: refetchHealth }] = createResource(
+    () => appStore.connected,
+    async (connected) => {
+      if (!connected) return null
+      return await getComputerHealth()
+    },
+  )
+
+  createEffect(() => {
+    const cfg = appStore.config as Record<string, any> | null | undefined
+    if (dirty()) return
+    const browser = parseBrowserConfig(cfg)
+    setBrowserEnabled(browser.enabled)
+    setBrowserMode(browser.mode)
+    setCdpEndpoint(browser.cdpEndpoint)
+    setAllowPrivateNetwork(browser.allowPrivateNetwork)
+    setBrowserHeadless(browser.headless)
+
+    const computer = parseComputerConfig(cfg)
+    setComputerEnabled(computer.enabled)
+    setCaptureScope(computer.defaultCaptureScope)
+    setAgentCursor(computer.agentCursor)
+    setAppDenylist(computer.appDenylist)
+  })
+
+  const browserModeOptions = (): SegmentedControlOption<BrowserMode>[] => [
+    { value: "isolated", label: t("automation.browser.mode.isolated"), tone: "accent" },
+    { value: "attached_chrome", label: t("automation.browser.mode.attached_chrome"), tone: "warn" },
+    { value: "cdp_endpoint", label: t("automation.browser.mode.cdp_endpoint"), tone: "neutral" },
+  ]
+
+  const captureScopeOptions = (): SegmentedControlOption<ComputerCaptureScope>[] => [
+    { value: "auto", label: t("automation.computer.scope.auto"), tone: "accent" },
+    { value: "window", label: t("automation.computer.scope.window"), tone: "neutral" },
+    { value: "desktop", label: t("automation.computer.scope.desktop"), tone: "warn" },
+  ]
+
+  const ready = () => Boolean(directory()) && appStore.connected && !projectPicker.choosing()
+
+  async function saveChanges() {
+    if (!ready() || saving()) return
+    setSaving(true)
+    setSaveNotice("")
+    setSaveError(null)
+
+    const trimmedEndpoint = cdpEndpoint().trim()
+    if (browserMode() === "cdp_endpoint" && trimmedEndpoint) {
+      try {
+        new URL(trimmedEndpoint)
+      } catch {
+        setSaveError({ message: t("automation.browser.cdp_endpoint_invalid") })
+        setSaving(false)
+        return
+      }
+    }
+
+    const parsedDenylist = appDenylist()
+      .split(/[,;\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+
+    try {
+      await patchConfig(
+        {
+          browser: {
+            enabled: browserEnabled(),
+            mode: browserMode(),
+            cdp_endpoint: trimmedEndpoint || null,
+            allow_private_network: allowPrivateNetwork(),
+            headless: browserHeadless(),
+          },
+          computer: {
+            enabled: computerEnabled(),
+            default_capture_scope: captureScope(),
+            agent_cursor: agentCursor(),
+            app_denylist: parsedDenylist,
+          },
+        },
+        currentProjectConfigRequestOptions(),
+      )
+      setDirty(false)
+      setSaveNotice(t("automation.saved"))
+    } catch (error) {
+      setSaveError({
+        message: t("automation.save_failed", { error: errorMessage(error) }),
+        details: formatErrorDetails(error),
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function resetDraft() {
+    const cfg = appStore.config as Record<string, any> | null | undefined
+    const browser = parseBrowserConfig(cfg)
+    setBrowserEnabled(browser.enabled)
+    setBrowserMode(browser.mode)
+    setCdpEndpoint(browser.cdpEndpoint)
+    setAllowPrivateNetwork(browser.allowPrivateNetwork)
+    setBrowserHeadless(browser.headless)
+
+    const computer = parseComputerConfig(cfg)
+    setComputerEnabled(computer.enabled)
+    setCaptureScope(computer.defaultCaptureScope)
+    setAgentCursor(computer.agentCursor)
+    setAppDenylist(computer.appDenylist)
+    setDirty(false)
+    setSaveError(null)
+    setSaveNotice("")
+  }
+
+  return (
+    <SettingsPanel class="automation-settings-panel" data-ui="browser-computer-settings-panel">
+      <Show
+        when={directory()}
+        fallback={<SettingsProjectFolderButton picker={projectPicker} primary />}
+      >
+        {(dir) => (
+          <SettingsProjectScope
+            directory={dir()}
+            triggerRef={(el) => {
+              projectScopeTrigger = el
+            }}
+          />
+        )}
+      </Show>
+
+      <SettingsGroup
+        title={t("automation.browser.title")}
+        description={t("automation.browser.description")}
+      >
+        <SettingsRow
+          title={<label for="settings-browser-enabled">{t("automation.browser.enabled")}</label>}
+          desc={t("automation.browser.enabled_hint")}
+          align="center"
+          interactive
+          actions={
+            <Switch
+              inputID="settings-browser-enabled"
+              data-ui="settings-browser-enabled"
+              checked={browserEnabled()}
+              disabled={!ready() || saving()}
+              onChange={(checked) => {
+                setBrowserEnabled(checked)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t("automation.browser.mode.label")}
+          desc={t("automation.browser.mode.hint")}
+          align="center"
+          actions={
+            <SegmentedControl
+              options={browserModeOptions()}
+              value={browserMode()}
+              ariaLabel={t("automation.browser.mode.label")}
+              size="sm"
+              onChange={(next) => {
+                setBrowserMode(next)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          }
+        />
+
+        <Show when={browserMode() === "cdp_endpoint" || cdpEndpoint().trim().length > 0}>
+          <SettingsRow>
+            <TextField.Root as="label">
+              <TextField.Label>{t("automation.browser.cdp_endpoint_label")}</TextField.Label>
+              <TextField.Input
+                type="url"
+                value={cdpEndpoint()}
+                placeholder="http://127.0.0.1:9222"
+                disabled={!ready() || saving()}
+                onInput={(e) => {
+                  setCdpEndpoint(e.currentTarget.value)
+                  setDirty(true)
+                  setSaveNotice("")
+                }}
+              />
+            </TextField.Root>
+          </SettingsRow>
+        </Show>
+
+        <SettingsRow
+          title={<label for="settings-browser-private-net">{t("automation.browser.allow_private_network")}</label>}
+          desc={t("automation.browser.allow_private_network_hint")}
+          align="center"
+          interactive
+          actions={
+            <Switch
+              inputID="settings-browser-private-net"
+              data-ui="settings-browser-private-net"
+              checked={allowPrivateNetwork()}
+              disabled={!ready() || saving()}
+              onChange={(checked) => {
+                setAllowPrivateNetwork(checked)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={<label for="settings-browser-headless">{t("automation.browser.headless")}</label>}
+          desc={t("automation.browser.headless_hint")}
+          align="center"
+          interactive
+          actions={
+            <Switch
+              inputID="settings-browser-headless"
+              data-ui="settings-browser-headless"
+              checked={browserHeadless()}
+              disabled={!ready() || saving()}
+              onChange={(checked) => {
+                setBrowserHeadless(checked)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup
+        title={t("automation.computer.title")}
+        description={t("automation.computer.description")}
+      >
+        <SettingsRow
+          title={<label for="settings-computer-enabled">{t("automation.computer.enabled")}</label>}
+          desc={t("automation.computer.enabled_hint")}
+          align="center"
+          interactive
+          actions={
+            <Switch
+              inputID="settings-computer-enabled"
+              data-ui="settings-computer-enabled"
+              checked={computerEnabled()}
+              disabled={!ready() || saving()}
+              onChange={(checked) => {
+                setComputerEnabled(checked)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t("automation.computer.scope.label")}
+          desc={t("automation.computer.scope.hint")}
+          align="center"
+          actions={
+            <SegmentedControl
+              options={captureScopeOptions()}
+              value={captureScope()}
+              ariaLabel={t("automation.computer.scope.label")}
+              size="sm"
+              onChange={(next) => {
+                setCaptureScope(next)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={<label for="settings-computer-cursor">{t("automation.computer.agent_cursor")}</label>}
+          desc={t("automation.computer.agent_cursor_hint")}
+          align="center"
+          interactive
+          actions={
+            <Switch
+              inputID="settings-computer-cursor"
+              data-ui="settings-computer-cursor"
+              checked={agentCursor()}
+              disabled={!ready() || saving()}
+              onChange={(checked) => {
+                setAgentCursor(checked)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          }
+        />
+
+        <SettingsRow
+          title={t("automation.computer.self_control_title")}
+          desc={t("automation.computer.self_control_hint")}
+          align="center"
+          actions={<Badge tone="ok">{t("automation.computer.self_control_badge")}</Badge>}
+        />
+
+        <SettingsRow>
+          <TextField.Root as="label" variant="multiline">
+            <TextField.Label>{t("automation.computer.app_denylist_label")}</TextField.Label>
+            <TextField.TextArea
+              rows={2}
+              value={appDenylist()}
+              placeholder="1Password, Bitwarden, Keychain Access"
+              disabled={!ready() || saving()}
+              onInput={(e) => {
+                setAppDenylist(e.currentTarget.value)
+                setDirty(true)
+                setSaveNotice("")
+              }}
+            />
+          </TextField.Root>
+        </SettingsRow>
+
+        <SettingsRow
+          title={t("automation.computer.driver_health_title")}
+          desc={
+            health.loading
+              ? t("automation.computer.driver_health_checking")
+              : health.error
+                ? t("automation.computer.driver_health_error", { error: errorMessage(health.error) })
+                : health()
+                  ? t("automation.computer.driver_health_ready", {
+                      version: String(health()?.driver_version ?? "0.12.2"),
+                      platform: String(health()?.platform ?? "native"),
+                    })
+                  : t("automation.computer.driver_health_disconnected")
+          }
+          align="center"
+          actions={
+            <div class="automation-settings-panel__health-actions">
+              <Show when={!health.loading}>
+                <Badge tone={health.error || !health() ? "warn" : "ok"}>
+                  {health.error || !health()
+                    ? t("automation.computer.driver_health_unavailable")
+                    : t("automation.computer.driver_health_ok")}
+                </Badge>
+              </Show>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                tone="neutral"
+                disabled={health.loading || !appStore.connected}
+                onClick={() => void refetchHealth()}
+              >
+                {t("automation.computer.driver_health_recheck")}
+              </Button>
+            </div>
+          }
+        />
+      </SettingsGroup>
+
+      <Show when={saveError()}>
+        {(err) => (
+          <Feedback tone="error" details={err().details}>
+            {err().message}
+          </Feedback>
+        )}
+      </Show>
+      <Show when={saveNotice()}>
+        {(notice) => <Feedback tone="success">{notice()}</Feedback>}
+      </Show>
+
+      <div class="automation-settings-panel__footer">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          tone="neutral"
+          disabled={!dirty() || saving()}
+          onClick={resetDraft}
+        >
+          {t("automation.reset")}
+        </Button>
+        <Button
+          type="button"
+          variant="solid"
+          size="sm"
+          tone="accent"
+          data-ui="settings-automation-save"
+          disabled={!ready() || !dirty() || saving()}
+          onClick={() => void saveChanges()}
+        >
+          {saving() ? t("common.saving") : t("common.save")}
+        </Button>
+      </div>
+    </SettingsPanel>
+  )
+}

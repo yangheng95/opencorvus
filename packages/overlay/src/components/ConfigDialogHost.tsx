@@ -12,6 +12,7 @@ const ConversationCapabilityPanel = createSettingsPanel(() => import("./settings
 const McpResourceManagementPanel = createSettingsPanel(async () => ({
   default: (await import("./settings/SkillMarketPanel")).McpResourceManagementPanel,
 }))
+const BrowserComputerPanel = createSettingsPanel(() => import("./settings/BrowserComputerPanel"))
 const SkillResourceManagementPanel = createSettingsPanel(async () => ({
   default: (await import("./settings/SkillMarketPanel")).SkillResourceManagementPanel,
 }))
@@ -141,6 +142,7 @@ const SECTION_ICONS: Record<ConfigDialogTab, IconName> = {
   skill: "config-skill",
   "mission-skill": "workflow",
   mcp: "config-mcp",
+  "browser-computer": "web-search",
   memory: "config-memory",
   network: "config-network",
   providers: "config-providers",
@@ -174,7 +176,7 @@ const CONFIG_NAV_GROUPS: Array<{ labelKey: string; tabs: ConfigTabDef[] }> = [
   },
   {
     labelKey: "settings.nav.shared_resources",
-    tabs: ["expert-squad-install", "expert-squad", "providers", "skill", "mcp", "channel", "memory"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!),
+    tabs: ["expert-squad-install", "expert-squad", "providers", "skill", "mcp", "browser-computer", "channel", "memory"].map((id) => CONFIG_TAB_BY_ID.get(id as ConfigDialogTab)!),
   },
   {
     labelKey: "settings.nav.data",
@@ -212,6 +214,8 @@ function activePanelBodyID(tab: ConfigDialogTab): string {
       return "missionSkillBody"
     case "mcp":
       return "mcpConfigBody"
+    case "browser-computer":
+      return "browserComputerBody"
     case "memory":
       return "memoryBody"
     case "network":
@@ -557,6 +561,8 @@ export function ConfigDialogHost(props: ConfigDialogHostProps) {
         return (
           <McpResourceManagementPanel directory={activeProjectDirectory} onOpenMcpAssignment={openMcpAssignment} />
         )
+      case "browser-computer":
+        return <BrowserComputerPanel />
       case "memory":
         return <MemoryContextPanel />
       case "network":

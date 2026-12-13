@@ -1,7 +1,7 @@
 # 新一代 Browser Use 与 Computer Use 架构调查与设计方案（摆脱 Legacy MCP 自环与 45 工具上下文税，升级为 ExtensionHost 原生能力、ARIA Ref 增量快照与 Window/UIA 后台优先控制）
 
 - **日期**：2026-12-13
-- **状态**：架构调查与方案设计完成（待用户确认关键决策后进入分阶段实施）
+- **状态**：Phase 1–3 已落地并完成契约/实机/视觉验收（Phase 4 可写 PTC 协同与隔离虚拟桌面按路线图留作后续迭代）
 - **调查基线**：`main` 分支 `ea9c82183`
 - **关联架构与历史规格**：
   - [04 — 扩展入口](../../current/architecture/04-extensions.md)
@@ -365,3 +365,36 @@ flowchart LR
 3. **Computer Use 初始交付范围**：
    - **推荐选项 A**：按路线图先完成 Phase 1（Browser Use 重生）→ Phase 2（Computer Use 解锁 `cua-driver` 窗口/UIA 后台优先 + 防自控）→ Phase 3（Overlay Live View 与三端验证），Phase 4 隔离虚拟桌面作为后续迭代。
    - **备选选项 B**：首轮即同步引入 Phase 4 的 Windows 虚拟桌面 / 沙箱隔离后端。
+
+---
+
+## 8. 实施交付与实证验收记录（2026-12-13）
+
+用户已明确拍板按全部三项推荐选项实施（彻底移除遗留 `opencorvus mcp browser` / `opencorvus mcp computer` CLI 子命令、默认 `config.browser.mode = "isolated"`、分阶段落地 Phase 1–3）。
+
+### 8.1 已完成交付
+
+- **Phase 1（`builtin:browser-use` 原生子系统）**：
+  - 新增 `packages/opencorvus/src/browser-use/{protocol,security,worker-entry,runtime-host,service,tools,extension,index}.ts` 与 `src/server/routes/browser.ts`（`GET /browser/sessions`、`POST /browser/:id/{takeover,return}`、`GET /browser/:id/stream` SSE CDP Screencast）；
+  - 4 个正交原生工具（`browser_session`、`browser_observe`、`browser_act`、`browser_eval`）挂载于 `ExtensionHost`（受 `RuntimeProfileFeatures.browserUse` 门控）、进入 `deferredRoutineToolNames`、并把只读 `browser_observe` 接入 PTC `run_script`；
+  - 同步删除 `packages/opencorvus/src/mcp/browser/*`、`script/check-browser-mcp-{live-view,node-bundle}.ts` 与 `opencorvus mcp browser` CLI 子命令；
+  - 6 个内置 Expert Squad 清单（`base`、`advanced`、`dynamic`、`review-debug`、`frontend-innovate`、`frontend-replica`）与 `multica-import.ts` 同步迁移至原生平台工具 refs 并重新生成 `expert-squad-payload.ts`、`sdk/openapi.json` 及 API 参考文档。
+- **Phase 2（`builtin:computer-use` 进程内原生子系统）**：
+  - 新增 `packages/opencorvus/src/computer-use/{protocol,safety,windows-dpi,backend,service,tools,extension,index}.ts`，进程内直连 `@trycua/cua-driver@0.12.2`，解锁窗口优先 `capture_scope: "auto"`、UIA/AX/AT-SPI2 结构化控件树、`element_token` 后台非抢占动作、局部原生 `zoom`、Z-Order 遮挡报告、增量 AX Diff、防自控拦截（PID + 窗口 + 桌面坐标命中）、敏感应用拒绝名单与 `escalate_desktop`；
+  - 同步删除整个 `packages/opencorvus/src/mcp/computer/*` 伪 MCP 自环与 `opencorvus mcp computer` CLI 子命令，重写 `src/server/routes/computer.ts` 并新增 `GET /computer/health`；
+  - `Config` 解析层实现遗留 `mcp.browser` / `mcp.computer` 到顶层 `browser` / `computer` 的幂等无损迁移。
+- **Phase 3（Overlay UI、统一设置、双语国际化与文档同步）**：
+  - 新增 `packages/overlay/src/services/browser.ts`、`components/BrowserLiveViewSurface.tsx`（基于 `HostTransport.openStream` 的内嵌 CDP 实时画面流与一键协同接管/交还）、`components/settings/BrowserComputerPanel.tsx`（项目级 Browser & Computer 统一配置与实时原生驱动健康诊断），升级 `services/computer.ts`、`components/ComputerControlSurface.tsx`、`components/InlineToolPart.tsx` 与 `zh-CN` / `en-US` 全量国际化词条；
+  - 同步更新 `specs/current/architecture/{04-extensions,05-config,capability-search-runtime,security-permission}.md`。
+
+### 8.2 已验证证据与已知真机待测项
+
+- **核心测试与静态门禁**：
+  - `test/browser-use/browser-use-contract.test.ts`（5/5 通过，含真实 Node.js Playwright 1.65 Worker 端到端 ARIA 快照、批量 `aria-ref` 交互、增量 Diff、`STALE_SNAPSHOT`、Takeover/Return 与 WebMCP 探测）；
+  - `test/computer-use/computer-use-contract.test.ts` & `windows-dpi.test.ts`（10/10 通过，含自控拦截、敏感应用、Z-Order 遮挡、细粒度权限、完整窗口优先/升级/接管生命周期、遗留配置无损迁移及 Windows 实机只读 `@trycua/cua-driver` `health_report`/`list_windows`/`list_apps` 冒烟）；
+  - `test/capability/advanced-browser-grants.test.ts`、`test/expert-squad/{builtin-browser-reading,advanced-package,frontend-replica-package,squad-sdk-package,discovery-diagnostic}.test.ts`、`test/mcp/{host-session-runtime,provider-kind-identity,result-provenance}.test.ts`、`test/server/conversation-capability-route.test.ts` 全部通过；
+  - `packages/opencorvus` `tsc --noEmit`、`packages/overlay` `tsc --noEmit` + Vite/Tauri 生产构建、`bun run check:module-topology`（1,205 模块 / 10 clean imports）、`bun run check:expert-squad-capabilities`（122/122 包）、`bun run check:expert-squad-topology`（135 工作流）、`bun run docs:check`（367 ops / 27 groups）、`bun run check:architecture-index`（20 篇当前架构文档）全部通过；
+  - 隔离端口可见桌面浏览器人工截图复核已完成中英文双语检查，修复首轮发现的重置按钮缺失键与拒绝名单单行截断问题并二次复核通过。
+- **尚未在本机覆盖的跨平台真机项（明确标记）**：
+  - macOS 签名包下 `ScreenCaptureKit` / Accessibility 权限与 Linux Wayland 合成器下 `delivery_mode: "background"` 行为未在当前 Windows 主机实测，需在对应 macOS/Linux 真机发布验收中确认。
+  - Phase 4（PTC `allow_mutations: true` 可写桥接与可选隔离虚拟桌面后端）按已批准路线图留待后续迭代。

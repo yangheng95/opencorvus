@@ -42,7 +42,7 @@ inline 和 managed 的覆盖语义保持。
 顶层：      $schema · logLevel · server · share · autoupdate · snapshot · watcher
            disabled_providers · enabled_providers · tool_permissions
            provider · model · small_model · default_agent · agent · mcp ·
-           formatter · permission · compaction · preview · terminal
+           browser · computer · formatter · permission · compaction · preview · terminal
            channel · command · skills · plugin · prompt · instructions ·
            username · locale · prompt_profile · runtime_templates · expert_squads
 
@@ -59,11 +59,7 @@ experimental: auto_question · disable_paste_summary
 >
 > **Locale contract**：顶级 `locale: "en-US" | "zh-CN"` 是 operator-selected system language，用于 assistant replies 和 Prompt 语言策略。**这是行为类设置**（影响 LLM 回复语言 + SDK 透传），属 Layer 1，**不**属 Overlay UI 偏好的 `locale`（后者由当前 host 的 Overlay Settings 文档持久化，仅控制前端 UI 文案）。
 >
-> **Computer runtime contract**：Computer Use 没有顶级 runtime 配置。OpenCorvus 随应用分发固定版本的
-> `@trycua/cua-driver` 并在 Host 进程内控制当前桌面；用户不配置 VM、image、viewer、daemon、Python、`PATH`
-> executable 或 cloud runtime。`default/mcp/browser` 与 `default/mcp/computer` 都默认不分配；配置声明只进入
-> inventory，只有直接 Conversation 的显式 project-owned assignment 或 active Harness exact projection
-> 决定可见执行面。Computer 的两种入口使用同一个 host authority 与八工具契约。
+> **Browser & Computer runtime contract**：原生 Browser Use 与 Computer Use 由顶层 `browser`（`BrowserUseConfigSchema`）与 `computer`（`ComputerUseConfigSchema`）配置，并在 Overlay 设置页「浏览器与桌面」中直接编辑与持久化。`browser.mode` 默认 `"isolated"`（零个人凭据暴露、默认启用 SSRF/Loopback/私网拦截），支持显式切换 `"attached_chrome"` 或 `"cdp_endpoint"`，禁止跨模式静默降级；`computer.default_capture_scope` 默认 `"auto"`（窗口优先非抢占模式），OpenCorvus 随应用分发固定版本的 `@trycua/cua-driver` 并在 Host 进程内直连原生驱动，不依赖外部 VM、daemon、Python 或 `PATH` 可执行文件。既有项目配置若包含遗留 `mcp.browser` / `mcp.computer` 内置条目，Canonical Config Loader 在解析源层与有效配置时幂等迁移至顶层 `browser` / `computer` 并移除遗留键，不保留双源或兼容运行时。
 >
 > **已删除 schema 字段**：以下旧 schema 字段已删除，不再存在：
 >

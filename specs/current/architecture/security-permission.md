@@ -51,6 +51,23 @@ removal (`"discard"`) as `destructive` (never eligible for reusable `allow_proje
 grants), all under strict `child.parentID === ctx.sessionID` parent-child ownership
 checks.
 
+The native `builtin:browser-use` (`browser_session`, `browser_observe`, `browser_act`,
+`browser_eval`) and `builtin:computer-use` (`computer_session`, `computer_discover`,
+`computer_observe`, `computer_act`) Tools execute as first-class `builtin` providers
+with action-granular effect classification: `browser_session(tabs | status)`,
+`computer_discover`, and `computer_session(status | health)` are observation-only
+with no approval prompt; `browser_observe`, read-only navigation/wait/scroll batches
+in `browser_act`, and read-only `browser_eval` classify as `network_read`; window/zoom
+`computer_observe` classifies as `read_local`; interactive mutations classify as
+`external_effect` (with `browser_session` `grant_pattern` scoped by `mode` so
+`isolated` and `attached_chrome` grants never cross identities, and
+`computer_session(escalate_desktop)` plus foreground/desktop `computer_act` returning
+`grant_pattern: null`); `browser_session(storage_op: "export")` and `browser_act(upload)`
+classify as `credential_release`, `browser_act(download)` as `write_local`, and
+`computer_act(close_app)` as `destructive` (`grant_pattern: null`). Historical
+`permission_ledger` rows recorded with `provider_kind: "browser" | "computer"` remain
+valid and readable without migration.
+
 ## Exact scope and decisions
 
 The invocation descriptor binds provider kind and identity, provider/config digest, Tool identity, effect class, redacted normalized arguments, an exact argument hash, and a scope-schema version (`scopeVersion: "3"` for new requests, preserving full validation of historical `v2` ledger rows with zero schema migration). Any material change produces a new exact `fingerprint` (`sha256(scope)`) for `allow_once`, `deny`, `attempt_id`, and exact continuation recovery.
@@ -91,8 +108,7 @@ Destructive, credential-release, and general external-effect operations cannot r
 Invocation execution follows a strict **fast/slow dual path**:
 
 - **Non-blocking fast path** (`full_access` mode without a matching `deny` rule, `workspace_auto` mode for admitted non-destructive workspace operations without a matching `deny`/`ask` rule, or static `permission_rules` `allow`/`deny`, for non-MCP invocations outside `exactContinuation` recovery when no prior ledger row exists for that `request_id`): commits the immutable audit facts in **one single `Database.immediateTransaction`** (`[requested, denied]` + `Replied` outbox on static deny; `[requested, allowed_once, stale]` with factual reason `"admitted without blocking continuation"` + `actor_id: "full-access-policy" | "workspace-auto-policy" | "permission-rule-policy"` + optional `Replied` outbox on static allow) and executes directly without acquiring `control_leases`, spawning lease-renewal timers, writing `execution_started`/`execution_succeeded`, or serializing full tool outputs into `permission_execution_result`. Because the request carries both its decision slot and slotless `stale` retirement immediately, startup continuation scans skip it in O(1) while `permission_ledger` retains the complete immutable audit record.
-- **Blocking / protocol-task slow path** (`ask` mode requiring human confirmation or reusable saved grants, `exactContinuation` cross-process recovery, MCP/MCP-App tools that may emit protocol tasks via `requireMcpExecutionContext`/`recordMcpTask`, or replays of pre-existing ledger requests): retains the complete durable request, `Event.Asked` pause, `control_leases` physical liveness fencing, `execution_started`, `permission_execution_result` at-most-once replay, and `execution_succeeded`/`execution_failed`/`outcome_unknown` crash recovery.
-- The protocol-task path also applies to the `browser` and `computer` provider kinds and to projected MCP tools. The resolver supplies the execution-context requirement from their exact MCP binding while preserving the stored provider kind and invocation identity.
+- **Blocking / protocol-task slow path** (`ask` mode requiring human confirmation or reusable saved grants, `exactContinuation` cross-process recovery, external MCP/MCP-App tools that may emit protocol tasks via `requireMcpExecutionContext`/`recordMcpTask`, or replays of pre-existing ledger requests): retains the complete durable request, `Event.Asked` pause, `control_leases` physical liveness fencing, `execution_started`, `permission_execution_result` at-most-once replay, and `execution_succeeded`/`execution_failed`/`outcome_unknown` crash recovery. Projected external MCP tools retain the same protocol-task execution context from their exact MCP binding.
 
 Cross-process approved continuation recovery lives outside `session/loop.ts` in the domain-agnostic `session/permission-continuation.ts` runner paired with domain-owned `agent/projected-permission-runtime.ts` reconstruction (`SessionLoop.resumePermissionContinuation` delegates directly to it).
 

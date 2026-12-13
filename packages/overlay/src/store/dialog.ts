@@ -12,6 +12,7 @@ export type ConfigDialogTab =
   | "skill"
   | "mission-skill"
   | "mcp"
+  | "browser-computer"
   | "memory"
   | "network"
   | "providers"
@@ -87,6 +88,25 @@ export const CONFIG_SECTIONS: readonly ConfigSection[] = [
     id: "mcp",
     labelKey: "settings.section.mcp_connections",
     searchTerms: ["model context protocol", "servers", "connections", "shared", "服务", "连接", "共享"],
+  },
+  {
+    id: "browser-computer",
+    labelKey: "settings.section.browser_computer",
+    searchTerms: [
+      "browser",
+      "computer",
+      "desktop",
+      "playwright",
+      "cdp",
+      "automation",
+      "ssrf",
+      "aria",
+      "uia",
+      "浏览器",
+      "桌面",
+      "自动化",
+      "操控",
+    ],
   },
   { id: "channel", labelKey: "channel.title" },
   { id: "memory", labelKey: "memory.title" },

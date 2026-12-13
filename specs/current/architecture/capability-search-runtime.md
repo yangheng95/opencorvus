@@ -53,11 +53,16 @@ universal executable interface.
    guidance in lockstep with the resolved tool map. Work includes the authorized
    read-only `work_artifact_inspect` from the first request so routine Office
    reads keep the same tool definitions. Heavy specialist and secondary
-   admin/artifact schemas remain deferred (`publish_interactive_artifact`,
+   admin/artifact schemas remain deferred (`browser_session`, `browser_observe`,
+   `browser_act`, `browser_eval`, `computer_session`, `computer_discover`,
+   `computer_observe`, `computer_act`, `publish_interactive_artifact`,
    `work_artifact_author`, `work_artifact_validate`, `work_artifact_deliver`,
    secondary `panel_*`, `schedule`, `skill_market`,
    `continuous_goal`, `mission_state`) to on-demand monotonic reveal via
-   `capability_search` without reducing role grants, while `routineToolPrompt`
+   `capability_search` without reducing role grants (with native Browser Use and
+   Computer Use additionally gated by `RuntimeProfileFeatures.{browserUse,computerUse}`
+   and bridging read-only `browser_observe`, `computer_discover`, and
+   `computer_observe` into read-only PTC `run_script`), while `routineToolPrompt`
    appends a single static, byte-stable, name-only list of deferred authorized
    tool names (`deferredRoutineToolNames`) inside `system[0]` so the model
    retains 100% recall without carrying dormant JSON schemas or breaking the

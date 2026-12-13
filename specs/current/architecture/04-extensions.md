@@ -1123,7 +1123,7 @@ Language Server Protocol（LSP，语言服务器协议）由 `src/lsp/` 管理�
 
 OpenCorvus 作为 client / host 接入外部或 package-scoped MCP server，并把 active projection
 授予的工具暴露给 Agent。`mcp browser` 是内置浏览器 MCP 的独立 stdio 入口，Task 调度只使用
-内部 projected-agent runtime。Browser MCP 的 Playwright Page 是浏览、截图、诊断和用户观看的唯一页面事实源。
+内部 projected-agent runtime。原生 `builtin:browser-use` 的常驻 Playwright Sidecar Page 是浏览、ARIA 快照、截图、诊断和 Overlay 实时画面（CDP Screencast）的唯一页面事实源。
 
 `POST /mcp` 将请求中的连接原名用作项目配置、连接状态和凭据事务的同一个键。新增或更新要求
 名称至少含一个非空白字符，首尾空白参与名称匹配。相同原名更新现有条目。事务提交前比较实际配置
@@ -1329,143 +1329,47 @@ state 移入 finishing，则等待 durable terminal，若 peer 已发布 termina
 rejection 后会 best-effort clear 仍由自己 revision 拥有的 pending state；若该 cleanup 本身失败，返回保留 callback error 为 cause
 且同时携带 callback/cleanup errors 的 `AggregateError`。
 
-本地运行默认连接用户已打开的稳定版 Google Chrome。BrowserRuntime 读取其默认 profile 发布的
-`DevToolsActivePort`，经 Chrome DevTools Protocol (CDP) 连接 default context，并仅创建和关闭 MCP 自己的 Page。
-若 Chrome 尚未授权，runtime 返回包含 `chrome://inspect/#remote-debugging` 的稳定操作指引，由用户在正在使用的
-Chrome 中打开并勾选 “Allow remote debugging for this browser instance”；runtime 不会启动 Chrome 来打开该地址，
-因为多 profile 环境会进入错误的 Profile Picker。它不会静默获得权限，也不会隐式降级到未登录浏览器。连接后
-Browser MCP 复用当前 Chrome 的账号、Cookie、网站登录态和扩展；shutdown 只断开 Playwright 并关闭 MCP 自己的
-Page，不关闭 Chrome、BrowserContext 或无关 tab。
-已附着的 Chrome 可在页面内正常使用既有登录态，但 `storage_state_export` 不会导出 default context 的 Cookie
-或 localStorage；需要导入或导出 storageState 时必须明确选择 MCP 自有的 `isolated` profile。
+### Browser Use（原生 `builtin:browser-use` 扩展子系统）
 
-设置 `OPENCORVUS_BROWSER_MODE=isolated` 时，Browser MCP 通过同一个 BrowserRuntime 启动独立、未登录的系统
-Chrome；桌面默认 headed 可见，无图形显示的 Linux 自动 headless，也可用 `BROWSER_HEADLESS=true` 显式选择。
-该模式为明确配置而非 CDP 授权失败后的 fallback，profile 随进程结束，不承诺跨运行保存登录态。
-Playwright launch 不注册自己的 `SIGHUP`、`SIGINT` 或 `SIGTERM` handler；当前 HTTP 或 stdio composition root 是
-Browser Node 进程的唯一信号 owner。两种 root 都把外部信号、正常 transport/stdio 关闭和显式 close 收敛到同一个
-幂等终态回执：停止接纳操作，尝试关闭当前 Page，等待已接纳操作，尝试关闭迟到 Page 和 profile，最后断开 browser
-connection。每个安全阶段都要执行，Page/profile 关闭失败在 connection 断开后聚合上抛；仅全部成功时使用对应信号
-退出码，任一清理失败统一退出 1。Browser resource 层不直接终止进程，也不安装异步 `exit` handler。
+Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/extension.ts`，`id: "builtin:browser-use"`）挂载，受声明式 `RuntimeProfileFeatures.browserUse`（`studio-full: true`、`cli-minimal: false`）与 `config.browser.enabled` 门控，已彻底删除遗留 `src/mcp/browser/*`（45 工具伪 MCP 包装）与 `opencorvus mcp browser` CLI 子命令。
 
-附着与独立是两个**浏览器身份**（不同 Cookie、不同登录态），不是同一能力的两个档次，所以跨越这条边界只能由调用方
-显式声明，不能由 runtime 在 CDP 失败时代为决定：默认的 `OPENCORVUS_BROWSER_MODE=chrome` 在 Chrome 不可附着时以
-具名错误失败并给出精确原因；只有 `OPENCORVUS_BROWSER_MODE=chrome_or_isolated` 表示操作者接受在另一个浏览器身份下
-工作，此时才会退到独立浏览器，并在日志中记录所依据的策略与原因。
+- **4 个正交原生工具**（均注册在 `GLOBAL_TOOL_IDS` / `codingGlobal`，默认在 Revision 0 进入零 Schema `deferredRoutineToolNames`，经 `capability_search` 单步激活）：
+  - `browser_session`（`open` / `tabs` / `new_tab` / `switch_tab` / `close_tab` / `storage` / `status` / `close`）
+  - `browser_observe`（`snapshot` 官方 Playwright `page.ariaSnapshot({ mode: "ai" })` + `aria-ref=eN` + 增量 Diff / `text` / `diagnostics` / `perf` / `webmcp`，默认不回传截图，按需 `include_screenshot: true`）
+  - `browser_act`（单次有序动作批处理 + `snapshot_id` 过期校验 `STALE_SNAPSHOT` + `aria-ref=eN` 优先定位 + 表单/对话框/上传下载/WebMCP 调用）
+  - `browser_eval`（受控页面只读或可写 JavaScript 执行）
+- **单一常驻 Node.js Playwright Sidecar（`BrowserRuntimeHost`）**：在 Windows 上强制由 Node.js 托管（源码模式自动编译缓存 `worker-entry.ts`，发行包使用同路径 `browser-mcp-node/browser.mjs`），经 NDJSON-RPC 复用单一常驻工作进程并按 Conversation 严格隔离会话所有权；会话销毁时通过 `disposeConversation` 自动关闭对应上下文与页面。
+- **显式浏览器身份边界（禁止跨身份静默降级）**：默认 `config.browser.mode = "isolated"`（干净临时配置、零个人凭据暴露、默认开启 SSRF/Loopback/私网/云元数据拦截与 Origin 白/黑名单，可经 `config.browser.allow_private_network` 显式放行本地开发服务）。操作者需复用已有 Chrome 登录态时显式选择 `attached_chrome`（读取 `DevToolsActivePort` 经 CDP 附着，仅操作自有 Page，禁止导出 `storageState`，未授权时返回 `chrome://inspect/#remote-debugging` 指引，绝不静默降级到隔离浏览器）或 `cdp_endpoint`。
+- **提示注入防线与 Overlay 协同接管**：页面快照与文本输出均包裹在 `<untrusted_web_data>` 边界标签中；Overlay 通过 `GET /browser/sessions`、`GET /browser/:browserSessionID/stream`（基于 CDP `Page.startScreencast` 的 SSE 实时画面流）与 `POST /browser/:browserSessionID/{takeover,return}` 提供内嵌实时画面与一键协同接管/交还（接管立即锁定 Agent 写动作返回 `BROWSER_HUMAN_TAKEOVER`，交还时作废旧 `snapshot_id` 并写入 `SessionEventLog` `session_control` 事件）。
 
-设置 `OPENCORVUS_BROWSER_CDP_ENDPOINT` 时，runtime 不再解析 Chrome channel 或 launch，而是经 Chrome DevTools Protocol
-(CDP) 显式附着已有 Chromium 系浏览器的 default context，并只新建、关闭 MCP 自己的 Page；shutdown 只断开
-Playwright transport，不关闭外部 Chrome 或其 BrowserContext。`session_create` 返回 `browserMode`、
-`browserProduct` 和 session 绑定的 `liveViewUrl`；`browserMode` 为 `cdp` 或 `isolated`。stdio 与 HTTP transport 都在 loopback monitor 上投影同一
-Page 的只读 Live View；Live View 不创建第二个 Browser、BrowserContext、Page 或可变状态，也不复用 Task
-Browser Preview WebView。
+### Computer Use（进程内原生 `builtin:computer-use` 扩展子系统）
 
-直接 Chat/Work 为每个 Conversation Session 的 Browser 投影创建独立 scoped MCP connection owner，并在该 owner
-下枚举 server 当前暴露的完整 model-visible tool 集合；切到 scoped owner 不得缩窄工具面。只有配置和 assignment
-都接纳 Browser 后才创建 owner。Browser 的 Page、Cookie 和 storage 状态位于该 owner 持有的 Browser MCP 进程中，
-Conversation disposal 会 await 该 owner 的 close 回执再完成，因此不需要在 Browser 内另建 Session tag、host 侧
-销毁路由或 Project 共享的影子 owner。Computer takeover 只替换同 Conversation 的 Computer adapter owner；它不会
-关闭 Browser owner，Browser 状态持续到 Conversation disposal。所有 scoped MCP owner 都把底层 transport 的真实
-unexpected-close 事件作为缓存连接失效的唯一事实：只淘汰同一 owner key 下仍匹配的精确 connection occurrence，
-发布 disconnected 状态并收敛该旧连接的 cleanup；后续独立 inventory/Tool occurrence 通过同一 owner 和同一配置
-建立新连接。不得按错误文案猜测失活、不得重放可能已有副作用的 Tool call，也不得在 Session、Mission 或 Browser
-层增加另一份重连状态。
+Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/extension.ts`，`id: "builtin:computer-use"`）在 Host 进程内直连随包分发的 `@trycua/cua-driver@0.12.2`（UniFFI 原生绑定），受 `RuntimeProfileFeatures.computerUse` 与 `config.computer.enabled` 门控，已彻底删除遗留 `src/mcp/computer/*`（Stdio 子进程 → Localhost HTTP 回调同进程 Host 自环）与 `opencorvus mcp computer` CLI 子命令。
 
-### Computer Use
+- **4 个正交原生工具**（默认在 Revision 0 进入零 Schema `deferredRoutineToolNames`，经 `capability_search` 单步激活）：
+  - `computer_session`（`attach` 默认 `capture_scope: "auto"` 窗口优先模式 / `status` / `health` / `escalate_desktop` 显式升级全桌面 / `destroy`）
+  - `computer_discover`（只读零弹窗列出窗口 `list_windows`、应用 `list_apps`、桌面无障碍概览 `desktop_tree`，并标注自控与敏感应用拦截原因）
+  - `computer_observe`（`mode: "window"` 基于 Windows UIA / macOS AX / Linux AT-SPI2 返回结构化控件树、`element_token`、Z-Order 遮挡报告与增量 AX Diff；`mode: "zoom"` 返回原生分辨率局部放大图；`mode: "desktop"` 需先经 `escalate_desktop`）
+  - `computer_act`（有序批处理动作组，默认通过 `element_token` + `delivery_mode: "background"` 非抢占执行，支持 `snapshot_id` / `observation_digest` 过期校验 `STALE_OBSERVATION`、物理桌面锁串行化与执行后自动回传增量观测）
+- **宿主机安全防线与 DPI 契约**：
+  - **防自控保护（Self-Control Prevention）**：硬性禁止 Computer Use 观察或操控 OpenCorvus 自身进程 PID、窗口及审批弹窗（含全桌面坐标命中检测），违反即返回 `COMPUTER_SELF_CONTROL_FORBIDDEN`。
+  - **敏感应用拒绝名单**：默认拦截密码管理器、系统认证/UAC 等敏感应用（`config.computer.app_denylist` / `app_allowlist`），返回 `COMPUTER_SENSITIVE_APP_DENIED`。
+  - **Windows DPI 契约**：`src/computer-use/windows-dpi.ts` 在创建原生驱动前通过 Koffi 建立并验证 Per-Monitor V2 DPI 进程默认值。
+  - **人类接管与健康诊断**：Overlay 与 HTTP 路由 `GET /computer/health`、`POST /computer/{status,takeover,return}` 直连 `ComputerUseService`，接管立即中止未执行动作并作废观测句柄（返回 `COMPUTER_RUN_REVOKED`），交还后要求重新观察方可执行新动作，并同步写入 `SessionEventLog`。
 
-`default/mcp/computer` 是平台内置的 host-native Computer Use MCP，
-不是 Expert Squad、Mission workflow 或 Browser 的别名。Browser 与 Computer 的已配置声明都只是 capability inventory；
-直接 Chat/Work 的默认 MCP assignment 为空，Project 只有通过显式
-`primary_assistant_capabilities.<agent>.mcp_server_refs` 才激活精确 provider。active Expert Squad 只能通过
-Harness 中精确的 `default/mcp/computer/tool/*` refs 投影同一组平台工具。两种入口都保留相同的五个
-`mcp_tool` identity 和四类 Session permission；Harness visibility 不授予 permission。
+### 通用项目 MCP 连接契约
 
-项目 MCP 连接的接入和发现只接纳项目所有的连接。保留名 `browser` 和 `computer` 在项目、有效及被动目录状态中报告
-`scope: execution`，其 `disabled` 或 `disconnected` 来自配置声明。项目 Connect/Disconnect 返回具名
-`MCPExecutionConnectionRequiredError` 409，执行连接仍由已获准的 Session 或 Task owner 建立。
-公开连接及授权操作在 `/mcp/connect`、`/mcp/disconnect`、`/mcp/auth`、`/mcp/auth/authenticate`、
-`/mcp/auth/callback` 的 JSON 请求体接受精确 `name`，空字符串表示真实的空名。手动完成授权另携带
-`code` 和 `state`，浏览器本地 redirect 仍由 `/mcp/oauth/callback` broker 按 state 管理。
-连接、断开、授权启动及当前项目提示和资源读取先等待本项目已观察配置的运行态结算。
-具名操作以同一精确连接配置和代际执行，遇到操作中的配置更换返回 `MCPConnectionConfigurationChangedError`。
-公开命令列表在请求租约内结算所有本地与 MCP 提示模板后发布字符串。单条命令执行按需等待同一提示解析，
-模板读取错误由当前请求所有者结算。
-
-第一方预置 Browser 角色通过当前能力声明同时获得有界 `observe` 与只读 `get_text`。
-`observe` 的 DOM 概览是有界整页摘要；完整元素文字使用既有 `get_text` selector/all 合同，
-不把滚动或锚点导航等同于摘要分页。新 Task 以实际包 revision 绑定这份声明；历史执行保留原投影。
-Browser MCP 的显式导入替换集合包含同一 `get_text` 读取能力，授权仍由既有 Browser owner 校验。
-
-Conversation capability catalog 由唯一 `mcp-config` owner 一次发布 configured server 与当前精确投影的
-MCP tool 完整集合，重复 owner 继续失败关闭。`tool` 与 `mcp_tool` 是不同 canonical kind；跨类型搜索使用
-`next_owner_kinds:["call_tool"]`，禁止 generic source merge、kind alias 或隐藏扩展。显式 assignment
-只决定能力投影，不替代 permission；server 与其 tool 必须在同一 snapshot 中一致为 `visible`。
-
-`mcp-config` 的项目服务器引用和工具父引用保留原始配置键，包括空名称与首尾空白。描述标题按
-显示长度限制呈现，执行和授权使用完整引用。通用 Session scoped owner 对尾部空白连接使用
-`mcp-exact` 段和百分号编码，既有规范连接使用 `mcp` 段。权限请求及持久结果中的项目 MCP
-provider ID 是同一原始配置键，`mcp` 与 `mcp_app` 的空字符串代表实际的空名连接。
-
-每个 Conversation Session 拥有独立的 Computer scoped MCP connection owner；不同 Session 不共享
-controller、CUA Driver logical session 或 observation authority，删除 Session 会关闭精确 owner，而 takeover 只关闭
-Computer owner 并保留上文独立的 Browser owner。每次 `observe`
-形成一个绑定 computer、display、observation、digest 与像素边界的单次 capability；`act` 在第一次异步
-backend 调用前原子消费它，授权一组有序动作。整组已知坐标先校验，再顺序执行，单动作使用单元素数组。
-回执包含已完成前缀、失败位置及错误；组末采集新截图并形成下一次绑定，采集失败则保留执行回执和采集错误。
-Controller 串行处理观察与输入；Host 通过共享物理桌面锁串行执行各逻辑/Project owner 的整组输入与末尾观察，
-等待后重新校验精确授权，takeover 撤销尚未执行的后续动作并等已进入的动作收敛。锁不宣称隔离其他进程或人工输入。
-create、input 与 destroy 都是 effect operation，派发后响应丢失统一返回
-`COMPUTER_OUTCOME_UNKNOWN`，不得 retry、reconnect replay 或切换 transport。
-
-OpenCorvus 固定依赖并随应用分发 `@trycua/cua-driver`。Host 通过同进程 `CuaDriver.create()` 创建唯一 native
-driver，不发现或启动 daemon、`PATH` executable、Python、Virtual Machine（VM，虚拟机）、guest image、viewer
-或 cloud runtime。Windows 使用 Win32 与 UI Automation（UIA，用户界面自动化）；macOS 使用 Accessibility
-与 Screen Recording 权限，权限归属签名后的 OpenCorvus application identity。产品不提供第二 runtime 或 fallback。
-Windows headless host 在创建 CUA native executor 前通过 Koffi 建立并验证 Per-Monitor V2 DPI（Dots Per Inch，
-显示缩放）进程默认值，使 native worker 继承物理像素坐标契约。已正确设置的 host 原样使用；拒绝或不兼容的
-host 返回 typed backend error。native library/function handles 按宿主生命周期保留。打包闭包包含 Koffi 和
-目标架构 native module；不修改用户显示设置、不猜测缩放倍率、不对截图做补偿裁剪。
-
-每个 scoped owner 在同一物理桌面上启动独立 CUA logical session。`session_create` 返回 host desktop、真实 display
-与 driver version，不承诺虚拟机级进程、凭据或屏幕隔离。`observe` 直接返回当前桌面 PNG（Portable Network
-Graphics，便携式网络图形）Attachment；click、text、key chord、point scroll 与 drag 通过 typed SDK 输入执行。
-takeover 撤销当前 Agent run capability 并断开其 MCP adapter，桌面与 CUA session 继续存活且由用户直接操作；
-return 生成不同的 run capability，新的 controller 必须先用可见 `session_create` 附着，再 `observe`。显式
-destroy 只结束精确 logical session 并保留当前 adapter 建立下一会话的能力；Session disposal 结束精确 owner，
-只有 host authority disposal 才关闭 application-owned driver。模型面为 `help`、`session_create`、`observe`、`act`、`session_destroy`，不存在
-viewer tool、Browser WebView、文件轮询或 UI-only lifecycle source。
+项目 MCP 连接的接入和发现只接纳项目配置中显式声明的外部 MCP 服务器（不再保留内置 `browser` / `computer` 伪 MCP 保留名）。公开连接及授权操作在 `/mcp/connect`、`/mcp/disconnect`、`/mcp/auth`、`/mcp/auth/authenticate`、`/mcp/auth/callback` 的 JSON 请求体接受精确 `name`，空字符串表示真实的空名。手动完成授权另携带 `code` 和 `state`，浏览器本地 redirect 仍由 `/mcp/oauth/callback` broker 按 state 管理。
+连接、断开、授权启动及当前项目提示和资源读取先等待本项目已观察配置的运行态结算。具名操作以同一精确连接配置和代际执行，遇到操作中的配置更换返回 `MCPConnectionConfigurationChangedError`。
+Conversation capability catalog 由唯一 `mcp-config` owner 一次发布外部 configured server 与当前精确投影的 MCP tool 完整集合，重复 owner 继续失败关闭。`tool` 与 `mcp_tool` 是不同 canonical kind；跨类型搜索使用 `next_owner_kinds:["call_tool"]`，禁止 generic source merge、kind alias 或隐藏扩展。
 
 ### Browser / Computer 按需操作指南
 
-`skill/builtin/browser-use/SKILL.md` 与 `skill/builtin/computer-use/SKILL.md` 是操作指南唯一源，沿现有 generated
-builtin payload 分发。Skill 元数据供能力发现使用，正文通过实际的 Skill 加载或 provider 工具结果进入上下文。
-两种 provider 的 `session_create` 自然返回对应指南，`help` 可在无需创建会话时按需重读；它们不授予输入权限，
-不依赖 native / Mission / projected harness 是否装载 production `skill`，也不新增强制加载 gate。
-指南规定真实会话标识、当前证据、可预测动作分组、焦点/坐标/滚动单位、错误与不确定结果恢复及结果复核。
-Browser 坐标检查失败要求重新观察目标，不能把 `force:true` 建议为通用重试。底层输入与截图契约由工具 schema
-与执行实现共同维护，Skill 不复制全工具目录，也不要求每个原子动作都经过一次模型截图轮次。
+`skill/builtin/browser-use/SKILL.md` 与 `skill/builtin/computer-use/SKILL.md` 是操作指南唯一源，沿现有 generated builtin payload 分发。Skill 元数据供能力发现使用，正文通过实际的 Skill 加载或 `browser_session(open)` / `computer_session(attach)` 结果自然进入上下文，不新增强制加载 gate。
 
-Multica Squad 导入复用同一 MCP client 与 package projection，不创建第二套运行时。mapping 为每个 source
-Agent 显式声明 `base_role`；普通 routing Squad 使用 `{}` workflow 和 Task direct
-dispatch，只有 source evidence 证明固定多阶段契约时才声明 workflow，禁止按 node 名称、label、member 顺序或
-leader 身份推断 typed adapter。adapter 接受不含
-credential、header、OAuth（Open Authorization，开放授权）、command 或 environment 的公开 remote
-HTTP/SSE（Server-Sent Events，服务器发送事件）配置，并在 preview 阶段真实连接、遍历分页、精确读取
-tools/prompts/resources。能力清单进入 source digest，import 会重新发现并拒绝漂移；生成声明归属于精确
-Agent 的 `agents/<agent>/mcp/*.jsonc`，由 package MCP server/leaf `capability_refs` 和 `PromptProfileResolver` 单源投影。
+Multica Squad 导入复用同一 MCP client 与 package projection，不创建第二套运行时。mapping 为每个 source Agent 显式声明 `base_role`；普通 routing Squad 使用 `{}` workflow 和 Task direct dispatch，只有 source evidence 证明固定多阶段契约时才声明 workflow，禁止按 node 名称、label、member 顺序或 leader 身份推断 typed adapter。adapter 接受不含 credential、header、OAuth（Open Authorization，开放授权）、command 或 environment 的公开 remote HTTP/SSE（Server-Sent Events，服务器发送事件）配置，并在 preview 阶段真实连接、遍历分页、精确读取 tools/prompts/resources。能力清单进入 source digest，import 会重新发现并拒绝漂移；生成声明归属于精确 Agent 的 `agents/<agent>/mcp/*.jsonc`，由 package MCP server/leaf `capability_refs` 和 `PromptProfileResolver` 单源投影。
 
-结构完整、无 secret / remote 字段的 local process 声明只能先成为 typed repair candidate，仍然保持 blocker。
-当 Agent 根据完整 source evidence 确认它是 browser automation capability 时，必须在同一 Task 内直接修复
-mapping，不弹出“修复后导入 / 取消导入”Question；host 禁止用 command / server 名关键字推断语义。
-修复后的 mapping 通过精确 source Agent 与 server identity 声明唯一的 `opencorvus-browser`
-replacement，重新 preview 并把 target Browser MCP tool refs 同时绑定到 source / mapping digest；生成 package
-只给相应 Agent 投影既有 `default/mcp/browser/tool/**`，不写入或执行原 command / args。redacted、带
-credential/environment、畸形或语义未知的 local process，以及不可达、重复/空能力或分页异常的 remote MCP
-仍然是 blocker，除非 mapping 用精确 source Agent/server 元组和非空 evidence reason 显式声明该单一 MCP
-不进入 target projection；该 omission 进入 source/mapping digest、preview、README 和最终报告。redacted 配置没有
-可验证 server identity，不能使用 omission。禁止 generic ignore、静默丢弃、host 自动推断替换、导入 Multica
-PAT（Personal Access Token，个人访问令牌）或把 MCP credential 写入 package。Human member 与 archived source
-entity 只作为 roster/runtime provenance 记录，不成为 OpenCorvus worker，也不单独阻止 package materialization。
+结构完整、无 secret / remote 字段的 local process 声明只能先成为 typed repair candidate，仍然保持 blocker。当 Agent 根据完整 source evidence 确认它是 browser automation capability 时，必须在同一 Task 内直接修复 mapping，不弹出“修复后导入 / 取消导入”Question；host 禁止用 command / server 名关键字推断语义。修复后的 mapping 通过精确 source Agent 与 server identity 声明唯一的 `opencorvus-browser` replacement，重新 preview 并把 4 个原生平台工具 refs（`capability:tool:platform:tool-registry:browser_{act,eval,observe,session}`）同时绑定到 source / mapping digest；生成 package 只给相应 Agent 投影原生 Browser Use 工具，不写入或执行原 command / args。redacted、带 credential/environment、畸形或语义未知的 local process，以及不可达、重复/空能力或分页异常的 remote MCP 仍然是 blocker，除非 mapping 用精确 source Agent/server 元组和非空 evidence reason 显式声明该单一 MCP 不进入 target projection；该 omission 进入 source/mapping digest、preview、README 和最终报告。redacted 配置没有可验证 server identity，不能使用 omission。禁止 generic ignore、静默丢弃、host 自动推断替换、导入 Multica PAT（Personal Access Token，个人访问令牌）或把 MCP credential 写入 package。Human member 与 archived source entity 只作为 roster/runtime provenance 记录，不成为 OpenCorvus worker，也不单独阻止 package materialization。
 
 Multica 生成 package 时复用 `@opencorvus-ai/sdk/expert-squad-authoring` 的唯一 writer，不手写第二套
 manifest/目录 materializer。导入 source `updated_at` 的日期表示该 source revision 日期，首次生成的
