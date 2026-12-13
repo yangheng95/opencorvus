@@ -378,13 +378,13 @@ export class BrowserUseService {
     }
 
     if (signal.aborted) materializedScreenshot = undefined
-    const snap = signal.aborted ? undefined : raw.snapshot as Record<string, unknown> | undefined
-    const snapUrl = typeof snap?.url === "string" ? snap.url : "about:blank"
-    const snapOrigin = typeof snap?.origin === "string" ? snap.origin : normalizeOrigin(snapUrl)
-    if (snap) {
+    const page = !signal.aborted && typeof raw.url === "string" && typeof raw.origin === "string"
+      ? { url: raw.url, origin: raw.origin, has_snapshot: raw.has_snapshot === true }
+      : undefined
+    if (page && raw.active === true) {
       this.host.updateSessionMetadata(params.session_id, {
-        url: snapUrl,
-        ...(typeof snap.title === "string" ? { title: snap.title } : {}),
+        url: page.url,
+        ...(typeof raw.title === "string" ? { title: raw.title } : {}),
       })
     }
 
@@ -395,14 +395,9 @@ export class BrowserUseService {
       completed_actions: raw.completed_actions,
       ...(raw.failed_action ? { failed_action: raw.failed_action } : {}),
       ...(readbackError ? { readback_error: readbackError } : {}),
-      ...(snap
-        ? {
-            snapshot_id: snap.snapshot_id,
-            snapshot_kind: snap.snapshot_kind,
-            url: snapUrl,
-            title: snap.title,
-            origin: snapOrigin,
-          }
+      ...page,
+      ...(page && raw.snapshot_id
+        ? { snapshot_id: raw.snapshot_id, snapshot_kind: raw.snapshot_kind, title: raw.title }
         : {}),
       ...(materializedScreenshot
         ? {
@@ -426,12 +421,12 @@ export class BrowserUseService {
     }
 
     const ariaPart =
-      snap && typeof snap.aria === "string"
+      page && typeof raw.aria === "string"
         ? wrapUntrustedWebContent({
-            origin: snapOrigin,
-            url: snapUrl,
-            kind: `aria_${String(snap.snapshot_kind ?? "diff")}`,
-            body: snap.aria,
+            origin: page.origin,
+            url: page.url,
+            kind: `aria_${String(raw.snapshot_kind ?? "diff")}`,
+            body: raw.aria,
           })
         : ""
 
@@ -459,9 +454,8 @@ export class BrowserUseService {
         browser: {
           sessionId: raw.session_id,
           tabId: raw.tab_id,
-          snapshotId: snap?.snapshot_id,
-          url: snapUrl,
-          origin: snapOrigin,
+          ...(page ? { url: page.url, origin: page.origin, hasSnapshot: page.has_snapshot } : {}),
+          ...(page && raw.snapshot_id ? { snapshotId: raw.snapshot_id } : {}),
           ...(materializedScreenshot ? { screenshot: materializedScreenshot } : {}),
         },
       },

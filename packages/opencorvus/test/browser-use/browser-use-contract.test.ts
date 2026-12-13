@@ -272,6 +272,68 @@ describe("Next-Gen Native Browser Use contract", () => {
     await host.dispose()
   })
 
+  test.each([
+    { url: "https://example.org/page#section", origin: "https://example.org", has_snapshot: false },
+    { url: "about:blank", origin: "about:blank", has_snapshot: true },
+  ])("action receipts retain the observed location independently of the tree: %j", async (page) => {
+    const host = new class extends BrowserRuntimeHost {
+      override async request() {
+        return { session_id: "bs_a", tab_id: "first", ok: true, completed_actions: [], active: true, ...page }
+      }
+    }()
+    const service = new BrowserUseService(host)
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    const result = await service.act("owner", {
+      session_id: "bs_a", actions: [{ kind: "back" }], return_snapshot: "none", return_screenshot: false,
+    }, { config: {}, downloadDir: process.cwd() })
+    expect(JSON.parse(result.output)).toMatchObject(page)
+    expect(result.metadata.browser).toMatchObject({ url: page.url, origin: page.origin, hasSnapshot: page.has_snapshot })
+    expect(host.getOwnership("bs_a")?.url).toBe(page.url)
+    await host.dispose()
+  })
+
+  test("action receipts bind a background tab's new controls to its own page", async () => {
+    const url = "https://example.org/background"
+    const origin = "https://example.org"
+    const host = new class extends BrowserRuntimeHost {
+      override async request() {
+        return {
+          session_id: "bs_a", tab_id: "second", active: false, ok: true, completed_actions: [],
+          url, origin, title: "Background", has_snapshot: true,
+          snapshot_id: "snap_2", snapshot_kind: "full", aria: 'link "Next" [ref=e8]',
+        }
+      }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner", { url: "https://example.org/selected" })
+    const result = await new BrowserUseService(host).act("owner", {
+      session_id: "bs_a", tab_id: "second", actions: [{ kind: "back" }], return_snapshot: "diff", return_screenshot: false,
+    }, { config: {}, downloadDir: process.cwd() })
+    expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
+      url, origin, tab_id: "second", snapshot_id: "snap_2", snapshot_kind: "full", has_snapshot: true,
+    })
+    expect(result.output).toContain('link "Next" [ref=e8]')
+    expect(result.metadata.browser).toMatchObject({ tabId: "second", url, origin, snapshotId: "snap_2" })
+    expect(host.getOwnership("bs_a")?.url).toBe("https://example.org/selected")
+    await host.dispose()
+  })
+
+  test("action receipts keep a completed prefix and its readback error as the only observed facts", async () => {
+    const readback_error = { code: "BROWSER_TAB_NOT_FOUND", message: "The tab closed before readback." }
+    const completed_actions = [{ index: 0, kind: "back", detail: {} }]
+    const host = new class extends BrowserRuntimeHost {
+      override async request() {
+        return { session_id: "bs_a", tab_id: "first", ok: true, completed_actions, readback_error }
+      }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    const result = await new BrowserUseService(host).act("owner", {
+      session_id: "bs_a", actions: [{ kind: "back" }], return_snapshot: "diff", return_screenshot: false,
+    }, { config: {}, downloadDir: process.cwd() })
+    expect(JSON.parse(result.output)).toMatchObject({ ok: true, completed_actions, readback_error })
+    expect(result.metadata).toEqual({ ok: true, browser: { sessionId: "bs_a", tabId: "first" } })
+    await host.dispose()
+  })
+
   test("closing one tab preserves control and the remaining session's subscriptions", async () => {
     const host = new class extends BrowserRuntimeHost {
       override async request(_owner: string, method: string, params: Record<string, unknown> = {}) {

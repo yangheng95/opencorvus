@@ -39,7 +39,7 @@ export const BrowserActTool = Tool.define<typeof BrowserActParamsSchema, Record<
   "browser_act",
   async (initCtx) => ({
   description:
-    "Execute an ordered batch of browser actions (`navigate`, `click`, `fill`, `type`, `press`, `select`, `check`, `scroll`, `drag`, `upload`, `download`, `dialog`, `wait`, `webmcp_call`, etc.) bound to `snapshot_id` for stale-ref protection. Prefer `ref` handles from `browser_observe`; stops on first failure with a prefix receipt and updated diff.",
+    "Execute an ordered batch of browser actions (`navigate`, `click`, `fill`, `type`, `press`, `select`, `check`, `scroll`, `drag`, `upload`, `download`, `dialog`, `wait`, `webmcp_call`, etc.) bound to `snapshot_id` for stale-ref protection. Stops on the first failure and reports the completed prefix. Even with return_snapshot=none, check url and has_snapshot. If has_snapshot is false, observe again before using refs.",
   parameters: BrowserActParamsSchema,
   previewDirection: "both",
   async execute(params, ctx) {

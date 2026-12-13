@@ -24,7 +24,7 @@ Use native Browser tools (`browser_session`, `browser_observe`, `browser_act`, `
 ## Batched actions and stale-state discipline
 
 - Call `browser_act(session_id, snapshot_id, actions=[...])` to run predictable sequences together (for example, `fill` fields and `click` submit in one round trip) while stopping before uncertain transitions.
-- Always pass the latest `snapshot_id` when targeting `ref` handles; if `STALE_SNAPSHOT` is returned after navigation or human takeover, call `browser_observe` before retrying.
+- Pass the latest `snapshot_id` when using `ref` handles. Check the returned `url` even when `return_snapshot` is `none`. If `has_snapshot` is false or the tool reports `STALE_SNAPSHOT`, observe again before using refs.
 - Prefer semantic `ref` handles over viewport coordinates `{x, y}`; use `mode="webmcp"` to discover page-declared tools (`webmcp_call`) when a site exposes `document.modelContext`.
 - Inspect `completed_actions` and `failed_action` on partial failures—never blindly replay side-effectful submissions.
 - If `BROWSER_HUMAN_TAKEOVER` is returned, wait for the user to complete login/2FA/CAPTCHA and return control, then call `browser_observe` to obtain a fresh `snapshot_id`.

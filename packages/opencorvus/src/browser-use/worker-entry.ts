@@ -298,6 +298,12 @@ function safeOrigin(url: string): string {
   }
 }
 
+function assertCaptureStillCurrent(tab: ManagedTab, navigation: number) {
+  if (tab.navigation !== navigation || tab.page.isClosed()) {
+    throw new BrowserUseError("STALE_SNAPSHOT", "The page changed during capture. Observe again.")
+  }
+}
+
 async function captureAriaSnapshot(
   tab: ManagedTab,
   signal: AbortSignal,
@@ -348,9 +354,7 @@ async function captureAriaSnapshot(
   signal.throwIfAborted()
   const screenshot = options.screenshot ? await captureViewportScreenshot(tab) : undefined
   signal.throwIfAborted()
-  if (tab.navigation !== navigation || page.isClosed()) {
-    throw new BrowserUseError("STALE_SNAPSHOT", "The page changed during capture. Observe again.")
-  }
+  assertCaptureStillCurrent(tab, navigation)
   const filtered = options.interactiveOnly ? filterInteractiveAriaSnapshot(rawAria) : rawAria
 
   const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(url).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
@@ -1171,7 +1175,18 @@ async function handleAct(
         return {}
       }
       if (params.return_snapshot === "none") {
-        return params.return_screenshot ? { screenshot: await captureViewportScreenshot(tab) } : {}
+        // The location and validity of the previous refs are independent of
+        // whether the caller requested a new accessibility tree.
+        const navigation = tab.navigation
+        const screenshot = params.return_screenshot ? await captureViewportScreenshot(tab) : undefined
+        assertCaptureStillCurrent(tab, navigation)
+        const url = tab.page.url()
+        return {
+          url,
+          origin: safeOrigin(url),
+          has_snapshot: Boolean(tab.latestSnapshot),
+          ...(screenshot ? { screenshot } : {}),
+        }
       }
       const snap = await captureAriaSnapshot(tab, signal, {
         diff: params.return_snapshot === "diff",
@@ -1179,18 +1194,17 @@ async function handleAct(
         screenshot: params.return_screenshot,
       })
       return {
-        snapshot: {
-          snapshot_id: snap.snapshotId,
-          snapshot_kind: snap.snapshotKind,
-          url: snap.url,
-          title: snap.title,
-          origin: snap.origin,
-          aria: snap.aria,
-        },
+        url: snap.url,
+        title: snap.title,
+        origin: snap.origin,
+        has_snapshot: true,
+        snapshot_id: snap.snapshotId,
+        snapshot_kind: snap.snapshotKind,
+        aria: snap.aria,
         ...(snap.screenshot ? { screenshot: snap.screenshot } : {}),
       }
     })
-    return { session_id: session.sessionId, tab_id: tab.tabId, ...receipt }
+    return { session_id: session.sessionId, tab_id: tab.tabId, active: tab.tabId === session.activeTabId, ...receipt }
   })
 }
 
