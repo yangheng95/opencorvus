@@ -358,7 +358,7 @@ const provider = Bun.serve({
           typeof instruction === "string" &&
           instruction.startsWith("Maintain the Project MEMORY.MD from the evidence below.")
         ) {
-          const header = instruction.split("\nCURRENT PROJECT MEMORY.MD\n")[0]!
+          const header = instruction.split("\nINPUT COVERAGE\n").at(-1)!.split("\nORDERED PENDING USER-INPUT EVIDENCE\n")[0]!
           const revision = header.match(/^baseRevision must be (\d+)\.$/m)
           const occurrences = header.match(/^coveredOccurrenceIDs must be exactly (\[[^\n]+\])\.$/m)
           assert(revision && occurrences, "The scripted Organizer follows its exact declared terminal envelope")

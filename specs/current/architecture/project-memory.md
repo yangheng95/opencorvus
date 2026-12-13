@@ -515,7 +515,17 @@ Pending occurrence IDs are deterministic and replay must match the full canonica
 
 The `memory` helper is separate from every main task agent, hidden, tool-free, and streaming-only. It receives only the current Project `MEMORY.MD` envelope plus a complete FIFO-prefix of sanitized pending evidence. It autonomously translates user wording into complete meaning, merges duplicates, applies corrections and superseding decisions, retains active goals/constraints/state, and compresses stale context. Host code never groups, scores, summarizes, selects document sections, or rewrites Organizer content.
 
-The helper streams one complete replacement envelope. The host validates only base revision, exact covered occurrence prefix, nonempty safe Markdown, and the effective document token ceiling (hard maximum 10,000). One transaction increments revision, replaces the protected `project_context` envelope, and deletes exactly the covered pending rows. Stale or invalid candidates consume nothing.
+The helper streams one decision over the exact input batch. The current
+document precedes the changing revision and ordered input identifiers in
+the request. An `organized` decision supplies a complete replacement.
+An `unchanged` decision keeps the existing nonempty document verbatim and
+omits the Markdown field. Only the model decides whether new evidence
+changes reusable Project context. The host verifies the base revision,
+exact identifiers selected for this request, durable pending prefix, lease,
+nonempty safe Markdown and effective document token ceiling (hard maximum
+10,000). Both decisions advance the revision, replace the protected
+`project_context` envelope and consume exactly the covered rows atomically.
+Stale or invalid candidates consume nothing.
 
 The oldest pending FIFO occurrence is the Organizer's only model-provenance owner. Its Task-bound root Session, or its owning root Session when no Task exists, supplies one fenced effective configuration snapshot and its canonical top-level `model`; that same snapshot supplies Provider settings and Organizer budgets for the attempt. The hidden `memory` helper has no independent `agent.memory.model` field. Organization request events carry only Project identity, so automatic dispatch, the manual HTTP action, the `memory.project_organize` Tool, retry, coalescing, and restart recovery cannot select different models for the same pending head. A missing owner, root Session, or canonical `model` is an explicit unavailable settlement and never falls back to Provider history, registry order, environment, or caller identity.
 

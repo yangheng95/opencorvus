@@ -77,6 +77,7 @@ test("copied history retains its source while fresh human inputs own the project
       })
       const initial = userInput(source.id, "Keep the original requirement.", 1_000)
       await Session.persistMessage(initial)
+      const original = await MessageStore.get({ sessionID: source.id, messageID: initial.info.id })
       await completeReply(source.id, initial.info.id, 2_000)
       const fork = await Session.fork({ sessionID: source.id })
       const side = await Session.fork({ sessionID: source.id, purpose: "side-chat" })
@@ -86,14 +87,13 @@ test("copied history retains its source while fresh human inputs own the project
         )!
         expect(copied.info.role).toBe("user")
         expect((copied.info as Message.User).extra).toEqual(initial.info.extra)
-        expect(copied.parts.map((part) => (part.type === "text" ? part.text : part.type))).toEqual([
-          initial.parts[0]!.text,
+        expect(copied.parts.filter(part => part.type === "text" && part.kind === "user_content")).toEqual([
+          expect.objectContaining({ source: "user", text: initial.parts[0]!.text }),
         ])
-        expect(copied.info.copySources).toEqual([
-          expect.objectContaining({
-            sources: [expect.objectContaining({ sessionID: source.id, messageID: initial.info.id })],
-          }),
-        ])
+        expect(copied.info.copySources).toEqual(original.parts.map((part, index) => ({
+          partID: copied.parts[index]!.id,
+          sources: [expect.objectContaining({ sessionID: source.id, messageID: initial.info.id, partID: part.id })],
+        })))
         expect(Database.transaction((db) => ProjectMemory.captureMessageInTransaction(db, copied))).toEqual({
           classification: "copied_context",
           messageID: copied.info.id,
@@ -216,8 +216,9 @@ test("a rolled back bundle accepts its exact input once on successful retry", as
           ownerID: entry.ownerID,
         })),
       ).toEqual([{ occurrenceID: input.info.id, text: "Commit this request atomically.", ownerID: owner.id }])
-      expect((await MessageStore.get({ sessionID: owner.id, messageID: input.info.id })).parts).toEqual([
-        expect.objectContaining({ id: input.parts[0]!.id, text: input.parts[0]!.text }),
+      const stored = await MessageStore.get({ sessionID: owner.id, messageID: input.info.id })
+      expect(stored.parts.filter(part => part.type === "text" && part.kind === "user_content")).toEqual([
+        expect.objectContaining({ source: "user", id: input.parts[0]!.id, text: input.parts[0]!.text }),
       ])
     },
   })

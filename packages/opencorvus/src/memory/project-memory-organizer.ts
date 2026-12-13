@@ -34,12 +34,14 @@ const lifecycle = createInstanceState(
   "project-memory-organizer",
 )
 
-const Candidate = z.object({
+const Coverage = z.strictObject({
   baseRevision: z.number().int().nonnegative(),
   coveredOccurrenceIDs: z.array(z.string().min(1)).min(1),
-  disposition: z.literal("organized"),
-  markdown: z.string().min(1),
 })
+const Candidate = z.discriminatedUnion("disposition", [
+  Coverage.extend({ disposition: z.literal("organized"), markdown: z.string().trim().min(1) }),
+  Coverage.extend({ disposition: z.literal("unchanged") }),
+])
 
 function usableInputTokens(model: Provider.Model) {
   const declared = model.limit.input && model.limit.input > 0 ? model.limit.input : model.limit.context
@@ -85,12 +87,16 @@ function organizerPrompt(input: {
     "Maintain the Project MEMORY.MD from the evidence below.",
     "Entries with recovery.previousCapture=unknown are recovered historical human evidence that may already be reflected in CURRENT PROJECT MEMORY.MD. Merge them conservatively with that document; they are not new execution commands. recovery.recoveredAt is the actual recovery time, not proof of an old capture or consumption.",
     `The complete replacement must contain at most ${input.documentTokenLimit} estimated tokens.`,
-    "Return only JSON matching this shape:",
+    "Return one JSON object. For an initial or revised document:",
     '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"organized","markdown":string}',
-    `baseRevision must be ${input.baseRevision}.`,
-    `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.pending.map((item) => item.occurrenceID))}.`,
+    "To keep an existing nonempty document verbatim within the limit:",
+    '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"unchanged"}',
+    "If the current document is empty, initialize it with a heading even when there are no durable facts.",
     "\nCURRENT PROJECT MEMORY.MD\n",
     input.document || "(empty)",
+    "\nINPUT COVERAGE\n",
+    `baseRevision must be ${input.baseRevision}.`,
+    `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.pending.map((item) => item.occurrenceID))}.`,
     "\nORDERED PENDING USER-INPUT EVIDENCE\n",
     JSON.stringify(input.pending),
   ].join("\n")
@@ -305,7 +311,17 @@ export namespace ProjectMemoryOrganizer {
       checkpoint()
       const candidate = parseCandidate(candidateText)
       checkpoint()
-      const candidateTokens = Token.estimate(candidate.markdown.trim() + "\n")
+      if (
+        candidate.baseRevision !== snapshot.revision ||
+        candidate.coveredOccurrenceIDs.length !== selected.entries.length ||
+        selected.entries.some((entry, index) => entry.occurrenceID !== candidate.coveredOccurrenceIDs[index])
+      ) {
+        throw new Error("Project MEMORY.MD response does not cover the exact revision and selected inputs")
+      }
+      const unchanged = candidate.disposition === "unchanged"
+      if (unchanged && !snapshot.content.trim()) throw new Error("Project MEMORY.MD requires an initial document")
+      const markdown = unchanged ? snapshot.content : candidate.markdown
+      const candidateTokens = unchanged ? snapshot.tokenCount : Token.estimate(markdown + "\n")
       if (candidateTokens > documentTokenLimit) {
         checkpoint()
         const applied = Database.transaction((db) =>
@@ -330,11 +346,11 @@ export namespace ProjectMemoryOrganizer {
           leaseID,
           baseRevision: candidate.baseRevision,
           coveredOccurrenceIDs: candidate.coveredOccurrenceIDs,
-          markdown: candidate.markdown,
+          markdown,
           documentTokenLimit,
         }),
       )
-      log.info("Project MEMORY.MD organized", { projectID, ...committed })
+      log.info("Project MEMORY.MD organized", { projectID, disposition: candidate.disposition, ...committed })
       return { status: "idle" as const, ...committed }
     } catch (error) {
       releaseLease()

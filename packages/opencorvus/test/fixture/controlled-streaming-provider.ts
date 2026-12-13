@@ -23,7 +23,9 @@ export function controlledMemoryReply(messages: Array<{ role?: string; content?:
   if (sections.length !== 2) throw new Error("Controlled Memory requires the current document section")
   const document = sections[1]!.split("\n\nORDERED PENDING USER-INPUT EVIDENCE\n\n")
   if (document.length !== 2) throw new Error("Controlled Memory requires ordered input evidence")
-  const lines = sections[0]!.split("\n")
+  const coverageStart = document[0]!.lastIndexOf("\n\nINPUT COVERAGE\n\n")
+  if (coverageStart < 0) throw new Error("Controlled Memory requires the selected input boundary")
+  const lines = document[0]!.slice(coverageStart).split("\n")
   const revisions = lines.filter((line) => line.startsWith("baseRevision must be "))
   const coverages = lines.filter((line) => line.startsWith("coveredOccurrenceIDs must be exactly "))
   const revision = revisions.length === 1 ? /^baseRevision must be (\d+)\.$/u.exec(revisions[0]!) : null
@@ -39,7 +41,8 @@ export function controlledMemoryReply(messages: Array<{ role?: string; content?:
     || !Array.isArray(evidence) || evidence.length !== coveredOccurrenceIDs.length
     || !evidence.every((item, index) => item?.occurrenceID === coveredOccurrenceIDs[index]))
     throw new Error("Controlled Memory revision or ordered evidence is invalid")
-  const current = document[0] === "(empty)" ? "" : document[0]!
+  const markdown = document[0]!.slice(0, coverageStart)
+  const current = markdown === "(empty)" ? "" : markdown
   const qualification = `Controlled Provider fixture: organized input occurrences ${JSON.stringify(coveredOccurrenceIDs)} at base revision ${baseRevision}.`
   return JSON.stringify({ baseRevision, coveredOccurrenceIDs, disposition: "organized",
     markdown: current ? `${current}\n\n${qualification}` : `# Controlled Provider memory\n\n${qualification}` })

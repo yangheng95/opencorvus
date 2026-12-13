@@ -1354,7 +1354,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           )
         }
         const pending = ProjectMemory.pending(Instance.project.id)
-        const candidate = JSON.stringify({
+        let candidate = JSON.stringify({
           baseRevision: 0,
           coveredOccurrenceIDs: pending.map((entry) => entry.occurrenceID),
           disposition: "organized",
@@ -1398,6 +1398,25 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
             pendingCount: 0,
           })
           expect(ProjectMemory.read(Instance.project.id).content).toContain("complete intended meaning")
+          const original = ProjectMemory.read(Instance.project.id)
+          for (const [index, text] of ["Repeat the limit.", "What was the limit again?"].entries()) {
+            await Session.persistMessage(userMessage(
+              session.id, text, 20_002 + index,
+              ProjectMemory.userInputExtra({ surface: "test.organizer", literalText: text }),
+            ))
+          }
+          const covered = ProjectMemory.pending(Instance.project.id).map(entry => entry.occurrenceID)
+          expect(covered).toHaveLength(2)
+          candidate = JSON.stringify({ baseRevision: 1, disposition: "unchanged", coveredOccurrenceIDs: covered.slice(0, 1) })
+          await expect(ProjectMemoryOrganizer.run()).rejects.toThrow("exact revision and selected inputs")
+          expect(ProjectMemory.read(Instance.project.id)).toMatchObject({ revision: 1, pendingCount: 2, status: "retry_wait" })
+          candidate = JSON.stringify({ baseRevision: 1, disposition: "unchanged", coveredOccurrenceIDs: covered })
+          expect(await ProjectMemoryOrganizer.run()).toMatchObject({
+            status: "idle", revision: 2, coveredOccurrenceIDs: covered, tokenCount: original.tokenCount,
+          })
+          expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
+            content: original.content, revision: 2, pendingCount: 0, status: "idle", tokenCount: original.tokenCount,
+          })
           automaticDrain[Symbol.dispose]()
           Bus.resumeDurablePublications()
           await waitFor(() => Bus.TestHooks.outbox().length === 0, "Organizer publication receipt did not settle")
