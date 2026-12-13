@@ -26,6 +26,7 @@ import { PromptProfile } from "@/agent/prompt-profile"
 import { Provider } from "@/provider/provider"
 import { SessionPrompt } from "../../session/prompt"
 import { SessionLoop } from "../../session/loop"
+import { SessionHarnessDriver } from "../../session/harness-driver"
 import { SessionInbox } from "../../session/inbox"
 import { SessionInboxRunner } from "../../session/inbox-runner"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
@@ -48,7 +49,7 @@ import { Command } from "@/command"
 import { Log } from "../../util/log"
 import { AuthReadUnavailableResponse, BAD_REQUEST_SCHEMA, badRequestBody, errors, namedErrorResponse } from "../error"
 import { requestID as resolveRequestID } from "../error-handler"
-import { createExecutionCancellationOrigin, isExecutionCancellationError } from "@/session/prompt/cancellation"
+import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { completedReplyToUserMessage, isCompletedReplyToUserMessage } from "@/session/completed-reply"
 import { ProjectMemory } from "@/memory/project-memory"
 import { NotFoundError } from "../../storage/db"
@@ -1715,8 +1716,13 @@ export const SessionRoutes = lazy(() =>
         const body = c.req.valid("json")
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.fork")
-        const result = await Session.fork({ ...body, sessionID })
-        return c.json(result)
+        const receipt = await SessionHarnessDriver.open(sessionID).submit({
+          type: "fork",
+          submissionID: resolveRequestID(c),
+          ...(body.messageID ? { messageID: body.messageID } : {}),
+          ...(body.purpose ? { purpose: body.purpose } : {}),
+        })
+        return c.json(receipt.detail?.session as Session.Info)
       },
     )
     .post(
@@ -1756,17 +1762,11 @@ export const SessionRoutes = lazy(() =>
         }
         const session = await assertActiveProjectSession(sessionID)
         assertPublicSessionOperationAuthority(session, "session.abort")
-        const origin = createExecutionCancellationOrigin({
-          actor: "user",
-          source: "session.abort",
+        await SessionHarnessDriver.open(session.id).submit({
+          type: "interrupt",
+          submissionID: resolveRequestID(c),
           surface: "session",
-          requestID: resolveRequestID(c),
           reason: "session aborted",
-          targetSessionID: session.id,
-        })
-        await SessionInboxRunner.abortSession({
-          session,
-          origin,
           clearInbox: parsedAbortBody.data.clearInbox === true,
         })
         return c.json(true)
@@ -1910,7 +1910,12 @@ export const SessionRoutes = lazy(() =>
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         await assertActiveProjectSession(sessionID)
-        return c.json(await Session.fork({ sessionID, purpose: "side-chat" }))
+        const receipt = await SessionHarnessDriver.open(sessionID).submit({
+          type: "fork",
+          submissionID: resolveRequestID(c),
+          purpose: "side-chat",
+        })
+        return c.json(receipt.detail?.session as Session.Info)
       },
     )
     // === message read / delete / patch ===

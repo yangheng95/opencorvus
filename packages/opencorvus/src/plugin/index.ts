@@ -743,12 +743,35 @@ export namespace Plugin {
         },
       })
     }
+    if (host.profile.features.agentLoop) {
+      await host.register({
+        id: "builtin:harness-protocol",
+        kind: "subsystem",
+        register(ctx) {
+          ctx.registerService(
+            "builtin:harness-protocol",
+            Object.freeze({
+              open: async (sessionID: string) => {
+                const { SessionHarnessDriver } = await import("@/session/harness-driver")
+                return SessionHarnessDriver.open(sessionID)
+              },
+            }),
+          )
+        },
+      })
+    }
     if (host.profile.features.mcp) {
       await host.register({
         id: "builtin:mcp-connector",
         kind: "mcp-connector",
         register(ctx) {
-          ctx.registerService("builtin:mcp-connector", Object.freeze({ enabled: true }))
+          ctx.registerService(
+            "builtin:mcp-connector",
+            Object.freeze({
+              status: async () => (await import("@/mcp")).MCP.status(),
+              observedCatalogSnapshot: async () => (await import("@/mcp")).MCP.observedCatalogSnapshot(),
+            }),
+          )
         },
       })
     }
@@ -757,7 +780,13 @@ export namespace Plugin {
         id: "builtin:skill-source",
         kind: "skill-source",
         register(ctx) {
-          ctx.registerService("builtin:skill-source", Object.freeze({ enabled: true }))
+          ctx.registerService(
+            "builtin:skill-source",
+            Object.freeze({
+              all: async () => (await import("@/skill")).Skill.all(),
+              get: async (name: string) => (await import("@/skill")).Skill.get(name),
+            }),
+          )
         },
       })
     }

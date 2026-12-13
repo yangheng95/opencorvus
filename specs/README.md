@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Harness 架构收敛与做减法深度重构方案（统一执行通道、唤醒中心、持久 Shell 单轨、权限边界与扩展宿主落真）](records/2026-12/2026-12-13-harness-convergence-and-subtraction-refactor.md)
+
 - [SOTA Harness P0+P1 深度重构与端到端对齐方案（全 Provider KV Cache 前缀闭环、同前缀热缓存压缩、`Stop`/`PostToolUseFailure` 真实控制流、`AgentLoop.runTurnCycle` 主循环收口与热路径缓存消重）](records/2026-12/2026-12-13-sota-harness-p0-p1-overhaul.md)
 
 - [数据库框架级重建（Clean `OCV2` 基线 DDL、旧库无损自动归档重建、轻量增量迁移引擎、声明式可重建派生索引注册表）与渐进式暴露纯名录闭环方案](records/2026-12/2026-12-13-database-baseline-rebuild-and-deferred-tool-index.md)

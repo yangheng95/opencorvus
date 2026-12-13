@@ -337,19 +337,9 @@ export type BeforeTurnStepDecision<TResult = void> =
   | { kind: "break"; result?: TResult }
 
 /**
- * Minimal, single-purpose lifecycle seam decoupling the core `AgentLoop`
- * microkernel from business domains (Conversation/Inbox, Orchestrator
- * Task-root activation, and Expert-Squad Workers).
+ * Single-step ReAct provider execution contract consumed by `AgentLoop.executeStep`.
  */
-export interface TurnLifecycleAdapter<TResult = void> {
-  beforeStep?(input: {
-    sessionID: string
-    step: number
-    abort: AbortSignal
-  }): Promise<BeforeTurnStepDecision<TResult>>
-
-  executeStep?(stepInput: ExecuteTurnStepInput): Promise<TurnStepOutcome>
-
+export interface TurnStepAdapter {
   resolveTurnConfig(input: ExecuteTurnStepInput): Promise<TurnStepConfig | "stop">
 
   beforeTurn(input: {
@@ -361,6 +351,17 @@ export interface TurnLifecycleAdapter<TResult = void> {
       onCapture?: (output: unknown) => void,
     ) => ReservedStructuredOutputTool | undefined
   }): Promise<PreparedTurnStep>
+}
+
+/**
+ * Multi-step turn cycle control hooks consumed by `AgentLoop.runTurnCycle`.
+ */
+export interface TurnCycleHooks<TResult = void> {
+  beforeStep?(input: {
+    sessionID: string
+    step: number
+    abort: AbortSignal
+  }): Promise<BeforeTurnStepDecision<TResult>>
 
   afterStep?(input: {
     sessionID: string
@@ -385,9 +386,26 @@ export interface TurnLifecycleAdapter<TResult = void> {
   }): Promise<{ continueLoop: boolean; resetStep?: boolean; result?: TResult }>
 }
 
+/**
+ * Turn cycle adapter for `AgentLoop.runTurnCycle`: callers provide either a
+ * delegated `executeStep` implementation or the inline `TurnStepAdapter`
+ * (`resolveTurnConfig` + `beforeTurn`), without needing throwing stubs.
+ */
+export type TurnCycleAdapter<TResult = void> =
+  | (TurnCycleHooks<TResult> & {
+      executeStep(stepInput: ExecuteTurnStepInput): Promise<TurnStepOutcome>
+    })
+  | (TurnCycleHooks<TResult> & TurnStepAdapter & { executeStep?: undefined })
+
+/**
+ * Complete single-step + multi-step lifecycle adapter alias combining
+ * `TurnStepAdapter` and `TurnCycleHooks`.
+ */
+export type TurnLifecycleAdapter<TResult = void> = TurnStepAdapter & TurnCycleHooks<TResult>
+
 export namespace AgentLoop {
   /**
-   * Execute one ReAct model step through `TurnLifecycleAdapter`:
+   * Execute one ReAct model step through `TurnStepAdapter`:
    *   1. Resolve turn config & max-steps boundary
    *   2. Prepare turn context, tools & optional StructuredOutput reservation
    *   3. Build labeled system + model message projection
@@ -395,9 +413,9 @@ export namespace AgentLoop {
    *   5. Stream LLM + execute tools
    *   6. Run reactive compaction / request-budget validation and return `"continue"` or `"stop"`
    */
-  export async function executeStep<TResult = void>(
+  export async function executeStep(
     input: ExecuteTurnStepInput,
-    adapter: TurnLifecycleAdapter<TResult>,
+    adapter: TurnStepAdapter,
   ): Promise<TurnStepOutcome> {
     let structured: unknown | undefined
     const turnConfig = await adapter.resolveTurnConfig(input)
@@ -806,7 +824,7 @@ export namespace AgentLoop {
   }
 
   /**
-   * Run a multi-step ReAct turn loop directly on top of a `TurnLifecycleAdapter`.
+   * Run a multi-step ReAct turn loop directly on top of a `TurnCycleAdapter`.
    * Serves as the single authoritative turn-cycle microkernel for both `SessionLoop`
    * and standalone/unit callers without introducing any domain dependencies.
    */
@@ -814,7 +832,7 @@ export namespace AgentLoop {
     sessionID: string
     abort: AbortSignal
     loadMessages?: () => Promise<Message.WithParts[]>
-    adapter: TurnLifecycleAdapter<TResult>
+    adapter: TurnCycleAdapter<TResult>
     initialStep?: number
   }): Promise<{ steps: number; outcome: "stop" | "aborted"; result?: TResult }> {
     let step = input.initialStep ?? 0
@@ -865,9 +883,10 @@ export namespace AgentLoop {
         acceptedInputMessageIDs,
         abort: input.abort,
       }
-      const turn = input.adapter.executeStep
-        ? await input.adapter.executeStep(stepInput)
-        : await executeStep(stepInput, input.adapter)
+      const turn =
+        "executeStep" in input.adapter && typeof input.adapter.executeStep === "function"
+          ? await input.adapter.executeStep(stepInput)
+          : await executeStep(stepInput, input.adapter as TurnStepAdapter)
       const after = await input.adapter.afterStep?.({
         sessionID: input.sessionID,
         step,

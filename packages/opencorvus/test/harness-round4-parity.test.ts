@@ -21,7 +21,9 @@ import { LLM } from "@/session/llm"
 import type { Message } from "@/session/message"
 import { SessionRewind } from "@/session/rewind"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { ShellSessionState } from "@/shell/session-env"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { ProcessSupervisor } from "@/shell/process-supervisor"
+import { Shell } from "@/shell/shell"
 import { FileCheckpoints } from "@/snapshot/checkpoint"
 import { CodeIntelTool } from "@/tool/code-intel"
 import { ProcessTool } from "@/tool/process"
@@ -559,7 +561,7 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
     }
   })
 
-  test("5. BackgroundProcessRegistry + ProcessTool stream incremental cursor output and stop cleanly; ShellSessionState preserves multiline env via NUL protocol", async () => {
+  test("5. BackgroundProcessRegistry + ProcessTool stream incremental cursor output and stop cleanly; PersistentShellRegistry preserves multiline env across turns", async () => {
     let stoppedReason = ""
     const handle = BackgroundProcessRegistry.register({
       id: "bg_test_1",
@@ -609,29 +611,38 @@ describe("Harness Round 4: Codex / Claude Code / DeepSeek Parity Remediation", (
     expect(stopRes.output).toContain("Stopped background process bg_test_1")
     await BackgroundProcessRegistry.disposeSession("ses_bg_1")
 
-    // ShellSessionState handles POSIX EXIT trap wrapper and NUL-delimited multiline env values!
-    await using project = await memoryProject("shell-env-nul")
-    const wrapped = ShellSessionState.wrapCommandForCapture("cd sub && exit 0", "m1")
-    expect(wrapped).toContain("trap '__oc_state_capture' EXIT")
-    expect(wrapped).toContain("env -0")
-    const nulStdout = [
-      "program output",
-      `___OC_SHELL_STATE_m1_START___`,
-      `CWD=${project.path}\0MULTI_LINE=lineA\nlineB\0CLEAN_VAR=ok\0___OC_SHELL_STATE_m1_END___`,
-    ].join("\n")
-    const extracted = ShellSessionState.extractAndApply({
-      sessionID: "ses_nul_1",
-      stdout: nulStdout,
-      marker: "m1",
-      baselineEnv: {},
-      projectRoot: project.path,
-    })
-    expect(extracted.cleanStdout).toBe("program output")
-    expect(ShellSessionState.getEnv("ses_nul_1")).toEqual({
-      MULTI_LINE: "lineA\nlineB",
-      CLEAN_VAR: "ok",
-    })
-    ShellSessionState.clear("ses_nul_1")
+    // PersistentShellRegistry preserves multiline exported env values natively in a live POSIX shell process!
+    await using project = await memoryProject("shell-env-multiline")
+    const spawnInput = {
+      shell: Shell.acceptable(),
+      cwd: project.path,
+      env: process.env,
+      spawn: (opts: Parameters<typeof ProcessSupervisor.spawnHostShell>[0]) => ProcessSupervisor.spawnHostShell(opts),
+    }
+    try {
+      const setRes = await PersistentShellRegistry.execute({
+        sessionID: "ses_nul_1",
+        shellID: "default",
+        command: `export MULTI_LINE=$'lineA\\nlineB'; export CLEAN_VAR=ok; printf 'program output'`,
+        timeoutMs: 10_000,
+        abort: new AbortController().signal,
+        spawnInput,
+      })
+      expect(setRes.exitCode).toBe(0)
+      expect(setRes.stdout).toBe("program output")
+      const readRes = await PersistentShellRegistry.execute({
+        sessionID: "ses_nul_1",
+        shellID: "default",
+        command: `printf '%s|%s' "$MULTI_LINE" "$CLEAN_VAR"`,
+        timeoutMs: 10_000,
+        abort: new AbortController().signal,
+        spawnInput,
+      })
+      expect(readRes.exitCode).toBe(0)
+      expect(readRes.stdout).toBe("lineA\nlineB|ok")
+    } finally {
+      await PersistentShellRegistry.disposeSession("ses_nul_1", "test cleanup")
+    }
   })
 
   test("6. On-demand LSP client, CodeIntelTool, and postEditDiagnostics work over real JSON-RPC 2.0 stdio server", async () => {

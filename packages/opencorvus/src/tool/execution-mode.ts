@@ -6,21 +6,36 @@ type ToolExecutionModeResolver = (args: unknown) => ToolExecutionMode
 // Their invocation still takes the coordinator's serialized slot.
 export type ToolExecutionModeDeclaration = ToolExecutionMode | ToolExecutionModeResolver | "after_siblings"
 
-const modeByTool = new WeakMap<object, ToolExecutionModeDeclaration>()
+interface ToolCoordinationMeta {
+  executionMode?: ToolExecutionModeDeclaration
+  decision?: ToolDecisionDeclaration
+  repeatCallPolicy?: ToolRepeatCallPolicyResolver
+}
+
+const coordinationMetaByTool = new WeakMap<object, ToolCoordinationMeta>()
+
+function ensureCoordinationMeta(tool: object): ToolCoordinationMeta {
+  let meta = coordinationMetaByTool.get(tool)
+  if (!meta) {
+    meta = {}
+    coordinationMetaByTool.set(tool, meta)
+  }
+  return meta
+}
 
 export function bindToolExecutionMode<T extends object>(tool: T, declaration: ToolExecutionModeDeclaration): T {
-  modeByTool.set(tool, declaration)
+  ensureCoordinationMeta(tool).executionMode = declaration
   return tool
 }
 
 export function toolExecutionModeOf(tool: object, args?: unknown): ToolExecutionMode {
-  const declaration = modeByTool.get(tool)
+  const declaration = coordinationMetaByTool.get(tool)?.executionMode
   if (declaration === "after_siblings") return "serialized"
   return typeof declaration === "function" ? declaration(args) : (declaration ?? "ordinary")
 }
 
 export function requiresSettledSiblings(tool: object): boolean {
-  return modeByTool.get(tool) === "after_siblings"
+  return coordinationMetaByTool.get(tool)?.executionMode === "after_siblings"
 }
 
 /**
@@ -30,21 +45,21 @@ export function requiresSettledSiblings(tool: object): boolean {
  */
 export type ToolDecisionDeclaration = {
   command: string
+  /** Whether multiple sibling/sequential calls with the same `command` may coexist in one assistant turn. */
+  allowMultipleSameCommand?: boolean
   /** Whether this call reserves a possible decision while it executes. */
   commits: (args: unknown) => boolean
   /** Resolve a potential decision from its actual successful Tool result. */
   completionCommits?: (args: unknown, result: unknown) => boolean
 }
 
-const decisionByTool = new WeakMap<object, ToolDecisionDeclaration>()
-
 export function bindToolDecisionDeclaration<T extends object>(tool: T, declaration: ToolDecisionDeclaration): T {
-  decisionByTool.set(tool, declaration)
+  ensureCoordinationMeta(tool).decision = declaration
   return tool
 }
 
 export function toolDecisionDeclarationOf(tool: object): ToolDecisionDeclaration | undefined {
-  return decisionByTool.get(tool)
+  return coordinationMetaByTool.get(tool)?.decision
 }
 
 export type ToolRepeatCallPolicy = Readonly<{
@@ -74,10 +89,8 @@ export type ToolRepeatCallPolicyResolver = (
   context: ToolRepeatCallPolicyContext,
 ) => ToolRepeatCallPolicy | undefined
 
-const repeatCallPolicyByTool = new WeakMap<object, ToolRepeatCallPolicyResolver>()
-
 export function bindToolRepeatCallPolicy<T extends object>(tool: T, resolver: ToolRepeatCallPolicyResolver): T {
-  repeatCallPolicyByTool.set(tool, resolver)
+  ensureCoordinationMeta(tool).repeatCallPolicy = resolver
   return tool
 }
 
@@ -86,18 +99,15 @@ export function toolRepeatCallPolicyOf(
   context: ToolRepeatCallPolicyContext,
 ): ToolRepeatCallPolicy | undefined {
   if (!tool) return undefined
-  return repeatCallPolicyByTool.get(tool)?.(context)
+  return coordinationMetaByTool.get(tool)?.repeatCallPolicy?.(context)
 }
 
-/** Carry all coordination bindings onto a wrapped Tool. Rebinding only the
- * execution mode silently drops the decision and repeat-call rules. */
+/** Carry all coordination bindings onto a wrapped Tool in one atomic copy. */
 export function copyToolCoordinationBindings<T extends object>(from: object, to: T): T {
-  const executionMode = modeByTool.get(from)
-  if (executionMode) bindToolExecutionMode(to, executionMode)
-  const declaration = toolDecisionDeclarationOf(from)
-  if (declaration) bindToolDecisionDeclaration(to, declaration)
-  const repeatPolicy = repeatCallPolicyByTool.get(from)
-  if (repeatPolicy) bindToolRepeatCallPolicy(to, repeatPolicy)
+  const meta = coordinationMetaByTool.get(from)
+  if (meta) {
+    coordinationMetaByTool.set(to, { ...meta })
+  }
   return to
 }
 
@@ -117,7 +127,8 @@ export class ToolTurnExecutionCoordinator {
   #workSettled: Promise<void> = Promise.resolve()
   #resolveWorkSettled: (() => void) | undefined
   #decisionCommand: string | undefined
-  readonly #pendingDecisions = new Map<symbol, string>()
+  #decisionAllowsMultiple = false
+  readonly #pendingDecisions = new Map<symbol, { command: string; allowMultipleSameCommand: boolean }>()
 
   #markWorkActive() {
     if (this.#resolveWorkSettled === undefined) {
@@ -160,8 +171,9 @@ export class ToolTurnExecutionCoordinator {
    * the guard was written for, and does it from durable evidence, so a Turn that
    * resumes in a different process is guarded the same way.
    */
-  constructor(input?: { committedDecision?: string }) {
+  constructor(input?: { committedDecision?: string; committedDecisionAllowsMultiple?: boolean }) {
     this.#decisionCommand = input?.committedDecision
+    this.#decisionAllowsMultiple = Boolean(input?.committedDecision && input?.committedDecisionAllowsMultiple)
   }
 
   /** The decision this turn stands on, whether it was seeded from the Message's
@@ -171,37 +183,52 @@ export class ToolTurnExecutionCoordinator {
   }
 
   /**
-   * Refuse a second, different decision in one assistant turn.
+   * Refuse a second, conflicting decision in one assistant turn.
    *
-   * The durable reduction accepts a decision set only when it is a single
-   * `dispatch_agent` fan-out or exactly one other decision; anything mixed is
-   * an integrity conflict that costs the Turn its effect: the ingress rests in
-   * `host_fault`, the reduction returns before any decision can be read, and
-   * only a new operator message can redo the abandoned work. Since a model can
-   * emit that combination in ordinary output, it has to be refused while the
-   * call is still refusable, before it becomes a durable fact.
+   * A turn admits either multiple calls of the same command when both the prior
+   * decision and incoming declaration opt into `allowMultipleSameCommand`, or
+   * exactly one single decision; anything else is refused while still callable.
    */
-  #admitDecision(decision: { command: string; commits: boolean } | undefined): symbol | undefined {
+  #admitDecision(
+    decision: { command: string; commits: boolean; allowMultipleSameCommand?: boolean } | undefined,
+  ): symbol | undefined {
     if (!decision?.commits) return undefined
-    const prior = this.#decisionCommand ?? this.#pendingDecisions.values().next().value
-    if (prior !== undefined && !(prior === "dispatch_agent" && decision.command === "dispatch_agent")) {
-      const expected =
-        prior === "dispatch_agent" ? "another dispatch_agent, or no further decision Tool" : "no further decision Tool"
+    const pendingFirst = this.#pendingDecisions.values().next().value
+    const prior =
+      this.#decisionCommand !== undefined
+        ? { command: this.#decisionCommand, allowMultipleSameCommand: this.#decisionAllowsMultiple }
+        : pendingFirst
+    const incomingAllowsMultiple = decision.allowMultipleSameCommand === true
+    if (
+      prior !== undefined &&
+      !(prior.allowMultipleSameCommand && incomingAllowsMultiple && prior.command === decision.command)
+    ) {
+      const expected = prior.allowMultipleSameCommand
+        ? `another ${prior.command}, or no further decision Tool`
+        : "no further decision Tool"
       throw new ToolTurnExecutionConflictError(
-        `Decision Tool ${decision.command} cannot join an assistant turn that already committed ${prior}. ` +
+        `Decision Tool ${decision.command} cannot join an assistant turn that already committed ${prior.command}. ` +
           `Expected: ${expected}. Received: ${decision.command}. ` +
-          `End this Turn without another decision — ${prior} is already recorded as its decision.`,
+          `End this Turn without another decision — ${prior.command} is already recorded as its decision.`,
       )
     }
     const admission = Symbol(decision.command)
-    this.#pendingDecisions.set(admission, decision.command)
+    this.#pendingDecisions.set(admission, {
+      command: decision.command,
+      allowMultipleSameCommand: incomingAllowsMultiple,
+    })
     return admission
   }
 
   async run<T>(
     mode: ToolExecutionMode,
     execute: () => Promise<T>,
-    decision?: { command: string; commits: boolean; completionCommits?: (result: T) => boolean },
+    decision?: {
+      command: string
+      commits: boolean
+      allowMultipleSameCommand?: boolean
+      completionCommits?: (result: T) => boolean
+    },
   ): Promise<T> {
     if (this.#sealed) {
       throw new ToolTurnExecutionConflictError("The assistant turn already committed an exclusive Tool result")
@@ -216,7 +243,10 @@ export class ToolTurnExecutionCoordinator {
       if (admission) this.#pendingDecisions.delete(admission)
     }
     const commitDecision = (result: T) => {
-      if (decision?.commits && (!decision.completionCommits || decision.completionCommits(result))) this.#decisionCommand = decision.command
+      if (decision?.commits && (!decision.completionCommits || decision.completionCommits(result))) {
+        this.#decisionCommand = decision.command
+        this.#decisionAllowsMultiple = decision.allowMultipleSameCommand === true
+      }
       releaseDecisionOnFailure()
     }
     if (mode === "ordinary" || mode === "serialized") {

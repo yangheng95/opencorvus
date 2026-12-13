@@ -25,6 +25,7 @@ import { Plugin, type ChatParamsOutput } from "@/plugin"
 import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
 import { Flag } from "@/flag/flag"
 import { CapabilityRules } from "@/capability/rules"
+import { toolSwitchAllows } from "@/tool/execution-surface"
 import { Auth } from "@/auth"
 import { AgentTrace } from "@/trace"
 import { fingerprintPromptComposition, toolPayloadTexts } from "@/session/prompt-composition"
@@ -90,6 +91,8 @@ export namespace LLM {
     runtimeSystemMode?: "complete"
     /** Caller already ran PromptAssembler (`assembleRequestSystemPrompt`) so `LLM.prepare` skips re-assembly. */
     systemPrecomposed?: boolean
+    /** Caller already resolved and policy-filtered tools (e.g. `ToolSurfaceResolver`) so `LLM.prepare` skips redundant re-filtering. */
+    toolsPreResolved?: boolean
     /** Logical pre-join system blocks retained strictly for AgentTrace prompt-composition diagnostics. */
     diagnosticSystem?: string[]
     /** Optional usage accounting hook supplied explicitly by the owning caller. */
@@ -224,7 +227,7 @@ export namespace LLM {
       system.push(header, rest.join("\n"))
     }
 
-    const tools = await resolveTools({ ...input, agent })
+    const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
     const activeToolCount = Object.keys(tools).length
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
@@ -456,11 +459,12 @@ export namespace LLM {
   }
 
   export async function resolveTools(input: Pick<StreamInput, "tools" | "agent" | "user">) {
-    const disabled = CapabilityRules.disabled(Object.keys(input.tools), input.agent.permission)
     // Preserve exact caller insertion order ([...deterministicBaseTools, ...monotonicRevealedTools])
     // so dynamic capability_search reveals remain strictly append-only for KV Cache prefix stability.
     const entries = Object.entries(input.tools).filter(
-      ([tool]) => input.user?.tools?.[tool] !== false && !disabled.has(tool),
+      ([tool]) =>
+        toolSwitchAllows(tool, input.user?.tools) &&
+        CapabilityRules.evaluate(tool, "*", input.agent.permission).action !== "deny",
     )
     return Object.fromEntries(entries)
   }

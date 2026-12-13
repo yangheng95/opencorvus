@@ -30,6 +30,11 @@ export function isOrchestratorDecisionToolName(value: string): value is Orchestr
   return ORCHESTRATOR_DECISION_TOOL_NAME_SET.has(value)
 }
 
+/** Whether multiple calls to this Orchestrator decision tool may fan out in one assistant turn. */
+export function orchestratorDecisionToolAllowsMultiple(tool: OrchestratorDecisionToolName): boolean {
+  return tool === "dispatch_agent"
+}
+
 /**
  * Interpret the durable completion contract of one visible scheduler Tool.
  * Only active handoff tools (`dispatch_agent`, `dispatch_agents`, `wait`,

@@ -1,5 +1,4 @@
 import { clearRewindCursorForSession } from "@/engine/rewind"
-import { CapabilityRules } from "@/capability/rules"
 import { provideInitializedProjectExecution } from "../../project/independent-project-owner"
 import { Session } from ".."
 import { SessionContext } from "../context"
@@ -116,19 +115,10 @@ async function continueUserMessage(
     })
     await Session.touch(input.sessionID)
 
-    const permissions: CapabilityRules.Ruleset = []
-    for (const [tool, enabled] of Object.entries(input.tools ?? {})) {
-      permissions.push({
-        permission: tool,
-        action: enabled ? "allow" : "deny",
-        pattern: "*",
-      })
-    }
-    if (permissions.length > 0) {
-      session.permission = permissions
-      await Session.setPermission({ sessionID: session.id, permission: permissions })
-    }
-
+    // Per-message `input.tools` switches are persisted on `Message.User.tools`
+    // and composed orthogonally with session-level `session.permission` via
+    // `visibleExecutionToolIDs` / `LLM.resolveTools`; never overwrite durable
+    // session capability rules with a single turn's switches.
     if (input.noReply === true) {
       return message
     }

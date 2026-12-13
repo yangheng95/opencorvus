@@ -12,15 +12,15 @@ import {
 import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
-import { Bus } from "@/bus"
 import { Session } from "."
 import { SessionCompaction } from "./compaction"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
+import { SessionInboxRunner } from "./inbox-runner"
 import type { Message } from "./message"
 import { SessionPrompt } from "./prompt"
 import { createExecutionCancellationOrigin } from "./prompt/cancellation"
-import { SessionStatus } from "./status"
+import { SessionWakeHub } from "./wake-hub"
 
 /**
  * Transport-agnostic bidirectional Harness Session Driver implementing
@@ -68,8 +68,9 @@ export namespace SessionHarnessDriver {
           }
 
           case "steer": {
-            const enqueued = SessionInbox.enqueue({
+            const enqueued = SessionInboxRunner.enqueueAndWake({
               sessionID,
+              directory: session.directory,
               requestID: submissionID,
               lane: op.lane ?? "next_step",
               sourceKind: "user",
@@ -77,6 +78,7 @@ export namespace SessionHarnessDriver {
               agent: op.agent ?? "coding",
               ...(op.model ? { model: op.model } : {}),
               parts: [{ type: "text", text: op.text }],
+              wakeup: op.wakeup === true,
             })
             return {
               submissionID,
@@ -88,19 +90,27 @@ export namespace SessionHarnessDriver {
                 itemID: enqueued.item.id,
                 lane: enqueued.item.lane,
                 revision: enqueued.view.revision,
+                deduplicated: enqueued.deduplicated,
               },
             }
           }
 
           case "interrupt": {
+            const wasActive =
+              SessionPrompt.hasOwnedPrompt(sessionID, session.directory) || SessionInbox.isSessionActive(sessionID)
             const origin = createExecutionCancellationOrigin({
               actor: "user",
               source: "session.abort",
-              surface: "harness-protocol",
+              surface: op.surface ?? "harness-protocol",
               requestID: submissionID,
               reason: op.reason ?? "Session interrupted via HarnessProtocol",
+              targetSessionID: session.id,
             })
-            const receipt = SessionPrompt.cancel(sessionID, session.directory, origin)
+            const aborted = await SessionInboxRunner.abortSession({
+              session,
+              origin,
+              clearInbox: op.clearInbox === true,
+            })
             return {
               submissionID,
               sessionID,
@@ -108,7 +118,9 @@ export namespace SessionHarnessDriver {
               acceptedAt,
               latestSeq: SessionEventLog.latestSeq(sessionID),
               detail: {
-                interrupted: Boolean(receipt),
+                interrupted: wasActive,
+                aborted: aborted.aborted,
+                inboxRevision: aborted.view.revision,
               },
             }
           }
@@ -151,6 +163,7 @@ export namespace SessionHarnessDriver {
             const forked = await Session.fork({
               sessionID,
               ...(op.messageID ? { messageID: op.messageID } : {}),
+              ...(op.purpose ? { purpose: op.purpose } : {}),
             })
             return {
               submissionID,
@@ -160,6 +173,7 @@ export namespace SessionHarnessDriver {
               latestSeq: SessionEventLog.latestSeq(sessionID),
               detail: {
                 forkedSessionID: forked.id,
+                session: forked,
               },
             }
           }
@@ -227,17 +241,13 @@ export namespace SessionHarnessDriver {
                 afterSeq,
                 ...(kinds && kinds.length > 0 ? { kinds } : {}),
               }),
-            subscribeWake: (listener) => {
-              const unsubLog = SessionEventLog.subscribeWake(sessionID, listener)
-              const unsubStatus = Bus.subscribe(SessionStatus.Event.Status, (event) => {
-                if (event.properties.sessionID === sessionID) listener()
-              })
-              return () => {
-                unsubLog()
-                unsubStatus()
-              }
-            },
-            subscribeExternalWake: (listener) => SessionEventLog.subscribeExternalDatabaseWake(listener),
+            subscribeWake: (listener) =>
+              SessionWakeHub.subscribe({
+                sessionID,
+                sources: ["event_log", "status"],
+                onWake: () => listener(),
+              }),
+            subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
             isBusy: () => SessionInbox.isSessionActive(sessionID),
           },
           options,

@@ -10,7 +10,7 @@ import { Instance } from "@/project/instance"
 import { Provider } from "@/provider/provider"
 import type { Provider as ProviderType } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
-import { AgentLoop, type TurnLifecycleAdapter } from "@/runtime/agent-loop"
+import { AgentLoop, type TurnCycleAdapter } from "@/runtime/agent-loop"
 import { Session } from "@/session"
 import { SessionCompaction } from "@/session/compaction"
 import { SessionHarnessDriver } from "@/session/harness-driver"
@@ -654,13 +654,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
       info: { id: "msg_u1", sessionID: "ses_cycle", role: "user", author: "user", agent: "chat", model: { providerID: "p", modelID: "m" }, time: { created: 1 } } as Message.User,
       parts: [],
     }
-    const adapter: TurnLifecycleAdapter<{ doneTag: string }> = {
-      async resolveTurnConfig() {
-        return "stop"
-      },
-      async beforeTurn() {
-        throw new Error("unused when executeStep is supplied")
-      },
+    const adapter: TurnCycleAdapter<{ doneTag: string }> = {
       async beforeStep({ step }) {
         beforeCalls += 1
         if (beforeCalls === 1) return { kind: "continue" }

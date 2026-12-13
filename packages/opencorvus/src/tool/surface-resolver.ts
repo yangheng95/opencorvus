@@ -12,7 +12,6 @@ import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { Session } from "@/session"
 import type { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
-import { AttachmentStore } from "@/storage/attachment-store"
 import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
 import { ProviderSchema } from "@/provider/schema"
 import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-publication-authority"
@@ -54,15 +53,10 @@ import {
   type ToolExecutionSurface,
 } from "@/tool/execution-surface"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
-import {
-  cloneToolInputForPersistence,
-  materializeToolResultInlineAttachments,
-  redactToolDiagnosticValue,
-} from "@/tool/result-attachment-materialization"
+import { cloneToolInputForPersistence, redactToolDiagnosticValue } from "@/tool/result-attachment-materialization"
 import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
 import { assertToolExecutionDeadline, type ToolExecutionDeadline } from "@/tool/execution-deadline"
 import type { Config } from "@/config/config"
-import { decodeDataUrlBase64Bytes } from "@/session/text-mime"
 import { normalizeToolInput } from "@/session/tool-input-norm"
 import {
   assertSessionLoopRuntimeContract,
@@ -113,7 +107,6 @@ import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
 import { DispatchAdapterContractRegistry } from "@/agent/dispatch-adapter-contract"
 import { resolvePinnedTaskSchedulerTurnProjection } from "@/engine/task-package-projection"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
-import { assertToolResultControlPreserved, toolResultControl } from "@/session/tool-result-control"
 import { isWorkspaceSerializedBuiltin } from "@/permission/invocation"
 import {
   bindToolExecutionMode,
@@ -127,11 +120,18 @@ import {
 } from "@/tool/execution-mode"
 import { internalStageToolBindingOf, stageToolMaterializerBindingOf } from "@/agent/stage-tool-materializer"
 import { Log } from "@/util/log"
-import { isExecutionCancellationError } from "@/session/prompt/cancellation"
+import {
+  dispatchPostToolFailureHook,
+  finalizeStandardToolResult,
+  materializeToolResultAttachments as materializeToolResultAttachmentsImpl,
+  runWithMcpAppFailureGuard,
+  triggerToolBeforeHook,
+} from "./dispatcher"
 
 const log = Log.create({ service: "tool.surface-resolver" })
 
 export type ProviderToolSource = "registry" | "mcp" | "extra" | "structured"
+export const materializeToolResultAttachments = materializeToolResultAttachmentsImpl
 
 export class ToolInputSchemaError extends Error {
   constructor(message: string, options?: ErrorOptions) {
@@ -140,21 +140,17 @@ export class ToolInputSchemaError extends Error {
   }
 }
 
-const resolvedToolSkillSurfaces = new WeakMap<Record<string, AITool>, ResolvedSkillSurface>()
-const resolvedToolSkillFinalizers = new WeakMap<
-  Record<string, AITool>,
-  (availableToolNames: Iterable<string>) => Promise<ResolvedSkillSurface | undefined>
->()
-const resolvedProviderToolNameOwners = new WeakMap<Record<string, AITool>, Map<string, ProviderToolNameOwner>>()
-const resolvedTurnCapabilityProjections = new WeakMap<Record<string, AITool>, TurnCapabilityProjectionV3>()
-const resolvedPermanentToolRefs = new WeakMap<Record<string, AITool>, readonly CapabilityRef[]>()
-const resolvedToolExecutionSurfaces = new WeakMap<
-  Record<string, AITool>,
-  {
-    coordinator: ToolTurnExecutionCoordinator
-    coordinatedTools: WeakSet<object>
-  }
->()
+interface ResolvedToolSurfaceState {
+  coordinator: ToolTurnExecutionCoordinator
+  coordinatedTools: WeakSet<object>
+  providerToolNameOwners: Map<string, ProviderToolNameOwner>
+  skillSurface?: ResolvedSkillSurface
+  skillFinalizer?: (availableToolNames: Iterable<string>) => Promise<ResolvedSkillSurface | undefined>
+  capabilityProjection?: TurnCapabilityProjectionV3
+  permanentToolRefs?: readonly CapabilityRef[]
+}
+
+const resolvedToolSurfaces = new WeakMap<Record<string, AITool>, ResolvedToolSurfaceState>()
 
 export function visibleChatSkillNames(messages: readonly Message.WithParts[]): string[] {
   const currentUserMessage = messages.findLast((message) => message.info.role === "user")
@@ -181,25 +177,25 @@ export async function finalizeResolvedToolSkillSurface(
   tools: Record<string, AITool>,
   availableToolNames: Iterable<string>,
 ) {
-  const finalize = resolvedToolSkillFinalizers.get(tools)
-  if (!finalize) return resolvedToolSkillSurfaces.get(tools)
-  return await finalize(availableToolNames)
+  const surface = resolvedToolSurfaces.get(tools)
+  if (!surface?.skillFinalizer) return surface?.skillSurface
+  return await surface.skillFinalizer(availableToolNames)
 }
 
 export function skillSurfaceForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedToolSkillSurfaces.get(tools)
+  return resolvedToolSurfaces.get(tools)?.skillSurface
 }
 
 export function capabilityProjectionForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedTurnCapabilityProjections.get(tools)
+  return resolvedToolSurfaces.get(tools)?.capabilityProjection
 }
 
 export function permanentToolRefsForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedPermanentToolRefs.get(tools)
+  return resolvedToolSurfaces.get(tools)?.permanentToolRefs
 }
 
 export function executionCoordinatorForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedToolExecutionSurfaces.get(tools)?.coordinator
+  return resolvedToolSurfaces.get(tools)?.coordinator
 }
 
 export function bindReservedProviderTool(
@@ -208,14 +204,14 @@ export function bindReservedProviderTool(
   owner: ProviderToolNameOwner,
   value: AITool,
 ): void {
-  const owners = resolvedProviderToolNameOwners.get(tools)
+  const owners = resolvedToolSurfaces.get(tools)?.providerToolNameOwners
   if (!owners) throw new Error("Resolved Tool surface is missing its Provider name authority")
   admitProviderToolName(owners, name, owner)
   tools[name] = value
 }
 
 export function coordinateResolvedToolExecutionSurface(tools: Record<string, AITool>): void {
-  const surface = resolvedToolExecutionSurfaces.get(tools)
+  const surface = resolvedToolSurfaces.get(tools)
   if (!surface) throw new Error("Resolved Tool surface is missing its execution coordinator")
   for (const [name, current] of Object.entries(tools)) {
     if (surface.coordinatedTools.has(current as object)) continue
@@ -229,6 +225,9 @@ export function coordinateResolvedToolExecutionSurface(tools: Record<string, AIT
         const decision = declaration
           ? {
               command: declaration.command,
+              ...(declaration.allowMultipleSameCommand
+                ? { allowMultipleSameCommand: true }
+                : {}),
               ...(declaration.completionCommits
                 ? { completionCommits: (result: unknown) => declaration.completionCommits!(args, result) }
                 : {}),
@@ -430,33 +429,6 @@ export function prepareProviderTool(input: {
   return prepared
 }
 
-export async function materializeToolResultAttachments(attachments: unknown): Promise<unknown> {
-  if (!Array.isArray(attachments)) return attachments
-  return Promise.all(
-    attachments.map(async (attachment: unknown) => {
-      if (!attachment || typeof attachment !== "object" || Array.isArray(attachment)) return attachment
-      const file = attachment as Record<string, unknown>
-      if (typeof file.url !== "string" || typeof file.mime !== "string") return attachment
-      if (!file.url.startsWith("data:")) return attachment
-      const bytes = decodeDataUrlBase64Bytes(
-        file.url,
-        `ToolSurfaceResolver.materializeToolResultAttachments ${typeof file.filename === "string" ? file.filename : file.mime}`,
-      )
-      const ref = await AttachmentStore.write(
-        Instance.project.id,
-        bytes,
-        file.mime,
-        typeof file.filename === "string" ? file.filename : undefined,
-      )
-      return {
-        ...file,
-        url: ref.url,
-        mime: ref.mime,
-      }
-    }),
-  )
-}
-
 function isSkillLoader(id: string) {
   return id === SkillTool.id || id === MissionSkillTool.id
 }
@@ -653,15 +625,6 @@ function wrapExtraTool(
   ) {
     throw new Error(`Projected Tool ${name} is missing its immutable authorization binding`)
   }
-  const stampParts = (input: unknown): unknown => {
-    if (!input || !Array.isArray(input)) return input
-    return input.map((part: any) => ({
-      ...part,
-      id: typeof part?.id === "string" && part.id.length > 0 ? part.id : Identifier.ascending("part"),
-      sessionID: ctx.sessionID,
-      messageID: ctx.messageID,
-    }))
-  }
   const wrappedTool = {
     ...(raw as any),
     async execute(args: unknown, options: unknown) {
@@ -716,137 +679,48 @@ function wrapExtraTool(
         requiresMcpExecutionContext: Boolean(mcpAuthorityBinding),
         args: toolInput,
       }
-      const executeProjectedTool = () =>
-        withTaskToolInvocation(invocationIdentity, ctx.executionSurface(), (invocationAuthority) =>
-          execute(args, {
-            ...(options && typeof options === "object" ? (options as Record<string, unknown>) : {}),
-            opencorvus: {
-              ...invocationIdentity,
-              visibleToolName: name,
-              invocationAuthority,
-            },
-          }),
-        )
-      if (assertExactMcpCurrent) {
-        try {
-          await assertExactMcpCurrent()
-        } catch (error) {
-          if (ctx.mcpAppLifecycle?.started(toolCallID)) {
-            await ctx.mcpAppLifecycle.fail(toolCallID, toolInput, error)
+      const signal = (options as { abortSignal?: AbortSignal } | undefined)?.abortSignal
+      return runWithMcpAppFailureGuard({
+        tool: name,
+        sessionID: ctx.sessionID,
+        callID: toolCallID,
+        args: toolInput,
+        abortSignal: signal,
+        assertExactMcpCurrent,
+        mcpAppLifecycle: ctx.mcpAppLifecycle,
+        async execute() {
+          const result = await withTaskToolInvocation(invocationIdentity, ctx.executionSurface(), (invocationAuthority) =>
+            execute(args, {
+              ...(options && typeof options === "object" ? (options as Record<string, unknown>) : {}),
+              opencorvus: {
+                ...invocationIdentity,
+                visibleToolName: name,
+                invocationAuthority,
+              },
+            }),
+          )
+          const rawMcpResult = result && typeof result === "object" ? MCP.appToolResult(result as object) : undefined
+          if (ctx.mcpAppLifecycle) {
+            if (!rawMcpResult) throw new Error(`${name}: scoped MCP App tool did not retain its protocol result`)
+            await ctx.mcpAppLifecycle.complete(toolCallID, toolInput, rawMcpResult)
           }
-          throw error
-        }
-      }
-      try {
-        await ctx.mcpAppLifecycle?.input(toolCallID, toolInput)
-        const result = await executeProjectedTool()
-        const rawMcpResult = result && typeof result === "object" ? MCP.appToolResult(result as object) : undefined
-        if (ctx.mcpAppLifecycle) {
-          if (!rawMcpResult) throw new Error(`${name}: scoped MCP App tool did not retain its protocol result`)
-          await ctx.mcpAppLifecycle.complete(toolCallID, toolInput, rawMcpResult)
-        }
-        const normalized = await materializeToolResultInlineAttachments({
-          projectID: invocationIdentity.projectID,
-          value: normalizeToolResult(result),
-        })
-        const materializedAttachments = await materializeToolResultAttachments(normalized.attachments)
-        return {
-          ...normalized,
-          ...(materializedAttachments !== undefined ? { attachments: stampParts(materializedAttachments) } : {}),
-          ...(normalized.display !== undefined ? { display: stampParts(normalized.display) } : {}),
-        }
-      } catch (error) {
-        const signal = (options as { abortSignal?: AbortSignal } | undefined)?.abortSignal
-        if (ctx.mcpAppLifecycle) {
-          if (signal?.aborted) {
-            await ctx.mcpAppLifecycle.cancel(toolCallID, toolInput, "Tool execution cancelled")
-          } else {
-            await ctx.mcpAppLifecycle.fail(toolCallID, toolInput, error)
-          }
-        }
-        throw await dispatchPostToolFailureHook({
-          tool: name,
-          sessionID: ctx.sessionID,
-          callID: toolCallID,
-          args: toolInput,
-          error,
-          abortSignal: signal,
-        })
-      }
+          return finalizeStandardToolResult({
+            projectID: invocationIdentity.projectID,
+            sessionID: ctx.sessionID,
+            messageID: ctx.messageID,
+            tool: name,
+            callID: toolCallID,
+            args: toolInput,
+            rawResult: normalizeToolResult(result),
+            runAfterHook: false,
+            preserveUnsetFields: true,
+          })
+        },
+      })
     },
   } as AITool
   copyToolCoordinationBindings(raw as object, wrappedTool as object)
   return wrappedTool
-}
-
-const NON_ENRICHABLE_TOOL_ERROR_NAMES = new Set([
-  "AbortError",
-  "ExecutionCancellationError",
-  "McpCatalogBindingStaleError",
-  "PermissionRejectedError",
-  "PermissionDeniedError",
-  "PermissionApprovalRequiredError",
-  "CapabilityRevealAuthorizationError",
-])
-
-async function dispatchPostToolFailureHook(input: {
-  tool: string
-  sessionID: string
-  callID: string
-  args: unknown
-  error: unknown
-  abortSignal?: AbortSignal
-}): Promise<unknown> {
-  if (input.abortSignal?.aborted || isExecutionCancellationError(input.error)) {
-    return input.error
-  }
-  const errorName =
-    input.error && typeof input.error === "object" && "name" in input.error
-      ? String((input.error as { name?: unknown }).name)
-      : ""
-  const primaryMessage = input.error instanceof Error ? input.error.message : String(input.error)
-  const failureOutput: { output: string; feedback: string[] } = {
-    output: primaryMessage,
-    feedback: [],
-  }
-  try {
-    await Plugin.dispatchLifecycleHook({
-      name: "tool.execute.failure",
-      projectDir: Instance.directory,
-      input: {
-        tool: input.tool,
-        sessionID: input.sessionID,
-        callID: input.callID,
-        args: input.args,
-        error: primaryMessage,
-      },
-      output: failureOutput,
-    })
-  } catch (hookError) {
-    log.warn("PostToolUseFailure hook failed; preserving original tool error", {
-      tool: input.tool,
-      sessionID: input.sessionID,
-      callID: input.callID,
-      error: hookError instanceof Error ? hookError.message : String(hookError),
-    })
-    return input.error
-  }
-
-  let enrichedMessage = failureOutput.output
-  if (enrichedMessage === primaryMessage && failureOutput.feedback.length > 0) {
-    enrichedMessage = `${primaryMessage}\n\n${failureOutput.feedback.join("\n\n")}`
-  }
-  if (enrichedMessage === primaryMessage || NON_ENRICHABLE_TOOL_ERROR_NAMES.has(errorName)) {
-    return input.error
-  }
-
-  if (input.error instanceof Error) {
-    const wrapped = new Error(enrichedMessage, { cause: input.error })
-    wrapped.name = input.error.name
-    if (input.error.stack) wrapped.stack = input.error.stack
-    return wrapped
-  }
-  return new Error(enrichedMessage, { cause: input.error })
 }
 
 export type ResolveToolSurfaceInput = {
@@ -864,6 +738,7 @@ export type ResolveToolSurfaceInput = {
   liveCatalog?: LiveCapabilityCatalog
   occurrenceID: string
   committedDecision?: string
+  committedDecisionAllowsMultiple?: boolean
   reservedProviderTools?: readonly { name: string; owner: ProviderToolNameOwner; tool: AITool }[]
   prompt: Tool.Context["prompt"]
   resolveLiveGrants?: () => Promise<{ grants: HarnessGrantSet; config: Config.Info }>
@@ -875,15 +750,17 @@ export type ResolveToolSurfaceInput = {
 export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promise<Record<string, AITool>> {
   using _ = log.time("resolveToolSurface")
   const tools: Record<string, AITool> = {}
-  resolvedToolExecutionSurfaces.set(tools, {
+  const providerToolNameOwners = new Map<string, ProviderToolNameOwner>()
+  const surfaceState: ResolvedToolSurfaceState = {
     coordinator: new ToolTurnExecutionCoordinator({
       committedDecision: input.committedDecision,
+      committedDecisionAllowsMultiple: input.committedDecisionAllowsMultiple,
     }),
     coordinatedTools: new WeakSet<object>(),
-  })
+    providerToolNameOwners,
+  }
+  resolvedToolSurfaces.set(tools, surfaceState)
   const toolSources = new Map<string, ProviderToolSource>()
-  const providerToolNameOwners = new Map<string, ProviderToolNameOwner>()
-  resolvedProviderToolNameOwners.set(tools, providerToolNameOwners)
   for (const reservation of input.reservedProviderTools ?? []) {
     admitProviderToolName(providerToolNameOwners, reservation.name, reservation.owner)
   }
@@ -1090,20 +967,13 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         const toolCallID = opts.toolCallId
         if (!toolCallID) throw new Error(`${item.id}: registry execution requires a tool call ID.`)
         const integrityOwnedReveal = item.id === CAPABILITY_SEARCH_TOOL_ID
-        let effectiveArgs = args
-        if (!integrityOwnedReveal) {
-          const beforeHookOutput = await Plugin.trigger(
-            "tool.execute.before",
-            { tool: item.id, sessionID: input.session.id, callID: toolCallID },
-            {
-              args:
-                effectiveArgs && typeof effectiveArgs === "object" && !Array.isArray(effectiveArgs)
-                  ? { ...(effectiveArgs as Record<string, unknown>) }
-                  : effectiveArgs,
-            },
-          )
-          effectiveArgs = beforeHookOutput.args
-        }
+        const effectiveArgs = await triggerToolBeforeHook({
+          tool: item.id,
+          sessionID: input.session.id,
+          callID: toolCallID,
+          args,
+          skip: integrityOwnedReveal,
+        })
         const normalizedInput = normalizeToolInput(effectiveArgs)
         const projectID = Instance.project.id
         const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
@@ -1160,37 +1030,16 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             }
             throw finalError
           }
-          const result = await materializeToolResultInlineAttachments({ projectID, value: rawResult })
-          const hostControl = toolResultControl(result.metadata)
-          const materializedAttachments = await materializeToolResultAttachments(result.attachments)
-          const output = {
-            ...result,
-            attachments: Array.isArray(materializedAttachments)
-              ? materializedAttachments.map((attachment) => ({
-                  ...attachment,
-                  id: Identifier.ascending("part"),
-                  sessionID: ctx.sessionID,
-                  messageID: input.processor.message.id,
-                }))
-              : undefined,
-            display: Array.isArray(result.display)
-              ? result.display.map((part) => ({
-                  ...part,
-                  id: Identifier.ascending("part"),
-                  sessionID: ctx.sessionID,
-                  messageID: input.processor.message.id,
-                }))
-              : undefined,
-          }
-          if (!integrityOwnedReveal) {
-            await Plugin.trigger(
-              "tool.execute.after",
-              { tool: item.id, sessionID: ctx.sessionID, callID: ctx.callID, args: effectiveArgs },
-              output,
-            )
-          }
-          assertToolResultControlPreserved(hostControl, output.metadata)
-          return materializeToolResultInlineAttachments({ projectID, value: output })
+          return finalizeStandardToolResult({
+            projectID,
+            sessionID: ctx.sessionID,
+            messageID: input.processor.message.id,
+            tool: item.id,
+            callID: ctx.callID ?? toolCallID,
+            args: effectiveArgs,
+            rawResult,
+            runAfterHook: !integrityOwnedReveal,
+          })
         })
       },
     })
@@ -1360,17 +1209,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     const mcpTool = {
       ...(item as any),
       async execute(args: any, opts: ToolExecutionOptions<Record<string, unknown>>) {
-        const beforeHookOutput = await Plugin.trigger(
-          "tool.execute.before",
-          { tool: key, sessionID: input.session.id, callID: opts.toolCallId },
-          {
-            args:
-              args && typeof args === "object" && !Array.isArray(args)
-                ? { ...(args as Record<string, unknown>) }
-                : args,
-          },
-        )
-        const effectiveArgs = beforeHookOutput.args
+        const effectiveArgs = await triggerToolBeforeHook({
+          tool: key,
+          sessionID: input.session.id,
+          callID: opts.toolCallId,
+          args,
+        })
         const ctx = buildToolContext(effectiveArgs, opts)
         const normalizedInput = normalizeToolInput(effectiveArgs)
         const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
@@ -1387,69 +1231,51 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
           providerDigest: `${mcpAuthorityBinding.configDigest}:${mcpAuthorityBinding.toolDigest}`,
           args: persistedInput,
         }
-        return withTaskToolInvocation(invocationIdentity, ctx.executionSurface, async () => {
-          if (assertExactMcpCurrent) {
-            try {
-              await assertExactMcpCurrent()
-            } catch (error) {
-              if (mcpAppLifecycle?.started(opts.toolCallId)) {
-                await mcpAppLifecycle.fail(opts.toolCallId, effectiveArgs, error)
+        return withTaskToolInvocation(invocationIdentity, ctx.executionSurface, () =>
+          runWithMcpAppFailureGuard({
+            tool: key,
+            sessionID: ctx.sessionID,
+            callID: opts.toolCallId,
+            args: effectiveArgs,
+            abortSignal: opts.abortSignal,
+            assertExactMcpCurrent,
+            mcpAppLifecycle,
+            async execute() {
+              const result = await execute(effectiveArgs, opts)
+              await Plugin.trigger(
+                "tool.execute.after",
+                { tool: key, sessionID: ctx.sessionID, callID: opts.toolCallId, args: effectiveArgs },
+                result,
+              )
+              await mcpAppLifecycle?.complete(opts.toolCallId, effectiveArgs, result)
+              const materialized = await materializeMcpToolResult({
+                projectID: Instance.project.id,
+                result,
+                serverName: mcpAuthorityBinding.serverID,
+              })
+              const truncated = await Truncate.output(
+                materialized.text,
+                { sessionID: ctx.sessionID, executionAuthority },
+                ctx.executionSurface,
+              )
+              return {
+                title: "",
+                metadata: {
+                  ...materialized.metadata,
+                  truncated: truncated.truncated,
+                  ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
+                },
+                output: truncated.content,
+                attachments: materializedMcpAttachmentsToFileParts({
+                  attachments: materialized.attachments,
+                  sessionID: ctx.sessionID,
+                  messageID: input.processor.message.id,
+                }),
+                content: result.content,
               }
-              throw error
-            }
-          }
-          try {
-            await mcpAppLifecycle?.input(opts.toolCallId, effectiveArgs)
-            const result = await execute(effectiveArgs, opts)
-            await Plugin.trigger(
-              "tool.execute.after",
-              { tool: key, sessionID: ctx.sessionID, callID: opts.toolCallId, args: effectiveArgs },
-              result,
-            )
-            await mcpAppLifecycle?.complete(opts.toolCallId, effectiveArgs, result)
-            const materialized = await materializeMcpToolResult({
-              projectID: Instance.project.id,
-              result,
-              serverName: mcpAuthorityBinding.serverID,
-            })
-            const truncated = await Truncate.output(
-              materialized.text,
-              { sessionID: ctx.sessionID, executionAuthority },
-              ctx.executionSurface,
-            )
-            return {
-              title: "",
-              metadata: {
-                ...materialized.metadata,
-                truncated: truncated.truncated,
-                ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
-              },
-              output: truncated.content,
-              attachments: materializedMcpAttachmentsToFileParts({
-                attachments: materialized.attachments,
-                sessionID: ctx.sessionID,
-                messageID: input.processor.message.id,
-              }),
-              content: result.content,
-            }
-          } catch (error) {
-            if (mcpAppLifecycle) {
-              if (opts.abortSignal?.aborted) {
-                await mcpAppLifecycle.cancel(opts.toolCallId, effectiveArgs, "Tool execution cancelled")
-              } else {
-                await mcpAppLifecycle.fail(opts.toolCallId, effectiveArgs, error)
-              }
-            }
-            throw await dispatchPostToolFailureHook({
-              tool: key,
-              sessionID: ctx.sessionID,
-              callID: opts.toolCallId,
-              args: effectiveArgs,
-              error,
-              abortSignal: opts.abortSignal,
-            })
-          }
-        })
+            },
+          }),
+        )
       },
     } as AITool
     const prepared = prepareProviderTool({ name: key, source: "mcp", model: input.model, tool: mcpTool })
@@ -1461,17 +1287,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         source: "mcp",
         description: typeof item.description === "string" ? item.description : undefined,
         async invoke(rawArgs, bridgedCallID, abort) {
-          const beforeHookOutput = await Plugin.trigger(
-            "tool.execute.before",
-            { tool: key, sessionID: input.session.id, callID: bridgedCallID },
-            {
-              args:
-                rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
-                  ? { ...(rawArgs as Record<string, unknown>) }
-                  : rawArgs,
-            },
-          )
-          const effectiveArgs = beforeHookOutput.args
+          const effectiveArgs = await triggerToolBeforeHook({
+            tool: key,
+            sessionID: input.session.id,
+            callID: bridgedCallID,
+            args: rawArgs,
+          })
           const normalizedInput = normalizeToolInput(effectiveArgs)
           const persistedInput = cloneToolInputForPersistence(normalizedInput.ok ? normalizedInput.value : {})
           if (assertExactMcpCurrent) {
@@ -1717,7 +1538,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       input.surfaceCache.skillSurface = resolved
     }
     const { surface, tool: resolvedSkillTool } = resolved
-    resolvedToolSkillSurfaces.set(tools, surface)
+    surfaceState.skillSurface = surface
     const loaderID = resolvedSkillTool.id
     delete tools[loaderID === SkillTool.id ? MissionSkillTool.id : SkillTool.id]
     if (surface.tool_available && providerToolNameSet.has(loaderID)) {
@@ -1727,7 +1548,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     }
     return surface
   }
-  resolvedToolSkillFinalizers.set(tools, finalizeSkillSurface)
+  surfaceState.skillFinalizer = finalizeSkillSurface
 
   const initialToolNames = new Set(Object.keys(tools))
   for (const ref of permanentRefs) if (isSkillLoader(ref.local_ref)) initialToolNames.add(ref.local_ref)
@@ -1769,8 +1590,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     state: revealState,
     permanentRefs,
   })
-  resolvedTurnCapabilityProjections.set(tools, turnCapabilityProjection)
-  resolvedPermanentToolRefs.set(tools, permanentRefs)
+  surfaceState.capabilityProjection = turnCapabilityProjection
+  surfaceState.permanentToolRefs = permanentRefs
 
   const activeRegistryIDs = revealState.definitions
     .filter(
@@ -1966,13 +1787,13 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
 
   // Phase D: Coordinate execution surface and wrap skill finalizer idempotently.
   coordinateResolvedToolExecutionSurface(tools)
-  const finalizeWithCoordination = resolvedToolSkillFinalizers.get(tools)
+  const finalizeWithCoordination = surfaceState.skillFinalizer
   if (finalizeWithCoordination) {
-    resolvedToolSkillFinalizers.set(tools, async (availableToolNames) => {
+    surfaceState.skillFinalizer = async (availableToolNames) => {
       const surface = await finalizeWithCoordination(availableToolNames)
       coordinateResolvedToolExecutionSurface(tools)
       return surface
-    })
+    }
   }
   return tools
 }

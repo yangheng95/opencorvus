@@ -2935,6 +2935,7 @@ export function createOrchestratorTools(input: {
     // the combination while it is still only a call.
     bindToolDecisionDeclaration(decisionTool as object, {
       command: decisionToolName,
+      allowMultipleSameCommand: decisionToolName === "dispatch_agent",
       completionCommits: (args, result) => orchestratorDecisionToolResultCommits(decisionToolName, args, result),
       commits: (args) => {
         try {

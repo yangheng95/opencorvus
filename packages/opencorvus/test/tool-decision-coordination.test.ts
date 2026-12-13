@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import z from "zod"
 import {
   orchestratorCommittedDecisionInParts,
+  orchestratorDecisionToolAllowsMultiple,
   orchestratorDecisionToolCompletionEffect,
   orchestratorDecisionToolResultCommits,
 } from "@/engine/decision-tool-names"
@@ -88,7 +89,11 @@ describe("assistant-turn decision coordination", () => {
 
   async function attempt(coordinator: ToolTurnExecutionCoordinator, command: string, commits = true) {
     try {
-      await coordinator.run("ordinary", async () => `${command}:ok`, { command, commits })
+      await coordinator.run("ordinary", async () => `${command}:ok`, {
+        command,
+        commits,
+        allowMultipleSameCommand: command === "dispatch_agent",
+      })
       return "committed"
     } catch (error) {
       return error instanceof ToolTurnExecutionConflictError ? "refused" : `unexpected:${String(error)}`
@@ -171,8 +176,10 @@ describe("assistant-turn decision coordination", () => {
     expect(await attempt(stepOne, "dispatch_agent")).toBe("committed")
 
     const persistedParts = [completedToolPart("dispatch_agent", { agent: "base-developer" })]
+    const seededDecision = orchestratorCommittedDecisionInParts(persistedParts)
     const stepTwo = new ToolTurnExecutionCoordinator({
-      committedDecision: orchestratorCommittedDecisionInParts(persistedParts),
+      committedDecision: seededDecision,
+      committedDecisionAllowsMultiple: seededDecision ? orchestratorDecisionToolAllowsMultiple(seededDecision) : false,
     })
     expect(await attempt(stepTwo, "no_action")).toBe("refused")
     // A fan-out is still one decision, so it survives the step boundary too.

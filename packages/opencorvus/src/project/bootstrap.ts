@@ -53,8 +53,28 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
     projectID: Instance.project.id,
   }
   await ProjectOpenLifecycle.stage("plugin.init", lifecycleContext, () => Plugin.init())
+  const extensionHost = await Plugin.extensionHost()
   await ProjectOpenLifecycle.stage("file.init", lifecycleContext, () => File.init())
   Truncate.init()
+
+  const registerStudioSubsystem = async (
+    id: string,
+    enabled: boolean,
+    mount: () => Promise<Record<string, unknown> | void> | Record<string, unknown> | void,
+  ) => {
+    if (!enabled || extensionHost.hasExtension(id)) return
+    await extensionHost.register({
+      id,
+      kind: "subsystem",
+      profiles: ["studio-full"],
+      async register(ctx) {
+        const handle = await mount()
+        if (handle) {
+          ctx.registerService(id, Object.freeze(handle))
+        }
+      },
+    })
+  }
 
   if (!profile.features.taskControlPlane) {
     // cli-minimal mounts only core AgentLoop, tools, SessionEventLog, Plugin/Hooks,
@@ -111,20 +131,23 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   SchedulerMessageDeliveryService.bindSessionWake(SessionWake)
   SchedulerMessageDeliveryService.bindTaskDeliveryMaterializer(EngineService.materializeClaimedSchedulerMessageToTask)
   configureTaskIngressRunner(runTaskLoop)
-  if (profile.features.fileWatcher) {
+  await registerStudioSubsystem("studio:file-watcher", profile.features.fileWatcher, async () => {
     const { FileWatcher } = await import("../file/watcher")
     await ProjectOpenLifecycle.stage("file-watcher.init", lifecycleContext, () => FileWatcher.init())
-  }
-  if (profile.features.vcs) {
+    return { subsystem: "file-watcher", FileWatcher }
+  })
+  await registerStudioSubsystem("studio:vcs", profile.features.vcs, async () => {
     const { Vcs } = await import("./vcs")
     await ProjectOpenLifecycle.stage("vcs.init", lifecycleContext, () => Vcs.init())
-  }
-  if (profile.features.backgroundGC) {
+    return { subsystem: "vcs", Vcs }
+  })
+  await registerStudioSubsystem("studio:project-gc", profile.features.backgroundGC, async () => {
     // ProjectGC removes only orphan snapshot/session-diff caches. User-owned
     // Project rows and their Task runtime trees require explicit destruction.
     const { ProjectGC } = await import("./gc")
     ProjectGC.init()
-  }
+    return { subsystem: "project-gc", ProjectGC }
+  })
   const taskArtifactRecovery = await ProjectOpenLifecycle.stage(
     "task-artifact.recover-unreferenced",
     lifecycleContext,
@@ -140,28 +163,32 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
       ...taskArtifactRecovery.error,
     })
   }
-  if (profile.features.backgroundGC) {
+  await registerStudioSubsystem("studio:worktree-gc", profile.features.backgroundGC, async () => {
     // Periodic sweep of unbound Task dispatch worktrees proven clean, old, and free of
     // in-transit commits.
     const { WorktreeGC } = await import("../worktree/gc")
     WorktreeGC.init()
-  }
-  if (profile.features.schedulers) {
+    return { subsystem: "worktree-gc", WorktreeGC }
+  })
+  await registerStudioSubsystem("studio:schedulers", profile.features.schedulers, async () => {
     const [{ AutomationService }, { EventService }] = await Promise.all([
       import("../scheduler/automation-service"),
       import("../scheduler/event-service"),
     ])
     AutomationService.init()
     EventService.init({ sessionWake: SessionWake })
-  }
-  if (profile.features.continuousGoals) {
+    return { subsystem: "schedulers", AutomationService, EventService }
+  })
+  await registerStudioSubsystem("studio:continuous-goals", profile.features.continuousGoals, async () => {
     const { initializeContinuousGoals } = await import("@/continuous-goal/controller")
     initializeContinuousGoals()
-  }
-  if (profile.features.memoryOrganizer) {
+    return { subsystem: "continuous-goals" }
+  })
+  await registerStudioSubsystem("studio:memory-organizer", profile.features.memoryOrganizer, async () => {
     const { ProjectMemoryOrganizer } = await import("@/memory/project-memory-organizer")
     ProjectMemoryOrganizer.init()
-  }
+    return { subsystem: "memory-organizer", ProjectMemoryOrganizer }
+  })
   // Durable subscribers must exist before any persisted outbox occurrence is
   // resumed. In particular, message.moved is the single source/target
   // projection fact; draining it before its durable bridge registers would
@@ -200,7 +227,7 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
   // config, but neither is required to open a Project. Letting either failure
   // propagate would mean an uninstalled shell or a broken channel adapter
   // makes the whole Project permanently unopenable.
-  if (profile.features.terminalProfile) {
+  await registerStudioSubsystem("studio:terminal-profile", profile.features.terminalProfile, async () => {
     const { TerminalProfile } = await import("@/system-terminal/profile")
     await ProjectOpenLifecycle.stage("terminal-profile.ensure-default", lifecycleContext, async () => {
       try {
@@ -217,8 +244,9 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
         })
       }
     })
-  }
-  if (profile.features.channelSupervisor) {
+    return { subsystem: "terminal-profile", TerminalProfile }
+  })
+  await registerStudioSubsystem("studio:channel-supervisor", profile.features.channelSupervisor, async () => {
     const { ChannelSupervisor } = await import("@/channel/supervisor")
     await ProjectOpenLifecycle.stage("channel-supervisor.sync", lifecycleContext, async () => {
       try {
@@ -230,7 +258,8 @@ export const InstanceBootstrap = markConversationCapabilityTransactionalInit(asy
         })
       }
     })
-  }
+    return { subsystem: "channel-supervisor", ChannelSupervisor }
+  })
   Bus.subscribe(Command.Event.Executed, async (payload) => {
     if (payload.properties.name === Command.Default.INIT) {
       await Project.setInitialized(Instance.project.id)

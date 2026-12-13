@@ -9,7 +9,9 @@ import { Instance } from "../src/project/instance"
 import { Sandbox } from "../src/sandbox"
 import { Session } from "../src/session"
 import { SessionRewind } from "../src/session/rewind"
-import { ShellSessionState } from "../src/shell/session-env"
+import { PersistentShellRegistry } from "../src/shell/persistent-shell"
+import { ProcessSupervisor } from "../src/shell/process-supervisor"
+import { Shell } from "../src/shell/shell"
 import { Snapshot } from "../src/snapshot"
 import { assertBuildWriteDirectory } from "../src/tool/external-directory"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -248,15 +250,24 @@ describe("Harness Round 3: full closure verification", () => {
     expect(parsed.affectedFiles).toEqual(["src/index.ts"])
   })
 
-  test("ShellSessionState.clear removes persisted session env cleanly", async () => {
+  test("PersistentShellRegistry.disposeSession cleans up active persistent shells cleanly", async () => {
     await using project = await memoryProject("shell-clear")
-    ShellSessionState.update("ses_cleanup_1", {
-      cwd: project.path,
-      envDelta: { DEMO_FLAG: "on" },
-      projectRoot: project.path,
+    const res = await PersistentShellRegistry.execute({
+      sessionID: "ses_cleanup_1",
+      shellID: "default",
+      command: "export DEMO_FLAG=on; printf '%s' \"$DEMO_FLAG\"",
+      timeoutMs: 10_000,
+      abort: new AbortController().signal,
+      spawnInput: {
+        shell: Shell.acceptable(),
+        cwd: project.path,
+        env: process.env,
+        spawn: (opts) => ProcessSupervisor.spawnHostShell(opts),
+      },
     })
-    expect(ShellSessionState.getEnv("ses_cleanup_1")).toEqual({ DEMO_FLAG: "on" })
-    ShellSessionState.clear("ses_cleanup_1")
-    expect(ShellSessionState.getEnv("ses_cleanup_1")).toEqual({})
+    expect(res.stdout).toBe("on")
+    expect(PersistentShellRegistry.list("ses_cleanup_1").map((item) => item.shellID)).toEqual(["default"])
+    await PersistentShellRegistry.disposeSession("ses_cleanup_1", "test cleanup")
+    expect(PersistentShellRegistry.list("ses_cleanup_1")).toEqual([])
   })
 })

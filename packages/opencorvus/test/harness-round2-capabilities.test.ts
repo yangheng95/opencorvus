@@ -11,7 +11,6 @@ import { Session } from "../src/session"
 import { SessionContextDiagnostics } from "../src/session/context-diagnostics"
 import type { Message } from "../src/session/message"
 import { SessionRewind } from "../src/session/rewind"
-import { ShellSessionState } from "../src/shell/session-env"
 import { Snapshot } from "../src/snapshot"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -251,38 +250,6 @@ describe("Harness Round 2: hardening and feature completeness", () => {
       read: { calls: 1, errors: 1 },
       mcp: { calls: 1, errors: 1 },
     })
-  })
-
-  test("B3: ShellSessionState captures safe cwd and non-secret env delta while filtering secrets and stripping markers", async () => {
-    await using project = await memoryProject("shell-session-env")
-    const subDir = path.join(project.path, "packages", "app")
-    await mkdir(subDir, { recursive: true })
-    const marker = "testmarker123"
-    const stdout = [
-      "hello world",
-      `___OC_SHELL_STATE_${marker}_START___`,
-      `CWD=${subDir}`,
-      "APP_ENV=staging",
-      "OPENAI_API_KEY=sk-should-never-persist",
-      "AUTH_TOKEN=tok-should-never-persist",
-      "LD_PRELOAD=/tmp/evil.so",
-      `___OC_SHELL_STATE_${marker}_END___`,
-    ].join("\n")
-
-    const result = ShellSessionState.extractAndApply({
-      sessionID: "ses_shell_1",
-      stdout,
-      marker,
-      baselineEnv: { EXISTING: "1" },
-      projectRoot: project.path,
-    })
-
-    expect(result.cleanStdout).toBe("hello world")
-    expect(result.capturedCwd).toBe(path.resolve(subDir))
-    expect(result.envDeltaCount).toBe(1)
-    expect(ShellSessionState.getEnv("ses_shell_1")).toEqual({ APP_ENV: "staging" })
-    expect(ShellSessionState.resolveCwd("ses_shell_1", project.path)).toBe(path.resolve(subDir))
-    ShellSessionState.clear("ses_shell_1")
   })
 
   test("D1: SessionRewind previews and restores workspace files modified after target message", async () => {

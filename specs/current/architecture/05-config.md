@@ -539,8 +539,8 @@ bytes 派生 revision 并只发布稳定 generation。两者共同覆盖同机�
 
 `src/runtime/extension-host.ts` 的 `RUNTIME_PROFILES` 与 `resolveRuntimeProfile` 定义两档显式运行时装配档案（可通过 CLI `--profile <id>` 或环境变量 `OPENCORVUS_RUNTIME_PROFILE` 指定，未知档案名直接抛出 `UnknownRuntimeProfileError`）：
 
-- **`studio-full`（默认）**：挂载完整的 Studio、FileWatcher、VCS、Task/Mission 控制面、Automation/Event 调度器、ChannelSupervisor、TerminalProfile 与后台 GC 子系统。
-- **`cli-minimal`**：`src/project/bootstrap.ts` 仅在 `!profile.features.taskControlPlane` 门禁之后通过动态 `import()` 按需加载 Studio 控制面子系统，并严格遵守 `profile.features.terminalProfile` 与 `profile.features.channelSupervisor` 开关；`Plugin.loadState` 与 `ToolRegistry` 同时严格兑现 `profile.features` 的 `authPlugins`、`jsPlugins`、`declarativeHooks`、`coreTools`、`mcp`、`skills`、`eventLog` 门禁，按启用特性将 `builtin:tool-registry`、`builtin:shell-runtime`（拥有 `BackgroundProcessRegistry` 与 `PersistentShellRegistry` 的 LIFO 清理生命周期）、`builtin:mcp-connector`、`builtin:skill-source`、`builtin:event-log`、`builtin:auth-plugins`、`builtin:declarative-hooks` 及动态 `ExtensionToolProvider` 注册到 `ExtensionHost`，避免 Studio 级模块冷启动加载与后台守护。
+- **`studio-full`（默认）**：挂载完整的 Studio 子系统（通过 `ExtensionHost.register({ id: "studio:*", profiles: ["studio-full"], ... })` 挂载 FileWatcher、VCS、ProjectGC/WorktreeGC、Automation/Event 调度器、ContinuousGoals、ProjectMemoryOrganizer、TerminalProfile 与 ChannelSupervisor）以及 Task/Mission 控制面。
+- **`cli-minimal`**：`src/project/bootstrap.ts` 仅在 `!profile.features.taskControlPlane` 门禁之后通过动态 `import()` 按需加载 Studio 控制面子系统，并严格遵守 `profile.features.terminalProfile` 与 `profile.features.channelSupervisor` 开关；`Plugin.loadState` 与 `ToolRegistry` 同时严格兑现 `profile.features` 的 `authPlugins`、`jsPlugins`、`declarativeHooks`、`coreTools`、`mcp`、`skills`、`eventLog` 门禁，按启用特性将 `builtin:tool-registry`、`builtin:shell-runtime`（拥有 `BackgroundProcessRegistry` 与 `PersistentShellRegistry` 的 LIFO 清理生命周期）、`builtin:harness-protocol`、`builtin:mcp-connector`、`builtin:skill-source`（真实服务句柄）、`builtin:event-log`、`builtin:auth-plugins`、`builtin:declarative-hooks` 及动态 `ExtensionToolProvider` 注册到 `ExtensionHost`，避免 Studio 级模块冷启动加载与后台守护。
 
 ### 默认 OS 沙箱配置（`sandbox.mode` 与 `sandbox.allow_network`）
 

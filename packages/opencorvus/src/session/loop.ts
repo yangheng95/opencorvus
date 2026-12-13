@@ -11,10 +11,10 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { SessionControl } from "./control"
 import { SessionEventLog } from "./event-log"
 import { SessionInbox } from "./inbox"
+import { SessionWakeHub } from "./wake-hub"
 import {
   acquireControlLease,
   currentControlLease,
-  subscribeControlLeaseRelease,
   releaseControlLeaseOnErrorPath,
   renewControlLease,
 } from "@/engine/control-lease"
@@ -126,7 +126,8 @@ import {
   validateStructuredOutputPayload as validateStructuredOutputPayloadImpl,
   type PredictiveCompactionDecision as AgentLoopPredictiveCompactionDecision,
   type PromptFinalMessageSelection as AgentLoopPromptFinalMessageSelection,
-  type TurnLifecycleAdapter,
+  type TurnCycleAdapter,
+  type TurnStepAdapter,
 } from "@/runtime/agent-loop"
 import {
   assertOrchestratorWakeInputBinding,
@@ -136,6 +137,7 @@ import {
   taskRootAssistantCommittedDecision,
   type TaskRootActivationAssistant,
 } from "@/orchestrator/task-root-turn-adapter"
+import { orchestratorDecisionToolAllowsMultiple } from "@/engine/decision-tool-names"
 import { resolveSessionTurnModel, resolveTurnToolSwitches } from "@/agent/worker-turn-adapter"
 import {
   hasPendingConversationInbox,
@@ -503,47 +505,12 @@ export namespace SessionLoop {
     retryFailedReply: boolean
     authority: SessionPromptOwner.Authority
   }): Promise<{ type: "result"; message: Message.WithParts } | { type: "retry" }> {
-    let pendingWake = false
-    let resolveWake: (() => void) | undefined
-    const triggerWake = () => {
-      if (resolveWake) {
-        const wake = resolveWake
-        resolveWake = undefined
-        wake()
-      } else {
-        pendingWake = true
-      }
-    }
-    const unsubscribers = [
-      SessionEventLog.subscribeWake(input.sessionID, triggerWake),
-      SessionControl.subscribeWake(input.sessionID, triggerWake),
-      SessionEventLog.subscribeExternalDatabaseWake(triggerWake),
-      Bus.subscribe(SessionStatus.Event.Status, (event) => {
-        if (event.properties.sessionID === input.sessionID) triggerWake()
-      }),
-      Bus.subscribe(Message.Event.Updated, (event) => {
-        if (event.properties.info.sessionID === input.sessionID) triggerWake()
-      }),
-    ]
-    const waitNextSignal = () => {
-      if (pendingWake) {
-        pendingWake = false
-        return Promise.resolve()
-      }
-      return new Promise<void>((resolve) => {
-        let settled = false
-        const finish = () => {
-          if (settled) return
-          settled = true
-          clearTimeout(timer)
-          if (resolveWake === finish) resolveWake = undefined
-          resolve()
-        }
-        resolveWake = finish
-        // Bounded 250ms liveness fallback solely for unnotified cross-process owner exits.
-        const timer = setTimeout(finish, 250)
-      })
-    }
+    const waiter = SessionWakeHub.createSignalWaiter({
+      sessionID: input.sessionID,
+      sources: ["event_log", "control", "external_db", "status", "message_updated"],
+      // Bounded 250ms liveness fallback solely for unnotified cross-process owner exits.
+      fallbackIntervalMs: 250,
+    })
     try {
       while (true) {
         if (input.resultMode === "summary" && input.summarySourceMessageID && input.summaryControlID) {
@@ -584,10 +551,10 @@ export namespace SessionLoop {
         ) {
           return { type: "retry" }
         }
-        await waitNextSignal()
+        await waiter.waitNext()
       }
     } finally {
-      for (const unsub of unsubscribers) unsub()
+      waiter.dispose()
     }
   }
 
@@ -788,7 +755,7 @@ export namespace SessionLoop {
     })
     if (taskRootPrepared.kind === "already-completed") return "stop"
 
-    const adapter: TurnLifecycleAdapter = {
+    const adapter: TurnStepAdapter = {
       async resolveTurnConfig() {
         return {
           agentID,
@@ -1087,6 +1054,7 @@ export namespace SessionLoop {
                   systemLabels,
                   messages: modelMessages,
                   tools: stepTools,
+                  toolsPreResolved: true,
                   ...(toolChoice !== undefined ? { toolChoice } : {}),
                   model: input.model,
                   stream: runtimeContract?.stream,
@@ -1593,13 +1561,7 @@ export namespace SessionLoop {
             let activeValidatedRuntimeContract: RuntimeContract | undefined
             let titleEnsuredForOccurrenceID: string | undefined
 
-            const cycleAdapter: TurnLifecycleAdapter<ActiveTurnOutcome> = {
-              async resolveTurnConfig() {
-                throw new Error("SessionLoop delegates step execution via cycleAdapter.executeStep")
-              },
-              async beforeTurn() {
-                throw new Error("SessionLoop delegates step execution via cycleAdapter.executeStep")
-              },
+            const cycleAdapter: TurnCycleAdapter<ActiveTurnOutcome> = {
               async beforeStep({ step: currentStep }) {
                 touch(sessionID, directory)
                 log.info("loop", { step: currentStep, sessionID })
@@ -2109,111 +2071,54 @@ export namespace SessionLoop {
     afterOrderKey: string,
     options?: { ignoredActionableControlID?: string; observedRuntimeContract?: RuntimeContract; wakeAt?: number },
   ): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      if (abort.aborted) {
-        resolve()
-        return
-      }
+    const observedRuntimeWake =
+      shouldRunRuntimeContractTurn(sessionID) &&
+      SessionRuntimeContractStore.get(sessionID) === options?.observedRuntimeContract
+        ? options?.observedRuntimeContract
+        : undefined
+    const hasUnobservedRuntimeWake = () =>
+      shouldRunRuntimeContractTurn(sessionID) && SessionRuntimeContractStore.get(sessionID) !== observedRuntimeWake
 
-      let settled = false
-      let unsubscribeMessage = () => {}
-      let unsubscribeEventLog = () => {}
-      let unsubscribeRuntimeWake = () => {}
-      let unsubscribeControlWake = () => {}
-      let unsubscribeInboxWake = () => {}
-      let unsubscribeLeaseRelease = () => {}
-      let unsubscribeExternalDB = () => {}
-      let wakeTimer: ReturnType<typeof setTimeout> | undefined
-      const observedRuntimeWake =
-        shouldRunRuntimeContractTurn(sessionID) &&
-        SessionRuntimeContractStore.get(sessionID) === options?.observedRuntimeContract
-          ? options?.observedRuntimeContract
-          : undefined
-      const onAbort = () => settle()
-      const settle = (error?: unknown) => {
-        if (settled) return
-        settled = true
-        unsubscribeMessage()
-        unsubscribeEventLog()
-        unsubscribeRuntimeWake()
-        unsubscribeControlWake()
-        unsubscribeInboxWake()
-        unsubscribeLeaseRelease()
-        unsubscribeExternalDB()
-        if (wakeTimer !== undefined) clearTimeout(wakeTimer)
-        abort.removeEventListener("abort", onAbort)
-        if (error === undefined) resolve()
-        else reject(error)
-      }
-
-      const hasUnobservedRuntimeWake = () =>
-        shouldRunRuntimeContractTurn(sessionID) &&
-        SessionRuntimeContractStore.get(sessionID) !== observedRuntimeWake
-
-      const checkWakeCondition = () => {
-        if (settled) return
-        try {
-          if (
-            hasUnobservedRuntimeWake() ||
-            (options?.ignoredActionableControlID !== undefined &&
-              (SessionControl.get(options.ignoredActionableControlID)?.status !== "pending" ||
-                (currentControlLease("session_control", options.ignoredActionableControlID)?.expires_at ?? 0) <=
-                  Date.now())) ||
-            (options?.ignoredActionableControlID === undefined &&
-              (MessageStore.hasPendingInput(sessionID) || SessionInbox.hasPending(sessionID))) ||
-            SessionControl.pending(sessionID).some(
-              (control) => isActionableSessionControl(control) && control.id !== options?.ignoredActionableControlID,
-            ) ||
-            MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)
-          ) {
-            settle()
-          }
-        } catch (error) {
-          settle(error)
-        }
-      }
-
-      unsubscribeMessage = Bus.subscribe(Message.Event.Updated, (event) => {
+    return SessionWakeHub.waitUntil({
+      sessionID,
+      abort,
+      wakeAt: options?.wakeAt,
+      ignoredControlID: options?.ignoredActionableControlID,
+      sources: [
+        "message_updated",
+        "event_log",
+        "runtime_contract",
+        "control",
+        "inbox",
+        ...(options?.ignoredActionableControlID !== undefined ? (["control_lease_release"] as const) : []),
+        "external_db",
+      ],
+      isReady(notification) {
         if (
-          event.properties.info.role === "user" &&
-          event.properties.info.sessionID === sessionID &&
-          compareTimelineOrderKeys(event.properties.info.orderKey, afterOrderKey) > 0
+          notification?.source === "message_updated" &&
+          notification.message.role === "user" &&
+          notification.message.orderKey !== undefined &&
+          compareTimelineOrderKeys(notification.message.orderKey, afterOrderKey) > 0
         ) {
-          settle()
+          return true
         }
-      })
-      unsubscribeEventLog = SessionEventLog.subscribeWake(sessionID, checkWakeCondition)
-      unsubscribeRuntimeWake = SessionRuntimeContractStore.subscribeWake(sessionID, () => {
-        if (hasUnobservedRuntimeWake()) settle()
-      })
-      unsubscribeControlWake = SessionControl.subscribeWake(sessionID, checkWakeCondition)
-      unsubscribeInboxWake = SessionInbox.subscribeWake(sessionID, checkWakeCondition)
-      if (options?.ignoredActionableControlID !== undefined) {
-        unsubscribeLeaseRelease = subscribeControlLeaseRelease(
-          "session_control",
-          options.ignoredActionableControlID,
-          checkWakeCondition,
+        if (notification?.source === "runtime_contract") {
+          return hasUnobservedRuntimeWake()
+        }
+        return (
+          hasUnobservedRuntimeWake() ||
+          (options?.ignoredActionableControlID !== undefined &&
+            (SessionControl.get(options.ignoredActionableControlID)?.status !== "pending" ||
+              (currentControlLease("session_control", options.ignoredActionableControlID)?.expires_at ?? 0) <=
+                Date.now())) ||
+          (options?.ignoredActionableControlID === undefined &&
+            (MessageStore.hasPendingInput(sessionID) || SessionInbox.hasPending(sessionID))) ||
+          SessionControl.pending(sessionID).some(
+            (control) => isActionableSessionControl(control) && control.id !== options?.ignoredActionableControlID,
+          ) ||
+          MessageStore.hasUserMessageAfter(sessionID, afterOrderKey)
         )
-      }
-      unsubscribeExternalDB = SessionEventLog.subscribeExternalDatabaseWake(checkWakeCondition)
-      abort.addEventListener("abort", onAbort, { once: true })
-
-      const scheduleWakeDeadline = () => {
-        if (settled || options?.wakeAt === undefined) return
-        const remaining = options.wakeAt - Date.now()
-        if (remaining <= 0) {
-          settle()
-          return
-        }
-        wakeTimer = setTimeout(() => {
-          wakeTimer = undefined
-          if (Date.now() >= options.wakeAt!) settle()
-          else scheduleWakeDeadline()
-        }, remaining)
-      }
-      scheduleWakeDeadline()
-
-      checkWakeCondition()
+      },
     })
   }
 
@@ -2239,9 +2144,13 @@ export namespace SessionLoop {
     surfaceCache?: TurnToolSurfaceCache
   }) {
     const retainedAssistant = input.messages.find((message) => message.info.id === input.processor.message.id)
+    const committedDecision = retainedAssistant ? taskRootAssistantCommittedDecision(retainedAssistant) : undefined
     return resolveToolSurface({
       ...input,
-      committedDecision: retainedAssistant ? taskRootAssistantCommittedDecision(retainedAssistant) : undefined,
+      committedDecision,
+      committedDecisionAllowsMultiple: committedDecision
+        ? orchestratorDecisionToolAllowsMultiple(committedDecision)
+        : undefined,
       prompt: (promptInput) => runSessionPrompt(promptInput, { loop }),
       resolveLiveGrants: async () => {
         const liveConfig = await EffectiveConfig.effective({ sessionID: input.session.id })

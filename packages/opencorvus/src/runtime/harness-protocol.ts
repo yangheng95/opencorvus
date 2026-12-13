@@ -40,6 +40,7 @@ export const HarnessOpSchema = z.discriminatedUnion("type", [
       lane: z.enum(["next_step", "next_turn"]).optional(),
       agent: z.string().min(1).optional(),
       model: HarnessModelRefSchema.optional(),
+      wakeup: z.boolean().optional(),
     })
     .strict(),
   z
@@ -47,6 +48,8 @@ export const HarnessOpSchema = z.discriminatedUnion("type", [
       type: z.literal("interrupt"),
       submissionID: z.string().min(1).optional(),
       reason: z.string().min(1).optional(),
+      clearInbox: z.boolean().optional(),
+      surface: z.string().min(1).optional(),
     })
     .strict(),
   z
@@ -63,6 +66,7 @@ export const HarnessOpSchema = z.discriminatedUnion("type", [
       type: z.literal("fork"),
       submissionID: z.string().min(1).optional(),
       messageID: z.string().min(1).optional(),
+      purpose: z.enum(["fork", "side-chat"]).optional(),
     })
     .strict(),
   z

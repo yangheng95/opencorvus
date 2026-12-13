@@ -5,7 +5,6 @@ import os from "node:os"
 import path from "node:path"
 import { runGuardedHostCommand } from "../src/shell/guarded-command"
 import { PidGuard } from "../src/shell/pid-guard"
-import { ShellSessionState } from "../src/shell/session-env"
 import { armDeadlineTimer, Shell } from "../src/shell/shell"
 
 describe("Round 31: shell/pid-guard zsh recursion and negative PGID protection", () => {
@@ -95,47 +94,6 @@ describe("Round 31: shell/pid-guard zsh recursion and negative PGID protection",
       listSignalStatus: 0,
       listSignalStdout: nativeListSignal.stdout.trim(),
     })
-  })
-})
-
-describe("Round 31: shell/session-env pid-guard filtering and case-folded deduplication", () => {
-  test("classifies pid-guard runtime env vars as volatile and deduplicates case-variant keys on Windows", async () => {
-    expect({
-      protectedPids: ShellSessionState.isPersistableEnvKey("OPENCORVUS_PROTECTED_PIDS"),
-      bashEnv: ShellSessionState.isPersistableEnvKey("BASH_ENV"),
-      zdotdir: ShellSessionState.isPersistableEnvKey("ZDOTDIR"),
-      origZdotdir: ShellSessionState.isPersistableEnvKey("_OPENCORVUS_ORIGINAL_ZDOTDIR"),
-      normalVar: ShellSessionState.isPersistableEnvKey("APP_MODE"),
-    }).toEqual({
-      protectedPids: false,
-      bashEnv: false,
-      zdotdir: false,
-      origZdotdir: false,
-      normalVar: true,
-    })
-
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "opencorvus-session-env-r31-"))
-    const sessionID = "ses_r31_case_dedupe"
-    try {
-      ShellSessionState.update(sessionID, {
-        projectRoot: root,
-        envDelta: {
-          APP_MODE: "dev",
-          OPENCORVUS_PROTECTED_PIDS: "1234",
-          BASH_ENV: "/tmp/pid-guard.sh",
-        },
-      })
-      ShellSessionState.update(sessionID, {
-        projectRoot: root,
-        envDelta: { app_mode: "prod" },
-      })
-      expect(ShellSessionState.getEnv(sessionID)).toEqual(
-        process.platform === "win32" ? { app_mode: "prod" } : { APP_MODE: "dev", app_mode: "prod" },
-      )
-    } finally {
-      ShellSessionState.clear(sessionID)
-      await fs.rm(root, { recursive: true, force: true })
-    }
   })
 })
 

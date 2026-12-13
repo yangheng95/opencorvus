@@ -22,7 +22,8 @@ import { InstanceBootstrap } from "@/project/bootstrap"
 import { Instance } from "@/project/instance"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
-import { ShellSessionState } from "@/shell/session-env"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { Shell } from "@/shell/shell"
 import { EditTool } from "@/tool/edit"
 import { GlobTool } from "@/tool/glob"
@@ -274,7 +275,7 @@ describe("SOTA Harness Alignment: Batch Read/Glob, 64-Slot Capability Reveal, Sa
     expect(candidate.activeRefs[17]?.local_ref).toBe("mcp_ext_tool_18")
   })
 
-  test("Wave 3: Sandbox.resolvePolicy aligns default network access with permissionMode and ShellSessionState tracks `unset` + Bash/Zsh EXIT traps", async () => {
+  test("Wave 3: Sandbox.resolvePolicy aligns default network access with permissionMode and PersistentShellRegistry preserves `unset` + shell state", async () => {
     const macBackend = {
       backend: "seatbelt" as const,
       platform: "darwin" as const,
@@ -321,83 +322,50 @@ describe("SOTA Harness Alignment: Batch Read/Glob, 64-Slot Capability Reveal, Sa
     })
     expect(explicitLockedFullAccess.allowNetwork).toBe(false)
 
-    // 5. ShellSessionState deletes previously saved variables when unset in a subsequent captured command.
+    // 5. PersistentShellRegistry tracks `export` / `unset` and non-zero exit codes natively across turns.
     const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "oc-shell-unset-"))
     const sessionID = "ses_shell_unset_contract"
+    const spawnInput = {
+      shell: Shell.acceptable(),
+      cwd: tmpRoot,
+      env: process.env,
+      spawn: (opts: Parameters<typeof ProcessSupervisor.spawnHostShell>[0]) => ProcessSupervisor.spawnHostShell(opts),
+    }
     try {
-      const marker1 = ShellSessionState.createCaptureMarker()
-      const stdout1 = [
-        "step1 output",
-        `___OC_SHELL_STATE_${marker1}_START___`,
-        `CWD=${tmpRoot}\0CUSTOM_FLAG=enabled\0KEEP_VAR=stay\0___OC_SHELL_STATE_${marker1}_END___`,
-      ].join("\n")
-      const applied1 = ShellSessionState.extractAndApply({
+      const step1 = await PersistentShellRegistry.execute({
         sessionID,
-        stdout: stdout1,
-        marker: marker1,
-        baselineEnv: {},
-        projectRoot: tmpRoot,
+        shellID: "default",
+        command: `export CUSTOM_FLAG=enabled; export KEEP_VAR=stay; printf 'step1 output'`,
+        timeoutMs: 10_000,
+        abort: new AbortController().signal,
+        spawnInput,
       })
-      expect(applied1.cleanStdout).toBe("step1 output")
-      expect(ShellSessionState.getEnv(sessionID)).toEqual({
-        CUSTOM_FLAG: "enabled",
-        KEEP_VAR: "stay",
-      })
+      expect(step1.exitCode).toBe(0)
+      expect(step1.stdout).toBe("step1 output")
 
-      // Step 2 inherits `{ CUSTOM_FLAG: "enabled", KEEP_VAR: "stay" }` in baselineEnv and runs `unset CUSTOM_FLAG`.
-      const marker2 = ShellSessionState.createCaptureMarker()
-      const stdout2 = [
-        "step2 output",
-        `___OC_SHELL_STATE_${marker2}_START___`,
-        `CWD=${tmpRoot}\0KEEP_VAR=stay\0___OC_SHELL_STATE_${marker2}_END___`,
-      ].join("\n")
-      const applied2 = ShellSessionState.extractAndApply({
+      const step2 = await PersistentShellRegistry.execute({
         sessionID,
-        stdout: stdout2,
-        marker: marker2,
-        baselineEnv: { CUSTOM_FLAG: "enabled", KEEP_VAR: "stay" },
-        projectRoot: tmpRoot,
+        shellID: "default",
+        command: `unset CUSTOM_FLAG; printf '%s|%s' "\${CUSTOM_FLAG:-UNSET}" "$KEEP_VAR"`,
+        timeoutMs: 10_000,
+        abort: new AbortController().signal,
+        spawnInput,
       })
-      expect(applied2.cleanStdout).toBe("step2 output")
-      expect(applied2.unsetCount).toBe(1)
-      expect(ShellSessionState.getEnv(sessionID)).toEqual({
-        KEEP_VAR: "stay",
-      })
+      expect(step2.exitCode).toBe(0)
+      expect(step2.stdout).toBe("UNSET|stay")
 
-      // Real shell subprocess execution: user EXIT trap runs its cleanup, exit code 7 is preserved, and OpenCorvus still captures exported env.
-      const shellBin = Shell.acceptable()
-      const trapProofFile = path.join(tmpRoot, "trap-cleaned.txt").replace(/\\/g, "/")
-      const liveMarker = ShellSessionState.createCaptureMarker()
-      const liveSessionID = "ses_shell_live_trap_contract"
-      const liveScript = ShellSessionState.wrapCommandForCapture(
-        `trap 'printf "TRAP_RAN" > "${trapProofFile}"' EXIT\nexport LIVE_CAPTURED_VAR=verified_42\nprintf "USER_STDOUT"\nexit 7`,
-        liveMarker,
-      )
-      const proc = Bun.spawn([shellBin, "-c", liveScript], {
-        cwd: tmpRoot,
-        stdout: "pipe",
-        stderr: "pipe",
+      const step3 = await PersistentShellRegistry.execute({
+        sessionID,
+        shellID: "default",
+        command: `printf 'USER_STDOUT'; (exit 7)`,
+        timeoutMs: 10_000,
+        abort: new AbortController().signal,
+        spawnInput,
       })
-      const [liveStdout, liveExit] = await Promise.all([
-        new Response(proc.stdout).text(),
-        proc.exited,
-      ])
-      expect(liveExit).toBe(7)
-      expect(await fs.readFile(path.join(tmpRoot, "trap-cleaned.txt"), "utf8")).toBe("TRAP_RAN")
-      const liveApplied = ShellSessionState.extractAndApply({
-        sessionID: liveSessionID,
-        stdout: liveStdout,
-        marker: liveMarker,
-        baselineEnv: process.env,
-        projectRoot: tmpRoot,
-      })
-      expect(liveApplied.cleanStdout).toBe("USER_STDOUT")
-      expect(ShellSessionState.getEnv(liveSessionID)).toMatchObject({
-        LIVE_CAPTURED_VAR: "verified_42",
-      })
-      ShellSessionState.clear(liveSessionID)
+      expect(step3.exitCode).toBe(7)
+      expect(step3.stdout).toBe("USER_STDOUT")
     } finally {
-      ShellSessionState.clear(sessionID)
+      await PersistentShellRegistry.disposeSession(sessionID, "test cleanup")
       await fs.rm(tmpRoot, { recursive: true, force: true })
     }
   })

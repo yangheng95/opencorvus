@@ -41,7 +41,6 @@ import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { SessionEvents } from "./events"
-import { ShellSessionState } from "@/shell/session-env"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
@@ -1441,7 +1440,6 @@ export namespace Session {
     Database.effect(async () => {
       for (const sessionID of currentSessionIDs) {
         try {
-          ShellSessionState.clear(sessionID)
           SystemPrompt.clearSession(sessionID)
           await BackgroundProcessRegistry.disposeSession(sessionID).catch(() => undefined)
           await PersistentShellRegistry.disposeSession(sessionID).catch(() => undefined)

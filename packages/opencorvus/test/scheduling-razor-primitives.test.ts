@@ -275,12 +275,13 @@ describe("scheduling razor primitive contracts", () => {
     const coordinator = new ToolTurnExecutionCoordinator()
     const first = deferred<string>()
     const pending = coordinator
-      .run("ordinary", () => first.promise, { command: "dispatch_agent", commits: true })
+      .run("ordinary", () => first.promise, { command: "dispatch_agent", commits: true, allowMultipleSameCommand: true })
       .catch((error: Error) => error.message)
     expect(
       await coordinator.run("ordinary", async () => "worker-b-accepted", {
         command: "dispatch_agent",
         commits: true,
+        allowMultipleSameCommand: true,
       }),
     ).toBe("worker-b-accepted")
     first.reject(new Error("worker-a-admission-failed"))
@@ -299,6 +300,7 @@ describe("scheduling razor primitive contracts", () => {
       await coordinator.run("ordinary", async () => "worker-c-accepted", {
         command: "dispatch_agent",
         commits: true,
+        allowMultipleSameCommand: true,
       }),
     ).toBe("worker-c-accepted")
   })
@@ -312,6 +314,7 @@ describe("scheduling razor primitive contracts", () => {
           .run("ordinary", () => call.promise, {
             command: "dispatch_agent",
             commits: true,
+            allowMultipleSameCommand: true,
           })
           .catch((error: Error) => error.message),
       )
