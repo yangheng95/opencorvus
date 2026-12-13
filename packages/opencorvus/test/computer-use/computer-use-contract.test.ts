@@ -31,6 +31,8 @@ import { permissionDescriptor } from "../../src/permission/invocation"
 import { builtInToolProviderState } from "../../src/tool/global-tools"
 import { Config } from "../../src/config/config"
 import { Instance } from "../../src/project/instance"
+import { Global } from "../../src/global"
+import { acquireProcessLock } from "../../src/util/process-lock"
 import { tmpdir } from "../fixture/fixture"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -146,9 +148,9 @@ describe("Desktop execution lifetime", () => {
   const options = { config: {} }
   const action = { kind: "set_value", ...target, element_token: "el_editor", value: "one" } as const
 
-  async function attached() {
+  async function attached(window = target) {
     const { backend } = createMockBackend([{
-      ...target,
+      ...window,
       app_name: "Editor",
       title: "Document",
       bounds: { x: 0, y: 0, width: 720, height: 400 },
@@ -160,12 +162,12 @@ describe("Desktop execution lifetime", () => {
     const session_id = JSON.parse((await service.session(owner, { action: "attach" }, options)).output).sessionId as string
     const observe = async () => {
       const result = await service.observe(owner, {
-        session_id, ...target, mode: "window", include_screenshot: false, diff: true,
+        session_id, ...window, mode: "window", include_screenshot: false, diff: true,
       }, options)
       return JSON.parse(result.output.split("\n\n")[0]!) as { snapshot_id: string; snapshot_kind: string }
     }
     const initial = await observe()
-    const request = { session_id, snapshot_id: initial.snapshot_id, actions: [action], return_observe: "none" as const }
+    const request = { session_id, snapshot_id: initial.snapshot_id, actions: [{ ...action, ...window }], return_observe: "none" as const }
     return { service, backend, request, observe }
   }
 
@@ -353,6 +355,86 @@ describe("Desktop execution lifetime", () => {
       ownership: "human", effectiveScope: "desktop", desktopUnlocked: true,
     })
     await service.disposeAll()
+  })
+
+  test("a cancelled cross-process lock waiter releases its queue and preserves the unconsumed observation", async () => {
+    await using fixture = await tmpdir()
+    await Global.provideRoot(fixture.path, async () => {
+      const { service, request } = await attached()
+      const release = await acquireProcessLock(path.join(Global.Path.cache, "computer-observations.json"))
+      try {
+        const signal = AbortSignal.timeout(100)
+        await expect(service.act(owner, request, { ...options, signal })).rejects.toMatchObject({ name: "TimeoutError" })
+      } finally {
+        await release()
+      }
+      const receipt = await service.act(owner, request, options)
+      expect(JSON.parse(receipt.output)).toMatchObject({ ok: true })
+      await service.disposeAll()
+    })
+  })
+
+  test("a lost coordination cache requires a new observation before the next input", async () => {
+    await using fixture = await tmpdir()
+    await Global.provideRoot(fixture.path, async () => {
+      const { service, request, observe } = await attached()
+      await fs.unlink(path.join(Global.Path.cache, "computer-observations.json"))
+      await expect(service.act(owner, request, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+      const next = await observe()
+      const receipt = await service.act(owner, { ...request, snapshot_id: next.snapshot_id }, options)
+      expect(JSON.parse(receipt.output)).toMatchObject({ ok: true })
+      await service.disposeAll()
+    })
+  })
+
+  test("independent owners must reobserve a shared window after a peer dispatch", async () => {
+    const first = await attached()
+    const other = await attached()
+    const result = await other.service.act(owner, { ...other.request, return_observe: "tree" }, options)
+    const receipt = JSON.parse(result.output.split("\n\n")[0]!)
+    await expect(first.service.act(owner, first.request, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+    expect(first.service.statusForConversation(owner)).toMatchObject({ freshObservationRequired: true })
+    const next = await other.service.act(owner, { ...other.request, snapshot_id: receipt.observe.snapshot_id }, options)
+    expect(JSON.parse(next.output)).toMatchObject({ ok: true })
+    const fresh = await first.observe()
+    expect(fresh.snapshot_kind).toBe("full")
+    const recovered = await first.service.act(owner, { ...first.request, snapshot_id: fresh.snapshot_id }, options)
+    expect(JSON.parse(recovered.output)).toMatchObject({ ok: true })
+  })
+
+  test("an independent window remains usable after a background action", async () => {
+    const first = await attached()
+    const other = await attached({ ...target, window_id: 404 })
+    const peerWindows = other.backend.listWindows
+    other.backend.listWindows = async () => [...await peerWindows(), ...await first.backend.listWindows()]
+    await other.service.act(owner, other.request, options)
+    const result = await first.service.act(owner, first.request, options)
+    expect(JSON.parse(result.output)).toMatchObject({ ok: true })
+  })
+
+  test("closing a process retires a peer's observation of its other window", async () => {
+    const first = await attached()
+    const other = await attached({ ...target, window_id: 404 })
+    const ownWindows = first.backend.listWindows
+    first.backend.listWindows = async () => [...await ownWindows(), ...await other.backend.listWindows()]
+    const closed = await first.service.act(owner, {
+      ...first.request, actions: [{ kind: "close_app", pid: target.pid }],
+    }, options)
+    expect(JSON.parse(closed.output)).toMatchObject({ ok: true })
+    await expect(other.service.act(owner, other.request, options)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+  })
+
+  test("a queued peer must refresh even when the first native dispatch has an unknown outcome", async () => {
+    const first = await attached()
+    const other = await attached()
+    const wait = holdNext(async () => { throw new ComputerUseError("COMPUTER_OUTCOME_UNKNOWN", "driver lost") })
+    first.backend.executeAction = wait.run
+    const dispatch = first.service.act(owner, first.request, options)
+    await wait.entered
+    const queued = other.service.act(owner, { ...other.request, snapshot_id: undefined }, options)
+    wait.release()
+    expect(JSON.parse((await dispatch).output)).toMatchObject({ ok: false })
+    await expect(queued).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
   })
 
   test("window batches verify every process and window against the original observation", async () => {
@@ -761,8 +843,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       toolName: "computer_act",
       args: {
         session_id: "cs_1",
-        observation_id: "obs_1",
-        observation_digest: "a".repeat(64),
+        snapshot_id: "wsnap_1_window",
         actions: [{ kind: "click", element_token: "el_save", delivery_mode: "background" }],
       },
     })
@@ -775,8 +856,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       toolName: "computer_act",
       args: {
         session_id: "cs_1",
-        observation_id: "obs_1",
-        observation_digest: "a".repeat(64),
+        snapshot_id: "wsnap_1_window",
         actions: [{ kind: "click", element_token: "el_save", delivery_mode: "foreground" }],
       },
     })
@@ -788,8 +868,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       toolName: "computer_act",
       args: {
         session_id: "cs_1",
-        observation_id: "obs_1",
-        observation_digest: "a".repeat(64),
+        snapshot_id: "wsnap_1_window",
         actions: [{ kind: "close_app", pid: 4001 }],
       },
     })
@@ -948,14 +1027,38 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         ).rejects.toMatchObject({ code: "COMPUTER_SELF_CONTROL_FORBIDDEN" })
 
         const screenAction = { kind: "click", scope: "desktop", button: "left", x: 3, y: 3 } as const
+        const peer = new ComputerUseService(mock.backend)
+        const peerID = JSON.parse((await peer.session("second", { action: "attach" })).output).sessionId
+        const peerObserve = async () => peer.observe("second", {
+          session_id: peerID, mode: "window", pid: 4001, window_id: 101, include_screenshot: false, diff: false,
+        })
+        const peerRequest = {
+          session_id: peerID, return_observe: "none" as const,
+          actions: [{ kind: "set_value" as const, pid: 4001, window_id: 101, element_token: "el_editor", value: "update" }],
+        }
+        await peerObserve()
+        await peer.act("second", peerRequest)
+        const desktopRequest = {
+          session_id: sid, actions: [screenAction], return_observe: "none" as const,
+        }
+        await expect(service.act(owner, desktopRequest)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+        await peerObserve()
+        await service.observe(owner, { session_id: sid, mode: "desktop", include_screenshot: true, diff: false })
+        expect(JSON.parse((await service.act(owner, desktopRequest)).output)).toMatchObject({ ok: true })
+        await expect(peer.act("second", peerRequest)).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
+        await peer.disposeAll()
+        const latestDesktop = await service.observe(owner, {
+          session_id: sid, mode: "desktop", include_screenshot: true, diff: false,
+        })
+        const latestHeader = JSON.parse(latestDesktop.output)
         const screenRequest = {
-          session_id: sid, observation_digest: desktopHeader.observation_digest,
+          session_id: sid, observation_digest: latestHeader.observation_digest,
           actions: [screenAction], return_observe: "none" as const,
         }
         const windowAction = { kind: "set_value", pid: 4001, window_id: 101, element_token: "el_editor", value: "next" } as const
         await expect(service.act(owner, { ...screenRequest, actions: [screenAction, windowAction] }))
           .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
-        await expect(service.act(owner, { ...screenRequest, actions: [windowAction], snapshot_id: desktopHeader.snapshot_id }))
+        await expect(service.act(owner, { ...screenRequest, actions: [windowAction], snapshot_id: latestHeader.snapshot_id }))
           .rejects.toMatchObject({ code: "STALE_OBSERVATION" })
         await service.observe(owner, {
           session_id: sid, mode: "window", pid: 4001, window_id: 101, include_screenshot: false, diff: false,

@@ -7,6 +7,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { SessionEventLog } from "@/session/event-log"
 import { builtinGuidance } from "@/skill/builtin-guidance"
 import { withKeyedLock } from "@/util/lock"
+import { windowKey, withPhysicalDesktop } from "./desktop-coordination"
 import {
   ComputerActParamsSchema,
   ComputerDiscoverParamsSchema,
@@ -49,6 +50,7 @@ export interface ComputerOwnershipStatus {
 }
 
 interface WindowObservation {
+  version: string
   kind: "window"
   snapshotId: string
   target: NonNullable<ComputerOwnershipStatus["activeTarget"]>
@@ -82,6 +84,7 @@ function bindWindowAction(action: ComputerAction, index: number, observation: Wi
 }
 
 interface DesktopObservationRecord {
+  version: string
   kind: "desktop"
   snapshotId: string
   observationDigest: string
@@ -116,12 +119,7 @@ export interface ComputerToolResult {
   }>
 }
 
-const desktopLock = new Map<string, Promise<unknown>>()
 let snapshotSeq = 0
-
-function windowKey(pid: number, windowId: number): string {
-  return `${pid}:${windowId}`
-}
 
 async function resolveComputerConfig(override?: Config.Info): Promise<ComputerUseConfig> {
   const cfg = override ?? (await Config.get().catch(() => ({}) as Config.Info))
@@ -486,7 +484,7 @@ export class ComputerUseService {
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
 
-    return this.run(ownerSessionID, control, (_, signal) => withKeyedLock(desktopLock, "physical-desktop", async () => {
+    return this.run(ownerSessionID, control, (_, signal) => withPhysicalDesktop(signal, async (versions) => {
       if (params.mode === "desktop") {
         if (!entry.desktopUnlocked) {
           throw new ComputerUseError(
@@ -512,8 +510,11 @@ export class ComputerUseService {
           .update("\0")
           .update(stored.sha)
           .digest("hex")
+        const version = await versions.observe("desktop")
+        signal.throwIfAborted()
         entry.observation = {
           kind: "desktop",
+          version,
           snapshotId,
           observationDigest: digest,
           displayId: desktop.display_id,
@@ -579,7 +580,7 @@ export class ComputerUseService {
           window_id: params.window_id,
           width: stored.width,
           height: stored.height,
-          from_zoom_hint: "Pass from_zoom: true to computer_act click/type_text to translate zoom coordinates.",
+          from_zoom_hint: "Pass from_zoom: true to click, double_click or right_click to translate zoom coordinates.",
           screenshot: { attachmentUrl: stored.url, sha: stored.sha },
         }
         return {
@@ -627,10 +628,12 @@ export class ComputerUseService {
       const stored = state.screenshotBase64
         ? await persistPng(state.screenshotBase64, `computer-win-${params.pid}`)
         : undefined
+      const version = await versions.observe(key)
       signal.throwIfAborted()
       entry.windowTrees.set(key, state.tree_markdown)
       entry.observation = {
         kind: "window",
+        version,
         snapshotId,
         target: { pid: params.pid, windowId: params.window_id, appName, title },
         elements: state.elements,
@@ -668,7 +671,7 @@ export class ComputerUseService {
           : {}),
         metadata: { computer: { ...this.toStatus(entry), snapshotId, occlusion } },
       }
-    }, undefined, signal), entry.sessionId)
+    }), entry.sessionId)
   }
 
   async act(
@@ -683,7 +686,7 @@ export class ComputerUseService {
     const config = await resolveComputerConfig(options?.config)
     this.assertEnabled(config)
 
-    return this.run(ownerSessionID, control, (_, signal) => withKeyedLock(desktopLock, "physical-desktop", async () => {
+    return this.run(ownerSessionID, control, (_, signal) => withPhysicalDesktop(signal, async (versions) => {
       const isDesktop = (action: ComputerAction) => "scope" in action && action.scope === "desktop"
       const hasDesktopAction = params.actions.some(isDesktop)
       const hasWindowAction = params.actions.some((action) => action.kind !== "launch_app" && !isDesktop(action))
@@ -744,8 +747,14 @@ export class ComputerUseService {
         actions = params.actions.map((action, index) => bindWindowAction(action, index, observation))
       }
 
+      const targetKey = target ? windowKey(target.pid, target.windowId) : undefined
+      if ((targetKey || hasDesktopAction) && observation && !versions.current(targetKey ?? "desktop", observation.version)) {
+        this.invalidateObservations(entry)
+        throw new ComputerUseError("STALE_OBSERVATION", "Another operation changed this target. Observe again before acting.")
+      }
+
       // Enforce Self-Control Prevention + Sensitive App Denylist across ALL actions in the group BEFORE execution
-      const rawWindows = await this.backend.listWindows()
+      const rawWindows = await this.backend.listWindows({ onScreenOnly: false })
       signal.throwIfAborted()
       const discovered: DiscoveredWindow[] = rawWindows.map((w) => ({
         ...w,
@@ -781,6 +790,13 @@ export class ComputerUseService {
 
       // Only a successful readback can issue a new handle. Keep the old
       // tree for a diff, but never reuse its controls after dispatch.
+      await versions.dispatch({
+        windows: rawWindows,
+        desktop: hasDesktopAction,
+        target: targetKey,
+        closingPid: actions.some((action) => action.kind === "close_app") ? target?.pid : undefined,
+      })
+      signal.throwIfAborted()
       entry.observation = undefined
       for (const [index, action] of actions.entries()) {
         if (signal.aborted) {
@@ -834,10 +850,12 @@ export class ComputerUseService {
           const stored = postState.screenshotBase64
             ? await persistPng(postState.screenshotBase64, `computer-act-${target.pid}`)
             : undefined
+          const version = await versions.observe(key)
           signal.throwIfAborted()
           entry.windowTrees.set(key, postState.tree_markdown)
           entry.observation = {
             kind: "window",
+            version,
             snapshotId: nextSnapshotId,
             target: { ...target, appName: postState.app_name || target.appName, title: postState.title || target.title },
             elements: postState.elements,
@@ -902,7 +920,7 @@ export class ComputerUseService {
           },
         },
       }
-    }, undefined, signal), entry.sessionId)
+    }), entry.sessionId)
   }
 
   private resolveEntry(sessionOrOwnerID: string, computerID?: string): ComputerSessionEntry {

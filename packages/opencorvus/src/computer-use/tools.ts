@@ -50,7 +50,7 @@ export const ComputerActTool = Tool.define<typeof ComputerActParamsSchema, Recor
   "computer_act",
   async (initCtx) => ({
     description:
-      "Execute an ordered batch of desktop actions (`click`, `double_click`, `right_click`, `set_value`, `type_text`, `press_key`, `hotkey`, `scroll`, `drag`, `bring_to_front`, `launch_app`, `close_app`). Prefer Tier-1 window `element_token` with `delivery_mode: 'background'` to avoid stealing focus; enforces stale-state, self-control, and sensitive-app guards.",
+      "Execute an ordered batch of desktop actions (`click`, `double_click`, `right_click`, `set_value`, `type_text`, `press_key`, `hotkey`, `scroll`, `drag`, `bring_to_front`, `launch_app`, `close_app`). Prefer observed window controls and background delivery where supported. For set_value pass pid, the observed control and value directly. On STALE_OBSERVATION, observe again and check the new state before acting.",
     parameters: ComputerActParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

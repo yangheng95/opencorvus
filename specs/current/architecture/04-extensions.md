@@ -1354,7 +1354,8 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
   - `computer_session`（`attach` 默认 `capture_scope: "auto"` 窗口优先模式 / `status` / `health` / `escalate_desktop` 显式升级全桌面 / `destroy`）
   - `computer_discover`（只读零弹窗列出窗口 `list_windows`、应用 `list_apps`、桌面无障碍概览 `desktop_tree`，并标注自控与敏感应用拦截原因）
   - `computer_observe`（`mode: "window"` 基于 Windows UIA / macOS AX / Linux AT-SPI2 返回结构化控件树、`element_token`、Z-Order 遮挡报告与增量 AX Diff；`mode: "zoom"` 返回原生分辨率局部放大图；`mode: "desktop"` 需先经 `escalate_desktop`）
-  - `computer_act`（有序批处理动作组，默认通过 `element_token` + `delivery_mode: "background"` 非抢占执行，支持 `snapshot_id` / `observation_digest` 过期校验 `STALE_OBSERVATION`、物理桌面锁串行化与执行后自动回传增量观测）
+  - `computer_act`（有序批处理动作组，优先用控件及受支持的后台投递，`set_value` 直接接受进程号、控件和值。支持 `snapshot_id` / `observation_digest` 过期校验 `STALE_OBSERVATION`、物理桌面锁串行化与执行后自动回传增量观测）
+  - 同一运行根的各服务进程共用桌面锁，覆盖观察、动作组及回读。缓存只记目标编号和随机版本。动作派发前使桌面及目标窗口的早先观察失效，关闭应用涉及同进程所有窗口，桌面动作涉及全部窗口。版本不符或丢失时先重新观察。该协调范围限于经这些服务派发的输入，不能推断外部应用或人工操作。
 - **宿主机安全防线与 DPI 契约**：
   - **防自控保护（Self-Control Prevention）**：硬性禁止 Computer Use 观察或操控 OpenCorvus 自身进程 PID、窗口及审批弹窗（含全桌面坐标命中检测），违反即返回 `COMPUTER_SELF_CONTROL_FORBIDDEN`。
   - **敏感应用拒绝名单**：默认拦截密码管理器、系统认证/UAC 等敏感应用（`config.computer.app_denylist` / `app_allowlist`），返回 `COMPUTER_SENSITIVE_APP_DENIED`。
