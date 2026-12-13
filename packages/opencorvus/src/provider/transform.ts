@@ -357,17 +357,22 @@ export namespace ProviderTransform {
     return undefined
   }
 
-  function relocateVolatileSystemToTail(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
+  function relocateVolatileSystemToTail(
+    msgs: ModelMessage[],
+    model: ProviderModel,
+  ): { messages: ModelMessage[]; foldedVolatileTailMessage?: ModelMessage } {
     let leadingSystemCount = 0
     while (leadingSystemCount < msgs.length && msgs[leadingSystemCount]?.role === "system") {
       leadingSystemCount++
     }
-    if (leadingSystemCount < 2 || leadingSystemCount >= msgs.length) return msgs
+    if (leadingSystemCount < 2 || leadingSystemCount >= msgs.length) return { messages: msgs }
     const conversation = msgs.slice(leadingSystemCount)
     const lastConversation = conversation[conversation.length - 1]
-    if (!lastConversation || (lastConversation.role !== "user" && lastConversation.role !== "tool")) return msgs
+    if (!lastConversation || (lastConversation.role !== "user" && lastConversation.role !== "tool")) {
+      return { messages: msgs }
+    }
     if (supportsTrailingSystemMessage(model)) {
-      return [msgs[0]!, ...conversation, ...msgs.slice(1, leadingSystemCount)]
+      return { messages: [msgs[0]!, ...conversation, ...msgs.slice(1, leadingSystemCount)] }
     }
     // Providers that reject non-leading `role: "system"` messages (DeepSeek,
     // Google Gemini, Amazon Bedrock, OpenRouter, custom Anthropic proxies, and
@@ -382,25 +387,34 @@ export namespace ProviderTransform {
       .filter(Boolean)
       .join("\n\n")
     if (!volatileText) {
-      return [msgs[0]!, ...conversation]
+      return { messages: [msgs[0]!, ...conversation] }
     }
     const foldedTail = foldVolatileSystemIntoTailMessage(lastConversation, volatileText)
-    if (!foldedTail) return msgs
-    return [msgs[0]!, ...conversation.slice(0, -1), foldedTail]
+    if (!foldedTail) return { messages: msgs }
+    return {
+      messages: [msgs[0]!, ...conversation.slice(0, -1), foldedTail],
+      foldedVolatileTailMessage: foldedTail,
+    }
   }
 
-  function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
+  function applyCaching(
+    msgs: ModelMessage[],
+    model: ProviderModel,
+    foldedVolatileTailMessage?: ModelMessage,
+  ): ModelMessage[] {
     // Anthropic allows up to 4 cache_control breakpoints per request. Layout:
     //   1. leadingSystem[0]  — session-stable prompt header at 1h TTL
     //   2. leadingSystem[-1] — only when volatile system blocks stay leading
     //                          (providers that reject mid-conversation system
     //                          messages such as Bedrock or custom proxies),
     //                          anchored at 5m TTL. When volatile system blocks
-    //                          are relocated to the request tail, skip caching
-    //                          the mutating tail so conversation[-1] anchors
-    //                          the full append-only prefix for the next turn.
-    //   3. conversation[-2]  — second-to-last non-system message at 5m
-    //   4. conversation[-1]  — last non-system message at 5m
+    //                          are relocated to the request tail (either as a
+    //                          trailing system message or folded into the tail
+    //                          conversation message), skip caching that mutating
+    //                          tail so conversation breakpoints anchor strictly
+    //                          on immutable append-only history for the next turn.
+    //   3. immutableConversation[-2] — second-to-last immutable message at 5m
+    //   4. immutableConversation[-1] — last immutable message at 5m
     let leadingSystemCount = 0
     while (leadingSystemCount < msgs.length && msgs[leadingSystemCount]?.role === "system") {
       leadingSystemCount++
@@ -412,7 +426,9 @@ export namespace ProviderTransform {
       ...(stableSystem ? [stableSystem] : []),
       ...(leadingVolatileSystem ? [leadingVolatileSystem] : []),
     ]
-    const final = msgs.filter((msg) => msg.role !== "system").slice(-2)
+    const final = msgs
+      .filter((msg) => msg.role !== "system" && msg !== foldedVolatileTailMessage)
+      .slice(-2)
 
     const systemOptions = {
       anthropic: {
@@ -630,7 +646,8 @@ export namespace ProviderTransform {
     msgs = unsupportedParts(msgs, model)
     msgs = await inlineLocalAttachments(msgs)
     msgs = normalizeMessages(msgs, model)
-    msgs = relocateVolatileSystemToTail(msgs, model)
+    const relocated = relocateVolatileSystemToTail(msgs, model)
+    msgs = relocated.messages
     if (
       (model.providerID === "anthropic" ||
         model.api.id.includes("anthropic") ||
@@ -640,7 +657,7 @@ export namespace ProviderTransform {
         model.api.npm === "@ai-sdk/anthropic") &&
       model.api.npm !== "@ai-sdk/gateway"
     ) {
-      msgs = applyCaching(msgs, model)
+      msgs = applyCaching(msgs, model, relocated.foldedVolatileTailMessage)
     }
 
     // Remap providerOptions keys from stored providerID to expected SDK key

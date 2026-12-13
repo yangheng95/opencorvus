@@ -35,7 +35,6 @@ import { EffectiveConfig } from "@/config/effective"
 import { InstructionPrompt } from "./instruction"
 import { Plugin } from "../plugin"
 import { DeclarativeHooks, type StopHookControlOutput } from "@/hooks"
-import { projectWireToolsForStream } from "@/runtime/tool-pipeline"
 import { assembleRequestSystemPrompt, captureSessionUsageHook } from "./prompt-assembler"
 import { Env } from "../env"
 import { NamedError } from "@opencorvus-ai/util/error"
@@ -1223,13 +1222,30 @@ export namespace SessionLoop {
                 initialSystemLabels.push(block.label)
               }
 
+              // Assemble the complete request system prompt BEFORE observation
+              // micro-compaction so `systemTokens` includes the core provider/role
+              // system prompt, capability guidance, and response language rather
+              // than omitting 4k-10k+ tokens of static prefix overhead.
+              cachedCapabilitySurface = capabilitySurface
+              cachedAssembledSystem = await assembleRequestSystemPrompt({
+                agentID,
+                agent,
+                model: input.model,
+                system: initialSystem,
+                systemLabels: initialSystemLabels,
+                user: stepInput.lastUser,
+                sessionID: stepInput.sessionID,
+                runtimeSystemMode,
+                capabilitySurface,
+              })
+
               const microCompacted = SessionObservationMicroCompactor.applyToMessages({
                 sessionID: stepInput.sessionID,
                 messages: turnMessages,
                 model: input.model,
                 config,
                 systemTokens:
-                  Token.estimate(initialSystem.join("\n")) + RequestBudget.estimateToolPayload(tools).tokensEst,
+                  Token.estimate(cachedAssembledSystem.join("\n")) + RequestBudget.estimateToolPayload(tools).tokensEst,
                 promptGeneration: assistantMessage.id,
               })
 
@@ -1240,26 +1256,6 @@ export namespace SessionLoop {
                 msgs: microCompacted.messages,
                 model: input.model,
               })
-              cachedCapabilitySurface = capabilitySurface
-              cachedAssembledSystem = await assembleRequestSystemPrompt({
-                agentID,
-                agent,
-                model: input.model,
-                system,
-                systemLabels,
-                user: stepInput.lastUser,
-                sessionID: stepInput.sessionID,
-                runtimeSystemMode,
-                capabilitySurface,
-              })
-              if (cachedAssembledSystem[0]?.trim()) {
-                SystemPrompt.recordActivePrefix(stepInput.sessionID, {
-                  providerID: input.model.providerID,
-                  modelID: input.model.id,
-                  system0: cachedAssembledSystem[0],
-                  tools: projectWireToolsForStream(tools),
-                })
-              }
               return {
                 system,
                 systemLabels,

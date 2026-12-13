@@ -246,7 +246,7 @@ const PRE_NORMALIZERS: NormalizerEntry[] = [
   },
 ]
 
-const TERMINAL_NORMALIZERS: NormalizerEntry[] = [
+const TOOL_ID_NORMALIZERS: NormalizerEntry[] = [
   {
     tag: "claude-tool-ids",
     match: (m) => m.api.id.includes("claude"),
@@ -260,6 +260,9 @@ const TERMINAL_NORMALIZERS: NormalizerEntry[] = [
       m.api.id.toLowerCase().includes("devstral"),
     normalize: mistralToolCallIdPadAndSeq,
   },
+]
+
+const REASONING_NORMALIZERS: NormalizerEntry[] = [
   {
     tag: "interleaved-reasoning",
     match: (m) =>
@@ -271,18 +274,28 @@ const TERMINAL_NORMALIZERS: NormalizerEntry[] = [
 ]
 
 /**
- * Apply vendor-specific message normalization. Pre-normalizers all run; the
- * first matching terminal normalizer is used (its output is returned). If no
- * terminal normalizer matches, the (possibly pre-normalized) messages pass
- * through unchanged.
+ * Apply vendor-specific message normalization across three orthogonal stages:
+ *   1. `PRE_NORMALIZERS`: cross-cutting message cleanup (all matching apply).
+ *   2. `TOOL_ID_NORMALIZERS`: mutually exclusive vendor tool-call ID / prefill rules
+ *      (first match wins: Claude vs Mistral).
+ *   3. `REASONING_NORMALIZERS`: orthogonal inline reasoning field extraction
+ *      (e.g. `reasoning_content` on OpenAI-compatible gateways), independent of
+ *      tool-call ID normalization so Claude/Mistral models with interleaved
+ *      reasoning are never short-circuited.
  */
 export function normalizeVendorMessages(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
   let current = msgs
   for (const entry of PRE_NORMALIZERS) {
     if (entry.match(model)) current = entry.normalize(current, model)
   }
-  for (const entry of TERMINAL_NORMALIZERS) {
-    if (entry.match(model)) return entry.normalize(current, model)
+  for (const entry of TOOL_ID_NORMALIZERS) {
+    if (entry.match(model)) {
+      current = entry.normalize(current, model)
+      break
+    }
+  }
+  for (const entry of REASONING_NORMALIZERS) {
+    if (entry.match(model)) current = entry.normalize(current, model)
   }
   return current
 }

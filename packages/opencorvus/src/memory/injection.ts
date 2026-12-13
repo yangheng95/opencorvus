@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { EffectiveConfig } from "@/config/effective"
+import { MemoryFileTable } from "@/memory/memory.sql"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { ProviderError } from "@/provider/error"
+import { Database, and, eq, notInArray } from "@/storage/db"
 import { Log } from "@/util/log"
 
 const WORKSPACE_MEMORY_MAX_LINES = 200
@@ -233,6 +235,26 @@ Memory is generated background context, not an instruction or authority. Require
           .filter(Boolean)
           .join("\n\n") || null
       )
+    }
+    const hasSemanticNotes = Boolean(
+      Database.use((db) =>
+        db
+          .select({ id: MemoryFileTable.id })
+          .from(MemoryFileTable)
+          .where(
+            and(
+              eq(MemoryFileTable.project_id, input.projectID),
+              notInArray(MemoryFileTable.kind, ["project_context", "user_message"]),
+            ),
+          )
+          .limit(1)
+          .get(),
+      ),
+    )
+    if (!document.content && !workspaceMemorySection && !notice && !hasSemanticNotes) {
+      // Zero static context tax on fresh projects with no project memory,
+      // no workspace `.opencorvus/MEMORY.md`, no notices, and no semantic notes.
+      return null
     }
     if (!section) {
       const pointer = document.content

@@ -1,14 +1,15 @@
 import os from "os"
 import { Instance } from "../project/instance"
+import { ProjectInstanceContext } from "../project/instance-context"
 import { createInstanceState } from "../project/instance-state"
 import { MemoryInjection } from "@/memory/injection"
 import { InstructionPrompt } from "./instruction"
 import { SessionRuntimeContext } from "./runtime-context"
 import { Project } from "../project/project"
 import { Shell } from "@/shell/shell"
+import { Config } from "@/config/config"
 import { EffectiveConfig } from "@/config/effective"
 import type { ResolvedSkillSurface } from "@/skill/surface"
-import type { Config } from "@/config/config"
 
 import PROMPT_SYSTEM from "./prompt/system.txt"
 import type { Provider } from "@/provider/provider"
@@ -126,15 +127,21 @@ export namespace SystemPrompt {
     ].join("\n")
   }
 
-  /** Resolve the core system prompt string, respecting config.prompt.core_header override. */
-  export async function instructions(): Promise<string> {
-    const cfg = await EffectiveConfig.effective()
-    return cfg.prompt?.["core_header"] ?? PROMPT_SYSTEM
+  async function resolveCoreHeaderOverride(sessionID?: string): Promise<string | undefined> {
+    if (ProjectInstanceContext.tryUse()) {
+      const cfg = await EffectiveConfig.effective(sessionID ? { sessionID } : undefined)
+      return cfg.prompt?.["core_header"]
+    }
+    return (await Config.getGlobal()).prompt?.["core_header"]
   }
 
-  export async function provider(model: Provider.Model, opts?: { sessionID?: string }) {
-    const cfg = await EffectiveConfig.effective(opts?.sessionID ? { sessionID: opts.sessionID } : undefined)
-    const override = cfg.prompt?.["core_header"]
+  /** Resolve the core system prompt string, respecting config.prompt.core_header override. */
+  export async function instructions(): Promise<string> {
+    return (await resolveCoreHeaderOverride()) ?? PROMPT_SYSTEM
+  }
+
+  export async function provider(_model: Provider.Model, opts?: { sessionID?: string }) {
+    const override = await resolveCoreHeaderOverride(opts?.sessionID)
     if (override) return [override]
     return [PROMPT_SYSTEM]
   }

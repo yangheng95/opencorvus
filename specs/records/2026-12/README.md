@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 第二轮根因治理（微压缩全量系统预算、正交推理归一化、易变尾缓存断点、插件后前缀真值、空记忆零上下文税、异步回环停机栅栏）与第三轮深度审计方案](2026-12-14-harness-round2-kv-cache-budget-and-lifecycle-fixes.md)
+
 - [Harness 逻辑一致性治理、减法收敛与第二轮深度审计方案](2026-12-14-harness-logic-coherence-and-subtraction.md)
 
 - [移除早期 2026-09 概念验证论文并将自述系统论文定位为系统介绍方案](2026-12-14-retire-poc-paper-and-reframe-systems-overview.md)

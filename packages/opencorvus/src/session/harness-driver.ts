@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
+import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import {
   createHarnessEventStream,
   HarnessOpSchema,
@@ -25,7 +26,7 @@ import { SessionInbox } from "./inbox"
 import { SessionInboxRunner } from "./inbox-runner"
 import type { Message } from "./message"
 import { SessionPrompt } from "./prompt"
-import { createExecutionCancellationOrigin } from "./prompt/cancellation"
+import { createExecutionCancellationOrigin, isExecutionCancellationError } from "./prompt/cancellation"
 import {
   assertOwnedChildSession,
   cancelManagedSubagent,
@@ -112,20 +113,64 @@ export namespace SessionHarnessDriver {
                 },
                 options?.signal ? { signal: options.signal } : undefined,
               )
+              const reservation = RuntimeExecutionSettlement.reserve(
+                "session_wake_loop",
+                `harness-user-turn:${sessionID}`,
+              )
+              let promptOwner: AbortSignal | undefined
+              reservation.onCancel((reason) => {
+                if (!promptOwner) return
+                try {
+                  SessionPrompt.cancelOwned(sessionID, session.directory, promptOwner, {
+                    origin: isExecutionCancellationError(reason)
+                      ? reason.origin
+                      : createExecutionCancellationOrigin({
+                          actor: "runtime",
+                          source: "process.shutdown",
+                          surface: "harness-user-turn",
+                          reason: reason instanceof Error ? reason.message : String(reason),
+                          targetSessionID: sessionID,
+                        }),
+                  })
+                } catch (error) {
+                  log.warn("async harness user_turn cancellation failed", {
+                    sessionID,
+                    error: error instanceof Error ? error.message : String(error),
+                  })
+                }
+              })
+              const turnSignal = options?.signal
+                ? AbortSignal.any([options.signal, reservation.signal])
+                : reservation.signal
+
               activeAsyncUserTurns.set(sessionID, (activeAsyncUserTurns.get(sessionID) ?? 0) + 1)
               notifyAsyncTurnWake(sessionID)
-              void SessionContext.provide(session, () =>
+              const turnRun = SessionContext.provide(session, () =>
                 provideInitializedProjectExecution({
                   directory: session.directory,
-                  signal: options?.signal,
+                  signal: turnSignal,
                   fn: () =>
-                    SessionPrompt.loop({
+                    SessionPrompt.withPromptOwnerCapture(
                       sessionID,
-                      reply_to_message_id: persisted.info.id,
-                    }),
+                      (owner) => {
+                        promptOwner = owner
+                      },
+                      () =>
+                        SessionPrompt.loop({
+                          sessionID,
+                          reply_to_message_id: persisted.info.id,
+                        }),
+                    ),
                 }),
               )
                 .catch((error) => {
+                  if (isExecutionCancellationError(error) || isExecutionCancellationError(reservation.signal.reason)) {
+                    log.info("async harness user_turn cancelled", {
+                      sessionID,
+                      messageID: persisted.info.id,
+                    })
+                    return
+                  }
                   log.warn("async harness user_turn failed", {
                     sessionID,
                     messageID: persisted.info.id,
@@ -138,6 +183,7 @@ export namespace SessionHarnessDriver {
                   else activeAsyncUserTurns.set(sessionID, remaining)
                   notifyAsyncTurnWake(sessionID)
                 })
+              reservation.settleWith(turnRun)
               return {
                 submissionID,
                 sessionID,

@@ -22,7 +22,9 @@ import { Message } from "./message"
 import { SessionEvents } from "./events"
 import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
+import { projectWireToolsForStream } from "@/runtime/tool-pipeline"
 import { assembleRequestSystemPrompt, captureSessionUsageHook, composeSystemPrompt } from "./prompt-assembler"
+import { SystemPrompt } from "./system"
 import { Flag } from "@/flag/flag"
 import { CapabilityRules } from "@/capability/rules"
 import { toolSwitchAllows } from "@/tool/execution-surface"
@@ -220,6 +222,7 @@ export namespace LLM {
       { sessionID: input.sessionID, model: input.model },
       { system },
     )
+    const systemHeaderMutatedByPlugin = system[0] !== header
     // rejoin to maintain 2-part structure for caching if header unchanged
     if (system.length > 2 && system[0] === header) {
       const rest = system.slice(1)
@@ -228,6 +231,20 @@ export namespace LLM {
     }
 
     const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
+    // Record the exact post-plugin wire `system[0]` and tool table as the single
+    // authoritative prefix snapshot for Same-Prefix Continuation Compaction.
+    if (input.agentID !== "compaction" && system[0]?.trim()) {
+      try {
+        SystemPrompt.recordActivePrefix(input.sessionID, {
+          providerID: input.model.providerID,
+          modelID: input.model.id,
+          system0: system[0],
+          tools: projectWireToolsForStream(tools),
+        })
+      } catch {
+        // Standalone LLM calls outside an active Instance context have no session prefix store.
+      }
+    }
     const activeToolCount = Object.keys(tools).length
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
@@ -370,8 +387,14 @@ export namespace LLM {
               // here as the diagnostic view, and fingerprint the final joined string
               // separately so plugins/provider modes cannot create an invisible
               // physical divergence.
-              system: input.runtimeSystemMode === "complete" ? (input.diagnosticSystem ?? input.system) : system,
-              systemLabels: input.runtimeSystemMode === "complete" ? input.systemLabels : undefined,
+              system:
+                input.runtimeSystemMode === "complete" && !systemHeaderMutatedByPlugin
+                  ? (input.diagnosticSystem ?? input.system)
+                  : system,
+              systemLabels:
+                input.runtimeSystemMode === "complete" && !systemHeaderMutatedByPlugin
+                  ? input.systemLabels
+                  : undefined,
               physicalSystemText: systemText,
               messages: requestMessages,
               toolPayloads: toolPayloadTexts(tools),
