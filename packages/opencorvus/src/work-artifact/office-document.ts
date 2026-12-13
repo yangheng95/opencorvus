@@ -1334,6 +1334,21 @@ export const AuthorOfficeSpreadsheetInput = z
       })
     })
   })
+/** Compare the resolved source, leaving the caller's explicit formula spelling
+ * intact for execution, storage and native readback. Parsing owns a fresh plan. */
+export function spreadsheetAuthorComparisonInput(input: unknown) {
+  const plan = AuthorOfficeSpreadsheetInput.safeParse(input)
+  if (!plan.success) return
+  for (const sheet of plan.data.sheets) {
+    for (const row of sheet.rows) {
+      for (const cell of row) {
+        if (isAggregateCell(cell) && cell.formula.source_sheet === sheet.name) delete cell.formula.source_sheet
+      }
+    }
+  }
+  return plan.data
+}
+
 export const AuthorOfficeInput = z.discriminatedUnion("profile", [
   AuthorOfficeDocumentInput,
   AuthorOfficeSpreadsheetInput,

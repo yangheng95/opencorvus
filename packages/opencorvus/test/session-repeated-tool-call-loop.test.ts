@@ -28,6 +28,7 @@ import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { bindToolRepeatCallPolicy } from "@/tool/execution-mode"
 import { BashTool } from "@/tool/bash"
 import { ReadTool } from "@/tool/read"
+import { WorkArtifactAuthorTool } from "@/tool/work-artifact"
 import { Tool } from "@/tool/tool"
 import {
   LIVE_PROCESS_POLL_HARD_THRESHOLD,
@@ -54,6 +55,38 @@ afterEach(async () => {
 })
 
 describe("repeated Tool call runs across assistant turns", () => {
+  test("repeated workbook creation tracks same-sheet references across steps without changing the requested formula", async () => {
+    const author = await WorkArtifactAuthorTool.init()
+    const tool = bindToolRepeatCallPolicy({}, author.repeatCallPolicy!)
+    const run = SessionProcessor.createToolLoopState("workbook")
+    const plan = (source_sheet?: string, value = 12.3, width = 20) => ({
+      profile: "office.spreadsheet@1",
+      filename: "核价会审.xlsx",
+      sheets: [
+        {
+          name: "核价", columns: ["料号", "金额", "小计"], column_widths: [width, 18, 18],
+          rows: [["甲", value, { formula: {
+            function: "SUM", source_sheet, column: 2, start_row: 2, end_row: 3, where: { column: 1, equals: "甲" },
+          } }], ["甲", -2.1]],
+        },
+        { name: "其他", columns: ["料号", "金额"], rows: [["甲", 2], ["甲", 3]] },
+      ],
+    })
+    const explicit = plan("核价")
+    const calls = [explicit, explicit, plan(), explicit, explicit, explicit]
+    const observe = (args: unknown, index: number, input = "first") => evaluateRepeatedToolCall(
+      run, "work_artifact_author", args, index * 40_000, String(index), tool, input,
+    )
+    const decisions = calls.map((args, i) => observe(args, i))
+    expect(decisions.map((d) => d.count)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(decisions[3]).toMatchObject({ action: "soft_warn", message: expect.stringContaining("source.url") })
+    expect(explicit).toEqual(plan("核价"))
+    expect(observe(explicit, 6, "second")).toMatchObject({ action: "allow", count: 1 })
+    for (const [i, changed] of [plan("其他"), plan("核价"), plan(undefined, 22), plan(undefined, 22, 26)].entries()) {
+      expect(observe(changed, 7 + i, "second")).toMatchObject({ action: "allow", count: 1 })
+    }
+  })
+
   test("read follows changing files and directories until repeated results stall", async () => {
     await using project = await memoryProject("repeat-read")
     await Instance.provide({ directory: project.path, fn: async () => {
