@@ -8,6 +8,7 @@ import {
   type WindowBounds,
 } from "./protocol"
 import { prepareComputerHostDpi } from "./windows-dpi"
+import { windowZIndex } from "./window-order"
 
 export interface RawWindowRecord {
   window_id: number
@@ -15,7 +16,7 @@ export interface RawWindowRecord {
   app_name: string
   title: string
   bounds: WindowBounds
-  z_index: number
+  z_index: number | null
   is_on_screen: boolean
   minimized: boolean
 }
@@ -303,7 +304,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
         : []
     return rawList
       .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
-      .map((entry, idx) => {
+      .map((entry) => {
         const bounds = (entry.bounds && typeof entry.bounds === "object"
           ? entry.bounds
           : { x: 0, y: 0, width: 0, height: 0 }) as Record<string, unknown>
@@ -318,7 +319,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
             width: Number(bounds.width ?? 0),
             height: Number(bounds.height ?? 0),
           },
-          z_index: Number(entry.z_index ?? idx),
+          z_index: windowZIndex(entry.z_index),
           is_on_screen: entry.is_on_screen !== false,
           minimized: Boolean(entry.minimized),
         }

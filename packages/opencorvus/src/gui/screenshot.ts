@@ -1,4 +1,5 @@
 import { Buffer } from "node:buffer"
+import { frontmostCandidates, windowZIndex } from "../computer-use/window-order"
 import { requireRuntimePackage } from "@/runtime/package-require"
 import { Instance } from "@/project/instance"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -12,7 +13,7 @@ export interface GuiScreenshotWindow {
   appName: string
   width: number
   height: number
-  zIndex: number
+  zIndex: number | null
   focused: boolean
   minimized: boolean
   onScreen: boolean
@@ -58,12 +59,16 @@ export function selectScreenshotWindow(
   windows: readonly GuiScreenshotWindow[],
   match?: string,
 ): GuiScreenshotWindow | undefined {
-  return windows
+  const matches = windows
     .filter(visible)
     .map((win) => ({ win, score: score(win, match) }))
     .filter((item) => item.score >= 0)
-    .sort((a, b) => b.score - a.score || b.win.zIndex - a.win.zIndex)
-    .map((item) => item.win)[0]
+  const best = Math.max(...matches.map((item) => item.score))
+  const candidates = frontmostCandidates(matches.filter((item) => item.score === best), (item) => item.win.zIndex)
+  if (candidates.length > 1) {
+    throw new Error("Multiple windows match and their stacking order is unknown. Specify a unique window title.")
+  }
+  return candidates[0]?.win
 }
 
 function parseStructured(structuredJson?: string): Record<string, unknown> {
@@ -81,7 +86,7 @@ function parseStructured(structuredJson?: string): Record<string, unknown> {
 function normalizeWindows(rawList: unknown[]): GuiScreenshotWindow[] {
   return rawList
     .filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === "object")
-    .map((entry, idx) => {
+    .map((entry) => {
       const bounds =
         entry.bounds && typeof entry.bounds === "object"
           ? (entry.bounds as Record<string, unknown>)
@@ -93,7 +98,7 @@ function normalizeWindows(rawList: unknown[]): GuiScreenshotWindow[] {
         appName: text(entry.app_name ?? entry.appName),
         width: Number(bounds.width ?? entry.width ?? 0),
         height: Number(bounds.height ?? entry.height ?? 0),
-        zIndex: Number(entry.z_index ?? idx),
+        zIndex: windowZIndex(entry.z_index),
         focused: Boolean(entry.is_focused ?? entry.focused),
         minimized: Boolean(entry.minimized),
         onScreen: entry.is_on_screen !== false,

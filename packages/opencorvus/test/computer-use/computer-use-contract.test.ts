@@ -29,6 +29,7 @@ import {
   type RawZoomResult,
 } from "../../src/computer-use/backend"
 import { ComputerUseService } from "../../src/computer-use/service"
+import { frontmostCandidates, windowZIndex } from "../../src/computer-use/window-order"
 import { permissionDescriptor } from "../../src/permission/invocation"
 import { builtInToolProviderState } from "../../src/tool/global-tools"
 import { Config } from "../../src/config/config"
@@ -755,9 +756,9 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
         pid: process.pid,
         app_name: "OpenCorvus",
         title: "OpenCorvus Overlay",
-        kind: "desktop",
+        window_kind: "desktop",
         bounds: { x: 100, y: 100, width: 400, height: 300 },
-        z_index: 0,
+        z_index: 2,
         is_on_screen: true,
         minimized: false,
       },
@@ -766,7 +767,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
         pid: 4001,
         app_name: "Notepad",
         title: "Notes",
-        kind: "desktop",
+        window_kind: "desktop",
         bounds: { x: 0, y: 0, width: 1200, height: 800 },
         z_index: 1,
         is_on_screen: true,
@@ -774,6 +775,11 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       },
     ]
 
+    const order = (w: DiscoveredWindow) => w.z_index
+    expect(frontmostCandidates(windows, order).map((w) => w.window_id)).toEqual([1])
+    const mixed = [{ ...windows[0]!, z_index: null }, windows[1]!]
+    expect(frontmostCandidates(mixed, order).map((w) => w.window_id)).toEqual([1, 2])
+    expect(() => assertDesktopPointAllowed({ x: 150, y: 150 }, mixed, config)).toThrow(ComputerUseError)
     expect(() => assertDesktopPointAllowed({ x: 150, y: 150 }, windows, config)).toThrow(ComputerUseError)
     expect(evaluateWindowPolicy({ pid: 4001, appName: "Notepad", title: "Notes" }, config)).toEqual({ allowed: true })
   })
@@ -784,9 +790,9 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       pid: 4001,
       app_name: "Notepad",
       title: "Notes",
-      kind: "desktop",
+      window_kind: "desktop",
       bounds: { x: 0, y: 0, width: 200, height: 200 },
-      z_index: 2,
+      z_index: 0,
       is_on_screen: true,
       minimized: false,
     }
@@ -795,7 +801,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       pid: 4002,
       app_name: "Calc",
       title: "Calc",
-      kind: "desktop",
+      window_kind: "desktop",
       bounds: { x: 0, y: 0, width: 100, height: 200 },
       z_index: 1,
       is_on_screen: true,
@@ -805,9 +811,22 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
       ...partialCover,
       window_id: 12,
       bounds: { x: 0, y: 0, width: 200, height: 200 },
-      z_index: 0,
+      z_index: 3,
     }
 
+    expect([null, 0, 16, undefined].map(windowZIndex)).toEqual([null, 0, 16, null])
+    expect(computeWindowOcclusion(undefined, [partialCover])).toEqual({
+      state: "unknown", covered_ratio: null, covering_windows: [],
+    })
+    expect(computeWindowOcclusion(target, [{ ...partialCover, z_index: null }])).toMatchObject({
+      state: "unknown", covered_ratio: null,
+    })
+    expect(computeWindowOcclusion({ ...target, z_index: null }, [partialCover])).toMatchObject({
+      state: "unknown", covered_ratio: null,
+    })
+    expect(computeWindowOcclusion(target, [{ ...partialCover, z_index: null,
+      bounds: { x: 200, y: 0, width: 40, height: 20 } }])).toMatchObject({ state: "clear", covered_ratio: 0 })
+    expect(computeWindowOcclusion(fullCover, [target, fullCover])).toMatchObject({ state: "clear", covered_ratio: 0 })
     expect(computeWindowOcclusion(target, [target])).toMatchObject({ state: "clear", covered_ratio: 0 })
     expect(computeWindowOcclusion(target, [target, partialCover])).toMatchObject({ state: "partial", covered_ratio: 0.5 })
     const overlapping = { ...partialCover, window_id: 13, bounds: { x: 50, y: -50, width: 100, height: 200 } }

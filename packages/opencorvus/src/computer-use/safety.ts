@@ -4,6 +4,7 @@ import {
   type DiscoveredWindow,
   type WindowBounds,
 } from "./protocol"
+import { frontmostCandidates } from "./window-order"
 
 const BROWSER_APP_PATTERNS = [
   /\bchrome\b/i,
@@ -122,19 +123,17 @@ export function assertDesktopPointAllowed(
   config: ComputerUseConfig,
   selfPids?: ReadonlySet<number>,
 ): void {
-  const visible = windows
-    .filter((w) => w.is_on_screen && !w.minimized && w.bounds.width > 0 && w.bounds.height > 0)
-    .sort((a, b) => a.z_index - b.z_index)
-
-  const hit = visible.find(
+  const hits = windows.filter(
     (w) =>
+      w.is_on_screen && !w.minimized &&
       point.x >= w.bounds.x &&
       point.x < w.bounds.x + w.bounds.width &&
       point.y >= w.bounds.y &&
       point.y < w.bounds.y + w.bounds.height,
   )
-  if (!hit) return
-  assertWindowAllowed({ pid: hit.pid, appName: hit.app_name, title: hit.title }, config, selfPids)
+  for (const hit of frontmostCandidates(hits, (w) => w.z_index)) {
+    assertWindowAllowed({ pid: hit.pid, appName: hit.app_name, title: hit.title }, config, selfPids)
+  }
 }
 
 interface ClippedArea {
@@ -173,39 +172,46 @@ function coveredArea(rectangles: ClippedArea[]): number {
 }
 
 export interface WindowOcclusionReport {
-  state: "clear" | "partial" | "occluded"
-  covered_ratio: number
+  state: "clear" | "partial" | "occluded" | "unknown"
+  covered_ratio: number | null
   covering_windows: Array<{ window_id: number; pid: number; app_name: string; title: string; z_index: number }>
 }
 
 export function computeWindowOcclusion(
-  target: Pick<DiscoveredWindow, "window_id" | "bounds" | "z_index" | "minimized" | "is_on_screen">,
+  target: DiscoveredWindow | undefined,
   allWindows: readonly DiscoveredWindow[],
 ): WindowOcclusionReport {
+  if (!target) return { state: "unknown", covered_ratio: null, covering_windows: [] }
   if (target.minimized || !target.is_on_screen) {
     return { state: "occluded", covered_ratio: 1, covering_windows: [] }
   }
-  const targetArea = Math.max(1, target.bounds.width * target.bounds.height)
+  const targetArea = target.bounds.width * target.bounds.height
+  if (targetArea <= 0) return { state: "unknown", covered_ratio: null, covering_windows: [] }
+  let uncertain = false
   const covering: WindowOcclusionReport["covering_windows"] = []
   const rectangles: ClippedArea[] = []
 
   for (const candidate of allWindows) {
-    if (candidate.window_id === target.window_id) continue
+    if (candidate.pid === target.pid && candidate.window_id === target.window_id) continue
     if (candidate.minimized || !candidate.is_on_screen) continue
-    if (candidate.z_index >= target.z_index) continue
     const overlap = intersection(target.bounds, candidate.bounds)
-    if (overlap) {
-      rectangles.push(overlap)
-      covering.push({
-        window_id: candidate.window_id,
-        pid: candidate.pid,
-        app_name: candidate.app_name,
-        title: candidate.title,
-        z_index: candidate.z_index,
-      })
+    if (!overlap) continue
+    if (candidate.z_index === null || target.z_index === null || candidate.z_index === target.z_index) {
+      uncertain = true
+      continue
     }
+    if (candidate.z_index < target.z_index) continue
+    rectangles.push(overlap)
+    covering.push({
+      window_id: candidate.window_id,
+      pid: candidate.pid,
+      app_name: candidate.app_name,
+      title: candidate.title,
+      z_index: candidate.z_index,
+    })
   }
 
+  if (uncertain) return { state: "unknown", covered_ratio: null, covering_windows: covering }
   const ratio = Math.min(1, Number((coveredArea(rectangles) / targetArea).toFixed(3)))
   const state: WindowOcclusionReport["state"] = ratio >= 0.85 ? "occluded" : ratio > 0.05 ? "partial" : "clear"
   return { state, covered_ratio: ratio, covering_windows: covering }

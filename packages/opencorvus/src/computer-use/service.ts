@@ -612,9 +612,7 @@ export class ComputerUseService {
       assertWindowAllowed({ pid: params.pid, appName, title }, config)
       this.validateWindowObservation(entry, targetWindow, state)
 
-      const occlusion = targetWindow
-        ? computeWindowOcclusion(targetWindow, discovered)
-        : { state: "clear" as const, covered_ratio: 0, covering_windows: [] }
+      const occlusion = computeWindowOcclusion(targetWindow, discovered)
 
       const key = windowKey(params.pid, params.window_id)
       const previous = entry.windowTrees.get(key)

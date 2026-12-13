@@ -24,7 +24,7 @@ export const ComputerDiscoverTool = Tool.define<typeof ComputerDiscoverParamsSch
   "computer_discover",
   async (initCtx) => ({
     description:
-      "Read-only desktop inventory (`list_windows`, `list_apps`, `desktop_tree`). Returns window handles (`window_id`, `pid`, `app_name`, `title`, `bounds`, `z_index`, `window_kind`, and policy `blocked_reason`) without stealing focus.",
+      "Read-only desktop inventory (`list_windows`, `list_apps`, `desktop_tree`). Returns window handles (`window_id`, `pid`, `app_name`, `title`, `bounds`, `z_index` (higher is in front, null if unknown), `window_kind`, and policy `blocked_reason`) without stealing focus.",
     parameters: ComputerDiscoverParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {
@@ -37,7 +37,7 @@ export const ComputerObserveTool = Tool.define<typeof ComputerObserveParamsSchem
   "computer_observe",
   async (initCtx) => ({
     description:
-      "Observe a target native window (`mode: 'window'`, returning UIA/AX accessibility tree + `element_token` handles + incremental diff + Z-Order occlusion + optional screenshot), native-res region crop (`mode: 'zoom'`), or full desktop (`mode: 'desktop'`, after explicit escalation).",
+      "Observe a target native window (`mode: 'window'`, returning UIA/AX accessibility tree + `element_token` handles + incremental diff + occlusion (`unknown` if overlap order is unavailable) + optional screenshot), native-res region crop (`mode: 'zoom'`), or full desktop (`mode: 'desktop'`, after explicit escalation).",
     parameters: ComputerObserveParamsSchema,
     previewDirection: "both",
     async execute(params, ctx) {

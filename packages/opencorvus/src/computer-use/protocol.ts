@@ -309,7 +309,7 @@ export interface DiscoveredWindow {
   app_name: string
   title: string
   bounds: WindowBounds
-  z_index: number
+  z_index: number | null
   is_on_screen: boolean
   minimized: boolean
   window_kind: "browser" | "terminal" | "desktop"

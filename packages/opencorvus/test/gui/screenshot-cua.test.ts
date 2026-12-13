@@ -58,6 +58,13 @@ describe("GUI screenshot window selection (@trycua/cua-driver)", () => {
     expect(selected?.windowId).toBe(101)
   })
 
+  test("selects the foremost equally matched window and reports unresolved order", () => {
+    const back = { ...sampleWindows[0]!, zIndex: 3 }
+    const front = { ...back, windowId: 105, zIndex: 15 }
+    expect(selectScreenshotWindow([back, front])?.windowId).toBe(105)
+    expect(() => selectScreenshotWindow([front, { ...back, zIndex: null }])).toThrow("stacking order is unknown")
+  })
+
   test("matches explicit query by exact title or app name with focused preference", () => {
     expect(selectScreenshotWindow(sampleWindows, "Notes")?.windowId).toBe(104)
     expect(selectScreenshotWindow(sampleWindows, "Settings")?.windowId).toBe(102)
