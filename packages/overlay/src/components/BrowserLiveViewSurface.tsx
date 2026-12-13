@@ -7,6 +7,7 @@ import {
   type BrowserOwnership,
   type BrowserScreencastFrame,
 } from "../services/browser"
+import { listenCompletedConversationTools } from "../services/subagent-conversation"
 import { t } from "../utils/i18n"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
@@ -38,6 +39,13 @@ export function BrowserLiveViewSurface(props: BrowserLiveViewProps) {
   const [streamState, setStreamState] = createSignal<"idle" | "connecting" | "streaming" | "error">("idle")
   const [streamError, setStreamError] = createSignal("")
   const [latestFrame, setLatestFrame] = createSignal<BrowserScreencastFrame | null>(null)
+
+  onCleanup(
+    listenCompletedConversationTools(() => props.sessionID, (tool) => {
+      if (tool !== "browser_session" && tool !== "browser_act" && tool !== "browser_observe" && tool !== "browser_eval") return
+      if (ownership.error || ownership() !== null) void refetch()
+    }),
+  )
 
   createEffect(() => {
     const enabled = liveEnabled()

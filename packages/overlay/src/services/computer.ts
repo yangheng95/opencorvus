@@ -1,4 +1,4 @@
-import { apiJson } from "./api"
+import { ApiError, apiJson } from "./api"
 
 export type ComputerIdentity = {
   sessionID: string
@@ -34,16 +34,23 @@ export type ComputerHealthReport = {
   [key: string]: unknown
 }
 
-function request(path: string, identity: ComputerIdentity) {
-  return apiJson<ComputerOwnership>(`computer/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sessionID: identity.sessionID,
-      ...(identity.computerID ? { computerID: identity.computerID } : {}),
-      ...(identity.displayID ? { displayID: identity.displayID } : {}),
-    }),
-  })
+async function request(path: string, identity: ComputerIdentity): Promise<ComputerOwnership | null> {
+  try {
+    return await apiJson<ComputerOwnership>(`computer/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(identity),
+    })
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 400) {
+      const body = error.body
+      if (body && typeof body === "object" && "error" in body && Array.isArray(body.error)) {
+        const code = body.error[0]?.code
+        if (code === "COMPUTER_SESSION_NOT_FOUND" || code === "COMPUTER_SESSION_IDENTITY_MISMATCH") return null
+      }
+    }
+    throw error
+  }
 }
 
 export function getComputerHealth(): Promise<ComputerHealthReport> {

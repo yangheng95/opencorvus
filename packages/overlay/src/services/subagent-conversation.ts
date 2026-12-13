@@ -72,6 +72,18 @@ export function listenSubagentConversationUpdates(listener: SubagentConversation
   return () => subagentConversationListeners.delete(listener)
 }
 
+/** Control cards use the same event envelope as the live transcript. The
+ * tool receipt invalidates the status, while the host owns its current value. */
+export function listenCompletedConversationTools(sessionID: () => string, notify: (tool: string) => void): () => void {
+  return listenSubagentConversationUpdates((update) => {
+    if (update.kind !== "live" || liveEventType(update.event) !== "message.part.updated") return
+    const identity = liveEventIdentity(update.event)
+    const part = identity.properties.part
+    if (part?.type !== "tool" || part.state?.status !== "completed" || identity.sessionID !== sessionID()) return
+    notify(part.tool)
+  })
+}
+
 export function createSubagentConversationLiveProjection(sessionID: string): SubagentConversationLiveProjection {
   return {
     sessionID: sessionID.trim(),
