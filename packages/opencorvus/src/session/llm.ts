@@ -17,6 +17,7 @@ import { ProviderTransform } from "@/provider/transform"
 import { EffectiveConfig } from "@/config/effective"
 import type { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
+import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { Message } from "./message"
 import { SessionEvents } from "./events"
@@ -231,20 +232,6 @@ export namespace LLM {
     }
 
     const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
-    // Record the exact post-plugin wire `system[0]` and tool table as the single
-    // authoritative prefix snapshot for Same-Prefix Continuation Compaction.
-    if (input.agentID !== "compaction" && system[0]?.trim()) {
-      try {
-        SystemPrompt.recordActivePrefix(input.sessionID, {
-          providerID: input.model.providerID,
-          modelID: input.model.id,
-          system0: system[0],
-          tools: projectWireToolsForStream(tools),
-        })
-      } catch {
-        // Standalone LLM calls outside an active Instance context have no session prefix store.
-      }
-    }
     const activeToolCount = Object.keys(tools).length
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
@@ -418,15 +405,6 @@ export namespace LLM {
         const result = streamText({
           prepareStep: async (step) => {
             const prepared = await input.prepareStep?.(step)
-            if (
-              step.stepNumber === 0 &&
-              prepared === undefined &&
-              prevalidatedBudget !== undefined &&
-              step.messages.length === requestMessages.length
-            ) {
-              assertWithinCapacity(prevalidatedBudget)
-              return prepared
-            }
             const activeTools = prepared?.activeTools
               ? Object.fromEntries(
                   prepared.activeTools
@@ -442,7 +420,31 @@ export namespace LLM {
                   : (Array.isArray(prepared.instructions) ? prepared.instructions : [prepared.instructions]).map(
                       (message) => message.content,
                     )
-            checkCapacity(prepared?.messages ?? step.messages, activeTools, stepSystem)
+            if (
+              step.stepNumber === 0 &&
+              prepared === undefined &&
+              prevalidatedBudget !== undefined &&
+              step.messages.length === requestMessages.length
+            ) {
+              assertWithinCapacity(prevalidatedBudget)
+            } else {
+              checkCapacity(prepared?.messages ?? step.messages, activeTools, stepSystem)
+            }
+
+            // Budget inspection can defer a request without ever starting it.
+            // Helpers share a session for accounting, not its conversation prefix.
+            if (!input.abort.aborted && !HelperAgentRegistry.isID(input.agentID)) {
+              try {
+                SystemPrompt.recordActivePrefix(input.sessionID, {
+                  providerID: input.model.providerID,
+                  modelID: input.model.id,
+                  system0: stepSystem[0] ?? "",
+                  tools: projectWireToolsForStream(activeTools),
+                })
+              } catch {
+                // Standalone requests may run outside an Instance.
+              }
+            }
             return prepared
           },
           onError(event) {

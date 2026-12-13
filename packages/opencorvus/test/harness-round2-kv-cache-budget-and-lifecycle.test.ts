@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import type { ModelMessage } from "ai"
+import { tool, type ModelMessage } from "ai"
+import z from "zod"
+import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Config } from "@/config/config"
@@ -345,7 +347,9 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
     ])
   })
 
-  test("Pillar R2-4: LLM.prepare records post-plugin transformed system[0] as the single authoritative SystemPrompt.activePrefix", async () => {
+  test("Pillar R2-4: compaction inherits the last live conversation step across helpers and deferred requests", async () => {
+    const provider = startControlledStreamingProvider()
+    using _server = { [Symbol.dispose]: () => provider.server.stop(true) }
     await using project = await memoryProject("r2-p4-active-prefix-post-plugin")
     await Instance.provide({
       directory: project.path,
@@ -356,8 +360,8 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
             "local-prefix": {
               name: "Local Prefix Provider",
               npm: "@ai-sdk/openai-compatible",
-              api: "http://127.0.0.1:1/v1",
-              options: { apiKey: "test-key" },
+              api: provider.apiURL,
+              options: { apiKey: "test-key", baseURL: provider.apiURL },
               models: {
                 "test-model": {
                   name: "test-model",
@@ -389,39 +393,66 @@ describe("Harness Round-2 Root-Cause Fixes", () => {
         const codingAgent = sessionRuntimeFromNativeAgent(await PrimaryAssistantRegistry.get("coding"))
         const model = await Provider.getModel("local-prefix", "test-model")
 
-        const prepared = await LLM.prepare({
-          sessionID: session.id,
-          requestID: Identifier.ascending("message"),
-          agentID: "coding",
-          agent: codingAgent,
-          model,
-          system: ["Base system header"],
-          systemPrecomposed: true,
-          abort: new AbortController().signal,
-          messages: [{ role: "user", content: "Hello" }],
-          tools: {},
+        const prepare = (agentID: string, header: string, overrides: Partial<LLM.StreamInput> = {}) =>
+          LLM.prepare({
+            sessionID: session.id,
+            requestID: Identifier.ascending("message"),
+            agentID,
+            agent: codingAgent,
+            model,
+            system: [header],
+            systemPrecomposed: true,
+            toolsPreResolved: true,
+            abort: new AbortController().signal,
+            messages: [{ role: "user", content: "Hello" }],
+            tools: {},
+            ...overrides,
+          })
+        const prepared = await prepare("coding", "Base system header", {
+          tools: { inspect: tool({ inputSchema: z.object({}), description: "Inspect a record" }) },
         })
+        const main = await prepared.start()
+        const first = await waitFor(() => provider.promptRequests()[0])
+        try {
+          const body = first.body as { messages: ModelMessage[]; tools: { function: { name: string } }[] }
+          const active = () => SystemPrompt.activePrefix(session.id)
+          const original = active()
+          expect(body.messages[0]).toMatchObject({ role: "system", content: `Base system header\n${sentinelTag}` })
+          expect(original).toMatchObject({ system0: body.messages[0]!.content, providerID: "local-prefix", modelID: "test-model" })
+          expect(Object.keys(original!.tools)).toEqual(body.tools.map((entry) => entry.function.name))
 
-        expect(prepared.system[0]).toContain(sentinelTag)
-        const recorded = SystemPrompt.activePrefix(session.id)
-        expect(recorded?.system0).toBe(prepared.system[0])
-        expect(recorded?.providerID).toBe("local-prefix")
-        expect(recorded?.modelID).toBe("test-model")
+          // Helpers share the accounting session while the real turn is in flight.
+          for (const helper of HelperAgentRegistry.ids) {
+            const request = await prepare(helper, `${helper} helper`, {
+              agent: sessionRuntimeFromNativeAgent(await HelperAgentRegistry.get(helper)),
+              small: true,
+            })
+            const index = provider.promptRequests().length
+            const result = await request.start()
+            const sent = await waitFor(() => provider.promptRequests()[index])
+            sent.release()
+            expect(await result.text).toBe(`provider reply ${index + 1}`)
+            expect(active()).toEqual(original)
+          }
+          const next = await prepare("coding", "Next turn", {
+            prepareStep: () => ({ instructions: "Revised step" }),
+          })
+          expect(active()).toEqual(original)
+          first.release()
+          expect(await main.text).toBe(`provider reply ${provider.promptRequests().length}`)
 
-        // A compaction call must preserve the main conversation's recorded activePrefix.
-        await LLM.prepare({
-          sessionID: session.id,
-          requestID: Identifier.ascending("message"),
-          agentID: "compaction",
-          agent: codingAgent,
-          model,
-          system: ["Compaction helper system"],
-          systemPrecomposed: true,
-          abort: new AbortController().signal,
-          messages: [{ role: "user", content: "Compact" }],
-          tools: {},
-        })
-        expect(SystemPrompt.activePrefix(session.id)?.system0).toBe(prepared.system[0])
+          const index = provider.promptRequests().length
+          const result = await next.start()
+          const sent = await waitFor(() => provider.promptRequests()[index])
+          sent.release()
+          await result.text
+          expect((sent.body as { messages: ModelMessage[] }).messages[0]).toMatchObject({
+            role: "system", content: "Revised step",
+          })
+          expect(active()).toMatchObject({ system0: "Revised step", tools: {} })
+        } finally {
+          first.release()
+        }
       },
     })
   }, 30_000)
