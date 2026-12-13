@@ -1341,6 +1341,7 @@ Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/exte
   - `browser_act` 成功读回时在目标标签锁内记录 `url`、`origin` 与 `has_snapshot`，包含 `return_snapshot: "none"` 及只取截图的请求。页面事实与可选的新树独立。导航使旧引用失效；没有读回时只保留已执行步骤和实际错误，不能把未知来源标为 `about:blank`。
   - `browser_eval`（受控页面只读或可写 JavaScript 执行）
 - **项目生命周期**。Browser Use 和 Computer Use 由 `createInstanceState` 分别管理。扩展注册、工具、控制路由和会话删除在当前项目内使用同一服务。释放项目或重载扩展只结束对应实例的资源。不同项目仍可能操作同一台物理桌面。
+- **无障碍树增量**。浏览器与桌面共用有序行差异。移动保留两端之间的行上下文，变更块包含原树和当前树的位置。大范围变更或超出有界编辑距离时直接返回本次完整内容。浏览器导航、交还控制、过滤视图、边界框、深度、局部或框架切换重新建立可比基线。
 - **浏览器工作进程**。每个使用浏览器的项目实例按需启动一个常驻 Node.js 进程（`BrowserRuntimeHost`）。源码模式编译缓存 `worker-entry.ts`，发行包使用 `browser-runtime-node/worker.mjs`。项目内按对话隔离所有权，`disposeConversation` 只关闭该对话对应的上下文与页面。
 - **中断和动作回执**。浏览器操作绑定当前执行轮次和浏览器控制周期。接管撤销旧操作，交还清除各标签的快照和差异基线，再次执行 `browser_act` 前须重新观察。任务停止与超时按原请求编号和对话取消，实时画面独立。工作进程在标签取锁后、每个动作和逐字输入间检查。已派发的单次底层调用可能完成。批次保留 `completed_actions`，被截断的输入在 `failed_action.details.typed_code_points` 中记录已确认的 Unicode 码点数，回读失败通过 `readback_error` 单列。任务级停止仍以任务取消终态为准。
 - **实时画面**跟随会话活动标签，共享采集和最新一帧。每位订阅者先收到 `ready`，再接收 `frame`。连接写入期间只保留一个最新待发帧。最后一名订阅者离开时释放采集，关闭会话或工作进程退出时结束相关订阅。
@@ -1356,6 +1357,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
   - `computer_discover`（只读零弹窗列出窗口 `list_windows`、应用 `list_apps`、桌面无障碍概览 `desktop_tree`，并标注自控与敏感应用拦截原因）
   - `computer_observe`（`mode: "window"` 基于 Windows UIA / macOS AX / Linux AT-SPI2 返回结构化控件树、`element_token`、Z-Order 遮挡报告与增量 AX Diff；`mode: "zoom"` 返回原生分辨率局部放大图；`mode: "desktop"` 需先经 `escalate_desktop`）
   - 整窗、局部放大、全桌面与动作回读按原始图片字节识别 PNG、JPEG 或 WebP 及实际像素尺寸。保持驱动原件和对应媒体类型，由附件存储统一提供扩展名、摘要与资源地址。局部放大的输入区域是窗口截图坐标 `x1, y1, x2, y2`，驱动可能增加边距，输出尺寸以实际图片为准。
+  - 窗口观察的 `max_elements` 限制遍历节点数，`max_depth` 限制深度。查询仅缩小树文本，不重排原生控件索引。有限或降级观察附 `coverage`，指明本次范围和实际驱动降级原因。控件样本覆盖已遍历的可操作控件，有限观察及降级回读不作为下次完整树的增量基线。
   - `computer_act`（有序批处理动作组，优先用控件及受支持的后台投递，`set_value` 直接接受进程号、控件和值。支持 `snapshot_id` / `observation_digest` 过期校验 `STALE_OBSERVATION`、物理桌面锁串行化与执行后自动回传增量观测）
   - 同一运行根的各服务进程共用桌面锁，覆盖观察、动作组及回读。缓存只记目标编号和随机版本。动作派发前使桌面及目标窗口的早先观察失效，关闭应用涉及同进程所有窗口，桌面动作涉及全部窗口。版本不符或丢失时先重新观察。该协调范围限于经这些服务派发的输入，不能推断外部应用或人工操作。
 - **宿主机安全防线与 DPI 契约**：

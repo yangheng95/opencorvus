@@ -211,60 +211,6 @@ export function computeWindowOcclusion(
   return { state, covered_ratio: ratio, covering_windows: covering }
 }
 
-export interface AxDiffResult {
-  kind: "full" | "diff"
-  content: string
-  addedLines: number
-  removedLines: number
-  totalLines: number
-}
-
-export function computeAxTreeDiff(
-  previous: string | undefined,
-  current: string,
-  options: { forceFull?: boolean; maxChangeRatio?: number } = {},
-): AxDiffResult {
-  const currentLines = current.split(/\r?\n/)
-  if (options.forceFull || !previous) {
-    return { kind: "full", content: current, addedLines: currentLines.length, removedLines: 0, totalLines: currentLines.length }
-  }
-  if (previous === current) {
-    return { kind: "diff", content: "(no accessibility tree changes)", addedLines: 0, removedLines: 0, totalLines: currentLines.length }
-  }
-  const prevLines = previous.split(/\r?\n/)
-  const prevCounts = new Map<string, number>()
-  for (const line of prevLines) prevCounts.set(line, (prevCounts.get(line) ?? 0) + 1)
-  const currCounts = new Map<string, number>()
-  for (const line of currentLines) currCounts.set(line, (currCounts.get(line) ?? 0) + 1)
-
-  const removed: string[] = []
-  const added: string[] = []
-  const seenPrev = new Map<string, number>()
-  for (const line of prevLines) {
-    const count = (seenPrev.get(line) ?? 0) + 1
-    seenPrev.set(line, count)
-    if (count > (currCounts.get(line) ?? 0)) removed.push(`- ${line}`)
-  }
-  const seenCurr = new Map<string, number>()
-  for (const line of currentLines) {
-    const count = (seenCurr.get(line) ?? 0) + 1
-    seenCurr.set(line, count)
-    if (count > (prevCounts.get(line) ?? 0)) added.push(`+ ${line}`)
-  }
-
-  const maxLines = Math.max(prevLines.length, currentLines.length, 1)
-  if (Math.max(added.length, removed.length) / maxLines > (options.maxChangeRatio ?? 0.6)) {
-    return { kind: "full", content: current, addedLines: added.length, removedLines: removed.length, totalLines: currentLines.length }
-  }
-  return {
-    kind: "diff",
-    content: [...(removed.length ? ["# Removed", ...removed] : []), ...(added.length ? ["# Added / Updated", ...added] : [])].join("\n"),
-    addedLines: added.length,
-    removedLines: removed.length,
-    totalLines: currentLines.length,
-  }
-}
-
 export function wrapUntrustedDesktopContent(input: {
   appName: string
   pid?: number

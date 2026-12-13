@@ -18,11 +18,8 @@ import {
   type BrowserWorkerResponse,
 } from "./protocol"
 import { BrowserWorkerCalls, runBrowserActions, typeBrowserText } from "./execution"
-import {
-  computeAriaSnapshotDiff,
-  filterInteractiveAriaSnapshot,
-  normalizeOrigin,
-} from "./security"
+import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
+import { computeAccessibilityDiff } from "../util/accessibility-diff"
 
 type PlaywrightBrowser = any
 type PlaywrightContext = any
@@ -70,8 +67,7 @@ interface ManagedTab {
   downloads: DownloadRecord[]
   navigation: number
   latestSnapshot?: SnapshotState
-  previousDeliveredAria?: string
-  previousDeliveredUrl?: string
+  previousView?: { url: string; tree: string; interactiveOnly: boolean; boxes: boolean; depth?: number }
   opQueue: Promise<void>
 }
 
@@ -199,6 +195,7 @@ function attachTabListeners(session: ManagedSession, tab: ManagedTab): void {
     if (frame === page.mainFrame()) {
       tab.navigation++
       tab.latestSnapshot = undefined
+      tab.previousView = undefined
     }
   })
   page.on("dialog", async (dialog: any) => {
@@ -365,15 +362,16 @@ async function captureAriaSnapshot(
     at: Date.now(),
   }
 
-  const urlChanged = tab.previousDeliveredUrl !== undefined && tab.previousDeliveredUrl !== url
-  const diffResult = computeAriaSnapshotDiff(tab.previousDeliveredAria, filtered, {
-    forceFull: Boolean(options.forceFull || !options.diff || urlChanged || options.scopeRef || options.frame),
-  })
-
-  if (!options.scopeRef && !options.frame) {
-    tab.previousDeliveredAria = filtered
-    tab.previousDeliveredUrl = url
+  const previous = tab.previousView
+  const view = options.scopeRef || options.frame ? undefined : {
+    url, tree: filtered, interactiveOnly: Boolean(options.interactiveOnly), boxes: Boolean(options.boxes), depth: options.depth,
   }
+  const comparable = view && previous && previous.url === view.url &&
+    previous.interactiveOnly === view.interactiveOnly && previous.boxes === view.boxes && previous.depth === view.depth
+  const diffResult = computeAccessibilityDiff(comparable ? previous.tree : undefined, filtered, {
+    forceFull: Boolean(options.forceFull || !options.diff),
+  })
+  tab.previousView = view
 
   return {
     snapshotId,
@@ -1268,8 +1266,7 @@ async function handleRequest(req: BrowserWorkerRequest): Promise<void> {
         const session = requireSession(req.ownerKey, sessionId)
         for (const tab of session.tabs.values()) {
           tab.latestSnapshot = undefined
-          tab.previousDeliveredAria = undefined
-          tab.previousDeliveredUrl = undefined
+          tab.previousView = undefined
         }
         result = { invalidated: true }
         break

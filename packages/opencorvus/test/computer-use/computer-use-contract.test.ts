@@ -1,3 +1,4 @@
+import { computeAccessibilityDiff } from "../../src/util/accessibility-diff"
 import { describe, expect, test } from "bun:test"
 import { PNG } from "pngjs"
 import sharp from "sharp"
@@ -14,7 +15,6 @@ import {
 import {
   assertDesktopPointAllowed,
   classifyWindowKind,
-  computeAxTreeDiff,
   computeWindowOcclusion,
   evaluateWindowPolicy,
   isSelfControlWindow,
@@ -385,6 +385,26 @@ describe("Desktop execution lifetime", () => {
         await service.disposeAll()
       },
     })
+  })
+
+  test("a limited or degraded window observation reports coverage and starts a fresh full comparison", async () => {
+    const { service, request, backend, observe } = await attached()
+    const get = backend.getWindowState
+    backend.getWindowState = async (input) => ({
+      ...await get(input), elements: [], tree_markdown: "Editor label", degraded: true, degradedReason: "ax_tree_empty",
+    })
+    const limited = await service.observe(owner, {
+      ...target, session_id: request.session_id, mode: "window",
+      query: "Editor", max_elements: 3, max_depth: 2, include_screenshot: false, diff: true,
+    }, options)
+    expect(JSON.parse(limited.output.split("\n\n")[0]!)).toMatchObject({
+      snapshot_kind: "full", element_count: 0,
+      coverage: { tree_query: "Editor", max_nodes: 3, max_depth: 2, degraded: true, degraded_reason: "ax_tree_empty" },
+    })
+    backend.getWindowState = get
+    expect((await observe()).snapshot_kind).toBe("full")
+    expect((await observe()).snapshot_kind).toBe("diff")
+    await service.disposeAll()
   })
 
   test("a cancelled cross-process lock waiter releases its queue and preserves the unconsumed observation", async () => {
@@ -800,7 +820,7 @@ describe("Native Computer Use — surface, safety, occlusion, and permissions", 
 
     const prev = ["line1", "line2", "line3", "line4", "line5"].join("\n")
     const next = ["line1", "line2", "line3-changed", "line4", "line5"].join("\n")
-    const diff = computeAxTreeDiff(prev, next)
+    const diff = computeAccessibilityDiff(prev, next)
     expect(diff.kind).toBe("diff")
     expect(diff.content).toContain("- line3")
     expect(diff.content).toContain("+ line3-changed")

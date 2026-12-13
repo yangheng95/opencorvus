@@ -7,6 +7,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { SessionEventLog } from "@/session/event-log"
 import { builtinGuidance } from "@/skill/builtin-guidance"
 import { withKeyedLock } from "@/util/lock"
+import { computeAccessibilityDiff } from "@/util/accessibility-diff"
 import { windowKey, withPhysicalDesktop } from "./desktop-coordination"
 import {
   ComputerActParamsSchema,
@@ -30,7 +31,6 @@ import {
   assertDesktopPointAllowed,
   assertWindowAllowed,
   classifyWindowKind,
-  computeAxTreeDiff,
   computeWindowOcclusion,
   evaluateWindowPolicy,
   wrapUntrustedDesktopContent,
@@ -55,6 +55,16 @@ interface WindowObservation {
   snapshotId: string
   target: NonNullable<ComputerOwnershipStatus["activeTarget"]>
   elements: RawWindowState["elements"]
+}
+
+function observationCoverage(state: RawWindowState, request?: ComputerObserveParams) {
+  if (!state.degraded && !request?.query && !request?.max_elements && !request?.max_depth) return undefined
+  return {
+    ...(request?.query ? { tree_query: request.query, elements_scope: "all_walked_controls" } : {}),
+    ...(request?.max_elements ? { max_nodes: request.max_elements } : {}),
+    ...(request?.max_depth ? { max_depth: request.max_depth } : {}),
+    ...(state.degraded ? { degraded: true, degraded_reason: state.degradedReason } : {}),
+  }
 }
 
 function bindWindowAction(action: ComputerAction, index: number, observation: WindowObservation): ComputerAction {
@@ -608,8 +618,9 @@ export class ComputerUseService {
 
       const key = windowKey(params.pid, params.window_id)
       const previous = entry.windowTrees.get(key)
-      const diffResult = computeAxTreeDiff(previous, state.tree_markdown, {
-        forceFull: !params.diff || Boolean(params.query),
+      const coverage = observationCoverage(state, params)
+      const diffResult = computeAccessibilityDiff(previous, state.tree_markdown, {
+        forceFull: !params.diff || Boolean(coverage),
       })
 
       const snapshotId = `wsnap_${++snapshotSeq}_${crypto
@@ -625,7 +636,8 @@ export class ComputerUseService {
         : undefined
       const version = await versions.observe(key)
       signal.throwIfAborted()
-      entry.windowTrees.set(key, state.tree_markdown)
+      if (coverage) entry.windowTrees.delete(key)
+      else entry.windowTrees.set(key, state.tree_markdown)
       entry.observation = {
         kind: "window",
         version,
@@ -645,6 +657,7 @@ export class ComputerUseService {
         title,
         window_kind: classifyWindowKind(appName),
         occlusion,
+        ...(coverage ? { coverage } : {}),
         element_count: state.elements.length,
         elements_sample: state.elements.slice(0, 120),
         ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
@@ -832,8 +845,9 @@ export class ComputerUseService {
           }
           const key = windowKey(target.pid, target.windowId)
           const previous = entry.windowTrees.get(key)
-          const diffResult = computeAxTreeDiff(previous, postState.tree_markdown, {
-            forceFull: params.return_observe === "tree",
+          const coverage = observationCoverage(postState)
+          const diffResult = computeAccessibilityDiff(previous, postState.tree_markdown, {
+            forceFull: params.return_observe === "tree" || Boolean(coverage),
           })
           const nextSnapshotId = `wsnap_${++snapshotSeq}_${crypto
             .createHash("sha256")
@@ -847,7 +861,8 @@ export class ComputerUseService {
             : undefined
           const version = await versions.observe(key)
           signal.throwIfAborted()
-          entry.windowTrees.set(key, postState.tree_markdown)
+          if (coverage) entry.windowTrees.delete(key)
+          else entry.windowTrees.set(key, postState.tree_markdown)
           entry.observation = {
             kind: "window",
             version,
@@ -863,6 +878,7 @@ export class ComputerUseService {
             window_id: target.windowId,
             snapshot_id: nextSnapshotId,
             snapshot_kind: diffResult.kind,
+            ...(coverage ? { coverage } : {}),
             element_count: postState.elements.length,
             elements_sample: postState.elements.slice(0, 120),
             ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),

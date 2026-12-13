@@ -128,9 +128,9 @@ export const ComputerObserveParamsSchema = z
     window_id: z.number().int().optional(),
     include_screenshot: z.boolean().default(true),
     diff: z.boolean().default(true),
-    query: z.string().min(1).optional(),
-    max_elements: z.number().int().min(1).max(5000).optional(),
-    max_depth: z.number().int().min(1).max(30).optional(),
+    query: z.string().min(1).optional().describe("Filter tree text and retain ancestors. Control indices and samples cover the full walk."),
+    max_elements: z.number().int().min(1).max(5000).optional().describe("Total nodes to traverse before filtering, including containers and labels. Omit for a targeted query."),
+    max_depth: z.number().int().min(1).max(30).optional().describe("Limit native tree traversal depth before filtering."),
     region: z
       .object({
         x1: z.number().nonnegative(),

@@ -1,3 +1,4 @@
+import { computeAccessibilityDiff } from "../../src/util/accessibility-diff"
 import { describe, expect, test } from "bun:test"
 import {
   BROWSER_USE_TOOL_IDS,
@@ -8,7 +9,6 @@ import {
 } from "@/browser-use/protocol"
 import {
   assertBrowserUrlAllowed,
-  computeAriaSnapshotDiff,
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
@@ -82,6 +82,25 @@ describe("Next-Gen Native Browser Use contract", () => {
     ).toBe("https://trusted.example")
   })
 
+  test("ordered accessibility changes retain moved rows and repeated labels", () => {
+    const previous = ["heading", "first", "row A", "  Open", "row B", "  Open", "row C", "  Open", "footer", "end"]
+    const current = ["heading", "first", "row C", "  Open", "row A", "  Open", "row B", "  Open", "footer", "end"]
+    const moved = computeAccessibilityDiff(previous.join("\n"), current.join("\n"))
+    expect(moved.kind).toBe("diff")
+    expect(moved.content).toContain("+ row C")
+    expect(moved.content.indexOf("row C")).toBeLessThan(moved.content.indexOf("row A"))
+    expect(moved.content.indexOf("row A")).toBeLessThan(moved.content.indexOf("row B"))
+    expect(moved.addedLines).toBe(2)
+    expect(moved.removedLines).toBe(2)
+    const insertion = computeAccessibilityDiff("A\nB\nC", "A\nB\nnew\nC")
+    expect(insertion.content).toContain("@@ -2,0 +3,1 @@\n+ new")
+    const large = Array.from({ length: 5000 }, (_, i) => `node ${i}`)
+    const reversed = large.toReversed().join("\n")
+    expect(computeAccessibilityDiff(large.join("\n"), reversed)).toMatchObject({
+      kind: "full", content: reversed, totalLines: 5000,
+    })
+  })
+
   test("computes incremental ARIA snapshot diffs, filters interactive controls, and fences untrusted data", () => {
     const initial = [
       '- main "Workspace":',
@@ -99,15 +118,15 @@ describe("Next-Gen Native Browser Use contract", () => {
       '  - button "Submitted" [ref=e2]',
     ].join("\n")
 
-    const first = computeAriaSnapshotDiff(undefined, initial)
+    const first = computeAccessibilityDiff(undefined, initial)
     expect(first.kind).toBe("full")
 
-    const unchanged = computeAriaSnapshotDiff(initial, initial)
+    const unchanged = computeAccessibilityDiff(initial, initial)
     expect(unchanged.kind).toBe("diff")
     expect(unchanged.addedLines).toBe(0)
     expect(unchanged.removedLines).toBe(0)
 
-    const delta = computeAriaSnapshotDiff(initial, updated)
+    const delta = computeAccessibilityDiff(initial, updated)
     expect(delta.kind).toBe("diff")
     expect(delta.content).toContain('-   - button "Submit" [ref=e2]')
     expect(delta.content).toContain('+   - button "Submitted" [ref=e2]')

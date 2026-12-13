@@ -49,6 +49,7 @@ const WORKER_BUILD_KEY_FILES = [
   "execution.ts",
   "protocol.ts",
   "security.ts",
+  "../util/accessibility-diff.ts",
 ]
 
 async function resolveWorkerBundle(): Promise<{ node: string; bundle: string; packaged: boolean }> {

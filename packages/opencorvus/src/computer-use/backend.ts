@@ -26,6 +26,8 @@ export interface RawWindowState {
   app_name: string
   title: string
   tree_markdown: string
+  degraded?: boolean
+  degradedReason?: string
   elements: Array<Record<string, unknown>>
   screenshotBase64?: string
   width?: number
@@ -371,6 +373,8 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       app_name: String(parsed.app_name ?? ""),
       title: String(parsed.title ?? ""),
       tree_markdown: treeMarkdown,
+      ...(result.degraded || parsed.degraded === true ? { degraded: true } : {}),
+      ...(typeof parsed.degraded_reason === "string" ? { degradedReason: parsed.degraded_reason } : {}),
       elements,
       ...(image ? { screenshotBase64: image.dataBase64 } : {}),
       ...(typeof parsed.screenshot_width === "number" ? { width: parsed.screenshot_width } : {}),
