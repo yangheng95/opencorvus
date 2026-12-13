@@ -7,6 +7,7 @@ import { officeReadingPosition, setOfficeReadingPosition, type OfficeFit } from 
 import { formatErrorDetails } from "../utils/error-details"
 import { localeTag, t } from "../utils/i18n"
 import type { OfficeFormat } from "../utils/office-file"
+import { readSelectedCell, SpreadsheetCellBar } from "./SpreadsheetCellBar"
 import { Button } from "./ui/Button"
 import { Feedback } from "./ui/Feedback"
 import { Icon, type IconName } from "./ui/Icon"
@@ -32,6 +33,7 @@ export function OfficePreview(props: {
   let fittingSheet = false
   const [fit, setFit] = createSignal<OfficeFit>()
   const [notes, setNotes] = createSignal("")
+  const [cell, setCell] = createSignal<ReturnType<typeof readSelectedCell>>()
   const deck = () => props.source.format === "pptx"
   const [attempt, retry] = createSignal(0)
   const [ready, setReady] = createSignal(false)
@@ -81,6 +83,7 @@ export function OfficePreview(props: {
     setReady(false)
     setError(undefined)
     setPartial(false)
+    setCell(undefined)
     const fail = (cause: unknown) => { if (!signal.aborted) setError(cause) }
     // A page can be shorter than the viewport. At the document end the
     // viewer can still report a sliver of the preceding page as topmost.
@@ -127,8 +130,13 @@ export function OfficePreview(props: {
             : import("@silurus/ooxml/xlsx").then(({ XlsxViewer }) =>
                 () => new XlsxViewer(mount, {
                   ...common, showZoomSlider: false,
+                  onSelectionStateChange: (selection) => {
+                    if (signal.aborted || !viewer || !("sheetIndex" in viewer)) return
+                    setCell(readSelectedCell(viewer, selection))
+                  },
                   onSheetChange: (sheet, count) => {
                     if (signal.aborted) return
+                    setCell(undefined)
                     visible(sheet, count)
                     if (ready() && viewer) void fitView(viewer).catch(fail)
                   },
@@ -327,6 +335,7 @@ export function OfficePreview(props: {
             </div>
           </div>
         </Show>
+        <Show when={props.source.format === "xlsx"}><SpreadsheetCellBar cell={cell()} /></Show>
         <Show when={partial()}><Feedback tone="warning">{t("file_editor.partial_document")}</Feedback></Show>
       </Show>
       <div class="office-preview__stage" ref={host} tabindex="0" hidden={!!error()} />

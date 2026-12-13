@@ -540,6 +540,10 @@ Expanding the File pane promotes the same mounted reader to the in-app
 workspace. Fitting a sheet uses the occupied extent, including chart anchors.
 Automatic sheet fitting follows the active worksheet with a legibility floor.
 Explicit width fitting follows the full extent. Manual zoom keeps its scale.
+The read-only formula bar follows the native worksheet selection. A single
+cell exposes its address and original expression or value for inspection and
+copy. Range selections do not scan their contents. Blank and incomplete
+selections remain distinct from numeric zero.
 Slides open fitted to the available page area, including changes in height
 when search or speaker notes are visible. Width fitting remains selectable.
 The pinned Office viewer clips automatically placed outer bar labels to the
