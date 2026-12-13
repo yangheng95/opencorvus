@@ -13,7 +13,7 @@ export namespace Token {
    */
   const CHARS_PER_TOKEN_DENSE = 1.5
 
-  function isDenseScript(code: number): boolean {
+  export function isDenseScript(code: number): boolean {
     return (
       (code >= 0x3000 && code <= 0x30ff) || // CJK symbols and punctuation, Hiragana, Katakana
       (code >= 0x3400 && code <= 0x4dbf) || // CJK Unified Ideographs Extension A

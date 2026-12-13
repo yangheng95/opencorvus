@@ -1,7 +1,7 @@
 import { cancelSessionPromptInScope, awaitSessionPromptFinishedInScope } from "@/engine/cancellation-scope"
 import { currentMissionExecutionClosure } from "@/mission/execution-closure"
 import { runWithInitializedIndependentProject } from "@/project/independent-project-owner"
-import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
+import { RuntimeExecutionSettlement, type RuntimeExecutionReservation } from "@/runtime/execution-settlement"
 import { Log } from "@/util/log"
 import { Session } from "./index"
 import { SessionInbox } from "./inbox"
@@ -20,6 +20,45 @@ export namespace SessionInboxRunner {
   const activeDrains = new Map<string, Promise<void>>()
 
   /**
+   * Shared bridge connecting a `RuntimeExecutionSettlement` reservation to
+   * `SessionPrompt.cancelOwned` once the prompt owner signal is captured.
+   */
+  export function bindSettledPromptCancellation(input: {
+    reservation: RuntimeExecutionReservation
+    sessionID: string
+    directory: string
+    surface: string
+  }): { captureOwner(owner: AbortSignal): void } {
+    let promptOwner: AbortSignal | undefined
+    input.reservation.onCancel((reason) => {
+      if (!promptOwner) return
+      try {
+        SessionPrompt.cancelOwned(input.sessionID, input.directory, promptOwner, {
+          origin: isExecutionCancellationError(reason)
+            ? reason.origin
+            : createExecutionCancellationOrigin({
+                actor: "runtime",
+                source: "process.shutdown",
+                surface: input.surface,
+                reason: reason instanceof Error ? reason.message : String(reason),
+                targetSessionID: input.sessionID,
+              }),
+        })
+      } catch (error) {
+        log.warn(`${input.surface} cancellation failed`, {
+          sessionID: input.sessionID,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    })
+    return {
+      captureOwner(owner) {
+        promptOwner = owner
+      },
+    }
+  }
+
+  /**
    * Launch a detached, settlement-tracked SessionLoop to drain durable
    * SessionInbox work under an independent initialized Project owner.
    */
@@ -30,24 +69,11 @@ export namespace SessionInboxRunner {
       return
     }
     const reservation = RuntimeExecutionSettlement.reserve("session_wake_loop", `session-inbox-drain:${sessionID}`)
-    let promptOwner: AbortSignal | undefined
-    reservation.onCancel((reason) => {
-      if (!promptOwner) return
-      try {
-        SessionPrompt.cancelOwned(sessionID, directory, promptOwner, {
-          origin: isExecutionCancellationError(reason)
-            ? reason.origin
-            : createExecutionCancellationOrigin({
-                actor: "runtime",
-                source: "process.shutdown",
-                surface: "session-inbox-drain",
-                reason: reason instanceof Error ? reason.message : String(reason),
-                targetSessionID: sessionID,
-              }),
-        })
-      } catch (error) {
-        log.warn("session inbox drain cancellation failed", { sessionID, error })
-      }
+    const cancellationBridge = bindSettledPromptCancellation({
+      reservation,
+      sessionID,
+      directory,
+      surface: "session-inbox-drain",
     })
 
     const drain = async () => {
@@ -64,7 +90,7 @@ export namespace SessionInboxRunner {
               await SessionPrompt.withPromptOwnerCapture(
                 sessionID,
                 (owner) => {
-                  promptOwner = owner
+                  cancellationBridge.captureOwner(owner)
                   // Submissions before the first owner arrived belong to this run.
                   SessionInbox.clearPostCancelWakeLatch(sessionID)
                 },

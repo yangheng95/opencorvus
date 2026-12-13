@@ -117,27 +117,11 @@ export namespace SessionHarnessDriver {
                 "session_wake_loop",
                 `harness-user-turn:${sessionID}`,
               )
-              let promptOwner: AbortSignal | undefined
-              reservation.onCancel((reason) => {
-                if (!promptOwner) return
-                try {
-                  SessionPrompt.cancelOwned(sessionID, session.directory, promptOwner, {
-                    origin: isExecutionCancellationError(reason)
-                      ? reason.origin
-                      : createExecutionCancellationOrigin({
-                          actor: "runtime",
-                          source: "process.shutdown",
-                          surface: "harness-user-turn",
-                          reason: reason instanceof Error ? reason.message : String(reason),
-                          targetSessionID: sessionID,
-                        }),
-                  })
-                } catch (error) {
-                  log.warn("async harness user_turn cancellation failed", {
-                    sessionID,
-                    error: error instanceof Error ? error.message : String(error),
-                  })
-                }
+              const cancellationBridge = SessionInboxRunner.bindSettledPromptCancellation({
+                reservation,
+                sessionID,
+                directory: session.directory,
+                surface: "harness-user-turn",
               })
               const turnSignal = options?.signal
                 ? AbortSignal.any([options.signal, reservation.signal])
@@ -153,7 +137,7 @@ export namespace SessionHarnessDriver {
                     SessionPrompt.withPromptOwnerCapture(
                       sessionID,
                       (owner) => {
-                        promptOwner = owner
+                        cancellationBridge.captureOwner(owner)
                       },
                       () =>
                         SessionPrompt.loop({

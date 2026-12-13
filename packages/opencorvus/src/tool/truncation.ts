@@ -242,20 +242,20 @@ export namespace Truncate {
           if (budget > 0) {
             const fragment = decodeUtf8Suffix(Buffer.from(line, "utf8"), budget)
             if (fragment.length > 0) {
-              tailOut.unshift(fragment)
+              tailOut.push(fragment)
               tailBytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
               tailConsumedLines += 1
             }
           }
           break
         }
-        tailOut.unshift(line)
+        tailOut.push(line)
         tailBytes += size
         tailConsumedLines += 1
       }
 
       headText = headOut.join("\n")
-      tailText = tailOut.join("\n")
+      tailText = tailOut.reverse().join("\n")
     }
 
     const keptBytes = Buffer.byteLength(headText, "utf8") + Buffer.byteLength(tailText, "utf8")
@@ -352,8 +352,7 @@ export namespace Truncate {
       const fragment = direction === "head" ? decodeUtf8Prefix(encoded, budget) : decodeUtf8Suffix(encoded, budget)
       if (fragment.length === 0) return
       bytes += Buffer.byteLength(fragment, "utf8") + separatorBytes
-      if (direction === "head") out.push(fragment)
-      else out.unshift(fragment)
+      out.push(fragment)
     }
 
     if (direction === "head") {
@@ -375,9 +374,10 @@ export namespace Truncate {
           addPartialLine(lines[i])
           break
         }
-        out.unshift(lines[i])
+        out.push(lines[i])
         bytes += size
       }
+      out.reverse()
     }
 
     const removed = hitBytes ? totalBytes - bytes : lines.length - out.length

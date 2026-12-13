@@ -18,6 +18,7 @@ import { executionFiles, executionProcessAuthority } from "./execution-files"
 import { Format } from "../format"
 import { formattingFeedback } from "./formatting-feedback"
 import { decodeUtf8Text } from "@opencorvus-ai/util/text-decoding"
+import { Filesystem } from "../util/filesystem"
 
 function normalizeLineEndings(text: string): string {
   return text.replaceAll("\r\n", "\n")
@@ -103,10 +104,13 @@ export const EditTool = Tool.define("edit", {
       }
     }
 
-    const filePath = path.isAbsolute(params.filePath) ? params.filePath : path.join(Instance.directory, params.filePath)
+    const normalizedFilePath = process.platform === "win32" ? Filesystem.windowsPath(params.filePath) : params.filePath
+    const filePath = path.isAbsolute(normalizedFilePath)
+      ? normalizedFilePath
+      : path.join(Instance.directory, normalizedFilePath)
     const files = executionFiles(ctx)
-    await assertBuildWriteDirectory(ctx, filePath)
     await assertExternalDirectory(ctx, filePath)
+    await assertBuildWriteDirectory(ctx, filePath)
 
     let diff = ""
     let contentOld = ""
@@ -128,9 +132,15 @@ export const EditTool = Tool.define("edit", {
         }
         await files.mkdir(path.dirname(filePath), { recursive: true })
         await files.writeFile(filePath, creationContent, { encoding: "utf-8", flag: "wx" })
-        await Format.file(filePath, processAuthority)
-        const afterBytes = await files.readFile(filePath)
-        contentNew = afterBytes.toString("utf8")
+        let afterBytes: Uint8Array
+        try {
+          await Format.file(filePath, processAuthority)
+          afterBytes = await files.readFile(filePath)
+        } catch (createError) {
+          await files.rm(filePath).catch(() => undefined)
+          throw createError
+        }
+        contentNew = Buffer.from(afterBytes).toString("utf8")
         formatting = formattingFeedback(filePath, creationContent, contentNew)
         diff = trimDiff(createTwoFilesPatch(filePath, filePath, contentOld, contentNew))
         await Bus.publish(File.Event.Edited, {
@@ -177,9 +187,16 @@ export const EditTool = Tool.define("edit", {
       const submitted = contentNew
 
       await files.writeFile(filePath, contentNew)
-      await Format.file(filePath, processAuthority)
-      const afterBytes = await files.readFile(filePath)
-      contentNew = afterBytes.toString("utf8")
+      let afterBytes: Uint8Array
+      try {
+        await Format.file(filePath, processAuthority)
+        afterBytes = await files.readFile(filePath)
+      } catch (editError) {
+        await files.writeFile(filePath, beforeBytes).catch(() => undefined)
+        FileTime.read(ctx.sessionID, filePath, beforeBytes)
+        throw editError
+      }
+      contentNew = Buffer.from(afterBytes).toString("utf8")
       formatting = formattingFeedback(filePath, submitted, contentNew)
       diff = trimDiff(
         createTwoFilesPatch(filePath, filePath, normalizeLineEndings(contentOld), normalizeLineEndings(contentNew)),

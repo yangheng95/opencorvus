@@ -109,7 +109,13 @@ export function analyzeMessages(
     }
 
     assistantMessages += 1
-    if (msg.info.summary === true) compactionCount += 1
+    if (msg.info.summary === true) {
+      compactionCount += 1
+      // Reset cache-continuity baseline across compaction boundaries so the first
+      // post-compaction cache warm-up step is not miscounted as a cache stall.
+      previousStepTotalPrompt = undefined
+      previousStepCacheRead = undefined
+    }
 
     const t = msg.info.tokens
     inputTokens += t.input
@@ -119,19 +125,21 @@ export function analyzeMessages(
     cacheWrite += t.cache.write
 
     const stepCache = computeCacheHitRatePct(t.input, t.cache.read, t.cache.write)
-    if (previousStepTotalPrompt !== undefined && stepCache.totalPromptTokens > 0) {
-      multiTurnSteps += 1
-      if (
-        stepCache.totalPromptTokens > previousStepTotalPrompt &&
-        t.cache.read <= (previousStepCacheRead ?? 0) &&
-        stepCache.cacheHitRatePct < 50
-      ) {
-        stalledCacheSteps += 1
+    if (msg.info.summary !== true) {
+      if (previousStepTotalPrompt !== undefined && stepCache.totalPromptTokens > 0) {
+        multiTurnSteps += 1
+        if (
+          stepCache.totalPromptTokens > previousStepTotalPrompt &&
+          t.cache.read <= (previousStepCacheRead ?? 0) &&
+          stepCache.cacheHitRatePct < 50
+        ) {
+          stalledCacheSteps += 1
+        }
       }
-    }
-    if (stepCache.totalPromptTokens > 0) {
-      previousStepTotalPrompt = stepCache.totalPromptTokens
-      previousStepCacheRead = t.cache.read
+      if (stepCache.totalPromptTokens > 0) {
+        previousStepTotalPrompt = stepCache.totalPromptTokens
+        previousStepCacheRead = t.cache.read
+      }
     }
     latestStep = {
       messageID: msg.info.id,
@@ -153,7 +161,7 @@ export function analyzeMessages(
         const stats = byTool.get(part.tool) ?? { calls: 0, errors: 0, outputChars: 0 }
         stats.calls += 1
         if (part.state.status === "completed") {
-          const chars = part.state.output.length
+          const chars = part.contextPruning ? part.contextPruning.charsAfter : part.state.output.length
           toolOutputChars += chars
           stats.outputChars += chars
         }

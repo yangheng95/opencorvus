@@ -1,6 +1,7 @@
 import crypto from "node:crypto"
-import { asSchema, type Tool as AITool } from "ai"
+import { type Tool as AITool } from "ai"
 import { Token } from "@/util/token"
+import { RequestBudget } from "./request-budget"
 
 /**
  * Host-side fingerprint of one outgoing Provider request's prompt composition.
@@ -241,22 +242,10 @@ export function comparePromptComposition(
  * The schema is only unwrapped here, never re-normalised.
  */
 export function toolPayloadTexts(tools: Record<string, AITool>): Array<{ name: string; text: string }> {
-  return Object.entries(tools).map(([name, item]) => {
-    const description =
-      typeof (item as { description?: unknown }).description === "string"
-        ? (item as { description: string }).description
-        : ""
-    let schemaText = ""
-    const inputSchema = (item as { inputSchema?: unknown }).inputSchema
-    if (inputSchema !== undefined && inputSchema !== null) {
-      try {
-        schemaText = JSON.stringify(asSchema(inputSchema as never).jsonSchema ?? {})
-      } catch {
-        schemaText = ""
-      }
-    }
-    return { name, text: [description, schemaText].join("") }
-  })
+  return Object.entries(tools).map(([name, item]) => ({
+    name,
+    text: RequestBudget.cachedToolPayload(name, item).payloadText,
+  }))
 }
 
 export interface PromptCompositionUsageSample {

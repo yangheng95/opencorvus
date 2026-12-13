@@ -7,47 +7,57 @@ export namespace RequestBudget {
     readonly name: string
     readonly description: string
     readonly inputSchema: unknown
+    readonly payloadText: string
     readonly chars: number
     readonly tokensEst: number
   }
 
   const toolPayloadEstimateCache = new WeakMap<object, CachedToolPayloadEstimate>()
 
+  /** Single-source WeakMap-cached tool payload text, char count, and token estimate. */
+  export function cachedToolPayload(name: string, item: AITool): CachedToolPayloadEstimate {
+    const description =
+      typeof (item as { description?: unknown }).description === "string"
+        ? (item as { description: string }).description
+        : ""
+    const inputSchema = (item as { inputSchema?: unknown }).inputSchema
+    if (item && typeof item === "object") {
+      const cached = toolPayloadEstimateCache.get(item as object)
+      if (cached && cached.name === name && cached.description === description && cached.inputSchema === inputSchema) {
+        return cached
+      }
+    }
+    let schemaText = ""
+    if (inputSchema !== undefined && inputSchema !== null) {
+      try {
+        const jsonSchemaPayload = asSchema(inputSchema as never).jsonSchema
+        schemaText = JSON.stringify(jsonSchemaPayload ?? {})
+      } catch {
+        schemaText = ""
+      }
+    }
+    const payloadText = `${description}${schemaText}`
+    const entry: CachedToolPayloadEstimate = {
+      name,
+      description,
+      inputSchema,
+      payloadText,
+      chars: name.length + payloadText.length,
+      tokensEst: Token.estimate(name) + Token.estimate(description) + Token.estimate(schemaText),
+    }
+    if (item && typeof item === "object") {
+      toolPayloadEstimateCache.set(item as object, entry)
+    }
+    return entry
+  }
+
   export function estimateToolPayload(tools: Record<string, AITool>): { chars: number; tokensEst: number } {
     let chars = 0
     let tokensEst = 0
     for (const [name, item] of Object.entries(tools)) {
-      const description =
-        typeof (item as { description?: unknown }).description === "string"
-          ? (item as { description: string }).description
-          : ""
-      const inputSchema = (item as { inputSchema?: unknown }).inputSchema
-      if (item && typeof item === "object") {
-        const cached = toolPayloadEstimateCache.get(item as object)
-        if (cached && cached.name === name && cached.description === description && cached.inputSchema === inputSchema) {
-          chars += cached.chars
-          tokensEst += cached.tokensEst
-          continue
-        }
-      }
-      let schemaText = ""
-      if (inputSchema !== undefined && inputSchema !== null) {
-        const jsonSchemaPayload = asSchema(inputSchema as never).jsonSchema
-        schemaText = JSON.stringify(jsonSchemaPayload ?? {})
-      }
-      const itemChars = name.length + description.length + schemaText.length
-      const itemTokens = Token.estimate(name) + Token.estimate(description) + Token.estimate(schemaText)
-      if (item && typeof item === "object") {
-        toolPayloadEstimateCache.set(item as object, {
-          name,
-          description,
-          inputSchema,
-          chars: itemChars,
-          tokensEst: itemTokens,
-        })
-      }
-      chars += itemChars
-      tokensEst += itemTokens
+      const cached = cachedToolPayload(name, item)
+      chars += cached.chars
+      tokensEst += cached.tokensEst
     }
     return { chars, tokensEst }
   }
@@ -136,37 +146,156 @@ export namespace RequestBudget {
       }
     }
 
-    const sanitize = (value: unknown): unknown => {
-      if (Array.isArray(value)) return value.map(sanitize)
+    // Single-pass zero-clone estimator: walks the message graph once and
+    // accumulates exact JSON character and script-density counts without
+    // allocating a cloned message tree or giant concatenated JSON string.
+    let messagePayloadChars = 0
+    let dense = 0
+    let latin = 0
 
-      if (value && typeof value === "object") {
+    const addAscii = (count: number) => {
+      messagePayloadChars += count
+      latin += count
+    }
+
+    const addJsonString = (str: string) => {
+      messagePayloadChars += 2
+      latin += 2
+      const len = str.length
+      for (let i = 0; i < len; ) {
+        const code = str.charCodeAt(i)
+        if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
+          const next = str.charCodeAt(i + 1)
+          if (next >= 0xdc00 && next <= 0xdfff) {
+            const cp = str.codePointAt(i)!
+            messagePayloadChars += 2
+            if (Token.isDenseScript(cp)) dense += 1
+            else latin += 1
+            i += 2
+            continue
+          }
+        }
+        if (code >= 0xd800 && code <= 0xdfff) {
+          // Lone surrogate serializes as \ud800 (6 ASCII chars).
+          messagePayloadChars += 6
+          latin += 6
+          i += 1
+          continue
+        }
+        if (
+          code === 34 ||
+          code === 92 ||
+          code === 8 ||
+          code === 9 ||
+          code === 10 ||
+          code === 12 ||
+          code === 13
+        ) {
+          messagePayloadChars += 2
+          latin += 2
+          i += 1
+          continue
+        }
+        if (code < 0x20) {
+          messagePayloadChars += 6
+          latin += 6
+          i += 1
+          continue
+        }
+        messagePayloadChars += 1
+        if (Token.isDenseScript(code)) dense += 1
+        else latin += 1
+        i += 1
+      }
+    }
+
+    const visit = (rawValue: unknown): void => {
+      let value = rawValue
+      if (value && typeof value === "object" && typeof (value as { toJSON?: unknown }).toJSON === "function") {
+        value = (value as { toJSON(): unknown }).toJSON()
+      }
+      if (value === null) {
+        addAscii(4)
+        return
+      }
+      const kind = typeof value
+      if (kind === "boolean") {
+        addAscii(value ? 4 : 5)
+        return
+      }
+      if (kind === "number") {
+        addAscii(Number.isFinite(value as number) ? String(value).length : 4)
+        return
+      }
+      if (kind === "string") {
+        const dataUrlKind = mediaKindFromDataUrl(value)
+        if (dataUrlKind) {
+          mediaCounts[dataUrlKind]++
+          addJsonString(`[${dataUrlKind} data URL omitted from text-token estimate]`)
+          return
+        }
+        addJsonString(value as string)
+        return
+      }
+      if (Array.isArray(value)) {
+        addAscii(1) // [
+        for (let i = 0; i < value.length; i += 1) {
+          if (i > 0) addAscii(1) // ,
+          const item = value[i]
+          if (item === undefined || typeof item === "function" || typeof item === "symbol") {
+            addAscii(4) // null
+          } else {
+            visit(item)
+          }
+        }
+        addAscii(1) // ]
+        return
+      }
+      if (kind === "object") {
         const record = value as Record<string, unknown>
         const mediaKind = mediaKindFromPart(record) ?? (files.has(record) ? "file" : undefined)
         if (mediaKind) mediaCounts[mediaKind]++
 
-        const out: Record<string, unknown> = {}
+        addAscii(1) // {
+        let emitted = 0
         for (const [key, child] of Object.entries(record)) {
           if (mediaKind && isMediaPayloadField(key)) {
-            out[key] = `[${mediaKind} bytes omitted from text-token estimate]`
+            if (emitted > 0) addAscii(1) // ,
+            addJsonString(key)
+            addAscii(1) // :
+            addJsonString(`[${mediaKind} bytes omitted from text-token estimate]`)
+            emitted += 1
             continue
           }
-          out[key] = sanitize(child)
+          let effectiveChild = child
+          if (
+            effectiveChild &&
+            typeof effectiveChild === "object" &&
+            typeof (effectiveChild as { toJSON?: unknown }).toJSON === "function"
+          ) {
+            effectiveChild = (effectiveChild as { toJSON(): unknown }).toJSON()
+          }
+          if (
+            effectiveChild === undefined ||
+            typeof effectiveChild === "function" ||
+            typeof effectiveChild === "symbol"
+          ) {
+            continue
+          }
+          if (emitted > 0) addAscii(1) // ,
+          addJsonString(key)
+          addAscii(1) // :
+          visit(effectiveChild)
+          emitted += 1
         }
-        return out
+        addAscii(1) // }
+        return
       }
-
-      const dataUrlKind = mediaKindFromDataUrl(value)
-      if (dataUrlKind) {
-        mediaCounts[dataUrlKind]++
-        return `[${dataUrlKind} data URL omitted from text-token estimate]`
-      }
-
-      return value
+      addAscii(4) // null fallback
     }
 
-    const serialized = JSON.stringify(sanitize(messages))
-    const messagePayloadChars = serialized.length
-    const messagePayloadTokensEst = Token.estimate(serialized)
+    visit(messages)
+    const messagePayloadTokensEst = Token.estimateCounts({ dense, latin })
 
     const mediaTokensEst = Object.entries(mediaCounts).reduce(
       (sum, [kind, count]) => sum + MEDIA_TOKENS_PER_PART[kind as MediaKind] * count,

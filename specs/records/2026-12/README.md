@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [Harness 第六轮根因治理（`run_script` 有界脱敏日志与宿主机 RPC 取消传播、`edit`/`apply_patch`/`code_intel` 守卫顺序与回滚、`LspManager` 冷启动单飞去重与路径归一、`Truncate` 线性尾截断、`RequestBudget`/`PromptComposition` 零克隆单遍预算与共享缓存、`SessionContextDiagnostics` 压缩基线与微压缩收据、`SessionHarnessDriver`/`SessionInboxRunner` 结算桥接收口及 `SystemPrompt` 真 LRU 缓存）与第七轮深度审计方案](2026-12-14-harness-round6-runscript-edit-lsp-truncate-budget-diag-lru-fixes.md)
+
 - [Harness 第五轮根因治理（`search_code` 原生类型过滤与去重异步 stat、`glob` 真最新优先排序、`write` 失败回滚与大文件有界 Diff、沙箱 fail-closed 与 `webfetch` 逐跳重定向 SSRF/DNS 防护、`process` 脱敏与 Schema 瘦身、微压缩零分配码点裁剪、`delegate_agent` 并行巡检收口及 `SessionWakeHub` 溢出/并发修复）与第六轮深度审计方案](2026-12-14-harness-round5-search-glob-write-sandbox-pruning-delegate-wake-fixes.md)
 
 - [Harness 第四轮根因治理（`BashTool`/`PTY` 后台解绑与有界输出缓冲、`apply_patch` 多文件失败原子回滚、Shell AST 级防误杀进程门禁、投机读取符号链接解析与分类去重、工具 Schema 再瘦身及行尾/签名去重）与第五轮深度审计方案](2026-12-14-harness-round4-bash-memory-patch-rollback-ast-guard-speculative-and-schema-fixes.md)

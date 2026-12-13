@@ -33,6 +33,7 @@ import { WorkArtifactInspectTool } from "./work-artifact"
 import { WriteTool } from "./write"
 import { BrowserObserveTool } from "@/browser-use/tools"
 import { ComputerDiscoverTool, ComputerObserveTool } from "@/computer-use/tools"
+import { redactInlinePayloads } from "@/util/inline-base64"
 
 import {
   MAX_RPC_CALLS,
@@ -48,6 +49,39 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const MAX_TIMEOUT_MS = 120_000
+export const MAX_PTC_LOG_CHARS = 256 * 1024
+
+function createBoundedLogBuffer(maxChars = MAX_PTC_LOG_CHARS) {
+  const chunks: string[] = []
+  let retainedChars = 0
+  let droppedChars = 0
+  return {
+    push(text: string) {
+      if (!text) return
+      const separator = chunks.length > 0 ? 1 : 0
+      const remaining = maxChars - retainedChars - separator
+      if (remaining <= 0) {
+        droppedChars += text.length + separator
+        return
+      }
+      if (text.length <= remaining) {
+        chunks.push(text)
+        retainedChars += text.length + separator
+        return
+      }
+      chunks.push(text.slice(0, remaining))
+      retainedChars += remaining + separator
+      droppedChars += text.length - remaining
+    },
+    render(header: string): string | undefined {
+      if (chunks.length === 0 && droppedChars === 0) return undefined
+      const body = chunks.join("\n")
+      const suffix =
+        droppedChars > 0 ? `\n[... ${droppedChars} chars truncated from PTC ${header.toLowerCase()} output ...]` : ""
+      return `${header}:\n${redactInlinePayloads(body)}${suffix}`
+    },
+  }
+}
 
 const WorkerFailureReason = z.enum(["worker_exit", "worker_result", "output_read"])
 const RunScriptWorkerError = NamedError.create(
@@ -92,22 +126,18 @@ const RunScriptParams = z.object({
   code: z
     .string()
     .min(1)
-    .describe(
-      "Async JavaScript/TypeScript body. Await tools.name(args) or tools.call(name, args) to receive {title, output, metadata}. The output is text. Return a JSON-serializable value or use console.log().",
-    ),
+    .describe("Async JS/TS body calling tools.<name>(args) or tools.call(name, args); return JSON or log."),
   allow_mutations: z
     .boolean()
     .optional()
-    .describe(
-      "Default false (zero-overhead read-only observation mode). Set true to enable programmatic workspace edits/patches (`apply_patch`, `edit`, `write`, `todo` updates, `memory` writes) authorized on the current execution surface under PermissionAuthority and Sandbox governance.",
-    ),
+    .describe("Default false (read-only). Set true to enable workspace/memory/todo mutations."),
   timeout_ms: z
     .number()
     .int()
     .min(500)
     .max(MAX_TIMEOUT_MS)
     .optional()
-    .describe("Execution timeout in milliseconds (default 30000, max 120000)."),
+    .describe("Timeout in ms (default 30000, max 120000)."),
   description: z.string().min(1).max(200).optional().describe("Short summary of what this script computes."),
 })
 
@@ -275,12 +305,18 @@ export const RunScriptTool = Tool.define("run_script", {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     const allowMutations = params.allow_mutations === true
     const availableTools = resolveAvailablePtcTools(ctx, { allowMutations })
-    const logs: string[] = []
-    const stderrLogs: string[] = []
+    const logs = createBoundedLogBuffer()
+    const stderrLogs = createBoundedLogBuffer()
     const pendingHostRpcs = new Set<Promise<void>>()
     let mutationRpcQueue: Promise<void> = Promise.resolve()
     const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources">[] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
+    const scriptAbortController = new AbortController()
+    const rpcAbortSignal = AbortSignal.any([ctx.abort, scriptAbortController.signal])
+    const rpcCtx: Tool.Context = {
+      ...ctx,
+      abort: rpcAbortSignal,
+    }
     let rpcCount = 0
     let outcome: SandboxOutcome | undefined
     let workerError: Error | undefined
@@ -292,11 +328,22 @@ export const RunScriptTool = Tool.define("run_script", {
         availableTools,
       } satisfies ScriptInput,
     })
-    // The first terminal event owns the outcome. Even cancellation waits for
-    // physical thread exit and every already-started authoritative host call.
+    // The first terminal event owns the outcome. Propagate cancellation to any
+    // in-flight host RPCs immediately so script timeouts never stall behind slow
+    // downstream tools while waiting for physical thread and RPC settlement.
+    const abortScriptRpcs = (reason: string) => {
+      if (!scriptAbortController.signal.aborted) {
+        scriptAbortController.abort(new Error(reason))
+      }
+    }
     const terminate = (terminal: SandboxOutcome) => {
       if (outcome || exited) return
       outcome = terminal
+      abortScriptRpcs(
+        terminal.kind === "timeout"
+          ? `PTC run_script timed out after ${timeoutMs}ms`
+          : `PTC run_script terminated (${terminal.kind})`,
+      )
       void worker.terminate().catch((error) => {
         workerError = error
       })
@@ -306,9 +353,13 @@ export const RunScriptTool = Tool.define("run_script", {
     const exitCode = await new Promise<number>((resolve) => {
       worker.on("error", (error) => {
         workerError = error
+        abortScriptRpcs(`PTC worker error: ${error instanceof Error ? error.message : String(error)}`)
       })
       worker.once("exit", (code) => {
         exited = true
+        if (!outcome || outcome.kind !== "json") {
+          abortScriptRpcs(`PTC worker exited with code ${code}`)
+        }
         resolve(code)
       })
       worker.on("message", (message: WorkerMessage) => {
@@ -322,6 +373,9 @@ export const RunScriptTool = Tool.define("run_script", {
         }
         if (message.kind === "outcome") {
           outcome ??= message.outcome
+          if (message.outcome.kind === "script_error" || message.outcome.kind === "unserializable") {
+            abortScriptRpcs(`PTC script failed (${message.outcome.kind})`)
+          }
           return
         }
         if (outcome) return
@@ -338,7 +392,7 @@ export const RunScriptTool = Tool.define("run_script", {
               allowMutations &&
               (!isWorkspaceReadOnlyBuiltin(message.tool, args) ||
                 (message.tool === "todo" && (args as { action?: unknown })?.action !== "read"))
-            const runBridged = () => invokeBridgedTool(message.tool, args, ctx, rpcIndex, { allowMutations })
+            const runBridged = () => invokeBridgedTool(message.tool, args, rpcCtx, rpcIndex, { allowMutations })
             const result = serializeMutation
               ? await (() => {
                   const next = mutationRpcQueue.then(runBridged, runBridged)
@@ -369,8 +423,8 @@ export const RunScriptTool = Tool.define("run_script", {
     clearTimeout(masterTimer)
     ctx.abort.removeEventListener("abort", onAbort)
     await Promise.allSettled([...pendingHostRpcs])
-    const stdoutSection = logs.length ? `Stdout:\n${logs.join("\n")}` : undefined
-    const stderrSection = stderrLogs.length ? `Stderr:\n${stderrLogs.join("\n")}` : undefined
+    const stdoutSection = logs.render("Stdout")
+    const stderrSection = stderrLogs.render("Stderr")
     const diagnostic = (message: string) => [message, stdoutSection, stderrSection].filter(Boolean).join("\n\n")
 
     if (!outcome || (outcome.kind !== "aborted" && outcome.kind !== "timeout" && (workerError || exitCode !== 0))) {
@@ -406,7 +460,7 @@ export const RunScriptTool = Tool.define("run_script", {
       const parsedValue: unknown = JSON.parse(outcome.raw)
       if (parsedValue !== null) {
         const rendered = typeof parsedValue === "string" ? parsedValue : JSON.stringify(parsedValue, null, 2)
-        sections.push(`Result:\n${rendered}`)
+        sections.push(`Result:\n${redactInlinePayloads(rendered)}`)
       }
     }
     if (stderrSection) sections.push(stderrSection)

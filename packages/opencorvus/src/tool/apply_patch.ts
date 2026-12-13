@@ -69,8 +69,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
         )
       }
       seenSourcePaths.add(filePath)
-      await assertBuildWriteDirectory(ctx, filePath)
       await assertExternalDirectory(ctx, filePath)
+      await assertBuildWriteDirectory(ctx, filePath)
 
       switch (hunk.type) {
         case "add": {
@@ -114,8 +114,8 @@ export const ApplyPatchTool = Tool.define("apply_patch", {
               throw new Error(`apply_patch verification failed: duplicate Move to target ${movePath}`)
             }
             seenDestPaths.add(movePath)
-            await assertBuildWriteDirectory(ctx, movePath)
             await assertExternalDirectory(ctx, movePath)
+            await assertBuildWriteDirectory(ctx, movePath)
             await Patch.assertNewFileTargetDoesNotExist(movePath, "Move to", taskFileHost)
           }
 

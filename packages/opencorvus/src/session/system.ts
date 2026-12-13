@@ -158,7 +158,12 @@ export namespace SystemPrompt {
     if (!sessionID) return calendar(now)
     const snapshots = sessionCalendarState()
     const existing = snapshots.get(sessionID)
-    if (existing) return existing
+    if (existing) {
+      // Refresh LRU position so active long-lived sessions are not evicted by short-lived subagents.
+      snapshots.delete(sessionID)
+      snapshots.set(sessionID, existing)
+      return existing
+    }
     const rendered = calendar(now)
     snapshots.set(sessionID, rendered)
     if (snapshots.size > MAX_SESSION_ENV_SNAPSHOTS) {
@@ -189,8 +194,14 @@ export namespace SystemPrompt {
   export async function environment(model: Provider.Model, opts?: { sessionID?: string }) {
     const cacheKey = opts?.sessionID ? `${opts.sessionID}\0${model.providerID}/${model.api.id}` : undefined
     if (cacheKey) {
-      const existing = sessionEnvironmentState().get(cacheKey)
-      if (existing) return [existing]
+      const snapshots = sessionEnvironmentState()
+      const existing = snapshots.get(cacheKey)
+      if (existing) {
+        // Refresh LRU position so active long-lived sessions keep their stable system[0] prefix.
+        snapshots.delete(cacheKey)
+        snapshots.set(cacheKey, existing)
+        return [existing]
+      }
     }
 
     const platform = platformName()

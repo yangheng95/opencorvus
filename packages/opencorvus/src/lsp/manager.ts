@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { createInstanceState } from "@/project/instance-state"
+import { Filesystem } from "@/util/filesystem"
 import { which } from "@/util/which"
 import { Log } from "@/util/log"
 import { LspClient, filePathToUri, uriToFilePath, type LspDiagnostic, type LspPosition } from "./client"
@@ -64,8 +65,13 @@ const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 400
 
 const activeClients = new Map<string, { client: LspClient; idleTimeoutMs: number }>()
+const pendingStarts = new Map<string, Promise<LspClient | undefined>>()
 let sweepTimer: ReturnType<typeof setInterval> | undefined
 let sweepIntervalMs: number | undefined
+
+function canonicalWorkspaceKey(workspaceRoot: string): string {
+  return Filesystem.normalizeForCompare(path.resolve(workspaceRoot))
+}
 
 const workspaceCleanupState = createInstanceState(
   () => ({ workspaces: new Set<string>() }),
@@ -80,14 +86,14 @@ const workspaceCleanupState = createInstanceState(
 
 function registerWorkspaceForInstanceCleanup(workspaceRoot: string) {
   try {
-    workspaceCleanupState().workspaces.add(path.resolve(workspaceRoot))
+    workspaceCleanupState().workspaces.add(canonicalWorkspaceKey(workspaceRoot))
   } catch {
     // Called outside an active Instance context; idle sweep and disposeAll handle cleanup.
   }
 }
 
 function clientKey(workspaceRoot: string, serverID: string): string {
-  return `${path.resolve(workspaceRoot)}\0${serverID}`
+  return `${canonicalWorkspaceKey(workspaceRoot)}\0${serverID}`
 }
 
 function resolveExecutable(command: readonly string[], whichFn: (bin: string) => string | null): string | undefined {
@@ -186,8 +192,9 @@ async function getOrStartClient(input: {
   filePath: string
   config?: LspConfigInput | false
   whichFn?: (bin: string) => string | null
+  resolvedSpec?: LspServerSpec
 }): Promise<LspClient | undefined> {
-  const spec = findServerForFile(input.filePath, input.config, input.whichFn)
+  const spec = input.resolvedSpec ?? findServerForFile(input.filePath, input.config, input.whichFn)
   if (!spec) return undefined
   const key = clientKey(input.workspaceRoot, spec.id)
   const idleTimeoutMs =
@@ -206,31 +213,45 @@ async function getOrStartClient(input: {
       return undefined
     }
   }
-  const client = new LspClient({
-    id: spec.id,
-    command: spec.command,
-    cwd: input.workspaceRoot,
-    env: spec.env,
-    initializationOptions: spec.initializationOptions,
-  })
-  const entry = { client, idleTimeoutMs }
-  activeClients.set(key, entry)
-  registerWorkspaceForInstanceCleanup(input.workspaceRoot)
-  ensureIdleSweep()
-  try {
-    await client.ready()
-    if (activeClients.get(key) === entry && !client.isClosed) return client
-    return undefined
-  } catch (error) {
-    if (activeClients.get(key) === entry) activeClients.delete(key)
-    if (activeClients.size === 0) stopIdleSweep()
-    await client.dispose().catch(() => undefined)
-    log.warn("failed to initialize LSP server", {
-      serverID: spec.id,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    return undefined
+  const inflight = pendingStarts.get(key)
+  if (inflight) {
+    return inflight
   }
+  let startPromise!: Promise<LspClient | undefined>
+  startPromise = (async (): Promise<LspClient | undefined> => {
+    const client = new LspClient({
+      id: spec.id,
+      command: spec.command,
+      cwd: input.workspaceRoot,
+      env: spec.env,
+      initializationOptions: spec.initializationOptions,
+    })
+    const entry = { client, idleTimeoutMs }
+    activeClients.set(key, entry)
+    registerWorkspaceForInstanceCleanup(input.workspaceRoot)
+    ensureIdleSweep()
+    try {
+      await client.ready()
+      if (activeClients.get(key) === entry && !client.isClosed) return client
+      await client.dispose().catch(() => undefined)
+      return undefined
+    } catch (error) {
+      if (activeClients.get(key) === entry) activeClients.delete(key)
+      if (activeClients.size === 0) stopIdleSweep()
+      await client.dispose().catch(() => undefined)
+      log.warn("failed to initialize LSP server", {
+        serverID: spec.id,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      return undefined
+    } finally {
+      if (pendingStarts.get(key) === startPromise) {
+        pendingStarts.delete(key)
+      }
+    }
+  })()
+  pendingStarts.set(key, startPromise)
+  return startPromise
 }
 
 function formatDiagnosticsFeedback(
@@ -299,6 +320,7 @@ async function postEditDiagnostics(input: {
       workspaceRoot: input.workspaceRoot,
       filePath: input.filePath,
       config: input.config,
+      resolvedSpec: spec,
     })
     if (!client) return ""
     const uri = await client.syncDocument(input.filePath, input.content)
@@ -328,8 +350,9 @@ async function queryCodeIntelligence(input: {
   config?: LspConfigInput | false
 }): Promise<{ serverID: string; result: unknown }> {
   if (input.action === "workspace_symbols") {
+    const prefix = `${canonicalWorkspaceKey(input.workspaceRoot)}\0`
     const existing = [...activeClients.entries()].find(
-      ([key, entry]) => key.startsWith(`${path.resolve(input.workspaceRoot)}\0`) && !entry.client.isClosed,
+      ([key, entry]) => key.startsWith(prefix) && !entry.client.isClosed,
     )?.[1].client
     const client =
       existing ??
@@ -400,10 +423,11 @@ async function queryCodeIntelligence(input: {
 }
 
 async function disposeWorkspace(workspaceRoot: string): Promise<void> {
-  const prefix = `${path.resolve(workspaceRoot)}\0`
+  const prefix = `${canonicalWorkspaceKey(workspaceRoot)}\0`
   const matching = [...activeClients.entries()].filter(([key]) => key.startsWith(prefix))
   for (const [key, entry] of matching) {
     activeClients.delete(key)
+    pendingStarts.delete(key)
     await entry.client.dispose().catch(() => undefined)
   }
   if (activeClients.size === 0) stopIdleSweep()
@@ -413,6 +437,7 @@ async function disposeAll(): Promise<void> {
   stopIdleSweep()
   const all = [...activeClients.values()]
   activeClients.clear()
+  pendingStarts.clear()
   await Promise.all(all.map((entry) => entry.client.dispose().catch(() => undefined)))
 }
 
