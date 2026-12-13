@@ -250,7 +250,8 @@ export function setupAutoScroll(el: HTMLElement, opts: AutoScrollOptions): AutoS
     const nextElements = new Set<Element>([
       el,
       el.ownerDocument.documentElement,
-      ...Array.from(el.children),
+      // Virtual windows already report their measured height via contentChanged().
+      ...Array.from(el.children).filter(child => child.getAttribute("data-follow-size") !== "managed"),
       ...(opts.initialPosition.kind === "position" ? [opts.initialPosition.layoutRoot] : []),
     ])
     for (const element of observedContentElements) {

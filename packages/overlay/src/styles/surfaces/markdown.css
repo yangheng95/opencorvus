@@ -347,6 +347,8 @@ a[data-api-resource-url][aria-busy="true"] {
   min-width: min(100%, calc(360px * var(--ui-scale)));
   max-width: 100%;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
   word-break: normal;
   overflow-wrap: normal;
   border-collapse: collapse;
@@ -355,11 +357,18 @@ a[data-api-resource-url][aria-busy="true"] {
   margin: var(--ui-gap-md) 0;
   font-size: var(--ui-font-body);
 }
+:is(.md-content, .msg-text) table::-webkit-scrollbar {
+  height: var(--session-scrollbar-size);
+}
+:is(.md-content, .msg-text) table::-webkit-scrollbar-thumb {
+  border-radius: var(--oc-radius-pill);
+  background: var(--scrollbar-thumb);
+}
 .md-content th,
 .md-content td,
 .msg-text th,
 .msg-text td {
-  min-inline-size: 12ch;
+  min-inline-size: var(--md-column-min, 12ch);
   border: 0;
   border-bottom: var(--oc-border-width) solid var(--border);
   padding: var(--ui-gap-md) var(--ui-gap-lg) var(--ui-gap-md) 0;
@@ -371,7 +380,17 @@ a[data-api-resource-url][aria-busy="true"] {
 }
 .md-content :is(th, td):is([align="right"], [align="center"]),
 .msg-text :is(th, td):is([align="right"], [align="center"]) {
-  min-inline-size: 8ch;
+  min-inline-size: var(--md-aligned-column-min, 8ch);
+  font-variant-numeric: tabular-nums;
+}
+@container chat-workbench (width < 760px) {
+  :is(.md-content, .msg-text) table:has(> thead > tr > th:nth-child(5)) {
+    --md-column-min: 8ch;
+    --md-aligned-column-min: 7ch;
+  }
+  :is(.md-content, .msg-text) table td:has(> code) {
+    --md-column-min: 12ch;
+  }
 }
 .md-content :is(th, td):not([align]),
 .msg-text :is(th, td):not([align]) {

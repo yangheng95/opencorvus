@@ -208,8 +208,6 @@ function VirtualizedConversationCards(props: {
   onOpenSubagentConversation: (sessionID: string) => void
 }) {
   let virtualizer: VirtualizerHandle | undefined
-  let rootEl: HTMLDivElement | undefined
-  let virtualRootResizeObserver: ResizeObserver | undefined
   const [focusedItemID, setFocusedItemID] = createSignal<string | null>(null)
 
   const records = createMemo(() => conversationAgentRecordsForSource(boardStore.selectedSource))
@@ -372,25 +370,17 @@ function VirtualizedConversationCards(props: {
   }
 
   const VirtualWindowShell = (shellProps: CustomContainerComponentProps) => {
-    let shellEl: HTMLDivElement | undefined
     // Keep one dynamic style object so library updates retain the surrounding
     // surface's modal and interaction policy while rendered controls scroll.
     const windowStyle = createMemo(() => ({ ...shellProps.style, "pointer-events": "inherit" as const }))
-    const setRef = (node: HTMLDivElement) => {
-      if (rootEl && rootEl !== node) virtualRootResizeObserver?.unobserve(rootEl)
-      rootEl = shellEl = node
-      virtualRootResizeObserver?.observe(node)
-      if (typeof shellProps.ref === "function") shellProps.ref(node)
-    }
-    onCleanup(() => {
-      if (!shellEl) return
-      virtualRootResizeObserver?.unobserve(shellEl)
-      if (rootEl === shellEl) rootEl = undefined
-    })
+    // Virtua publishes the window height synchronously while measuring its children.
+    // React to that measurement directly, before observing the parent could create a resize loop.
+    createEffect(on(() => windowStyle().height, () => measuredContentChangedOnFrame.schedule()))
     return (
       <div
-        ref={setRef}
+        ref={shellProps.ref}
         class="conversation-virtual-window"
+        data-follow-size="managed"
         data-count={order().length}
         style={windowStyle()}
       >
@@ -401,9 +391,7 @@ function VirtualizedConversationCards(props: {
 
   onMount(() => {
     const ro = new ResizeObserver(measuredContentChangedOnFrame.schedule)
-    virtualRootResizeObserver = ro
     ro.observe(props.container)
-    if (rootEl) ro.observe(rootEl)
     const stopCardScrollListener = listenConversationCardScroll(scrollCardIntoView)
     const onLayoutShiftSignal = () => {
       measuredContentChangedOnFrame.schedule()
@@ -426,7 +414,6 @@ function VirtualizedConversationCards(props: {
       props.container.removeEventListener("click", onLayoutShiftSignal)
       props.container.removeEventListener("transitionend", onLayoutShiftSignal, true)
       ro.disconnect()
-      virtualRootResizeObserver = undefined
       measuredContentChangedOnFrame.cancel()
       stopCardScrollListener()
     })

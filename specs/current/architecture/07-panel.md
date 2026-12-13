@@ -4284,9 +4284,14 @@ rules apply to file locations only.
 Native Markdown tables share one intrinsic-width policy within a bounded local
 horizontal scroll surface. Headers keep Chinese, Japanese and Korean (CJK) character sequences together to
 provide their intrinsic column width, while body cells retain normal wrapping.
-Default and authored-left cells retain a 12ch minimum reading width in the
-current table font. Authored-right and authored-center cells use a compact 8ch
-minimum; content may require wider columns. Ordinary links can wrap long URLs within their cell,
+Default and authored-left cells normally have a 12ch minimum reading width.
+Authored-right and authored-center cells normally use an 8ch minimum.
+For tables with five or more columns in a chat workbench under 760px wide,
+the two minimums drop to 8ch and 7ch respectively. Left-aligned cells with
+inline code retain 12ch for identifiers. Centered and right-aligned cells
+use tabular numerals. Content may require wider columns.
+Overflowing tables expose a themed horizontal scrollbar.
+Ordinary links can wrap long URLs within their cell,
 while inline code keeps its original normal wrapping and complete identity.
 Cells align at the top so multiline rows remain easy to follow across columns.
 The default left alignment applies only to cells without an authored alignment;
@@ -5296,8 +5301,12 @@ operations retain the compact layout and all Sources retain their chronology.
 
 Both the main Conversation and selected Agent transcript use the same explicit
 content-change follow controller. A canonical transcript revision and the
-controller's one native `ResizeObserver` over the scrollport and its current direct content boxes
-schedule the same bounded bottom pin; the observer covers descendant Markdown,
+controller's native `ResizeObserver` over the scrollport and ordinary direct
+content boxes schedule the same bounded bottom pin. The main virtual window
+reports Virtua's measured height to this controller through the existing
+frame scheduler. It opts out of redundant parent observation because Virtua
+writes that height while delivering child resize notifications.
+For ordinary content, the observer covers descendant Markdown,
 code, media, and disclosure layout that settles after the data notification.
 Observing the scrollport also covers content wrappers using `display: contents`,
 whose own zero-size boxes cannot report a changed viewport width.
