@@ -2227,16 +2227,79 @@ export namespace AutomationService {
             .map((run) => projectAutomationRunInTransaction(db, run)),
         ).map((run) => [run.id, run] as const),
       )
-      let results: PromiseSettledResult<
+      type TargetResult =
         | { kind: "succeeded"; sessionID: string }
         | { kind: "target_deleted" }
         | { kind: "owner_unresolved" }
         | { kind: "superseded" }
         | Extract<MissionSchedulerOccurrenceDisposition, { kind: "mission_closed" }>
-      >[] = []
-      results = await settledWork({
+      const completionLease = (tx: Database.TxOrDb, committedAt: number) => {
+        const lease = currentControlLeaseInTransaction(tx, "automation", job.id)
+        if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= committedAt) {
+          throw new AutomationRunningConflictError({
+            message: `Automation ${job.id} lost its execution lease before completion`,
+            automationID: job.id,
+          })
+        }
+        return lease
+      }
+      const recordResult = (
+        tx: Database.TxOrDb,
+        index: number,
+        result: PromiseSettledResult<TargetResult>,
+        committedAt: number,
+        retryAt: number | null,
+      ) => {
+        const runID = runIDs[index]!
+        const persisted = tx.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runID)).get()
+        if (!persisted || persisted.fire_id !== fireID || persisted.automation_revision_id !== job.revision_id)
+          throw new Error(`Automation run ${runID} was not reserved by this Fire`)
+        const prior = projectAutomationRunInTransaction(tx, persisted)
+        if (prior.outcome !== "running" && prior.outcome !== "retry_wait") return
+        const value = result.status === "fulfilled" ? result.value : undefined
+        if (value?.kind === "succeeded") assertAutomationRunProjectOwner(tx, prior, false)
+        tx.insert(AutomationRunReceiptTable)
+          .values({
+            id: Identifier.ascending("automation"),
+            run_id: runID,
+            outcome: value
+              ? value.kind === "succeeded" ? "succeeded" : "disposition"
+              : retryAt === null ? "failed" : "retry_wait",
+            disposition: value && value.kind !== "succeeded" ? value.kind : null,
+            closure_event_id: value?.kind === "mission_closed" ? value.closureEventID : null,
+            retry_at: value ? null : retryAt,
+            error: result.status === "rejected"
+              ? result.reason instanceof Error ? result.reason.message : String(result.reason)
+              : null,
+            time_created: committedAt,
+          })
+          .run()
+      }
+      const outstanding = new Set([...reservedRuns.values()]
+        .filter((run) => run.outcome === "running" || run.outcome === "retry_wait")
+        .map((run) => run.id))
+      const deferred = new Map<number, PromiseSettledResult<TargetResult>>()
+      await settledWork<ExecutionTarget, TargetResult>({
         concurrency: executionPermits.limit,
         items: targets,
+        onSettled(result, index) {
+          if (!outstanding.delete(runIDs[index]!)) {
+            if (result.status === "rejected") throw result.reason
+            return
+          }
+          // The final pending member advances the Fire frontier atomically.
+          // Retry times also belong to that transaction, after all peers settle.
+          if (!outstanding.size || result.status === "rejected") {
+            deferred.set(index, result)
+            return
+          }
+          Database.immediateTransaction((tx) => {
+            const now = Date.now()
+            completionLease(tx, now)
+            recordResult(tx, index, result, now, null)
+            publishAutomationExecutionChange(job.id)
+          })
+        },
         run: async (target, index) => {
           const release =
             index === 0 && reservedCapacityRelease
@@ -2322,29 +2385,13 @@ export namespace AutomationService {
         },
       })
       const committedAt = Date.now()
-      const failures = results
-        .map((result, index) =>
-          result.status === "rejected"
-            ? {
-                index,
-                message: result.reason instanceof Error ? result.reason.message : String(result.reason),
-              }
-            : undefined,
-        )
-        .filter((failure): failure is { index: number; message: string } => !!failure)
-      const error = failures.length > 0 ? failures.map((failure) => failure.message).join("; ") : null
-      const exhausted = error !== null && job.failure_count + 1 >= MAX_FIRE_ATTEMPTS
-      const retryAt = error && !exhausted ? automationRetryAt(job.failure_count + 1, committedAt) : 0
+      const failures = [...deferred.values()].filter((result) => result.status === "rejected")
+      const exhausted = job.failure_count + 1 >= MAX_FIRE_ATTEMPTS
+      const retryAt = failures.length && !exhausted ? automationRetryAt(job.failure_count + 1, committedAt) : null
       const nextRun = retryAt ? retryAt : reschedule ? Recurrence.nextRun(job.recurrence, committedAt) : job.next_run
       inactivityFence.touch("durable fire settlement")
       Database.immediateTransaction((tx) => {
-        const lease = currentControlLeaseInTransaction(tx, "automation", job.id)
-        if (!lease || lease.owner_occurrence_id !== owner || lease.expires_at <= committedAt) {
-          throw new AutomationRunningConflictError({
-            message: `Automation ${job.id} lost its execution lease before completion`,
-            automationID: job.id,
-          })
-        }
+        const lease = completionLease(tx, committedAt)
         if (retryAt) {
           deferAutomationFireFrontierInTransaction(tx, {
             definitionID: job.id,
@@ -2370,36 +2417,7 @@ export namespace AutomationService {
           }
           restoreScheduledAutomationFireFrontierInTransaction(tx, latest)
         }
-        results.forEach((result, index) => {
-          const persisted = tx.select().from(AutomationRunTable).where(eq(AutomationRunTable.id, runIDs[index])).get()
-          const prior = persisted ? projectAutomationRunInTransaction(tx, persisted) : undefined
-          if (prior?.outcome === "succeeded" || prior?.outcome === "disposition") return
-          if (!prior) throw new Error(`Automation run ${runIDs[index]} was not reserved`)
-          if (result.status === "fulfilled" && result.value.kind === "succeeded")
-            assertAutomationRunProjectOwner(tx, prior, false)
-          tx.insert(AutomationRunReceiptTable)
-            .values({
-              id: Identifier.ascending("automation"),
-              run_id: prior.id,
-              outcome: result.status === "fulfilled"
-                ? result.value.kind === "succeeded" ? "succeeded" : "disposition"
-                : exhausted ? "failed" : "retry_wait",
-              disposition: result.status === "fulfilled" && result.value.kind !== "succeeded" ? result.value.kind : null,
-              closure_event_id:
-                result.status === "fulfilled" && result.value.kind === "mission_closed"
-                  ? result.value.closureEventID
-                  : null,
-              retry_at: result.status === "rejected" && !exhausted ? retryAt : null,
-              error:
-                result.status === "rejected"
-                  ? result.reason instanceof Error
-                    ? result.reason.message
-                    : String(result.reason)
-                  : null,
-              time_created: committedAt,
-            })
-            .run()
-        })
+        deferred.forEach((result, index) => recordResult(tx, index, result, committedAt, retryAt))
         // This fire is settled. Its lease ends with the receipts that settle
         // it, so the recorded retry time — or the next recurrence — is the
         // only thing deferring the target, and an immediately following
@@ -3259,18 +3277,9 @@ export namespace AutomationService {
       .where(eq(AutomationRunTable.fire_id, job.pending_fire_id))
       .all()
       .map((run) => projectAutomationRunInTransaction(db, run))
-    if (
-      executionStartedAt !== undefined &&
-      projectedRuns.some(
-        (run) =>
-          run.started_at === executionStartedAt &&
-          (run.outcome === "succeeded" || run.outcome === "failed" || run.outcome === "disposition"),
-      )
-    ) {
-      return
-    }
     const runs = projectedRuns.filter((run) => run.outcome === "running" || run.outcome === "retry_wait")
     if (runs.length === 0) {
+      if (executionStartedAt !== undefined && projectedRuns.some((run) => run.started_at === executionStartedAt)) return
       throw new Error(`Reserved Automation attempt ${job.attempt_id} has no target occurrence to settle`)
     }
     for (const run of runs) {

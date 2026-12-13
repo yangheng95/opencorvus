@@ -5,7 +5,7 @@ import { SessionWake } from "../src/session/wake"
 import { Session } from "../src/session"
 import { Identifier } from "../src/id/id"
 import { AutomationService } from "../src/scheduler/automation-service"
-import { AutomationFireFrontierTable } from "../src/scheduler/automation.sql"
+import { AutomationFireFrontierTable, AutomationRunReceiptTable } from "../src/scheduler/automation.sql"
 import {
   latestAutomationDefinitionInTransaction,
   projectAutomationInTransaction,
@@ -30,6 +30,103 @@ function completedWake() {
     completion: Promise.resolve({ ok: true as const }),
   }))
 }
+
+test("a serial project run publishes the finished target while its sibling still owns the same Fire", async () => {
+  await using first = await memoryProject()
+  await using second = await memoryProject()
+  const peer = await Instance.provide({ directory: second.path, fn: async () => Instance.project.id })
+  await Instance.provide({ directory: first.path, fn: async () => {
+    const target = Instance.project.id
+    const rule = await AutomationService.create({
+      name: "individual settlement", target: { scope: "project", projectIds: [target, peer] },
+      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY",
+      prompt: "inspect both workbooks",
+    })
+    using _capacity = AutomationService.TestHooks.installExecutionCapacity(1)
+    const observed = Promise.withResolvers<ReturnType<typeof AutomationService.listRuns>>()
+    const release = Promise.withResolvers<{ ok: true }>()
+    using _wake = AutomationService.TestHooks.installWakeExecutor(async (input) => {
+      const waiting = Instance.project.id === peer
+      if (waiting) observed.resolve(AutomationService.listRuns(rule.id))
+      return {
+        sessionID: input.sessionID!, messageID: input.messageID!,
+        activation: Promise.resolve({ owner: new AbortController().signal }),
+        completion: waiting ? release.promise : Promise.resolve({ ok: true as const }),
+      }
+    })
+    const request = AutomationService.runNow(rule.id, "serial-members")
+    try {
+      const snapshot = await observed.promise
+      const completed = snapshot.find((run) => run.targetProjectId === target)!
+      expect(completed).toMatchObject({ outcome: "succeeded", completedAt: expect.any(Number) })
+      expect(snapshot.find((run) => run.targetProjectId === peer)).toMatchObject({
+        fireId: completed.fireId, outcome: "running", completedAt: null,
+      })
+      expect(AutomationService.list().find((row) => row.id === rule.id)).toMatchObject({
+        pendingState: "running", nextRun: null,
+      })
+      await expect(AutomationService.runNow(rule.id, "serial-members")).rejects.toMatchObject({
+        name: "AutomationManualRunPendingError", data: { state: "running", fireID: completed.fireId },
+      })
+    } finally {
+      release.resolve({ ok: true })
+      await request
+    }
+    expect((await request).map((run) => run.outcome)).toEqual(["succeeded", "succeeded"])
+    expect(AutomationService.list().find((row) => row.id === rule.id)).toMatchObject({
+      pendingState: null, nextRun: rule.nextRun,
+    })
+  } })
+}, 30_000)
+
+test("failure after a durable project receipt retries only the remaining target of that Fire", async () => {
+  await using first = await memoryProject()
+  await using second = await memoryProject()
+  const peer = await Instance.provide({ directory: second.path, fn: async () => Instance.project.id })
+  await Instance.provide({ directory: first.path, fn: async () => {
+    const target = Instance.project.id
+    const rule = await AutomationService.create({
+      name: "recover between receipts", target: { scope: "project", projectIds: [target, peer] },
+      recurrence: "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY",
+      prompt: "verify each chart",
+    })
+    const failure = "interrupted after first receipt"
+    {
+      using _interrupt = AutomationService.TestHooks.installAfterRunReservation(({ runIDs }) => {
+        Database.immediateTransaction((tx) => {
+          tx.insert(AutomationRunReceiptTable).values({
+            id: Identifier.ascending("automation"), run_id: runIDs[0]!, outcome: "succeeded", time_created: Date.now(),
+          }).run()
+        })
+        throw new Error(failure)
+      })
+      await expect(AutomationService.runNow(rule.id, "recover-members")).rejects.toThrow(failure)
+    }
+    const fire = AutomationService.listFireHistory(rule.id).find((row) => row.origin === "manual_api")!
+    expect(fire.state).toBe("retry_wait")
+    expect(fire.retryAt).toBeGreaterThan(fire.startedAt!)
+    const runs = await AutomationService.runNow(rule.id, "recover-members")
+    const done = runs.find((run) => run.targetProjectId === target)!
+    expect(done.outcome).toBe("succeeded")
+    expect(done.completedAt).toBeGreaterThanOrEqual(done.startedAt)
+    expect(runs.find((run) => run.targetProjectId === peer)).toMatchObject({
+      fireId: done.fireId, outcome: "retry_wait", error: failure,
+    })
+    const owner = "recover-partial"
+    using _clock = spyOn(Date, "now").mockImplementation(() => fire.retryAt!)
+    using _wake = completedWake()
+    const job = AutomationService.TestHooks.claim(rule.id, owner, fire.retryAt!, false, fire.fireId)!
+    await AutomationService.TestHooks.executeClaimedOccurrence({ job, owner, now: fire.retryAt! })
+    const settled = await AutomationService.runNow(rule.id, "recover-members")
+    expect(settled.find((run) => run.targetProjectId === target)).toEqual(done)
+    expect(settled.find((run) => run.targetProjectId === peer)).toMatchObject({
+      fireId: done.fireId, outcome: "succeeded", completedAt: fire.retryAt,
+    })
+    expect(AutomationService.list().find((row) => row.id === rule.id)).toMatchObject({
+      pendingState: null, nextRun: rule.nextRun, failureCount: 0,
+    })
+  } })
+}, 30_000)
 
 test("a stopped target stays superseded while a peer retries an ordinary failure with the same text", async () => {
   await using first = await memoryProject()

@@ -460,6 +460,14 @@ instant of that Fire. This also applies to a manual run of a paused definition.
 After settlement, pendingState is null and nextRun follows calendar eligibility.
 Creation receipts describe first eligibility independently of later execution.
 
+In a multi-project Fire, a target that succeeds or reaches a terminal
+disposition while another target remains pending commits its own receipt
+and publishes the execution change under the current lease. That receipt
+fixes the target's completion time. The Fire retains its frontier and owner.
+The last settlement advances or defers the frontier, records the remaining
+results and releases the lease in one transaction. After an interruption,
+failure settlement and retry address only pending targets of the same Fire.
+
 A direct operator stop on the target Session supersedes its current Automation
 Run. The typed cancellation retains the exact Session and source through wake
 completion. A retry of that persisted wake checks the settled reply accepting
