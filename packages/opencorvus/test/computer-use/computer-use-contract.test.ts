@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { PNG } from "pngjs"
+import sharp from "sharp"
+import { AttachmentStore } from "../../src/storage/attachment-store"
 import {
   COMPUTER_USE_TOOL_IDS,
   ComputerUseConfigSchema,
@@ -355,6 +357,34 @@ describe("Desktop execution lifetime", () => {
       ownership: "human", effectiveScope: "desktop", desktopUnlocked: true,
     })
     await service.disposeAll()
+  })
+
+  test("zoom preserves JPEG bytes, actual pixel dimensions and the native attachment type", async () => {
+    await using fixture = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: fixture.path,
+      fn: async () => {
+        const { service, backend, request } = await attached()
+        const bytes = await sharp({ create: { width: 73, height: 25, channels: 3, background: "#1256ab" } }).jpeg().toBuffer()
+        backend.zoom = async () => ({ screenshotBase64: bytes.toString("base64"), structured: {} })
+        const input = {
+          ...target, session_id: request.session_id, mode: "zoom" as const,
+          region: { x1: 2, y1: 3, x2: 62, y2: 23 }, include_screenshot: true, diff: false,
+        }
+        const receipt = await service.observe(owner, input, options)
+        const file = receipt.attachments![0]!
+        expect(file).toMatchObject({ type: "file", mime: "image/jpeg", filename: "computer-zoom-45191.jpg" })
+        expect(JSON.parse(receipt.output)).toMatchObject({ width: 73, height: 25, screenshot: { attachmentUrl: file.url } })
+        const name = file.url.split("/").at(-1)!
+        expect(await AttachmentStore.read(Instance.project.id, name)).toEqual(bytes)
+        expect(await AttachmentStore.readReference(Instance.project.id, name)).toMatchObject({
+          mime: "image/jpeg", filename: file.filename, size: bytes.length,
+        })
+        backend.zoom = async () => ({ screenshotBase64: "YWJj", structured: {} })
+        await expect(service.observe(owner, input, options)).rejects.toMatchObject({ code: "COMPUTER_BACKEND_ERROR" })
+        await service.disposeAll()
+      },
+    })
   })
 
   test("a cancelled cross-process lock waiter releases its queue and preserves the unconsumed observation", async () => {

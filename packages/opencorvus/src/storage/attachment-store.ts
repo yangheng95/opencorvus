@@ -77,14 +77,6 @@ function mediaTypeOf(mime: string): string {
   return (mime || "").split(";", 1)[0]!.trim().toLowerCase()
 }
 
-function extensionFor(mime: string, filename?: string): string {
-  if (filename) {
-    const raw = path.extname(filename).replace(/^\./, "").toLowerCase()
-    if (SAFE_EXTENSION_RE.test(raw)) return raw
-  }
-  return MIME_EXT[mediaTypeOf(mime)] ?? "bin"
-}
-
 // Reverse of MIME_EXT — built once at module load so writeFromPath can infer
 // MIME from a tool-produced PNG path without callers spelling out the MIME
 // string at every call site. Unknown extensions throw at write time (rule 1:
@@ -131,6 +123,14 @@ async function withAttachmentPairLock<T>(abs: string, operation: () => Promise<T
 }
 
 export namespace AttachmentStore {
+  export function extensionFor(mime: string, filename?: string): string {
+    if (filename) {
+      const raw = path.extname(filename).replace(/^\./, "").toLowerCase()
+      if (SAFE_EXTENSION_RE.test(raw)) return raw
+    }
+    return MIME_EXT[mediaTypeOf(mime)] ?? "bin"
+  }
+
   export const ROUTE_PREFIX = ATTACHMENT_ROUTE_PREFIX
   export const SCREENSHOT_BROWSER_THUMBNAIL_VARIANT = SHARED_SCREENSHOT_BROWSER_THUMBNAIL_VARIANT
   export const IMAGE_PREVIEW_VARIANT = SHARED_ATTACHMENT_IMAGE_PREVIEW_VARIANT

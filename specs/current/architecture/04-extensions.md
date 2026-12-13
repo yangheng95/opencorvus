@@ -1354,6 +1354,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
   - `computer_session`（`attach` 默认 `capture_scope: "auto"` 窗口优先模式 / `status` / `health` / `escalate_desktop` 显式升级全桌面 / `destroy`）
   - `computer_discover`（只读零弹窗列出窗口 `list_windows`、应用 `list_apps`、桌面无障碍概览 `desktop_tree`，并标注自控与敏感应用拦截原因）
   - `computer_observe`（`mode: "window"` 基于 Windows UIA / macOS AX / Linux AT-SPI2 返回结构化控件树、`element_token`、Z-Order 遮挡报告与增量 AX Diff；`mode: "zoom"` 返回原生分辨率局部放大图；`mode: "desktop"` 需先经 `escalate_desktop`）
+  - 整窗、局部放大、全桌面与动作回读按原始图片字节识别 PNG、JPEG 或 WebP 及实际像素尺寸。保持驱动原件和对应媒体类型，由附件存储统一提供扩展名、摘要与资源地址。局部放大的输入区域是窗口截图坐标 `x1, y1, x2, y2`，驱动可能增加边距，输出尺寸以实际图片为准。
   - `computer_act`（有序批处理动作组，优先用控件及受支持的后台投递，`set_value` 直接接受进程号、控件和值。支持 `snapshot_id` / `observation_digest` 过期校验 `STALE_OBSERVATION`、物理桌面锁串行化与执行后自动回传增量观测）
   - 同一运行根的各服务进程共用桌面锁，覆盖观察、动作组及回读。缓存只记目标编号和随机版本。动作派发前使桌面及目标窗口的早先观察失效，关闭应用涉及同进程所有窗口，桌面动作涉及全部窗口。版本不符或丢失时先重新观察。该协调范围限于经这些服务派发的输入，不能推断外部应用或人工操作。
 - **宿主机安全防线与 DPI 契约**：

@@ -1,5 +1,5 @@
 import crypto, { randomUUID } from "node:crypto"
-import { PNG } from "pngjs"
+import { readModelImageDimensions } from "@/session/model-image-input"
 import { Config } from "@/config/config"
 import { Instance } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
@@ -128,21 +128,16 @@ async function resolveComputerConfig(override?: Config.Info): Promise<ComputerUs
   return ComputerUseConfigSchema.parse(raw)
 }
 
-async function persistPng(base64: string, label: string): Promise<{
-  url: string
-  sha: string
-  filename: string
-  width: number
-  height: number
-}> {
+async function persistScreenshot(base64: string, label: string) {
   const bytes = Buffer.from(base64, "base64")
-  const image = PNG.sync.read(bytes)
-  const sha = crypto.createHash("sha256").update(bytes).digest("hex")
-  const ref = await AttachmentStore.write(Instance.project.id, bytes, "image/png", `${label}.png`)
+  const image = readModelImageDimensions(bytes)
+  if (!image) throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Driver returned an unrecognized screenshot format.")
+  const mime = `image/${image.format}`
+  const filename = `${label}.${AttachmentStore.extensionFor(mime)}`
+  const ref = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
   return {
-    url: ref.url,
-    sha,
-    filename: ref.filename ?? `${label}.png`,
+    attachment: { type: "file" as const, mime: ref.mime, filename, url: ref.url },
+    sha: ref.sha,
     width: image.width,
     height: image.height,
   }
@@ -495,7 +490,7 @@ export class ComputerUseService {
         }
         const desktop = await this.backend.getDesktopState(entry.sessionId)
         signal.throwIfAborted()
-        const stored = await persistPng(desktop.screenshotBase64, `computer-desktop-${entry.sessionId}`)
+        const stored = await persistScreenshot(desktop.screenshotBase64, `computer-desktop-${entry.sessionId}`)
         signal.throwIfAborted()
         const snapshotId = `csnap_${++snapshotSeq}_${stored.sha.slice(0, 8)}`
         const digest = crypto
@@ -531,12 +526,12 @@ export class ComputerUseService {
           observation_digest: digest,
           width: stored.width,
           height: stored.height,
-          screenshot: { attachmentUrl: stored.url, sha: stored.sha },
+          screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha },
         }
         return {
           title: `Computer desktop observed (${stored.width}x${stored.height})`,
           output: JSON.stringify(payload, null, 2),
-          attachments: [{ type: "file", mime: "image/png", filename: stored.filename, url: stored.url }],
+          attachments: [stored.attachment],
           metadata: { computer: { ...this.toStatus(entry), ...payload } },
         }
       }
@@ -571,7 +566,7 @@ export class ComputerUseService {
           ...params.region,
         })
         signal.throwIfAborted()
-        const stored = await persistPng(zoomed.screenshotBase64, `computer-zoom-${params.pid}`)
+        const stored = await persistScreenshot(zoomed.screenshotBase64, `computer-zoom-${params.pid}`)
         signal.throwIfAborted()
         const payload = {
           session_id: entry.sessionId,
@@ -581,12 +576,12 @@ export class ComputerUseService {
           width: stored.width,
           height: stored.height,
           from_zoom_hint: "Pass from_zoom: true to click, double_click or right_click to translate zoom coordinates.",
-          screenshot: { attachmentUrl: stored.url, sha: stored.sha },
+          screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha },
         }
         return {
           title: `Computer zoom (${stored.width}x${stored.height})`,
           output: JSON.stringify(payload, null, 2),
-          attachments: [{ type: "file", mime: "image/png", filename: stored.filename, url: stored.url }],
+          attachments: [stored.attachment],
           metadata: { computer: { ...this.toStatus(entry), ...payload } },
         }
       }
@@ -626,7 +621,7 @@ export class ComputerUseService {
         .slice(0, 8)}`
 
       const stored = state.screenshotBase64
-        ? await persistPng(state.screenshotBase64, `computer-win-${params.pid}`)
+        ? await persistScreenshot(state.screenshotBase64, `computer-win-${params.pid}`)
         : undefined
       const version = await versions.observe(key)
       signal.throwIfAborted()
@@ -652,7 +647,7 @@ export class ComputerUseService {
         occlusion,
         element_count: state.elements.length,
         elements_sample: state.elements.slice(0, 120),
-        ...(stored ? { screenshot: { attachmentUrl: stored.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
+        ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
       }
 
       const fencedTree = wrapUntrustedDesktopContent({
@@ -667,7 +662,7 @@ export class ComputerUseService {
         title: `Observed window ${appName} (${state.elements.length} controls)`,
         output: `${JSON.stringify(header, null, 2)}\n\n${fencedTree}`,
         ...(stored
-          ? { attachments: [{ type: "file", mime: "image/png", filename: stored.filename, url: stored.url }] }
+          ? { attachments: [stored.attachment] }
           : {}),
         metadata: { computer: { ...this.toStatus(entry), snapshotId, occlusion } },
       }
@@ -848,7 +843,7 @@ export class ComputerUseService {
             .digest("hex")
             .slice(0, 8)}`
           const stored = postState.screenshotBase64
-            ? await persistPng(postState.screenshotBase64, `computer-act-${target.pid}`)
+            ? await persistScreenshot(postState.screenshotBase64, `computer-act-${target.pid}`)
             : undefined
           const version = await versions.observe(key)
           signal.throwIfAborted()
@@ -861,9 +856,7 @@ export class ComputerUseService {
             elements: postState.elements,
           }
 
-          if (stored) {
-            postObserveAttachment = { type: "file", mime: "image/png", filename: stored.filename, url: stored.url }
-          }
+          postObserveAttachment = stored?.attachment
 
           postObserveHeader = {
             pid: target.pid,
@@ -872,7 +865,7 @@ export class ComputerUseService {
             snapshot_kind: diffResult.kind,
             element_count: postState.elements.length,
             elements_sample: postState.elements.slice(0, 120),
-            ...(stored ? { screenshot: { attachmentUrl: stored.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
+            ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
           }
           postObserveBody = wrapUntrustedDesktopContent({
             appName: postState.app_name || target.appName,

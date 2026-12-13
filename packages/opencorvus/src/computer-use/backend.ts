@@ -357,7 +357,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       ...(typeof input.maxDepth === "number" ? { max_depth: input.maxDepth } : {}),
     })
     const parsed = parseStructured(result)
-    const image = result.images.find((candidate) => candidate.mimeType === "image/png")
+    const [image] = result.images
     const elements = Array.isArray(parsed.elements)
       ? (parsed.elements as Array<Record<string, unknown>>)
       : []
@@ -395,9 +395,9 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       x2: input.x2,
       y2: input.y2,
     })
-    const image = result.images.find((candidate) => candidate.mimeType === "image/png")
+    const [image] = result.images
     if (!image) {
-      throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "CUA Driver zoom returned no PNG image.")
+      throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "CUA Driver zoom returned no image.")
     }
     const structured = parseStructured(result)
     return {
@@ -414,9 +414,9 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       "get_desktop_state",
       await driver.getDesktopState(sdk.GetDesktopStateInput.new({ session: sessionId })),
     )
-    const image = result.images.find((candidate) => candidate.mimeType === "image/png")
+    const [image] = result.images
     if (!image) {
-      throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "CUA Driver get_desktop_state returned no PNG screenshot.")
+      throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "CUA Driver get_desktop_state returned no screenshot.")
     }
     const parsed = parseStructured(result)
     return {
