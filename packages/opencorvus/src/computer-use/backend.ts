@@ -1,5 +1,6 @@
 import type { CuaDriverLike, ToolResult } from "@trycua/cua-driver"
 import { win32 } from "node:path"
+import { resolveRuntimeImport } from "@/runtime/package-require"
 import {
   ComputerUseError,
   type ComputerAction,
@@ -201,8 +202,8 @@ const nativeHealth = createDriverHealth()
 export const requireScreenCapture = nativeHealth.requireScreenCapture
 
 // The driver package exposes an ECMAScript module import condition only.
-export function loadNativeDriverSdk() {
-  return import("@trycua/cua-driver")
+export function loadNativeDriverSdk(): Promise<CuaSdk> {
+  return import(resolveRuntimeImport("@trycua/cua-driver"))
 }
 
 export async function createNativeDriver() {

@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test"
 import Ajv from "ajv"
+import path from "node:path"
+import pkg from "../../package.json"
+import { artifactExternalModules, artifactRuntimeNodeModules } from "../../script/build-artifact"
+import { copyRuntimeNodeModules, writePackagedRuntimePackageJson } from "../../script/build-runtime-node-modules"
+import { tmpdir } from "../fixture/fixture"
 import { createDriverHealth, createNativeDriver, disposeNativeDriver, nativeActionRequest } from "@/computer-use/backend"
 import { Capability } from "@/platform/capability"
 import { ComputerActionSchema } from "@/computer-use/protocol"
@@ -59,6 +64,33 @@ const target = { pid: 238, window_id: 100 }
 function request(action: unknown, platform: NodeJS.Platform = "win32") {
   return nativeActionRequest(session, ComputerActionSchema.parse(action), platform)
 }
+
+test.skipIf(process.platform !== "win32")("the compiled host loads its own native driver outside the install directory", async () => {
+  await using directory = await tmpdir()
+  const root = path.resolve(import.meta.dir, "../..")
+  const target = { os: process.platform, arch: process.arch }
+  const outdir = path.join(directory.path, "app")
+  const outfile = path.join(outdir, "driver-probe.exe")
+  const modules = artifactRuntimeNodeModules(target).filter((item) =>
+    item.name === "@trycua/cua-driver" || item.name === "koffi",
+  )
+  await copyRuntimeNodeModules(target, outdir, root, modules)
+  await writePackagedRuntimePackageJson({ name: "driver-probe", version: pkg.version, target, outdir })
+  const build = await Bun.build({
+    entrypoints: [path.join(import.meta.dir, "../fixture/native-driver-metadata.ts")],
+    compile: { outfile, autoloadPackageJson: true, autoloadTsconfig: true, autoloadDotenv: false, autoloadBunfig: false },
+    tsconfig: path.join(root, "tsconfig.json"),
+    conditions: ["browser"],
+    external: artifactExternalModules(),
+  })
+  expect(build.success, build.logs.map((item) => item.message).join("\n")).toBe(true)
+  const child = Bun.spawn([outfile], { cwd: directory.path, stdout: "pipe", stderr: "pipe", stdin: "ignore" })
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited, new Response(child.stdout).text(), new Response(child.stderr).text(),
+  ])
+  expect(code, stderr).toBe(0)
+  expect(JSON.parse(stdout)).toEqual({ version: pkg.dependencies["@trycua/cua-driver"], available: true })
+}, 60_000)
 
 test("launch maps the target and preserves each argument as a distinct value", () => {
   const kind = "launch_app"

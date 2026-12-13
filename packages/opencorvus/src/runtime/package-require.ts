@@ -1,21 +1,20 @@
 import { existsSync } from "fs"
 import { createRequire } from "module"
 import path from "path"
-
-const sourceRequire = createRequire(import.meta.url)
+import { fileURLToPath } from "node:url"
 
 function isBunExecutable(execPath: string): boolean {
   const base = path.basename(execPath).toLowerCase()
   return base === "bun" || base === "bun.exe"
 }
 
-function runtimePackageRequireForExecPath(execPath: string): NodeJS.Require {
+function runtimePackageParent(execPath: string): string {
   const packagedPackageJson = path.join(path.dirname(execPath), "package.json")
   if (existsSync(packagedPackageJson)) {
-    return createRequire(packagedPackageJson)
+    return packagedPackageJson
   }
   if (isBunExecutable(execPath)) {
-    return sourceRequire
+    return fileURLToPath(import.meta.url)
   }
   throw new Error(
     `Packaged runtime is incomplete: missing ${packagedPackageJson}. ` +
@@ -25,7 +24,13 @@ function runtimePackageRequireForExecPath(execPath: string): NodeJS.Require {
 }
 
 export function runtimePackageRequire(): NodeJS.Require {
-  return runtimePackageRequireForExecPath(process.execPath)
+  return createRequire(runtimePackageParent(process.execPath))
+}
+
+/** A compiled importer's virtual file is outside the installed modules.
+ * Resolve import-only exports from the same physical parent as require. */
+export function resolveRuntimeImport(specifier: string): string {
+  return import.meta.resolve(specifier, runtimePackageParent(process.execPath))
 }
 
 export function requireRuntimePackage<T>(specifier: string): T {
