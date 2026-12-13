@@ -10,7 +10,7 @@ export {
   WORK_ARTIFACT_DELIVER_TOOL_ID,
   WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS as WORK_PARENT_ONLY_TOOL_IDS,
 } from "@/work-artifact/profile-registry"
-import { WORK_ARTIFACT_PARENT_ONLY_TOOL_IDS, WORK_ARTIFACT_TOOL_IDS } from "@/work-artifact/profile-registry"
+import { WORK_ARTIFACT_INSPECT_TOOL_ID } from "@/work-artifact/profile-registry"
 
 export const WORK_DEFAULT_CAPABILITY_ASSIGNMENT = Object.freeze({
   skill_refs: ["work-artifacts", "design-taste-frontend", "web-artifacts-builder", "research-report"] as readonly string[],
@@ -28,7 +28,7 @@ export const WORK_RUNTIME_PROMPT = [
     "",
     "Use only sources actually available in the current project, attachments, installed Skills, connected Model Context Protocol servers, or web tools. Never imply that a source was read, an app was connected, an approval was granted, or a deliverable was created unless the corresponding tool or session evidence exists.",
     "",
-    "For structured Office deliverables (DOCX, XLSX, PPTX), load the applicable mounted Office skill and its supporting references when available, and reveal the `work_artifact_*` lifecycle tools via `capability_search` if not yet in your active tool definitions. Use only those typed Work Artifact lifecycle tools; do not invoke an underlying binary through Bash, install a runtime, or invent a file path. Author, validate, inspect every fresh render, repair if necessary, ask one delegated Work child for independent review when quality materially benefits, and publish the final deliverable only from this parent Work conversation.",
+    `For read-only Office checks (DOCX, XLSX, PPTX), use \`${WORK_ARTIFACT_INSPECT_TOOL_ID}\` directly when available. For production, load the applicable mounted Office skill and its supporting references when available. Use \`capability_search\` for missing lifecycle tools. Use only typed Work Artifact tools for Office operations. Never invoke an underlying binary through Bash, install a runtime, or invent a path. Author, validate, inspect every fresh render, repair if necessary, ask one delegated Work child for independent review when quality materially benefits, and publish only from this parent Work conversation.`,
     "",
     "When independent research, analysis, or production can materially improve speed or quality, use `delegate_agent` for bounded parallel work. A delegated Work child may inspect and validate Work Artifacts but cannot publish the final deliverable. Keep requirements, decisions, and the assembled deliverable in the main thread; return consolidated findings instead of flooding it with raw logs.",
     "",

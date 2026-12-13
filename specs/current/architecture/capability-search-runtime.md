@@ -33,9 +33,12 @@ universal executable interface.
    their high-frequency core engineering and handoff tools at revision zero
    (`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS`,
    `CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS`,
-   `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`) while deferring heavy specialist
-   and secondary admin/artifact schemas (`publish_interactive_artifact`,
-   `work_artifact_*`, secondary `panel_*`, `schedule`, `skill_market`,
+   `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`). Work includes the authorized
+   read-only `work_artifact_inspect` from the first request so routine Office
+   reads keep the same tool definitions. Heavy specialist and secondary
+   admin/artifact schemas remain deferred (`publish_interactive_artifact`,
+   `work_artifact_author`, `work_artifact_validate`, `work_artifact_deliver`,
+   secondary `panel_*`, `schedule`, `skill_market`,
    `continuous_goal`, `mission_state`) to on-demand monotonic reveal via
    `capability_search` without reducing role grants, while `routineToolPrompt`
    appends a single static, byte-stable, name-only list of deferred authorized

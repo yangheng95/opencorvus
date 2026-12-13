@@ -354,6 +354,7 @@ describe("SOTA Harness context, Byte-0 KV invariance, native parallel OpenAI cal
         expect(codingWire.toolNames).toEqual([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].sort())
         expect(chatWire.toolNames).toEqual([...CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS].sort())
         expect(workWire.toolNames).toEqual([...CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS].sort())
+        expect(workWire.toolNames).toContain("work_artifact_inspect")
 
         // Verified SOTA budget ceilings (down from 206.7 KB on chat and 272.5 KB on work):
         expect(codingWire.totalChars).toBeLessThan(98_000)

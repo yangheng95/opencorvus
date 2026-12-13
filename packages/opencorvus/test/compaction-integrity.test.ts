@@ -80,7 +80,8 @@ describe("compaction request and continuation contracts", () => {
     const model = limitModel({ context: 400_000, input: 272_000, output: 128_000 })
     expect(ContextBudget.capacity({ config: Config.Info.parse({}), model })).toEqual({
       status: "known",
-      tokens: 256_000,
+      tokens: 272_000,
+      hasExplicitCap: false,
     })
     expect(
       ContextBudget.capacity({
@@ -88,26 +89,28 @@ describe("compaction request and continuation contracts", () => {
         model: limitModel({ context: 200_000, input: 190_000, output: 40_000 }),
         effectiveOutputTokens: 30_000,
       }),
-    ).toEqual({ status: "known", tokens: 170_000 })
+    ).toEqual({ status: "known", tokens: 170_000, hasExplicitCap: false })
     expect(
       ContextBudget.capacity({
         config: Config.Info.parse({}),
         model: limitModel({ context: 0, input: 80_000, output: 8_000 }),
       }),
-    ).toEqual({ status: "known", tokens: 80_000 })
+    ).toEqual({ status: "known", tokens: 80_000, hasExplicitCap: false })
     expect(
       ContextBudget.capacity({ config: Config.Info.parse({}), model: limitModel({ context: 0, output: 8_000 }) }),
     ).toEqual({
       status: "known",
       tokens: 256_000,
+      hasExplicitCap: false,
     })
     expect(
       ContextBudget.capacity({ config: Config.Info.parse({}), model: limitModel({ context: 8_000, output: 8_000 }) }),
     ).toEqual({
       status: "known",
-      tokens: 0,
+      tokens: 6_000,
+      hasExplicitCap: false,
     })
-    expect(ContextBudget.preserveRecent({ config: Config.Info.parse({}), model })).toBe(64_000)
+    expect(ContextBudget.preserveRecent({ config: Config.Info.parse({}), model })).toBe(68_000)
     expect(
       ContextBudget.preserveRecent({
         config: Config.Info.parse({ compaction: { preserve_recent_tokens: 4_000 } }),
@@ -197,7 +200,7 @@ describe("compaction request and continuation contracts", () => {
     })
     expect(estimate.mediaCounts).toEqual({ image: 1, pdf: 0, file: 0, audio: 0, video: 0 })
     expect(estimate.messagePayloadChars).toBeLessThan(500)
-    expect(capacity).toEqual({ status: "known", tokens: 1_500 })
+    expect(capacity).toEqual({ status: "known", tokens: 1_500, hasExplicitCap: false })
     expect(estimate.totalTokensEst).toBeGreaterThan(capacity.tokens)
     expect(estimate.totalTokensEst).toBe(
       estimate.systemTokensEst +

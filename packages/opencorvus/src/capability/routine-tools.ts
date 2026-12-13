@@ -1,4 +1,5 @@
 import type { CapabilityRef } from "@opencorvus-ai/util/capability-ref"
+import { WORK_ARTIFACT_INSPECT_TOOL_ID } from "@/work-artifact/profile-registry"
 import { harnessGrantedRefs, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
 import { capabilityRecoveryGuidance } from "./recovery-guidance"
 
@@ -37,6 +38,7 @@ export const CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new 
 export const CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
   ...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
   "panel_wake_mission",
+  WORK_ARTIFACT_INSPECT_TOOL_ID,
 ])
 
 function conversationRoutineAllowlist(agentID: string | undefined): ReadonlySet<string> | undefined {
