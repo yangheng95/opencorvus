@@ -121,12 +121,15 @@ export interface MessagePartRenderRun {
 export function executionDisclosureKey(parts: any[]): string {
   const first = Array.isArray(parts) ? parts[0] : undefined
   const id = String(first?.id || "")
-  // Card execution runs include both persisted message parts (`part` domain)
-  // and event-backed review reasoning (`protocol` domain). The writer owns
-  // domain validation at insertion; the renderer only needs the canonical
-  // timeline key as a stable disclosure identity.
   const orderKey = requireTimelineOrderKey(first?.orderKey, `execution disclosure first part ${id}`)
-  return `execution:${orderKey}`
+  return executionDisclosureStorageKey(orderKey)
+}
+
+export function executionDisclosureStorageKey(orderKey: string): string {
+  // A streamed draft and its admitted tool request share the Part ID but
+  // have different timestamps. Protocol events still need their sequence.
+  const [, , , , domain, id] = orderKey.split(":")
+  return domain === "part" && id ? `execution:v2:part:${id}` : `execution:${orderKey}`
 }
 
 /** Whether a non-execution part produces visible content in the collapsed

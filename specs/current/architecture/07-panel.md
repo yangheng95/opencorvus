@@ -3975,7 +3975,11 @@ runs and expanded event headers in Main, Side and child conversations.
 Narrative, sources, files and interactive artifacts retain
 their original positions. Each run exposes every real Tool result and its outcome;
 pending argument preparation and running execution have separate status-derived
-counts, independently of the parent stream decoration. Earlier errors stay visible
+counts, independently of the parent stream decoration. Pending calls expose
+the received length of the full live argument snapshots, separately from the
+bounded payload display. The first Part owns the run's disclosure choice by
+identity across draft, admission and completion. Its ordering time may change.
+Protocol events retain their sequence-qualified identities. Earlier errors stay visible
 independently of the latest Tool's identity. Expanded pending headers and input
 details explain receiving arguments. Expanded Tools expose their persisted arguments through
 a compact payload control, output or structured evidence, and explicit pending,

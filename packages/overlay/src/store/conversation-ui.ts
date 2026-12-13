@@ -3,6 +3,7 @@ import { createStore, produce, unwrap } from "solid-js/store"
 import { getServerUrl, type ApiAuthority } from "../services/api-state"
 import type { BoardSource } from "./board"
 import type { ConversationReadingAnchor, TextReadingAnchor } from "../utils/conversation-reading-anchor"
+import { executionDisclosureStorageKey } from "../utils/message-part"
 import type { FileRevealLocation } from "../utils/file-reference"
 import type { CodeEditorSearchQuery } from "../services/code-editor-search"
 import type { CodeEditorReadingPosition } from "../services/code-editor-reading"
@@ -384,7 +385,10 @@ function loadFromStorage(key: string): Record<string, boolean> {
     const out: Record<string, boolean> = {}
     for (const [k, v] of Object.entries(parsed as Record<string, unknown>).slice(-MAX_UI_ENTRIES)) {
       if (typeof v !== "boolean") continue
-      out[k] = v
+      // Upgrade v1 execution choices in recency order. The next ordinary
+      // save persists only the current keys, including the last choice for a Part.
+      const id = k.startsWith("execution:v1:") ? executionDisclosureStorageKey(k.slice("execution:".length)) : k
+      out[id] = v
     }
     return out
   } catch {
