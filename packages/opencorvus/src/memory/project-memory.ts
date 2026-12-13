@@ -946,6 +946,11 @@ export namespace ProjectMemory {
     db.delete(MemoryFileTable)
       .where(and(eq(MemoryFileTable.project_id, input.projectID), inArray(MemoryFileTable.id, coveredFileIDs)))
       .run()
+    // Startup and coalesced requests can represent more than one model window.
+    // Commit the next wake with the consumed prefix, including for unchanged documents.
+    if (expected.length < pending.length) {
+      Bus.publishOwnedInTransaction(OrganizationRequested, { projectID: input.projectID })
+    }
     return { revision: next.revision, tokenCount, coveredOccurrenceIDs: input.coveredOccurrenceIDs }
   }
 }

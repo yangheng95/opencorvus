@@ -582,6 +582,11 @@ revision fences the old handback. Physical control leases retain their separate
 expiry-based settlement contract; this document's failure state is not inferred
 from an expired physical grant.
 
+When a successful commit consumes only a prefix of the eligible Project
+inbox, that transaction publishes the next durable organization request.
+Each batch resolves the next owner's model afresh. This also drains a backlog
+after restart when the original input publications have already settled.
+
 The one per-Project background driver coalesces a request that arrives during an
 active Organizer attempt into the same scheduled slot. When a configuration
 change revokes that attempt, the persisted envelope moves to `retry_wait`; the

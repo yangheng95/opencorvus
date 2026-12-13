@@ -1431,6 +1431,61 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
     })
   })
 
+  test("one startup wake drains a backlog larger than several Organizer input windows", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const projectID = Instance.project.id
+        const owners: string[] = []
+        for (let index = 0; index < 4; index++) {
+          const session = await Session.create({ kind: "assistant", title: `Pending owner ${index}` })
+          owners.push(session.id)
+          const text = `Batch ${index}\n` + "原始材料".repeat(2100)
+          await Session.persistMessage(userMessage(session.id, text, Date.now() + index,
+            ProjectMemory.userInputExtra({ surface: "test.organizer.budget", literalText: text })))
+        }
+        await waitFor(() => Bus.TestHooks.outbox().length === 0, "Original publications did not settle")
+        const pending = ProjectMemory.pending(projectID)
+        expect(pending.map(entry => entry.sessionID)).toEqual(owners)
+        const modelSpy = spyOn(Provider, "getModel").mockResolvedValue(organizerModel())
+        const config = {
+          model: `${model.providerID}/${model.modelID}`,
+          experimental: { memory: { enabled: true, organizer_input_token_budget: 12_000, document_token_limit: 9000 } },
+        }
+        const configSpy = spyOn(EffectiveConfig, "effective").mockResolvedValue(config as never)
+        const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config as never)
+        const called: string[] = []
+        const streamSpy = mockPreparedStream(async (input) => {
+          const index = called.length
+          called.push(input.sessionID)
+          return textOnlyLLMStream(JSON.stringify({
+            baseRevision: index,
+            coveredOccurrenceIDs: [pending[index]!.occurrenceID],
+            ...(index === 0 ? { disposition: "organized", markdown: "# Active decisions" } : { disposition: "unchanged" }),
+          }))
+        })
+        try {
+          ProjectMemoryOrganizer.init()
+          await waitFor(
+            () => ProjectMemory.read(projectID).revision === 4 && Bus.TestHooks.outbox().length === 0,
+            "Backlog did not drain",
+            12_000,
+          )
+          expect(called).toEqual(owners)
+          expect(ProjectMemory.read(projectID)).toMatchObject({
+            revision: 4, status: "idle", pendingCount: 0, content: "# Active decisions\n",
+          })
+        } finally {
+          streamSpy.mockRestore()
+          configSpy.mockRestore()
+          baseSpy.mockRestore()
+          modelSpy.mockRestore()
+        }
+      },
+    })
+  }, 45_000)
+
   test("consumes the queued config-generation redrive after an in-flight Organizer lease is revoked", async () => {
     await using project = await memoryProject()
     await Instance.provide({
