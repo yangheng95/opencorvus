@@ -5,7 +5,7 @@ import path from "node:path"
 import z from "zod"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
-import { OfficeChartLabelFields, officeChartLabelProps } from "./office-chart"
+import { NativeOfficeChart, OfficeChartLabelFields, officeChartLabelProps, officePreviewCharts } from "./office-chart"
 import { CanonicalUrl, OfficeSourceInput } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as HexColor, OfficeMergeRow } from "./office-table"
 import { reviewedWorkArtifactRenders } from "./reviewed-renders"
@@ -1406,16 +1406,6 @@ function runner(input: Operation, directory: string, deadline: number, outputLim
     },
   }
 }
-
-const NativeOfficeChart = z.object({
-  path: z.string(),
-  type: z.literal("chart"),
-  format: z.record(z.string(), z.unknown()),
-  children: z.array(z.object({
-    type: z.literal("series"),
-    format: z.record(z.string(), z.unknown()),
-  }).passthrough()),
-}).passthrough()
 
 const NativeWorkbook = z.object({
   path: z.literal("/"),
@@ -3137,9 +3127,10 @@ export async function validateOfficeArtifact(input: Operation) {
         if (elements.some((element) => element.type === "table"))
           documentTables = (await readOfficeDocumentBody(native, sourcePath, elements)).tables
       }
-      const html = await native.run(["view", sourcePath, "html"])
+      const html = (await native.run(["view", sourcePath, "html"])).stdout.toString("utf8")
+      const chartLabels = await officePreviewCharts(html, () => native.json(["query", sourcePath, "chart", "--json"]))
       const rendered = await renderOfficeHtml({
-        html: html.stdout.toString("utf8"),
+        html, chartLabels,
         ...(parsed.profile === "office.document@1"
           ? { format: "docx" as const, documentTables, firstPageDifferent }
           : { format: "xlsx" as const }),

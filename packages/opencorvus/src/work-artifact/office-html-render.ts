@@ -7,6 +7,7 @@ import path from "node:path"
 import pagedScript from "pagedjs/dist/paged.polyfill.js" with { type: "text" }
 import pagedLicense from "pagedjs/LICENSE.md" with { type: "text" }
 import pagedPackage from "pagedjs/package.json"
+import type { officeChartValueLabels } from "./office-chart"
 
 // This is a product document renderer. It does not connect to a user browser,
 // navigate a website, or run the application's UI acceptance probes.
@@ -50,6 +51,34 @@ completed('modules-loaded');
       return '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
     }, {html,format:input.format}) : html;
     await page.setContent(content, { waitUntil: 'load', timeout: input.timeoutMs });
+    if (input.chartLabelsPath) {
+      const charts = JSON.parse(await fs.readFile(input.chartLabelsPath, 'utf8'));
+      await page.evaluate(({ charts, format }) => {
+        const byPath = new Map(charts.map(chart => [chart.path, chart]));
+        const plots = Array.from(document.querySelectorAll('svg')).filter(svg => svg.querySelector('text.chart-data-label'));
+        // Word charts live inside paragraphs. Its native query and document
+        // use the same drawing order. Slides and worksheets expose exact paths.
+        if (format === 'docx' && plots.length !== charts.length)
+          throw new Error('Office document chart labels differ from the native inventory');
+        for (const [index, plot] of plots.entries()) {
+          const chart = format === 'docx' ? charts[index] : byPath.get(plot.closest('[data-path]')?.dataset.path);
+          if (!chart?.labels.length) continue;
+          const nodes = plot.querySelectorAll('text.chart-data-label');
+          // A complete single series has source order even when the SVG has
+          // already rounded its labels. Multiple series may be interleaved.
+          const ordered = chart.singleSeries && nodes.length === chart.labels.length;
+          const values = new Map(chart.labels.map(label => [label.value, label]));
+          for (const [point, node] of nodes.entries()) {
+            const raw = node.textContent.trim().replace(/[,¥$]/g, '');
+            const value = raw.endsWith('%') ? Number(raw.slice(0, -1)) / 100 : Number(raw);
+            const label = ordered ? chart.labels[point] : raw && values.get(value);
+            if (!label) continue;
+            node.textContent = label.text;
+            if (label.color) node.setAttribute('fill', label.color);
+          }
+        }
+      }, { charts, format: input.format });
+    }
     await page.evaluate(async () => { await document.fonts.ready; });
     completed('content-loaded');
     await page.addStyleTag({ content: '* { animation: none !important; transition: none !important; } .page { transform: none !important; } .sheet-content { display:block !important; overflow:visible !important; flex:none !important; width:max-content; } .table-wrapper { overflow:visible !important; max-height:none !important; flex:none !important; } .sheet-content caption { position:static; clip:auto; width:auto; height:auto; padding:10px; text-align:left; font-size:16px; font-weight:600; }' });
@@ -363,7 +392,7 @@ completed('modules-loaded');
       completed('pdf-written', { bytes: pdf.length });
     }
     process.stdout.write(JSON.stringify({ ok:true, version:browser.version() +
-      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@8' : input.format === 'xlsx' ? '; xlsx-layout@9' : '; pptx-layout@1'),
+      (input.format === 'docx' ? '; pagedjs@' + input.pagerVersion + '; layout@9' : input.format === 'xlsx' ? '; xlsx-layout@10' : '; pptx-layout@2'),
       playwright_version:require(path.join(path.dirname(process.argv[3]), 'package.json')).version,
       node_version:process.versions.node, renders }));
   } catch (error) {
@@ -396,6 +425,7 @@ const Result = z.discriminatedUnion("ok", [
 export async function renderOfficeHtml(
   input: {
     html: string
+    chartLabels: ReturnType<typeof officeChartValueLabels>
     directory: string
     executionAuthority: SessionExecutionAuthority | BrowserNodeSidecarAuthority
     abort: AbortSignal
@@ -414,6 +444,9 @@ export async function renderOfficeHtml(
   const signal = AbortSignal.any([input.abort, AbortSignal.timeout(input.timeoutMs)])
   const htmlPath = path.join(input.directory, "office-render-input.html")
   await fs.writeFile(htmlPath, input.html, { flag: "wx", mode: 0o600 })
+  const chartLabelsPath = input.chartLabels.some(chart => chart.labels.length)
+    ? path.join(input.directory, "office-chart-labels.json") : undefined
+  if (chartLabelsPath) await fs.writeFile(chartLabelsPath, JSON.stringify(input.chartLabels), { flag: "wx", mode: 0o600 })
   const pagerPath = input.format === "docx" ? path.join(input.directory, "office-pager.js") : undefined
   if (pagerPath) await fs.writeFile(pagerPath, `/*\n${pagedLicense}\n*/\n${pagedScript}`, { flag: "wx", mode: 0o600 })
   const executablePath = await BrowserRuntime.findBrowserExecutable()
@@ -422,6 +455,8 @@ export async function renderOfficeHtml(
     payload: {
       ...input,
       html: undefined,
+      chartLabels: undefined,
+      chartLabelsPath,
       htmlPath,
       pagerPath,
       pagerVersion: pagerPath ? pagedPackage.version : undefined,

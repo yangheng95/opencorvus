@@ -1,5 +1,49 @@
 import z from "zod"
+import { format, formatColor } from "numfmt"
 import { officeXmlText } from "./office-xml-text"
+
+export const NativeOfficeChart = z.object({
+  path: z.string(),
+  type: z.literal("chart"),
+  format: z.record(z.string(), z.unknown()),
+  children: z.array(z.object({
+    type: z.literal("series"),
+    format: z.record(z.string(), z.unknown()),
+  }).passthrough()),
+}).passthrough()
+
+// OfficeCLI's SVG writer counts digits across all sections of an Excel
+// number format. Use the native series for both precision and sign selection.
+export function officeChartValueLabels(charts: z.output<typeof NativeOfficeChart>[]) {
+  return charts.filter(chart => chart.format.dataLabels && chart.format.dataLabels !== "none").map(chart => {
+    const pattern = chart.format["dataLabels.numFmt"]
+    const labels: Array<{ value: number; text: string; color: string | null }> = []
+    const series = chart.children.filter(item => item.format.refLine !== "true")
+    if (chart.format.dataLabels === "value" && typeof pattern === "string" && pattern.includes(";")) {
+      for (const item of series) {
+        const values = item.format.values
+        if (typeof values !== "string") continue
+        for (const raw of values.split(",")) {
+          const value = Number(raw)
+          if (!raw.trim() || !Number.isFinite(value)) continue
+          const color = formatColor(pattern, value)
+          labels.push({ value, text: format(pattern, value), color: typeof color === "string" ? color : null })
+        }
+      }
+    }
+    return { path: chart.path, singleSeries: series.length === 1, labels }
+  })
+}
+
+export async function officePreviewCharts(html: string, query: () => Promise<Record<string, unknown>>) {
+  if (!html.includes('class="chart-data-label"')) return []
+  const { matches, results } = z.object({
+    matches: z.number().int().nonnegative(),
+    results: z.array(NativeOfficeChart),
+  }).parse((await query()).data)
+  if (matches !== results.length) throw new Error("OfficeCLI returned an incomplete chart inventory")
+  return officeChartValueLabels(results)
+}
 
 export const OfficeChartLabelFields = {
   data_label_font_size_pt: z.number().finite().min(8).max(72)

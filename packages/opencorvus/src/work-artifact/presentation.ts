@@ -27,7 +27,7 @@ import { verifyWorkArtifactTargetPackageManifest } from "./runtime/package-manif
 import { resolveWorkArtifactRuntimeLocation } from "./runtime/location"
 import { workArtifactFilename } from "./filename"
 import { officeXmlText } from "./office-xml-text"
-import { OfficeChartLabelFields, officeChartLabelProps } from "./office-chart"
+import { OfficeChartLabelFields, officeChartLabelProps, officePreviewCharts } from "./office-chart"
 import { CanonicalUrl, OfficeSourceInput } from "./office-source"
 import { checkOfficeCellStyles, OfficeCellStyle, OfficeColor as Color, OfficeMergeRow } from "./office-table"
 import { PRESENTATION_NOTES_MAX_CHARACTERS } from "@/interactive-artifact/schema"
@@ -2014,9 +2014,11 @@ export async function validateWorkArtifactPresentation(input: {
       const issues = parseJsonResult(await run(["view", sourcePath, "issues", "--json"]), "OfficeCLI issues")
       assertWorkArtifactRuntimeIssues(issues, "OfficeCLI issue inspection")
       const notes = await readPresentationText(run, sourcePath, inspection.slideCount)
-      const html = await run(["view", sourcePath, "html"])
+      const html = (await run(["view", sourcePath, "html"])).stdout.toString("utf8")
+      const chartLabels = await officePreviewCharts(html, async () =>
+        parseJsonResult(await run(["query", sourcePath, "chart", "--json"]), "OfficeCLI chart labels"))
       const rendered = await renderOfficeHtml({
-        html: html.stdout.toString("utf8"),
+        html, chartLabels,
         format: "pptx",
         directory,
         executionAuthority: input.executionAuthority,

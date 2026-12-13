@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { officeChartLabelProps } from "../../src/work-artifact/office-chart"
+import { officeChartLabelProps, officeChartValueLabels } from "../../src/work-artifact/office-chart"
 import { PresentationElement } from "../../src/work-artifact/presentation"
 
 function chart(chart_type: "bar" | "column" | "pie", data_label_position: string, data_labels = "value") {
@@ -37,6 +37,23 @@ test("Office labels preserve native contrast, explicit precision and tick size",
   })
   expect(officeChartLabelProps({ chart_type: "line", data_labels: false, axis_font_size_pt: 12 }))
     .toEqual({ axisFont: "12" })
+})
+
+test("multi-section Office chart labels use signed native series values and their own format color", () => {
+  const chart = {
+    path: "/结算复核/chart[1]", type: "chart" as const,
+    format: { dataLabels: "value", "dataLabels.numFmt": "#,##0.00;[Red]-#,##0.00;0.00" },
+    children: [{ type: "series" as const, format: { values: "1144.4,-117.3,0" } }],
+  }
+  expect(officeChartValueLabels([chart])).toEqual([{
+    path: "/结算复核/chart[1]",
+    singleSeries: true,
+    labels: [
+      { value: 1144.4, text: "1,144.40", color: null },
+      { value: -117.3, text: "-117.30", color: "red" },
+      { value: 0, text: "0.00", color: null },
+    ],
+  }])
 })
 
 test("a label position on another chart type returns the declared field error", () => {

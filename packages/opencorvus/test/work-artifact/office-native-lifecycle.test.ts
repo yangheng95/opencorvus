@@ -126,7 +126,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
           }
           const labels = {
             chart_type: "column", title: "Amount", data_labels: true, data_label_font_size_pt: 12,
-            axis_font_size_pt: 11, data_label_number_format: "#,##0.00",
+            axis_font_size_pt: 11, data_label_number_format: "#,##0.00;[Red]-#,##0.00;0.00",
           }
           const chartSource = await authorOfficeArtifact({
             executionAuthority: chartAuthority,
@@ -136,14 +136,14 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             raw: profile === "office.document@1"
               ? { profile, filename: "readable.docx", paragraphs: [{
                   ...labels, kind: "chart", categories: ["A", "B", "C"],
-                  series: [{ name: "Amount", values: [1234.56, 890, 46] }], caption: "Quarterly amount",
+                  series: [{ name: "Amount", values: [1234.56, -117.3, 0] }], caption: "Quarterly amount",
                 }, {
                   kind: "chart", chart_type: "stackedColumn", title: "Regional split", categories: ["East", "West"],
                   series: [{ name: "Local", values: [18, 2] }, { name: "Remote", values: [1, 7] }],
                   reference_line: { label: "Target", value: 12 },
                 }] }
               : { profile, filename: "readable.xlsx", sheets: [{
-                  name: "Report", columns: ["Region", "Amount"], rows: [["A", 1234.56], ["B", 890], ["C", 46]],
+                  name: "Report", columns: ["Region", "Amount"], rows: [["A", 1234.56], ["B", -117.3], ["C", 0]],
                   charts: [{ ...labels, category_column: 1, value_column: 2, end_row: 4, anchor: "D2:N18" }],
                 }] },
           })
@@ -154,8 +154,28 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
             cwd: project.path, abort: new AbortController().signal, timeoutMs: 45_000, maxOutputBytes: 1024 * 1024,
           })
           expect(JSON.parse(nativeChart.stdout.toString()).data.results[0].format).toMatchObject({
-            dataLabels: "value", "labelFont.size": "12pt", axisFont: "11", "dataLabels.numFmt": "#,##0.00",
+            dataLabels: "value", "labelFont.size": "12pt", axisFont: "11", "dataLabels.numFmt": "#,##0.00;[Red]-#,##0.00;0.00",
           })
+          const chartValidation = await validateOfficeArtifact({
+            executionAuthority: chartAuthority, abort: new AbortController().signal,
+            extra: { projectID: Instance.project.id }, dependencies,
+            raw: { profile, source_url: chartSource.reference.url },
+          })
+          const chartReader = await import(
+            pathToFileURL(path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs")).href
+          )
+          const chartPDF = await chartReader.getDocument({
+            data: new Uint8Array(await fs.readFile(
+              AttachmentStore.resolveAbsolute(Instance.project.id, `${chartValidation.preview.sha}.pdf`)!,
+            )),
+          }).promise
+          try {
+            const content = await (await chartPDF.getPage(1)).getTextContent()
+            expect(content.items.map((item: { str?: string }) => item.str?.trim()))
+              .toEqual(expect.arrayContaining(["1,234.56", "-117.30", "0.00"]))
+          } finally {
+            await chartPDF.destroy()
+          }
           if (profile === "office.document@1") {
             const doc = await inspectOfficeArtifact({
               executionAuthority: chartAuthority,
@@ -169,7 +189,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 {
                   path: "/chart[1]",
                   format: { chartType: "column", categories: "A,B,C", title: "Amount", "labelFont.size": "12pt" },
-                  children: [{ format: { name: "Amount", values: "1234.56,890,46" } }],
+                  children: [{ format: { name: "Amount", values: "1234.56,-117.3,0" } }],
                 },
                 {
                   path: "/chart[2]",
@@ -848,7 +868,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
                 ),
               ),
             )
-            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@9")
+            expect(receipt.renderer.version.split("; ")[1]).toBe("xlsx-layout@10")
             const pdfjs = await import(
               pathToFileURL(
                 path.resolve(import.meta.dir, "../../../overlay/node_modules/pdfjs-dist/legacy/build/pdf.mjs"),
@@ -1117,7 +1137,7 @@ for (const profile of ["office.document@1", "office.spreadsheet@1"] as const) {
               expect(pdf.numPages).toBeGreaterThan(2)
               expect(validation.renders.length).toBe(pdf.numPages)
               expect(validation.receipt.payload.renderer.version.split("; ")[1]).toBe("pagedjs@0.4.3")
-              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@8")
+              expect(validation.receipt.payload.renderer.version.split("; ")[2]).toBe("layout@9")
               const outline = await pdf.getOutline()
               expect(outline?.map((item: { title: string }) => item.title)).toEqual(
                 paragraphs.filter((paragraph) => paragraph.kind !== "paragraph").map((paragraph) => paragraph.text),

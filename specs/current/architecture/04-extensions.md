@@ -805,6 +805,9 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   三种 Office 档案共用图表标签和轴文字设置。可选 `data_label_font_size_pt` 和
   `axis_font_size_pt` 在 8–72 磅范围直接投影原生字号，启用标签时可通过
   `data_label_number_format` 指定显示精度。标签格式保持原始系列数值及工作表引用。
+  OfficeCLI 的网页输出包含值标签时，三种格式均使用同一原件的原生 chart 查询。对于多段数字格式，
+  numfmt 按原生系列各值选择显示段和颜色。工作表及幻灯片使用原生图表路径，Word 使用有标签的图表顺序。
+  在分页和截图前，阅读层只替换对应数值的标签文字和指定颜色，保留原有图形、坐标、类别与源文件。
   启用标签的bar/column原生作者通过可选`data_label_position`声明
   outsideEnd/insideEnd/insideBase/center，唯一适配器写入`dataLabels.position`。
   其他图表类型或关闭标签时声明位置返回该字段的明确输入错误；缺省保留原生默认。
@@ -845,7 +848,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   colgroup/thead，再由同一引擎测量分页，不恢复上游互动分页器或在宿主另建分页实现。
   DOCX/PPTX去互动脚本后的唯一HTML序列化保留标准DOCTYPE，确保标准模式及原段落行距语义；
   DOCX沿用实际HTML标题语义和完成分页，通过同一tagged/outline浏览器PDF出口保留标题目录及实际目的页，
-  renderer收据为layout@4；同一renderer的PPTX结果版本追加pptx-layout@1，PPTX收据仍以原source/runtime/完整render引用绑定。
+  同一 renderer 的 PPTX 结果版本追加 pptx-layout@2，PPTX 收据仍以原 source/runtime/完整 render 引用绑定。
   历史源和发布页图保持，重新交付按当前收据身份要求重新审阅。
   当前组合工具声明修订为 work-artifact-office@31。检查和验证在三类档案上共用平铺的
   `profile` 和 `source_url`，模型直接检查与脚本只读检查的参数一致。
@@ -954,7 +957,7 @@ Advanced `source-investigator` 只有在 manifest 显式使用对应 runtime 且
   命名并定位到各表的原生目录；阅读器沿既有PDF目录/目标路径导航。
   在 Windows 排版前，Office 默认字体中的汉字使用具有独立汉字与部首映射的本地微软雅黑，
   避免等线共用字形时 PDF 文本层把站名、金额等正文写成部首字符。原件文字保持原值，
-  页图与 PDF 使用相同排版。当前收据分别使用 DOCX layout@8 和 XLSX xlsx-layout@9，
+  页图与 PDF 使用相同排版。当前收据分别使用 DOCX layout@9 和 XLSX xlsx-layout@10，
   布局改变经原renderer身份比较要求重新审阅，历史源和发布图不改。原始 DOCX/XLSX
   附件为主交付，派生 PDF 使用既有 `file-preview@1`；receipt 同时绑定预览与 renderer 身份。
   需要保存到项目目录时，现有通用 `write` 接受与文本 `content` 互斥的 `attachmentUrl`，

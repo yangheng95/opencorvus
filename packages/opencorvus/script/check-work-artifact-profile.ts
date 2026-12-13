@@ -26,6 +26,7 @@ import {
   prepareWorkArtifactRuntimeEnvironment,
 } from "../src/work-artifact/presentation"
 import { renderOfficeHtml } from "../src/work-artifact/office-html-render"
+import { officePreviewCharts } from "../src/work-artifact/office-chart"
 import { createWorkArtifactTools } from "../src/tool/work-artifact"
 import {
   WORK_ARTIFACT_TARGET_PACKAGE_MANIFEST,
@@ -221,9 +222,14 @@ async function checkPackagedLifecycle(packageRoot: string, profile: WorkArtifact
       `${runtime.id} issues`,
     )
     const html = await runRuntime(executable, ["view", source, "html"], workspace, lock)
+    const chartLabels = await officePreviewCharts(html.stdout, async () => {
+      const query = await runRuntime(executable, ["query", source, "chart", "--json"], workspace, lock)
+      return parseWorkArtifactRuntimeJson(Buffer.from(query.stdout), "OfficeCLI chart labels")
+    })
     const limits = WorkArtifactProfileRegistry.require("office.presentation@1").limits
     const rendered = await renderOfficeHtml({
       html: html.stdout,
+      chartLabels,
       format: "pptx",
       directory: workspace,
       executionAuthority: { kind: "host", cwd: workspace },
