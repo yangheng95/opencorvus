@@ -537,6 +537,15 @@ explicit-read pointer, with or without the Memory Tool when context is present.
 The frozen prefix and committed document remain intact; this boundary neither
 filters historical text nor creates another progress record.
 
+When the Memory Tool is available, the stable instructions distinguish temporary
+Session details from saved Project conventions. The model can check the current
+semantic record even when the frozen background or an earlier answer contains
+an older value. Search results expose the stored kind and optional key for
+same-record corrections, plus the matching chunk's creation time. A full read
+exposes the file update time. Both timestamps describe storage in UTC and do
+not establish when a decision takes effect. The existing project-scoped Tool
+remains responsible for these reads and writes.
+
 ## Capacity and availability
 
 When the document cannot incorporate pending meaning within the configured ceiling, the system persists `capacity_reached` and emits a durable user-facing attention event asking the user to organize/review memory. Oversized evidence and model-context incompatibility use the same visible, reconnect-safe notice contract.

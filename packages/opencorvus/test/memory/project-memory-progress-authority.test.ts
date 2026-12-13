@@ -63,8 +63,10 @@ for (const memoryToolAvailable of [true, false]) {
             })
             if (autoInject || memoryToolAvailable) expect(context).toContain(progressAuthority)
             if (autoInject) expect(context).toContain(markdown.trim())
-            if (autoInject && memoryToolAvailable)
-              expect(context).toContain("Use Project MEMORY.MD as captured Project background.")
+            if (memoryToolAvailable) {
+              expect(context).toContain("Project MEMORY.MD here is frozen")
+              expect(context).toContain("verify the current record with `search`")
+            }
             if (!autoInject && memoryToolAvailable)
               expect(context).toContain("Project MEMORY.MD is available through memory.project_read")
             if (!autoInject && !memoryToolAvailable) expect(context).toBe(null)

@@ -193,6 +193,26 @@ test("the production Memory Tool exposes the named error and then writes a valid
           ({ content }) => content,
         ),
       ).toEqual(["toolkeycurrent actual current revision"])
+      const reader = await Session.create({ kind: "root", title: "Another session in the same project" })
+      const otherContext = { ...context, sessionID: reader.id }
+      const [chunk] = Memory.getChunksInProject({ fileId: current.fileId, projectId: Instance.project.id })
+      const file = Memory.getFileInProject({ fileId: current.fileId, projectId: Instance.project.id })!
+      const found = await tool.execute({ action: "search", query: "toolkeycurrent" }, otherContext)
+      expect(JSON.parse(found.output).results).toEqual([
+        expect.objectContaining({
+          fileId: first.fileId,
+          kind: "note",
+          key: "tool-证据",
+          chunkCreatedAt: new Date(chunk!.timeCreated).toISOString(),
+          snippet: "toolkeycurrent actual current revision",
+        }),
+      ])
+      const read = await tool.execute({ action: "get", fileId: first.fileId }, otherContext)
+      expect(JSON.parse(read.output)).toMatchObject({
+        key: "tool-证据",
+        updatedAt: new Date(file.timeUpdated).toISOString(),
+        text: "toolkeycurrent actual current revision",
+      })
     },
   })
 })
