@@ -21,6 +21,8 @@ import { Disclosure } from "./ui/Disclosure"
 import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 import { DownloadLink, OriginalFileDownload } from "./OriginalFileDownload"
 import { attachmentDownloadFilename } from "../services/attachment-reference"
+import { openAttachmentPreview } from "../services/attachment-preview"
+import { isPreviewDocument } from "../utils/office-file"
 import { formatErrorDetails } from "../utils/error-details"
 import { Feedback } from "./ui/Feedback"
 import { Popover } from "./ui/Popover"
@@ -148,7 +150,7 @@ export function compactFileType(name: string, mime: string): string {
 export function storedFilePresentation(part: MessageFilePart) {
   const kind = kindOf(part)
   if (kind === "image") return "image"
-  if (kind === "pdf") return "pdf"
+  if (kind === "pdf" || isPreviewDocument(part.filename ?? part.url, mimeOf(part))) return "document"
   if (kind !== "other" || isZipArchive(mimeOf(part), part.filename ?? "")) return "content"
   return isDecodableText(mimeOf(part), part.filename) ? "text" : "download"
 }
@@ -164,6 +166,11 @@ export function FilePart(props: {
   const url = () => props.part.url || ""
   const name = () => props.part.filename || url() || "file"
   const label = () => props.displayLabel ?? name()
+  const documentLabel = createMemo(() => {
+    const value = label()
+    const dot = value.lastIndexOf(".")
+    return dot > 0 ? [value.slice(0, dot), value.slice(dot)] : [value, ""]
+  })
   const alt = () => props.part.alt || name()
   const kind = () => kindOf(props.part)
   const authed = () => needsAuthedFetch(url())
@@ -184,6 +191,21 @@ export function FilePart(props: {
 
   return (
     <Switch fallback={<FallbackDownload url={url()} name={name()} displayLabel={props.displayLabel} mime={mimeOf(props.part)} />}>
+      <Match when={isStoredAttachmentUrl(url()) && storedFilePresentation(props.part) === "document"}>
+        <div class="msg-file-chip msg-document-chip">
+          <Button type="button" variant="ghost" size="sm" tone="neutral"
+            title={t("file_editor.open_document", { name: label() })}
+            aria-label={t("file_editor.open_document", { name: label() })}
+            onClick={(event) => openAttachmentPreview({
+              url: url(), label: label(), downloadFilename: props.part.filename, trigger: event.currentTarget,
+            })}>
+            <Icon name={fileIconName(name(), mimeOf(props.part))} size="compact" />
+            <span class="msg-file-chip__name">{documentLabel()[0]}</span>
+            <span class="msg-document-chip__ext">{documentLabel()[1]}</span>
+          </Button>
+          <OriginalFileDownload compact url={url()} name={name()} displayLabel={props.displayLabel} />
+        </div>
+      </Match>
       <Match when={zipSource()}>{(source) => (
         <div class="msg-zip-attachment">
           <ZipPreview name={label()} source={source()} />
@@ -573,7 +595,7 @@ function AuthedAudio(props: { url: string; name: string; displayLabel?: string; 
   )
 }
 
-export function StoredPdfPreview(props: { url: string; name: string; displayLabel?: string; inlineDownload?: boolean }) {
+function StoredPdfPreview(props: { url: string; name: string; displayLabel?: string; inlineDownload?: boolean }) {
   const [objectUrl, { refetch }] = createResource(
     () => ({ url: props.url, authority: captureApiAuthority() }),
     (source) => fetchResourceAsObjectUrl(source.url, { authority: source.authority }),

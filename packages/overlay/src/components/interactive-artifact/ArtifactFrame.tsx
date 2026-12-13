@@ -2,6 +2,10 @@ import { createEffect, createSignal, on, onCleanup, onMount, Show, type JSX } fr
 import type { InteractiveArtifact, InteractiveArtifactPayload } from "../../services/interactive-artifact"
 import { artifactCopyKind, artifactExports, SpreadsheetExportLimitError, type ArtifactExport } from "../../services/artifact-export"
 import { captureApiAuthority } from "../../services/api"
+import { openAttachmentPreview } from "../../services/attachment-preview"
+import { isStoredAttachmentUrl } from "../../utils/attachment-resource"
+import { isPreviewDocument } from "../../utils/office-file"
+import { fileIconName } from "../../utils/file-icon"
 import { boardStore } from "../../store/board"
 import { reportError } from "../../services/diagnostics"
 import { getLocale, t } from "../../utils/i18n"
@@ -36,6 +40,8 @@ export function ArtifactFrame(props: {
   ))
   const expandable = () => props.expandable !== false
   const files = () => (props.exportFiles ? props.exportFiles() : artifactExports(props.payload!, props.downloads))
+  const original = () => props.downloads?.find((file) =>
+    isStoredAttachmentUrl(file.url) && isPreviewDocument(file.filename || file.url, file.mime))
   const copiesFilename = () =>
     !props.copyText && props.payload && artifactCopyKind(props.payload, props.downloads) === "filename"
 
@@ -95,7 +101,19 @@ export function ArtifactFrame(props: {
             <span class="msg-artifact__kind">
               {props.payload ? t(`artifact.kind.${props.payload.renderer}`) : props.kind}
             </span>
-            <h3 class="msg-artifact__title oc-section-heading">{props.title}</h3>
+            <h3 class="msg-artifact__title oc-section-heading">
+              <Show when={!immersive() && original()} fallback={props.title}>{(file) =>
+                <Button class="msg-artifact__open-document" type="button" variant="ghost" size="sm" tone="neutral"
+                  title={t("file_editor.open_document", { name: file().filename })}
+                  aria-label={t("file_editor.open_document", { name: file().filename })}
+                  onClick={(event) => openAttachmentPreview({
+                    url: file().url, label: file().filename, downloadFilename: file().filename, trigger: event.currentTarget,
+                  })}>
+                  <Icon name={fileIconName(file().filename, file().mime)} size="compact" />
+                  <span>{props.title}</span>
+                </Button>
+              }</Show>
+            </h3>
           </div>
           <div class="msg-artifact__header-trailing">
             <Show when={props.payload || props.exportFiles}>

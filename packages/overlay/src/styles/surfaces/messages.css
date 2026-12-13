@@ -1248,6 +1248,32 @@
   max-width: 100%;
 }
 
+.msg-document-chip {
+  display: flex;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  gap: var(--ui-gap-xs);
+  padding: var(--ui-gap-3xs);
+}
+
+.msg-document-chip > .oc-button {
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 0;
+}
+
+.msg-document-chip .msg-file-chip__name {
+  margin-inline-start: var(--ui-gap-sm);
+  font-family: inherit;
+}
+
+.msg-document-chip__ext,
+.msg-document-chip > .original-file-download {
+  flex-shrink: 0;
+}
+
 .msg-folder-reference {
   flex-direction: column;
   align-items: flex-start;
@@ -2256,6 +2282,24 @@ button.msg-source-chip .msg-source-chip__filename {
   white-space: nowrap;
 }
 
+.msg-artifact__title .msg-artifact__open-document {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  padding-inline: var(--ui-gap-xs);
+}
+
+.msg-artifact__open-document span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msg-artifact__open-document:is(:hover, :focus-visible) span {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .msg-artifact__kind {
   flex-shrink: 0;
   padding: var(--ui-gap-3xs) var(--ui-gap-sm);
@@ -2334,8 +2378,7 @@ button.msg-source-chip .msg-source-chip__filename {
   color: var(--text-soft);
 }
 
-.msg-artifact[data-artifact-workspace]:popover-open {
-  display: grid;
+:is(.msg-artifact, .file-editor-pane)[data-artifact-workspace]:popover-open {
   position: fixed;
   inset: 0;
   width: min(calc(1120px * var(--ui-scale)), calc(100vw - calc(64px * var(--ui-scale))));
@@ -2348,10 +2391,15 @@ button.msg-source-chip .msg-source-chip__filename {
   border-radius: var(--oc-radius-xl);
   background: var(--dialog-bg);
   box-shadow: var(--ui-focused-popup-shadow), var(--surface-highlight-bevel);
+  color: var(--text);
+}
+
+.msg-artifact[data-artifact-workspace]:popover-open {
+  display: grid;
   grid-template-rows: auto minmax(0, 1fr);
 }
 
-.msg-artifact[data-artifact-workspace]:popover-open::backdrop {
+:is(.msg-artifact, .file-editor-pane)[data-artifact-workspace]:popover-open::backdrop {
   background: var(--ui-scrim);
 }
 

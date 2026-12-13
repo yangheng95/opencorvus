@@ -233,6 +233,7 @@
         "@opencorvus-ai/plugin": "workspace:*",
         "@opencorvus-ai/sdk": "workspace:*",
         "@opencorvus-ai/transport-protocol": "workspace:*",
+        "@silurus/ooxml": "0.91.2",
         "@solid-primitives/keyed": "1.5.3",
         "@tanstack/solid-table": "8.21.3",
         "@tauri-apps/api": "^2",
@@ -389,6 +390,7 @@
   ],
   "patchedDependencies": {
     "@kobalte/utils@0.9.2": "patches/@kobalte%2Futils@0.9.2.patch",
+    "@silurus/ooxml@0.91.2": "patches/@silurus%2Fooxml@0.91.2.patch",
     "@kobalte/core@0.13.11": "patches/@kobalte%2Fcore@0.13.11.patch",
     "@standard-community/standard-openapi@0.2.9": "patches/@standard-community%2Fstandard-openapi@0.2.9.patch",
     "venice-ai-sdk-provider@2.0.2": "patches/venice-ai-sdk-provider@2.0.2.patch",
@@ -1604,6 +1606,8 @@
     "@shikijs/types": ["@shikijs/types@4.6.0", "", { "dependencies": { "@shikijs/vscode-textmate": "^10.1.0", "@types/hast": "^3.0.5" } }, "sha512-+ENG1adsKt/X7cRYw1Nl7BEpBmPOjmQ7bR/eGmHuMlT8gtOFf3KEi5l31DJYyAWhW6Y6bjP1plU7FmaxWGENFw=="],
 
     "@shikijs/vscode-textmate": ["@shikijs/vscode-textmate@10.1.0", "", {}, "sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ=="],
+
+    "@silurus/ooxml": ["@silurus/ooxml@0.91.2", "", {}, "sha512-S8CUhBWrWrEcfOOBbmL2SqUbfZkwqiZ8sH4fjgd+TLKp6lAOCFrr0R88lT6RTGf8duwOs7CkdPuTF+8TosrGig=="],
 
     "@slack/bolt": ["@slack/bolt@4.6.0", "", { "dependencies": { "@slack/logger": "^4.0.0", "@slack/oauth": "^3.0.4", "@slack/socket-mode": "^2.0.5", "@slack/types": "^2.18.0", "@slack/web-api": "^7.12.0", "axios": "^1.12.0", "express": "^5.0.0", "path-to-regexp": "^8.1.0", "raw-body": "^3", "tsscmp": "^1.0.6" }, "peerDependencies": { "@types/express": "^5.0.0" } }, "sha512-xPgfUs2+OXSugz54Ky07pA890+Qydk22SYToi8uGpXeHSt1JWwFJkRyd/9Vlg5I1AdfdpGXExDpwnbuN9Q/2dQ=="],
 

@@ -7,7 +7,8 @@ import { boardStore } from "../store/board"
 import { formatErrorDetails } from "../utils/error-details"
 import { fileIconName } from "../utils/file-icon"
 import { localeTag, t } from "../utils/i18n"
-import { compactFileType, FilePart, StoredPdfPreview, storedFilePresentation } from "./FilePart"
+import { compactFileType, FilePart, storedFilePresentation } from "./FilePart"
+import { openStoredDocument } from "../services/file-workbench"
 import { OriginalFileDownload } from "./OriginalFileDownload"
 import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
 import { Button } from "./ui/Button"
@@ -77,6 +78,17 @@ export function AttachmentPreviewHost() {
   const downloadOnly = () => presentation() === "download"
   createEffect(() => {
     const entry = attachmentPreviewState()
+    const file = reference()
+    if (!entry || !file || !open() || presentation() !== "document") return
+    const isCurrent = () => entry === attachmentPreviewState() && current()
+    untrack(() => {
+      void openStoredDocument(file, entry.authority, { isCurrent, commit: closeAttachmentPreview })
+        .then(() => { if (isCurrent()) closeAttachmentPreview() })
+        .catch((cause) => { if (isCurrent()) setError(cause) })
+    })
+  })
+  createEffect(() => {
+    const entry = attachmentPreviewState()
     if (!entry || !open() || !loading() || error()) return
     entry.trigger.setAttribute("aria-busy", "true")
     onCleanup(() => entry.trigger.removeAttribute("aria-busy"))
@@ -101,7 +113,7 @@ export function AttachmentPreviewHost() {
   })
   return (
     <Dialog
-      open={open() && (!!error() || (!!reference() && presentation() !== "image"))}
+      open={open() && (!!error() || (!!reference() && presentation() !== "image" && presentation() !== "document"))}
       wide={!downloadOnly()}
       class="attachment-preview-dialog"
       formClass="attachment-preview-dialog__frame"
@@ -115,7 +127,7 @@ export function AttachmentPreviewHost() {
         <Button ref={closeButton} type="button" variant="outline" size="sm" tone="neutral" onClick={closeAttachmentPreview}>
           {t("common.close")}
         </Button>
-        <Show when={(downloadOnly() || presentation() === "pdf") && reference()}>{(value) =>
+        <Show when={downloadOnly() && reference()}>{(value) =>
           <OriginalFileDownload primary url={value().url} name={attachmentDownloadFilename(value())}
             displayLabel={label()} authority={attachmentPreviewState()?.authority} />
         }</Show>
@@ -144,9 +156,6 @@ export function AttachmentPreviewHost() {
                 </Match>
                 <Match when={text()}>
                   <ResourceTextPreview read={textRead} filename={value().filename} label={label()} />
-                </Match>
-                <Match when={presentation() === "pdf"}>
-                  <StoredPdfPreview url={value().url} name={value().filename} displayLabel={label()} />
                 </Match>
                 <Match when={downloadOnly()}>
                   <div class="attachment-original">

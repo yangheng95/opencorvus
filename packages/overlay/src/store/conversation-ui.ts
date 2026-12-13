@@ -39,6 +39,7 @@ export type TimelineReadingPosition = {
 export type CandlestickReadingPosition = { from: number; to: number }
 export type DiagramReadingPosition = { naturalSize: boolean; left: number; top: number }
 export type NotebookReadingPosition = { left: number; top: number }
+export type OfficeReadingPosition = { index: number; offset?: { x: number; y: number }; scale?: number }
 export type TerminalReadingPosition = { columns: number; rows: number; line: number; following: boolean }
 export type DiffReadingPosition = {
   original: Pick<CodeEditorReadingPosition, "selection" | "scroll">
@@ -115,6 +116,7 @@ const [store, setStore] = createStore({
   artifactMediaPositions: {} as Record<string, number>,
   artifactDiffPositions: {} as Record<string, DiffReadingPosition>,
   artifactPdfViews: {} as Record<string, ArtifactPdfView>,
+  officePositions: {} as Record<string, OfficeReadingPosition>,
   artifactMapPositions: {} as Record<string, MapReadingPosition>,
   artifactVegaPositions: {} as Record<string, VegaReadingPosition>,
   artifactModel3dPositions: {} as Record<string, Model3dReadingPosition>,
@@ -278,6 +280,14 @@ export function artifactTerminalPosition(id: string, authority: ApiAuthority): T
 export function setArtifactTerminalPosition(id: string, position: TerminalReadingPosition, authority: ApiAuthority): void {
   const key = JSON.stringify([authority.revision, id])
   setStore("artifactTerminalPositions", remember(key, position))
+}
+
+export function officeReadingPosition(id: string, authority: ApiAuthority) {
+  return store.officePositions[JSON.stringify([authority.revision, id])]
+}
+
+export function setOfficeReadingPosition(id: string, position: OfficeReadingPosition, authority: ApiAuthority) {
+  setStore("officePositions", remember(JSON.stringify([authority.revision, id]), position))
 }
 
 /** The latest explicit PDF reading intent seeds the next canonical artifact reader. */

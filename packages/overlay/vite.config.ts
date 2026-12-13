@@ -41,6 +41,11 @@ function copyStaticAssets(entries: string[]): Plugin {
           copyRecursive(src, dest)
         }
       }
+      const notices = path.resolve(outDir, "licenses", "silurus-ooxml")
+      fs.mkdirSync(notices, { recursive: true })
+      for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+        fs.copyFileSync(path.resolve(__dirname, "node_modules/@silurus/ooxml", file), path.join(notices, file))
+      }
     },
   }
 }
@@ -93,6 +98,8 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
+    // Vite 6 prebundling rewrites the parsers' module-relative WebAssembly URLs.
+    exclude: ["@silurus/ooxml"],
     esbuildOptions: {
       target: "esnext",
     },

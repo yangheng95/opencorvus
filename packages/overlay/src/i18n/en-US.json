@@ -2891,6 +2891,8 @@
   "file_editor.preview_draft_hint": "Preview includes your unsaved edits.",
   "file_editor.binary": "This file is not editable in the overlay",
   "file_editor.binary_download_hint": "Download this file to open it in another app.",
+  "file_editor.open_document": "Open {{name}} in the side panel",
+  "file_editor.partial_document": "Some content could not be displayed. Download the original to review it.",
   "file_editor.retry_download": "Retry download",
   "file_editor.pdf_navigation": "PDF reading controls",
   "file_editor.load_failed": "Could not load this file",

@@ -52,6 +52,7 @@
     "@opencorvus-ai/plugin": "workspace:*",
     "@opencorvus-ai/sdk": "workspace:*",
     "@opencorvus-ai/transport-protocol": "workspace:*",
+    "@silurus/ooxml": "0.91.2",
     "@solid-primitives/keyed": "1.5.3",
     "@tanstack/solid-table": "8.21.3",
     "@tauri-apps/api": "^2",

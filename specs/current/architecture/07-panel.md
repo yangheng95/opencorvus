@@ -520,11 +520,27 @@ does not supply a more specific user-facing cause. Tool diagnostic details use
 a named, keyboard-focusable bounded reading region with native scrolling.
 Known named errors and cancellation retain their existing presentation contract.
 
-User-message PDF parts retain their chronological position and show their file
-label in a compact native disclosure by default. Expanding it loads the same
-PDF reader and original download; its reading viewport scrolls within a bound.
-Collapsing releases that document, and reopening starts its normal document
-lifecycle. Other file-content consumers retain their full-content presentation.
+Stored PDF, DOCX, XLSX and PPTX parts keep their chronological file chip
+and a distinct original download. The filename opens the right dock's File
+tab. Project tree entries, file citations, composer attachments and original
+document actions in delivery cards share that tab's navigation and unsaved
+draft ownership. A project file uses its authorized path. An attachment uses
+its canonical resource URL and verified reference with its selected filename.
+It does not participate in project disk watches or editable drafts.
+
+The existing PDF.js reader takes the current PDF directly. Office Open XML
+files use the format-specific @silurus/ooxml browser reader, loaded on demand
+with its local WebAssembly parser. Word uses continuous pages, Excel uses the
+native sheet viewport, and PowerPoint uses individual slides with speaker notes.
+Search, zoom and navigation address the opened original. The bounded reading
+store keys page, sheet and viewport intent by resource and API authority.
+Expanding the File pane promotes the same mounted reader to the in-app
+workspace. Fitting a sheet uses the occupied extent, including chart anchors.
+The pinned Office viewer clips automatically placed outer bar labels to the
+whole chart, preserving text in the margin above or beside the plot.
+Changing the opened resource retires pending reads and the previous viewer.
+These read-only views leave the delivery's approved renders and downloadable
+bytes intact.
 User-message decodable text attachments also keep a compact, initially
 collapsed filename disclosure. Expanding loads the shared ResourceTextPreview
 with its complete read-only document and original download. Collapsing releases
@@ -722,7 +738,7 @@ That owned navigation retains a contents entry's current focus. Annotation targe
 move focus to the actual painted text layer with preventScroll only while the
 original trigger still owns focus, then restore the PDF viewport's target position.
 This keeps outer attachment and workbench scroll regions independent.
-PDF attachment and artifact preview dialogs use the existing shared frame height
+PDF artifact preview dialogs use the existing shared frame height
 bound, with their body, artifact wrappers, reader and viewport consuming the
 remaining flex/grid space. The same bounded PDF layout applies to interactive
 deliveries and inspected resources, including source snapshots. Fit page
@@ -796,8 +812,8 @@ use the shared attachment preview host. It reads the verified canonical referenc
 through the current authorized API connection. Images open directly in the
 single ImagePreviewHost. The selection owns only the image revision it opened.
 Text, archive and media use the existing strict text reader and FilePart readers.
-The PDF dialog groups its original download and close actions in the footer.
-An inline PDF retains the download beside its own reader.
+Document references transfer to the File tab after metadata resolution.
+Other inline PDFs retain their original download beside the reader.
 Download-only sources use a compact dialog with one filename, the file type,
 localized original byte count and the shared original download action. The reference endpoint
 projects AttachmentStore publication metadata; transport Content-Type and URL
@@ -1997,7 +2013,7 @@ download failure. Successful draft export preserves an unresolved save conflict,
 its original diagnostics and comparison action because it does not change the
 editing base or save the file. A new download failure remains the current action
 failure under the existing latest-failure contract.
-For project binary content without inline bytes, the empty preview owns the
+For project binary content without a supported reader or inline bytes, the empty preview owns the
 single Download action and its local retry feedback. It displays the localized
 byte count from the accepted binary file read, including zero. The count
 describes the same readable resource without fetching the download.

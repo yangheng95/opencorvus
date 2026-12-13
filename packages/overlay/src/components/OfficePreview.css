@@ -1,0 +1,83 @@
+.office-preview {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.office-preview__toolbar,
+.office-preview__group {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-xs);
+  font-variant-numeric: tabular-nums;
+}
+.office-preview__toolbar {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-bottom: var(--oc-border-width) solid var(--border);
+  font-size: var(--font-size-sm);
+}
+.office-preview__percent {
+  min-width: 4ch;
+  text-align: center;
+}
+.office-preview__toolbar input {
+  min-width: 0;
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+  color: inherit;
+  font: inherit;
+  padding: var(--ui-gap-xs) var(--ui-gap-sm);
+  border-radius: var(--oc-radius-soft);
+}
+.office-preview__toolbar input[type="search"] { flex: 1 1 9em; }
+.office-preview__page { width: 5ch; text-align: center; }
+.office-preview__stage {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-inset);
+  overscroll-behavior: contain;
+}
+.office-preview__viewport {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color-scheme: light;
+}
+.office-preview__loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--chat-canvas);
+}
+.office-preview[data-format="pptx"] .office-preview__stage {
+  padding: var(--ui-gap-md);
+}
+.office-preview[data-format="pptx"] .office-preview__viewport {
+  display: grid;
+  align-items: safe center;
+  justify-items: safe center;
+}
+.office-preview__notes {
+  flex: 0 1 auto;
+  max-height: 33%;
+  overflow: auto;
+  padding: var(--ui-gap-md) var(--ui-gap-lg);
+  border-top: var(--oc-border-width) solid var(--border);
+  line-height: 1.6;
+}
+.office-preview__notes p {
+  margin: var(--ui-gap-xs) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

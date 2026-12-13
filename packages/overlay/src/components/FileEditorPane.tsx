@@ -22,13 +22,16 @@ import {
   type FileEditorTarget,
 } from "../services/file-workbench"
 import { projectScopedPath } from "../services/project-directory"
-import { downloadBlob } from "../services/file-download"
+import { artifactExportBlob, downloadBlob } from "../services/file-download"
+import { officeFormat } from "../utils/office-file"
+import { OfficePreview } from "./OfficePreview"
 import { activeDirectory } from "../services/workspace"
 import { boardStore } from "../store/board"
 import { localeTag, t } from "../utils/i18n"
 import { formatErrorDetails } from "../utils/error-details"
 import { fileIconName } from "../utils/file-icon"
 import { restoreRightDockFocus } from "../utils/right-dock-focus"
+import { closeArtifactWorkspace, openArtifactWorkspace } from "../utils/top-layer"
 import {
   classifyProjectPathInput,
   decodeMarkdownFilePath,
@@ -78,10 +81,15 @@ function fileContentPath(target: FileEditorTarget): string {
 
 async function readFileContent(target: FileEditorTarget | null, authority: ApiAuthority, signal?: AbortSignal): Promise<FileContent | null> {
   if (!target) return null
+  if (target.attachment) {
+    const { mime, size } = target.attachment
+    return { type: "binary", content: "", mimeType: mime, sizeBytes: size }
+  }
   return (await apiJson(fileContentPath(target), { authority, signal })) as FileContent
 }
 
 async function readFileOriginal(resource: FileEditorTarget, authority: ApiAuthority, signal: AbortSignal): Promise<Blob> {
+  if (resource.attachment) return artifactExportBlob(resource.attachment, { authority, signal })
   const requestPath = `file/download?${new URLSearchParams({
     path: resource.sourceAbsolutePath || resource.path,
     directory: resource.directory,
@@ -260,6 +268,7 @@ export function FileEditorPane(props: {
             directory: current.directory,
             path: current.path,
             sourceAbsolutePath: current.sourceAbsolutePath,
+            attachment: current.attachment,
           }
         : null
     },
@@ -272,7 +281,7 @@ export function FileEditorPane(props: {
   const [loadedObservationKey, setLoadedObservationKey] = createSignal<string | null>(null)
   const observationKey = createMemo(() => {
     const file = contentTarget()
-    if (!file || file.sourceAbsolutePath) return null
+    if (!file || file.sourceAbsolutePath || file.attachment) return null
     const diskChangeRevision = fileEditorDiskChangeRevision()
     const source = currentConversationFileChangeSource()
     const relevantInputs = source.directory === file.directory ? source.inputs : []
@@ -312,7 +321,7 @@ export function FileEditorPane(props: {
   ))
   const fullFileLocation = createMemo(() => {
     const file = target()
-    return file ? file.sourceAbsolutePath || projectFileLocation(file) : ""
+    return file?.attachment?.filename ?? (file ? file.sourceAbsolutePath || projectFileLocation(file) : "")
   })
   const pathClipboard = createClipboardCopy({
     text: () => isWindowsPath(fullFileLocation()) ? fullFileLocation().replaceAll("/", "\\") : fullFileLocation(),
@@ -362,23 +371,41 @@ export function FileEditorPane(props: {
   })
   const pdfSource = createMemo(() => {
     const file = content()
+    const stored = acceptedContent()?.target.attachment
+    if (stored && !officeFormat(stored.filename, stored.mime)) return stored.url
     return file?.encoding === "base64" && file.mimeType === "application/pdf"
       ? `data:${file.mimeType};base64,${file.content}`
       : undefined
   })
   const writable = createMemo(() => textContent() && content()?.revision !== undefined && !target()?.sourceAbsolutePath)
   const dirty = createMemo(() => writable() && draft() !== savedBaseline()?.content)
-  const showFileLocation = () => !target()?.sourceAbsolutePath && fileLocation() !== fileTitle()
+  const showFileLocation = () => !target()?.attachment && !target()?.sourceAbsolutePath && fileLocation() !== fileTitle()
   const folderTarget = () => {
     const file = target()
-    return file?.directory === activeDirectory().trim() && !file.sourceAbsolutePath && content() ? file : undefined
+    return file?.directory === activeDirectory().trim() && !file.sourceAbsolutePath && !file.attachment && content() ? file : undefined
   }
   const saveStatus = () => {
     if (saving()) return t("common.saving")
     if (dirty()) return t(previewVisible() ? "file_editor.preview_draft_hint" : "file_editor.unsaved")
     return t("file_editor.no_unsaved_changes")
   }
+  const identityOf = (file: FileEditorTarget | null) => file
+    ? `${file.directory}\u0000${file.path}\u0000${file.sourceAbsolutePath ?? ""}` : ""
   const projectBinary = createMemo(() => content()?.type === "binary" && !target()?.sourceAbsolutePath)
+  const officeSource = createMemo(() => {
+    const file = content()
+    const resource = contentTarget()
+    if (!file || !resource || file.type !== "binary") return
+    const format = officeFormat(resource.attachment?.filename ?? resource.path, file.mimeType)
+    if (!format) return
+    const authority = captureApiAuthority()
+    return {
+      format,
+      key: identityOf(resource),
+      authority,
+      read: (signal: AbortSignal) => readFileOriginal(resource, authority, signal),
+    }
+  })
   const zipSource = createMemo(() => {
     const file = content()
     const resource = target()
@@ -395,7 +422,7 @@ export function FileEditorPane(props: {
       return blob
     } }
   })
-  const originalDownloadOnly = () => projectBinary() && content()?.encoding !== "base64"
+  const originalDownloadOnly = () => projectBinary() && content()?.encoding !== "base64" && !officeSource() && !pdfSource()
   const binarySizeLabel = createMemo(() => {
     const size = originalDownloadOnly() ? content()?.sizeBytes : undefined
     if (size === undefined) return undefined
@@ -405,10 +432,19 @@ export function FileEditorPane(props: {
     const failure = error()
     return originalDownloadOnly() && failure?.messageKey === "file.download_failed" ? failure : null
   }
-  const downloadable = () => textContent() || content()?.encoding === "base64" || projectBinary()
-  const identityOf = (file: FileEditorTarget | null) => file
-    ? `${file.directory}\u0000${file.path}\u0000${file.sourceAbsolutePath ?? ""}` : ""
+  const downloadable = () => textContent() || content()?.encoding === "base64" || projectBinary() || !!officeSource()
   const resourceReady = () => !loading() && identityOf(target()) === activeTargetIdentity
+  let readerFrame!: HTMLElement
+  const [expanded, setExpanded] = createSignal(false)
+  const expandLabel = () => t(expanded() ? "artifact.workspace.close_label" : "artifact.workspace.open_label", { title: fileTitle() })
+  const syncExpanded = () => {
+    const open = readerFrame.matches(":popover-open")
+    setExpanded(open)
+    if (!open) closeArtifactWorkspace(readerFrame)
+  }
+  createEffect(() => {
+    if (expanded() && (!props.active() || !(officeSource() || pdfSource()))) closeArtifactWorkspace(readerFrame)
+  })
   const previewFocusTarget = () => markdownPreviewVisible() ? markdownPreview()
     : imageSource() ? imagePreviewTrigger()
     : pdfSource() ? pdfNavigation() : undefined
@@ -955,6 +991,8 @@ export function FileEditorPane(props: {
     untrack(() => void reload("disk-check"))
   })
   onCleanup(() => {
+    readerFrame?.removeEventListener("toggle", syncExpanded)
+    if (readerFrame?.hasAttribute("data-artifact-workspace")) closeArtifactWorkspace(readerFrame)
     revealPreview.cancel()
     retireComparison()
     retireDownload()
@@ -1079,7 +1117,12 @@ export function FileEditorPane(props: {
   return (
     <section
       class="file-editor-pane"
-      aria-label={t("file_editor.title")}
+      ref={(frame) => {
+        readerFrame = frame
+        frame.addEventListener("toggle", syncExpanded)
+      }}
+      role={expanded() ? "dialog" : undefined}
+      aria-label={expanded() ? fileTitle() : t("file_editor.title")}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented ||
@@ -1128,12 +1171,14 @@ export function FileEditorPane(props: {
             <div class="file-editor-title" title={[displayName(), filePathLabel(fullFileLocation())].filter(Boolean).join("\n")}>
               <span class="file-editor-title-name">{fileTitleLabel()}</span>
             </div>
-            <Button type="button" variant="ghost" size="icon" tone="neutral"
-              title={pathClipboard.label()} aria-label={pathClipboard.label()}
-              aria-disabled={pathClipboard.pending() || undefined} aria-busy={pathClipboard.pending() || undefined}
-              onClick={() => void pathClipboard.copy()}>
-              <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
-            </Button>
+            <Show when={!target()?.attachment}>
+              <Button type="button" variant="ghost" size="icon" tone="neutral"
+                title={pathClipboard.label()} aria-label={pathClipboard.label()}
+                aria-disabled={pathClipboard.pending() || undefined} aria-busy={pathClipboard.pending() || undefined}
+                onClick={() => void pathClipboard.copy()}>
+                <Icon name={pathClipboard.copied() ? "check" : "copy"} size="compact" />
+              </Button>
+            </Show>
           </div>
           <div class="file-editor-actions">
             <Show
@@ -1196,6 +1241,13 @@ export function FileEditorPane(props: {
                 title={t("file_editor.compare")} aria-label={t("file_editor.compare")}
                 onClick={() => void compareWithDisk()}>
                 <Icon name="git-compare" />
+              </Button>
+            </Show>
+            <Show when={officeSource() || pdfSource()}>
+              <Button type="button" variant="ghost" size="icon" tone="neutral"
+                title={expandLabel()} aria-label={expandLabel()} aria-expanded={expanded()}
+                onClick={() => expanded() ? closeArtifactWorkspace(readerFrame) : openArtifactWorkspace(readerFrame)}>
+                <Icon name={expanded() ? "restore" : "maximize"} />
               </Button>
             </Show>
             <Show when={downloadable() && !originalDownloadOnly()}>
@@ -1399,9 +1451,13 @@ export function FileEditorPane(props: {
                     </div>
                   )}
                 </Match>
+                <Match when={officeSource()} keyed>
+                  {(source) => <OfficePreview source={source} name={fileTitle()} />}
+                </Match>
                 <Match when={pdfSource()}>
                   {(url) => (
                     <PdfPreview url={url()} label={displayName() ?? path()} class="file-editor-pdf"
+                      stateKey={identityOf(contentTarget())}
                       onNavigationReady={setPdfNavigation} />
                   )}
                 </Match>

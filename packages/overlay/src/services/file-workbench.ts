@@ -14,6 +14,7 @@ import {
   type ApiAuthority,
 } from "./api"
 import { activeProjectDirectory, projectScopedPath } from "./project-directory"
+import type { StoredAttachmentReference } from "./attachment-reference"
 import type { FileDocumentPosition, FileRevealLocation } from "../utils/file-reference"
 import { projectDirectoryKey } from "../utils/project-directory"
 import { isAbsoluteServerPath, isWindowsPath, normalizeProjectFilePath } from "../utils/server-path"
@@ -136,6 +137,7 @@ export async function collectFileRefreshReceipts(
 }
 
 export interface FileEditorTarget extends FileOperationScope {
+  attachment?: StoredAttachmentReference
   path: string
   range?: SourceFileRange
   markdownSection?: string
@@ -233,7 +235,7 @@ export function observeFileWorkbenchCheckout(directory: string): void {
 
 export function observeFileEditorDiskChange(directory: string): void {
   const target = selectedFileTarget()
-  if (target && !target.sourceAbsolutePath && projectDirectoryKey(directory) === projectDirectoryKey(target.directory)) {
+  if (target && !target.attachment && !target.sourceAbsolutePath && projectDirectoryKey(directory) === projectDirectoryKey(target.directory)) {
     setFileEditorDiskChangeRevision((current) => current + 1)
   }
 }
@@ -241,7 +243,7 @@ export function observeFileEditorDiskChange(directory: string): void {
 export function requestOpenFileDiskCheck(change?: { directory: string; path: string; resourceID?: string }): void {
   const target = selectedFileTarget()
   const editor = fileEditorOwner()
-  if (!editor?.requestDiskCheck || !target || target.sourceAbsolutePath) return
+  if (!editor?.requestDiskCheck || !target || target.sourceAbsolutePath || target.attachment) return
   if (change) {
     if (projectDirectoryKey(change.directory) !== projectDirectoryKey(target.directory)) return
     let changedPath = normalizeProjectFilePath(change.path, change.directory)
@@ -336,6 +338,7 @@ function normalizeSourceFileEditorTarget(
 function sameFileEditorResource(left: FileEditorTarget | null, right: FileEditorTarget | null): boolean {
   return (
     left?.path === right?.path &&
+    left?.attachment?.url === right?.attachment?.url &&
     left?.directory === right?.directory &&
     left?.sourceAbsolutePath === right?.sourceAbsolutePath
   )
@@ -477,6 +480,15 @@ export function openFileEditor(path: string, scope: FileOperationScope, location
   return requestFileEditorTarget(normalizeFileEditorTarget(path, scope, location), authority)
 }
 
+export function openStoredDocument(attachment: StoredAttachmentReference, authority: ApiAuthority, boundary: FileEditorCommitBoundary) {
+  return requestFileEditorTarget({
+    path: attachment.url,
+    displayName: attachment.filename,
+    directory: activeProjectDirectory(),
+    attachment,
+  }, authority, boundary)
+}
+
 /** Citations share the same resource identity as direct opens. */
 export function openFileReference(
   path: string,
@@ -537,7 +549,7 @@ async function admitFileMutation(
   assertApiAuthorityCurrent(authority)
   assertFileEditorAvailable()
   const target = selectedFileTarget()
-  if (!target || target.sourceAbsolutePath || target.directory !== scope.directory.trim()) return
+  if (!target || target.sourceAbsolutePath || target.attachment || target.directory !== scope.directory.trim()) return
   if (descendantSuffix(target.path, path, scope.directory) === null) return
   const prepared = await prepareFileEditorTarget(destination, true, authority)
   if (prepared.status !== "ready") throw new FileEditorAdmissionError(prepared.status)

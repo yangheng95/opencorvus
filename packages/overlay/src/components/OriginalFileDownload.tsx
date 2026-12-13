@@ -9,6 +9,7 @@ import { boardStore } from "../store/board"
 import { formatErrorDetails } from "../utils/error-details"
 import { t } from "../utils/i18n"
 import { Button } from "./ui/Button"
+import { Icon } from "./ui/Icon"
 import { Feedback } from "./ui/Feedback"
 
 type DownloadActionLabel = { text: string; accessibleName: string }
@@ -22,6 +23,7 @@ export function OriginalFileDownload(props: {
   actionLabel?: DownloadActionLabel
   trigger?: HTMLAnchorElement
   primary?: boolean
+  compact?: boolean
 }) {
   type Action = {
     url: string
@@ -134,8 +136,10 @@ export function OriginalFileDownload(props: {
         <Show when={props.trigger} fallback={
           <div class="original-file-download" data-failed={Boolean(failure()) || undefined}>
             <Button
-              type="button" class={props.primary ? undefined : "msg-file-download"}
-              variant={props.primary ? "solid" : "outline"} size="sm" tone={props.primary ? "accent" : "neutral"}
+              type="button" class={props.primary || props.compact ? undefined : "msg-file-download"}
+              variant={props.primary ? "solid" : props.compact ? "ghost" : "outline"}
+              size={props.compact ? "icon" : "sm"} tone={props.primary ? "accent" : "neutral"}
+              title={props.compact ? t(failure() ? "file.retry_download" : "file.download") : undefined}
               aria-disabled={Boolean(operation()) || undefined}
               aria-busy={Boolean(operation()) || undefined}
               aria-label={failure()
@@ -143,7 +147,8 @@ export function OriginalFileDownload(props: {
                 : props.actionLabel?.accessibleName ?? t("file.download_named", { name: props.displayLabel ?? props.name })}
               onClick={() => void download()}
             >
-              {operation()
+              {props.compact ? <Icon name={operation() ? "loading" : failure() ? "refresh" : "download"} size="compact" />
+                : operation()
                 ? t(failure() ? "common.retrying" : "file.downloading")
                 : failure() ? t("file.retry_download")
                 : props.primary && result()?.kind === "started" ? t("artifact.actions.download_started")

@@ -20,6 +20,7 @@ export { attachmentPreviewState }
 
 export function openAttachmentPreview(input: {
   url: string
+  downloadFilename?: string
   reference?: StoredAttachmentReference
   label: string
   trigger: HTMLElement
@@ -27,7 +28,8 @@ export function openAttachmentPreview(input: {
   const resource = parseAttachmentResourceUrl(input.url)
   if (!resource) throw new Error("Attachment preview requires a canonical source or named download URL")
   setAttachmentPreviewState({
-    ...input, ...resource, open: true, authority: captureApiAuthority(), selection: boardStore.selectEpoch,
+    ...input, ...resource, downloadFilename: resource.downloadFilename ?? input.downloadFilename,
+    open: true, authority: captureApiAuthority(), selection: boardStore.selectEpoch,
   })
 }
 
