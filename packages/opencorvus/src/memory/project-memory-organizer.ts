@@ -125,26 +125,32 @@ function selectPrefix(input: {
   return { kind: "selected" as const, budget, occurrenceIDs, evidence: `[${evidence.join(",")}]` }
 }
 
-function organizerPrompt(input: {
+function organizerMessages(input: {
   baseRevision: number
   document: string
   documentTokenLimit: number
   occurrenceIDs: string[]
   evidence: string
-}) {
-  return [
+}): ModelMessage[] {
+  const document = [
     `Return one JSON object with baseRevision, coveredOccurrenceIDs and disposition. Document limit ${input.documentTokenLimit} estimated tokens.`,
     'For "edited" add edits, an ordered array of {"oldString":string,"newString":string}. Each oldString must be nonblank and match exactly once at that step. Repeat the anchor for insertion. Use an empty newString for deletion.',
     'For "organized" add markdown with the complete document. Initialize an empty document with at least a heading.',
     'For "unchanged" return only the three required fields. The existing document must be nonempty and within the limit.',
     "\nCURRENT PROJECT MEMORY.MD\n",
     input.document || "(empty)",
-    "\nINPUT COVERAGE\n",
+  ].join("\n")
+  const batch = [
+    "INPUT COVERAGE\n",
     `baseRevision must be ${input.baseRevision}.`,
     `coveredOccurrenceIDs must be exactly ${JSON.stringify(input.occurrenceIDs)}.`,
     "\nORDERED USER INPUTS AT CAPTURE\n",
     input.evidence,
   ].join("\n")
+  return [
+    { role: "user", content: document },
+    { role: "user", content: batch },
+  ]
 }
 
 function parseCandidate(text: string) {
@@ -321,7 +327,7 @@ export namespace ProjectMemoryOrganizer {
         return { status: selected.kind, revision: snapshot.revision }
       }
 
-      const prompt = organizerPrompt({
+      const messages = organizerMessages({
         baseRevision: snapshot.revision,
         document: snapshot.markdown,
         documentTokenLimit,
@@ -329,7 +335,6 @@ export namespace ProjectMemoryOrganizer {
         evidence: selected.evidence,
       })
       const sessionID = owner.sessionID
-      const messages: ModelMessage[] = [{ role: "user", content: prompt }]
       const external = input?.abort ?? new AbortController().signal
       const candidateText = await collectLLMText({
         context: { sessionID, provider: model.providerID, model: model.id },

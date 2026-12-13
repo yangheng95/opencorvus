@@ -36,12 +36,11 @@ test("controlled Provider holds primary requests mentioning memory and streams t
         messages: [
           { role: "system", content: [MEMORY_PROMPT, SystemPrompt.requestLanguage()].join("\n\n") },
           { role: "user", content: [
-            "Maintain the Project MEMORY.MD from the evidence below.",
-            "The complete replacement must contain at most 12000 estimated tokens.",
-            "Return only JSON matching this shape:",
-            '{"baseRevision":number,"coveredOccurrenceIDs":[string,...],"disposition":"organized","markdown":string}',
+            "Return one JSON object with baseRevision, coveredOccurrenceIDs and disposition.",
             "\nCURRENT PROJECT MEMORY.MD\n", "# Existing memory\n\nPreserve this original fact.",
-            "\nINPUT COVERAGE\n",
+          ].join("\n") },
+          { role: "user", content: [
+            "INPUT COVERAGE\n",
             "baseRevision must be 3.",
             'coveredOccurrenceIDs must be exactly ["occurrence-1","occurrence-2"].',
             "\nORDERED USER INPUTS AT CAPTURE\n",

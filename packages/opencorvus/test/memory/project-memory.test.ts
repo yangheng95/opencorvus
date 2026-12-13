@@ -1366,7 +1366,11 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           expect(streamCalls).toHaveLength(1)
           expect(streamCalls[0]).toMatchObject({ agentID: "memory", tools: {}, retries: 0, toolChoice: "none" })
           expect(LLM.streamRequestIdentity(streamCalls[0]!).requestID).toBe(pending[0]!.occurrenceID)
-          const submitted = String(streamCalls[0]!.messages[0]!.content)
+          const messages = streamCalls[0]!.messages
+          expect(messages.map((message) => message.role)).toEqual(["user", "user"])
+          expect(messages[0]!.content).toContain("CURRENT PROJECT MEMORY.MD\n\n(empty)")
+          const submitted = String(messages[1]!.content)
+          expect(submitted).toContain("baseRevision must be 0.")
           const captures = JSON.parse(submitted.split("\n\nORDERED USER INPUTS AT CAPTURE\n\n").at(-1)!)
           expect(captures).toEqual(pending)
           expect(captures[1].context).toMatchObject([{ messageID: pending[0]!.occurrenceID, text: pending[0]!.text }])
@@ -1403,6 +1407,8 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
             ProjectMemory.userInputExtra({ surface: "test.organizer", literalText: correction }),
           ))
           const batch = ProjectMemory.pending(Instance.project.id).map((entry) => entry.occurrenceID)
+          const previousDocument = streamCalls.at(-1)!.messages[0]
+          expect(previousDocument?.content).toContain(original.content.trim())
           const edit = (oldString: string) => JSON.stringify({
             baseRevision: 2,
             coveredOccurrenceIDs: batch,
@@ -1418,6 +1424,9 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
           ] as const) {
             candidate = edit(anchor)
             await expect(ProjectMemoryOrganizer.run()).rejects.toThrow(reason)
+            const [document, incoming] = streamCalls.at(-1)!.messages
+            expect(document).toEqual(previousDocument)
+            expect(incoming!.content).toContain(`coveredOccurrenceIDs must be exactly ${JSON.stringify(batch)}.`)
             expect(ProjectMemory.read(Instance.project.id)).toMatchObject({
               content: original.content, revision: 2, pendingCount: 1, status: "retry_wait",
             })
@@ -1494,7 +1503,7 @@ describe("Project MEMORY.MD pending input and organizer document", () => {
         const baseSpy = spyOn(EffectiveConfig, "base").mockResolvedValue(config as never)
         const requests: string[] = []
         const streamSpy = mockPreparedStream(async (input) => {
-          requests.push(String(input.messages[0]!.content))
+          requests.push(String(input.messages[1]!.content))
           return textOnlyLLMStream(
             JSON.stringify({
               baseRevision: 0,

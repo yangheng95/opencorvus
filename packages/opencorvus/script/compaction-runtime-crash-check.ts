@@ -38,6 +38,7 @@ applyIsolatedTestUserEnvironment(runtime)
 process.env.OPENCORVUS_TASK_PROCESS_MODE = "native"
 const supervisor = prepareTestProcessSupervisor()
 if (supervisor) process.env.OPENCORVUS_PROCESS_SUPERVISOR = supervisor
+const { controlledMemoryReply, controlledProviderRequestKind } = await import("../test/fixture/controlled-streaming-provider")
 const databasePath = path.join(runtime.runtimeRoot, "data", "opencorvus.db")
 const evidenceRoot = reportPath + ".evidence"
 await fs.mkdir(evidenceRoot, { recursive: true })
@@ -344,24 +345,7 @@ const provider = Bun.serve({
         )
       }
       if (textOnlyHelper) {
-        const instruction = body.messages.findLast((message: Row) => message.role === "user")?.content
-        if (
-          typeof instruction === "string" &&
-          instruction.startsWith("Maintain the Project MEMORY.MD from the evidence below.")
-        ) {
-          const header = instruction.split("\nINPUT COVERAGE\n").at(-1)!.split("\nORDERED USER INPUTS AT CAPTURE\n")[0]!
-          const revision = header.match(/^baseRevision must be (\d+)\.$/m)
-          const occurrences = header.match(/^coveredOccurrenceIDs must be exactly (\[[^\n]+\])\.$/m)
-          assert(revision && occurrences, "The scripted Organizer follows its exact declared terminal envelope")
-          return text(
-            JSON.stringify({
-              baseRevision: Number(revision[1]),
-              coveredOccurrenceIDs: JSON.parse(occurrences[1]!),
-              disposition: "organized",
-              markdown: "Compaction recovery fixture. Original participant messages remain authoritative.",
-            }),
-          )
-        }
+        if (controlledProviderRequestKind(body.messages) === "memory") return text(controlledMemoryReply(body.messages))
         return text(`Isolated ${item.name} compaction ${ownerKind}`)
       }
       const snapshot = facts(item)

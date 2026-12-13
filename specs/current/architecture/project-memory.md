@@ -546,9 +546,12 @@ Pending occurrence IDs are deterministic and replay must match the full canonica
 
 The `memory` helper is separate from every main task agent, hidden, tool-free, and streaming-only. It receives only the current Project `MEMORY.MD` envelope plus a complete FIFO-prefix of sanitized pending evidence. It autonomously translates user wording into complete meaning, merges duplicates, applies corrections and superseding decisions, retains active goals/constraints/state, and compresses stale context. Host code never groups, scores, summarizes, selects document sections, or rewrites Organizer content.
 
-The helper streams one decision over the exact input batch. The current
-document precedes the changing revision and ordered input identifiers in
-the request. An `organized` decision supplies a complete initial or consolidated document.
+The helper streams one decision in a single request. The first user-role
+input holds the decision contract and current document. The second holds
+the changing base revision, exact ordered occurrence identifiers and
+corresponding evidence. This gives unchanged documents a reusable message
+boundary while keeping both inputs at the same authority level.
+An `organized` decision supplies a complete initial or consolidated document.
 An `edited` decision supplies ordered literal replacements against the current
 revision. Each nonblank source must match exactly once in the working text
 at that step. Only the model selects the passages and authors the replacements.
