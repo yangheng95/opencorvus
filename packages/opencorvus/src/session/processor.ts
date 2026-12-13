@@ -45,9 +45,11 @@ import {
   executeCollectedToolCalls,
   isStopConditionMet,
   projectWireToolsForStream,
+  startSpeculativeToolExecution,
   type CollectedReasoningPart,
   type CollectedTextPart,
   type CollectedToolCall,
+  type SpeculativeToolExecution,
   type ToolExecutionBatchMonitor,
 } from "@/runtime/tool-pipeline"
 import {
@@ -59,7 +61,7 @@ import {
   materializeToolResultInlineAttachments,
 } from "@/tool/result-attachment-materialization"
 import { Instance } from "@/project/instance"
-import { isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
+import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"
 import { normalizeToolResult } from "./tool-result-normalization"
 import { recoverCompletedToolResult } from "./tool-result-recovery"
@@ -69,7 +71,7 @@ import { taskIDForSession } from "@/engine/task-session-lineage"
 import { AgentTrace } from "@/trace"
 import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-stream-observation"
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
-import { toolRepeatCallPolicyOf } from "@/tool/execution-mode"
+import { requiresSettledSiblings, toolExecutionModeOf, toolRepeatCallPolicyOf } from "@/tool/execution-mode"
 
 export namespace SessionProcessor {
   const DOOM_LOOP_THRESHOLD = 3
@@ -223,6 +225,44 @@ export namespace SessionProcessor {
       count > 1 && entries.length - 1 - cycleLength >= 0 ? entries[entries.length - 1 - cycleLength] : undefined
 
     return { count, cycleLength, sameStepCount, record, previousCycleRecord }
+  }
+
+  function wouldReachRepeatHardBreaker(
+    run: ToolLoopState,
+    toolName: string,
+    input: unknown,
+    tool?: object,
+    inputMessageID?: string,
+    now = Date.now(),
+  ): boolean {
+    const entries = run.calls
+    if (entries.length === 0) return false
+    if (now - entries.at(-1)!.at > REPEATED_CALL_RUN_IDLE_MS) return false
+    const { threshold: hardThreshold, policy } = repeatedCallThreshold(run.sessionID, toolName, input, tool)
+    const signature = canonicalDigestSource(
+      "repeat-tool-call",
+      JSON.parse(JSON.stringify([inputMessageID, toolName, policy?.comparisonInput ?? input, policy?.progressKey])),
+    ).sha256
+    const simulated = [...entries, { signature, at: now } as CallRecord]
+    const maxPeriod = Math.min(REPEATED_CALL_MAX_CYCLE_LENGTH, Math.floor(simulated.length / 2))
+    for (let period = 1; period <= maxPeriod; period++) {
+      let matched = 0
+      for (let index = simulated.length - 1; index >= period; index--) {
+        const current = simulated[index]!
+        const earlier = simulated[index - period]!
+        if (current.signature !== earlier.signature) break
+        if (
+          current.resultKey !== undefined &&
+          earlier.resultKey !== undefined &&
+          current.resultKey !== earlier.resultKey
+        ) {
+          break
+        }
+        matched += 1
+      }
+      if (Math.floor((period + matched) / period) > hardThreshold) return true
+    }
+    return false
   }
 
   function observeRepeatedToolCallDetail(
@@ -1130,6 +1170,13 @@ export namespace SessionProcessor {
                 count: number
               }
             | undefined
+          const speculativeStepExecutions = new Map<string, SpeculativeToolExecution>()
+          const abortSpeculativeExecutions = () => {
+            for (const spec of speculativeStepExecutions.values()) {
+              spec.abort()
+            }
+            speculativeStepExecutions.clear()
+          }
           try {
             const attemptScopes = new Map<number, AttemptWriteScope>()
             const cloneTokens = (): Message.Assistant["tokens"] => ({
@@ -1185,6 +1232,7 @@ export namespace SessionProcessor {
               event: Extract<LLMActivityEvent, { type: "retry" }>,
               cause: unknown,
             ) => {
+              abortSpeculativeExecutions()
               const failedAttempt = event.attempt - 1
               const scope = attemptScopes.get(failedAttempt)
               if (!scope) return
@@ -1365,6 +1413,7 @@ export namespace SessionProcessor {
                 activityPolicy,
                 input.abort,
                 async (run) => {
+                  abortSpeculativeExecutions()
                   pendingBatchToolCalls = []
                   streamSettledToolCallIDs = new Set()
                   stepTextBuffer = ""
@@ -1373,6 +1422,8 @@ export namespace SessionProcessor {
                   deferredStepFinish = undefined
                   lastStepKey = undefined
                   lastAttemptNumber = run.attempt
+                  let stepSawNonSpeculativeCall = false
+                  const speculativeStepCounts = new Map<string, number>()
 
                   const observation = createLLMStreamObservation()
                   const streamRequest = LLM.streamRequestIdentity(streamInput)
@@ -1687,13 +1738,58 @@ export namespace SessionProcessor {
                           }
 
                           if (hasLocalExecutor && !isInvalidToolCall) {
-                            pendingBatchToolCalls.push({
+                            const collectedCall: CollectedToolCall = {
                               toolCallId: value.toolCallId,
                               toolName: value.toolName,
                               input: persistedToolInput,
                               stepKey: (currentStepState ?? activeStepState)?.stepKey,
                               providerMetadata: value.providerMetadata as Record<string, unknown> | undefined,
-                            })
+                            }
+                            pendingBatchToolCalls.push(collectedCall)
+                            const definition = streamInput.tools[value.toolName]
+                            const execute = definition?.execute
+                            let speculated = false
+                            if (
+                              !stepSawNonSpeculativeCall &&
+                              execute &&
+                              definition &&
+                              !mcpAppToolLifecycles.has(value.toolName) &&
+                              !requiresSettledSiblings(definition as object) &&
+                              toolExecutionModeOf(definition as object, persistedToolInput) === "ordinary" &&
+                              isSpeculativeStreamReadOnlyBuiltin(value.toolName, persistedToolInput, Instance.directory)
+                            ) {
+                              const specSig = canonicalDigestSource(
+                                "speculative-read-call",
+                                JSON.parse(JSON.stringify([value.toolName, persistedToolInput])),
+                              ).sha256
+                              const priorSameStep = speculativeStepCounts.get(specSig) ?? 0
+                              const parentUserID = streamInput.user?.id ?? input.assistantMessage.parentID
+                              if (
+                                priorSameStep < DOOM_LOOP_THRESHOLD - 1 &&
+                                !wouldReachRepeatHardBreaker(
+                                  toolLoop,
+                                  value.toolName,
+                                  persistedToolInput,
+                                  definition as object,
+                                  parentUserID,
+                                )
+                              ) {
+                                speculativeStepCounts.set(specSig, priorSameStep + 1)
+                                speculativeStepExecutions.set(
+                                  value.toolCallId,
+                                  startSpeculativeToolExecution({
+                                    call: collectedCall,
+                                    execute,
+                                    messages: currentMessages,
+                                    externalAbort: input.abort,
+                                  }),
+                                )
+                                speculated = true
+                              }
+                            }
+                            if (!speculated) {
+                              stepSawNonSpeculativeCall = true
+                            }
                           } else if (!hasLocalExecutor && !observedRepeatedCallIDs.has(value.toolCallId)) {
                             observedRepeatedCallIDs.add(value.toolCallId)
                             const doomLoop = evaluateRepeatedToolCall(
@@ -2058,11 +2154,17 @@ export namespace SessionProcessor {
                 },
               )
 
-              if (requestDeferred) break
+              if (requestDeferred) {
+                abortSpeculativeExecutions()
+                break
+              }
 
-              // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream).
+              // Phase 2: Stream-then-Execute Harness ToolPipeline (zero open LLM stream; reuses any Phase-1 read-only prefetches).
               const batchCalls = pendingBatchToolCalls.filter((call) => !streamSettledToolCallIDs.has(call.toolCallId))
-              if (batchCalls.length === 0) break
+              if (batchCalls.length === 0) {
+                abortSpeculativeExecutions()
+                break
+              }
 
               let stepPreSnapshot: string | undefined
               let stepSnapshotTracked = false
@@ -2102,6 +2204,7 @@ export namespace SessionProcessor {
                   messages: currentMessages,
                   monitor: batchMonitor,
                   externalAbort: input.abort,
+                  speculativeExecutions: speculativeStepExecutions,
                   beforeExecute: async (call, definition) => {
                     const doomLoop = evaluateRepeatedToolCall(
                       toolLoop,
@@ -2261,6 +2364,7 @@ export namespace SessionProcessor {
               currentMessages = [...currentMessages, ...followUp]
             }
           } catch (e: any) {
+            abortSpeculativeExecutions()
             // withLLMActivity rethrows LLMActivityError only after exhausting
             // its retry budget or hitting a non-retryable class (or as
             // LLMActivityAbortedError on external_abort). The processor sees

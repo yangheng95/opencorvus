@@ -98,6 +98,7 @@ import {
 } from "@/capability/reveal-receipt"
 import { CAPABILITY_SEARCH_TOOL_ID } from "@/tool/capability-search"
 import { routineToolRefs } from "@/capability/routine-tools"
+import { resolveRuntimeProfile } from "@/runtime/extension-host"
 import { canonicalDigestSource } from "@/util/canonical-digest"
 import { sameExpertSquadPackageRevision } from "@/expert-squad/package-revision"
 import { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
@@ -1229,6 +1230,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const permanentRefs = routineToolRefs({
     harness: executionHarnessProjection,
     visibleToolIDs: visibleOccurrenceToolIDs,
+    model: input.model,
+    runtimeProfileID: resolveRuntimeProfile().id,
   })
   const baseRegistryToolIDs = permanentRefs
     .filter((ref) => ref.owner_ref === "tool-registry" && !isSkillLoader(ref.local_ref))
@@ -1379,15 +1382,16 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       input.surfaceCache.skillSurface = resolved
     }
     const { surface, tool: resolvedSkillTool } = resolved
-    surfaceState.skillSurface = surface
     const loaderID = resolvedSkillTool.id
+    const loaderExposed = surface.tool_available && providerToolNameSet.has(loaderID)
+    surfaceState.skillSurface = loaderExposed ? surface : { ...surface, tool_available: false }
     delete tools[loaderID === SkillTool.id ? MissionSkillTool.id : SkillTool.id]
-    if (surface.tool_available && providerToolNameSet.has(loaderID)) {
+    if (loaderExposed) {
       bindRegistryTool(resolvedSkillTool, runtimeContract?.identity ? { declaredRuntimeFinalization: true } : {})
     } else {
       delete tools[loaderID]
     }
-    return surface
+    return surfaceState.skillSurface
   }
   surfaceState.skillFinalizer = finalizeSkillSurface
 

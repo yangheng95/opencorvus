@@ -75,6 +75,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { harnessGrantedRefs, type HarnessGrantSet } from "@/capability/harness-projection"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
 import { deferredRoutineToolNames, routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
+import { resolveRuntimeProfile } from "@/runtime/extension-host"
 import {
   bindReservedProviderTool,
   capabilityProjectionForResolvedTools as capabilityProjectionForResolvedToolsImpl,
@@ -926,7 +927,10 @@ export namespace SessionLoop {
               const environmentSystem = await SystemPrompt.environment(input.model, {
                 sessionID: stepInput.sessionID,
               })
-              const calendarSystem = SystemPrompt.sessionCalendar(stepInput.sessionID)
+              const calendarBlocks = SystemPrompt.sessionCalendarBlocks({
+                sessionID: stepInput.sessionID,
+                sessionCreatedAt: input.session.time.created,
+              })
               const instructionSystem = await InstructionPrompt.sessionSystem(stepInput.sessionID)
               const runtimeSystemResolution =
                 typeof runtimeContract?.system === "function" ? await runtimeContract.system() : runtimeContract?.system
@@ -954,17 +958,22 @@ export namespace SessionLoop {
                 permission: CapabilityRules.merge(agent.permission, input.session.permission),
                 switches: toolSwitches,
               })
+              const activeRuntimeProfileID = resolveRuntimeProfile().id
               const permanentRefs =
                 permanentToolRefsForResolvedTools(tools) ??
                 routineToolRefs({
                   harness: occurrenceGrants,
                   visibleToolIDs: policyVisibleGrantIDs,
+                  model: input.model,
+                  runtimeProfileID: activeRuntimeProfileID,
                 })
               const routineSystem = routineToolPrompt(permanentRefs, {
                 deferredToolNames: deferredRoutineToolNames({
                   harness: occurrenceGrants,
                   visibleToolIDs: policyVisibleGrantIDs,
                   permanentRefs,
+                  model: input.model,
+                  runtimeProfileID: activeRuntimeProfileID,
                 }),
               })
               const projectMemoryText = await projectMemoryContext({
@@ -975,7 +984,7 @@ export namespace SessionLoop {
               })
               const labeledSystem = [
                 ...environmentSystem.map((text, index) => ({ label: `environment[${index}]`, text })),
-                { label: "environment:calendar", text: calendarSystem },
+                { label: "environment:calendar", text: calendarBlocks.stable },
                 ...(routineSystem ? [{ label: "routine-capabilities", text: routineSystem }] : []),
                 ...(skillsSection ? [{ label: "skills", text: skillsSection }] : []),
                 ...instructionSystem.map((text, index) => ({ label: `instructions[${index}]`, text })),
@@ -985,6 +994,9 @@ export namespace SessionLoop {
                   text,
                 })),
                 ...(skillsDeltaSection ? [{ label: "runtime:skills-delta", text: skillsDeltaSection }] : []),
+                ...(calendarBlocks.volatileDelta
+                  ? [{ label: "runtime:calendar", text: calendarBlocks.volatileDelta }]
+                  : []),
                 ...(continuedUserSystem ? [{ label: "continued-user-input", text: continuedUserSystem }] : []),
                 ...messageProjectionSystem.map((text, index) => ({
                   label: `message-projection-system[${index}]`,

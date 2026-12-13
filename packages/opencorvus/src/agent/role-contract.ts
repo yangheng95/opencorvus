@@ -1,4 +1,63 @@
 import type { SessionKind } from "@/session/session.sql"
+import { WORK_ARTIFACT_INSPECT_TOOL_ID } from "@/work-artifact/profile-registry"
+
+/**
+ * Core universal tools declared as the default Revision-0 routine surface for
+ * interactive `coding` conversations (projected onto `AgentProfile.toolSet.routineCore`).
+ * Specialist and extension tools remain authorized in the role's harness grants
+ * and reveal monotonically on demand via `capability_search`.
+ */
+export const CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  "apply_patch",
+  "bash",
+  "capability_search",
+  "code_intel",
+  "delegate_agent",
+  "edit",
+  "glob",
+  "memory",
+  "process",
+  "question",
+  "read",
+  "run_script",
+  "search_code",
+  "skill",
+  "todo",
+  "webfetch",
+  "websearch",
+  "write",
+])
+
+export const CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  ...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
+  "panel_wake_mission",
+])
+
+export const CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  ...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
+  "panel_wake_mission",
+  WORK_ARTIFACT_INSPECT_TOOL_ID,
+])
+
+/**
+ * Lean Revision-0 routine surface for `--profile cli-minimal` (aligned with
+ * DeepSeek Harness Minimal Mode): core file/shell/search primitives only
+ * (7 active tools after model-aware primary edit selection).
+ */
+export const CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
+  "apply_patch",
+  "bash",
+  "edit",
+  "glob",
+  "process",
+  "read",
+  "search_code",
+  "write",
+])
+
+const CODING_ROUTINE_CORE_TOOLS = Object.freeze([...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS].sort())
+const CHAT_ROUTINE_CORE_TOOLS = Object.freeze([...CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS].sort())
+const WORK_ROUTINE_CORE_TOOLS = Object.freeze([...CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS].sort())
 
 const FIXED_AGENT_ROLE_IDS = Object.freeze([
   "coding",
@@ -27,6 +86,7 @@ export interface AgentRoleContract {
   readonly promptConfigMode: "override" | "append" | "none"
   readonly sessionKind: SessionKind | null
   readonly runtimeContractRequired: boolean
+  readonly routineCoreTools?: readonly string[]
 }
 
 interface FixedRoleDefinition {
@@ -38,6 +98,7 @@ interface FixedRoleDefinition {
   promptConfigMode: AgentRoleContract["promptConfigMode"]
   sessionKind: SessionKind | null
   runtimeContractRequired: boolean
+  routineCoreTools?: readonly string[]
 }
 
 const definitions = {
@@ -50,6 +111,7 @@ const definitions = {
     promptConfigMode: "override",
     sessionKind: null,
     runtimeContractRequired: false,
+    routineCoreTools: CODING_ROUTINE_CORE_TOOLS,
   },
   chat: {
     archetype: "worker",
@@ -61,6 +123,7 @@ const definitions = {
     promptConfigMode: "override",
     sessionKind: null,
     runtimeContractRequired: false,
+    routineCoreTools: CHAT_ROUTINE_CORE_TOOLS,
   },
   work: {
     archetype: "worker",
@@ -71,6 +134,7 @@ const definitions = {
     promptConfigMode: "none",
     sessionKind: null,
     runtimeContractRequired: false,
+    routineCoreTools: WORK_ROUTINE_CORE_TOOLS,
   },
   compaction: {
     archetype: "worker",
@@ -166,6 +230,10 @@ export namespace AgentRoleContract {
 
   export function isRoleID(id: string): id is AgentRoleID {
     return Object.hasOwn(contracts, id)
+  }
+
+  export function tryGet(id: string): AgentRoleContract | undefined {
+    return isRoleID(id) ? contracts[id] : undefined
   }
 
   export function get(id: string): AgentRoleContract {

@@ -36,6 +36,7 @@ export const AgentProfileSchema = z
       .object({
         global: z.array(z.string()).readonly(),
         private: z.array(z.string()).readonly(),
+        routineCore: z.array(z.string()).readonly().optional(),
         defaultSwitches: z.record(z.string(), z.boolean()).readonly(),
         disabled: z.array(z.string()).readonly(),
       })
@@ -114,6 +115,7 @@ function buildRoleProfile(roleID: AgentRoleID): AgentProfile {
       toolSet: {
         global: [...pool.global],
         private: [...pool.private],
+        ...(role.routineCoreTools ? { routineCore: [...role.routineCoreTools] } : {}),
         defaultSwitches: { ...(pool.defaultRuntimeToolSwitches ?? {}) },
         disabled: [],
       },

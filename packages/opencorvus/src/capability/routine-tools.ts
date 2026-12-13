@@ -1,85 +1,120 @@
 import type { CapabilityRef } from "@opencorvus-ai/util/capability-ref"
-import { WORK_ARTIFACT_INSPECT_TOOL_ID } from "@/work-artifact/profile-registry"
+import {
+  AgentRoleContract,
+  CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS,
+} from "@/agent/role-contract"
+import { resolveRuntimeProfile, type RuntimeProfileID } from "@/runtime/extension-host"
 import { harnessGrantedRefs, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
 import { capabilityRecoveryGuidance } from "./recovery-guidance"
 
+export {
+  CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
+  CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS,
+}
+
+export type RoutineEditToolModelHint = {
+  readonly id: string
+  readonly providerID?: string
+  readonly api?: { readonly id?: string }
+}
+
 /**
- * Core universal tools kept permanently materialized on the default interactive
- * `coding` conversation surface (consistent with `session/prompt/system.txt`).
- * Specialist and extension tools remain authorized in `coding`'s harness grants
- * and reveal monotonically on demand via `capability_search`.
+ * Select the single primary file-editing primitive for Revision 0 based on model family:
+ * - OpenAI GPT-4.1 / GPT-5 / GPT-6 / Codex / o1 / o3 / o4 (excluding gpt-4o / gpt-4-turbo / oss) -> `apply_patch`
+ * - Claude / DeepSeek / Gemini / Qwen / all other models -> `edit`
+ *
+ * The secondary edit tool remains authorized in the role's harness grants and is
+ * indexed in zero-schema `deferredRoutineToolNames` for 1-step on-demand reveal.
  */
-export const CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
-  "apply_patch",
-  "bash",
-  "capability_search",
-  "code_intel",
-  "delegate_agent",
-  "edit",
-  "glob",
-  "memory",
-  "process",
-  "question",
-  "read",
-  "run_script",
-  "search_code",
-  "skill",
-  "todo",
-  "webfetch",
-  "websearch",
-  "write",
-])
+export function preferredPrimaryEditToolForModel(model: RoutineEditToolModelHint): "apply_patch" | "edit" {
+  const raw = `${model.api?.id || model.id}`.toLowerCase()
+  const stripped = raw.includes("/") ? raw.slice(raw.lastIndexOf("/") + 1) : raw
+  if (stripped.includes("oss") || stripped.startsWith("gpt-4o") || stripped.startsWith("gpt-4-turbo")) {
+    return "edit"
+  }
+  if (
+    stripped.includes("codex") ||
+    /^gpt-(?:4\.1|5|6)(?:$|[.\-_])/.test(stripped) ||
+    /^o[134](?:$|[.\-_])/.test(stripped)
+  ) {
+    return "apply_patch"
+  }
+  return "edit"
+}
 
-export const CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
-  ...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
-  "panel_wake_mission",
-])
-
-export const CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = new Set([
-  ...CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS,
-  "panel_wake_mission",
-  WORK_ARTIFACT_INSPECT_TOOL_ID,
-])
-
-function conversationRoutineAllowlist(agentID: string | undefined): ReadonlySet<string> | undefined {
-  if (agentID === "coding") return CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS
-  if (agentID === "chat") return CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS
-  if (agentID === "work") return CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS
-  return undefined
+function conversationRoutineAllowlist(
+  agentID: string | undefined,
+  runtimeProfileID?: RuntimeProfileID,
+): ReadonlySet<string> | undefined {
+  if (!agentID) return undefined
+  const declared = AgentRoleContract.tryGet(agentID)?.routineCoreTools
+  if (!declared) return undefined
+  const base = new Set(declared)
+  if (runtimeProfileID === "cli-minimal") {
+    return new Set([...base].filter((toolID) => CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS.has(toolID)))
+  }
+  return base
 }
 
 export function routineToolRefs(input: {
   harness: HarnessGrantSet | HarnessProjection
   visibleToolIDs: readonly string[]
+  model?: RoutineEditToolModelHint
+  runtimeProfileID?: RuntimeProfileID
 }): CapabilityRef[] {
   const visible = new Set(input.visibleToolIDs)
+  const effectiveProfileID = input.runtimeProfileID ?? resolveRuntimeProfile().id
   const allowlist =
     input.harness.context.kind === "conversation"
-      ? conversationRoutineAllowlist(input.harness.context.agent_id)
+      ? conversationRoutineAllowlist(input.harness.context.agent_id, effectiveProfileID)
       : undefined
-  return harnessGrantedRefs(input.harness, "execute")
-    .filter(
-      (ref) =>
-        ref.kind === "tool" &&
-        ref.source === "platform" &&
-        visible.has(ref.local_ref) &&
-        (ref.owner_ref.startsWith("dispatch-stage:") ||
-          (ref.owner_ref === "tool-registry" && (!allowlist || allowlist.has(ref.local_ref))) ||
-          ref.owner_ref.startsWith("runtime-projection:")),
+  const candidates = harnessGrantedRefs(input.harness, "execute").filter(
+    (ref) =>
+      ref.kind === "tool" &&
+      ref.source === "platform" &&
+      visible.has(ref.local_ref) &&
+      (ref.owner_ref.startsWith("dispatch-stage:") ||
+        (ref.owner_ref === "tool-registry" && (!allowlist || allowlist.has(ref.local_ref))) ||
+        ref.owner_ref.startsWith("runtime-projection:")),
+  )
+  let filtered = candidates
+  if (input.model && input.harness.context.kind === "conversation") {
+    const hasApplyPatch = candidates.some(
+      (ref) => ref.owner_ref === "tool-registry" && ref.local_ref === "apply_patch",
     )
-    .sort((left, right) => left.local_ref.localeCompare(right.local_ref))
+    const hasEdit = candidates.some((ref) => ref.owner_ref === "tool-registry" && ref.local_ref === "edit")
+    if (hasApplyPatch && hasEdit) {
+      const preferred = preferredPrimaryEditToolForModel(input.model)
+      const secondary = preferred === "apply_patch" ? "edit" : "apply_patch"
+      filtered = candidates.filter((ref) => !(ref.owner_ref === "tool-registry" && ref.local_ref === secondary))
+    }
+  }
+  return filtered.sort((left, right) => left.local_ref.localeCompare(right.local_ref))
 }
 
 export function deferredRoutineToolNames(input: {
   harness: HarnessGrantSet | HarnessProjection
   visibleToolIDs: readonly string[]
   permanentRefs?: readonly CapabilityRef[]
+  model?: RoutineEditToolModelHint
+  runtimeProfileID?: RuntimeProfileID
 }): string[] {
   const visible = new Set(input.visibleToolIDs)
   const permanent = new Set(
-    (input.permanentRefs ?? routineToolRefs({ harness: input.harness, visibleToolIDs: input.visibleToolIDs })).map(
-      (ref) => ref.local_ref,
-    ),
+    (
+      input.permanentRefs ??
+      routineToolRefs({
+        harness: input.harness,
+        visibleToolIDs: input.visibleToolIDs,
+        model: input.model,
+        runtimeProfileID: input.runtimeProfileID,
+      })
+    ).map((ref) => ref.local_ref),
   )
   const deferred = new Set<string>()
   for (const ref of harnessGrantedRefs(input.harness, "execute")) {

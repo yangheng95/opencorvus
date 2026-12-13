@@ -28,12 +28,25 @@ universal executable interface.
    Tool call. For Task workers and schedulers, their granted platform Registry
    and runtime-projected tools form the routine base; the specialized Skill
    loaders retain exact selection. `capability/routine-tools.ts` intersects those
-   grants with model projection, permissions and Message switches. Interactive
-   primary conversations (`coding`, `chat`, `work`) permanently materialize
-   their high-frequency core engineering and handoff tools at revision zero
+   grants with model projection, permissions, runtime profile
+   (`resolveRuntimeProfile().id`), and Message switches. Interactive primary
+   conversations (`coding`, `chat`, `work`) declare their Revision-0 routine
+   core sets directly on `AgentRoleContract` / `AgentProfile.toolSet.routineCore`
    (`CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS`,
    `CONVERSATION_CHAT_CORE_ROUTINE_TOOL_IDS`,
-   `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`). Work includes the authorized
+   `CONVERSATION_WORK_CORE_ROUTINE_TOOL_IDS`). When both `apply_patch` and
+   `edit` are authorized and visible on a conversation surface,
+   `preferredPrimaryEditToolForModel` selects one primary editor at Revision 0
+   (`apply_patch` for OpenAI GPT-4.1/5/6/Codex/o1/o3/o4 models excluding
+   `gpt-4o`/`gpt-4-turbo`/`oss`, `edit` for Claude/DeepSeek/Gemini/Qwen/all
+   other models) and places the secondary editor into zero-schema
+   `deferredRoutineToolNames` for 1-step reveal via `capability_search` (if the
+   preferred editor is policy-disabled, the remaining authorized editor stays
+   active). Under `--profile cli-minimal`, conversation surfaces converge to
+   `CLI_MINIMAL_CORE_ROUTINE_TOOL_IDS` (7 core engineering primitives after
+   model-aware edit selection: `read`, primary editor, `write`, `bash`, `glob`,
+   `search_code`, `process`), suppressing `skill` and `capability_search` prompt
+   sections in lockstep with the resolved tool map. Work includes the authorized
    read-only `work_artifact_inspect` from the first request so routine Office
    reads keep the same tool definitions. Heavy specialist and secondary
    admin/artifact schemas remain deferred (`publish_interactive_artifact`,

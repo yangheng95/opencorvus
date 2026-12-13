@@ -170,6 +170,36 @@ export namespace SystemPrompt {
     return rendered
   }
 
+  /**
+   * Split session calendar projection into:
+   * - `stable`: deterministic baseline derived from persisted `sessionCreatedAt`
+   *   (falls back to `sessionCalendar(sessionID, now)` when no creation timestamp
+   *   is supplied) so `system[0]` stays 100% byte-identical across midnight and
+   *   across process restarts;
+   * - `volatileDelta`: compact `"runtime:calendar"` tail update emitted only when
+   *   the live date or timezone differs from `stable`.
+   */
+  export function sessionCalendarBlocks(input?: {
+    sessionID?: string
+    sessionCreatedAt?: number
+    now?: Date
+  }): { stable: string; volatileDelta?: string } {
+    const now = input?.now ?? new Date()
+    const stable =
+      typeof input?.sessionCreatedAt === "number" && Number.isFinite(input.sessionCreatedAt)
+        ? calendar(new Date(input.sessionCreatedAt))
+        : sessionCalendar(input?.sessionID, now)
+    const current = calendar(now)
+    if (current === stable) return { stable }
+    return {
+      stable,
+      volatileDelta: [
+        "Current date and timezone update (this session started on an earlier date):",
+        current,
+      ].join("\n"),
+    }
+  }
+
   export async function environment(model: Provider.Model, opts?: { sessionID?: string }) {
     const cacheKey = opts?.sessionID ? `${opts.sessionID}\0${model.providerID}/${model.api.id}` : undefined
     if (cacheKey) {

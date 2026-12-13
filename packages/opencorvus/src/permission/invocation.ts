@@ -73,6 +73,78 @@ const WORKSPACE_READ_ONLY_EXTRA_BUILTINS = new Set<string>([
  * and session diff summaries on read-only steps). Any unknown, external, MCP,
  * plugin, write, or shell Tool conservatively returns false.
  */
+const SPECULATIVE_MEMORY_READ_ACTIONS = new Set([
+  "session_read",
+  "project_read",
+  "search",
+  "get",
+  "list",
+  "history_search",
+  "history_context",
+])
+
+function isPathInsideWorkspace(workspaceRoot: string, rawPath: unknown): boolean {
+  if (typeof rawPath !== "string" || !rawPath.trim()) return false
+  const trimmed = rawPath.trim()
+  if (trimmed.startsWith("attachment://") || trimmed.startsWith("/attachment/")) return false
+  const resolved = path.resolve(workspaceRoot, trimmed)
+  return Filesystem.contains(workspaceRoot, resolved)
+}
+
+/**
+ * Closed allowlist of side-effect-free, prompt-free built-in workspace readers
+ * safe for speculative Phase-1 streaming overlap execution before the LLM stream
+ * closes. Any external-path read, attachment materialization, network call,
+ * shell/script call, write tool, or custom/MCP tool returns false and stays in
+ * Phase 2.
+ */
+export function isSpeculativeStreamReadOnlyBuiltin(
+  toolName: string,
+  args: unknown,
+  workspaceRoot: string,
+): boolean {
+  if (!workspaceRoot) return false
+  const record = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : undefined
+  switch (toolName) {
+    case "read": {
+      if (!record || record.asAttachment === true) return false
+      if (typeof record.filePath === "string") {
+        return isPathInsideWorkspace(workspaceRoot, record.filePath)
+      }
+      if (Array.isArray(record.files) && record.files.length > 0) {
+        return record.files.every((entry) => {
+          if (typeof entry === "string") return isPathInsideWorkspace(workspaceRoot, entry)
+          if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+            const fileObj = entry as Record<string, unknown>
+            if (fileObj.asAttachment === true) return false
+            return isPathInsideWorkspace(workspaceRoot, fileObj.filePath)
+          }
+          return false
+        })
+      }
+      return false
+    }
+    case "glob":
+    case "search_code": {
+      if (!record || record.path === undefined) return true
+      return isPathInsideWorkspace(workspaceRoot, record.path)
+    }
+    case "code_intel": {
+      if (!record || record.filePath === undefined) return true
+      return isPathInsideWorkspace(workspaceRoot, record.filePath)
+    }
+    case "todo":
+      return record?.action === "read"
+    case "memory":
+      return SPECULATIVE_MEMORY_READ_ACTIONS.has(String(record?.action ?? ""))
+    case "skill":
+    case "mission_skill":
+      return true
+    default:
+      return false
+  }
+}
+
 export function isWorkspaceReadOnlyBuiltin(toolName: string, args: unknown): boolean {
   if (toolName === "run_script") {
     return !(

@@ -132,12 +132,65 @@ export async function resolveToolExecutionOutput(
   return await raw
 }
 
+export type SpeculativeToolExecution = {
+  readonly promise: Promise<{ ok: true; value: unknown } | { ok: false; error: unknown }>
+  readonly abort: () => void
+}
+
+/**
+ * Start a side-effect-free read-only tool call speculatively while the Phase-1
+ * LLM stream is still delivering subsequent calls or text. Errors are boxed
+ * inside the returned promise so aborting/discarding on stream retry never
+ * surfaces an unhandled rejection.
+ */
+export function startSpeculativeToolExecution(input: {
+  call: CollectedToolCall
+  execute: NonNullable<Tool["execute"]>
+  messages: ModelMessage[]
+  externalAbort: AbortSignal
+}): SpeculativeToolExecution {
+  const controller = new AbortController()
+  const onExternalAbort = () => controller.abort(input.externalAbort.reason)
+  if (input.externalAbort.aborted) {
+    controller.abort(input.externalAbort.reason)
+  } else {
+    input.externalAbort.addEventListener("abort", onExternalAbort, { once: true })
+  }
+  const promise: SpeculativeToolExecution["promise"] = (async () => {
+    try {
+      controller.signal.throwIfAborted()
+      const raw = input.execute(input.call.input, {
+        toolCallId: input.call.toolCallId,
+        messages: input.messages,
+        abortSignal: controller.signal,
+        context: undefined,
+      })
+      const value = await resolveToolExecutionOutput(raw, controller.signal)
+      return { ok: true as const, value }
+    } catch (error) {
+      return { ok: false as const, error }
+    } finally {
+      input.externalAbort.removeEventListener("abort", onExternalAbort)
+    }
+  })()
+  return {
+    promise,
+    abort() {
+      if (!controller.signal.aborted) {
+        controller.abort(new Error("Speculative read-only tool execution cancelled"))
+      }
+    },
+  }
+}
+
 export async function executeCollectedToolCalls(input: {
   calls: readonly CollectedToolCall[]
   tools: ToolSet
   messages: ModelMessage[]
   monitor: ToolExecutionBatchMonitor
   externalAbort: AbortSignal
+  /** Optional Phase-1 speculative read-only executions keyed by `toolCallId`. */
+  speculativeExecutions?: Map<string, SpeculativeToolExecution>
   beforeExecute?: (
     call: CollectedToolCall,
     tool: Tool,
@@ -176,94 +229,125 @@ export async function executeCollectedToolCalls(input: {
     if (fatal || verdict?.fatal) fatalError ??= error
   }
 
-  // Run deterministic pre-execution checks (doom-loop classification, lazy pre-mutation snapshot)
-  // in exact provider emission order before launching the coordinated concurrent batch.
-  for (const [index, call] of input.calls.entries()) {
-    if (fatalError !== undefined) break
-    if (input.monitor.timedOut() || input.externalAbort.aborted) {
-      fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
-      break
-    }
-    const definition = input.tools[call.toolName]
-    const execute = definition?.execute
-    if (!definition || !execute) continue
-
-    if (input.beforeExecute) {
-      let verdict: Awaited<ReturnType<typeof input.beforeExecute>>
-      try {
-        verdict = await input.beforeExecute(call, definition)
-      } catch (error) {
-        if (input.monitor.timedOut() || input.externalAbort.aborted) {
-          fatalError = input.monitor.signal.reason ?? input.externalAbort.reason ?? error
-          break
-        }
-        await recordFailure(index, call, error)
-        continue
-      }
-      // A receipt write failure belongs to the batch, not to preflight.
-      if (verdict?.error !== undefined) {
-        await recordFailure(index, call, verdict.error, verdict.fatal)
-        continue
-      }
-    }
-    const group = requiresSettledSiblings(definition) ? afterSiblings : admitted
-    group.push({ index, call, execute })
+  const discardSpeculative = (toolCallId: string) => {
+    const spec = input.speculativeExecutions?.get(toolCallId)
+    if (!spec) return
+    input.speculativeExecutions!.delete(toolCallId)
+    spec.abort()
   }
 
-  async function settle(group: AdmittedCall[]) {
-    if (group.length === 0 || fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) return
-    const settled = await Promise.allSettled(
-      group.map(async ({ index, call, execute }) => {
-        const finishCall = input.monitor.beginCall(call.toolCallId)
+  try {
+    // Run deterministic pre-execution checks (doom-loop classification, lazy pre-mutation snapshot)
+    // in exact provider emission order before launching the coordinated concurrent batch.
+    for (const [index, call] of input.calls.entries()) {
+      if (fatalError !== undefined) break
+      if (input.monitor.timedOut() || input.externalAbort.aborted) {
+        fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
+        break
+      }
+      const definition = input.tools[call.toolName]
+      const execute = definition?.execute
+      if (!definition || !execute) continue
+
+      if (input.beforeExecute) {
+        let verdict: Awaited<ReturnType<typeof input.beforeExecute>>
         try {
-          input.monitor.signal.throwIfAborted()
-          const raw = execute(call.input, {
-            toolCallId: call.toolCallId,
-            messages: input.messages,
-            abortSignal: input.monitor.signal,
-            context: undefined,
-          })
-          const output = await resolveToolExecutionOutput(raw, input.monitor.signal, () => input.monitor.observe())
-          if (input.monitor.timedOut() || input.externalAbort.aborted) {
-            fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason
-            return undefined
-          }
-          await input.onCompleted(call, output)
-          outcomes[index] = {
-            status: "completed",
-            toolCallId: call.toolCallId,
-            toolName: call.toolName,
-            input: call.input,
-            output,
-          }
+          verdict = await input.beforeExecute(call, definition)
         } catch (error) {
+          discardSpeculative(call.toolCallId)
           if (input.monitor.timedOut() || input.externalAbort.aborted) {
-            fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason ?? error
-            return undefined
+            fatalError = input.monitor.signal.reason ?? input.externalAbort.reason ?? error
+            break
           }
           await recordFailure(index, call, error)
-        } finally {
-          finishCall()
+          continue
         }
-      }),
-    )
-    // The caller disposes the shared monitor and converges open parts on exit.
-    // Keep it alive until every launched call releases its own activity hold.
-    const failures = settled.flatMap((result) => result.status === "rejected" ? [result.reason] : [])
-    if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) throw new AggregateError(failures, "Failed to settle tool calls")
+        // A receipt write failure belongs to the batch, not to preflight.
+        if (verdict?.error !== undefined) {
+          discardSpeculative(call.toolCallId)
+          await recordFailure(index, call, verdict.error, verdict.fatal)
+          continue
+        }
+      }
+      const group = requiresSettledSiblings(definition) ? afterSiblings : admitted
+      group.push({ index, call, execute })
+    }
+
+    async function settle(group: AdmittedCall[]) {
+      if (group.length === 0 || fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) return
+      const settled = await Promise.allSettled(
+        group.map(async ({ index, call, execute }) => {
+          const finishCall = input.monitor.beginCall(call.toolCallId)
+          const speculative = input.speculativeExecutions?.get(call.toolCallId)
+          if (speculative) input.speculativeExecutions!.delete(call.toolCallId)
+          const onMonitorAbort = speculative ? () => speculative.abort() : undefined
+          if (onMonitorAbort) {
+            if (input.monitor.signal.aborted) onMonitorAbort()
+            else input.monitor.signal.addEventListener("abort", onMonitorAbort, { once: true })
+          }
+          try {
+            input.monitor.signal.throwIfAborted()
+            let output: unknown
+            if (speculative) {
+              const boxed = await speculative.promise
+              if (!boxed.ok) throw boxed.error
+              output = boxed.value
+            } else {
+              const raw = execute(call.input, {
+                toolCallId: call.toolCallId,
+                messages: input.messages,
+                abortSignal: input.monitor.signal,
+                context: undefined,
+              })
+              output = await resolveToolExecutionOutput(raw, input.monitor.signal, () => input.monitor.observe())
+            }
+            if (input.monitor.timedOut() || input.externalAbort.aborted) {
+              fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason
+              return undefined
+            }
+            await input.onCompleted(call, output)
+            outcomes[index] = {
+              status: "completed",
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              input: call.input,
+              output,
+            }
+          } catch (error) {
+            if (input.monitor.timedOut() || input.externalAbort.aborted) {
+              fatalError ??= input.monitor.signal.reason ?? input.externalAbort.reason ?? error
+              return undefined
+            }
+            await recordFailure(index, call, error)
+          } finally {
+            if (onMonitorAbort) input.monitor.signal.removeEventListener("abort", onMonitorAbort)
+            finishCall()
+          }
+        }),
+      )
+      // The caller disposes the shared monitor and converges open parts on exit.
+      // Keep it alive until every launched call releases its own activity hold.
+      const failures = settled.flatMap((result) => result.status === "rejected" ? [result.reason] : [])
+      if (failures.length === 1) throw failures[0]
+      if (failures.length > 1) throw new AggregateError(failures, "Failed to settle tool calls")
+    }
+
+    // Coordinator slots are released before onCompleted/onError writes the
+    // receipt. A later revision must observe the commit, not just that release.
+    await settle(admitted)
+    for (const call of afterSiblings) await settle([call])
+
+    if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {
+      fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
+    }
+
+    return { outcomes: outcomes.filter((outcome) => outcome !== undefined), fatalError }
+  } finally {
+    if (input.speculativeExecutions) {
+      for (const spec of input.speculativeExecutions.values()) spec.abort()
+      input.speculativeExecutions.clear()
+    }
   }
-
-  // Coordinator slots are released before onCompleted/onError writes the
-  // receipt. A later revision must observe the commit, not just that release.
-  await settle(admitted)
-  for (const call of afterSiblings) await settle([call])
-
-  if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {
-    fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
-  }
-
-  return { outcomes: outcomes.filter((outcome) => outcome !== undefined), fatalError }
 }
 
 export async function isStopConditionMet(
