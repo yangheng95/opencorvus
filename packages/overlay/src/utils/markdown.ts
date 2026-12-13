@@ -1,6 +1,6 @@
 // ── Markdown Renderer (powered by marked + highlight.js) ──
 
-import { marked, Tokenizer, type Token, type TokensList } from "marked"
+import { marked, Tokenizer, type Token, type Tokens, type TokensList } from "marked"
 import { LinkifyIt } from "linkify-it"
 import hljs from "highlight.js/lib/core"
 import langTS from "highlight.js/lib/languages/typescript"
@@ -156,6 +156,12 @@ marked.use({
     },
   },
   extensions: [
+    {
+      name: "growingTableCell",
+      renderer(token) {
+        return `<span class="md-growing-cell">${this.parser.parseInline(token.tokens ?? [])}</span>`
+      },
+    },
     {
       name: "plainUrl",
       level: "inline",
@@ -440,7 +446,20 @@ export function lexMarkdown(text: string): TokensList {
   return marked.lexer(text)
 }
 
-export function renderMarkdownToken(token: Token): string {
+export function renderMarkdownToken(token: Token, growingLine: boolean): string {
+  if (growingLine && token.type === "table" && !token.raw.trimEnd().endsWith("|")) {
+    const rows: Tokens.TableCell[][] = token.rows
+    const row = rows.at(-1)
+    // Marked pads an unfinished row with empty cells. Only the last authored
+    // cell can still change how its inline tokens are parsed.
+    const current = row?.findLast((cell) => cell.text.length > 0)
+    if (row && current) {
+      const tail = row.map((cell) => cell === current
+        ? { ...cell, tokens: [{ type: "growingTableCell", raw: cell.text, tokens: cell.tokens }] }
+        : cell)
+      token = { ...token, rows: [...rows.slice(0, -1), tail] }
+    }
+  }
   return marked.parser([token]) as string
 }
 

@@ -36,10 +36,11 @@ async function drain() {
           const token = visible[index]
           // The growing final token uses the same parser without evicting
           // completed blocks from the cache on every streamed update.
-          const key = !request.streaming || index < visible.length - 1 ? `${context}\u0000${token.raw}` : undefined
+          const growing = request.streaming && index === visible.length - 1
+          const key = growing ? undefined : `${context}\u0000${token.raw}`
           let rendered = key === undefined ? undefined : cache.get(key)
           if (rendered === undefined) {
-            rendered = renderMarkdownToken(token)
+            rendered = renderMarkdownToken(token, growing && !request.text.endsWith("\n"))
             if (key !== undefined) {
               cache.set(key, rendered)
               if (cache.size > 512) cache.delete(cache.keys().next().value!)

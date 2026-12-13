@@ -4312,6 +4312,11 @@ the two minimums drop to 8ch and 7ch respectively. Left-aligned cells with
 inline code retain 12ch for identifiers. Centered and right-aligned cells
 use tabular numerals. Content may require wider columns.
 Overflowing tables expose a themed horizontal scrollbar.
+While the last body cell is being streamed, it uses the column width established
+by the header and completed cells. Its inline content remains readable with local
+horizontal scrolling. A cell separator, a completed line or the end of streaming
+restores normal intrinsic sizing. The worker uses the same inline tokens and
+keeps the growing block out of the completed block cache.
 Ordinary links can wrap long URLs within their cell,
 while inline code keeps its original normal wrapping and complete identity.
 Cells align at the top so multiline rows remain easy to follow across columns.

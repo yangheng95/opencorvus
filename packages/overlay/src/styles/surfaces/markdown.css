@@ -364,6 +364,15 @@ a[data-api-resource-url][aria-busy="true"] {
   border-radius: var(--oc-radius-pill);
   background: var(--scrollbar-thumb);
 }
+/* An unfinished inline destination can be much wider than the eventual
+   link label. Keep its full text readable in the space the column owns. */
+.md-growing-cell {
+  display: block;
+  contain: inline-size;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--session-scrollbar-track);
+}
 .md-content th,
 .md-content td,
 .msg-text th,
