@@ -12,7 +12,7 @@ import {
   RuntimeExecutionSettlement,
   type RuntimeExecutionReservation,
 } from "../runtime/execution-settlement"
-import { Database, and, asc, eq, inArray, isNotNull, isNull, notExists, or } from "../storage/db"
+import { Database, and, asc, eq, inArray, isNotNull, isNull, notExists, or, sql } from "../storage/db"
 import {
   BusPublicationAttemptReceiptTable,
   BusPublicationDeliveryReceiptTable,
@@ -65,6 +65,18 @@ export namespace Bus {
     source?: string
   }
   const runtimeSubscriptionID = randomUUID()
+  const runtimeSubscriberPrefix = `runtime:${runtimeSubscriptionID}:`
+
+  /** Only successful transient subscribers identify the physical runtime
+   * that observed a publication. Stable durable IDs carry no process identity. */
+  export function peerDeliveryCondition() {
+    const receipt = BusPublicationDeliveryReceiptTable
+    return and(
+      eq(receipt.phase, "exact"),
+      eq(receipt.outcome, "succeeded"),
+      sql`${receipt.subscriber_id} glob 'runtime:*' and ${receipt.subscriber_id} not glob ${runtimeSubscriberPrefix + "*"}`,
+    )
+  }
   let subscriptionSequence = 0
   export type Publication = Promise<void> & {
     readonly occurrenceID: string
@@ -1757,7 +1769,7 @@ export namespace Bus {
       callback,
       callbackIdentity,
       transaction,
-      id: options?.durableID ?? `runtime:${runtimeSubscriptionID}:${++subscriptionSequence}`,
+      id: options?.durableID ?? `${runtimeSubscriberPrefix}${++subscriptionSequence}`,
       durable: options !== undefined,
       effectContract: options?.effect,
       source,

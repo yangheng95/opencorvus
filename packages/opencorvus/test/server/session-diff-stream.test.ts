@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import path from "node:path"
+import { Identifier } from "@/id/id"
+import { Database } from "@/storage/db"
 import { createRightSidebarConversationSession } from "@/chat/session"
 import { Instance } from "@/project/instance"
 import { ensureSessionProtocolBridge } from "@/protocol/session-mirror"
@@ -50,6 +53,59 @@ function eventReader(response: Response) {
     close: () => reader.cancel(),
   }
 }
+
+test("an open Session stream follows a peer's queued input and its exact assistant acceptance", async () => {
+  const root = process.env.OPENCORVUS_TEST_PROCESS_ROOT
+  if (!root) throw new Error("The repository test runtime is required")
+  await using project = await memoryProject("peer-stream")
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      ensureSessionProtocolBridge()
+      const session = await createRightSidebarConversationSession("work")
+      const messageID = Identifier.ascending("message")
+      const abort = new AbortController()
+      const response = await Server.App().request(`/session/${session.id}/events`, {
+        headers: { "x-opencorvus-directory": project.path }, signal: abort.signal,
+      })
+      const events = eventReader(response)
+      try {
+        expect((await events.next("session.connected")).payload.sessionID).toBe(session.id)
+        const publish = async (operation: "send" | "accept") => {
+          const child = Bun.spawn([
+            process.execPath, `--config=${path.resolve(import.meta.dir, "../empty-bunfig.toml")}`,
+            path.resolve(import.meta.dir, "../fixture/peer-session-publication.ts"),
+            root, Database.Path(), project.path, session.id, messageID, operation,
+          ], { cwd: path.resolve(import.meta.dir, "../.."), env: process.env, stdout: "ignore", stderr: "pipe" })
+          const [code, diagnostic] = await Promise.all([child.exited, new Response(child.stderr).text()])
+          expect(code, diagnostic).toBe(0)
+        }
+        await publish("send")
+        const update = await events.next("session.connected")
+        expect(update.payload.conversationSnapshot.transcript).toMatchObject([{
+          info: { id: messageID, sessionID: session.id, pendingDelivery: true },
+          parts: expect.arrayContaining([expect.objectContaining({ type: "text", text: "Please verify the transfer." })]),
+        }])
+        await publish("accept")
+        for (;;) {
+          const { transcript } = (await events.next("session.connected")).payload.conversationSnapshot
+          if (transcript.length === 1) continue
+          const [input, reply] = transcript
+          expect({
+            input: input.info.id,
+            pending: input.info.pendingDelivery === true,
+            parent: reply.info.parentID,
+            accepted: reply.info.acceptedInputMessageIDs,
+          }).toEqual({ input: messageID, pending: false, parent: messageID, accepted: [messageID] })
+          break
+        }
+      } finally {
+        abort.abort()
+        await events.close()
+      }
+    },
+  })
+}, 60_000)
 
 for (const phase of ["saved", "buffered"] as const) {
   test(`Session stream connects ${phase} root comparisons and delivers the next live value`, async () => {

@@ -8425,6 +8425,18 @@ while that count is positive; canonical assistant acceptance removes the
 markers and retires this feedback. This display neither changes activity
 status nor creates a queue, execution, Message or route-local receipt state.
 
+An open Session event stream can span a user submission in one runtime and
+assistant acceptance in another. Its physical connection observes external
+database commits through SessionWakeHub. It checks only newly settled peer
+delivery receipts for Message and Part updates and removals, scoped to the
+Project generation and selected Session tree. A matching receipt invalidates
+the bounded conversation snapshot. The same `session.connected` projection
+then refreshes the existing stream, buffering concurrent local events and
+coalescing invalidations while a read or write is in flight. Only initial
+connection performs inbox recovery. The observer releases its subscription
+on abort or closure. Peer synchronization covers committed state. Live text
+deltas remain scoped to the executing process until persisted.
+
 When a selected Task's canonical Board lifecycle is `queued`, the Conversation
 projects that physical scheduling fact as a compact notice immediately above
 the Composer. This is root-wake queue feedback, not an assistant message or a

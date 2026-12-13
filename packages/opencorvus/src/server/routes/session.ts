@@ -28,6 +28,7 @@ import { SessionPrompt } from "../../session/prompt"
 import { SessionLoop } from "../../session/loop"
 import { SessionHarnessDriver } from "../../session/harness-driver"
 import { SessionInbox } from "../../session/inbox"
+import { SessionWakeHub } from "../../session/wake-hub"
 import { SessionInboxRunner } from "../../session/inbox-runner"
 import { currentMissionExecutionClosureInTransaction } from "@/mission/execution-closure"
 import { SessionShell } from "../../session/shell-exec"
@@ -1244,18 +1245,21 @@ export const SessionRoutes = lazy(() =>
         const sessionID = c.req.valid("param").sessionID
         const session = await assertActiveProjectSession(sessionID)
         const directory = Instance.directory
+        const projectGeneration = Instance.projectGeneration
         const readPendingQuestions = await Question.pendingSnapshotReader()
         c.header("X-Accel-Buffering", "no")
         c.header("X-Content-Type-Options", "nosniff")
         return streamGlobalSSE(c, async (stream, bind) => {
           let heartbeat: ReturnType<typeof setInterval> | undefined
           let stopProtocol = () => {}
+          let stopPeer = () => {}
           let finishStream = () => {}
           let closed = false
           const cleanup = (input?: { closeStream?: boolean; error?: unknown }) => {
             if (closed) return
             closed = true
             if (heartbeat) clearInterval(heartbeat)
+            stopPeer()
             stopProtocol()
             if (input?.error) {
               log.warn("session event stream write failed", {
@@ -1311,89 +1315,129 @@ export const SessionRoutes = lazy(() =>
               aggregate: "session",
               types: SessionProtocolEventType.options,
             })
-          const stopTaskLifecycleProtocol = ProtocolStore.subscribeEvents(receiveProtocolEvent, {
-            aggregate: "task",
-            types: ["agent.execution.lifecycle", "session.error"],
-          })
-          stopProtocol = () => {
-            stopSessionProtocol()
-            stopTaskLifecycleProtocol()
-          }
-          // The message and part tables are the canonical Session transcript.
-          // Subscribe first, then read their bounded tail: a message committed
-          // before this subscription is in the snapshot, while one committed
-          // afterwards is delivered by ProtocolStore. Stable message/part IDs
-          // are buffered until the snapshot is sent. Complete values supersede
-          // older snapshots and their deltas in that buffer, so replay cannot
-          // take a persisted Part back through its historical empty prefix.
-          const connectionConversation = await sessionConversationTailProjection(
-            session,
-            CONVERSATION_TAIL_MESSAGE_LIMIT,
-          )
-          const changes = await Instance.provideProjectIdentity({
-            directory,
-            fn: () => SessionSummary.diff({ sessionID }),
-          })
-          await SessionEventStreamTestHooks.afterConversationSnapshotRead?.({ sessionID })
-          for (const treeSessionID of connectionConversation.sessionIDs) sessionTreeIDs.add(treeSessionID)
-          const pendingPermissions = await pendingPermissionsForConversation(session.projectID, sessionTreeIDs)
-          const questionSnapshot = standaloneQuestionSnapshot(session.projectID, sessionTreeIDs, readPendingQuestions())
-          const { pendingQuestions } = questionSnapshot
-          const resolvedQuestions = questionSnapshot.resolvedQuestions.map((question) =>
-            SessionResolvedQuestion.parse(question),
-          )
-          SessionInbox.recoverDeadOwnerClaim(sessionID)
-          const inbox = SessionInbox.view(sessionID)
-          const conversationSnapshot = {
-            changes,
-            transcript: projectConversationTransportTranscript(connectionConversation.transcript),
-            view: connectionConversation.view,
-            agentView: connectionConversation.agentView,
-            history: connectionConversation.history,
-            pendingPermissions,
-            pendingQuestions,
-            resolvedQuestions,
-            inbox,
-          }
-          await Promise.all([stopSessionProtocol.drain(), stopTaskLifecycleProtocol.drain()])
-          const connectedAt = Date.now()
-          await writeData(
-            JSON.stringify(
-              SessionConnectedEvent.parse({
-                event_id: `session-connected-${connectedAt}`,
-                session_id: sessionID,
-                orderKey: timelineOrderKey({
-                  domain: "session",
-                  time: session.time.created,
-                  id: sessionID,
+            const stopTaskLifecycleProtocol = ProtocolStore.subscribeEvents(receiveProtocolEvent, {
+              aggregate: "task",
+              types: ["agent.execution.lifecycle", "session.error"],
+            })
+            stopProtocol = () => {
+              stopSessionProtocol()
+              stopTaskLifecycleProtocol()
+            }
+            const publishSnapshot = async (initial: boolean) => {
+              bufferingProtocolEvents = true
+              // The message and part tables are the canonical Session transcript.
+              // Subscribe first, then read their bounded tail: a message committed
+              // before this subscription is in the snapshot. Later local changes
+              // arrive via ProtocolStore and peer changes invalidate the snapshot.
+              // Stable message/part IDs
+              // are buffered until the snapshot is sent. Complete values supersede
+              // older snapshots and their deltas in that buffer, so replay cannot
+              // take a persisted Part back through its historical empty prefix.
+              const connectionConversation = await sessionConversationTailProjection(
+                session,
+                CONVERSATION_TAIL_MESSAGE_LIMIT,
+              )
+              const changes = await Instance.provideProjectIdentity({
+                directory,
+                fn: () => SessionSummary.diff({ sessionID }),
+              })
+              if (initial) await SessionEventStreamTestHooks.afterConversationSnapshotRead?.({ sessionID })
+              for (const treeSessionID of connectionConversation.sessionIDs) sessionTreeIDs.add(treeSessionID)
+              const pendingPermissions = await pendingPermissionsForConversation(session.projectID, sessionTreeIDs)
+              const questionSnapshot = standaloneQuestionSnapshot(session.projectID, sessionTreeIDs, readPendingQuestions())
+              const { pendingQuestions } = questionSnapshot
+              const resolvedQuestions = questionSnapshot.resolvedQuestions.map((question) =>
+                SessionResolvedQuestion.parse(question),
+              )
+              if (initial) SessionInbox.recoverDeadOwnerClaim(sessionID)
+              const inbox = SessionInbox.view(sessionID)
+              const conversationSnapshot = {
+                changes,
+                transcript: projectConversationTransportTranscript(connectionConversation.transcript),
+                view: connectionConversation.view,
+                agentView: connectionConversation.agentView,
+                history: connectionConversation.history,
+                pendingPermissions,
+                pendingQuestions,
+                resolvedQuestions,
+                inbox,
+              }
+              await Promise.all([stopSessionProtocol.drain(), stopTaskLifecycleProtocol.drain()])
+              const connectedAt = Date.now()
+              await writeData(
+                JSON.stringify(
+                  SessionConnectedEvent.parse({
+                    event_id: `session-connected-${connectedAt}`,
+                    session_id: sessionID,
+                    orderKey: timelineOrderKey({
+                      domain: "session",
+                      time: session.time.created,
+                      id: sessionID,
+                    }),
+                    type: "session.connected",
+                    emittedAt: connectedAt,
+                    timestamp: connectedAt,
+                    sequence: 0,
+                    summary: "Session event stream connected",
+                    payload: { sessionID, conversationSnapshot },
+                  }),
+                ),
+              )
+              const reconnectEvents = [
+                ...connectionConversation.executionEvents,
+                ...(initial ? [...sessionTreeIDs] : []).flatMap((treeSessionID) => {
+                  const error = ProtocolStore.latestSessionEvent(treeSessionID, "session.error")
+                  return error ? [error] : []
                 }),
-                type: "session.connected",
-                emittedAt: connectedAt,
-                timestamp: connectedAt,
-                sequence: 0,
-                summary: "Session event stream connected",
-                payload: { sessionID, conversationSnapshot },
+              ].sort((left, right) => left.time.emitted - right.time.emitted || left.id.localeCompare(right.id))
+              for (const event of reconnectEvents) receiveProtocolEvent(event)
+              bufferingProtocolEvents = false
+              const releaseWrites = bufferedProtocolEvents
+                .splice(0)
+                .map((event) => writeData(JSON.stringify(protocolSessionEvent(event))))
+              seenProtocolEventIDs.clear()
+              if (releaseWrites.length > 0) await releaseWrites[releaseWrites.length - 1]
+            }
+            // One writer per connection. A peer commit during a read or
+            // backpressured write requires one more read after it settles.
+            let refreshing = true
+            let dirty = false
+            const refresh = async (initial: boolean) => {
+              refreshing = true
+              try {
+                do {
+                  dirty = false
+                  await publishSnapshot(initial)
+                  initial = false
+                } while (dirty && !closed)
+              } finally {
+                refreshing = false
+              }
+            }
+            const fail = (error: unknown) => cleanup({ closeStream: true, error })
+            stopPeer = SessionWakeHub.subscribePeerConversation({
+              projectID: session.projectID,
+              projectGeneration,
+              ownsSession: (candidate) => includeSessionTreeEvent(
+                { sessionTreeIDs, selectedSessionID: sessionID, projectID: session.projectID },
+                { sessionID: candidate },
+              ),
+              onWake: bind(() => {
+                if (closed) return
+                if (refreshing) dirty = true
+                else void refresh(false).catch(fail)
               }),
-            ),
-          )
-          const reconnectEvents = [
-            ...connectionConversation.executionEvents,
-            ...[...sessionTreeIDs].flatMap((treeSessionID) => {
-              const error = ProtocolStore.latestSessionEvent(treeSessionID, "session.error")
-              return error ? [error] : []
-            }),
-          ].sort((left, right) => left.time.emitted - right.time.emitted || left.id.localeCompare(right.id))
-          for (const event of reconnectEvents) receiveProtocolEvent(event)
-          bufferingProtocolEvents = false
-          const releaseWrites = bufferedProtocolEvents
-            .splice(0)
-            .map((event) => writeData(JSON.stringify(protocolSessionEvent(event))))
-          seenProtocolEventIDs.clear()
-          if (releaseWrites.length > 0) await releaseWrites[releaseWrites.length - 1]
-          if (closed) {
-            await writes
-            return
-          }
+              onError: fail,
+            })
+            // A subscription check can fail synchronously, before stopPeer
+            // is assigned. Also observe aborts during the initial snapshot.
+            if (closed) stopPeer()
+            stream.onAbort(() => cleanup())
+            if (!closed) await refresh(true)
+            if (closed) {
+              await writes
+              return
+            }
             heartbeat = setInterval(
               bind(() => {
                 const now = Date.now()
@@ -1421,9 +1465,6 @@ export const SessionRoutes = lazy(() =>
               10_000,
             )
             heartbeat.unref?.()
-            stream.onAbort(() => {
-              cleanup()
-            })
             await finished
             await writes
           } finally {

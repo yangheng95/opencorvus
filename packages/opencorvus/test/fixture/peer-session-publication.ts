@@ -1,0 +1,47 @@
+import { Identifier } from "@/id/id"
+import { ensureTaskMessageProtocolBridge } from "@/orchestrator/protocol/message-bridge"
+import { Instance } from "@/project/instance"
+import { Session } from "@/session"
+import { Database } from "@/storage/db"
+import { Bus } from "@/bus"
+
+const [root, dbPath, directory, sessionID, messageID, operation] = process.argv.slice(2)
+if (!root || root !== process.env.OPENCORVUS_TEST_PROCESS_ROOT || Database.Path() !== dbPath ||
+    !directory || !sessionID || !messageID) throw new Error("An isolated Session stream database is required")
+try {
+  await Instance.provide({
+    directory,
+    fn: async () => {
+      ensureTaskMessageProtocolBridge()
+      const session = await Session.get(sessionID)
+      if (session.projectID !== Instance.project.id) throw new Error("Unexpected Session owner")
+      if (operation === "send") {
+        await Session.persistMessage({
+          info: {
+            id: messageID, sessionID, role: "user", author: "user", agent: "work",
+            model: { providerID: "test", modelID: "peer" }, time: { created: Date.now() }, pendingDelivery: true,
+          },
+          parts: [{
+            id: Identifier.ascending("part"), sessionID, messageID, type: "text",
+            text: "Please verify the transfer.", kind: "user_content", source: "user",
+          }],
+        })
+      } else if (operation === "accept") {
+        await Session.beginAssistantReply({
+          id: Identifier.ascending("message"), sessionID, role: "assistant", author: "work", agent: "work",
+          parentID: messageID, acceptedInputMessageIDs: [messageID], modelID: "peer", providerID: "test",
+          path: { cwd: directory, root: directory }, cost: 0, time: { created: Date.now() },
+          tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
+        })
+      } else throw new Error("Expected a Session stream operation")
+      const deadline = Date.now() + 10_000
+      while (Bus.TestHooks.outbox().length) {
+        if (Date.now() > deadline) throw new Error("Peer publication did not settle")
+        await Bun.sleep(10)
+      }
+    },
+  })
+} finally {
+  await Instance.disposeAll()
+  Database.close()
+}
