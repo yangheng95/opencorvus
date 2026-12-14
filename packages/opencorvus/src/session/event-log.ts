@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import z from "zod"
-import { Database, and, asc, desc, eq, gt, inArray, lte } from "@/storage/db"
+import { Database, and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "@/storage/db"
 import { SessionEventTable, type SessionEventKind } from "./session.sql"
 import { Log } from "@/util/log"
 
@@ -256,38 +256,28 @@ export namespace SessionEventLog {
     })
   }
 
+  type EventFilter = { kinds?: readonly SessionEventKind[]; limit?: number }
+
+  function readEvents(db: Database.TxOrDb, conditions: SQL[], filter: EventFilter) {
+    if (filter.kinds?.length) conditions.push(inArray(SessionEventTable.kind, [...filter.kinds]))
+    const query = db.select().from(SessionEventTable).where(and(...conditions)).orderBy(asc(SessionEventTable.seq))
+    const rows = filter.limit === undefined ? query.all() : query.limit(filter.limit).all()
+    return rows.map(mapRow)
+  }
+
   export function list(
     sessionID: string,
-    options?: {
-      afterSeq?: number
-      throughSeq?: number
-      kinds?: readonly SessionEventKind[]
-      limit?: number
-    },
+    options: EventFilter & { afterSeq?: number; throughSeq?: number } = {},
   ): SessionEventRecord[] {
     return Database.use((db) => {
       const conditions = [eq(SessionEventTable.session_id, sessionID)]
-      if (options?.afterSeq !== undefined) {
-        conditions.push(gt(SessionEventTable.seq, options.afterSeq))
-      }
-      if (options?.throughSeq !== undefined) conditions.push(lte(SessionEventTable.seq, options.throughSeq))
-      if (options?.kinds && options.kinds.length > 0) {
-        conditions.push(inArray(SessionEventTable.kind, [...options.kinds]))
-      }
-      const query = db
-        .select()
-        .from(SessionEventTable)
-        .where(and(...conditions))
-        .orderBy(asc(SessionEventTable.seq))
-      const rows = options?.limit !== undefined ? query.limit(options.limit).all() : query.all()
-      return rows.map(mapRow)
+      if (options.afterSeq !== undefined) conditions.push(gt(SessionEventTable.seq, options.afterSeq))
+      if (options.throughSeq !== undefined) conditions.push(lte(SessionEventTable.seq, options.throughSeq))
+      return readEvents(db, conditions, options)
     })
   }
 
-  /**
-   * Lists events strictly after the latest `checkpointKind` event in a single
-   * SQLite snapshot, using `session_event_kind_idx` to avoid replaying pre-checkpoint history.
-   */
+  /** The boundary and matching events must share one SQLite statement snapshot. */
   export function listAfterLatestKind(
     sessionID: string,
     options: {
@@ -298,26 +288,14 @@ export namespace SessionEventLog {
     },
   ): SessionEventRecord[] {
     return Database.use((db) => {
+      const session = eq(SessionEventTable.session_id, sessionID)
       const checkpoint = db
-        .select({ seq: SessionEventTable.seq })
+        .select({ seq: sql<number>`coalesce(max(${SessionEventTable.seq}), 0)` })
         .from(SessionEventTable)
-        .where(and(eq(SessionEventTable.session_id, sessionID), eq(SessionEventTable.kind, options.checkpointKind)))
-        .orderBy(desc(SessionEventTable.seq))
-        .limit(1)
-        .get()
-      const afterSeq = checkpoint?.seq ?? 0
-      const conditions = [eq(SessionEventTable.session_id, sessionID), gt(SessionEventTable.seq, afterSeq)]
+        .where(and(session, eq(SessionEventTable.kind, options.checkpointKind)))
+      const conditions = [session, gt(SessionEventTable.seq, checkpoint)]
       if (options.refID !== undefined) conditions.push(eq(SessionEventTable.ref_id, options.refID))
-      if (options.kinds.length > 0) {
-        conditions.push(inArray(SessionEventTable.kind, [...options.kinds]))
-      }
-      const query = db
-        .select()
-        .from(SessionEventTable)
-        .where(and(...conditions))
-        .orderBy(asc(SessionEventTable.seq))
-      const rows = options.limit !== undefined ? query.limit(options.limit).all() : query.all()
-      return rows.map(mapRow)
+      return readEvents(db, conditions, options)
     })
   }
 

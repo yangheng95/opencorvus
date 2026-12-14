@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import yargs from "yargs"
 import { SessionCommand } from "@/cli/cmd/session"
 import { FormatError } from "@/cli/error"
@@ -13,6 +13,7 @@ import { SessionCompaction } from "@/session/compaction"
 import { Database } from "@/storage/db"
 import { SessionEventLog } from "@/session/event-log"
 import { SessionLoop } from "@/session/loop"
+import { SessionRuntimeContext } from "@/session/runtime-context"
 import { timelineMessageOrderKey } from "@/timeline/order"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
@@ -22,6 +23,42 @@ afterEach(async () => {
 })
 
 describe("Append-only SessionEventLog and event-driven standby wake", () => {
+  test("one statement reads the first matching baseline strictly after this session's latest checkpoint", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Baseline" })
+        const peer = await Session.create({ kind: "assistant", title: "Independent checkpoint" })
+        const checkpoint = (id: string) => SessionEventLog.append({
+          sessionID: id, kind: "compaction_checkpoint", refID: Identifier.ascending("part"), payload: {},
+        })
+        const save = (agent: string, name: string) => SessionRuntimeContext.saveSkillSurfaceBaseline({
+          sessionID, agent, toolID: "skill", baselineNames: [name], stableSection: name,
+        })
+        const read = () => SessionRuntimeContext.loadSkillSurfaceBaseline(sessionID, "coding", "skill")
+        save("coding", "initial")
+        expect(read()?.stableSection).toBe("initial")
+        checkpoint(sessionID)
+        save("coding", "middle")
+        checkpoint(sessionID)
+        save("work", "unrelated")
+        save("coding", "current")
+        save("coding", "later")
+        for (let i = 0; i < 8; i++) checkpoint(peer.id)
+        await Database.awaitEffectIdle(10_000)
+
+        const options = { checkpointKind: "compaction_checkpoint", kinds: ["session_control"], refID: "coding:skill" } as const
+        expect(SessionEventLog.listAfterLatestKind(sessionID, { ...options, limit: 1 }).map((e) => e.seq)).toEqual([6])
+        expect(SessionEventLog.listAfterLatestKind(sessionID, options).map((e) => e.seq)).toEqual([6, 7])
+        // A second statement would allow a peer commit between the boundary and the data.
+        using prepared = spyOn(Database.Client().$client, "prepare")
+        expect(read()).toMatchObject({ stableSection: "current", baselineEntries: [{ name: "current", description: "" }] })
+        expect(prepared).toHaveBeenCalledTimes(1)
+      },
+    })
+  })
+
   test("both ports page filtered replay to its initial boundary and resume from the last delivery", async () => {
     await using project = await memoryProject()
     await Instance.provide({

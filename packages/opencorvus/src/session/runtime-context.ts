@@ -8,7 +8,7 @@ import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
 import { CompactionHandoff } from "./compaction-handoff"
-import { SessionEventLog, type SessionEventRecord } from "./event-log"
+import { SessionEventLog } from "./event-log"
 import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
 
@@ -661,19 +661,22 @@ export namespace SessionRuntimeContext {
     readonly baselineEntries: readonly SkillCatalogSnapshotEntry[]
   }
 
-  function extractSkillBaselineFromEvents(
-    events: readonly SessionEventRecord[],
+  function skillBaselineRef(agent: string, toolID: string) {
+    return `${agent}:${toolID}`
+  }
+
+  /** Read the initial skill catalog for this agent and tool in the current compaction window. */
+  export function loadSkillSurfaceBaseline(
+    sessionID: string,
     agent: string,
     toolID: string,
   ): PersistedSkillSurfaceBaseline | undefined {
-    let lastCompactionSeq = 0
+    const events = SessionEventLog.listAfterLatestKind(sessionID, {
+      checkpointKind: "compaction_checkpoint",
+      kinds: ["session_control"],
+      refID: skillBaselineRef(agent, toolID),
+    })
     for (const event of events) {
-      if (event.kind === "compaction_checkpoint" && event.seq > lastCompactionSeq) {
-        lastCompactionSeq = event.seq
-      }
-    }
-    for (const event of events) {
-      if (event.kind !== "session_control" || event.seq <= lastCompactionSeq) continue
       if (event.payload.control_kind !== SKILL_SURFACE_BASELINE_CONTROL_KIND) continue
       if (event.payload.agent !== agent || event.payload.tool_id !== toolID) continue
       const names = event.payload.baseline_names
@@ -701,26 +704,6 @@ export namespace SessionRuntimeContext {
   }
 
   /**
-   * Load the durable initial `<available_skills>` baseline recorded for this
-   * `(sessionID, agent, toolID)` since the latest compaction checkpoint.
-   */
-  export function loadSkillSurfaceBaseline(
-    sessionID: string,
-    agent: string,
-    toolID: string,
-  ): PersistedSkillSurfaceBaseline | undefined {
-    const exists = Database.use((db) =>
-      db.select({ id: SessionTable.id }).from(SessionTable).where(eq(SessionTable.id, sessionID)).get(),
-    )
-    if (!exists) return undefined
-    const events = SessionEventLog.listAfterLatestKind(sessionID, {
-      checkpointKind: "compaction_checkpoint",
-      kinds: ["session_control"],
-    })
-    return extractSkillBaselineFromEvents(events, agent, toolID)
-  }
-
-  /**
    * Persist the immutable initial `<available_skills>` baseline into
    * `SessionEventLog` so `system[0]` stays 100% byte-identical across turns
    * and process restarts until the next compaction boundary.
@@ -743,7 +726,7 @@ export namespace SessionRuntimeContext {
     SessionEventLog.append({
       sessionID: input.sessionID,
       kind: "session_control",
-      refID: `${input.agent}:${input.toolID}`,
+      refID: skillBaselineRef(input.agent, input.toolID),
       payload: {
         control_kind: SKILL_SURFACE_BASELINE_CONTROL_KIND,
         agent: input.agent,
