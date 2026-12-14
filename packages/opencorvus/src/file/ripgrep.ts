@@ -110,24 +110,37 @@ export namespace Ripgrep {
   // Byte offsets belong to the original line, including byte-encoded content
   // whose displayed UTF-8 text contains replacement characters.
   export type ParsedMatch = { data: Match["data"]; lineBytes: Buffer }
+  export type ParsedSearchRecord = ParsedMatch & { kind: "match" | "context" }
+
+  export function parseSearchRecords(output: string, options?: { includeContext?: boolean }): ParsedSearchRecord[] {
+    const includeContext = options?.includeContext === true
+    return output
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .flatMap((line) => {
+        const result = WireResult.parse(JSON.parse(line))
+        if (result.type !== "match" && !(includeContext && result.type === "context")) return []
+        const lineBytes =
+          "text" in result.data.lines
+            ? Buffer.from(result.data.lines.text, "utf8")
+            : Buffer.from(result.data.lines.bytes, "base64")
+        return [
+          {
+            kind: result.type,
+            data: {
+              ...result.data,
+              path: decodedText(result.data.path, true),
+              lines: { text: lineBytes.toString("utf8") },
+              submatches: result.data.submatches.map((match) => ({ ...match, match: decodedText(match.match) })),
+            },
+            lineBytes,
+          },
+        ]
+      })
+  }
 
   export function parseSearchOutput(output: string): ParsedMatch[] {
-    return output.split(/\r?\n/).filter(Boolean).flatMap((line) => {
-      const result = WireResult.parse(JSON.parse(line))
-      if (result.type !== "match") return []
-      const lineBytes = "text" in result.data.lines
-        ? Buffer.from(result.data.lines.text, "utf8")
-        : Buffer.from(result.data.lines.bytes, "base64")
-      return [{
-        data: {
-          ...result.data,
-          path: decodedText(result.data.path, true),
-          lines: { text: lineBytes.toString("utf8") },
-          submatches: result.data.submatches.map((match) => ({ ...match, match: decodedText(match.match) })),
-        },
-        lineBytes,
-      }]
-    })
+    return parseSearchRecords(output, { includeContext: false }).map(({ data, lineBytes }) => ({ data, lineBytes }))
   }
 
   export function parseFileList(output: Uint8Array): string[] {

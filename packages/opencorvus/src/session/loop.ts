@@ -56,6 +56,9 @@ import { runSessionPrompt } from "./prompt/run"
 import { muteAISdkWarnings } from "@/runtime/shims"
 import type { Config } from "@/config/config"
 import { configureSessionShellResume } from "./shell-exec"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { SubagentRuntime } from "@/runtime/subagent-runtime"
 import { bindMissionClosingAssistantTerminalizer } from "@/mission/execution-close-effects"
 import {
   assertSessionLoopRuntimeContract,
@@ -1018,6 +1021,35 @@ export namespace SessionLoop {
                       toolAvailable: sessionSkillSections.toolAvailable,
                     })
                     prepareContext("skills_catalog", snapshot, text)
+                  }
+                }
+                let liveSubagents: ReturnType<typeof SubagentRuntime.listManagedRuns> = []
+                try {
+                  liveSubagents = SubagentRuntime.listManagedRuns(stepInput.sessionID)
+                } catch {
+                  liveSubagents = []
+                }
+                const handlesUpdate = SessionRuntimeContext.ephemeralHandlesUpdate({
+                  messages: stepInput.msgs,
+                  liveProcesses: BackgroundProcessRegistry.list(stepInput.sessionID),
+                  liveShells: PersistentShellRegistry.list(stepInput.sessionID),
+                  liveSubagents,
+                })
+                if (handlesUpdate) {
+                  const alreadyAttached = lastUserWithParts.parts.some(
+                    (part) =>
+                      part.type === "text" &&
+                      SessionRuntimeContext.readEphemeralHandlesSnapshot(part.metadata) === handlesUpdate.snapshot,
+                  )
+                  if (!alreadyAttached) {
+                    pendingRuntimeContextParts.push(
+                      SessionRuntimeContext.buildEphemeralHandlesContextPart({
+                        sessionID: stepInput.sessionID,
+                        messageID: stepInput.lastUser.id,
+                        snapshot: handlesUpdate.snapshot,
+                        text: handlesUpdate.text,
+                      }),
+                    )
                   }
                 }
               }

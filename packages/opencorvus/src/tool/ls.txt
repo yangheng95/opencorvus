@@ -1,1 +1,1 @@
-List files and directories under `path` (default workspace root) with optional `ignore` globs; prefer `glob`/`search_code` for targeted lookups.
+List files and directories under `path` (default workspace root) with optional `depth`, `limit` (default 200), and `ignore` globs; prefer `glob`/`search_code` for targeted lookups.

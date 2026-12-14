@@ -8,7 +8,8 @@ import { Ripgrep } from "../file/ripgrep"
 import { Instance } from "../project/instance"
 import { assertExternalDirectory } from "./external-directory"
 
-const GLOB_RESULT_LIMIT = 100
+const DEFAULT_GLOB_RESULT_LIMIT = 100
+const MAX_GLOB_RESULT_LIMIT = 1_000
 export const GLOB_MAX_SCAN_FILES = 5_000
 const GLOB_STAT_CONCURRENCY = 32
 
@@ -29,6 +30,19 @@ export const GlobTool = Tool.define("glob", {
       .string()
       .optional()
       .describe("Directory to search; omit to use the current workspace directory."),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_GLOB_RESULT_LIMIT)
+      .optional()
+      .describe(`Max matches to return (default ${DEFAULT_GLOB_RESULT_LIMIT}, max ${MAX_GLOB_RESULT_LIMIT})`),
+    offset: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .optional()
+      .describe("0-based result offset for pagination (default 0)"),
   }),
   async execute(params, ctx) {
     const hasSingle = typeof params.pattern === "string" && params.pattern.trim().length > 0
@@ -54,29 +68,32 @@ export const GlobTool = Tool.define("glob", {
     search = path.isAbsolute(search) ? search : path.resolve(Instance.directory, search)
     await assertExternalDirectory(ctx, search)
 
+    const limit = params.limit ?? DEFAULT_GLOB_RESULT_LIMIT
+    const offset = params.offset ?? 0
+
     const candidates: string[] = []
     const seenPaths = new Set<string>()
-    let truncated = false
+    let hitScanCap = false
     const executionAuthority = Tool.requireExecutionAuthority(ctx)
-    const matches = executionAuthority.kind === "task"
-      ? Ripgrep.filesForTask({
-          cwd: search,
-          glob: activePatterns,
-          signal: ctx.abort,
-          taskID: executionAuthority.taskID,
-        })
-      : Ripgrep.filesForHost({ cwd: search, glob: activePatterns, signal: ctx.abort })
+    const matches =
+      executionAuthority.kind === "task"
+        ? Ripgrep.filesForTask({
+            cwd: search,
+            glob: activePatterns,
+            signal: ctx.abort,
+            taskID: executionAuthority.taskID,
+          })
+        : Ripgrep.filesForHost({ cwd: search, glob: activePatterns, signal: ctx.abort })
     for await (const file of matches) {
       const full = path.resolve(search, file)
       if (seenPaths.has(full)) continue
       seenPaths.add(full)
       if (candidates.length >= GLOB_MAX_SCAN_FILES) {
-        truncated = true
+        hitScanCap = true
         break
       }
       candidates.push(full)
     }
-    if (candidates.length > GLOB_RESULT_LIMIT) truncated = true
 
     const files: Array<{ path: string; mtime: number }> = []
     for (let i = 0; i < candidates.length; i += GLOB_STAT_CONCURRENCY) {
@@ -91,7 +108,9 @@ export const GlobTool = Tool.define("glob", {
       files.push(...batchStats)
     }
     files.sort((a, b) => b.mtime - a.mtime || a.path.localeCompare(b.path))
-    const selected = files.slice(0, GLOB_RESULT_LIMIT)
+    const selected = files.slice(offset, offset + limit)
+    const hasMoreAfterPage = offset + selected.length < files.length
+    const truncated = hitScanCap || hasMoreAfterPage
 
     const output: string[] = []
     if (selected.length === 0) output.push("No files found")
@@ -99,8 +118,9 @@ export const GlobTool = Tool.define("glob", {
       output.push(...selected.map((f) => f.path))
       if (truncated) {
         output.push("")
+        const nextOffsetHint = hasMoreAfterPage ? ` Pass offset=${offset + selected.length} for the next page.` : ""
         output.push(
-          `(Results are truncated: showing newest ${GLOB_RESULT_LIMIT} of ${files.length}${candidates.length >= GLOB_MAX_SCAN_FILES ? "+" : ""} matches. Consider using a more specific path or pattern.)`,
+          `(Results are truncated: showing ${offset + 1}..${offset + selected.length} of ${files.length}${hitScanCap ? "+" : ""} matches.${nextOffsetHint})`,
         )
       }
     }
@@ -109,6 +129,9 @@ export const GlobTool = Tool.define("glob", {
       title: path.relative(Instance.worktree, search),
       metadata: {
         count: selected.length,
+        totalMatches: files.length,
+        offset,
+        limit,
         truncated,
       },
       output: output.join("\n"),

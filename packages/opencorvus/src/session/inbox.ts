@@ -261,7 +261,7 @@ export namespace SessionInbox {
       parts,
       ...(row.metadata ? { metadata: row.metadata } : {}),
       textPreview,
-      editable,
+      editable: row.author === "user" && editable,
       attachmentCount,
       timeCreated: row.time_created,
       timeUpdated,
@@ -874,6 +874,37 @@ export namespace SessionInbox {
       return { view: buildViewInTransaction(db, updated, active) }
     })
     publishView(result.view)
+    return result
+  }
+
+  export function removePendingByRequestPrefix(input: {
+    sessionID: string
+    requestPrefix: string
+  }): { removedCount: number; view: View } {
+    const prefix = input.requestPrefix.trim()
+    if (!prefix) return { removedCount: 0, view: view(input.sessionID) }
+    const active = isSessionActive(input.sessionID)
+    const result = Database.immediateTransaction((db) => {
+      const current = loadStateInTransaction(db, input.sessionID)
+      const matching = [...current.nextTurn, ...current.nextStep].filter(
+        (entry) => typeof entry.requestID === "string" && entry.requestID.startsWith(prefix),
+      )
+      if (matching.length === 0) {
+        return { removedCount: 0, view: buildViewInTransaction(db, current, active) }
+      }
+      let rev = current.revision
+      for (const entry of matching) {
+        rev = appendEventInTransaction(db, {
+          sessionID: input.sessionID,
+          currentRevision: rev,
+          kind: "removed",
+          payload: { itemID: entry.id },
+        }).seq
+      }
+      const updated = loadStateInTransaction(db, input.sessionID)
+      return { removedCount: matching.length, view: buildViewInTransaction(db, updated, active) }
+    })
+    if (result.removedCount > 0) publishView(result.view)
     return result
   }
 

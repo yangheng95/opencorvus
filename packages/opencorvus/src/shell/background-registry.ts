@@ -40,6 +40,14 @@ interface RegisterBackgroundProcessInput {
   tty?: boolean
   stop: (reason: string) => Promise<number | null>
   writeInput?: (data: string, options?: { eof?: boolean }) => Promise<void>
+  onExited?: (
+    snapshot: BackgroundProcessSnapshot,
+    context: {
+      readonly consumedByReader: boolean
+      readonly activeWaiters: number
+      readonly outputTail: string
+    },
+  ) => void
 }
 
 interface ManagedBackgroundProcess {
@@ -68,6 +76,8 @@ interface ManagedBackgroundProcess {
   droppedBytes: number
   stopFn: (reason: string) => Promise<number | null>
   writeInputFn?: (data: string, options?: { eof?: boolean }) => Promise<void>
+  onExitedFn?: RegisterBackgroundProcessInput["onExited"]
+  consumedByReader: boolean
   stdinClosed: boolean
   stopping?: Promise<number | null>
   waiters: Set<() => void>
@@ -135,14 +145,31 @@ function notifyWaiters(entry: ManagedBackgroundProcess) {
 
 function settleEntry(entry: ManagedBackgroundProcess, exitCode: number | null) {
   if (entry.status !== "running") return
+  const activeWaiters = entry.waiters.size
   // The supervisor can report physical exit before stopFn finishes draining output.
   entry.status = entry.stopping ? "stopped" : "exited"
   entry.exitCode = exitCode
   entry.endedAt = Date.now()
+  if (activeWaiters > 0) entry.consumedByReader = true
   notifyWaiters(entry)
+  if (entry.status === "exited" && entry.onExitedFn) {
+    const tailStart = Math.max(0, entry.retainedChars - 1600)
+    const adjustedStart = splitsSurrogatePairAtRing(entry, tailStart) ? Math.max(0, tailStart - 1) : tailStart
+    const outputTail = sliceRingBuffer(entry, adjustedStart, entry.retainedChars)
+    const snapshot = toSnapshot(entry)
+    const consumedByReader = entry.consumedByReader
+    queueMicrotask(() => {
+      try {
+        entry.onExitedFn?.(snapshot, { consumedByReader, activeWaiters, outputTail })
+      } catch {
+        // Observer callbacks must never disrupt process settlement.
+      }
+    })
+  }
 }
 
 function stopEntry(entry: ManagedBackgroundProcess, reason: string): Promise<number | null> {
+  entry.consumedByReader = true
   if (entry.stopping) return entry.stopping
   if (entry.status !== "running") return Promise.resolve(entry.exitCode)
   entry.stopping = Promise.resolve()
@@ -256,6 +283,8 @@ function register(input: RegisterBackgroundProcessInput) {
     droppedBytes: 0,
     stopFn: input.stop,
     writeInputFn: input.writeInput,
+    onExitedFn: input.onExited,
+    consumedByReader: false,
     stdinClosed: !input.writeInput,
     waiters: new Set(),
   }
@@ -423,6 +452,9 @@ async function readOutput(input: {
   if (splitsSurrogatePairAtRing(entry, sliceEnd)) sliceEnd--
   const output = sliceRingBuffer(entry, sliceStart, sliceEnd)
   const nextCursor = entry.bufferStartCursor + sliceStart + output.length
+  if (entry.status !== "running") {
+    entry.consumedByReader = true
+  }
   return {
     snapshot: toSnapshot(entry),
     output,

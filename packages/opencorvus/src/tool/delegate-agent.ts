@@ -7,6 +7,7 @@ import { Provider } from "@/provider/provider"
 import { SubagentRuntime, type SubagentRunHandle } from "@/runtime/subagent-runtime"
 import { Sandbox } from "@/sandbox"
 import { Session } from "@/session"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { SessionEventLog } from "@/session/event-log"
 import {
   applyManagedSubagent,
@@ -276,6 +277,8 @@ function subscribeLiveChildProgress(input: {
 
 async function settleManagedSubagentRun(input: {
   parentSessionID: string
+  parentDirectory: string
+  originMessageID: string
   agent: "coding" | "chat" | "work"
   handle: SubagentRunHandle
   model: ParentModel
@@ -296,6 +299,21 @@ async function settleManagedSubagentRun(input: {
     readOnly: input.readOnly,
     forked: input.forked,
     controller: input.backgroundController,
+    ...(input.background
+      ? {
+          onSettled: (snapshot, meta) => {
+            BackgroundWakeup.notifySubagentSettled({
+              directory: input.parentDirectory,
+              parentSessionID: input.parentSessionID,
+              originMessageID: input.originMessageID,
+              delegation: input.delegation,
+              snapshot,
+              consumedByParent: meta.consumedByParent,
+              activeWaiters: meta.activeWaiters,
+            })
+          },
+        }
+      : {}),
   })
   if (input.background) {
     return {
@@ -409,6 +427,12 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         waitMs,
         signal: ctx.abort,
       })
+      for (const snap of waited.snapshots) {
+        if (snap.status !== "running") {
+          SubagentRuntime.markManagedRunConsumed(parent.id, snap.sessionID)
+          BackgroundWakeup.retirePendingSubagentWake(parent.id, snap.sessionID)
+        }
+      }
       const worktreeSummaryEntries = await Promise.all(
         waited.snapshots.map(async (snap) => {
           if (snap.status === "running") return undefined
@@ -464,6 +488,8 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     if (action === "cancel") {
       const targetID = input.session_id!
+      SubagentRuntime.markManagedRunConsumed(parent.id, targetID)
+      BackgroundWakeup.retirePendingSubagentWake(parent.id, targetID)
       const receipt = await cancelManagedSubagent({
         parentSessionID: parent.id,
         sessionID: targetID,
@@ -505,6 +531,10 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         cleanup: input.cleanup,
         sandboxPolicy,
       })
+      if (receipt.applied) {
+        SubagentRuntime.markManagedRunConsumed(parent.id, targetID)
+        BackgroundWakeup.retirePendingSubagentWake(parent.id, targetID)
+      }
       return {
         title: receipt.applied
           ? `Applied ${receipt.session_id} (${receipt.applied_files.length + receipt.deleted_files.length} files)`
@@ -522,6 +552,8 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     if (action === "discard") {
       const targetID = input.session_id!
+      SubagentRuntime.markManagedRunConsumed(parent.id, targetID)
+      BackgroundWakeup.retirePendingSubagentWake(parent.id, targetID)
       const receipt = await discardManagedSubagent({
         parentSessionID: parent.id,
         sessionID: targetID,
@@ -614,6 +646,8 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
       })
       return settleManagedSubagentRun({
         parentSessionID: parent.id,
+        parentDirectory: parent.directory,
+        originMessageID: ctx.messageID,
         agent: ctx.agent,
         handle,
         model,
@@ -745,6 +779,8 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
 
     return settleManagedSubagentRun({
       parentSessionID: parent.id,
+      parentDirectory: parent.directory,
+      originMessageID: ctx.messageID,
       agent: ctx.agent,
       handle,
       model,

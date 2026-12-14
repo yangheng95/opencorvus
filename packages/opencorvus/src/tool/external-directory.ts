@@ -5,6 +5,7 @@ import { Instance } from "../project/instance"
 import { Session } from "../session"
 import { Filesystem } from "../util/filesystem"
 import { Sandbox } from "@/sandbox"
+import { isSessionOwnedToolOutputCanonicalPath } from "@/permission/invocation"
 import { readTaskProcessBinding, TASK_NATIVE_PROCESS_BINDING_PROTOCOL } from "@/engine/task-execution-capsule-binding"
 
 export class TaskProcessBoundaryError extends Error {
@@ -76,12 +77,25 @@ export async function writeScope(ctx: Tool.Context) {
   }
 }
 
+export async function isSessionOwnedToolOutputTarget(ctx: Tool.Context, target: string): Promise<boolean> {
+  const executionAuthority = Tool.requireExecutionAuthority(ctx)
+  const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
+  const candidate = await resolveThroughExistingAncestor(target)
+  return isSessionOwnedToolOutputCanonicalPath(candidate, {
+    sessionID: ctx.sessionID,
+    taskID,
+  })
+}
+
 export async function assertExternalDirectory(ctx: Tool.Context, target: string) {
   const executionAuthority = Tool.requireExecutionAuthority(ctx)
   const taskID = executionAuthority.kind === "task" ? executionAuthority.taskID : undefined
   const binding = taskID ? readTaskProcessBinding(taskID) : undefined
   if (binding) {
     const candidate = await resolveThroughExistingAncestor(target)
+    if (await isSessionOwnedToolOutputCanonicalPath(candidate, { sessionID: ctx.sessionID, taskID })) {
+      return
+    }
     const root = await realpath(
       binding.protocol === TASK_NATIVE_PROCESS_BINDING_PROTOCOL ? binding.workspace_root : binding.workspace.root,
     )

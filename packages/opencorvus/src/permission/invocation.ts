@@ -8,6 +8,7 @@ import {
   MANIFEST_WORKSPACE_READ_ONLY_BUILTINS,
 } from "@/tool/tool-manifest"
 import { Instance } from "@/project/instance"
+import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Filesystem } from "@/util/filesystem"
 import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
@@ -241,6 +242,35 @@ export function projectContainsCanonicalPath(candidate: string): boolean {
   return Filesystem.contains(directory, candidate) || Filesystem.contains(worktree, candidate)
 }
 
+export async function resolveSessionOwnedToolOutputDir(input: {
+  sessionID?: string
+  taskID?: string | null
+}): Promise<string | undefined> {
+  if (!input.sessionID) return undefined
+  try {
+    let rawDir: string
+    if (input.taskID) {
+      const { taskPrimaryProjectRoot } = await import("@/project/task-runtime-root")
+      const projectRoot = taskPrimaryProjectRoot(input.taskID, { activeProjectID: Instance.project.id })
+      rawDir = ProjectRuntimePaths.toolOutputDir(projectRoot, input.taskID, input.sessionID)
+    } else {
+      rawDir = ProjectRuntimePaths.rootSessionToolOutputDir(Instance.project.worktree, input.sessionID)
+    }
+    return canonicalPath(rawDir)
+  } catch {
+    return undefined
+  }
+}
+
+export async function isSessionOwnedToolOutputCanonicalPath(
+  candidateCanonicalPath: string,
+  owner: { sessionID?: string; taskID?: string | null },
+): Promise<boolean> {
+  const ownedDir = await resolveSessionOwnedToolOutputDir(owner)
+  if (!ownedDir) return false
+  return Filesystem.contains(ownedDir, candidateCanonicalPath)
+}
+
 function canonicalURL(candidate: unknown): Record<string, unknown> | undefined {
   if (typeof candidate !== "string") return undefined
   try {
@@ -402,7 +432,11 @@ function providerEffect(kind: PermissionProviderKind): PermissionEffectClass {
   throw new Error(`Provider ${kind} requires an explicit built-in effect classification`)
 }
 
-function externalReadEffect(toolName: string, args: unknown): PermissionEffectClass | undefined {
+async function externalReadEffect(
+  toolName: string,
+  args: unknown,
+  owner?: { sessionID?: string; taskID?: string | null },
+): Promise<PermissionEffectClass | undefined> {
   if (!["read", "glob", "search_code", "list"].includes(toolName)) return undefined
   if (!args || typeof args !== "object" || Array.isArray(args)) return undefined
   const input = args as Record<string, unknown>
@@ -410,7 +444,9 @@ function externalReadEffect(toolName: string, args: unknown): PermissionEffectCl
   if (typeof candidate !== "string" || candidate.trim().length === 0) return undefined
   const resolved = canonicalPath(candidate)
   if (!resolved) return undefined
-  return projectContainsCanonicalPath(resolved) ? undefined : "read_local"
+  if (projectContainsCanonicalPath(resolved)) return undefined
+  if (owner && (await isSessionOwnedToolOutputCanonicalPath(resolved, owner))) return undefined
+  return "read_local"
 }
 
 function buildGrantPattern(input: {
@@ -562,6 +598,8 @@ export async function permissionDescriptor(input: {
   providerDigest?: string
   toolName: string
   args: unknown
+  sessionID?: string
+  taskID?: string | null
 }, config?: Config.Info): Promise<InvocationPermissionDescriptor | undefined> {
   if (input.providerKind === "internal") return undefined
   if (input.providerKind !== "builtin" && !input.providerDigest) {
@@ -571,7 +609,10 @@ export async function permissionDescriptor(input: {
   }
   let effectClass =
     input.providerKind === "builtin"
-      ? (externalReadEffect(input.toolName, input.args) ??
+      ? ((await externalReadEffect(input.toolName, input.args, {
+          sessionID: input.sessionID,
+          taskID: input.taskID,
+        })) ??
           BUILTIN_EFFECTS.get(input.toolName) ??
           (OBSERVATION_ONLY_BUILTINS.has(input.toolName) ? undefined : "external_effect"))
       : providerEffect(input.providerKind)

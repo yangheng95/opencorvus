@@ -29,6 +29,7 @@ import { LocalEnvironment } from "@/config/local-environment"
 import { forbiddenShellEnvironmentKeys, sanitizeShellEnvironment } from "@/shell/environment"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { detectPersistentShellFlavor, PersistentShellRegistry, POWERSHELL_UTF8 } from "@/shell/persistent-shell"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -352,9 +353,10 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
     async execute(params, ctx) {
       const scope = await writeScope(ctx)
       const effectiveConfig = scope.config
-      const { shell } = Shell.forTool(Instance.directory, effectiveConfig)
+      const invocationDirectory = Instance.directory
+      const { shell } = Shell.forTool(invocationDirectory, effectiveConfig)
       // Normalize Git Bash, Cygwin and WSL paths before checking or spawning on Windows.
-      const cwd = resolveWorkdir(params.workdir || Instance.directory)
+      const cwd = resolveWorkdir(params.workdir || invocationDirectory)
       await scope.checkDirectory(cwd)
       if (params.timeout !== undefined && params.timeout < 0) {
         throw new Error(`Invalid timeout value: ${params.timeout}. Timeout must be a positive number.`)
@@ -718,6 +720,13 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
                     }),
               closeResources: spawnedThisCall ? closeSandboxNetwork : undefined,
             },
+            onBackgroundSettled: (settledEvent) => {
+              BackgroundWakeup.notifyPersistentShellSettled({
+                directory: invocationDirectory,
+                originMessageID: ctx.messageID,
+                event: settledEvent,
+              })
+            },
           })
           const shellPid = PersistentShellRegistry.list(ctx.sessionID).find((item) => item.shellID === shellID)?.pid ?? null
           if (res.backgrounded) {
@@ -995,6 +1004,17 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           cwd,
           writeInput: supervisor.stdin ? createBackgroundStdinWriter(targetID) : undefined,
           stop: requestBackgroundDispose,
+          onExited: (snapshot, meta) => {
+            BackgroundWakeup.notifyBackgroundProcessExited({
+              directory: invocationDirectory,
+              sessionID: ctx.sessionID,
+              originMessageID: ctx.messageID,
+              snapshot,
+              consumedByReader: meta.consumedByReader,
+              activeWaiters: meta.activeWaiters,
+              outputTail: meta.outputTail,
+            })
+          },
         })
         backgroundHandle = registration
         if (preHandoffOutput) {

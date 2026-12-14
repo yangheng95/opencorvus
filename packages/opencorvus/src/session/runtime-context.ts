@@ -13,6 +13,7 @@ import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRe
 import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
 
 const MEMORY_BASELINE = "project_memory_baseline" as const
+export const EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY = "ephemeral_handles_context" as const
 
 function utcOffset(now: Date): string {
   const min = -now.getTimezoneOffset()
@@ -667,5 +668,273 @@ export namespace SessionRuntimeContext {
         ...(stableSection !== undefined ? { stable_section: stableSection } : {}),
       },
     })
+  }
+
+  export interface LiveEphemeralProcessSummary {
+    readonly id: string
+    readonly status: "running" | "exited" | "stopped"
+    readonly command: string
+  }
+
+  export interface LiveEphemeralShellSummary {
+    readonly shellID: string
+    readonly cwd: string
+    readonly busy: boolean
+    readonly commandCount: number
+  }
+
+  export interface LiveEphemeralSubagentSummary {
+    readonly sessionID: string
+    readonly agent: string
+    readonly status: string
+  }
+
+  export function readEphemeralHandlesSnapshot(metadata: Record<string, unknown> | undefined): string | undefined {
+    const raw = metadata?.[EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY]
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+    const snap = (raw as { snapshot?: unknown }).snapshot
+    return typeof snap === "string" && snap.length > 0 ? snap : undefined
+  }
+
+  export function buildEphemeralHandlesContextPart(input: {
+    sessionID: string
+    messageID: string
+    snapshot: string
+    text: string
+  }): Message.TextPart {
+    return {
+      id: Identifier.ascending("part"),
+      sessionID: input.sessionID,
+      messageID: input.messageID,
+      type: "text",
+      kind: "context",
+      source: "system",
+      text: input.text,
+      metadata: {
+        [EPHEMERAL_HANDLES_CONTEXT_METADATA_KEY]: {
+          version: 1,
+          snapshot: input.snapshot,
+        },
+      },
+    }
+  }
+
+  /**
+   * Deterministic reconciliation between active conversation history and live
+   * in-memory registries (`BackgroundProcessRegistry`, `PersistentShellRegistry`,
+   * `SubagentRuntime`):
+   * 1. After a cold process restart (or idle lease eviction), reports any
+   *    ephemeral `bg_*`, `shell:*`, or background `subagent` handles that were
+   *    last recorded as active in the visible window but are no longer live in
+   *    process memory, so the model does not waste a tool call polling a dead handle.
+   * 2. Immediately after a compaction summary, ensures any still-live in-memory
+   *    handles whose exact IDs were omitted by the LLM summary are surfaced once.
+   */
+  export function ephemeralHandlesUpdate(input: {
+    messages: readonly Message.WithParts[]
+    liveProcesses: readonly LiveEphemeralProcessSummary[]
+    liveShells: readonly LiveEphemeralShellSummary[]
+    liveSubagents: readonly LiveEphemeralSubagentSummary[]
+  }): { snapshot: string; text: string } | undefined {
+    const expectedProcesses = new Set<string>()
+    const expectedShells = new Set<string>()
+    const expectedRunningSubagents = new Set<string>()
+    let previousSnapshot: string | undefined
+    let hasCompactionSummary = false
+    const allVisibleTexts: string[] = []
+
+    for (const msg of input.messages) {
+      if (msg.info.role === "assistant" && msg.info.summary === true) {
+        hasCompactionSummary = true
+      }
+      if (msg.info.role === "user") {
+        const wakeMeta = (msg.info.extra as Record<string, unknown> | undefined)?.backgroundWakeup as
+          | Record<string, unknown>
+          | undefined
+        if (wakeMeta?.kind === "subagent" && typeof wakeMeta.childSessionID === "string") {
+          expectedRunningSubagents.delete(wakeMeta.childSessionID)
+        } else if (wakeMeta?.kind === "process" && typeof wakeMeta.processID === "string") {
+          expectedProcesses.delete(wakeMeta.processID)
+        }
+      }
+      for (const part of msg.parts) {
+        if (part.type === "text") {
+          if (part.text) allVisibleTexts.push(part.text)
+          const snap = readEphemeralHandlesSnapshot(part.metadata)
+          if (snap) previousSnapshot = snap
+          if (msg.info.role === "assistant" && msg.info.summary === true && part.text) {
+            for (const m of part.text.matchAll(/\bprocess_id=(bg_[A-Za-z0-9_-]+)/g)) {
+              if (m[1]) expectedProcesses.add(m[1])
+            }
+            for (const m of part.text.matchAll(/\bshell_id=([A-Za-z0-9_.-]+)/g)) {
+              if (m[1]) expectedShells.add(m[1])
+            }
+          }
+          continue
+        }
+        if (part.type !== "tool" || part.state.status !== "completed") continue
+        if (part.state.output) allVisibleTexts.push(part.state.output)
+        const meta = (part.state.metadata ?? {}) as Record<string, unknown>
+        const rawIn = (part.state.input ?? {}) as Record<string, unknown>
+
+        if (part.tool === "bash") {
+          const shellID = typeof meta.shell_id === "string" && meta.shell_id.trim() ? meta.shell_id.trim() : undefined
+          const processID =
+            typeof meta.process_id === "string" && meta.process_id.trim() ? meta.process_id.trim() : undefined
+          if (shellID) {
+            if (typeof part.state.output === "string" && part.state.output.includes("exited and will recreate")) {
+              expectedShells.delete(shellID)
+            } else {
+              expectedShells.add(shellID)
+            }
+          } else if (meta.background === true && processID) {
+            if (processID.startsWith("shell:")) {
+              const sid = processID.slice("shell:".length).trim()
+              if (sid) expectedShells.add(sid)
+            } else {
+              expectedProcesses.add(processID)
+            }
+          }
+        } else if (part.tool === "process") {
+          const action = rawIn.action
+          const rawPid = typeof rawIn.process_id === "string" ? rawIn.process_id.trim() : ""
+          if (action === "stop") {
+            if (typeof meta.stoppedPersistentShellID === "string") {
+              expectedShells.delete(meta.stoppedPersistentShellID)
+            } else if (rawPid.startsWith("shell:")) {
+              expectedShells.delete(rawPid.slice("shell:".length).trim())
+            } else if (rawPid) {
+              expectedProcesses.delete(rawPid)
+            }
+            const snapObj = meta.snapshot as { id?: unknown } | undefined
+            if (typeof snapObj?.id === "string") expectedProcesses.delete(snapObj.id)
+          } else if (action === "output" || action === "input") {
+            const snapObj = meta.snapshot as { id?: unknown; status?: unknown } | undefined
+            if (typeof snapObj?.id === "string" && snapObj.status !== "running") {
+              if (!snapObj.id.startsWith("shell:")) {
+                expectedProcesses.delete(snapObj.id)
+              }
+            }
+          }
+        } else if (part.tool === "delegate_agent") {
+          const action = typeof rawIn.action === "string" ? rawIn.action : "spawn"
+          const childID = typeof meta.childSessionID === "string" ? meta.childSessionID : undefined
+          if ((action === "spawn" || action === "resume") && meta.background === true && childID) {
+            expectedRunningSubagents.add(childID)
+          } else if (action === "cancel" || action === "discard" || action === "apply") {
+            if (childID) expectedRunningSubagents.delete(childID)
+            if (typeof rawIn.session_id === "string") expectedRunningSubagents.delete(rawIn.session_id)
+          } else if (action === "wait" && meta.allSettled === true) {
+            if (childID) expectedRunningSubagents.delete(childID)
+            if (typeof rawIn.session_id === "string") expectedRunningSubagents.delete(rawIn.session_id)
+            if (Array.isArray(rawIn.session_ids)) {
+              for (const id of rawIn.session_ids) {
+                if (typeof id === "string") expectedRunningSubagents.delete(id)
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const liveProcessByID = new Map(input.liveProcesses.map((p) => [p.id, p]))
+    const liveShellByID = new Map(input.liveShells.map((s) => [s.shellID, s]))
+    const liveSubagentByID = new Map(input.liveSubagents.map((s) => [s.sessionID, s]))
+
+    const lostProcesses = [...expectedProcesses].filter((id) => !liveProcessByID.has(id)).sort()
+    const lostShells = [...expectedShells].filter((id) => !liveShellByID.has(id)).sort()
+    const lostSubagents = [...expectedRunningSubagents]
+      .filter((id) => liveSubagentByID.get(id)?.status !== "running")
+      .sort()
+
+    const unmentionedLiveProcesses: LiveEphemeralProcessSummary[] = []
+    const unmentionedLiveShells: LiveEphemeralShellSummary[] = []
+    const unmentionedLiveSubagents: LiveEphemeralSubagentSummary[] = []
+
+    if (hasCompactionSummary) {
+      const joinedVisible = allVisibleTexts.join("\n")
+      for (const proc of input.liveProcesses) {
+        if (proc.status === "running" && !joinedVisible.includes(proc.id)) {
+          unmentionedLiveProcesses.push(proc)
+        }
+      }
+      for (const sh of input.liveShells) {
+        if (!joinedVisible.includes(sh.shellID)) {
+          unmentionedLiveShells.push(sh)
+        }
+      }
+      for (const sub of input.liveSubagents) {
+        if (sub.status === "running" && !joinedVisible.includes(sub.sessionID)) {
+          unmentionedLiveSubagents.push(sub)
+        }
+      }
+    }
+
+    if (
+      lostProcesses.length === 0 &&
+      lostShells.length === 0 &&
+      lostSubagents.length === 0 &&
+      unmentionedLiveProcesses.length === 0 &&
+      unmentionedLiveShells.length === 0 &&
+      unmentionedLiveSubagents.length === 0
+    ) {
+      return undefined
+    }
+
+    const snapshot = JSON.stringify({
+      lostProcesses,
+      lostShells,
+      lostSubagents,
+      unmentionedLiveProcesses: unmentionedLiveProcesses.map((p) => p.id).sort(),
+      unmentionedLiveShells: unmentionedLiveShells.map((s) => s.shellID).sort(),
+      unmentionedLiveSubagents: unmentionedLiveSubagents.map((s) => s.sessionID).sort(),
+    })
+    if (snapshot === previousSnapshot) return undefined
+
+    const lines: string[] = ["<ephemeral_handles_update>"]
+    if (lostProcesses.length > 0 || lostShells.length > 0 || lostSubagents.length > 0) {
+      lines.push(
+        "In-memory runtime handles from earlier in this session are no longer active (host process restarted or idle lease expired):",
+      )
+      if (lostProcesses.length > 0) {
+        lines.push(`- Terminated background processes (do not poll via process): ${lostProcesses.join(", ")}`)
+      }
+      if (lostShells.length > 0) {
+        lines.push(
+          `- Closed persistent shells (re-calling bash with shell_id will start a fresh shell): ${lostShells
+            .map((s) => `shell:${s}`)
+            .join(", ")}`,
+        )
+      }
+      if (lostSubagents.length > 0) {
+        lines.push(
+          `- Interrupted background subagent runs (call delegate_agent with action='list' or 'resume' if needed): ${lostSubagents.join(", ")}`,
+        )
+      }
+    }
+    if (
+      unmentionedLiveProcesses.length > 0 ||
+      unmentionedLiveShells.length > 0 ||
+      unmentionedLiveSubagents.length > 0
+    ) {
+      lines.push("Active in-memory runtime handles still running in this session:")
+      for (const proc of unmentionedLiveProcesses) {
+        lines.push(`- Background process process_id=${proc.id}: ${proc.command.slice(0, 120)}`)
+      }
+      for (const sh of unmentionedLiveShells) {
+        lines.push(
+          `- Persistent shell shell_id=${sh.shellID} (cwd=${sh.cwd}, busy=${sh.busy}, commands=${sh.commandCount})`,
+        )
+      }
+      for (const sub of unmentionedLiveSubagents) {
+        lines.push(`- Managed subagent session_id=${sub.sessionID} (agent=${sub.agent}, status=${sub.status})`)
+      }
+    }
+    lines.push("</ephemeral_handles_update>")
+
+    return {
+      snapshot,
+      text: lines.join("\n"),
+    }
   }
 }

@@ -2,6 +2,8 @@
 
 - [对标 SOTA Harness 的会话分支（Session Fork）架构设计与端到端实现方案](records/2026-12/2026-12-14-sota-session-fork-design-and-implementation.md)
 
+- [Harness 二轮反直觉问题根因修复与三轮深度扫描方案](records/2026-12/2026-12-14-harness-wave2-remediation-and-wave3-audit.md)
+
 - [Harness 反直觉逻辑根因治理、做减法重构与二轮深度扫描方案](records/2026-12/2026-12-14-harness-intuitiveness-subtraction-and-wave2-audit.md)
 
 - [Harness 行为一致性与持续问题挖掘](records/2026-12/2026-12-14-harness-semantic-contracts.md)

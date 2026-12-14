@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { shellResultOutput } from "@opencorvus-ai/util/shell-result"
 import { Instance } from "@/project/instance"
 import { PtyHost } from "@/pty/host"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { MAX_RETAINED_SHELL_OUTPUT_CHARS } from "@/shell/output"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
@@ -197,6 +198,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     return ptyCleanupPromise
   }
 
+  const invocationDirectory = Instance.directory
   const attachPtyToBackgroundRegistry = (targetID: string) => {
     const registration = BackgroundProcessRegistry.register({
       id: targetID,
@@ -219,6 +221,17 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
         }
       },
       stop: () => disposePty(),
+      onExited: (snapshot, meta) => {
+        BackgroundWakeup.notifyBackgroundProcessExited({
+          directory: invocationDirectory,
+          sessionID: ctx.sessionID,
+          originMessageID: ctx.messageID,
+          snapshot,
+          consumedByReader: meta.consumedByReader,
+          activeWaiters: meta.activeWaiters,
+          outputTail: meta.outputTail,
+        })
+      },
     })
     ptyBackgroundHandle = registration
     if (ptyPreHandoffOutput) {

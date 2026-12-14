@@ -887,8 +887,20 @@ export namespace SessionCompaction {
     }>
     readonly unresolvedErrors: ReadonlyArray<{ tool: string; target: string; detail: string }>
     readonly activeBackgroundProcesses: ReadonlyArray<{ id: string; pid: number | null; tty: boolean; command: string }>
-    readonly activePersistentShells: ReadonlyArray<{ shellID: string; cwd: string; commandCount: number }>
-    readonly managedSubagents: ReadonlyArray<{ sessionID: string; agentID: string; status: string }>
+    readonly activePersistentShells: ReadonlyArray<{
+      shellID: string
+      cwd: string
+      commandCount: number
+      busy?: boolean
+      lastExitCode?: number | null
+    }>
+    readonly managedSubagents: ReadonlyArray<{
+      sessionID: string
+      agentID: string
+      status: string
+      title?: string
+      readOnly?: boolean
+    }>
   }
 
   function extractApplyPatchPaths(rawInput: unknown, metadata?: unknown): string[] {
@@ -1038,14 +1050,24 @@ export namespace SessionCompaction {
       shellID: sh.shellID,
       cwd: sh.cwd,
       commandCount: sh.commandCount,
+      busy: sh.busy,
+      lastExitCode: sh.lastExitCode ?? null,
     }))
 
-    let managedSubagents: Array<{ sessionID: string; agentID: string; status: string }> = []
+    let managedSubagents: Array<{
+      sessionID: string
+      agentID: string
+      status: string
+      title?: string
+      readOnly?: boolean
+    }> = []
     try {
       managedSubagents = SubagentRuntime.listManagedRuns(input.sessionID).map((run) => ({
         sessionID: run.sessionID,
         agentID: run.agent,
         status: run.status,
+        title: sliceUtf16(run.title, 0, 120),
+        readOnly: run.readOnly,
       }))
     } catch {
       managedSubagents = []
@@ -1105,7 +1127,10 @@ export namespace SessionCompaction {
       sections.push(
         "Live persistent shell sessions (still active in PersistentShellRegistry):",
         ...ledger.activePersistentShells.map(
-          (sh) => `- shell_id=${sh.shellID} (cwd=${sh.cwd}, commands=${sh.commandCount})`,
+          (sh) =>
+            `- shell_id=${sh.shellID} (cwd=${sh.cwd}, busy=${sh.busy === true}, last_exit=${
+              sh.lastExitCode ?? "n/a"
+            }, commands=${sh.commandCount})`,
         ),
       )
     }
@@ -1113,7 +1138,10 @@ export namespace SessionCompaction {
       sections.push(
         "Managed child subagent sessions:",
         ...ledger.managedSubagents.map(
-          (sub) => `- session_id=${sub.sessionID} (agent=${sub.agentID}, status=${sub.status})`,
+          (sub) =>
+            `- session_id=${sub.sessionID} (agent=${sub.agentID}, status=${sub.status}${
+              sub.readOnly !== undefined ? `, read_only=${sub.readOnly}` : ""
+            })${sub.title ? `: ${sub.title}` : ""}`,
         ),
       )
     }

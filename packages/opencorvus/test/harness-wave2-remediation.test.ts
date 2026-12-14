@@ -1,0 +1,662 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import fs from "node:fs/promises"
+import path from "node:path"
+import { tool } from "ai"
+import z from "zod"
+import { Identifier } from "@/id/id"
+import { LspManager } from "@/lsp/manager"
+import { permissionDescriptor } from "@/permission/invocation"
+import { Instance } from "@/project/instance"
+import { SubagentRuntime, type SubagentRunHandle, type SubagentRunOutcome } from "@/runtime/subagent-runtime"
+import {
+  createToolExecutionBatchMonitor,
+  executeCollectedToolCalls,
+  ToolWavePreemptedError,
+} from "@/runtime/tool-pipeline"
+import { Session } from "@/session"
+import { BackgroundWakeup } from "@/session/background-wakeup"
+import { SessionInbox } from "@/session/inbox"
+import { SessionProcessor } from "@/session/processor"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionRuntimeContext } from "@/session/runtime-context"
+import { createSubagentWorktree, removeSubagentWorktree } from "@/session/subagent-worktree"
+import { BackgroundProcessRegistry } from "@/shell/background-registry"
+import { PersistentShellRegistry } from "@/shell/persistent-shell"
+import { normalizeCodeIntelResult } from "@/tool/code-intel"
+import { bindToolExecutionMode } from "@/tool/execution-mode"
+import { createToolExecutionSurface } from "@/tool/execution-surface"
+import { GlobTool } from "@/tool/glob"
+import { SearchCodeTool } from "@/tool/grep"
+import { ListTool } from "@/tool/ls"
+import { ProcessTool } from "@/tool/process"
+import { ReadTool } from "@/tool/read"
+import { Tool } from "@/tool/tool"
+import { Truncate } from "@/tool/truncation"
+import { hostGit } from "@/util/git"
+import { conversationAuthority } from "./fixture/conversation-authority"
+import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+
+async function makeToolCtx(
+  sessionID: string,
+  toolIDs: readonly string[],
+  messageID = Identifier.ascending("message"),
+): Promise<Tool.Context> {
+  return {
+    sessionID,
+    messageID,
+    agent: "coding",
+    callID: Identifier.ascending("part"),
+    abort: AbortSignal.timeout(30_000),
+    messages: [],
+    executionAuthority: await conversationAuthority(sessionID),
+    executionSurface: createToolExecutionSurface({
+      toolIDs,
+      permission: [],
+    }),
+    metadata: () => {},
+  }
+}
+
+async function seedPersistedOriginMessages(sessionID: string) {
+  const userID = Identifier.ascending("message")
+  await Session.updateMessage({
+    id: userID,
+    sessionID,
+    role: "user",
+    author: "user",
+    time: { created: Date.now() },
+    agent: "coding",
+    model: { providerID: "test-provider", modelID: "test-model" },
+  })
+  const assistantID = Identifier.ascending("message")
+  await Session.updateMessage({
+    id: assistantID,
+    parentID: userID,
+    sessionID,
+    role: "assistant",
+    author: "assistant",
+    time: { created: Date.now() },
+    agent: "coding",
+    mode: "coding",
+    providerID: "test-provider",
+    modelID: "test-model",
+    path: { cwd: Instance.directory, root: Instance.worktree },
+    cost: 0,
+    tokens: { total: 20, input: 10, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+  })
+  return { userID, assistantID }
+}
+
+afterEach(async () => {
+  await PersistentShellRegistry.disposeAll("wave2-test-cleanup").catch(() => undefined)
+  await resetMemoryDatabase()
+})
+
+describe("Wave 2 Harness Remediation Positive Contracts", () => {
+  test("Wave2-P0-1: background subagents and background processes enqueue reactive SessionInbox wake items and retire them on synchronous consumption", async () => {
+    await using proj = await memoryProject("wave2-p0-1-reactive-wake")
+    await Instance.provide({
+      directory: proj.path,
+      fn: async () => {
+        const parent = await Session.create({ kind: "assistant", title: "Reactive Parent" })
+        const child = await Session.create({ kind: "assistant", parentID: parent.id, title: "Background Worker" })
+        const { assistantID } = await seedPersistedOriginMessages(parent.id)
+
+        // Hold durable prompt owner so enqueueAndWake stages deterministically into next_turn without background network LLM calls.
+        const lease = SessionPromptOwner.acquire({
+          sessionID: parent.id,
+          projectID: Instance.project.id,
+          directory: proj.path,
+        })
+        expect(lease.acquired).toBe(true)
+        if (!lease.acquired) throw new Error("expected acquired lease")
+
+        try {
+          const deferred = Promise.withResolvers<SubagentRunOutcome>()
+          const handle: SubagentRunHandle = {
+            session: child,
+            completion: deferred.promise,
+            cancel: async () => {},
+          }
+          SubagentRuntime.registerManagedRun({
+            parentSessionID: parent.id,
+            handle,
+            agent: "coding",
+            model: { providerID: "test-provider", modelID: "test-model" },
+            readOnly: true,
+            onSettled: (snapshot, meta) => {
+              BackgroundWakeup.notifySubagentSettled({
+                directory: proj.path,
+                parentSessionID: parent.id,
+                originMessageID: assistantID,
+                delegation: { kind: "session-local", profileID: "delegated-read-only", parentAgent: "coding" },
+                snapshot,
+                consumedByParent: meta.consumedByParent,
+                activeWaiters: meta.activeWaiters,
+              })
+            },
+          })
+
+          deferred.resolve({
+            session: child,
+            finalMessageID: Identifier.ascending("message"),
+            handoff: "Completed deep audit of 12 modules.",
+          })
+          await new Promise((resolve) => setTimeout(resolve, 60))
+
+          const afterSubagent = SessionInbox.state(parent.id)
+          expect(afterSubagent.nextTurn.length).toBe(1)
+          expect(afterSubagent.nextTurn[0]?.sourceKind).toBe("subagent")
+          expect(afterSubagent.nextTurn[0]?.author).toBe("subagent")
+          expect(afterSubagent.nextTurn[0]?.editable).toBe(false)
+          expect(afterSubagent.nextTurn[0]?.textPreview).toContain("Completed deep audit of 12 modules.")
+
+          // Retiring when parent synchronously consumes via wait/apply/discard removes the pending wake item.
+          BackgroundWakeup.retirePendingSubagentWake(parent.id, child.id)
+          expect(SessionInbox.state(parent.id).nextTurn.length).toBe(0)
+
+          // Now verify BackgroundProcessRegistry natural exit wakeup + retirement via ProcessTool(output).
+          const bgID = `bg_${Identifier.ascending("part").slice(-8)}`
+          const reg = BackgroundProcessRegistry.register({
+            id: bgID,
+            sessionID: parent.id,
+            pid: 4242,
+            command: "bun test --filter auth",
+            description: "Run auth tests",
+            cwd: proj.path,
+            stop: async () => 0,
+            onExited: (snapshot, meta) => {
+              BackgroundWakeup.notifyBackgroundProcessExited({
+                directory: proj.path,
+                sessionID: parent.id,
+                originMessageID: assistantID,
+                snapshot,
+                consumedByReader: meta.consumedByReader,
+                activeWaiters: meta.activeWaiters,
+                outputTail: meta.outputTail,
+              })
+            },
+          })
+          reg.append("24 pass, 0 fail\n")
+          reg.markExited(0)
+          await new Promise((resolve) => setTimeout(resolve, 60))
+
+          const afterProc = SessionInbox.state(parent.id)
+          expect(afterProc.nextTurn.length).toBe(1)
+          expect(afterProc.nextTurn[0]?.sourceKind).toBe("tool_context")
+          expect(afterProc.nextTurn[0]?.author).toBe("process")
+          expect(afterProc.nextTurn[0]?.editable).toBe(false)
+          expect(afterProc.nextTurn[0]?.textPreview).toContain("24 pass, 0 fail")
+
+          const procTool = await ProcessTool.init()
+          const ctx = await makeToolCtx(parent.id, ["process"], assistantID)
+          const readRes = await procTool.execute({ action: "output", process_id: bgID }, ctx)
+          expect(readRes.output).toContain("status: exited")
+          expect(SessionInbox.state(parent.id).nextTurn.length).toBe(0)
+        } finally {
+          SessionPromptOwner.release(lease.authority)
+        }
+      },
+    })
+  }, 20_000)
+
+  test("Wave2-P0-2: Truncate.output recovery files under Project.worktree remain observation-only and batch-readable inside isolated subagent worktrees while cross-session paths stay read_local", async () => {
+    await using proj = await memoryProject("wave2-p0-2-tool-output-read")
+    await hostGit(["init", "-b", "main"], { cwd: proj.path })
+    await hostGit(["config", "user.email", "test@opencorvus.local"], { cwd: proj.path })
+    await hostGit(["config", "user.name", "OpenCorvus Test"], { cwd: proj.path })
+    await fs.writeFile(path.join(proj.path, "seed.txt"), "seed\n", "utf8")
+    await hostGit(["add", "seed.txt"], { cwd: proj.path })
+    await hostGit(["commit", "-m", "init"], { cwd: proj.path })
+
+    let wtDir = ""
+    try {
+      const wt = await Instance.provide({
+        directory: proj.path,
+        fn: async () => createSubagentWorktree(proj.path),
+      })
+      wtDir = wt.worktreeDir
+
+      // Enter the isolated worktree (where Instance.worktree !== Instance.project.worktree).
+      await Instance.provide({
+        directory: wtDir,
+        fn: async () => {
+          const ownSession = await Session.create({ kind: "assistant", title: "Isolated Worktree Session" })
+          const otherSession = await Session.create({ kind: "assistant", title: "Other Session" })
+          const ctx = await makeToolCtx(ownSession.id, ["read", "search_code", "glob", "list"])
+          const otherCtx = await makeToolCtx(otherSession.id, ["read"])
+
+          const bigLines = Array.from({ length: 2_500 }, (_, idx) => `ROW_${idx + 1}_PAYLOAD_MARKER`).join("\n")
+          const ownTruncated = await Truncate.output(
+            bigLines,
+            {
+              sessionID: ownSession.id,
+              executionAuthority: ctx.executionAuthority!,
+            },
+            ctx.executionSurface,
+          )
+          expect(ownTruncated.truncated).toBe(true)
+          if (!ownTruncated.truncated || !ownTruncated.outputPath) throw new Error("expected persisted outputPath")
+
+          const otherTruncated = await Truncate.output(
+            bigLines,
+            {
+              sessionID: otherSession.id,
+              executionAuthority: otherCtx.executionAuthority!,
+            },
+            otherCtx.executionSurface,
+          )
+          if (!otherTruncated.truncated || !otherTruncated.outputPath) throw new Error("expected other outputPath")
+
+          // Own session tool-output file stays observation-only (descriptor === undefined), zero approval prompt!
+          const ownReadDesc = await permissionDescriptor({
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "read",
+            args: { filePath: ownTruncated.outputPath },
+            sessionID: ownSession.id,
+          })
+          expect(ownReadDesc).toBeUndefined()
+
+          // Cross-session tool-output file is strictly classified as external read_local.
+          const crossSessionDesc = await permissionDescriptor({
+            providerKind: "builtin",
+            providerID: "builtin",
+            toolName: "read",
+            args: { filePath: otherTruncated.outputPath },
+            sessionID: ownSession.id,
+          })
+          expect(crossSessionDesc?.effectClass).toBe("read_local")
+
+          // Both single-file and batch `files` ReadTool succeed on the session's own recovery file from inside the isolated worktree!
+          const readImpl = await ReadTool.init()
+          const singlePage = await readImpl.execute(
+            { filePath: ownTruncated.outputPath, offset: 2495, limit: 10 },
+            ctx,
+          )
+          expect(singlePage.output).toContain("ROW_2500_PAYLOAD_MARKER")
+
+          const batchPage = await readImpl.execute(
+            { files: [{ filePath: ownTruncated.outputPath, offset: 1, limit: 5 }] },
+            ctx,
+          )
+          expect(batchPage.output).toContain("ROW_1_PAYLOAD_MARKER")
+        },
+      })
+    } finally {
+      if (wtDir) {
+        await removeSubagentWorktree(proj.path, wtDir).catch(() => undefined)
+      }
+    }
+  }, 20_000)
+
+  test("Wave2-P1-1: normalizeCodeIntelResult converts 0-based LSP wire ranges and file:// URIs to 1-based workspace-relative coordinates with severity labels", async () => {
+    await using proj = await memoryProject("wave2-p1-1-code-intel")
+    const targetFile = path.join(proj.path, "src", "engine.ts")
+    const targetUri = LspManager.filePathToUri(targetFile)
+
+    const rawWire = {
+      uri: targetUri,
+      diagnostics: [
+        {
+          severity: 1,
+          message: "Type 'string' is not assignable to type 'number'.",
+          range: {
+            start: { line: 0, character: 4 },
+            end: { line: 0, character: 12 },
+          },
+        },
+      ],
+      definitions: [
+        {
+          targetUri,
+          targetRange: {
+            start: { line: 41, character: 0 },
+            end: { line: 49, character: 1 },
+          },
+          targetSelectionRange: {
+            start: { line: 41, character: 16 },
+            end: { line: 41, character: 28 },
+          },
+        },
+      ],
+    }
+
+    const normalized = normalizeCodeIntelResult(rawWire, proj.path) as Record<string, any>
+    expect(normalized.file).toBe("src/engine.ts")
+    expect(normalized.diagnostics[0]).toMatchObject({
+      severity: 1,
+      severityLabel: "error",
+      range: {
+        start: { line: 1, character: 5 },
+        end: { line: 1, character: 13 },
+      },
+    })
+    expect(normalized.definitions[0]).toMatchObject({
+      targetFile: "src/engine.ts",
+      targetRange: {
+        start: { line: 42, character: 1 },
+        end: { line: 50, character: 2 },
+      },
+      targetSelectionRange: {
+        start: { line: 42, character: 17 },
+        end: { line: 42, character: 29 },
+      },
+    })
+  })
+
+  test("Wave2-P1-2: search_code supports fixed_strings/case_insensitive/context_lines/output_mode/pagination, list exposes bin/ and env/ with depth, and glob paginates cleanly", async () => {
+    await using proj = await memoryProject("wave2-p1-2-search-trio")
+    await fs.mkdir(path.join(proj.path, "bin"), { recursive: true })
+    await fs.mkdir(path.join(proj.path, "env", "nested"), { recursive: true })
+    await fs.writeFile(
+      path.join(proj.path, "bin", "cli.ts"),
+      ["const header = 'init'", "const expr = 'foo(bar)[0] + $baz'", "const footer = 'done'"].join("\n"),
+      "utf8",
+    )
+    await fs.writeFile(
+      path.join(proj.path, "env", "nested", "prod.ts"),
+      ["export const MODE = 'PROD'", "export const LITERAL = 'FOO(BAR)[0] + $BAZ'"].join("\n"),
+      "utf8",
+    )
+
+    await Instance.provide({
+      directory: proj.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Search Trio" })
+        const ctx = await makeToolCtx(session.id, ["search_code", "list", "glob"])
+
+        const searchImpl = await SearchCodeTool.init()
+        const fixedInsensitive = await searchImpl.execute(
+          {
+            pattern: "foo(bar)[0] + $baz",
+            fixed_strings: true,
+            case_insensitive: true,
+            context_lines: 1,
+          },
+          ctx,
+        )
+        expect(fixedInsensitive.metadata.matches).toBe(2)
+        expect(fixedInsensitive.output).toContain("Line 1: const header = 'init'")
+        expect(fixedInsensitive.output).toContain("Line 2: const expr = 'foo(bar)[0] + $baz'")
+
+        const countRes = await searchImpl.execute(
+          {
+            pattern: "foo(bar)[0] + $baz",
+            fixed_strings: true,
+            case_insensitive: true,
+            output_mode: "count",
+          },
+          ctx,
+        )
+        expect(countRes.output).toContain("Found 2 matches across 2 files")
+
+        const page2 = await searchImpl.execute(
+          {
+            pattern: "foo(bar)[0] + $baz",
+            fixed_strings: true,
+            case_insensitive: true,
+            output_mode: "files_with_matches",
+            limit: 1,
+            offset: 1,
+          },
+          ctx,
+        )
+        expect(page2.metadata.files).toBe(2)
+        expect(page2.metadata.truncated).toBe(false)
+
+        const listImpl = await ListTool.init()
+        const listed = await listImpl.execute({ depth: 2 }, ctx)
+        expect(listed.output).toContain("bin/")
+        expect(listed.output).toContain("cli.ts")
+        expect(listed.output).toContain("env/")
+        expect(listed.output).toContain("nested/ (1 file)")
+
+        const globImpl = await GlobTool.init()
+        const globPage1 = await globImpl.execute({ pattern: "**/*.ts", limit: 1, offset: 0 }, ctx)
+        expect(globPage1.metadata.count).toBe(1)
+        expect(globPage1.metadata.truncated).toBe(true)
+        expect(globPage1.output).toContain("Pass offset=1 for the next page.")
+
+        const globPage2 = await globImpl.execute({ pattern: "**/*.ts", limit: 1, offset: 1 }, ctx)
+        expect(globPage2.metadata.count).toBe(1)
+        expect(globPage2.metadata.truncated).toBe(false)
+      },
+    })
+  }, 20_000)
+
+  test("Wave2-P1-3: executeCollectedToolCalls preempts remaining serialized waves when a mid-batch next_step steer arrives without running beforeExecute on skipped waves", async () => {
+    const controller = new AbortController()
+    const monitor = createToolExecutionBatchMonitor({ idleMs: 5_000, signal: controller.signal })
+    let steerArrived = false
+    const executedIDs: string[] = []
+    const preflightIDs: string[] = []
+
+    try {
+      const mutatingTool = bindToolExecutionMode(
+        tool({
+          inputSchema: z.object({ step: z.string() }),
+          execute: async ({ step }) => {
+            executedIDs.push(step)
+            if (step === "first") {
+              steerArrived = true
+            }
+            return `ran:${step}`
+          },
+        }),
+        "serialized",
+      )
+
+      const result = await executeCollectedToolCalls({
+        calls: [
+          { toolCallId: "c1", toolName: "run_mut", input: { step: "first" } },
+          { toolCallId: "c2", toolName: "run_mut", input: { step: "second" } },
+          { toolCallId: "c3", toolName: "run_mut", input: { step: "third" } },
+        ],
+        tools: { run_mut: mutatingTool },
+        messages: [],
+        monitor,
+        externalAbort: controller.signal,
+        shouldPreemptRemainingWaves: () => steerArrived,
+        beforeExecute: (call) => {
+          preflightIDs.push(call.toolCallId)
+        },
+        onCompleted: () => {},
+        onError: () => {},
+      })
+
+      expect(result.preempted).toBe(true)
+      expect(executedIDs).toEqual(["first"])
+      expect(preflightIDs).toEqual(["c1"])
+      expect(result.outcomes).toHaveLength(3)
+      expect(result.outcomes[0]).toMatchObject({ status: "completed", toolCallId: "c1", output: "ran:first" })
+      expect(result.outcomes[1]?.status).toBe("error")
+      expect(result.outcomes[2]?.status).toBe("error")
+      if (result.outcomes[1]?.status === "error") {
+        expect(result.outcomes[1].error).toBeInstanceOf(ToolWavePreemptedError)
+      }
+    } finally {
+      monitor.dispose()
+    }
+  })
+
+  test("Wave2-P2-1: RepeatCallGuard catches failing loops with dynamic timestamps/durations and preserves active turn history across >120s approval pauses", () => {
+    const run = SessionProcessor.createToolLoopState("ses_repeat_test")
+    const userMsgID = "msg_active_turn_1"
+    let clock = 1_700_000_000_000
+    const actions: string[] = []
+    const advisories: Array<string | undefined> = []
+
+    for (let attempt = 1; attempt <= 7; attempt++) {
+      // Simulate a 180-second human approval or reasoning gap between attempt 3 and 4 inside the SAME user turn!
+      clock += attempt === 4 ? 180_000 : 1_000
+      const decision = SessionProcessor.TestHooks.evaluateRepeatedToolCall(
+        run,
+        "bash",
+        { command: "bun test test/flaky.test.ts" },
+        clock,
+        `step_${attempt}`,
+        undefined,
+        userMsgID,
+      )
+      actions.push(decision.action)
+      const dynamicOutput = `[2026-12-14T10:00:0${attempt}.12${attempt}Z] FAIL test/flaky.test.ts — Finished in ${130 + attempt * 7}ms`
+      const advisory = decision.recordCompletion?.(
+        {
+          title: "Run test",
+          output: dynamicOutput,
+          metadata: { exit: 1 },
+        },
+        clock + 200,
+      )
+      advisories.push(advisory)
+    }
+
+    expect(actions).toEqual([
+      "allow",
+      "allow",
+      "allow",
+      "advisory_allow",
+      "advisory_allow",
+      "advisory_allow",
+      "hard_break",
+    ])
+    expect(typeof advisories[3]).toBe("string")
+    expect(typeof advisories[4]).toBe("string")
+    expect(typeof advisories[5]).toBe("string")
+  })
+
+  test("Wave2-P2-2: SessionRuntimeContext.ephemeralHandlesUpdate reconciles cold-restart lost handles and unmentioned post-compaction live handles idempotently", () => {
+    const sessionID = Identifier.descending("session")
+    const userMsgID = Identifier.ascending("message")
+    const assistantMsgID = Identifier.ascending("message")
+
+    const historyWithPriorHandles: any[] = [
+      {
+        info: {
+          id: userMsgID,
+          sessionID,
+          role: "user",
+          author: "user",
+          time: { created: 1000 },
+          agent: "coding",
+        },
+        parts: [{ id: Identifier.ascending("part"), sessionID, messageID: userMsgID, type: "text", text: "Start dev" }],
+      },
+      {
+        info: {
+          id: assistantMsgID,
+          parentID: userMsgID,
+          sessionID,
+          role: "assistant",
+          author: "assistant",
+          time: { created: 1010, completed: 1020 },
+          agent: "coding",
+        },
+        parts: [
+          {
+            id: Identifier.ascending("part"),
+            sessionID,
+            messageID: assistantMsgID,
+            type: "tool",
+            tool: "bash",
+            callID: "call_bg_1",
+            state: {
+              status: "completed",
+              input: { command: "bun run watch", background: true },
+              output: "Started background process",
+              title: "Watch",
+              metadata: { background: true, process_id: "bg_cold_lost", shell_id: null },
+              time: { start: 1011, end: 1015 },
+            },
+          },
+          {
+            id: Identifier.ascending("part"),
+            sessionID,
+            messageID: assistantMsgID,
+            type: "tool",
+            tool: "bash",
+            callID: "call_sh_1",
+            state: {
+              status: "completed",
+              input: { command: "cd packages/opencorvus", shell_id: "devshell" },
+              output: "ok",
+              title: "cd",
+              metadata: { background: false, process_id: null, shell_id: "devshell" },
+              time: { start: 1016, end: 1019 },
+            },
+          },
+        ],
+      },
+    ]
+
+    // Simulate cold restart: live registries are empty while history references bg_cold_lost and shell:devshell.
+    const coldRestartNotice = SessionRuntimeContext.ephemeralHandlesUpdate({
+      messages: historyWithPriorHandles,
+      liveProcesses: [],
+      liveShells: [],
+      liveSubagents: [],
+    })
+    expect(coldRestartNotice).toBeDefined()
+    expect(coldRestartNotice!.text).toContain("bg_cold_lost")
+    expect(coldRestartNotice!.text).toContain("shell:devshell")
+
+    // Once that exact snapshot part is attached to history, a subsequent turn produces undefined (zero duplicate churn).
+    const nextUserID = Identifier.ascending("message")
+    const withDeliveredPart = [
+      ...historyWithPriorHandles,
+      {
+        info: { id: nextUserID, sessionID, role: "user", author: "user", time: { created: 2000 }, agent: "coding" },
+        parts: [
+          SessionRuntimeContext.buildEphemeralHandlesContextPart({
+            sessionID,
+            messageID: nextUserID,
+            snapshot: coldRestartNotice!.snapshot,
+            text: coldRestartNotice!.text,
+          }),
+        ],
+      },
+    ]
+    const deduplicated = SessionRuntimeContext.ephemeralHandlesUpdate({
+      messages: withDeliveredPart as any,
+      liveProcesses: [],
+      liveShells: [],
+      liveSubagents: [],
+    })
+    expect(deduplicated).toBeUndefined()
+
+    // Simulate post-compaction summary that omitted an active live background process ID.
+    const summaryID = Identifier.ascending("message")
+    const postCompactionMessages: any[] = [
+      {
+        info: {
+          id: summaryID,
+          parentID: userMsgID,
+          sessionID,
+          role: "assistant",
+          author: "compaction",
+          summary: true,
+          time: { created: 3000, completed: 3010 },
+          agent: "compaction",
+        },
+        parts: [
+          {
+            id: Identifier.ascending("part"),
+            sessionID,
+            messageID: summaryID,
+            type: "text",
+            text: "Summary: tests are running in the background.",
+          },
+        ],
+      },
+    ]
+    const postCompactionNotice = SessionRuntimeContext.ephemeralHandlesUpdate({
+      messages: postCompactionMessages,
+      liveProcesses: [{ id: "bg_still_alive", status: "running", command: "cargo test" }],
+      liveShells: [],
+      liveSubagents: [],
+    })
+    expect(postCompactionNotice).toBeDefined()
+    expect(postCompactionNotice!.text).toContain("process_id=bg_still_alive")
+  })
+})

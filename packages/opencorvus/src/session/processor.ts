@@ -47,6 +47,7 @@ import {
   executeCollectedToolCalls,
   projectWireToolsForStream,
   startSpeculativeToolExecution,
+  ToolWavePreemptedError,
   type CollectedToolCall,
   type SpeculativeToolExecution,
   type ToolExecutionBatchMonitor,
@@ -69,6 +70,7 @@ import { createLLMStreamObservation, llmStreamEventType } from "@/util/llm-strea
 import { observePendingToolInputStructure } from "@/util/pending-tool-input-observation"
 import { type RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { REPEAT_CALL_GUARD_METADATA_KEY, type RepeatCallGuardTelemetry } from "./event-log"
+import { SessionInbox } from "./inbox"
 import { InstructionPrompt } from "./instruction"
 import { SessionRuntimeContext } from "./runtime-context"
 import { requiresSettledSiblings, toolExecutionModeOf, toolRepeatCallPolicyOf } from "@/tool/execution-mode"
@@ -154,7 +156,13 @@ export namespace SessionProcessor {
     }
   }
 
-  type CallRecord = { signature: string; at: number; stepKey?: string; resultKey?: string | null }
+  type CallRecord = {
+    signature: string
+    at: number
+    stepKey?: string
+    inputMessageID?: string
+    resultKey?: string | null
+  }
 
   /** Owned by one active loop, shared across its streamed processor steps. */
   export type ToolLoopState = {
@@ -217,8 +225,12 @@ export namespace SessionProcessor {
   ): RepeatedToolCallObservation & { sameStepCount: number; record: CallRecord; previousCycleRecord?: CallRecord } {
     const signature = computeRepeatCallSignature(inputMessageID, toolName, input, progressKey)
     const entries = run.calls
-    if (entries.length && now - entries.at(-1)!.at > REPEATED_CALL_RUN_IDLE_MS) entries.length = 0
-    const record: CallRecord = { signature, at: now, stepKey }
+    const lastEntry = entries.at(-1)
+    const sameActiveUserTurn = inputMessageID !== undefined && lastEntry?.inputMessageID === inputMessageID
+    if (lastEntry && !sameActiveUserTurn && now - lastEntry.at > REPEATED_CALL_RUN_IDLE_MS) {
+      entries.length = 0
+    }
+    const record: CallRecord = { signature, at: now, stepKey, inputMessageID }
     entries.push(record)
     if (entries.length > REPEATED_CALL_HISTORY_LIMIT) {
       entries.splice(0, entries.length - REPEATED_CALL_HISTORY_LIMIT)
@@ -251,7 +263,9 @@ export namespace SessionProcessor {
   ): boolean {
     const entries = run.calls
     if (entries.length === 0) return false
-    if (now - entries.at(-1)!.at > REPEATED_CALL_RUN_IDLE_MS) return false
+    const lastEntry = entries.at(-1)!
+    const sameActiveUserTurn = inputMessageID !== undefined && lastEntry.inputMessageID === inputMessageID
+    if (!sameActiveUserTurn && now - lastEntry.at > REPEATED_CALL_RUN_IDLE_MS) return false
     const {
       softThreshold,
       threshold: hardThreshold,
@@ -310,11 +324,35 @@ export namespace SessionProcessor {
     return text ? `${text}\n\n${block}` : block
   }
 
+  function normalizeRepeatComparisonText(raw: string): string {
+    return raw
+      .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b/g, "<iso-ts>")
+      .replace(/\b\d+(?:\.\d+)?\s*(?:ms|µs|ns)\b/gi, "<dur>")
+      .replace(/\b(?:in|elapsed:?|time:?|duration:?|took)\s+\d+(?:\.\d+)?\s*s(?:ec(?:ond)?s?)?\b/gi, "<dur-s>")
+      .replace(/\b0x[0-9a-fA-F]{8,16}\b/g, "<ptr>")
+  }
+
+  function resultOutcomeStatusTag(result: ReturnType<typeof normalizeToolResult>): string {
+    const meta = result.metadata
+    if (meta && typeof meta === "object" && !Array.isArray(meta)) {
+      const rec = meta as Record<string, unknown>
+      if (typeof rec.exit === "number") return `exit:${rec.exit}`
+      const mcp = rec.mcp_tool_result as { is_error?: unknown } | undefined
+      if (mcp?.is_error === true || rec.is_error === true) return "error:true"
+    }
+    return "ok"
+  }
+
   function failureComparisonKey(error: unknown): string {
-    // Compare the full diagnostic before adding call-specific IDs and reminders.
-    if (error instanceof NamedError) return safeStringify([error.name, error.message, error.toObject().data])
-    if (error instanceof Error) return safeStringify([error.name, error.message])
-    return safeStringify(error)
+    // Compare the full diagnostic (with volatile wall-clock/duration noise normalized)
+    // before adding call-specific IDs and reminders.
+    if (error instanceof NamedError) {
+      return normalizeRepeatComparisonText(safeStringify([error.name, error.message, error.toObject().data]))
+    }
+    if (error instanceof Error) {
+      return normalizeRepeatComparisonText(safeStringify([error.name, error.message]))
+    }
+    return normalizeRepeatComparisonText(safeStringify(error))
   }
 
   function repeatMetadata(decision: RepeatedToolCallDecision, action: RepeatCallGuardTelemetry["action"]) {
@@ -437,7 +475,9 @@ export namespace SessionProcessor {
           const text = comparisonOutput(result)
           record.resultKey = text === undefined ? null : sha256Text("repeat-call-output", text)
         } else if (allowDefaultOutputDiff) {
-          record.resultKey = sha256Text("repeat-call-output", result.output)
+          const statusTag = resultOutcomeStatusTag(result)
+          const normalizedText = normalizeRepeatComparisonText(result.output)
+          record.resultKey = sha256Text("repeat-call-output", `${statusTag}\n${normalizedText}`)
         }
         return resolveAdvisoryIfUnchanged()
       },
@@ -1396,7 +1436,9 @@ export namespace SessionProcessor {
                       ? "repeated-tool-call-warning"
                       : errorInput.error instanceof RepeatedToolCallHardBreakerError
                         ? "repeated-tool-call-hard-break"
-                        : errorInput.classification
+                        : errorInput.error instanceof ToolWavePreemptedError
+                          ? "tool-wave-preempted"
+                          : errorInput.classification
                   const cause = toolFailureCauseFromUnknown({
                     error: errorInput.error,
                     originSite: "session.processor.tool-error",
@@ -2259,6 +2301,7 @@ export namespace SessionProcessor {
                   monitor: batchMonitor,
                   externalAbort: input.abort,
                   speculativeExecutions: speculativeStepExecutions,
+                  shouldPreemptRemainingWaves: () => SessionInbox.hasPendingNextStep(input.sessionID),
                   beforeExecute: async (call, definition) => {
                     const doomLoop = evaluateRepeatedToolCall(
                       toolLoop,
@@ -2705,5 +2748,10 @@ export namespace SessionProcessor {
       },
     }
     return result
+  }
+
+  export const TestHooks = {
+    evaluateRepeatedToolCall,
+    normalizeRepeatComparisonText,
   }
 }

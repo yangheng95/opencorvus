@@ -1,6 +1,7 @@
 import path from "node:path"
 import z from "zod"
 import { Tool } from "./tool"
+import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry, type BackgroundProcessSnapshot } from "@/shell/background-registry"
 import { PersistentShellRegistry, type PersistentShellSnapshot } from "@/shell/persistent-shell"
 import { redactInlinePayloads } from "@/util/inline-base64"
@@ -196,6 +197,9 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       }
       const { output, ...metadata } = result
       const { snapshot } = metadata
+      if (snapshot.status !== "running") {
+        BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, snapshot.id)
+      }
       const elapsedMs = Math.max(0, (snapshot.endedAt ?? Date.now()) - snapshot.startedAt)
       const input = params.action === "input"
       const header = [
@@ -231,6 +235,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       if (!shellID || !(await PersistentShellRegistry.reset(ctx.sessionID, shellID))) {
         throw new Error(`Persistent shell '${shellID || params.process_id}' was not found in session ${ctx.sessionID}.`)
       }
+      BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, `shell:${shellID}`)
       return {
         title: `Stopped shell:${shellID}`,
         output: `Stopped persistent shell shell:${shellID}.`,
@@ -246,6 +251,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
     })
     if (!stopped) {
       if (typeof params.process_id === "string" && (await PersistentShellRegistry.reset(ctx.sessionID, params.process_id))) {
+        BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, `shell:${params.process_id}`)
         return {
           title: `Stopped shell:${params.process_id}`,
           output: `Stopped persistent shell shell:${params.process_id}.`,
@@ -257,6 +263,7 @@ export const ProcessTool = Tool.define<typeof ProcessParams, ProcessToolMetadata
       throw new Error(`Background process '${params.process_id}' was not found in session ${ctx.sessionID}.`)
     }
     const { snapshot } = stopped
+    BackgroundWakeup.retirePendingProcessWake(ctx.sessionID, snapshot.id)
     const exited = snapshot.status === "exited"
     const action = exited ? `Background process ${snapshot.id} already exited` : `Stopped background process ${snapshot.id}`
     const safeTail = stopped.output ? redactInlinePayloads(stopped.output) : ""

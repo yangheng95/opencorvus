@@ -39,6 +39,17 @@ export interface PersistentShellSnapshot {
   readonly lastExitCode?: number | null
 }
 
+export interface PersistentShellBackgroundSettledEvent {
+  readonly sessionID: string
+  readonly shellID: string
+  readonly command: string
+  readonly commandCount: number
+  readonly exitCode: number | null
+  readonly cwd: string
+  readonly activeWaiters: number
+  readonly outputTail: string
+}
+
 export interface PersistentShellExecuteResult {
   readonly stdout: string
   readonly stderr: string
@@ -627,6 +638,7 @@ function startFrameOnEntry(
     background?: boolean
     abort: AbortSignal
     onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
+    onBackgroundSettled?: (event: PersistentShellBackgroundSettledEvent) => void
   },
 ): { immediate: Promise<PersistentShellExecuteResult>; frameDone: Promise<void> } {
   if (entry.closed || !entry.supervisor.stdin || !entry.supervisor.stdin.writable) {
@@ -816,8 +828,35 @@ function startFrameOnEntry(
             entry.cwd = parsedPwd
             armIdleLease(s, entry)
           }
+          const activeWaiters = entry.waiters.size
           notifyShellWaiters(entry)
-          if (callerReturned) return
+          if (callerReturned) {
+            if (!outcome.destroyReason && !aborted && !timedOut && input.onBackgroundSettled) {
+              const tailStart = Math.max(0, entry.retainedChars - 1600)
+              const adjustedStart = splitsSurrogatePairAtShellRing(entry, tailStart)
+                ? Math.max(0, tailStart - 1)
+                : tailStart
+              const outputTail = sliceShellRingBuffer(entry, adjustedStart, entry.retainedChars)
+              const settledEvent: PersistentShellBackgroundSettledEvent = {
+                sessionID: entry.sessionID,
+                shellID: entry.shellID,
+                command: input.command,
+                commandCount: entry.commandCount,
+                exitCode: parsedExitCode,
+                cwd: entry.cwd,
+                activeWaiters,
+                outputTail,
+              }
+              queueMicrotask(() => {
+                try {
+                  input.onBackgroundSettled?.(settledEvent)
+                } catch {
+                  // Never allow background completion observer failures to disrupt shell lifecycle.
+                }
+              })
+            }
+            return
+          }
           callerReturned = true
           if (outcome.error) {
             reject(outcome.error)
@@ -998,6 +1037,7 @@ async function execute(input: {
   abort: AbortSignal
   spawnInput: PersistentShellSpawnInput
   onOutput?: (stream: "stdout" | "stderr", chunk: string) => void
+  onBackgroundSettled?: (event: PersistentShellBackgroundSettledEvent) => void
 }): Promise<PersistentShellExecuteResult> {
   if (!isPersistentShellSupported(input.spawnInput.shell)) {
     throw new Error(
@@ -1039,6 +1079,7 @@ async function execute(input: {
         background: input.background,
         abort: input.abort,
         onOutput: input.onOutput,
+        onBackgroundSettled: input.onBackgroundSettled,
       })
       started = true
       frame.immediate.then(resolve, reject)

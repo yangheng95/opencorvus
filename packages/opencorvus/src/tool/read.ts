@@ -2,6 +2,7 @@ import z from "zod"
 import { baseMediaType } from "@opencorvus-ai/util/mime"
 import { ReadToolResultFacts, attachmentDownloadUrl } from "@opencorvus-ai/transport-protocol"
 import * as path from "path"
+import * as nativeFs from "node:fs/promises"
 import { realpath } from "node:fs/promises"
 import { Tool } from "./tool"
 import { FileTime } from "../file/time"
@@ -9,7 +10,7 @@ import { createContentRevisionHasher } from "../file/content-revision"
 import { File } from "../file"
 import DESCRIPTION from "./read.txt"
 import { Instance } from "../project/instance"
-import { assertExternalDirectory } from "./external-directory"
+import { assertExternalDirectory, isSessionOwnedToolOutputTarget } from "./external-directory"
 import type { Message } from "../session/message"
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
@@ -69,7 +70,8 @@ async function readObservedTextPage(input: {
   mime?: string
 }): Promise<{ page: TextFilePage; recordFileTime: () => string }> {
   const authority = Tool.requireExecutionAuthority(input.ctx)
-  if (authority.kind !== "task") {
+  const ownedToolOutput = authority.kind === "task" && (await isSessionOwnedToolOutputTarget(input.ctx, input.filepath))
+  if (authority.kind !== "task" || ownedToolOutput) {
     const hasher = createContentRevisionHasher(FileTime.revisionKey(input.filepath))
     const page = await readTextFilePage(input.filepath, {
       offset: input.offset,
@@ -190,17 +192,21 @@ async function resolveThroughAncestorRealpath(target: string): Promise<string> {
   }
 }
 
-async function assertBatchWorkspaceContained(filepath: string): Promise<void> {
+async function assertBatchWorkspaceContained(ctx: Tool.Context, filepath: string): Promise<void> {
   const [canonicalDir, canonicalWorktree, canonicalTarget] = await Promise.all([
     resolveThroughAncestorRealpath(Instance.directory),
     resolveThroughAncestorRealpath(Instance.worktree),
     resolveThroughAncestorRealpath(filepath),
   ])
-  if (!Filesystem.contains(canonicalDir, canonicalTarget) && !Filesystem.contains(canonicalWorktree, canonicalTarget)) {
-    throw new Error(
-      `Batch 'files' read is restricted to paths within the current project workspace (${filepath}). Use single 'filePath' to request an external read through permission authorization.`,
-    )
+  if (Filesystem.contains(canonicalDir, canonicalTarget) || Filesystem.contains(canonicalWorktree, canonicalTarget)) {
+    return
   }
+  if (await isSessionOwnedToolOutputTarget(ctx, filepath)) {
+    return
+  }
+  throw new Error(
+    `Batch 'files' read is restricted to paths within the current project workspace (${filepath}). Use single 'filePath' to request an external read through permission authorization.`,
+  )
 }
 
 // A blob is shared by byte identity. The name for a particular read belongs
@@ -336,9 +342,12 @@ export const ReadTool = Tool.define("read", {
         } else if (!path.isAbsolute(filepath)) {
           filepath = path.resolve(Instance.directory, filepath)
         }
-        await assertBatchWorkspaceContained(filepath)
+        await assertBatchWorkspaceContained(ctx, filepath)
         await assertExternalDirectory(ctx, filepath)
-        const stat = await taskFileStatOrMissing(() => fsAdapter.stat(filepath))
+        const entryFiles = (await isSessionOwnedToolOutputTarget(ctx, filepath))
+          ? (nativeFs as unknown as ReturnType<typeof executionFiles>)
+          : fsAdapter
+        const stat = await taskFileStatOrMissing(() => entryFiles.stat(filepath))
         if (!stat) {
           throw new File.EntryNotFoundError({
             path: filepath,
@@ -354,7 +363,7 @@ export const ReadTool = Tool.define("read", {
         if (stat.isDirectory()) {
           if (entry.column !== undefined) throw new Error(`Column is only available for text files: ${filepath}`)
           const { output: block, sliced, total, truncated } = await readDirectoryPage(
-            fsAdapter, filepath, entry.offset ?? 1, effectiveLimit,
+            entryFiles, filepath, entry.offset ?? 1, effectiveLimit,
           )
           if (truncated) anyTruncated = true
           totalReadLines += sliced.length
@@ -371,7 +380,7 @@ export const ReadTool = Tool.define("read", {
           ? (original.filename ?? AttachmentStore.displayFilename(original))
           : path.relative(Instance.worktree, filepath)
         const snapshot = await readSnapshot(ctx, {
-          files: fsAdapter, filepath, size: stat.size, original, column: entry.column,
+          files: entryFiles, filepath, size: stat.size, original, column: entry.column,
         })
         if (snapshot) {
           snapshots.push({ index: idx, ...(snapshot.facts ?? { source: snapshot.source }) })
@@ -388,7 +397,7 @@ export const ReadTool = Tool.define("read", {
         }
         const { page, recordFileTime } = await readObservedTextPage({
           ctx,
-          files: fsAdapter,
+          files: entryFiles,
           filepath,
           offset: entry.offset,
           column: entry.column,
@@ -451,7 +460,8 @@ export const ReadTool = Tool.define("read", {
     }
     let title = path.relative(Instance.worktree, filepath)
 
-    const files = executionFiles(ctx)
+    const ownedToolOutput = await isSessionOwnedToolOutputTarget(ctx, filepath)
+    const files = ownedToolOutput ? (nativeFs as unknown as ReturnType<typeof executionFiles>) : executionFiles(ctx)
     await assertExternalDirectory(ctx, filepath)
     const stat = await taskFileStatOrMissing(() => files.stat(filepath))
 

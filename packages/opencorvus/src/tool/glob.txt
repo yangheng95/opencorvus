@@ -1,1 +1,1 @@
-Fast ignore-aware file pattern matching sorted by mtime. Pass single `pattern` (e.g. `"src/**/*.ts"`) or batch `patterns` (up to 16 patterns in one traversal).
+Fast ignore-aware file pattern matching sorted by mtime. Pass single `pattern` (e.g. `"src/**/*.ts"`) or batch `patterns` (up to 16 patterns in one traversal); supports `limit` and `offset` pagination.

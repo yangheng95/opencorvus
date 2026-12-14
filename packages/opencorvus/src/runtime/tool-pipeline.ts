@@ -44,6 +44,15 @@ export type ToolBatchCallOutcome =
       error: unknown
     }
 
+export class ToolWavePreemptedError extends Error {
+  constructor(
+    message = "Skipped before execution because a new user steering message arrived; review the user's updated instructions before deciding whether this tool call is still needed.",
+  ) {
+    super(message)
+    this.name = "ToolWavePreemptedError"
+  }
+}
+
 export interface ToolExecutionBatchMonitor {
   readonly signal: AbortSignal
   readonly monitor: StreamActivityMonitor
@@ -182,6 +191,13 @@ export async function executeCollectedToolCalls(input: {
   externalAbort: AbortSignal
   /** Optional Phase-1 speculative read-only executions keyed by `toolCallId`. */
   speculativeExecutions?: Map<string, SpeculativeToolExecution>
+  /**
+   * Optional inter-wave preemption predicate (e.g. mid-turn user `next_step` steer).
+   * Evaluated after at least one wave has completed; when `true`, remaining unstarted
+   * waves are cancelled cleanly with `ToolWavePreemptedError` outcomes without
+   * running `beforeExecute` or mutating workspace state.
+   */
+  shouldPreemptRemainingWaves?: () => Promise<boolean> | boolean
   beforeExecute?: (
     call: CollectedToolCall,
     tool: Tool,
@@ -196,20 +212,28 @@ export async function executeCollectedToolCalls(input: {
 }): Promise<{
   outcomes: ToolBatchCallOutcome[]
   fatalError?: unknown
+  preempted?: boolean
 }> {
   // Preflight can settle later calls before any earlier execution starts.
   // Record each receipt at its original position, independent of settlement order.
   const outcomes: Array<ToolBatchCallOutcome | undefined> = []
   let fatalError: unknown
+  let preempted = false
+
+  type PlannedCall = {
+    index: number
+    call: CollectedToolCall
+    definition?: Tool
+    execute?: NonNullable<Tool["execute"]>
+    mode: ReturnType<typeof toolExecutionModeOf>
+    afterSiblings: boolean
+  }
 
   type AdmittedCall = {
     index: number
     call: CollectedToolCall
     execute: NonNullable<Tool["execute"]>
-    mode: ReturnType<typeof toolExecutionModeOf>
   }
-  const admitted: AdmittedCall[] = []
-  const afterSiblings: AdmittedCall[] = []
 
   async function recordFailure(index: number, call: CollectedToolCall, error: unknown, fatal = false) {
     const verdict = await input.onError(call, error)
@@ -231,54 +255,105 @@ export async function executeCollectedToolCalls(input: {
   }
 
   try {
-    // Run deterministic pre-execution checks (doom-loop classification, lazy pre-mutation snapshot)
-    // in exact provider emission order before launching the coordinated concurrent batch.
+    // Partition calls into ordered execution waves directly from tool execution
+    // mode first, so inter-wave steering preemption can skip remaining waves
+    // BEFORE running `beforeExecute` (avoiding premature snapshots or repeat-guard entries).
+    const ordinaryOrSerialized: PlannedCall[] = []
+    const afterSiblings: PlannedCall[] = []
     for (const [index, call] of input.calls.entries()) {
-      if (fatalError !== undefined) break
-      if (input.monitor.timedOut() || input.externalAbort.aborted) {
-        fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
-        break
-      }
       const definition = Object.prototype.hasOwnProperty.call(input.tools, call.toolName)
         ? input.tools[call.toolName]
         : undefined
       const execute = definition?.execute
-      if (!definition || !execute) {
-        discardSpeculative(call.toolCallId)
-        await recordFailure(
-          index,
-          call,
-          new Error(`Tool "${call.toolName}" is not available in the current execution surface.`),
-        )
-        continue
+      const isAfterSiblings = Boolean(definition && execute && requiresSettledSiblings(definition))
+      const mode = definition && execute ? toolExecutionModeOf(definition as object, call.input) : "serialized"
+      const planned: PlannedCall = {
+        index,
+        call,
+        definition,
+        execute,
+        mode,
+        afterSiblings: isAfterSiblings,
       }
+      if (isAfterSiblings) {
+        afterSiblings.push(planned)
+      } else {
+        ordinaryOrSerialized.push(planned)
+      }
+    }
 
-      if (input.beforeExecute) {
-        let verdict: Awaited<ReturnType<typeof input.beforeExecute>>
-        try {
-          verdict = await input.beforeExecute(call, definition)
-        } catch (error) {
-          discardSpeculative(call.toolCallId)
-          if (input.monitor.timedOut() || input.externalAbort.aborted) {
-            fatalError = input.monitor.signal.reason ?? input.externalAbort.reason ?? error
-            break
-          }
-          await recordFailure(index, call, error)
-          continue
+    const plannedWaves: PlannedCall[][] = []
+    for (const entry of ordinaryOrSerialized) {
+      if (entry.definition && entry.execute && entry.mode === "ordinary") {
+        const currentWave = plannedWaves.at(-1)
+        if (
+          currentWave &&
+          currentWave[0]!.definition &&
+          currentWave[0]!.execute &&
+          currentWave[0]!.mode === "ordinary"
+        ) {
+          currentWave.push(entry)
+        } else {
+          plannedWaves.push([entry])
         }
-        // A receipt write failure belongs to the batch, not to preflight.
-        if (verdict?.error !== undefined) {
-          discardSpeculative(call.toolCallId)
-          await recordFailure(index, call, verdict.error, verdict.fatal)
-          continue
-        }
+      } else {
+        plannedWaves.push([entry])
       }
-      const group = requiresSettledSiblings(definition) ? afterSiblings : admitted
-      group.push({ index, call, execute, mode: toolExecutionModeOf(definition as object, call.input) })
+    }
+    for (const tail of afterSiblings) {
+      plannedWaves.push([tail])
+    }
+
+    async function admitWave(wave: PlannedCall[]): Promise<AdmittedCall[]> {
+      const admitted: AdmittedCall[] = []
+      for (const item of wave) {
+        if (fatalError !== undefined) {
+          discardSpeculative(item.call.toolCallId)
+          break
+        }
+        if (input.monitor.timedOut() || input.externalAbort.aborted) {
+          discardSpeculative(item.call.toolCallId)
+          fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
+          break
+        }
+        if (!item.definition || !item.execute) {
+          discardSpeculative(item.call.toolCallId)
+          await recordFailure(
+            item.index,
+            item.call,
+            new Error(`Tool "${item.call.toolName}" is not available in the current execution surface.`),
+          )
+          continue
+        }
+        if (input.beforeExecute) {
+          let verdict: Awaited<ReturnType<typeof input.beforeExecute>>
+          try {
+            verdict = await input.beforeExecute(item.call, item.definition)
+          } catch (error) {
+            discardSpeculative(item.call.toolCallId)
+            if (input.monitor.timedOut() || input.externalAbort.aborted) {
+              fatalError = input.monitor.signal.reason ?? input.externalAbort.reason ?? error
+              break
+            }
+            await recordFailure(item.index, item.call, error)
+            continue
+          }
+          if (verdict?.error !== undefined) {
+            discardSpeculative(item.call.toolCallId)
+            await recordFailure(item.index, item.call, verdict.error, verdict.fatal)
+            continue
+          }
+        }
+        admitted.push({ index: item.index, call: item.call, execute: item.execute })
+      }
+      return admitted
     }
 
     async function settle(group: AdmittedCall[]) {
-      if (group.length === 0 || fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) return
+      if (group.length === 0 || fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) {
+        for (const item of group) discardSpeculative(item.call.toolCallId)
+        return
+      }
       const settled = await Promise.allSettled(
         group.map(async ({ index, call, execute }) => {
           const finishCall = input.monitor.beginCall(call.toolCallId)
@@ -305,10 +380,6 @@ export async function executeCollectedToolCalls(input: {
               })
               output = await resolveToolExecutionOutput(raw, input.monitor.signal, () => input.monitor.observe())
             }
-            // A dispatched tool can return an actual receipt while stopping
-            // (including the prefix of a partially executed action batch).
-            // Persist that result. Cancellation still stops subsequent waves
-            // and terminates the turn after the running calls have settled.
             const persisted = await input.onCompleted(call, output)
             outcomes[index] = {
               status: "completed",
@@ -329,43 +400,41 @@ export async function executeCollectedToolCalls(input: {
           }
         }),
       )
-      // The caller disposes the shared monitor and converges open parts on exit.
-      // Keep it alive until every launched call releases its own activity hold.
-      const failures = settled.flatMap((result) => result.status === "rejected" ? [result.reason] : [])
+      const failures = settled.flatMap((result) => (result.status === "rejected" ? [result.reason] : []))
       if (failures.length === 1) throw failures[0]
       if (failures.length > 1) throw new AggregateError(failures, "Failed to settle tool calls")
     }
 
-    // Partition admitted calls into explicit ordered execution waves directly
-    // from tool execution mode: contiguous `ordinary` calls execute in parallel
-    // while `serialized` and `turn_control_exclusive` calls execute strictly
-    // one-by-one without relying solely on upstream WeakMap lock wrappers.
-    const waves: AdmittedCall[][] = []
-    for (const entry of admitted) {
-      if (entry.mode === "ordinary") {
-        const currentWave = waves.at(-1)
-        if (currentWave && currentWave[0]!.mode === "ordinary") {
-          currentWave.push(entry)
-        } else {
-          waves.push([entry])
+    let executedAtLeastOneWave = false
+    for (let waveIdx = 0; waveIdx < plannedWaves.length; waveIdx++) {
+      if (fatalError !== undefined || input.externalAbort.aborted || input.monitor.timedOut()) break
+      if (executedAtLeastOneWave && input.shouldPreemptRemainingWaves && (await input.shouldPreemptRemainingWaves())) {
+        preempted = true
+        for (let remIdx = waveIdx; remIdx < plannedWaves.length; remIdx++) {
+          for (const skipped of plannedWaves[remIdx]!) {
+            discardSpeculative(skipped.call.toolCallId)
+            await recordFailure(skipped.index, skipped.call, new ToolWavePreemptedError(), false)
+            if (fatalError !== undefined) break
+          }
+          if (fatalError !== undefined) break
         }
-      } else {
-        waves.push([entry])
+        break
       }
+      const admittedGroup = await admitWave(plannedWaves[waveIdx]!)
+      if (fatalError !== undefined) break
+      await settle(admittedGroup)
+      executedAtLeastOneWave = true
     }
-
-    // Coordinator slots are released before onCompleted/onError writes the
-    // receipt. A later revision must observe the commit, not just that release.
-    for (const wave of waves) {
-      await settle(wave)
-    }
-    for (const call of afterSiblings) await settle([call])
 
     if (fatalError === undefined && (input.monitor.timedOut() || input.externalAbort.aborted)) {
       fatalError = input.monitor.signal.reason ?? input.externalAbort.reason
     }
 
-    return { outcomes: outcomes.filter((outcome) => outcome !== undefined), fatalError }
+    return {
+      outcomes: outcomes.filter((outcome) => outcome !== undefined),
+      fatalError,
+      ...(preempted ? { preempted: true } : {}),
+    }
   } finally {
     if (input.speculativeExecutions && input.speculativeExecutions.size > 0) {
       const pendingSpecs = [...input.speculativeExecutions.values()]
