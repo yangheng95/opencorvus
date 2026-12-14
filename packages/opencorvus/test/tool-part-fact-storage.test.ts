@@ -6,7 +6,8 @@ import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { ToolPartOutcomeTable, ToolPartProgressTable, ToolPartRequestTable } from "@/session/session.sql"
-import { Database } from "@/storage/db"
+import { Database, eq } from "@/storage/db"
+import { SessionEventLog } from "@/session/event-log"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(async () => {
@@ -77,6 +78,13 @@ describe("Tool effect fact storage", () => {
             state: { status: "running", title: "Reading README", metadata: { bytes: 128 } },
           },
         })
+        const openArchive = await SessionEventLog.exportJsonl(session.id)
+        const lines = openArchive.split("\n")
+        const first = JSON.parse(lines[0]!)
+        const entries = first.payload._rollout_hydration.messages[1].tool_requests[0].progress
+        entries.push({ ...entries[0], time_created: entries[0].time_created - 1 })
+        lines[0] = JSON.stringify(first)
+        const invalidArchive = lines.join("\n")
         const text = await Session.updatePart({
           id: Identifier.ascending("part"),
           sessionID: session.id,
@@ -197,6 +205,40 @@ describe("Tool effect fact storage", () => {
           expect.objectContaining({ id: partID, type: "tool", orderKey: expect.any(String) }),
           expect.objectContaining({ id: streamedText.id, type: "text", orderKey: expect.any(String) }),
         ])
+
+        // The tool-calls step is intermediate. A side chat includes the turn after its final reply.
+        const replyID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: Message.Assistant.parse({
+            ...assistant, id: replyID, orderKey: undefined, finish: "stop", time: { created: now + 5, completed: now + 6 },
+          }),
+          parts: [{ id: Identifier.ascending("part"), sessionID: session.id, messageID: replyID, type: "text", text: "Read complete." }],
+        })
+        const open = await Session.create({ kind: "assistant", title: "Running" })
+        const settled = await Session.create({ kind: "assistant", title: "Settled" })
+        await expect(SessionEventLog.importJsonl(open.id, invalidArchive)).rejects.toMatchObject({
+          data: { code: "invalid_bundle" },
+        })
+        await SessionEventLog.importJsonl(open.id, openArchive)
+        await SessionEventLog.importJsonl(settled.id, await SessionEventLog.exportJsonl(session.id))
+        const openFork = await Session.fork({ sessionID: open.id })
+        const settledFork = await Session.fork({ sessionID: settled.id, purpose: "side-chat" })
+        Database.close()
+        if (completed.type !== "tool") throw Error("Expected completed tool")
+        for (const [copy, expected] of [
+          [open, progress.part.state], [openFork, progress.part.state],
+          [settled, completed.state], [settledFork, completed.state],
+        ] as const) {
+          const part = (await Session.messages({ sessionID: copy.id })).flatMap(m => m.parts).find(p => p.type === "tool")!
+          const request = Database.use(db => db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, part.id)).get())
+          expect(request!.data).toEqual(facts.requests[0]!.data)
+          const progressRows = Database.use(db => db.select().from(ToolPartProgressTable)
+            .where(eq(ToolPartProgressTable.request_part_id, part.id)).all())
+          expect(progressRows).toMatchObject([{
+            title: "Reading README", metadata: { bytes: 128 }, time_created: facts.progress[0]!.time_created,
+          }])
+          expect(part.state).toEqual(expected)
+        }
 
         const liveToolEvent = enrichMessageEventProperties(
           Message.Event.PartUpdated.type,

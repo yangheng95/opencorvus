@@ -87,7 +87,9 @@ import { ConversationHistory } from "@/memory/conversation-history"
 // and retry an attempt whose tools have already executed.
 import { HostProcessingFaultError } from "@/llm/host-fault"
 import {
+  type CopiedToolFacts,
   equivalentToolOutcome,
+  insertCopiedProgress,
   isToolRequestPartData,
   reconcileToolRequestFact,
   projectToolPartInTransaction,
@@ -549,7 +551,11 @@ export namespace Session {
         })
       }
 
-      let msgs = await messages({ sessionID: input.sessionID })
+      const snapshot = Database.transaction((db) => {
+        const { messages, tools } = MessageStore.forkSnapshot(db, input.sessionID)
+        return { messages: SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, messages), tools }
+      })
+      let msgs = snapshot.messages
       if (side || input.settledOnly === true) {
         msgs = selectSettledHistory(msgs)
       }
@@ -695,9 +701,12 @@ export namespace Session {
           new Map(msg.parts.map((part) => [part.id, Identifier.ascending("part")])),
         ]))
         const allPartIDMap = new Map<string, string>()
+        const copiedTools = new Map<string, CopiedToolFacts>()
         for (const map of partIDMaps.values()) {
           for (const [oldPartID, newPartID] of map) {
             allPartIDMap.set(oldPartID, newPartID)
+            const tool = snapshot.tools.get(oldPartID)
+            if (tool) copiedTools.set(newPartID, tool)
           }
         }
         const copiedMessageID = (messageID: string, owner: string) => {
@@ -931,7 +940,7 @@ export namespace Session {
                 inheritWindow(window)
                 window = checkpoint.id
               }
-              persistMessageBundleRows(clone, undefined, undefined, undefined, { preserveCreated: true })
+              persistMessageBundleRows(clone, undefined, undefined, undefined, { preserveCreated: true, copiedTools })
             }
           }
           inheritWindow(window)
@@ -2348,7 +2357,7 @@ export namespace Session {
     commit?: () => void,
     beforeVisibilityEffects?: () => void,
     preflightBundle?: () => void,
-    options?: { preserveCreated: true },
+    options?: { preserveCreated: true; copiedTools: ReadonlyMap<string, CopiedToolFacts> },
   ) {
     for (const control of input.controls ?? []) {
       if (control.sessionID !== input.info.sessionID) {
@@ -2371,7 +2380,7 @@ export namespace Session {
       const initialPersisted = upsertMessageRow(initialInfo, {
         publishCreated: false,
         publishUpdated: false,
-        ...options,
+        preserveCreated: options?.preserveCreated,
       })
       beforeVisibilityEffects?.()
       if (!existing) {
@@ -2387,7 +2396,7 @@ export namespace Session {
           })
       const writtenParts: Message.Part[] = []
       for (const part of [...input.parts, ...runtimeContextParts]) {
-        const written = updatePartRow(part, { publish: false })
+        const written = updatePartRow(part, { publish: false, copiedTool: options?.copiedTools.get(part.id) })
         if (written.wrotePart) writtenParts.push(written.outputPart)
       }
       const finalPersisted = upsertMessageRow(input.info, { publishCreated: false, publishUpdated: true })
@@ -2780,6 +2789,7 @@ export namespace Session {
 
   type TransactionPartWriteOptions = {
     publish: boolean
+    copiedTool?: CopiedToolFacts
     insertOnly?: true
     /** Provider definitions actually added by the committing capability owner. */
     addedProviderTools?: number
@@ -2868,7 +2878,7 @@ export namespace Session {
           outputPart = { ...projectToolPartInTransaction(db, existingToolRequest)!, orderKey: canonicalOrderKey }
           return
         }
-        const request = toolRequestData(part)
+        const request = options.copiedTool?.request ?? toolRequestData(part)
         const parent = message.data as { role?: string; time?: { completed?: number } }
         if (!existingToolRequest && parent.role === "assistant" && parent.time?.completed !== undefined) {
           throw new HostProcessingFaultError(`Tool request Part ${id} cannot be appended after assistant completion`)
@@ -2894,6 +2904,7 @@ export namespace Session {
             time_created: time,
             data: request,
           }).run()
+          if (options.copiedTool) insertCopiedProgress(db, id, options.copiedTool.progress)
           SessionEventLog.appendInTransaction(db, {
             sessionID,
             kind: "tool_call",
@@ -2908,7 +2919,7 @@ export namespace Session {
           })
           wrotePart = true
         }
-        let outcome = toolOutcomeData(part)
+        let outcome = options.copiedTool?.failure ?? toolOutcomeData(part)
         if (outcome?.outcome === "completed" && part.state.status === "completed") {
           const resultReceipt = completedToolExecutionResult(db, part)
           if (resultReceipt) {

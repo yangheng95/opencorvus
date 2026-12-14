@@ -18,6 +18,7 @@ import { SessionRoutes } from "../../src/server/routes/session"
 import { Session } from "../../src/session"
 import { Message } from "../../src/session/message"
 import { SessionShell } from "../../src/session/shell-exec"
+import { SessionEventLog } from "../../src/session/event-log"
 import { ProcessSupervisor } from "../../src/shell/process-supervisor"
 import { acquireControlLease, releaseControlLease } from "../../src/engine/control-lease"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -112,7 +113,7 @@ async function persistShellOccurrence(input: {
   }
   const partID = Identifier.ascending("part")
   const callID = Identifier.ascending("call")
-  const leaseID = Identifier.deterministic("call", `session-shell-lease\0${partID}`)
+  const leaseID = SessionShell.leaseIDForPart(partID)
   const part: Message.ToolPart = {
     type: "tool",
     id: partID,
@@ -894,6 +895,19 @@ describe("public Session shell identity", () => {
             physical: observeRuntimeProcessOccurrence(childOccurrence),
             persistedChild: durableTool ? SessionShell.processOwnership(durableTool)?.child : undefined,
           }).toEqual({ physical: "exact_live", persistedChild: childOccurrence })
+
+          const imported = await Session.create({ kind: "assistant", title: "Shell evidence copy" })
+          await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
+          const fork = await Session.fork({ sessionID: session.id })
+          const owners = []
+          for (const item of [session, imported, fork]) {
+            const parts = (await Session.messages({ sessionID: item.id })).flatMap(message => message.parts)
+            const tool = parts.find(part => part.type === "tool")!
+            expect(tool.state).toMatchObject({ status: "running", metadata: SessionShell.processChildOwnershipMetadata(childOccurrence) })
+            const owner = SessionShell.processOwnership(tool)
+            if (owner) owners.push({ sessionID: item.id, partID: tool.id, child: owner.child })
+          }
+          expect(owners).toEqual([{ sessionID: session.id, partID: occurrence.part.id, child: childOccurrence }])
 
           const liveResponse = await shellRequest(app, session.id, body)
           const live = (await liveResponse.json()) as any

@@ -145,7 +145,7 @@ async function run() {
       const assistantID = Identifier.deterministic("message", `session-message-pair\0${label}`)
       const toolPartID = Identifier.deterministic("part", `session-message-pair-tool\0${label}`)
       const callID = Identifier.deterministic("call", `session-message-pair-call\0${label}`)
-      const leaseID = Identifier.deterministic("call", `session-message-pair-lease\0${label}`)
+      const leaseID = SessionShell.leaseIDForPart(toolPartID)
       try {
         await Session.persistClaimedMessagePair({
           claim: {

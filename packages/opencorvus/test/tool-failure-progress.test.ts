@@ -4,6 +4,7 @@ import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
+import { SessionEventLog } from "@/session/event-log"
 import { ToolPartOutcomeTable, ToolPartProgressTable } from "@/session/session.sql"
 import { renderToolFailureCause, type ToolFailureCause } from "@/session/tool-failure-cause"
 import { streamingModelMetadata } from "./fixture/streaming-language"
@@ -53,7 +54,12 @@ for (const source of [
         const metadata = "providerKind" in source
           ? projectedMcpToolMetadata({ providerKind: source.providerKind, toolRef: source.ref, providerName: source.tool })!
           : { output: "已观察中文🙂\n", output_bytes: Buffer.byteLength("已观察中文🙂\n"), phase: "running" }
-        const progress = await Session.appendToolProgress({ sessionID: session.id, messageID: assistant.id, partID: running.id, metadata })
+        await Session.appendToolProgress({
+          sessionID: session.id, messageID: assistant.id, partID: running.id, metadata: { phase: "started" },
+        })
+        const progress = await Session.appendToolProgress({
+          sessionID: session.id, messageID: assistant.id, partID: running.id, title: "Collecting", metadata,
+        })
         expect(progress.part.state).toMatchObject({ status: "running", metadata })
         if ("ref" in source) {
           expect(conversationToolIdentity(source.tool, input, metadata)).toEqual({ kind: "mcp", ref: source.ref })
@@ -70,14 +76,18 @@ for (const source of [
           expect(conversationToolIdentity(source.tool, input, expectedMetadata)).toEqual({ kind: "mcp", ref: source.ref })
         }
         const facts = Database.use(db => ({
-          progress: db.select().from(ToolPartProgressTable).where(eq(ToolPartProgressTable.request_part_id, running.id)).all(),
+          progress: db.select().from(ToolPartProgressTable).where(eq(ToolPartProgressTable.request_part_id, running.id))
+            .orderBy(ToolPartProgressTable.time_created, ToolPartProgressTable.id).all(),
           outcome: db.select().from(ToolPartOutcomeTable).where(eq(ToolPartOutcomeTable.request_part_id, running.id)).get(),
         }))
-        expect(facts.progress.map(row => row.metadata)).toEqual([metadata])
+        expect(facts.progress.map(row => row.metadata)).toEqual([{ phase: "started" }, metadata])
         expect(facts.outcome!.data).toEqual({
           outcome: "failed", failure, ...(terminalMetadata ? { metadata: terminalMetadata } : {}), time: { end: start + 1 },
         })
-        return { sessionID: session.id, messageID: assistant.id, partID: running.id, failure, expectedMetadata }
+        return {
+          sessionID: session.id, messageID: assistant.id, partID: running.id, failure, expectedMetadata,
+          outcome: facts.outcome!.data, progress: facts.progress.map(({ title, metadata, time_created }) => ({ title, metadata, time_created })),
+        }
       } })
       await Instance.disposeAll()
       await Instance.provide({ directory: project.path, fn: async () => {
@@ -87,6 +97,24 @@ for (const source of [
         })
         const replay = await Message.toModelProjection([restored], streamingModelMetadata)
         const entry = replay.toolResults.get(receipt.partID)
+        const target = await Session.create({ kind: "assistant", title: "Imported interruption" })
+        await SessionEventLog.importJsonl(target.id, await SessionEventLog.exportJsonl(receipt.sessionID))
+        const fork = await Session.fork({ sessionID: receipt.sessionID })
+        Database.close()
+        for (const copy of [target, fork]) {
+          const messages = await Session.messages({ sessionID: copy.id })
+          const part = messages.flatMap(m => m.parts).find(p => p.type === "tool")!
+          expect(part.state).toMatchObject({ status: "error", failure: receipt.failure, metadata: receipt.expectedMetadata })
+          const history = Database.use(db => db.select().from(ToolPartProgressTable)
+            .where(eq(ToolPartProgressTable.request_part_id, part.id))
+            .orderBy(ToolPartProgressTable.time_created, ToolPartProgressTable.id).all())
+          expect(history.map(({ title, metadata, time_created }) => ({ title, metadata, time_created }))).toEqual(receipt.progress)
+          const terminal = Database.use(db => db.select().from(ToolPartOutcomeTable)
+            .where(eq(ToolPartOutcomeTable.request_part_id, part.id)).get())
+          expect(terminal!.data).toEqual(receipt.outcome)
+          const projected = await Message.toModelProjection(messages, streamingModelMetadata)
+          expect(projected.toolResults.get(part.id)?.result).toEqual(entry!.result)
+        }
         const original = renderToolFailureCause(receipt.failure)
         expect(entry?.result).toMatchObject({
           toolCallId: "call_stopped_progress",

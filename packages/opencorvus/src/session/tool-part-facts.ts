@@ -1,4 +1,5 @@
 import { Database, inArray, sql } from "@/storage/db"
+import { Identifier } from "@/id/id"
 import { isDeepStrictEqual } from "node:util"
 import { Message } from "./message"
 import { completedToolOutcomeOutputs } from "./tool-outcome-facts"
@@ -14,10 +15,38 @@ import {
 
 const TOOL_PART_QUERY_CHUNK_SIZE = 200
 
-type LatestToolProgressSnapshot = {
-  request_part_id: string
-  title: string | null
-  metadata: Record<string, unknown> | null
+export type ToolProgressFact = Pick<typeof ToolPartProgressTable.$inferSelect, "title" | "metadata" | "time_created">
+type LatestToolProgressSnapshot = Pick<ToolProgressFact, "title" | "metadata">
+
+export type CopiedToolFacts = {
+  request: ToolRequestPartData
+  progress: ToolProgressFact[]
+  failure?: Extract<ToolOutcomePartData, { outcome: "failed" }>
+}
+
+/** Only copies need the ordered observations. Normal reads project the latest one. */
+export function toolProgressHistory(db: Database.TxOrDb, requestIDs: readonly string[]) {
+  const history = new Map<string, ToolProgressFact[]>()
+  for (let index = 0; index < requestIDs.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
+    const rows = db.select().from(ToolPartProgressTable)
+      .where(inArray(ToolPartProgressTable.request_part_id, requestIDs.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE)))
+      .orderBy(ToolPartProgressTable.time_created, ToolPartProgressTable.id).all()
+    for (const { request_part_id, title, metadata, time_created } of rows) {
+      const bucket = history.get(request_part_id)
+      const fact = { title, metadata, time_created }
+      if (bucket) bucket.push(fact)
+      else history.set(request_part_id, [fact])
+    }
+  }
+  return history
+}
+
+export function insertCopiedProgress(db: Database.TxOrDb, requestID: string, progress: readonly ToolProgressFact[]) {
+  for (let index = 0; index < progress.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
+    db.insert(ToolPartProgressTable).values(progress.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE).map((fact) => ({
+      ...fact, id: Identifier.ascending("part"), request_part_id: requestID,
+    }))).run()
+  }
 }
 
 export function assembleToolPart(input: {
@@ -86,6 +115,7 @@ export function projectToolPartsInTransaction(
   db: Database.TxOrDb,
   rows: readonly (typeof ToolPartRequestTable.$inferSelect)[],
   knownSessionIDByMessageID?: ReadonlyMap<string, string>,
+  copies?: Map<string, CopiedToolFacts>,
 ): Map<string, Message.ToolPart> {
   const projected = new Map<string, Message.ToolPart>()
   if (rows.length === 0) return projected
@@ -139,7 +169,8 @@ export function projectToolPartsInTransaction(
 
   const outputsByOutcomeID = completedToolOutcomeOutputs(db, [...outcomesByRequestID.values()])
 
-  const progressRequestIDs = requestIDs.filter((id) => outcomesByRequestID.get(id)?.data.outcome !== "completed")
+  const history = copies ? toolProgressHistory(db, requestIDs) : undefined
+  const progressRequestIDs = copies ? [] : requestIDs.filter((id) => outcomesByRequestID.get(id)?.data.outcome !== "completed")
   const progressByRequestID = new Map<string, LatestToolProgressSnapshot>()
   for (let index = 0; index < progressRequestIDs.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
     const chunk = progressRequestIDs.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE)
@@ -176,7 +207,6 @@ export function projectToolPartsInTransaction(
         metadata = progressRow.metadata
       }
       progressByRequestID.set(progressRow.request_part_id, {
-        request_part_id: progressRow.request_part_id,
         title: progressRow.title,
         metadata,
       })
@@ -185,6 +215,12 @@ export function projectToolPartsInTransaction(
 
   for (const { row, request } of validRows) {
     const outcome = outcomesByRequestID.get(row.id)
+    const progress = history?.get(row.id)
+    copies?.set(row.id, {
+      request,
+      progress: progress ?? [],
+      failure: outcome?.data.outcome === "failed" ? outcome.data : undefined,
+    })
     projected.set(
       row.id,
       assembleToolPart({
@@ -192,7 +228,7 @@ export function projectToolPartsInTransaction(
         request,
         sessionID: sessionIDByMessageID.get(row.message_id)!,
         outcome,
-        progress: progressByRequestID.get(row.id),
+        progress: copies ? progress?.at(-1) : progressByRequestID.get(row.id),
         output: outcome ? outputsByOutcomeID.get(outcome.id) : undefined,
       }),
     )

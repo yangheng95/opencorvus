@@ -7,7 +7,7 @@ import { compareTimelineOrderKeys, timelineOrderKey } from "@/timeline/order"
 import { compareCanonicalStrings } from "@/util/canonical-digest"
 import { Message } from "./message"
 import { VISIBLE_PART_TYPE } from "./part-types"
-import { projectToolPartInTransaction, projectToolPartsInTransaction } from "./tool-part-facts"
+import { projectToolPartInTransaction, projectToolPartsInTransaction, type CopiedToolFacts } from "./tool-part-facts"
 import {
   CONVERSATION_AGENT_ACTIVITY_LIMIT,
   projectConversationAgentActivityPart,
@@ -166,6 +166,7 @@ function partsByMessageIDsInTransaction(
   db: Database.TxOrDb,
   messageIDs: readonly string[],
   knownSessionIDByMessageID?: ReadonlyMap<string, string>,
+  copies?: Map<string, CopiedToolFacts>,
 ): Map<string, Message.Part[]> {
   const result = new Map<string, Message.Part[]>()
   if (messageIDs.length === 0) return result
@@ -180,7 +181,7 @@ function partsByMessageIDsInTransaction(
   const toolRows = loadedRows
     .filter((entry): entry is Extract<LoadedPartRow, { kind: "tool" }> => entry.kind === "tool")
     .map((entry) => entry.row)
-  const projectedTools = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID)
+  const projectedTools = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID, copies)
 
   for (const loaded of loadedRows) {
     const part: Message.Part =
@@ -469,6 +470,20 @@ export namespace MessageStore {
       info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
       parts: partsByMessage.get(row.id) ?? [],
     }))
+  }
+
+  export function forkSnapshot(db: Database.TxOrDb, sessionID: string) {
+    const rows = db.select().from(MessageTable).where(eq(MessageTable.session_id, sessionID))
+      .orderBy(MessageTable.time_created, MessageTable.id).all()
+    const tools = new Map<string, CopiedToolFacts>()
+    const parts = partsByMessageIDsInTransaction(
+      db, rows.map((row) => row.id), new Map(rows.map((row) => [row.id, sessionID])), tools,
+    )
+    const messages = rows.map((row) => ({
+      info: { ...row.data, id: row.id, sessionID } as Message.Info,
+      parts: parts.get(row.id) ?? [],
+    }))
+    return { messages, tools }
   }
 
   export const stream = fn(Identifier.schema("session"), async function* (sessionID) {

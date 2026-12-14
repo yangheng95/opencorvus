@@ -117,9 +117,15 @@ export namespace SessionShell {
     return { [CHILD_PROCESS_OCCURRENCE_METADATA_KEY]: RuntimeProcessOccurrence.parse(child) }
   }
 
+  export function leaseIDForPart(partID: string): string {
+    return Identifier.deterministic("call", `session-shell-lease\0${partID}`)
+  }
+
   export function processOwnership(part: Message.ToolPart): ProcessOwnership | undefined {
     const parsed = PersistedProcessOwner.safeParse(part.metadata?.[PROCESS_OWNERSHIP_METADATA_KEY])
-    if (!parsed.success) return undefined
+    // Copies carry historical observations, never the original request's live child.
+    if (!parsed.success || parsed.data.leaseID !== leaseIDForPart(part.id) ||
+      parsed.data.leaseOwnerOccurrenceID !== part.callID) return undefined
     const child = RuntimeProcessOccurrence.safeParse(
       part.state.status === "running" ? part.state.metadata?.[CHILD_PROCESS_OCCURRENCE_METADATA_KEY] : undefined,
     )
@@ -438,7 +444,7 @@ export namespace SessionShell {
       const processOwner = currentRuntimeProcessOccurrence()
       const partID = Identifier.ascending("part")
       const callID = ulid()
-      const leaseID = Identifier.deterministic("call", `session-shell-lease\0${partID}`)
+      const leaseID = leaseIDForPart(partID)
       const part: Message.Part = {
         type: "tool",
         id: partID,

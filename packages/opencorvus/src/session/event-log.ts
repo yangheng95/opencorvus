@@ -29,7 +29,13 @@ import {
 import { AssistantDiagnostics } from "./assistant-diagnostics"
 import { CompactionCoverage } from "./compaction-coverage"
 import { Message } from "./message"
-import { assembleToolPart, isToolRequestPartData } from "./tool-part-facts"
+import {
+  assembleToolPart,
+  insertCopiedProgress,
+  isToolRequestPartData,
+  toolProgressHistory,
+  type ToolProgressFact,
+} from "./tool-part-facts"
 import { assertPartDataHasNoInlineBase64, assertToolFactsStorable } from "./part-storage"
 import { ToolContextPruning } from "./tool-context-pruning"
 import { Log } from "@/util/log"
@@ -242,6 +248,7 @@ const HYDRATION_QUERY_CHUNK_SIZE = 200
 type RolloutHydrationPart = Omit<typeof PartTable.$inferSelect, "message_id">
 
 type RolloutHydrationToolRequest = Omit<typeof ToolPartRequestTable.$inferSelect, "message_id"> & {
+  progress?: ToolProgressFact[]
   outcome?: Omit<typeof ToolPartOutcomeTable.$inferSelect, "request_part_id">
 }
 
@@ -317,6 +324,7 @@ function buildRolloutHydrationMessages(db: Database.TxOrDb, sessionID: string): 
       .all()
     outcomeRows.push(...rows)
   }
+  const progress = toolProgressHistory(db, allRequestIDs)
   const resolvedOutputs = completedToolOutcomeOutputs(db, outcomeRows)
   const outcomeByRequestID = new Map<string, RolloutHydrationToolRequest["outcome"]>()
   for (const out of outcomeRows) {
@@ -344,6 +352,7 @@ function buildRolloutHydrationMessages(db: Database.TxOrDb, sessionID: string): 
         id: req.id,
         time_created: req.time_created,
         data: req.data,
+        progress: progress.get(req.id),
         ...(outcome ? { outcome } : {}),
       }
     }),
@@ -360,6 +369,13 @@ const HydrationMessages = z.array(
   HydrationRow.extend({
     parts: z.array(HydrationRow),
     tool_requests: z.array(HydrationFact.extend({
+      progress: z.array(z.object({
+        title: z.string().nullable(),
+        metadata: z.record(z.string(), z.unknown()).nullable(),
+        time_created: z.number().int(),
+      }).refine((row) => row.title !== null || row.metadata !== null))
+        .refine((rows) => rows.every((row, i) => i === 0 || rows[i - 1]!.time_created <= row.time_created))
+        .optional(),
       outcome: HydrationFact.extend({
         data: z.looseObject({
           outcome: z.enum(["completed", "failed"]),
@@ -430,12 +446,13 @@ function rolloutEvidence(
     info,
     parts: [
       ...parts.map(({ id, data }) => Message.Part.parse({ ...data, id, sessionID, messageID: message_id })),
-      ...requests.map(({ id, data, outcome }) =>
+      ...requests.map(({ id, data, outcome, progress }) =>
         assembleToolPart({
           row: { id, message_id },
           request: data,
           sessionID,
           outcome,
+          progress: progress?.at(-1),
           output: outcome?.data.outcome === "completed" ? outcome.data.output : undefined,
         }),
       ),
@@ -618,8 +635,9 @@ function insertRolloutMessages(db: Database.TxOrDb, prepared: ReturnType<typeof 
         .values({ ...prepared.resources.artifacts.get(original)!, id: artifactID, message_id: id })
         .run()
     }
-    for (const { outcome, ...request } of requests) {
+    for (const { outcome, progress, ...request } of requests) {
       db.insert(ToolPartRequestTable).values({ ...request, message_id: id }).run()
+      if (progress) insertCopiedProgress(db, request.id, progress)
       if (outcome) db.insert(ToolPartOutcomeTable).values({ ...outcome, request_part_id: request.id }).run()
     }
     for (const part of parts) {
