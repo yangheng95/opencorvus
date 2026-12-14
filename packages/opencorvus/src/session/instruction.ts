@@ -121,8 +121,7 @@ export namespace InstructionPrompt {
     state().claims.delete(messageID)
   }
 
-  export async function systemPaths(resolvedConfig?: Config.Info) {
-    const config = resolvedConfig ?? (await EffectiveConfig.effective())
+  export async function systemPaths(config: Config.Info) {
     const paths = new Set<string>()
     const seen = new Set<string>()
     const addPath = (candidate: string) => {

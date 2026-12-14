@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { Bus } from "@/bus"
 import { clearRewindCursorForSession } from "@/engine/rewind"
 import { PermissionAuthority } from "@/permission/authority"
+import { Instance } from "@/project/instance"
 import { provideInitializedProjectExecution } from "@/project/independent-project-owner"
 import { RuntimeExecutionSettlement } from "@/runtime/execution-settlement"
 import {
@@ -10,6 +11,7 @@ import {
   HarnessOpSchema,
   type HarnessEvent,
   type HarnessEventStreamOptions,
+  type HarnessEventStreamSource,
   type HarnessLiveEvent,
   type HarnessLiveStreamOptions,
   type HarnessOp,
@@ -83,16 +85,46 @@ function subscribeAsyncTurnWake(sessionID: string, listener: () => void): () => 
  */
 export namespace SessionHarnessDriver {
   export function open(sessionID: string): HarnessPort {
+    function currentSession() {
+      return Database.use((db) => Session.readLiveInTransaction(db, { sessionID, projectID: Instance.project.id }))
+    }
+
+    function eventSource(): HarnessEventStreamSource {
+      currentSession()
+      return {
+        listAfter: (afterSeq, kinds) =>
+          SessionEventLog.list(sessionID, {
+            afterSeq,
+            ...(kinds && kinds.length > 0 ? { kinds } : {}),
+          }),
+        subscribeWake: (listener) => {
+          const unsubHub = SessionWakeHub.subscribe({
+            sessionID,
+            sources: ["event_log", "status"],
+            onWake: () => listener(),
+          })
+          const unsubAsync = subscribeAsyncTurnWake(sessionID, listener)
+          return () => {
+            unsubHub()
+            unsubAsync()
+          }
+        },
+        subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
+        isBusy: () => SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
+      }
+    }
+
     return {
       sessionID,
       async submit(rawOp: HarnessOp, options?: { signal?: AbortSignal }): Promise<HarnessSubmissionReceipt> {
         const op = HarnessOpSchema.parse(rawOp)
+        // Keep interrupt admission and physical cancellation in the same synchronous pass.
+        const session = currentSession()
         const submissionID = op.submissionID ?? randomUUID()
         const acceptedAt = Date.now()
 
         switch (op.type) {
           case "user_turn": {
-            const session = await Session.get(sessionID)
             const parts = (
               op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
             ) as SessionPrompt.PromptInput["parts"]
@@ -251,7 +283,6 @@ export namespace SessionHarnessDriver {
           }
 
           case "steer": {
-            const session = await Session.get(sessionID)
             const parts = (
               op.parts && op.parts.length > 0 ? op.parts : [{ type: "text", text: op.text! }]
             ) as Parameters<typeof SessionInboxRunner.enqueueAndWake>[0]["parts"]
@@ -288,9 +319,6 @@ export namespace SessionHarnessDriver {
           }
 
           case "interrupt": {
-            // Keep the owner/turn check in the calling route and the physical
-            // cancellation dispatch in the same synchronous pass.
-            const session = Database.use((db) => Session.readLiveInTransaction(db, { sessionID }))
             const wasActive =
               SessionPrompt.hasOwnedPrompt(sessionID, session.directory) || SessionInbox.isSessionActive(sessionID)
             const origin = createExecutionCancellationOrigin({
@@ -321,7 +349,6 @@ export namespace SessionHarnessDriver {
           }
 
           case "compact": {
-            const session = await Session.get(sessionID)
             await clearRewindCursorForSession(sessionID)
             const msgs = await Session.messages({ sessionID })
             const lastUser = msgs.findLast(
@@ -430,7 +457,6 @@ export namespace SessionHarnessDriver {
           }
 
           case "subagent": {
-            await Session.get(sessionID)
             if (op.action === "list") {
               const runs = SubagentRuntime.listManagedRuns(sessionID)
               return {
@@ -525,54 +551,14 @@ export namespace SessionHarnessDriver {
         }
       },
 
-      events(options?: HarnessEventStreamOptions): AsyncIterable<HarnessEvent> {
-        return createHarnessEventStream(
-          {
-            listAfter: (afterSeq, kinds) =>
-              SessionEventLog.list(sessionID, {
-                afterSeq,
-                ...(kinds && kinds.length > 0 ? { kinds } : {}),
-              }),
-            subscribeWake: (listener) => {
-              const unsubHub = SessionWakeHub.subscribe({
-                sessionID,
-                sources: ["event_log", "status"],
-                onWake: () => listener(),
-              })
-              const unsubAsync = subscribeAsyncTurnWake(sessionID, listener)
-              return () => {
-                unsubHub()
-                unsubAsync()
-              }
-            },
-            subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
-            isBusy: () => SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
-          },
-          options,
-        )
+      async *events(options?: HarnessEventStreamOptions): AsyncIterable<HarnessEvent> {
+        yield* createHarnessEventStream(eventSource(), options)
       },
 
-      stream(options?: HarnessLiveStreamOptions): AsyncIterable<HarnessLiveEvent> {
-        return createHarnessLiveEventStream(
+      async *stream(options?: HarnessLiveStreamOptions): AsyncIterable<HarnessLiveEvent> {
+        yield* createHarnessLiveEventStream(
           {
-            listAfter: (afterSeq, kinds) =>
-              SessionEventLog.list(sessionID, {
-                afterSeq,
-                ...(kinds && kinds.length > 0 ? { kinds } : {}),
-              }),
-            subscribeWake: (listener) => {
-              const unsubHub = SessionWakeHub.subscribe({
-                sessionID,
-                sources: ["event_log", "status"],
-                onWake: () => listener(),
-              })
-              const unsubAsync = subscribeAsyncTurnWake(sessionID, listener)
-              return () => {
-                unsubHub()
-                unsubAsync()
-              }
-            },
-            subscribeExternalWake: (listener) => SessionWakeHub.subscribeExternalDatabase(listener),
+            ...eventSource(),
             subscribeLive: (listener: (event: HarnessTransientLiveEvent) => void) => {
               const unsubPartDelta = Bus.subscribe(Message.Event.PartDelta, (event) => {
                 const props = event.properties
@@ -696,14 +682,13 @@ export namespace SessionHarnessDriver {
                 unsubError()
               }
             },
-            isBusy: () => SessionInbox.isSessionActive(sessionID) || hasActiveAsyncUserTurn(sessionID),
           },
           options,
         )
       },
 
       async snapshot(): Promise<HarnessSessionSnapshot> {
-        const session = await Session.get(sessionID)
+        const session = currentSession()
         const inbox = SessionInbox.view(sessionID)
         const activeBackgroundProcesses = BackgroundProcessRegistry.list(sessionID).filter(
           (item) => item.status === "running",

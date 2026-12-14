@@ -493,6 +493,7 @@ describe("Session MEMORY.MD compaction checkpoint", () => {
             }),
           )
           const nextCompactionContext = await SessionCompaction.TestHooks.runtimeContext({
+            config: await EffectiveConfig.effective({ sessionID: session.id }),
             sessionID: session.id,
             selectedHead: [],
           })

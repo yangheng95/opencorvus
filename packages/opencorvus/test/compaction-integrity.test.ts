@@ -11,6 +11,7 @@ import { ContextBudget } from "@/session/context-budget"
 import { RequestBudget } from "@/session/request-budget"
 import { SessionControl } from "@/session/control"
 import { SessionLoop } from "@/session/loop"
+import { SessionHarnessDriver } from "@/session/harness-driver"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionMemory } from "@/memory/session-memory"
@@ -28,6 +29,52 @@ const limitModel = (limit: { context: number; input?: number; output: number }) 
 afterEach(resetMemoryDatabase)
 
 describe("compaction request and continuation contracts", () => {
+  test("a port, its lazy streams and compaction controls use the active project on each invocation", async () => {
+    await using home = await memoryProject("compact-home")
+    await using other = await memoryProject("compact-other")
+    const { source, port, events, stream } = await Instance.provide({
+      directory: home.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Home session" })
+        const source = await user(session.id, "Inspect this project")
+        const port = SessionHarnessDriver.open(session.id)
+        return { source, port, events: port.events(), stream: port.stream({ follow: false }) }
+      },
+    })
+    const sessionID = source.sessionID
+    const missing = { name: "NotFoundError", data: { message: `Session not found: ${sessionID}` } }
+    await Instance.provide({
+      directory: other.path,
+      fn: async () => {
+        await expect(SessionHarnessDriver.open(sessionID).snapshot()).rejects.toMatchObject(missing)
+        await expect(port.snapshot()).rejects.toMatchObject(missing)
+        await expect(events[Symbol.asyncIterator]().next()).rejects.toMatchObject(missing)
+        await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject(missing)
+        await expect(port.submit({ type: "compact", wait: false })).rejects.toMatchObject(missing)
+        await expect(SessionCompaction.create({ sessionID, source, auto: true })).rejects.toMatchObject(missing)
+        await expect(SessionLoop.loop({ sessionID })).rejects.toMatchObject(missing)
+        await expect(SessionCompaction.process({
+          sessionID, parentID: source.id, messages: await Session.messages({ sessionID }),
+          auto: true, abort: AbortSignal.timeout(5_000),
+        })).rejects.toMatchObject(missing)
+      },
+    })
+    await Instance.provide({
+      directory: home.path,
+      fn: async () => {
+        expect(await port.snapshot()).toMatchObject({ sessionID, title: "Home session" })
+        const receipt = await port.submit({ type: "compact", wait: false })
+        expect(SessionControl.pending(sessionID)).toMatchObject([{
+          id: receipt.detail?.controlID, kind: "manual_summarize", payload: { source_user_message_id: source.id },
+        }])
+        const replay = await Array.fromAsync(port.events({ kinds: ["session_control"] }))
+        expect(replay.map((event) => event.refID)).toEqual([receipt.detail?.controlID])
+        const frames = await Array.fromAsync(port.stream({ follow: false, kinds: ["session_control"] }))
+        expect(frames).toMatchObject([{ type: "event", event: { refID: receipt.detail?.controlID } }])
+      },
+    })
+  }, 30_000)
+
   for (const kind of ["assistant", "mission"] as const) {
     for (const completed of [false, true]) {
       for (const preserve of [4000, undefined]) {

@@ -595,7 +595,7 @@ describe("Harness Logic Coherence and Subtraction", () => {
           expect(Filesystem.normalizeForCompare(Instance.project.worktree)).toBe(
             Filesystem.normalizeForCompare(repoDir),
           )
-          const ordered = Array.from(await InstructionPrompt.systemPaths()).map((p) =>
+          const ordered = Array.from(await InstructionPrompt.systemPaths(await Config.get())).map((p) =>
             Filesystem.normalizeForCompare(p),
           )
           const rootIndex = ordered.indexOf(Filesystem.normalizeForCompare(path.join(repoDir, "AGENTS.md")))

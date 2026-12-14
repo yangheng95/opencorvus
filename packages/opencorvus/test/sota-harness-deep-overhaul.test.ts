@@ -421,6 +421,7 @@ describe("SOTA Harness Deep Architecture Overhaul (UnifiedExec, Dynamic PTC v2, 
         ])
 
         const runtimeXml = await SessionCompaction.TestHooks.runtimeContext({
+          config: await Config.get(),
           sessionID: session.id,
           selectedHead: syntheticHead,
         })

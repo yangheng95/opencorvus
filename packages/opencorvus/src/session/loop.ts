@@ -1410,7 +1410,7 @@ export namespace SessionLoop {
     if (resultMode === "summary" && (!input.summary_source_message_id || !input.summary_control_id)) {
       throw new Error(`Session ${sessionID} summary result requires its exact source Message and control identities`)
     }
-    const session = await Session.get(sessionID)
+    const session = await Session.getInProject({ sessionID, projectID: Instance.project.id })
     const directory = session.directory
     assertSessionLoopRuntimeContract(SessionRuntimeContractStore.get(sessionID), `SessionLoop session ${sessionID}`)
 

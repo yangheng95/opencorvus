@@ -1144,8 +1144,13 @@ export namespace SessionCompaction {
     return ["<deterministic-execution-ledger>", ...sections, "</deterministic-execution-ledger>"].join("\n")
   }
 
-  async function runtimeContext(input: { sessionID: string; selectedHead: Message.WithParts[]; focus?: string }) {
-    const instructionPaths = Array.from(await InstructionPrompt.systemPaths())
+  async function runtimeContext(input: {
+    sessionID: string
+    config: Config.Info
+    selectedHead: Message.WithParts[]
+    focus?: string
+  }) {
+    const instructionPaths = Array.from(await InstructionPrompt.systemPaths(input.config))
     const todos = TodoStore.get(input.sessionID)
     const sessionMemory = await SessionMemory.read(input.sessionID)
     const patches = patchEvidence(input.selectedHead)
@@ -1381,6 +1386,7 @@ export namespace SessionCompaction {
     }
     prefixContext?: CompactionPrefixContext
   }) {
+    await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
     const history = SessionObservationMicroCompactor.projectLatchedReceipts(input.sessionID, input.messages)
     const parent = history.findLast((m) => m.info.id === input.parentID)
     if (!parent || parent.info.role !== "user") {
@@ -1558,6 +1564,7 @@ export namespace SessionCompaction {
     )
     const runtime = await runtimeContext({
       sessionID: input.sessionID,
+      config,
       selectedHead: selected.head,
       focus: input.focus ?? compactionPart?.focus,
     })
@@ -1806,7 +1813,7 @@ export namespace SessionCompaction {
         `Compaction source message ${input.source.id} belongs to session ${input.source.sessionID}, not ${input.sessionID}`,
       )
     }
-    await Session.get(input.sessionID)
+    await Session.getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
     return SessionControl.create({
       ...(input.id ? { id: input.id } : {}),
       sessionID: input.sessionID,
