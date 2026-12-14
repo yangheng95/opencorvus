@@ -10,7 +10,9 @@ import { Instance, type ProjectDeletionAdmission } from "@/project/instance"
 import { createInstanceState } from "@/project/instance-state"
 import { Database, NotFoundError, and, asc, desc, eq, inArray, or, sql } from "@/storage/db"
 import { alias } from "drizzle-orm/sqlite-core"
+import { ProviderError } from "@/provider/error"
 import { fn } from "@/util/fn"
+import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { createHash } from "node:crypto"
@@ -440,8 +442,14 @@ export namespace PermissionAuthority {
     })
   }
 
+  function executionFailureText(text: string): string {
+    return redactInlinePayloads(ProviderError.redactSensitiveProviderPayload(text))
+  }
+
   function appendEffectOutcome(request: Request, lease: EffectLease, error: unknown): void {
-    const reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+    const reason = error instanceof Error
+      ? `${executionFailureText(error.name)}: ${executionFailureText(error.message)}`
+      : executionFailureText(String(error))
     commitEffect(lease, (db, now) => {
       db.insert(PermissionLedgerTable).values({
         id: ledgerEventID(),
@@ -1481,10 +1489,14 @@ export namespace PermissionAuthority {
       if (!lease) {
         const settled = await awaitExecutionSettlement(attempt, { owner: processOwner })
         if ("outcome" in settled) {
-          const { event_type } = settled.outcome
+          const { event_type, reason } = settled.outcome
           if (event_type === "outcome_unknown") throw new OutcomeUnknownError(attempt)
+          if (event_type === "execution_failed") {
+            const detail = reason ? ` ${executionFailureText(reason)}` : ""
+            throw new Error(`Permission execution ${attempt} failed.${detail}`)
+          }
           if (event_type !== "execution_succeeded")
-            throw new Error(`Permission execution ${attempt} already ended as ${event_type} and cannot be duplicated`)
+            throw new PermissionLedgerIntegrityError("execution_outcome_invalid", request.id, [settled.outcome.id])
           const stored = Database.use(db => db.select().from(PermissionExecutionResultTable)
             .where(eq(PermissionExecutionResultTable.attempt_id, attempt)).get())
           if (!stored) throw new ExecutionAlreadySucceededError(request.id, attempt, input.toolPartID)

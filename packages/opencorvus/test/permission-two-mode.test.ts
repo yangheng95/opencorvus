@@ -1037,16 +1037,21 @@ describe("two-mode permission authority", () => {
     await Instance.provide({ directory: project.path, fn: async () => {
       await Config.updateProjectPatch({ permission_mode: "ask" })
       const session = await Session.create({ kind: "assistant", title: "Failed permission attempt" })
+      const input = invocation(session.id, "failed")
+      const original = new Error("Local execution failed for token=synthetic")
       const stop = autoApproveAsked()
       try {
-        await expect(PermissionAuthority.authorizeAndExecute(invocation(session.id, "failed"), async () => {
-          throw new Error("Local execution failed")
-        })).rejects.toThrow("Local execution failed")
+        await expect(PermissionAuthority.authorizeAndExecute(input, async () => {
+          throw original
+        })).rejects.toBe(original)
       } finally { stop() }
       const [failure, start] = await PermissionAuthority.history()
       const attempt = start!.attempt_id!
+      const reason = "Error: Local execution failed for token=<redacted>"
       expect(failure).toMatchObject({ event_type: "execution_failed", attempt_id: attempt,
-        outcome_slot: attempt, reason: "Error: Local execution failed" })
+        outcome_slot: attempt, reason })
+      await expect(PermissionAuthority.authorizeAndExecute(input, async () => "retry"))
+        .rejects.toMatchObject({ message: `Permission execution ${attempt} failed. ${reason}` })
       const { lease, grant } = currentEffect(attempt)
       expect(lease.expires_at).toBeLessThan(grant.expires_at)
       Database.use(validateCurrentPermissionLedger)
