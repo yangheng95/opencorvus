@@ -117,8 +117,10 @@ the conversation is currently running. It changes no execution or usage authorit
 The existing Scheduler supplies hints to one reconciler in normal execution and after
 restart. Durable facts, rather than an in-memory queue, determine ownership. Each
 continuation binds goal identity, current intent revision and settled execution frontier.
-The global scan first projects execution candidates under independent Project identity,
-using the same read-only reconciliation plan as delivery. It releases that identity
+The global scan groups the latest explicitly active goal owners by their Session
+directory. It checks those owners under independent Project identity, using the
+same read-only reconciliation plan as delivery. Each plan reads goal and latest
+continuation from the same event sequence. It releases that identity
 lease before initializing runtime capabilities, and initializes only directories with
 an actionable new or previously accepted continuation. Budget-limited goals still
 qualify for recovery of unanswered accepted input. Delivery resolves and plans again

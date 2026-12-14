@@ -189,7 +189,9 @@ export function goalOwnerBoundary(owner: GoalOwner, afterRevisionSeq?: number): 
   })
 }
 
-function project(owner: GoalOwner, rows: Event[], goalID?: string): ContinuousGoalView | undefined {
+export type GoalExecutionState = { goal: ContinuousGoalView; previous?: GoalContinuation }
+
+function project(owner: GoalOwner, rows: Event[], goalID?: string): GoalExecutionState | undefined {
   const created = goalID
     ? rows.find((event) => event.type === CREATED && event.id === goalID)
     : rows.filter((event) => event.type === CREATED).at(-1)
@@ -211,9 +213,8 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): ContinuousGo
       WHERE aggregate_type='stream' AND aggregate_id=${created.id} AND type='continuous_goal.usage')
   `)[0]!.total,
   )
-  const turnsAccepted = rows.filter(
-    (event) => event.type === GOAL_CONTINUATION && event.payload?.goal_id === created.id,
-  ).length
+  const requests = rows.filter((event) => event.type === GOAL_CONTINUATION && event.payload?.goal_id === created.id)
+  const turnsAccepted = requests.length
   let status: ContinuousGoalView["status"] = update?.status ?? "active"
   let reason = update?.reason
   if (status !== "complete") {
@@ -230,7 +231,7 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): ContinuousGo
       reason = tokenBudget !== undefined && tokensUsed >= tokenBudget ? "token_budget" : "turn_budget"
     }
   }
-  return ContinuousGoalView.parse({
+  const goal = ContinuousGoalView.parse({
     id: created.id,
     revision: last?.id ?? created.id,
     owner: { kind: owner.kind, id: owner.id },
@@ -247,10 +248,26 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): ContinuousGo
     projectID: owner.projectID,
     directory: owner.directory,
   })
+  const row = requests.at(-1)
+  if (!row) return { goal }
+  return {
+    goal,
+    previous: {
+      id: row.id,
+      goalID: goal.id,
+      revision: String(row.payload!.revision),
+      frontier: String(row.payload!.frontier),
+      number: Number(row.payload!.number),
+    },
+  }
+}
+
+export function readGoalExecutionState(owner: GoalOwner) {
+  return Database.use(() => project(owner, events(owner)))
 }
 
 export function readContinuousGoal(owner: GoalOwner): ContinuousGoalView | undefined {
-  return Database.use(() => project(owner, events(owner)))
+  return readGoalExecutionState(owner)?.goal
 }
 
 export function projectGoalOwners(projectID = Instance.project.id): ContinuousGoalOwner[] {
@@ -308,9 +325,9 @@ export function createContinuousGoal(owner: GoalOwner, raw: z.input<typeof Conti
     if (replay) {
       if (!isDeepStrictEqual(replay.payload?.input, input))
         return goalError("conflict", "Goal request ID has a different input.")
-      return project(owner, rows, replay.id)!
+      return project(owner, rows, replay.id)!.goal
     }
-    const current = project(owner, rows)
+    const current = project(owner, rows)?.goal
     if (current && current.status !== "complete")
       return goalError("conflict", "Complete the current goal before creating another.")
     if (goalOwnerBoundary(owner))
@@ -331,9 +348,9 @@ export function updateContinuousGoal(owner: GoalOwner, raw: z.input<typeof Conti
     if (replay) {
       if (!isDeepStrictEqual(replay.payload?.input, input))
         return goalError("conflict", "Goal update request ID has a different input.")
-      return project(owner, rows, input.goalID)!
+      return project(owner, rows, input.goalID)!.goal
     }
-    const current = project(owner, rows)
+    const current = project(owner, rows)?.goal
     if (!current || current.id !== input.goalID || current.revision !== input.expectedRevision)
       return goalError("revision_conflict", "Read the current goal revision before updating it.")
     if (current.status === "complete") return goalError("inactive", "This goal has already completed.")
@@ -465,31 +482,16 @@ export function planGoalContinuation(goal: ContinuousGoalView, frontier: string)
     number: goal.turnsAccepted + 1,
   }
 }
-export function latestGoalContinuation(owner: GoalOwner): GoalContinuation | undefined {
-  const goal = readContinuousGoal(owner)
-  const row = events(owner)
-    .filter((event) => event.type === GOAL_CONTINUATION && event.payload?.goal_id === goal?.id)
-    .at(-1)
-  if (!row) return undefined
-  return {
-    id: row.id,
-    goalID: String(row.payload!.goal_id),
-    revision: String(row.payload!.revision),
-    frontier: String(row.payload!.frontier),
-    number: Number(row.payload!.number),
-  }
-}
-
 export function requestGoalContinuation(
   owner: GoalOwner,
   expected: ContinuousGoalView,
   frontier: string,
 ): GoalContinuation {
   return Database.immediateTransaction(() => {
-    const goal = readContinuousGoal(owner)
-    if (!goal || goal.id !== expected.id || goal.revision !== expected.revision)
+    const state = readGoalExecutionState(owner)
+    if (!state || state.goal.id !== expected.id || state.goal.revision !== expected.revision)
       return goalError("revision_conflict", "Goal changed before continuation admission.")
-    const latest = latestGoalContinuation(owner)
+    const { goal, previous: latest } = state
     if (latest?.revision === goal.revision && latest.frontier === frontier) return latest
     if (goal.status !== "active") return goalError("inactive", "Goal is " + goal.status + ".")
     const request = planGoalContinuation(goal, frontier)

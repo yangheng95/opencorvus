@@ -1,4 +1,5 @@
 import { Database, and, desc, eq, sql } from "@/storage/db"
+import { Instance } from "@/project/instance"
 import { MessageTable } from "@/session/session.sql"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { SessionInbox } from "@/session/inbox"
@@ -27,10 +28,10 @@ import {
   readContinuousGoal,
   resolveGoalOwner,
   goalScopeSessionIDs,
-  latestGoalContinuation,
+  readGoalExecutionState,
+  type GoalExecutionState,
   planGoalContinuation,
   requestGoalContinuation,
-  projectGoalOwners,
   updateContinuousGoal,
   type GoalOwner,
   type GoalContinuation,
@@ -224,10 +225,20 @@ function recordModelBlock(owner: GoalOwner, goal: ContinuousGoalView, reason: Go
 
 /** One normal and restart path. Its result is diagnostic, not a persisted queue state. */
 export async function reconcileContinuousGoal(owner: GoalOwner, signal?: AbortSignal): Promise<string> {
-  const goal = readContinuousGoal(owner)
-  if (!goal) return "absent"
+  const state = readGoalExecutionState(owner)
+  if (!state) return "absent"
+  const { goal } = state
   try {
-    return await reconcileGoal(owner, goal, signal)
+    const plan = await planGoalReconciliation(owner, state)
+    if (!plan.request) return plan.outcome
+    const request = plan.request
+    if (owner.kind === "task") {
+      const { EngineService } = await import("@/task-api")
+      await EngineService.deliverContinuousGoalMessage({ owner, goal, request, text: goalPrompt(goal, request) })
+    } else {
+      await deliverConversation(owner, goal, request, signal)
+    }
+    return plan.outcome
   } catch (error) {
     signal?.throwIfAborted()
     const reason = modelBlockReason(error)
@@ -247,16 +258,14 @@ type GoalReconciliationPlan =
     }
 
 /** A read-only hint. Delivery always plans again under the initialized owner. */
-async function planGoalReconciliation(owner: GoalOwner, goal: ContinuousGoalView): Promise<GoalReconciliationPlan> {
+async function planGoalReconciliation(owner: GoalOwner, { goal, previous }: GoalExecutionState): Promise<GoalReconciliationPlan> {
   if (goal.status === "complete" || goal.status === "paused" || goal.status === "blocked")
     return { outcome: goal.status }
-  const previous = latestGoalContinuation(owner)
-  if (previous) {
+  if (goal.status === "budget_limited" && !previous) return { outcome: goal.status }
+  const frontier = goalContinuationFrontier(owner)
+  if (!frontier && previous) {
     const identity = goalContinuationIdentity(previous)
-    const accepted = Database.use((db) =>
-      db.select().from(MessageTable).where(eq(MessageTable.id, identity.messageID)).get(),
-    )
-    if (accepted && latestUser(owner.sessionID)?.id === identity.messageID && !goalContinuationFrontier(owner)) {
+    if (latestUser(owner.sessionID)?.id === identity.messageID) {
       if (goalScopeSessionIDs(owner).some((id) => SessionPromptOwner.activeExecution(id))) return { outcome: "running" }
       if (owner.kind !== "task") {
         // Re-enter only an unanswered accepted wake. A completed wait/error belongs to its original recovery contract.
@@ -268,34 +277,43 @@ async function planGoalReconciliation(owner: GoalOwner, goal: ContinuousGoalView
     }
   }
   if (goal.status !== "active") return { outcome: goal.status }
-  const frontier = goalContinuationFrontier(owner)
   if (!frontier) return { outcome: "waiting" }
   if (previous?.revision === goal.revision && previous.frontier === frontier) return { outcome: "accepted" }
   return { outcome: "accepted", request: planGoalContinuation(goal, frontier) }
 }
 
-async function reconcileGoal(owner: GoalOwner, goal: ContinuousGoalView, signal?: AbortSignal): Promise<string> {
-  const plan = await planGoalReconciliation(owner, goal)
-  if (!plan.request) return plan.outcome
-  const request = plan.request
-  if (owner.kind === "task") {
-    const { EngineService } = await import("@/task-api")
-    await EngineService.deliverContinuousGoalMessage({ owner, goal, request, text: goalPrompt(goal, request) })
-  } else {
-    await deliverConversation(owner, goal, request, signal)
-  }
-  return plan.outcome
+// Hints select only the latest user intent, before runtime boundaries and budgets.
+// An accepted, unanswered wake must remain recoverable at its budget limit.
+function goalRecoveryHints(projectID?: string) {
+  return Database.use((db) =>
+    db.all<ContinuousGoalOwner & { directory: string }>(sql`
+      SELECT s.directory, e.aggregate_id AS id, json_extract(e.payload, '$.owner.kind') AS kind
+      FROM protocol_event e JOIN session s ON
+        (e.aggregate_type='session' AND e.aggregate_id=s.id) OR
+        (e.aggregate_type='task' AND e.session_id=s.id)
+      WHERE e.type='continuous_goal.created' AND s.time_archived IS NULL
+        ${projectID ? sql`AND s.project_id=${projectID}` : sql``}
+        AND NOT EXISTS (SELECT 1 FROM protocol_event newer
+          WHERE newer.aggregate_type=e.aggregate_type AND newer.aggregate_id=e.aggregate_id
+            AND newer.type='continuous_goal.created' AND newer.seq>e.seq)
+        AND coalesce((SELECT json_extract(decision.payload,'$.input.status') FROM protocol_event decision
+          WHERE decision.aggregate_type=e.aggregate_type AND decision.aggregate_id=e.aggregate_id
+            AND decision.seq>e.seq AND decision.type='continuous_goal.updated'
+            AND json_extract(decision.payload,'$.goal_id')=e.id
+          ORDER BY decision.seq DESC LIMIT 1),'active')='active'
+    `),
+  )
 }
 
 type GoalExecutionCandidate = { owner: GoalOwner; goal: ContinuousGoalView }
 
-async function projectGoalExecutionPlans(): Promise<GoalExecutionCandidate[]> {
+async function projectGoalExecutionPlans(owners: readonly ContinuousGoalOwner[]): Promise<GoalExecutionCandidate[]> {
   const candidates = await Promise.all(
-    projectGoalOwners().map(async (candidate) => {
+    owners.map(async (candidate) => {
       try {
         const owner = resolveGoalOwner(candidate)
-        const goal = readContinuousGoal(owner)
-        return goal && (await planGoalReconciliation(owner, goal)).request ? { owner, goal } : undefined
+        const state = readGoalExecutionState(owner)
+        return state && (await planGoalReconciliation(owner, state)).request ? { owner, goal: state.goal } : undefined
       } catch (error) {
         if (!ContinuousGoalError.isInstance(error as Error))
           log.error("goal reconciliation failed", { owner: candidate, error: String(error) })
@@ -308,11 +326,12 @@ async function projectGoalExecutionPlans(): Promise<GoalExecutionCandidate[]> {
 
 /** Exact owner hints from the same plan used at execution; no queue or stored plan. */
 export async function projectGoalExecutionCandidates(): Promise<ContinuousGoalOwner[]> {
-  return (await projectGoalExecutionPlans()).map(({ owner }) => ({ kind: owner.kind, id: owner.id }))
+  const plans = await projectGoalExecutionPlans(goalRecoveryHints(Instance.project.id))
+  return plans.map(({ owner }) => ({ kind: owner.kind, id: owner.id }))
 }
 
-async function reconcileProjectGoals(directory: string, signal: AbortSignal) {
-  const candidates = await runWithIndependentProjectIdentity({ directory, fn: projectGoalExecutionPlans })
+async function reconcileProjectGoals(directory: string, owners: ContinuousGoalOwner[], signal: AbortSignal) {
+  const candidates = await runWithIndependentProjectIdentity({ directory, fn: () => projectGoalExecutionPlans(owners) })
   if (candidates.length === 0) return
   signal.throwIfAborted()
   try {
@@ -352,24 +371,11 @@ export function initializeContinuousGoals() {
     interval: 1_000,
     runAtStart: false,
     async run(signal) {
-      const rows = Database.use((db) =>
-        db.all<{ directory: string }>(sql`
-        SELECT DISTINCT s.directory FROM protocol_event e JOIN session s ON
-          (e.aggregate_type='session' AND e.aggregate_id=s.id) OR
-          (e.aggregate_type='task' AND e.session_id=s.id)
-        WHERE e.type='continuous_goal.created' AND s.time_archived IS NULL
-          AND NOT EXISTS (SELECT 1 FROM protocol_event newer
-            WHERE newer.aggregate_type=e.aggregate_type AND newer.aggregate_id=e.aggregate_id
-              AND newer.type='continuous_goal.created' AND newer.seq>e.seq)
-          AND coalesce((SELECT json_extract(decision.payload,'$.input.status') FROM protocol_event decision
-            WHERE decision.type='continuous_goal.updated' AND json_extract(decision.payload,'$.goal_id')=e.id
-            ORDER BY decision.seq DESC LIMIT 1),'active')='active'
-      `),
-      )
+      const directories = Map.groupBy(goalRecoveryHints(), (hint) => hint.directory)
       await Promise.allSettled(
-        rows.map(async ({ directory }) => {
+        [...directories].map(async ([directory, owners]) => {
           try {
-            await reconcileProjectGoals(directory, signal)
+            await reconcileProjectGoals(directory, owners, signal)
           } catch (error) {
             if (signal.aborted && error === signal.reason) return
             log.error("goal project reconciliation failed", { directory, error: String(error) })

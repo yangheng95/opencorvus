@@ -18,6 +18,7 @@ import { ContinuousGoalError } from "@/continuous-goal/schema"
 import {
   createContinuousGoal,
   readContinuousGoal,
+  readGoalExecutionState,
   updateContinuousGoal,
   resolveGoalOwner,
   goalOwnerForAgent,
@@ -113,6 +114,29 @@ async function missionOwner() {
 }
 
 describe("durable continuous goal contracts", () => {
+  test("recovery follows the latest goal and its own continuation when a session is reused", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant" })
+      const owner = resolveGoalOwner({ kind: "chat", id: session.id })
+      const initial = createContinuousGoal(owner, { requestID: "first", objective: "First request" }, "user")
+      const first = requestGoalContinuation(owner, initial, "start")
+      expect(readGoalExecutionState(owner)).toMatchObject({ goal: { id: initial.id, turnsAccepted: 1 }, previous: first })
+      updateContinuousGoal(owner, {
+        requestID: "complete", goalID: initial.id, expectedRevision: initial.revision,
+        status: "complete", reason: "First request delivered",
+      }, "user")
+      const replacement = createContinuousGoal(owner, { requestID: "next", objective: "New request" }, "user")
+      expect(readGoalExecutionState(owner)).toEqual({ goal: replacement })
+      expect(await projectGoalExecutionCandidates()).toEqual([replacement.owner])
+      const second = requestGoalContinuation(owner, replacement, "start")
+      expect(second).toMatchObject({ goalID: replacement.id, number: 1 })
+      expect(readGoalExecutionState(owner)).toMatchObject({ goal: { turnsAccepted: 1 }, previous: second })
+      expect(requestGoalContinuation(owner, replacement, "start")).toEqual(second)
+    } })
+  })
+
+
   for (const kind of ["chat", "task", "mission"] as const) {
     test(`${kind} execution candidates preserve accepted recovery across the budget boundary`, async () => {
       await using project = await memoryProject()

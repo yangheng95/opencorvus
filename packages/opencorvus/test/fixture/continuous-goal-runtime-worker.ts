@@ -12,7 +12,7 @@ import { createRightSidebarConversationSession } from "@/chat/session"
 import { declareNativeTaskProcessDeployment } from "@/runtime/task-process-deployment"
 import {
   createContinuousGoal,
-  latestGoalContinuation,
+  readGoalExecutionState,
   readContinuousGoal,
   resolveGoalOwner,
 } from "@/continuous-goal/store"
@@ -70,7 +70,7 @@ try {
           "user",
         )
         const outcome = await reconcileContinuousGoal(owner)
-        const request = latestGoalContinuation(owner)!
+        const request = readGoalExecutionState(owner)!.previous!
         await publishJSONBarrier(path.join(barriers, "ready.json"), {
           sessionID: session.id,
           goalID: created.id,
@@ -105,11 +105,12 @@ try {
         )
         if (replies.length && !SessionPromptOwner.activeExecution(start.sessionID)) {
           await SessionPromptState.release(start.sessionID, directory)
+          const state = readGoalExecutionState(owner)
           return {
             recoveryDriver: "continuous-goal.reconcile",
             recoveryCandidates,
-            goal: readContinuousGoal(owner),
-            request: latestGoalContinuation(owner),
+            goal: state?.goal,
+            request: state?.previous,
             controllerInputs: messages
               .filter((message) => message.info.role === "user" && message.info.author === "goal-controller")
               .map((message) => message.info.id),
