@@ -903,25 +903,11 @@ export namespace SessionLoop {
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
           let pendingSkillBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
           let pendingMemoryBaselineCommit: ((db: Database.TxOrDb) => void) | undefined
-          let pendingRuntimeContextParts: Array<{
-            kind: "calendar" | "skills_catalog" | "project_memory"
-            snapshot: string
-            text: string
-          }> = []
+          let pendingRuntimeContextParts: Message.TextPart[] = []
           let turnAdmitted = false
           const ensureTurnAdmitted = async () => {
             if (turnAdmitted) return
             stepInput.abort.throwIfAborted()
-            for (const pending of pendingRuntimeContextParts) {
-              Session.appendRuntimeContextPart({
-                sessionID: stepInput.sessionID,
-                messageID: stepInput.lastUser.id,
-                kind: pending.kind,
-                snapshot: pending.snapshot,
-                text: pending.text,
-              })
-            }
-            pendingRuntimeContextParts = []
             await Session.beginAssistantReplyWithCommit(assistantMessage, (db) => {
               pendingMemoryBaselineCommit?.(db)
               pendingSkillBaselineCommit?.(db)
@@ -931,7 +917,7 @@ export namespace SessionLoop {
                 acceptedInputMessageIDs: assistantMessage.acceptedInputMessageIDs ?? [],
                 now: Date.now(),
               })
-            })
+            }, pendingRuntimeContextParts)
             SessionPromptState.bindMessageOwner(stepInput.sessionID, assistantMessage.id, stepInput.abort)
             turnAdmitted = true
             await SessionStatus.set(
@@ -988,28 +974,27 @@ export namespace SessionLoop {
               // Persistence is deferred to `ensureTurnAdmitted()` so pre-admission
               // predictive compaction never leaves phantom rows or event-log entries.
               pendingMemoryBaselineCommit = undefined
-              const nextPendingRuntimeParts: typeof pendingRuntimeContextParts = []
+              pendingRuntimeContextParts = []
               const lastUserWithParts = stepInput.msgs.find((msg) => msg.info.id === stepInput.lastUser.id)
-              const hasExistingRuntimePart = (kind: RuntimeContextMetadata["kind"], snapshot: string) =>
-                Boolean(
-                  lastUserWithParts?.parts.some((part) => {
-                    if (part.type !== "text") return false
-                    const meta = SessionRuntimeContext.readMetadata(part.metadata)
-                    return meta?.kind === kind && meta.snapshot === snapshot
-                  }),
-                )
+              const prepareContext = (kind: RuntimeContextMetadata["kind"], snapshot: string, text: string) => {
+                const duplicate = lastUserWithParts?.parts.some((part) => {
+                  if (part.type !== "text") return false
+                  const meta = SessionRuntimeContext.readMetadata(part.metadata)
+                  return meta?.kind === kind && meta.snapshot === snapshot
+                })
+                if (duplicate) return
+                pendingRuntimeContextParts.push(SessionRuntimeContext.buildContextPart({
+                  sessionID: stepInput.sessionID,
+                  messageID: stepInput.lastUser.id,
+                  kind, snapshot, text,
+                }))
+              }
               const lastUserHasAssistantReply = stepInput.msgs.some(
                 (msg) => msg.info.role === "assistant" && msg.info.parentID === stepInput.lastUser.id,
               )
-              if (!Session.isTaskRootCausalMessage(stepInput.lastUser.id) && !lastUserHasAssistantReply) {
+              if (lastUserWithParts && !lastUserHasAssistantReply && !Session.isTaskRootCausalMessage(stepInput.lastUser.id)) {
                 const pendingCalendar = SessionRuntimeContext.pendingCalendarUpdate(stepInput.sessionID)
-                if (pendingCalendar && !hasExistingRuntimePart("calendar", pendingCalendar.calendar)) {
-                  nextPendingRuntimeParts.push({
-                    kind: "calendar",
-                    snapshot: pendingCalendar.calendar,
-                    text: pendingCalendar.text,
-                  })
-                }
+                if (pendingCalendar) prepareContext("calendar", pendingCalendar.calendar, pendingCalendar.text)
                 if (memoryToolAvailable && config.experimental?.memory?.enabled !== false) {
                   const update = SessionRuntimeContext.projectMemoryUpdate(
                     stepInput.sessionID,
@@ -1017,7 +1002,7 @@ export namespace SessionLoop {
                     stepInput.msgs,
                   )
                   if (update.kind === "baseline") pendingMemoryBaselineCommit = update.commit
-                  if (update.kind === "project_memory") nextPendingRuntimeParts.push(update)
+                  if (update.kind === "project_memory") prepareContext(update.kind, update.snapshot, update.text)
                 }
                 if (skillSurface && sessionSkillSections) {
                   const lastVisibleCatalog = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
@@ -1040,26 +1025,16 @@ export namespace SessionLoop {
                       diff,
                       toolAvailable: sessionSkillSections.toolAvailable,
                     })
-                    if (!hasExistingRuntimePart("skills_catalog", snapshot)) {
-                      nextPendingRuntimeParts.push({ kind: "skills_catalog", snapshot, text })
-                    }
+                    prepareContext("skills_catalog", snapshot, text)
                   }
                 }
               }
-              pendingRuntimeContextParts = nextPendingRuntimeParts
-              const previewRuntimeParts = nextPendingRuntimeParts.map((part) =>
-                SessionRuntimeContext.buildContextPart({
-                  sessionID: stepInput.sessionID,
-                  messageID: stepInput.lastUser.id,
-                  ...part,
-                }),
-              )
               const turnMessages =
-                previewRuntimeParts.length === 0
+                pendingRuntimeContextParts.length === 0
                   ? stepInput.msgs
                   : stepInput.msgs.map((msg) =>
                       msg.info.id === stepInput.lastUser.id
-                        ? { ...msg, parts: [...msg.parts, ...previewRuntimeParts] }
+                        ? { ...msg, parts: [...msg.parts, ...pendingRuntimeContextParts] }
                         : msg,
                     )
 
@@ -1085,14 +1060,11 @@ export namespace SessionLoop {
                 !runtimeContract?.identity &&
                 ConversationCapability.isAgentID(agentID)
               ) {
-                let latestVisibleMidTurn =
-                  nextPendingRuntimeParts.some((item) => item.kind === "skills_catalog")
-                    ? sessionSkillSections.currentEntries
-                    : SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
-                        toolID: skillSurface.tool_id,
-                        messages: stepInput.msgs,
-                        baselineEntries: sessionSkillSections.baselineEntries,
-                      })
+                let latestVisibleMidTurn = SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
+                  toolID: skillSurface.tool_id,
+                  messages: turnMessages,
+                  baselineEntries: sessionSkillSections.baselineEntries,
+                })
                 const midTurnToolNames = new Set<string>([
                   ...visibleToolIDs,
                   ...Object.keys(tools),

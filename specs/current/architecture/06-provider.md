@@ -130,6 +130,7 @@ LLM.stream 请求 compaction_trigger，将真实返回的 native context 写入�
 - **持久化只追加运行时上下文（`src/session/runtime-context.ts`、`src/session/index.ts`、`src/session/system.ts`、`src/session/loop.ts`、`src/session/processor.ts`）**：
   - 对话级运行时上下文变化（跨午夜/跨时区 `calendar`、会话中途技能目录变化 `skills_catalog`、轮次中插真实用户输入 `continued_user_input`；历史 `skills_delta` 仅保留反序列化兼容读取）不再作为只发给模型的隐藏易变 system 块折叠，而是按变化一次持久化为真实、可见、只追加的 `TextPart { kind: "context", source: "system", metadata: { runtime_context: { version: 1, kind, snapshot } } }`（复用与 `local_file_context` 一致的协议原语与前端折叠披露渲染，UI、模型输入、Rollout 与压缩读取同一事实来源）。
   - 静态 `system[0]` 中的 `environment:calendar` 固定由 SQLite 不可变 `session.time.created` 推导；当新用户消息到达日历异于活跃历史最近一次日历（或单轮长工具执行跨越午夜落盘）时，原子追加一次 `<current_time_reminder>`；同日后续消息与后续步零重复、零尾消息改写，全 Provider 维持 100% 只追加 KV Cache 前缀命中，且跨压缩与跨重启均精确生效。
+  - 准备请求时，主循环为待接受的用户输入构造日历、技能目录和项目记忆分片。预算预览与接受回复共用同一组分片标识和正文。接受事务先写入末条输入的分片，再插入助手消息、消费待处理输入并写入首份基线。任一步失败时整批回滚，提交后再发布分片与消息事件。用户首次写入时的上下文和工具完成时的上下文仍随各自的原始事实提交。
   - 每次压缩后重新确定技能基线。首次接受助手回复时，`<available_skills>` 与有序的 `baseline_entries` 在输入消费事务中写入 `SessionEventLog`，控制种类为 `skill_surface_baseline`。准备请求时按会话、角色和技能工具读取这一窗口的首份基线，即使目录为空、进程重启或其他进程已接管，也沿用相同的系统段。重复提交同一基线沿用已有记录，冲突的首次提交回滚该次回复接受。后续增加、移除、禁用、重新启用技能或修改描述时，将当前目录与活跃历史最近可见的 `skills_catalog`（或基线）比对。发生变化时，在新用户轮次尾部或同轮工具完成时持久化一份完整的 `<available_skills_update>`，保留原有系统段。
   - 启用记忆且工具可用时，后续可变用户输入随[项目记忆](project-memory.md)的实际变化追加一次 `project_memory` 分片。比较起点随首次接受回复的事务保存，变更提示与最近观测标识共用可见分片，跨轮不改写系统前缀。
   - 轮次中插（`deliveryLane: "next_step"`）真实用户消息保留用户原始正文 `TextPart` 逐字不变，并在同一事务原子附加 `continued_user_input` 上下文分片。

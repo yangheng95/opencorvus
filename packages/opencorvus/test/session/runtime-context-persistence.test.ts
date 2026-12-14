@@ -9,6 +9,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import { RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE, rightSidebarConversationMetadata } from "@/chat/identity"
+import { Bus } from "@/bus"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -16,12 +17,14 @@ import { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import { Session } from "@/session"
 import { setSessionTitleFromFirstUserMessage } from "@/session/first-message-title"
+import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
+import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionRuntimeContext } from "@/session/runtime-context"
 import { SessionTable } from "@/session/session.sql"
 import { SystemPrompt } from "@/session/system"
-import { Database, eq } from "@/storage/db"
+import { Database, eq, sql } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -83,7 +86,102 @@ async function persistUserTurn(input: {
   })
 }
 
+const sseChunk = (model: string, id: string, delta: unknown, finish: string | null) =>
+  `data: ${JSON.stringify({
+    id,
+    object: "chat.completion.chunk",
+    created: 1,
+    model,
+    choices: [{ index: 0, delta, finish_reason: finish }],
+    ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}),
+  })}\n\n`
+
 describe("Persisted append-only runtime context", () => {
+  test("reply acceptance retries the original input with a single visible calendar update after rollback", async () => {
+    const target = { providerID: "admission", modelID: "runner" }
+    const requests: unknown[] = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      async fetch(request) {
+        requests.push(await request.json())
+        return new Response(
+          sseChunk(target.modelID, "accept", { role: "assistant", content: "Accepted once." }, null) +
+            sseChunk(target.modelID, "accept", {}, "stop") + "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        )
+      },
+    })
+    using cleanup = { [Symbol.dispose]: () => server.stop(true) }
+    await using project = await memoryProject("runtime-context-admission")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        await Config.updateProjectPatch({
+          model: "admission/runner",
+          enabled_providers: ["admission"],
+          provider: {
+            admission: {
+              name: "Local admission test", npm: "@ai-sdk/openai-compatible", api: `http://127.0.0.1:${server.port}/v1`,
+              models: {
+                runner: {
+                  name: "Runner", tool_call: true, modalities: { input: ["text"], output: ["text"] },
+                  limit: { context: 512_000, output: 4096 },
+                },
+              },
+            },
+          },
+        })
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Delayed user input" })
+        const yesterday = Date.now() - 86_400_000
+        Database.use((db) => db.update(SessionTable).set({ time_created: yesterday }).where(eq(SessionTable.id, sessionID)).run())
+        const messageID = Identifier.ascending("message")
+        await Session.persistMessage({
+          info: {
+            id: messageID, sessionID, role: "user", author: "user", agent: "coding", model: target,
+            time: { created: yesterday + 1 }, pendingDelivery: true,
+          },
+          parts: [{ id: Identifier.ascending("part"), sessionID, messageID, type: "text", text: "Confirm receipt." }],
+        })
+        await Database.awaitEffectIdle(10_000)
+        const read = () => MessageStore.get({ sessionID, messageID })
+        const original = await read()
+        const delivered: string[] = []
+        const published = Promise.withResolvers<void>()
+        const stop = Bus.subscribe(Message.Event.PartUpdated, ({ properties }) => {
+          if (properties.part.messageID === messageID) {
+            delivered.push(properties.part.id)
+            published.resolve()
+          }
+        })
+        const run = () => SessionLoop.loop({ sessionID, reply_to_message_id: messageID })
+        try {
+          Database.use((db) => db.run(sql`CREATE TEMP TRIGGER fail_reply_admission BEFORE INSERT ON session_event
+            WHEN NEW.kind = 'assistant_turn' BEGIN SELECT RAISE(ABORT, 'cut assistant admission'); END`))
+          try {
+            await expect(run()).rejects.toThrow("cut assistant admission")
+          } finally {
+            Database.use((db) => db.run(sql`DROP TRIGGER fail_reply_admission`))
+          }
+          expect(await read()).toEqual(original)
+          await run()
+          await published.promise
+          const accepted = await read()
+          expect(accepted.parts).toMatchObject([
+            { type: "text", text: "Confirm receipt." },
+            { type: "text", kind: "context", source: "system", text: expect.stringContaining("<current_time_reminder>") },
+          ])
+          expect(delivered).toEqual([accepted.parts[1]!.id])
+          expect(MessageStore.pendingInputCount(sessionID)).toBe(0)
+          expect(requests).toMatchObject([{ model: target.modelID }])
+          const body = requests[0] as { messages: unknown[] }
+          expect(JSON.stringify(body.messages).match(/<current_time_reminder>/g)).toEqual(["<current_time_reminder>"])
+        } finally {
+          stop()
+        }
+      },
+    })
+  }, 60_000)
+
   test("persists calendar updates once per date transition and keeps multi-step DeepSeek wire prefix 100% append-only", async () => {
     await using project = await memoryProject("runtime-context-calendar-days")
     await Instance.provide({
@@ -306,15 +404,6 @@ describe("Persisted append-only runtime context", () => {
     const target = { providerID: "cal-tool-local", modelID: "runner" }
     const requests: any[] = []
     let step = 0
-    const sseChunk = (id: string, delta: unknown, finish: string | null) =>
-      `data: ${JSON.stringify({
-        id,
-        object: "chat.completion.chunk",
-        created: 1,
-        model: target.modelID,
-        choices: [{ index: 0, delta, finish_reason: finish }],
-        ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}),
-      })}\n\n`
 
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -325,6 +414,7 @@ describe("Persisted append-only runtime context", () => {
         if (step <= 2) {
           return new Response(
             sseChunk(
+              target.modelID,
               `s-${step}`,
               {
                 role: "assistant",
@@ -339,14 +429,14 @@ describe("Persisted append-only runtime context", () => {
               },
               null,
             ) +
-              sseChunk(`s-${step}-end`, {}, "tool_calls") +
+              sseChunk(target.modelID, `s-${step}-end`, {}, "tool_calls") +
               "data: [DONE]\n\n",
             { headers: { "content-type": "text/event-stream" } },
           )
         }
         return new Response(
-          sseChunk("s-final", { role: "assistant", content: "Done." }, null) +
-            sseChunk("s-final-end", {}, "stop") +
+          sseChunk(target.modelID, "s-final", { role: "assistant", content: "Done." }, null) +
+            sseChunk(target.modelID, "s-final-end", {}, "stop") +
             "data: [DONE]\n\n",
           { headers: { "content-type": "text/event-stream" } },
         )
@@ -487,7 +577,7 @@ describe("Persisted append-only runtime context", () => {
     }
   }, 30_000)
 
-  test("deduplicates skills already announced via skills_delta or capability_search and keeps appendRuntimeContextPart idempotent & immutability-safe", async () => {
+  test("projects historical skills_delta and capability_search receipts in one announced skill set", async () => {
     await using project = await memoryProject("runtime-context-skills-and-immutability")
     await Instance.provide({
       directory: project.path,
@@ -495,7 +585,7 @@ describe("Persisted append-only runtime context", () => {
         const session = await Session.create({ kind: "assistant", title: "Skills delta persistence" })
         const u1 = await persistUserTurn({ sessionID: session.id, text: "Use newly mounted skill", created: Date.now() })
 
-        const appended = Session.appendRuntimeContextPart({
+        await Session.updatePart(SessionRuntimeContext.buildContextPart({
           sessionID: session.id,
           messageID: u1.info.id,
           kind: "skills_delta",
@@ -504,21 +594,7 @@ describe("Persisted append-only runtime context", () => {
             [{ name: "beta-guide", description: "Beta guide" }],
             "skill",
           ),
-        })
-        expect(appended).toBeDefined()
-
-        // Idempotent duplicate call returns undefined without creating a second part.
-        const duplicate = Session.appendRuntimeContextPart({
-          sessionID: session.id,
-          messageID: u1.info.id,
-          kind: "skills_delta",
-          snapshot: JSON.stringify(["beta-guide"]),
-          text: SessionRuntimeContext.formatSkillsDeltaText(
-            [{ name: "beta-guide", description: "Beta guide" }],
-            "skill",
-          ),
-        })
-        expect(duplicate).toBeUndefined()
+        }))
 
         // Also simulate a completed capability_search revealing "gamma-guide".
         const a1ID = Identifier.ascending("message")
@@ -566,19 +642,6 @@ describe("Persisted append-only runtime context", () => {
           await Session.messages({ sessionID: session.id }),
         )
         expect([...announced].sort()).toEqual(["beta-guide", "gamma-guide"])
-
-        // Once u1 has an assistant reply, appendRuntimeContextPart refuses to mutate historical u1.
-        const afterReply = Session.appendRuntimeContextPart({
-          sessionID: session.id,
-          messageID: u1.info.id,
-          kind: "skills_delta",
-          snapshot: JSON.stringify(["delta-guide"]),
-          text: SessionRuntimeContext.formatSkillsDeltaText(
-            [{ name: "delta-guide", description: "Delta guide" }],
-            "skill",
-          ),
-        })
-        expect(afterReply).toBeUndefined()
       },
     })
   }, 30_000)

@@ -107,12 +107,18 @@ test("a peer edit survives reopening, advances delivered context once and tracks
     Database.close()
     const changed = await observe()
     if (changed.kind !== "project_memory") throw new Error("Expected a saved-note update")
-    Session.appendRuntimeContextPart({ sessionID, messageID, ...changed })
+    const part = SessionRuntimeContext.buildContextPart({ sessionID, messageID, ...changed })
+    await Session.beginAssistantReplyWithCommit({
+      id: Identifier.ascending("message"), sessionID, role: "assistant", author: "work", agent: "work",
+      parentID: messageID, acceptedInputMessageIDs: [messageID], time: { created: Date.now() },
+      providerID: "test", modelID: "memory-change", path: { cwd: project.path, root: project.path },
+      cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    }, () => {}, [part])
     Database.close()
     const [delivered] = await read()
     expect(delivered!.parts).toMatchObject([
       { type: "text", text },
-      { type: "text", kind: "context", source: "system", text: expect.stringContaining("saved notes changed") },
+      { id: part.id, type: "text", kind: "context", source: "system", text: expect.stringContaining("saved notes changed") },
     ])
     expect((await observe()).kind).toBe("current")
     Memory.deleteFileInProject({ projectId: projectID, fileId: original.id })

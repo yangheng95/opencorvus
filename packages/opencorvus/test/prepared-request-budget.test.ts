@@ -10,6 +10,7 @@ import { Session } from "../src/session"
 import { MessageStore } from "../src/session/message-store"
 import { SessionPrompt } from "../src/session/prompt"
 import { SessionProcessor } from "../src/session/processor"
+import { SystemPrompt } from "../src/session/system"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -85,13 +86,10 @@ test("a one-step chat streams its text-only answer at the configured execution l
       parts: [{ type: "text", text: "Summarize the result." }],
     })
     expect(reply.info).toMatchObject({ role: "assistant", finish: "stop", time: { completed: expect.any(Number) } })
-    expect(
-      requests.map((request) => ({
-        model: request.model,
-        stream: request.stream,
-        tools: request.tools ?? [],
-      })),
-    ).toEqual([{ model: target.modelID, stream: true, tools: [] }])
+    expect(requests).toMatchObject([{ model: target.modelID, stream: true, tool_choice: "none" }])
+    const tools = requests[0]!.tools as { type: string; function: { name: string } }[]
+    expect(tools.map((item) => item.function.name)).toContain("read")
+    expect(tools.map((item) => item.function.name)).toEqual(Object.keys(SystemPrompt.activePrefix(session.id)!.tools))
     expect(reply.parts.filter((part) => part.type === "text").map((part) => part.text)).toEqual([answer])
   })
 }, 30_000)

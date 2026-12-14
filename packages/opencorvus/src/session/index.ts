@@ -49,7 +49,6 @@ import { MessageStore } from "./message-store"
 import { PermissionAuthority } from "@/permission/authority"
 import { assertPublicSessionOperationAuthority } from "@/mission/public-session-authority"
 import { SessionEvents } from "./events"
-import type { RuntimeContextMetadata } from "@opencorvus-ai/transport-protocol"
 import { SessionRuntimeContext } from "./runtime-context"
 import { SystemPrompt } from "./system"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
@@ -1987,6 +1986,7 @@ export namespace Session {
       publishCreated: boolean
       publishUpdated: boolean
       preserveCreated?: true
+      inputContext?: readonly Message.TextPart[]
     },
     commit?: (db: Database.TxOrDb) => void,
   ): Message.VisibleInfo {
@@ -2084,6 +2084,18 @@ export namespace Session {
           },
           allowAcceptedActivitySettlement,
         })
+      }
+      // Inserting the assistant freezes its accepted inputs. Write the exact
+      // prepared parts before that boundary, under the same writer reservation.
+      for (const part of options.inputContext ?? []) {
+        if (
+          persistedMessage.role !== "assistant" || part.sessionID !== persistedMessage.sessionID ||
+          part.messageID !== persistedMessage.parentID || part.type !== "text" ||
+          part.kind !== "context" || part.source !== "system" || !SessionRuntimeContext.readMetadata(part.metadata)
+        ) {
+          throw new Error(`Invalid runtime context Part ${part.id} for assistant Message ${persistedMessage.id}`)
+        }
+        writePartInTransaction(db, part, { publish: true, insertOnly: true })
       }
       persisted = persistedMessage
       const time_created = persistedMessage.time.created
@@ -2218,21 +2230,20 @@ export namespace Session {
   }
 
   /**
-   * Persist one assistant Turn, consume its accepted delivery batch, and
-   * commit one synchronous occurrence owner in the same transaction. The
-   * owner callback must perform no I/O; Catalog binding uses it only after its
-   * content-addressed blob has been fully published and verified.
+   * Commit the prepared input context, assistant, accepted delivery batch
+   * and synchronous owner callback together. No I/O in the callback.
    */
   export async function beginAssistantReplyWithCommit(
     raw: z.input<typeof Message.Assistant>,
     commit: (db: Database.TxOrDb) => void,
+    inputContext?: readonly Message.TextPart[],
   ) {
     const msg = Message.Assistant.parse(raw)
     const acceptedInputMessageIDs = msg.acceptedInputMessageIDs
     if (!acceptedInputMessageIDs) {
       throw new Error(`New assistant Message ${msg.id} is missing its accepted input Message identities`)
     }
-    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true }, (db) => {
+    return upsertMessageRow(msg, { publishCreated: true, publishUpdated: true, inputContext }, (db) => {
       for (const messageID of acceptedInputMessageIDs) {
         const row = db
           .select({ data: MessageTable.data, sessionID: MessageTable.session_id, timeCreated: MessageTable.time_created })
@@ -2472,57 +2483,6 @@ export namespace Session {
   ) {
     const persisted = persistMessageWithCommitInTransaction(input, commit ?? (() => undefined), beforeVisibilityEffects)
     return persisted.complete()
-  }
-
-  /**
-   * Append a visible, persisted runtime context `TextPart` (`kind: "context"`,
-   * `source: "system"`) onto a still-mutable `role: "user"` message before its
-   * first Provider request. Returns `undefined` without throwing when the
-   * message is already immutable or already carries an identical `(kind, snapshot)`
-   * runtime context part.
-   */
-  export function appendRuntimeContextPart(input: {
-    sessionID: string
-    messageID: string
-    kind: RuntimeContextMetadata["kind"]
-    snapshot: string
-    text: string
-  }): Message.TextPart | undefined {
-    return Database.immediateTransaction((db) => {
-      assertSessionDeletionAdmissionInTransaction(db, input.sessionID)
-      const message = db
-        .select({ id: MessageTable.id, data: MessageTable.data, timeCreated: MessageTable.time_created })
-        .from(MessageTable)
-        .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID)))
-        .get()
-      if (!message || message.data.role !== "user") return undefined
-      if (taskRootMessageIsImmutable(db, input.messageID)) return undefined
-      const existingParts = db
-        .select({ data: PartTable.data })
-        .from(PartTable)
-        .where(eq(PartTable.message_id, input.messageID))
-        .all()
-      const duplicate = existingParts.some((row) => {
-        if (row.data.type !== "text") return false
-        const meta = SessionRuntimeContext.readMetadata(row.data.metadata)
-        return meta?.kind === input.kind && meta.snapshot === input.snapshot
-      })
-      if (duplicate) return undefined
-      const part = SessionRuntimeContext.buildContextPart(input)
-      const written = updatePartRow(part, { publish: false })
-      if (!written.wrotePart) return undefined
-      const orderKey = timelineMessageOrderKey({
-        info: messageWithPersistedCreated(
-          { ...message.data, id: message.id, sessionID: input.sessionID } as Message.Info,
-          message.timeCreated,
-        ),
-      })
-      Bus.publishOwnedInTransaction(Message.Event.PartUpdated, {
-        orderKey,
-        part: written.outputPart as Message.VisiblePart,
-      })
-      return written.outputPart as Message.TextPart
-    })
   }
 
   export const persistMessage = fn(PersistMessageInput, async (input) => persistMessageBundle(input))
@@ -2909,6 +2869,7 @@ export namespace Session {
 
   type TransactionPartWriteOptions = {
     publish: boolean
+    insertOnly?: true
     /** Provider definitions actually added by the committing capability owner. */
     addedProviderTools?: number
   }
@@ -2976,6 +2937,9 @@ export namespace Session {
         .where(eq(PartTable.id, id))
         .get()
       const existingToolRequest = db.select().from(ToolPartRequestTable).where(eq(ToolPartRequestTable.id, id)).get()
+      if (options.insertOnly && (existingPart || existingToolRequest)) {
+        throw new HostProcessingFaultError(`Part ${id} already exists`)
+      }
       if (existingPart && existingPart.messageID !== messageID) {
         throw new NotFoundError({ message: `Part not found: ${id}` })
       }
