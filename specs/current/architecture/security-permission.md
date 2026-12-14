@@ -147,7 +147,7 @@ The canonical `requested` row is the only owner of the complete Project, Session
 
 The ledger stores redacted scope plus hashes; it must not store tokens, cookies, passwords, authorization headers, OAuth secrets, secret environment values, or complete sensitive content.
 
-Pending permission lists are scoped to the active Project. The ledger reader selects the owning Project before it qualifies requests, with Task and Session filters narrowing that scope. The HTTP permission list and its command-line and channel consumers use this same selection. Message retirement takes its Project from the persisted Session owner, including during imports.
+Pending permission lists are scoped to the active Project. The ledger reader selects the owning Project before it qualifies requests, with Task and Session filters narrowing that scope. The HTTP permission list and its command-line and channel consumers use this same selection. Permission replies through the HTTP route always enter the owning Session's HarnessPort. Request lookup for that route, the port and stale settlement returns `NotFoundError` for unknown or other-Project requests. The port also checks the Session identity within the Project. Message retirement takes its Project from the persisted Session owner, including during imports.
 
 Pending requests whose Message remains unfinished survive process release and project restart. A later client can settle the same durable request. New execution admission commits the exact attempt's `execution_started` and effect lease in one immediate writer transaction. The lease owner is the original runtime process occurrence, whose physical liveness reference remains held through execution, serialization, result settlement or explicit MCP handback.
 

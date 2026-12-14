@@ -32,16 +32,7 @@ export const PermissionRoutes = lazy(() =>
           text: input.message?.trim() || `Permission decision: ${input.decision}`,
           structured: { decision: input.decision },
         }
-        const target = PermissionAuthority.getRequest(requestID)
-        if (!target) {
-          return c.json(
-            await PermissionAuthority.replyUser({
-              requestID,
-              ...input,
-              userInput,
-            }),
-          )
-        }
+        const target = PermissionAuthority.requireRequest(requestID)
         const port = await Plugin.openHarnessPort(target.sessionID)
         const receipt = await port.submit({
           type: "permission_reply",

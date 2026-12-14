@@ -405,10 +405,7 @@ export namespace SessionHarnessDriver {
           }
 
           case "permission_reply": {
-            const target = PermissionAuthority.getRequest(op.requestID)
-            if (!target) {
-              throw new Error(`Permission request not found: ${op.requestID}`)
-            }
+            const target = PermissionAuthority.requireRequest(op.requestID)
             if (target.sessionID !== sessionID) {
               throw new Error(
                 `Permission request ${op.requestID} belongs to session ${target.sessionID}, not ${sessionID}`,

@@ -781,11 +781,6 @@ export namespace PermissionAuthority {
     throw new Error(`Permission execution ${attempt} did not settle before Session deletion`)
   }
 
-  function pendingRequest(requestIDValue: string): LedgerRow | undefined {
-    const facts = Database.use(db => readPermissionRequestFacts(db, requestIDValue))
-    return facts && !facts.authority ? facts.requested : undefined
-  }
-
   function activeGrantRequest(db: Database.TxOrDb, grant: LedgerRow): Request | undefined {
     const facts = readPermissionRequestFacts(db, grant.request_id)
     if (facts?.authority?.id !== grant.id)
@@ -1601,17 +1596,9 @@ export namespace PermissionAuthority {
   }
 
   async function replyValidated(input: Reply & { userInput?: InteractionUserInput }) {
-    const requested = Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(
-          and(eq(PermissionLedgerTable.request_id, input.requestID), eq(PermissionLedgerTable.event_type, "requested")),
-        )
-        .get(),
-    )
-    if (!requested) throw new Error(`Permission request not found: ${input.requestID}`)
-    const request = requestFromRow(requested)
+    const facts = Database.use(db => readPermissionRequestFacts(db, input.requestID))
+    if (!facts) throw new NotFoundError({ message: `Permission request not found: ${input.requestID}` })
+    const { request, requested } = facts
     if (request.projectID !== Instance.project.id) {
       throw new PermissionLedgerIntegrityError("request_owner_conflict", request.id, [requested.id], "project_id")
     }
@@ -1642,7 +1629,7 @@ export namespace PermissionAuthority {
       await resumeRequest(request)
     }
     return Resolution.parse({
-      request: requestFromRow(requested),
+      request,
       decision: decisionFromRow(settled),
       eventID: settled.id,
     })
@@ -1651,23 +1638,14 @@ export namespace PermissionAuthority {
   export const reply = fn(Reply, replyValidated)
   export const replyUser = fn(UserReply, async (input) => replyValidated({ ...input, autoReply: false }))
 
-  export function getRequest(requestIDValue: string): Request | undefined {
-    const requested = Database.use((db) =>
-      db
-        .select()
-        .from(PermissionLedgerTable)
-        .where(
-          and(
-            eq(PermissionLedgerTable.request_id, requestIDValue),
-            eq(PermissionLedgerTable.event_type, "requested"),
-          ),
-        )
-        .get(),
-    )
-    if (!requested) return undefined
-    const request = requestFromRow(requested)
-    if (request.projectID !== Instance.project.id) return undefined
-    return request
+  function requireRequestFacts(requestID: string): PermissionRequestFacts {
+    const [row] = requestedRows({ projectID: Instance.project.id, requestID })
+    if (!row) throw new NotFoundError({ message: `Permission request not found: ${requestID}` })
+    return requestFacts(row)
+  }
+
+  export function requireRequest(requestID: string): Request {
+    return requireRequestFacts(requestID).request
   }
 
   export async function list(projectID = Instance.project.id): Promise<Request[]> {
@@ -1687,7 +1665,7 @@ export namespace PermissionAuthority {
 
   /** Preselect candidates within the owning Project before qualifying their ledger facts. */
   function requestedRows(
-    input: { projectID: string; sessionID?: string; messageID?: string; taskID?: string },
+    input: { projectID: string; requestID?: string; sessionID?: string; messageID?: string; taskID?: string },
     candidates?: "pending" | "recoverable",
   ): LedgerRow[] {
     const pending = sql`NOT EXISTS (
@@ -1696,6 +1674,7 @@ export namespace PermissionAuthority {
     const rows = Database.use((db) => db.select().from(PermissionLedgerTable).where(and(
       eq(PermissionLedgerTable.event_type, "requested"),
       eq(PermissionLedgerTable.project_id, input.projectID),
+      input.requestID === undefined ? undefined : eq(PermissionLedgerTable.request_id, input.requestID),
       input.sessionID === undefined ? undefined : eq(PermissionLedgerTable.session_id, input.sessionID),
       input.messageID === undefined ? undefined : eq(PermissionLedgerTable.message_id, input.messageID),
       input.taskID === undefined ? undefined : eq(PermissionLedgerTable.task_id, input.taskID),
@@ -1965,17 +1944,8 @@ export namespace PermissionAuthority {
   }
 
   export async function settleStale(requestIDValue: string, reason: string, actorID = "system"): Promise<Resolution> {
-    const requested = pendingRequest(requestIDValue)
-    if (!requested) {
-      const settled = decisionFor(requestIDValue)
-      if (!settled) throw new Error(`Permission request not found: ${requestIDValue}`)
-      return Resolution.parse({
-        request: requestFromRow(settled),
-        decision: decisionFromRow(settled),
-        eventID: settled.id,
-      })
-    }
-    const request = requestFromRow(requested)
+    const { request, authority, decision } = requireRequestFacts(requestIDValue)
+    if (authority) return Resolution.parse({ request, decision, eventID: authority.id })
     const { settled } = await settlePendingTermination(request, "stale", {
       decision_scope: "invocation",
       actor_id: actorID,
