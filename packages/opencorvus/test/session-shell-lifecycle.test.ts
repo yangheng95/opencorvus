@@ -9,6 +9,11 @@ import { ProtocolStore } from "@/protocol/store"
 import { serverErrorResponse } from "@/server/error-handler"
 import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
+import { SessionEventLog } from "@/session/event-log"
+import { ToolPartProgressTable } from "@/session/session.sql"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { Database, eq } from "@/storage/db"
+import { LIVE_OUTPUT_PREVIEW_BYTES } from "@/tool/live-metadata-sink"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionShell } from "@/session/shell-exec"
 import { shellCommandOutput } from "@opencorvus-ai/util/shell-result"
@@ -125,3 +130,80 @@ test("parallel Projects retain each completed user command's exact lifecycle", a
   expect(results.map(result => result.observed)).toEqual(results.map(result => result.expected))
   expect(new Set(results.map(result => result.projectID)).size).toBe(2)
 }, 30_000)
+
+function progressOf(partID: string) {
+  return Database.use(db => db.select().from(ToolPartProgressTable)
+    .where(eq(ToolPartProgressTable.request_part_id, partID))
+    .orderBy(ToolPartProgressTable.time_created, ToolPartProgressTable.id).all())
+}
+
+test("a user command stores emitted data as a verified project file and keeps its observed exit", async () => {
+  await using project = await memoryProject("shell-inline-output")
+  await fs.writeFile(path.join(project.path, "payload.cjs"),
+    "process.stdout.write('data:text/plain;base64,' + Buffer.from('original 中文').toString('base64'))")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "File-producing command" })
+    const messageID = Identifier.ascending("message")
+    const result = await SessionShell.shell({
+      sessionID: session.id, messageID, agent: "chat", model,
+      command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} payload.cjs`,
+    })
+    expect(result.info).toMatchObject({ finish: "stop" })
+    const part = result.parts[0]
+    if (part?.type !== "tool" || part.state.status !== "completed") throw Error("Expected completed shell")
+    const emitted = Buffer.from("original 中文")
+    const outputBytes = Buffer.byteLength("data:text/plain;base64," + emitted.toString("base64"))
+    expect(part.state.metadata).toMatchObject({ exit: 0, output_bytes: outputBytes })
+    const { stdout, stderr } = JSON.parse(shellCommandOutput(part.state.output, 0))
+    expect(stderr).toBe("")
+    const stored = await AttachmentStore.readVerifiedReference({ projectID: session.projectID, url: stdout, mime: "text/plain" })
+    expect(stored.bytes).toEqual(emitted)
+    expect(progressOf(part.id).at(-1)?.metadata).toMatchObject({
+      output: expect.stringContaining("inline_binary_omitted"), exit: 0, output_bytes: outputBytes,
+    })
+    const imported = await Session.create({ kind: "assistant", title: "Shell replay" })
+    await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
+    Database.close()
+    for (const copy of [session, imported, await Session.fork({ sessionID: imported.id })]) {
+      const tool = (await Session.messages({ sessionID: copy.id })).flatMap(m => m.parts).find(p => p.type === "tool")!
+      expect(tool.state).toMatchObject({ status: "completed", output: part.state.output, metadata: { exit: 0, output_bytes: outputBytes } })
+    }
+  } })
+}, 60_000)
+
+test("chunked user commands retain exact streams and bounded durable progress", async () => {
+  await using project = await memoryProject("shell-chunked-output")
+  await fs.writeFile(path.join(project.path, "streams.cjs"), [
+    "let i = 0",
+    "function write() {",
+    "  process.stdout.write('line'.repeat(2000))",
+    "  if (++i < 16) setTimeout(write, 12)",
+    "  else { process.stderr.write('终点🙂'); process.exitCode = 7 }",
+    "}",
+    "write()",
+  ].join("\n"))
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Long user command" })
+    const result = await SessionShell.shell({
+      sessionID: session.id, agent: "chat", model,
+      command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} streams.cjs`,
+    })
+    const part = result.parts[0]
+    if (part?.type !== "tool" || part.state.status !== "completed") throw Error("Expected completed command")
+    const stdout = "line".repeat(32_000)
+    const stderr = "终点🙂"
+    const bytes = Buffer.byteLength(stdout + stderr)
+    expect(JSON.parse(shellCommandOutput(part.state.output, 7))).toEqual({ stdout, stderr })
+    expect(part.state.metadata).toMatchObject({ exit: 7, output_bytes: bytes })
+    const samples = progressOf(part.id).flatMap(row =>
+      typeof row.metadata?.output === "string" ? [row.metadata] : [])
+    expect(samples.at(-1)).toMatchObject({ output_bytes: bytes, exit: 7 })
+    expect(samples[0]?.output_bytes).toBeGreaterThan(0)
+    for (const sample of samples) {
+      expect(Buffer.byteLength(String(sample.output))).toBeLessThanOrEqual(LIVE_OUTPUT_PREVIEW_BYTES)
+      expect(sample.sessionShellChildProcessOccurrence).toEqual(expect.objectContaining({ pid: expect.any(Number) }))
+    }
+    if (result.info.role !== "assistant") throw Error("Expected assistant completion")
+    expect(lifecycle(session.id, result.info.parentID)).toMatchObject({ reason: "completed" })
+  } })
+}, 60_000)

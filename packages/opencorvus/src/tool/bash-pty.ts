@@ -5,7 +5,7 @@ import { Instance } from "@/project/instance"
 import { PtyHost } from "@/pty/host"
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
-import { MAX_RETAINED_SHELL_OUTPUT_CHARS } from "@/shell/output"
+import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
 import { ProcessSupervisor } from "@/shell/process-supervisor"
 import { BASH_BACKGROUND_READINESS_MAX_MS, DEFAULT_BASH_BACKGROUND_LEASE_MS } from "@/shell/timeout"
 import { splitsSurrogatePair } from "@/util/utf8"
@@ -15,15 +15,6 @@ import {
   observeToolExecutionDeadline,
   type ToolExecutionDeadline,
 } from "./execution-deadline"
-
-export interface BashPtyLiveOutput {
-  readonly outputBytes: number
-  readonly result: string
-  append(stream: "stdout" | "stderr", chunk: Buffer): string
-  detach?(): void
-  end(): string
-  metadata(description?: string): { output: string; output_bytes: number; description?: string }
-}
 
 export interface ExecuteBashPtyInput {
   ctx: Tool.Context
@@ -40,15 +31,6 @@ export interface ExecuteBashPtyInput {
   rows?: number
   childEnv: NodeJS.ProcessEnv
   closeSandboxNetwork: () => Promise<void>
-  createLiveOutput: () => BashPtyLiveOutput
-  bashLiveProgressMetadata: (preview: string, outputBytes: number, description?: string) => Record<string, unknown>
-  bashMetadataOutput: (output: string) => string
-  shouldPublishBashLiveProgress: (input: {
-    now: number
-    lastPublishedAt: number
-    outputBytes: number
-    lastPublishedBytes: number
-  }) => boolean
 }
 
 function shellArgsForCommand(shellPath: string, command: string): string[] {
@@ -86,19 +68,11 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     rows,
     childEnv,
     closeSandboxNetwork,
-    createLiveOutput,
-    bashLiveProgressMetadata,
-    bashMetadataOutput,
-    shouldPublishBashLiveProgress,
   } = input
 
   const canYieldToBackground = !background && yieldTimeMs !== undefined
-  const liveOutput = createLiveOutput()
-  let lastProgressAt = Date.now()
-  let lastProgressBytes = 0
-  ctx.metadata({
-    metadata: bashLiveProgressMetadata("", 0, description),
-  })
+  const liveOutput = new ShellOutputAccumulator()
+  ctx.metadata({ metadata: liveOutput.metadata(description) })
   const outputObserver =
     typeof ctx.extra?.bashOutputObserver === "function"
       ? (ctx.extra.bashOutputObserver as (ev: { stream: "stdout" | "stderr"; chunk: string; output: string }) => void)
@@ -133,22 +107,8 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       }
     }
     outputObserver?.({ stream: "stdout", chunk: text, output: ptyPreHandoffOutput })
-    const now = Date.now()
-    if (
-      !shouldPublishBashLiveProgress({
-        now,
-        lastPublishedAt: lastProgressAt,
-        outputBytes: liveOutput.outputBytes,
-        lastPublishedBytes: lastProgressBytes,
-      })
-    ) {
-      return
-    }
-    lastProgressAt = now
-    lastProgressBytes = liveOutput.outputBytes
-    ctx.metadata({
-      metadata: liveOutput.metadata(description),
-    })
+    const metadata = liveOutput.takeProgress(description)
+    if (metadata) ctx.metadata({ metadata })
   }
 
   const ptyInfo = await PtyHost.startPrepared({
@@ -290,7 +250,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     if (!ptyExited) {
       handedOffToBackground = true
       ptyPreHandoffOutput = ""
-      liveOutput.detach?.()
+      liveOutput.detach()
     }
     const metaLines = ptyExited
       ? [
@@ -311,7 +271,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       metadata: {
         refused: false as boolean,
         command,
-        output: bashMetadataOutput(formatted),
+        output: shellMetadataOutput(formatted),
         output_bytes: capturedBytes,
         exit: ptyExited ? ptyExitCode : null,
         pid: ptyInfo.pid ?? null,
@@ -382,14 +342,14 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       const capturedBytes = liveOutput.outputBytes
       handedOffToBackground = true
       ptyPreHandoffOutput = ""
-      liveOutput.detach?.()
+      liveOutput.detach()
       const formatted = shellResultOutput(capturedResult, null, yieldMeta)
       return {
         title: description,
         metadata: {
           refused: false as boolean,
           command,
-          output: bashMetadataOutput(formatted),
+          output: shellMetadataOutput(formatted),
           output_bytes: capturedBytes,
           exit: null as number | null,
           pid: ptyInfo.pid ?? null,
@@ -413,7 +373,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
       metadata: {
         refused: false as boolean,
         command,
-        output: bashMetadataOutput(formatted),
+        output: shellMetadataOutput(formatted),
         output_bytes: liveOutput.outputBytes,
         exit: ptyExitCode,
         pid: null as number | null,
@@ -466,7 +426,7 @@ export async function executeBashPty(input: ExecuteBashPtyInput) {
     metadata: {
       refused: false as boolean,
       command,
-      output: bashMetadataOutput(formatted),
+      output: shellMetadataOutput(formatted),
       output_bytes: liveOutput.outputBytes,
       exit: ptyExitCode,
       pid: null as number | null,

@@ -1,8 +1,44 @@
 import { Buffer } from "node:buffer"
 import { StringDecoder } from "node:string_decoder"
-import { splitsSurrogatePair } from "@/util/utf8"
+import { decodeUtf8Prefix, splitsSurrogatePair } from "@/util/utf8"
+import { redactInlinePayloads } from "@/util/inline-base64"
+import {
+  LIVE_OUTPUT_PREVIEW_BYTES,
+  LIVE_PROGRESS_MIN_INTERVAL_MS,
+  OUTPUT_TRUNCATION_MARKER,
+  liveOutputPreview,
+} from "@/tool/live-metadata-sink"
 
 export const MAX_RETAINED_SHELL_OUTPUT_CHARS = 512 * 1024
+
+const MAX_METADATA_LENGTH = 30_000
+export const SHELL_LIVE_PROGRESS_MIN_BYTES = 64 * 1_024
+
+export function shellMetadataOutput(output: string): string {
+  const safe = redactInlinePayloads(output)
+  if (safe.length <= MAX_METADATA_LENGTH) return safe
+  let end = MAX_METADATA_LENGTH
+  if (splitsSurrogatePair(safe, end)) end -= 1
+  return safe.slice(0, end) + OUTPUT_TRUNCATION_MARKER
+}
+
+/** Bounded visible output plus a real monotone coordinate that continues to
+ * change after the preview reaches its truncation limit. */
+export function shellLiveProgressMetadata(
+  preview: string,
+  outputBytes: number,
+  description?: string,
+  knownPreviewBytes?: number,
+) {
+  const safe = redactInlinePayloads(preview)
+  const previewBytes = knownPreviewBytes ?? Buffer.byteLength(preview, "utf8")
+  const safeBytes = safe === preview ? previewBytes : Buffer.byteLength(safe, "utf8")
+  return {
+    output: liveOutputPreview(safe, outputBytes > previewBytes, safeBytes),
+    output_bytes: outputBytes,
+    description,
+  }
+}
 
 type StreamBuffer = {
   decoder: StringDecoder
@@ -24,9 +60,46 @@ export class ShellOutputAccumulator {
   private bytesValue = 0
   private ended = false
   private detached = false
+  private lastProgressAt = 0
+  private lastProgressBytes = 0
+  private previewValue = ""
+  private previewBytes = 0
+  private previewFull = false
 
   constructor(maxRetainedChars = MAX_RETAINED_SHELL_OUTPUT_CHARS) {
     this.maxRetainedChars = Math.max(1024, maxRetainedChars)
+  }
+
+  private appendPreview(text: string): void {
+    if (!text || this.detached || this.previewFull) return
+    const nextRaw = this.previewValue + text
+    const nextBytes = this.previewBytes + Buffer.byteLength(text, "utf8")
+    if (nextBytes <= LIVE_OUTPUT_PREVIEW_BYTES) {
+      this.previewValue = nextRaw
+      this.previewBytes = nextBytes
+      if (nextBytes >= LIVE_OUTPUT_PREVIEW_BYTES) this.previewFull = true
+      return
+    }
+    this.previewValue = decodeUtf8Prefix(Buffer.from(nextRaw, "utf8"), LIVE_OUTPUT_PREVIEW_BYTES)
+    this.previewBytes = Buffer.byteLength(this.previewValue, "utf8")
+    this.previewFull = true
+  }
+
+  metadata(description?: string) {
+    return shellLiveProgressMetadata(this.previewValue, this.outputBytes, description, this.previewBytes)
+  }
+
+  /** A first decoded chunk, then real byte growth or elapsed time with new output. */
+  takeProgress(description?: string, now = Date.now()) {
+    if (this.detached || !this.previewValue || this.bytesValue === this.lastProgressBytes) return
+    if (
+      this.lastProgressBytes > 0 &&
+      now - this.lastProgressAt < LIVE_PROGRESS_MIN_INTERVAL_MS &&
+      this.bytesValue - this.lastProgressBytes < SHELL_LIVE_PROGRESS_MIN_BYTES
+    ) return
+    this.lastProgressAt = now
+    this.lastProgressBytes = this.bytesValue
+    return this.metadata(description)
   }
 
   private pushChunk(value: StreamBuffer, text: string): void {
@@ -79,13 +152,18 @@ export class ShellOutputAccumulator {
     const text = value.decoder.write(chunk)
     if (this.detached) return text
     this.bytesValue += chunk.length
-    if (text) this.pushChunk(value, text)
+    if (text) {
+      this.pushChunk(value, text)
+      this.appendPreview(text)
+    }
     return text
   }
 
   /** Release retained stream buffers after background handoff while keeping UTF-8 decoders alive. */
   detach(): void {
     this.detached = true
+    this.previewValue = ""
+    this.previewBytes = 0
     for (const value of [this.streams.stdout, this.streams.stderr]) {
       value.chunks = []
       value.head = 0
@@ -105,6 +183,7 @@ export class ShellOutputAccumulator {
       }
       tail += text
     }
+    this.appendPreview(tail)
     return tail
   }
 

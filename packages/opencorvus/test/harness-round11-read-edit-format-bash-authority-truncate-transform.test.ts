@@ -9,7 +9,7 @@ import { contentRevision, createContentRevisionHasher, FileWriteConflictError } 
 import { FileTime } from "@/file/time"
 import { ReadTool } from "@/tool/read"
 import { EditTool, MAX_EDIT_INLINE_DIFF_CHARS } from "@/tool/edit"
-import { BashLiveOutputAccumulator } from "@/tool/bash"
+import { ShellOutputAccumulator } from "@/shell/output"
 import { LIVE_OUTPUT_PREVIEW_BYTES } from "@/tool/live-metadata-sink"
 import { Format } from "@/format"
 import * as Formatter from "@/format/formatter"
@@ -168,8 +168,8 @@ describe("Harness Round 11: Streaming Read/FileTime, Bounded Edit Diff, Indexed/
     }
   }, 20_000)
 
-  test("R11-4: BashLiveOutputAccumulator bounds preview cleanly at 4 KiB while tracking monotone outputBytes across >50 KiB chunks", () => {
-    const acc = new BashLiveOutputAccumulator()
+  test("R11-4: ShellOutputAccumulator bounds preview cleanly at 4 KiB while tracking monotone outputBytes across >50 KiB chunks", () => {
+    const acc = new ShellOutputAccumulator()
     const chunk = Buffer.from("0123456789abcdef😀\n", "utf8") // 21 bytes
     for (let i = 0; i < 3_000; i++) {
       acc.append("stdout", chunk)

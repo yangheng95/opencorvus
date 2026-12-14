@@ -1,5 +1,7 @@
 import path from "path"
-import { ShellOutputAccumulator } from "@/shell/output"
+import { ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
+import { ToolLiveMetadataSink } from "@/tool/live-metadata-sink"
+import { materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
 import z from "zod"
 import { Identifier } from "../id/id"
 import { Message } from "./message"
@@ -563,24 +565,12 @@ export namespace SessionShell {
             : { kind: "conversation" },
         })
         let processProgressMetadata: Record<string, unknown> = {}
-        let progressWrites = Promise.resolve()
-        let progressFailure: { error: unknown } | undefined
-        const queueProgress = (metadata: Record<string, unknown>) => {
-          progressWrites = progressWrites
-            .then(async () => {
-              if (progressFailure) return
-              await Session.appendToolProgress({
-                sessionID: part.sessionID,
-                messageID: part.messageID,
-                partID: part.id,
-                metadata,
-              })
-            })
-            .catch((error) => {
-              progressFailure ??= { error }
-            })
-          return progressWrites
-        }
+        const progress = new ToolLiveMetadataSink<Record<string, unknown>>(async (metadata) => {
+          await Session.appendToolProgress({
+            sessionID: part.sessionID, messageID: part.messageID, partID: part.id,
+            metadata: { ...processProgressMetadata, ...metadata },
+          })
+        })
         const admitChild = async (handle: ProcessSupervisor.Handle) => {
           executionAbort.throwIfAborted()
           const childProcess = observedProcessOccurrence(handle.pid)
@@ -624,21 +614,14 @@ export namespace SessionShell {
                 admitChild,
               )
 
-        let output = ""
         const capturedOutput = new ShellOutputAccumulator()
-        const appendOutput = (text: string) => {
-          if (!text) return
-          output += text
-          if (part.state.status === "running") {
-            void queueProgress({
-              ...processProgressMetadata,
-              output: output,
-              description: "",
-            })
-          }
+        const append = (stream: "stdout" | "stderr", chunk: Buffer) => {
+          if (!capturedOutput.append(stream, chunk)) return
+          const sample = capturedOutput.takeProgress("")
+          if (sample) progress.update(sample)
         }
-        supervisor.stdout?.on("data", (chunk) => appendOutput(capturedOutput.append("stdout", chunk)))
-        supervisor.stderr?.on("data", (chunk) => appendOutput(capturedOutput.append("stderr", chunk)))
+        supervisor.stdout?.on("data", (chunk) => append("stdout", chunk))
+        supervisor.stderr?.on("data", (chunk) => append("stderr", chunk))
 
         let terminationPromise: Promise<number> | undefined
         let resolveTerminationRequested: ((promise: Promise<number>) => void) | undefined
@@ -675,22 +658,28 @@ export namespace SessionShell {
           const failures: unknown[] = primaryError ? [primaryError] : []
           try {
             await ProcessSupervisor.disposeAndWaitForExit(supervisor, "session shell")
-            appendOutput(capturedOutput.end())
+            capturedOutput.end()
+            progress.update({ ...capturedOutput.metadata(""), exit: exitCode })
           } catch (error) {
             failures.push(error)
           }
-          await progressWrites
-          if (progressFailure && !failures.includes(progressFailure.error)) failures.push(progressFailure.error)
+          try {
+            await progress.close()
+          } catch (error) {
+            if (!failures.includes(error)) failures.push(error)
+          }
           if (leaseRenewalFailure && !failures.includes(leaseRenewalFailure)) failures.push(leaseRenewalFailure)
           if (failures.length > 0) {
             throw ProcessSupervisor.combineFailures("Session shell execution, progress, or disposal failed", failures)
           }
         }
 
-        await queueProgress({ ...processProgressMetadata, output, exit: exitCode, description: "" })
-        if (progressFailure) throw progressFailure.error
         abort.throwIfAborted()
-        output = shellResultOutput(capturedOutput.result, exitCode)
+        const output = await materializeToolResultInlineAttachments({
+          projectID: session.projectID,
+          value: shellResultOutput(capturedOutput.result, exitCode),
+        })
+        executionAbort.throwIfAborted()
         const completedPart: Message.ToolPart =
           part.state.status === "running"
             ? {
@@ -704,7 +693,8 @@ export namespace SessionShell {
                   input: part.state.input,
                   title: "",
                   metadata: {
-                    output,
+                    output: shellMetadataOutput(output),
+                    output_bytes: capturedOutput.outputBytes,
                     exit: exitCode,
                     description: "",
                   },

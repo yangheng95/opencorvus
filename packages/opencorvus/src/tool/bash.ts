@@ -32,11 +32,9 @@ import { detectPersistentShellFlavor, PersistentShellRegistry, POWERSHELL_UTF8 }
 import { BackgroundWakeup } from "@/session/background-wakeup"
 import { executeBashPty } from "./bash-pty"
 import { randomUUID } from "node:crypto"
-import { redactInlinePayloads } from "@/util/inline-base64"
 import { activeTaskExecutionCapsule } from "@/engine/task-execution-capsule-binding"
-import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ShellOutputAccumulator } from "@/shell/output"
-import { decodeUtf8Prefix, splitsSurrogatePair } from "@/util/utf8"
-import { LIVE_OUTPUT_PREVIEW_BYTES, LIVE_PROGRESS_MIN_INTERVAL_MS, OUTPUT_TRUNCATION_MARKER, liveOutputPreview } from "./live-metadata-sink"
+import { MAX_RETAINED_SHELL_OUTPUT_CHARS, ShellOutputAccumulator, shellMetadataOutput } from "@/shell/output"
+import { splitsSurrogatePair } from "@/util/utf8"
 import {
   assertToolExecutionDurations,
   createToolExecutionDeadline,
@@ -44,8 +42,6 @@ import {
   type ToolExecutionDeadline,
 } from "./execution-deadline"
 
-const MAX_METADATA_LENGTH = 30_000
-export const BASH_LIVE_PROGRESS_MIN_BYTES = 64 * 1_024
 const DEFAULT_TIMEOUT = Flag.OPENCORVUS_EXPERIMENTAL_BASH_DEFAULT_TIMEOUT_MS || DEFAULT_BASH_TIMEOUT_MS
 
 const log = Log.create({ service: "bash-tool" })
@@ -72,90 +68,6 @@ function canAppendForegroundLifecycleHint(output: string) {
     }
   }
   return true
-}
-
-function bashMetadataOutput(output: string): string {
-  const safe = redactInlinePayloads(output)
-  if (safe.length <= MAX_METADATA_LENGTH) return safe
-  let end = MAX_METADATA_LENGTH
-  if (splitsSurrogatePair(safe, end)) end -= 1
-  return safe.slice(0, end) + OUTPUT_TRUNCATION_MARKER
-}
-
-/** Bounded visible output plus a real monotone coordinate that continues to
- * change after the preview reaches its truncation limit. */
-export function bashLiveProgressMetadata(
-  preview: string,
-  outputBytes: number,
-  description?: string,
-  knownPreviewBytes?: number,
-) {
-  const safe = redactInlinePayloads(preview)
-  const previewBytes = knownPreviewBytes ?? Buffer.byteLength(preview, "utf8")
-  const safeBytes = safe === preview ? previewBytes : Buffer.byteLength(safe, "utf8")
-  return {
-    output: liveOutputPreview(safe, outputBytes > previewBytes, safeBytes),
-    output_bytes: outputBytes,
-    description,
-  }
-}
-
-export class BashLiveOutputAccumulator extends ShellOutputAccumulator {
-  private previewValue = ""
-  private previewBytes = 0
-  private previewFull = false
-  private previewDetached = false
-
-  private appendPreview(text: string): void {
-    if (!text || this.previewDetached || this.previewFull) return
-    const nextRaw = this.previewValue + text
-    const nextBytes = this.previewBytes + Buffer.byteLength(text, "utf8")
-    if (nextBytes <= LIVE_OUTPUT_PREVIEW_BYTES) {
-      this.previewValue = nextRaw
-      this.previewBytes = nextBytes
-      if (nextBytes >= LIVE_OUTPUT_PREVIEW_BYTES) this.previewFull = true
-      return
-    }
-    this.previewValue = decodeUtf8Prefix(Buffer.from(nextRaw, "utf8"), LIVE_OUTPUT_PREVIEW_BYTES)
-    this.previewBytes = Buffer.byteLength(this.previewValue, "utf8")
-    this.previewFull = true
-  }
-
-  override append(stream: "stdout" | "stderr", chunk: Buffer): string {
-    const text = super.append(stream, chunk)
-    this.appendPreview(text)
-    return text
-  }
-
-  override detach(): void {
-    this.previewDetached = true
-    this.previewFull = true
-    this.previewBytes = 0
-    this.previewValue = ""
-    super.detach()
-  }
-
-  override end(): string {
-    const text = super.end()
-    this.appendPreview(text)
-    return text
-  }
-
-  metadata(description?: string) {
-    return bashLiveProgressMetadata(this.previewValue, this.outputBytes, description, this.previewBytes)
-  }
-}
-
-export function shouldPublishBashLiveProgress(input: {
-  now: number
-  lastPublishedAt: number
-  outputBytes: number
-  lastPublishedBytes: number
-}) {
-  return (
-    input.now - input.lastPublishedAt >= LIVE_PROGRESS_MIN_INTERVAL_MS ||
-    input.outputBytes - input.lastPublishedBytes >= BASH_LIVE_PROGRESS_MIN_BYTES
-  )
 }
 
 // Commands that kill processes by name — can destroy the host process (benchmark,
@@ -623,12 +535,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
 
       if (params.shell_id) {
         const shellID = params.shell_id
-        const liveOutput = new BashLiveOutputAccumulator()
-        let lastProgressAt = Date.now()
-        let lastProgressBytes = 0
-        ctx.metadata({
-          metadata: bashLiveProgressMetadata("", 0, params.description),
-        })
+        const liveOutput = new ShellOutputAccumulator()
+        ctx.metadata({ metadata: liveOutput.metadata(params.description) })
         const outputObserver =
           typeof ctx.extra?.bashOutputObserver === "function"
             ? (ctx.extra.bashOutputObserver as BashOutputObserver)
@@ -661,21 +569,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               const buf = Buffer.from(chunkText, "utf8")
               const text = liveOutput.append(stream, buf)
               outputObserver?.({ stream, chunk: text, output: liveOutput.result })
-              const now = Date.now()
-              if (
-                shouldPublishBashLiveProgress({
-                  now,
-                  lastPublishedAt: lastProgressAt,
-                  outputBytes: liveOutput.outputBytes,
-                  lastPublishedBytes: lastProgressBytes,
-                })
-              ) {
-                lastProgressAt = now
-                lastProgressBytes = liveOutput.outputBytes
-                ctx.metadata({
-                  metadata: liveOutput.metadata(params.description),
-                })
-              }
+              const metadata = liveOutput.takeProgress(params.description)
+              if (metadata) ctx.metadata({ metadata })
             },
             spawnInput: {
               shell,
@@ -762,7 +657,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
               metadata: {
                 refused: false as boolean,
                 command: params.command,
-                output: bashMetadataOutput(formattedHandoff),
+                output: shellMetadataOutput(formattedHandoff),
                 output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
                 exit: null as number | null,
                 pid: shellPid,
@@ -803,7 +698,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             metadata: {
               refused: false as boolean,
               command: params.command,
-              output: bashMetadataOutput(formattedOutput),
+              output: shellMetadataOutput(formattedOutput),
               output_bytes: Buffer.byteLength(res.stdout, "utf8") + Buffer.byteLength(res.stderr, "utf8"),
               exit: res.exitCode,
               pid: shellPid,
@@ -841,10 +736,6 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           rows: params.rows,
           childEnv,
           closeSandboxNetwork,
-          createLiveOutput: () => new BashLiveOutputAccumulator(),
-          bashLiveProgressMetadata,
-          bashMetadataOutput,
-          shouldPublishBashLiveProgress,
         })
       }
       const processOptions = {
@@ -867,13 +758,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
 
       let preHandoffOutput = ""
       let handedOffToBackground = false
-      const liveOutput = new BashLiveOutputAccumulator()
-      let lastProgressAt = Date.now()
-      let lastProgressBytes = 0
-      // Initialize metadata with empty output
-      ctx.metadata({
-        metadata: bashLiveProgressMetadata("", 0, params.description),
-      })
+      const liveOutput = new ShellOutputAccumulator()
+      ctx.metadata({ metadata: liveOutput.metadata(params.description) })
 
       const outputObserver =
         typeof ctx.extra?.bashOutputObserver === "function"
@@ -904,16 +790,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           appendBoundedPreHandoff(text)
         }
         outputObserver?.({ stream, chunk: text, output: preHandoffOutput })
-        const now = Date.now()
-        if (!shouldPublishBashLiveProgress({ now, lastPublishedAt: lastProgressAt, outputBytes: liveOutput.outputBytes, lastPublishedBytes: lastProgressBytes })) {
-          return
-        }
-        lastProgressAt = now
-        lastProgressBytes = liveOutput.outputBytes
-        ctx.metadata({
-          // A real chunk, never a timer, drives this bounded durable sample.
-          metadata: liveOutput.metadata(params.description),
-        })
+        const metadata = liveOutput.takeProgress(params.description)
+        if (metadata) ctx.metadata({ metadata })
       }
 
       supervisor.stdout?.on("data", (chunk: Buffer) => append("stdout", chunk))
@@ -1161,7 +1039,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           metadata: {
             refused: false as boolean,
             command: params.command,
-            output: bashMetadataOutput(finalOutput),
+            output: shellMetadataOutput(finalOutput),
             output_bytes: capturedBytes,
             exit: exited ? exitCode : null,
             pid: supervisor.pid ?? null,
@@ -1244,7 +1122,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
             metadata: {
               refused: false as boolean,
               command: params.command,
-              output: bashMetadataOutput(finalOutput),
+              output: shellMetadataOutput(finalOutput),
               output_bytes: capturedBytes,
               exit: null as number | null,
               pid: supervisor.pid ?? null,
@@ -1287,7 +1165,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           metadata: {
             refused: false as boolean,
             command: params.command,
-            output: bashMetadataOutput(finalOutput),
+            output: shellMetadataOutput(finalOutput),
             output_bytes: liveOutput.outputBytes,
             exit: exitCode,
             pid: null as number | null,
@@ -1390,7 +1268,7 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
         metadata: {
           refused: false as boolean,
           command: params.command,
-          output: bashMetadataOutput(finalOutput),
+          output: shellMetadataOutput(finalOutput),
           output_bytes: liveOutput.outputBytes,
           exit: exitCode,
           pid: null as number | null,

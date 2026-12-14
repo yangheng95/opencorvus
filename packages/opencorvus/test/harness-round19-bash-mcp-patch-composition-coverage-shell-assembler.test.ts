@@ -6,7 +6,6 @@ import os from "node:os"
 import path from "node:path"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
-import { BashLiveOutputAccumulator, bashLiveProgressMetadata } from "../src/tool/bash"
 import { ApplyPatchTool } from "../src/tool/apply_patch"
 import { materializeMcpToolResult } from "../src/mcp/materialize"
 import { AttachmentStore } from "../src/storage/attachment-store"
@@ -14,13 +13,13 @@ import { fingerprintPromptComposition } from "../src/session/prompt-composition"
 import { CompactionCoverage } from "../src/session/compaction-coverage"
 import { canonicalDigestSource } from "../src/util/canonical-digest"
 import { safeStringify } from "../src/util/log-safety"
-import { ShellOutputAccumulator } from "../src/shell/output"
+import { ShellOutputAccumulator, shellLiveProgressMetadata } from "../src/shell/output"
 import { Token } from "../src/util/token"
 import { FileTime } from "../src/file/time"
 
 describe("Harness Round 19: Bash Surrogate/Progress, MCP Concurrent & Inline Text Materialization, ApplyPatch Zero-Reread, Streaming PromptComposition, Streaming CompactionCoverage & Chunked ShellOutputAccumulator", () => {
-  test("R19-1: BashLiveOutputAccumulator reuses tracked previewBytes and bounds live preview cleanly", () => {
-    const acc = new BashLiveOutputAccumulator()
+  test("R19-1: ShellOutputAccumulator reuses tracked previewBytes and bounds live preview cleanly", () => {
+    const acc = new ShellOutputAccumulator()
     const chunk = Buffer.from("line-output-data-0123456789\n".repeat(300), "utf8")
     acc.append("stdout", chunk)
     acc.end()
@@ -29,7 +28,7 @@ describe("Harness Round 19: Bash Surrogate/Progress, MCP Concurrent & Inline Tex
     expect(meta.output.endsWith("\n\n...")).toBe(true)
     expect(Buffer.byteLength(meta.output, "utf8")).toBeLessThanOrEqual(4_096)
 
-    const short = bashLiveProgressMetadata("short preview", 10_000, "desc", 13)
+    const short = shellLiveProgressMetadata("short preview", 10_000, "desc", 13)
     expect(short.output).toBe("short preview\n\n...")
     expect(short.output_bytes).toBe(10_000)
   })
