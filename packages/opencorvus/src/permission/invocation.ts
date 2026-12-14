@@ -54,10 +54,14 @@ function resolveThroughAncestorRealpathSync(target: string): string {
   }
 }
 
+function isAttachmentLocator(value: string) {
+  return /^attachment:/i.test(value) || value.startsWith("/attachment/")
+}
+
 function isPathInsideWorkspace(workspaceRoot: string, rawPath: unknown): boolean {
   if (typeof rawPath !== "string" || !rawPath.trim()) return false
   const trimmed = rawPath.trim()
-  if (trimmed.startsWith("attachment:") || trimmed.startsWith("/attachment/")) return false
+  if (isAttachmentLocator(trimmed)) return false
   const normalized = process.platform === "win32" ? Filesystem.windowsPath(trimmed) : trimmed
   const resolved = path.resolve(workspaceRoot, normalized)
   if (!Filesystem.contains(workspaceRoot, resolved)) return false
@@ -299,9 +303,9 @@ function patchPaths(patchText: unknown): string[] {
   return [...result].sort()
 }
 
-function filesystemScope(toolName: string, args: unknown): Record<string, unknown> | undefined {
+function filesystemScope(toolName: string, args: unknown, readTarget?: string): Record<string, unknown> | undefined {
   const input = inputRecord(args)
-  const single = canonicalPath(input.filePath ?? input.path)
+  const single = readTarget ?? canonicalPath(input.filePath ?? input.path)
   const paths = toolName === "apply_patch" ? patchPaths(input.patchText) : single ? [single] : []
   if (paths.length === 0) return undefined
   return {
@@ -428,21 +432,42 @@ function providerEffect(kind: PermissionProviderKind): PermissionEffectClass {
   throw new Error(`Provider ${kind} requires an explicit built-in effect classification`)
 }
 
-async function externalReadEffect(
+async function readLocator(candidate: unknown) {
+  if (typeof candidate !== "string" || !isAttachmentLocator(candidate.trim())) return undefined
+  const { AttachmentStore } = await import("@/storage/attachment-store")
+  return AttachmentStore.resolveReadLocator(candidate, Instance.project.id)
+}
+
+/** Keep explicit deny rules effective for both the submitted locator and the stored file. */
+export async function readAttachmentRuleScope(args: unknown) {
+  const input = inputRecord(args)
+  const entries = Array.isArray(input.files) ? input.files : [input.filePath]
+  const paths: string[] = []
+  for (const entry of entries) {
+    const located = await readLocator(typeof entry === "string" ? entry : inputRecord(entry).filePath)
+    if (located) paths.push(located.path)
+  }
+  return { resource: { paths } }
+}
+
+async function externalReadScope(
   toolName: string,
   args: unknown,
   owner?: { sessionID?: string; taskID?: string | null },
-): Promise<PermissionEffectClass | undefined> {
+): Promise<Record<string, unknown> | undefined> {
   if (!["read", "glob", "search_code", "list"].includes(toolName)) return undefined
   if (!args || typeof args !== "object" || Array.isArray(args)) return undefined
   const input = args as Record<string, unknown>
   const candidate = toolName === "read" ? input.filePath : input.path
   if (typeof candidate !== "string" || candidate.trim().length === 0) return undefined
-  const resolved = canonicalPath(candidate)
+  const attachment = toolName === "read" ? await readLocator(candidate) : undefined
+  const resolved = canonicalPath(attachment?.path ?? candidate)
   if (!resolved) return undefined
-  if (projectContainsCanonicalPath(resolved)) return undefined
-  if (owner && (await isSessionOwnedToolOutputCanonicalPath(resolved, owner))) return undefined
-  return "read_local"
+  if (!attachment || attachment.projectID === Instance.project.id) {
+    if (projectContainsCanonicalPath(resolved)) return undefined
+    if (owner && (await isSessionOwnedToolOutputCanonicalPath(resolved, owner))) return undefined
+  }
+  return filesystemScope(toolName, args, resolved)
 }
 
 function buildGrantPattern(input: {
@@ -603,14 +628,14 @@ export async function permissionDescriptor(input: {
       `Permission provider binding is required for ${input.providerKind}:${input.providerID}:${input.toolName}`,
     )
   }
-  let effectClass =
-    input.providerKind === "builtin"
-      ? ((await externalReadEffect(input.toolName, input.args, {
-          sessionID: input.sessionID,
-          taskID: input.taskID,
-        })) ??
-          BUILTIN_EFFECTS.get(input.toolName) ??
-          (OBSERVATION_ONLY_BUILTINS.has(input.toolName) ? undefined : "external_effect"))
+  const externalRead = input.providerKind === "builtin"
+    ? await externalReadScope(input.toolName, input.args, input)
+    : undefined
+  let effectClass: PermissionEffectClass | undefined = externalRead
+    ? "read_local"
+    : input.providerKind === "builtin"
+      ? BUILTIN_EFFECTS.get(input.toolName) ??
+        (OBSERVATION_ONLY_BUILTINS.has(input.toolName) ? undefined : "external_effect")
       : providerEffect(input.providerKind)
   if (input.providerKind === "builtin" && input.args && typeof input.args === "object" && !Array.isArray(input.args)) {
     const action = (input.args as Record<string, unknown>).action
@@ -674,7 +699,8 @@ export async function permissionDescriptor(input: {
     throw new Error(`Unclassified built-in Tool provider: ${input.toolName}`)
   }
   const providerDigest = input.providerDigest ?? sha256({ kind: "builtin", id: input.providerID, tool: input.toolName })
-  const resource = await canonicalResourceScope(input.providerKind, input.toolName, effectClass!, input.args, config)
+  const resource = externalRead ??
+    await canonicalResourceScope(input.providerKind, input.toolName, effectClass!, input.args, config)
   if (input.providerKind === "builtin" && input.toolName === "bash" && resource.safety_tier === "destructive") {
     effectClass = "destructive"
   }

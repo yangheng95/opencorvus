@@ -24,6 +24,7 @@ import { InteractionUserInput } from "@/memory/interaction-user-input"
 import { Identifier } from "@/id/id"
 import {
   permissionDescriptor,
+  readAttachmentRuleScope,
   projectContainsCanonicalPath,
   type InvocationPermissionDescriptor,
   ToolInvocationProviderKind,
@@ -1221,6 +1222,9 @@ export namespace PermissionAuthority {
           {
             toolName: input.toolName,
             args: input.args,
+            scope: input.providerKind === "builtin" && input.toolName === "read"
+              ? await readAttachmentRuleScope(input.args)
+              : undefined,
             workspaceRoot: Instance.directory,
           },
         )

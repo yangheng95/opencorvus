@@ -1116,6 +1116,26 @@ export namespace AttachmentStore {
   /** Extract the stored filename (`<sha>.<ext>`) from a reference URL. */
   export const nameFromUrl = attachmentNameFromUrl
 
+  /** Single and batch file reads share this locator with permission classification. */
+  export function resolveReadLocator(raw: string, projectID: string) {
+    const trimmed = raw.trim()
+    const located = nameFromUrl(trimmed)
+    if (located) {
+      const abs = resolveAbsolute(located.projectID, located.name)
+      if (!abs) throw new Error(`attachment ${trimmed} not found in project ${located.projectID}`)
+      return { path: abs, ...located }
+    }
+    const schemeMatch = trimmed.match(/^attachment:(?:\/\/)?(.+)$/i)
+    if (!schemeMatch) return undefined
+    const name = schemeMatch[1].replace(/^\/+/, "")
+    if (!name || name.includes("/") || name.includes("\\")) {
+      throw new Error(`attachment shorthand must be 'attachment:<sha>.<ext>' without directory parts: ${trimmed}`)
+    }
+    const abs = resolveAbsolute(projectID, name)
+    if (!abs) throw new Error(`attachment ${name} not resolvable in current project`)
+    return { path: abs, projectID, name }
+  }
+
   // ── Garbage collection ────────────────────────────────────────────────
   //
   // AttachmentStore.write is content-addressed and write-only: identical

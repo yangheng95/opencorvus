@@ -33,6 +33,10 @@ import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
+import { conversationAuthority } from "./fixture/conversation-authority"
+import { AttachmentStore } from "@/storage/attachment-store"
+import { ReadTool } from "@/tool/read"
+import { Tool } from "@/tool/tool"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -425,6 +429,56 @@ async function nextRequest(run: () => Promise<unknown>) {
 }
 
 describe("two-mode permission authority", () => {
+  test("attachment reads share the physical target across project observations, rules and foreign approvals", async () => {
+    await using home = await memoryProject("attachment-home")
+    await using peer = await memoryProject("attachment-peer")
+    const ref = await Instance.provide({
+      directory: home.path,
+      fn: () => AttachmentStore.write(Instance.project.id, Buffer.from("design notes"), "text/plain", "art.txt"),
+    })
+    const location = AttachmentStore.nameFromUrl(ref.url)!
+    const target = await realpath(AttachmentStore.resolveAbsolute(location.projectID, location.name)!)
+    await Instance.provide({
+      directory: peer.path,
+      fn: async () => {
+        const approval = await permissionDescriptor({
+          providerKind: "builtin", providerID: "builtin", toolName: "read", args: { filePath: ref.url },
+        })
+        expect(approval).toMatchObject({
+          effectClass: "read_local",
+          scope: {
+            resource: { scope_type: "filesystem", paths: [target] },
+            grant_pattern: { kind: "filesystem_path", operation: "read", paths: [target] },
+          },
+        })
+      },
+    })
+    await Instance.provide({
+      directory: home.path,
+      fn: async () => {
+        await Config.updateProjectPatch({ permission_mode: "ask" })
+        const session = await Session.create({ kind: "assistant", title: "Read design input" })
+        const reader = await ReadTool.init()
+        const executionAuthority = await conversationAuthority(session.id)
+        const read = (args: { filePath: string } | { files: string[] }) => {
+          const call = invocation(session.id, Identifier.ascending("call"), args)
+          const abort = AbortSignal.timeout(5000)
+          return PermissionAuthority.authorizeAndExecute({ ...call, toolName: "read" }, () => reader.execute(args, {
+            sessionID: session.id, messageID: call.messageID, callID: call.toolCallID, agent: "coding",
+            abort, messages: [], metadata() {}, executionAuthority, executionSurface: Tool.executionSurface(["read"], []),
+          }), abort)
+        }
+        for (const filePath of [ref.url, `attachment:${location.name}`, `attachment://${location.name}`, target]) {
+          expect((await read({ filePath })).output).toContain("design notes")
+        }
+        const relative = path.relative(home.path, target).replaceAll("\\", "/")
+        await Config.updateProjectPatch({ permission_rules: { deny: [`Read(${relative})`] } })
+        await expect(read({ filePath: ref.url })).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+        await expect(read({ files: [ref.url] })).rejects.toBeInstanceOf(PermissionAuthority.RejectedError)
+      },
+    })
+  }, 30_000)
+
   for (const decision of ["allow_once", "deny"] as const) {
     test(`a primary directory reply releases the live invocation in its session directory (${decision})`, async () => {
       await using project = await memoryProject()

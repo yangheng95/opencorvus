@@ -62,3 +62,12 @@
 - 修复提交 90f5d8c44、0fec83718、43b09cbc8。实测指定规范设计目录写入从 SANDBOX_WRITE_DENIED 变为可读回原文，骨架同级与链接越界保持精确错误。Git 暂存回归修前额外列出缓存，修后仅交付源文件及项目配置。索引竞争聚焦测试修前稳定抛出 Canonical Git index changed during checkpoint preparation，修后观察与真实写入竞争各自得到预期结果。
 - 游戏独立库 d216f9f 修正种子测试，4 项 1610 断言通过，该隔离库无远端。04:03 实现中的模拟工作树 ses_hAsR1UHt2lhodNuqQLOf，6 幅地图各 60 组地形与阻塞组合，独立松弛算法对照 181440 个格子的距离与下一步。供电以独立分量合并对照 128 种断线组合与两种节点顺序共 256 例，供电对象、总容量和用量相符。仅证明当前模块，后续以合回代码复核。
 - 修后复跑 frontend-design-path-authority、git-source-stage、engine-git-project-metadata 和 server/vcs-info-contract 全部 21 项 154 断言通过，覆盖原失败的未合并链接索引、真实缓存写入后的工作树合回。连同权限与 Mission 恢复共 92 项。opencorvus 类型检查、文档检查通过。任务主页面已核对，游戏操作和最终交付仍待完成。
+
+### 第四项附件读取权限与模拟复核
+
+- 04:23 游戏合回 9f553be。核心和战役 16 项 1718 个断言通过，独立复查路径、供电、六关 1800 步充满与 480 步过载。原浮点累积仅 0.9999999999999684，已用整数累积修复。六关加无尽的当前波、下一波、暂停和快照隔离通过。3024 格放置独立验证为可用 1476、已占用 23、地形禁止 1482、阻断路径 43。仍待浏览器、编辑器与整体验收。
+- 04:32 ses_hBZAFSOuN3OhfOwPx8Gt 的 read 请求 per_hqSTyXL6yTyA98EZr2X8 对同项目 art-spec.md 附件弹出外部路径批准，作用域指向 D 盘根目录 attachment，而真实读取由 AttachmentStore 从数据库命名空间下的项目附件目录完成。验证实际返回文件名。读过 security-permission、12 月 14 日 round17、read、AttachmentStore、permission/invocation、authority、policy-rules、传输协议和权限测试。全仓检索 resolveAttachmentPath、permissionDescriptor、externalReadEffect、filesystemScope、evaluatePermissionRules 与调用方。
+- 根因为授权把附件地址当文件路径，工具另行解析。影响任务、普通会话及多项目的单文件读取和授权复用。批量已有工作区与跨项目校验，拒绝规则仍需对应真实附件路径。计划共用附件定位，在作用域中绑定真实规范路径，保留外部与异项目的审批、原始调用身份、显式拒绝规则、工具进程边界和非推测执行。旧请求若身份变化沿用现有过期结算。测试真实附件地址、短写、跨项目和拒绝规则及真实读取。无数据库结构、前端、持久化协议或发布改动。
+
+- 已核对本轮实际 art-spec.md，15905 字节，保存在主项目 .opencorvus/.r/project/attachments 下的当前数据库命名空间。修复前跨项目测试的授权目标和授权模式两处都错误，修复后以真实项目、真实 ReadTool 和物理附件覆盖原地址、两种短写、物理路径、显式拒绝和外部请求。permission-two-mode、read-attachment-source、conversation-tool-execution-authority、permission-continuation-recovery 四文件共 79 项 589 断言通过，类型和文档检查通过。未重启正在运行的 15035，当前任务仍在旧进程上逐条核对。
+- 04:42 编辑器数据与关卡码合回 ccb489e，三份非界面测试 23 项 1827 断言通过。独立验证 294 次地图编解码与 6 次断路诊断，包括双语文本与不同波次组合。真实浏览器界面仍在实现中。

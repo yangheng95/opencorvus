@@ -662,23 +662,8 @@ export const ReadTool = Tool.define("read", {
  */
 function resolveAttachmentPath(raw: string): { path: string; projectID: string; name: string } | undefined {
   if (!raw) return undefined
-  const trimmed = raw.trim()
-  const located = AttachmentStore.nameFromUrl(trimmed)
-  if (located) {
-    const abs = AttachmentStore.resolveAbsolute(located.projectID, located.name)
-    if (!abs) throw new Error(`attachment ${trimmed} not found in project ${located.projectID}`)
-    return { path: abs, projectID: located.projectID, name: located.name }
-  }
-  const schemeMatch = trimmed.match(/^attachment:(?:\/\/)?(.+)$/i)
-  if (schemeMatch) {
-    const name = schemeMatch[1].replace(/^\/+/, "")
-    if (!name || name.includes("/") || name.includes("\\")) {
-      throw new Error(`attachment shorthand must be 'attachment:<sha>.<ext>' without directory parts: ${trimmed}`)
-    }
-    const abs = AttachmentStore.resolveAbsolute(Instance.project.id, name)
-    if (!abs) throw new Error(`attachment ${name} not resolvable in current project`)
-    return { path: abs, projectID: Instance.project.id, name }
-  }
+  const located = AttachmentStore.resolveReadLocator(raw, Instance.project.id)
+  if (located) return located
   const absolute = path.isAbsolute(raw) ? raw : path.resolve(Instance.directory, raw)
   const stored = AttachmentStore.nameFromAbsolutePath(Instance.project.id, absolute)
   if (!stored) return undefined

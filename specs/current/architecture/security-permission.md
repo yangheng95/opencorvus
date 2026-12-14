@@ -91,6 +91,10 @@ Alongside the exact `resource` and `fingerprint`, `v3` scopes compute a normaliz
 
 - workspace `edit` / `write` / `apply_patch`: `filesystem_workspace` (workspace root);
 - external `read` / `glob` / `search_code` / `list`: `filesystem_path` (canonical target path, allowing pagination/offset reuse);
+  For `read`, the attachment URL and shorthand resolve through the same project store as
+  execution. A project-local blob is an ordinary project read. Foreign attachments still
+  require authorization against the physical target. Deny rules cover the submitted
+  locator and resolved file, including batch reads within the project.
 - parsed `bash` (`parse_mode: "ast"`): `shell_prefix` (`working_directory` + `BashArity.prefix`, plus `sandbox_escalated: true` when `sandbox_permissions: "require_escalated"` is requested so escalated approvals never collide with ordinary sandboxed command grants); unparseable commands degrade safely to `parse_mode: "raw"` instead of throwing on `tree-sitter-bash` parse errors;
 - built-in `webfetch`: `network_origin` (normalized `origin`);
 - non-destructive external/provider tools: `tool_operation` / `tool_action` / `provider_tool`;
