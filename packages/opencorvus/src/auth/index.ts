@@ -1,3 +1,5 @@
+import type { BigIntStats } from "node:fs"
+import fs from "node:fs/promises"
 import path from "path"
 import { Global } from "../global"
 import z from "zod"
@@ -86,9 +88,21 @@ export namespace Auth {
   type Entry = z.infer<typeof Entry>
   export type Observation = { generation: string; info?: Info }
 
-  const filepath = path.join(Global.Path.data, "auth.json")
+  function authFilePath(): string {
+    return path.join(Global.Path.data, "auth.json")
+  }
   const mutationLocks = new Map<string, Promise<unknown>>()
   const UNSAFE_PROVIDER_KEYS = new Set(["__proto__", "constructor", "prototype"])
+
+  type AuthReadCache = {
+    readonly filepath: string
+    readonly ino: bigint
+    readonly size: bigint
+    readonly mtimeNs: bigint
+    readonly ctimeNs: bigint
+    readonly entries: Record<string, Entry>
+  }
+  let cachedEntries: AuthReadCache | undefined
 
   function assertSafeProviderKey(key: string): void {
     if (!key || UNSAFE_PROVIDER_KEYS.has(key)) {
@@ -98,15 +112,38 @@ export namespace Auth {
 
   export async function get(providerID: string) {
     if (!providerID || UNSAFE_PROVIDER_KEYS.has(providerID)) return undefined
-    const auth = await all()
-    return Object.hasOwn(auth, providerID) ? auth[providerID] : undefined
+    const entries = await readEntries()
+    return Object.hasOwn(entries, providerID) ? entries[providerID]?.info : undefined
   }
 
-  async function readEntries(): Promise<Record<string, Entry>> {
+  async function readEntries(options?: { bypassCache?: boolean }): Promise<Record<string, Entry>> {
+    const fp = authFilePath()
+    let preStat: BigIntStats | undefined
+    if (!options?.bypassCache) {
+      try {
+        preStat = await fs.stat(fp, { bigint: true })
+        if (
+          cachedEntries &&
+          cachedEntries.filepath === fp &&
+          cachedEntries.ino === preStat.ino &&
+          cachedEntries.size === preStat.size &&
+          cachedEntries.mtimeNs === preStat.mtimeNs &&
+          cachedEntries.ctimeNs === preStat.ctimeNs
+        ) {
+          return cachedEntries.entries
+        }
+      } catch (error) {
+        if (isEnoent(error)) {
+          cachedEntries = undefined
+          return Object.create(null) as Record<string, Entry>
+        }
+      }
+    }
     let data: Record<string, unknown>
     try {
-      data = await Filesystem.readJson<Record<string, unknown>>(filepath)
+      data = await Filesystem.readJson<Record<string, unknown>>(fp)
     } catch (error) {
+      cachedEntries = undefined
       if (isEnoent(error)) data = {}
       else {
         const malformed = error instanceof SyntaxError
@@ -124,6 +161,7 @@ export namespace Auth {
     }
     const file = File.safeParse(data)
     if (!file.success) {
+      cachedEntries = undefined
       throw new ReadError(
         {
           operation: "read_saved_credentials",
@@ -133,9 +171,10 @@ export namespace Auth {
         { cause: file.error },
       )
     }
-    return Object.entries(file.data).reduce(
+    const parsed = Object.entries(file.data).reduce(
       (acc, [key, value]) => {
         if (UNSAFE_PROVIDER_KEYS.has(key)) {
+          cachedEntries = undefined
           throw new ReadError({
             operation: "read_saved_credentials",
             reason: "invalid_credential",
@@ -144,6 +183,7 @@ export namespace Auth {
         }
         const entry = Entry.safeParse(value)
         if (!entry.success) {
+          cachedEntries = undefined
           throw new ReadError(
             {
               operation: "read_saved_credentials",
@@ -158,10 +198,37 @@ export namespace Auth {
       },
       Object.create(null) as Record<string, Entry>,
     )
+    if (!options?.bypassCache && preStat) {
+      const postStat = await fs.stat(fp, { bigint: true }).catch(() => undefined)
+      if (
+        postStat &&
+        postStat.ino === preStat.ino &&
+        postStat.size === preStat.size &&
+        postStat.mtimeNs === preStat.mtimeNs &&
+        postStat.ctimeNs === preStat.ctimeNs
+      ) {
+        cachedEntries = {
+          filepath: fp,
+          ino: postStat.ino,
+          size: postStat.size,
+          mtimeNs: postStat.mtimeNs,
+          ctimeNs: postStat.ctimeNs,
+          entries: parsed,
+        }
+      } else {
+        cachedEntries = undefined
+      }
+    }
+    return parsed
   }
 
   async function writeEntries(entries: Record<string, Entry>): Promise<void> {
-    await Filesystem.writeAtomic(filepath, JSON.stringify(entries, null, 2), 0o600)
+    cachedEntries = undefined
+    try {
+      await Filesystem.writeAtomic(authFilePath(), JSON.stringify(entries, null, 2), 0o600)
+    } finally {
+      cachedEntries = undefined
+    }
   }
 
   export async function all(): Promise<Record<string, Info>> {
@@ -178,7 +245,7 @@ export namespace Auth {
    * earlier credential entirely.
    */
   function mutate<T>(run: () => Promise<T>): Promise<T> {
-    return withSharedJsonFactLock({ locks: mutationLocks, filepath, empty: "{}", mode: 0o600, run })
+    return withSharedJsonFactLock({ locks: mutationLocks, filepath: authFilePath(), empty: "{}", mode: 0o600, run })
   }
 
   export async function set(key: string, info: Info) {
@@ -188,7 +255,7 @@ export namespace Auth {
   export async function setWithGeneration(key: string, info: Info, generation: string): Promise<void> {
     assertSafeProviderKey(key)
     await mutate(async () => {
-      const entries = await readEntries()
+      const entries = await readEntries({ bypassCache: true })
       entries[key] = Entry.parse({ generation, info })
       await writeEntries(entries)
     })
@@ -202,7 +269,7 @@ export namespace Auth {
   export async function observe(key: string): Promise<Observation> {
     assertSafeProviderKey(key)
     return mutate(async () => {
-      const entries = await readEntries()
+      const entries = await readEntries({ bypassCache: true })
       let entry = Object.hasOwn(entries, key) ? entries[key] : undefined
       if (!entry) {
         entry = { generation: crypto.randomUUID() }
@@ -230,7 +297,7 @@ export namespace Auth {
   ): Promise<boolean> {
     assertSafeProviderKey(key)
     return mutate(async () => {
-      const entries = await readEntries()
+      const entries = await readEntries({ bypassCache: true })
       const current = Object.hasOwn(entries, key) ? entries[key] : undefined
       if (current?.generation !== expectedGeneration) return false
       entries[key] = Entry.parse({ generation, info })
@@ -251,7 +318,7 @@ export namespace Auth {
   ): Promise<void> {
     assertSafeProviderKey(key)
     await mutate(async () => {
-      const entries = await readEntries()
+      const entries = await readEntries({ bypassCache: true })
       const latest = Object.hasOwn(entries, key) ? entries[key]?.info : undefined
       if (latest?.type !== "api" || latest.key !== current.key) return
       const updated: Extract<Info, { type: "api" }> = {
@@ -267,7 +334,7 @@ export namespace Auth {
   export async function remove(key: string) {
     assertSafeProviderKey(key)
     await mutate(async () => {
-      const entries = await readEntries()
+      const entries = await readEntries({ bypassCache: true })
       entries[key] = { generation: crypto.randomUUID() }
       await writeEntries(entries)
     })

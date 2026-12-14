@@ -23,6 +23,15 @@ import { Filesystem } from "../util/filesystem"
 
 export const MAX_WRITE_INLINE_DIFF_CHARS = 256 * 1024
 
+function countLines(text: string): number {
+  if (!text) return 0
+  let count = 1
+  for (let i = 0; i < text.length; i += 1) {
+    if (text.charCodeAt(i) === 10) count += 1
+  }
+  return count
+}
+
 export const WriteTool = Tool.define("write", {
   description: DESCRIPTION,
   parameters: z.union([
@@ -88,11 +97,19 @@ export const WriteTool = Tool.define("write", {
         const contentOld = exists ? decodeUtf8Text(beforeBytes) : ""
 
         await files.mkdir(path.dirname(filepath), { recursive: true })
-        await files.writeFile(filepath, params.content)
+        const submittedBytes = Buffer.from(params.content, "utf8")
+        await files.writeFile(filepath, submittedBytes)
         let afterBytes: Uint8Array
+        let contentNew: string
         try {
-          await Format.file(filepath, processAuthority)
-          afterBytes = await files.readFile(filepath)
+          const formatted = await Format.file(filepath, processAuthority)
+          if (formatted) {
+            afterBytes = await files.readFile(filepath)
+            contentNew = Buffer.from(afterBytes).toString("utf8")
+          } else {
+            afterBytes = submittedBytes
+            contentNew = submittedBytes.toString("utf8")
+          }
         } catch (writeError) {
           if (exists) {
             await files.writeFile(filepath, beforeBytes).catch(() => undefined)
@@ -103,7 +120,6 @@ export const WriteTool = Tool.define("write", {
           throw writeError
         }
         committedBytes = afterBytes
-        const contentNew = Buffer.from(afterBytes).toString("utf8")
         finalContentForLsp = contentNew
         formatting = formattingFeedback(filepath, params.content, contentNew)
         const computeInlineDiff = contentOld.length + contentNew.length <= MAX_WRITE_INLINE_DIFF_CHARS
@@ -123,8 +139,7 @@ export const WriteTool = Tool.define("write", {
           }
           diff = trimDiff(createTwoFilesPatch(filepath, filepath, contentOld, contentNew))
         } else {
-          const newLines = contentNew ? contentNew.split("\n").length : 0
-          filediff.additions = newLines
+          filediff.additions = countLines(contentNew)
           diff = `[Inline diff omitted for large file (${beforeBytes.byteLength} -> ${afterBytes.byteLength} bytes)]`
         }
         textChange = { diff, filediff }

@@ -125,16 +125,22 @@ export const EditTool = Tool.define("edit", {
           )
         }
         await files.mkdir(path.dirname(filePath), { recursive: true })
-        await files.writeFile(filePath, creationContent, { encoding: "utf-8", flag: "wx" })
+        const submittedBytes = Buffer.from(creationContent, "utf8")
+        await files.writeFile(filePath, submittedBytes, { flag: "wx" })
         let afterBytes: Uint8Array
         try {
-          await Format.file(filePath, processAuthority)
-          afterBytes = await files.readFile(filePath)
+          const formatted = await Format.file(filePath, processAuthority)
+          if (formatted) {
+            afterBytes = await files.readFile(filePath)
+            contentNew = Buffer.from(afterBytes).toString("utf8")
+          } else {
+            afterBytes = submittedBytes
+            contentNew = submittedBytes.toString("utf8")
+          }
         } catch (createError) {
           await files.rm(filePath).catch(() => undefined)
           throw createError
         }
-        contentNew = Buffer.from(afterBytes).toString("utf8")
         formatting = formattingFeedback(filePath, creationContent, contentNew)
         await Bus.publish(File.Event.Edited, {
           file: filePath,
@@ -179,17 +185,23 @@ export const EditTool = Tool.define("edit", {
       contentNew = working
       const submitted = contentNew
 
-      await files.writeFile(filePath, contentNew)
+      const submittedBytes = Buffer.from(submitted, "utf8")
+      await files.writeFile(filePath, submittedBytes)
       let afterBytes: Uint8Array
       try {
-        await Format.file(filePath, processAuthority)
-        afterBytes = await files.readFile(filePath)
+        const formatted = await Format.file(filePath, processAuthority)
+        if (formatted) {
+          afterBytes = await files.readFile(filePath)
+          contentNew = Buffer.from(afterBytes).toString("utf8")
+        } else {
+          afterBytes = submittedBytes
+          contentNew = submittedBytes.toString("utf8")
+        }
       } catch (editError) {
         await files.writeFile(filePath, beforeBytes).catch(() => undefined)
         FileTime.read(ctx.sessionID, filePath, beforeBytes)
         throw editError
       }
-      contentNew = Buffer.from(afterBytes).toString("utf8")
       formatting = formattingFeedback(filePath, submitted, contentNew)
       await Bus.publish(File.Event.Edited, {
         file: filePath,

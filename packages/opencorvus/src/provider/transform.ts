@@ -10,7 +10,7 @@ import { iife } from "@/util/iife"
 import { Flag } from "@/flag/flag"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { ModelImagePreparationError, prepareModelImageInput } from "@/session/model-image-input"
-import { decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
+import { assertValidDataUrlBase64, decodeDataUrlBase64Bytes, decodeRawBase64Payload } from "@/session/text-mime"
 import { normalizeVendorMessages } from "./vendor-messages"
 import { GLM_EVALUATION_TEMPERATURE, THINKING_MODEL_TOP_P } from "./sampling"
 import { requiresOpenAIStrictToolSchema } from "./strict-tool-schema"
@@ -33,6 +33,8 @@ export namespace ProviderTransform {
         contentType: "unsupported"
         reason: string
       }
+
+  const GPT5_NATIVE_SDKS: ReadonlySet<string> = new Set(["@ai-sdk/openai", "@ai-sdk/azure"])
 
   const NATIVE_TOOL_RESULT_MEDIA_ADAPTERS = new Set([
     "@ai-sdk/amazon-bedrock",
@@ -486,6 +488,15 @@ export namespace ProviderTransform {
     })
   }
 
+  function extractDataUrlMime(imageStr: string | undefined): string | undefined {
+    if (!imageStr || !imageStr.startsWith("data:")) return undefined
+    const semi = imageStr.indexOf(";", 5)
+    const comma = imageStr.indexOf(",", 5)
+    const end = semi !== -1 && (comma === -1 || semi < comma) ? semi : comma
+    if (end === -1) return imageStr.slice(5) || undefined
+    return imageStr.slice(5, end) || undefined
+  }
+
   function unsupportedParts(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
     return msgs.map((msg) => {
       if (msg.role !== "user" || !Array.isArray(msg.content)) return msg
@@ -493,16 +504,22 @@ export namespace ProviderTransform {
       const filtered = msg.content.map((part) => {
         if (part.type !== "file" && part.type !== "image") return part
 
+        let imageStr: string | undefined
         if (part.type === "image") {
-          const imageStr = part.image.toString()
-          if (imageStr.startsWith("data:")) {
-            decodeDataUrlBase64Bytes(imageStr, "ProviderTransform image input")
+          imageStr =
+            typeof part.image === "string"
+              ? part.image
+              : part.image instanceof URL
+                ? part.image.href
+                : undefined
+          if (imageStr && imageStr.startsWith("data:")) {
+            assertValidDataUrlBase64(imageStr, "ProviderTransform image input")
           }
         }
 
         const mime =
           part.type === "image"
-            ? ((part as { mediaType?: string }).mediaType ?? part.image.toString().split(";")[0].replace("data:", ""))
+            ? ((part as { mediaType?: string }).mediaType ?? extractDataUrlMime(imageStr))
             : (part.mediaType ?? (part as { mime?: string }).mime)
         if (!mime) return part
         const filename = part.type === "file" ? part.filename : undefined
@@ -572,18 +589,29 @@ export namespace ProviderTransform {
   async function inlineLocalAttachments(msgs: ModelMessage[]): Promise<ModelMessage[]> {
     const out: ModelMessage[] = []
     for (const msg of msgs) {
-      if (!Array.isArray(msg.content)) {
+      if (
+        !Array.isArray(msg.content) ||
+        !msg.content.some((part) => part && typeof part === "object" && (part as { type?: unknown }).type === "file")
+      ) {
         out.push(msg)
         continue
       }
+      const resolved = await Promise.all(
+        msg.content.map((part) => {
+          if (!part || typeof part !== "object" || (part as { type?: unknown }).type !== "file") {
+            return { part, note: undefined as string | undefined }
+          }
+          return inlineLocalFilePart(part).catch((error: unknown) => {
+            if (!(error instanceof ModelImagePreparationError)) throw error
+            return { part: { type: "text", text: error.message }, note: undefined }
+          })
+        }),
+      )
       const content: unknown[] = []
       let changed = false
-      for (const part of msg.content) {
-        const next = await inlineLocalFilePart(part).catch((error: unknown) => {
-          if (!(error instanceof ModelImagePreparationError)) throw error
-          return { part: { type: "text", text: error.message }, note: undefined }
-        })
-        changed ||= next.part !== part || typeof next.note === "string"
+      for (let i = 0; i < resolved.length; i += 1) {
+        const next = resolved[i]!
+        changed ||= next.part !== msg.content[i] || typeof next.note === "string"
         content.push(next.part)
         if (next.note) content.push({ type: "text", text: next.note })
       }
@@ -1142,11 +1170,10 @@ export namespace ProviderTransform {
     // GPT-5 reasoning params: only for SDKs that natively support them.
     // Generic @ai-sdk/openai-compatible providers (e.g. litellm proxies) pass
     // these as raw body fields — backends that don't recognise them return 400.
-    const gpt5NativeSDKs = new Set(["@ai-sdk/openai", "@ai-sdk/azure"])
     if (
       input.model.api.id.includes("gpt-5") &&
       !input.model.api.id.includes("gpt-5-chat") &&
-      (gpt5NativeSDKs.has(input.model.api.npm) || input.model.providerID.startsWith("opencorvus"))
+      (GPT5_NATIVE_SDKS.has(input.model.api.npm) || input.model.providerID.startsWith("opencorvus"))
     ) {
       if (!input.model.api.id.includes("gpt-5-pro")) {
         result["reasoningEffort"] = "medium"

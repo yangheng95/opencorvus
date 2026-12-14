@@ -186,11 +186,8 @@ describe.serial("saved Auth and Config read authority", () => {
       const address = server.address()
       if (!address || typeof address === "string") throw new Error("Well-known fixture did not bind a TCP port")
       const origin = `http://127.0.0.1:${address.port}`
-      await writeAuth(
-        JSON.stringify({
-          [origin]: { type: "wellknown", key: "CS035_WELLKNOWN_TOKEN", token: "remote-token" },
-        }),
-      )
+      await Auth.set(origin, { type: "wellknown", key: "CS035_WELLKNOWN_TOKEN", token: "remote-token" })
+      await resetReaders()
 
       const config = await Instance.provide({ directory: project.path, fn: () => Config.get() })
       const response = await Server.App().request("/config", {

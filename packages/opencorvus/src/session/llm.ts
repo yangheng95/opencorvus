@@ -232,7 +232,8 @@ export namespace LLM {
     }
 
     const tools = input.toolsPreResolved === true ? input.tools : await resolveTools({ ...input, agent })
-    const activeToolCount = Object.keys(tools).length
+    const toolKeys = Object.keys(tools)
+    const activeToolCount = toolKeys.length
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
     const base = input.small
@@ -242,7 +243,7 @@ export namespace LLM {
           sessionID: input.sessionID,
           providerOptions: provider.options,
         })
-    const systemText = system.join("\n")
+    const systemText = system.length === 1 ? system[0]! : system.join("\n")
     const { instructions, options } = ProviderTransform.instructionOptions(input.model, {
       text: systemText,
       parts: system,
@@ -397,7 +398,7 @@ export namespace LLM {
               small: input.small,
               toolChoice,
               requestMessageID: requestID,
-              tools: Object.keys(tools),
+              tools: toolKeys,
             })
           }
         }
@@ -422,7 +423,9 @@ export namespace LLM {
                     )
             if (
               step.stepNumber === 0 &&
-              prepared === undefined &&
+              prepared?.messages === undefined &&
+              prepared?.instructions === undefined &&
+              prepared?.activeTools === undefined &&
               prevalidatedBudget !== undefined &&
               step.messages.length === requestMessages.length
             ) {
@@ -468,7 +471,7 @@ export namespace LLM {
           topP: params.topP,
           topK: params.topK,
           providerOptions,
-          activeTools: Object.keys(tools),
+          activeTools: toolKeys,
           tools,
           toolChoice,
           instructions,

@@ -670,29 +670,35 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   }
 
   const initialLive = input.liveCatalog
-    ? {
-        catalog: input.liveCatalog,
-        harness: bindHarnessProjection(input.harnessGrants, {
-          catalogRevision: input.liveCatalog.snapshot.catalog_revision,
-        }),
-        visibleToolIDs: visibleExecutionToolIDs({
-          toolIDs: [
-            ...(await ToolRegistry.projectableRuntimeToolIDs(
-              { modelID: input.model.api.id, providerID: input.model.providerID },
-              input.agent,
-              input.config,
-              harnessGrantedRefs(input.harnessGrants, "execute")
-                .filter((ref) => ref.kind === "tool" && ref.owner_ref === "tool-registry")
-                .map((ref) => ref.local_ref),
-            )),
-            ...harnessGrantedRefs(input.harnessGrants, "execute")
-              .filter((ref) => ref.owner_ref !== "tool-registry")
-              .map((ref) => ref.local_ref),
-          ],
-          permission: executionPermission,
-          switches: input.tools,
-        }),
-      }
+    ? await (async () => {
+        const executeRefs = harnessGrantedRefs(input.harnessGrants, "execute")
+        const registryToolIDs: string[] = []
+        const externalToolIDs: string[] = []
+        for (const ref of executeRefs) {
+          if (ref.owner_ref === "tool-registry") {
+            if (ref.kind === "tool") registryToolIDs.push(ref.local_ref)
+          } else {
+            externalToolIDs.push(ref.local_ref)
+          }
+        }
+        const projectableIDs = await ToolRegistry.projectableRuntimeToolIDs(
+          { modelID: input.model.api.id, providerID: input.model.providerID },
+          input.agent,
+          input.config,
+          registryToolIDs,
+        )
+        return {
+          catalog: input.liveCatalog!,
+          harness: bindHarnessProjection(input.harnessGrants, {
+            catalogRevision: input.liveCatalog!.snapshot.catalog_revision,
+          }),
+          visibleToolIDs: visibleExecutionToolIDs({
+            toolIDs: [...projectableIDs, ...externalToolIDs],
+            permission: executionPermission,
+            switches: input.tools,
+          }),
+        }
+      })()
     : await computeLiveCatalog(input.harnessGrants, input.config)
 
   let currentCatalog = initialLive.catalog
@@ -1261,13 +1267,26 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     // Freeze resource selection for this input, but recheck the current
     // grant, profile and execution switches every time the table is rebuilt.
     const names = await conversationContinuationNames(input)
-    const grants = harnessGrantedRefs(executionHarnessProjection, "execute")
-    for (const name of names) {
-      if (routineRegistryIDs.includes(name) || !visibleOccurrenceToolIDs.includes(name) ||
-          runtimeProfile.toolSurface.excludeTools?.includes(name)) continue
-      const ref = grants.find((r) =>
-        r.kind === "tool" && r.source === "platform" && r.owner_ref === "tool-registry" && r.local_ref === name)
-      if (ref) continuedRefs.push(ref)
+    if (names.length > 0) {
+      const routineSet = new Set(routineRegistryIDs)
+      const visibleSet = new Set(visibleOccurrenceToolIDs)
+      const excludedSet = new Set(runtimeProfile.toolSurface.excludeTools ?? [])
+      const platformGrantByLocalRef = new Map<string, CapabilityRef>()
+      for (const ref of harnessGrantedRefs(executionHarnessProjection, "execute")) {
+        if (
+          ref.kind === "tool" &&
+          ref.source === "platform" &&
+          ref.owner_ref === "tool-registry" &&
+          !platformGrantByLocalRef.has(ref.local_ref)
+        ) {
+          platformGrantByLocalRef.set(ref.local_ref, ref)
+        }
+      }
+      for (const name of names) {
+        if (routineSet.has(name) || !visibleSet.has(name) || excludedSet.has(name)) continue
+        const ref = platformGrantByLocalRef.get(name)
+        if (ref) continuedRefs.push(ref)
+      }
     }
   }
   const baseRegistryToolIDs = [...routineRegistryIDs, ...continuedRefs.map((ref) => ref.local_ref)]
@@ -1345,21 +1364,52 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     throw new Error(`Skill capability ${CapabilityRefCodec.encode(ref)} has no exact matching loader behavior.`)
   }
 
-  const permittedSkillNamesFromCatalog = (catalog: LiveCapabilityCatalog, grants: HarnessGrantSet | HarnessProjection) => {
-    const refs = harnessGrantedRefs(grants, "execute")
+  let cachedSkillGrantSnapshot:
+    | {
+        catalog: LiveCapabilityCatalog
+        projection: HarnessProjection
+        eligibilityGrantToolIDs: readonly string[]
+        permitted: { production: string[]; mission: string[] }
+      }
+    | undefined
+
+  const skillGrantSnapshotForCurrent = () => {
+    if (
+      cachedSkillGrantSnapshot &&
+      cachedSkillGrantSnapshot.catalog === currentCatalog &&
+      cachedSkillGrantSnapshot.projection === executionHarnessProjection
+    ) {
+      return cachedSkillGrantSnapshot
+    }
+    const grantedRefs = harnessGrantedRefs(executionHarnessProjection, "execute")
+    const grantedToolIDs: string[] = []
     const production: string[] = []
     const mission: string[] = []
-    for (const ref of refs) {
-      if (ref.kind !== "skill" && ref.kind !== "mission_skill") continue
-      try {
-        const name = exactSkillNameFromCatalog(catalog, ref)
-        if (ref.kind === "skill") production.push(name)
-        else mission.push(name)
-      } catch {
-        continue
+    for (const ref of grantedRefs) {
+      if (ref.kind === "tool" || ref.kind === "mcp_tool") {
+        grantedToolIDs.push(ref.local_ref)
+      } else if (ref.kind === "skill" || ref.kind === "mission_skill") {
+        try {
+          const name = exactSkillNameFromCatalog(currentCatalog, ref)
+          if (ref.kind === "skill") production.push(name)
+          else mission.push(name)
+        } catch {
+          continue
+        }
       }
     }
-    return { production, mission }
+    const eligibilityGrantToolIDs = visibleExecutionToolIDs({
+      toolIDs: grantedToolIDs,
+      permission: executionPermission,
+      switches: input.tools,
+    })
+    cachedSkillGrantSnapshot = {
+      catalog: currentCatalog,
+      projection: executionHarnessProjection,
+      eligibilityGrantToolIDs,
+      permitted: { production, mission },
+    }
+    return cachedSkillGrantSnapshot
   }
 
   const finalizeSkillSurface = async (availableToolNames: Iterable<string>) => {
@@ -1370,20 +1420,12 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         switches: input.tools,
       }),
     )
-    const eligibilityToolNameSet = new Set(
-      visibleExecutionToolIDs({
-        toolIDs: harnessGrantedRefs(executionHarnessProjection, "execute")
-          .filter((ref) => ref.kind === "tool" || ref.kind === "mcp_tool")
-          .map((ref) => ref.local_ref),
-        permission: executionPermission,
-        switches: input.tools,
-      }),
-    )
+    const grantSnapshot = skillGrantSnapshotForCurrent()
+    const eligibilityToolNameSet = new Set(grantSnapshot.eligibilityGrantToolIDs)
     for (const name of providerToolNameSet) eligibilityToolNameSet.add(name)
     const skillRuntime = { ...input.agent, permission: executionPermission }
     const nativeMissionSurface = !runtimeContract?.identity && input.agentID === "mission"
-    const permitted = permittedSkillNamesFromCatalog(currentCatalog, executionHarnessProjection)
-    const activeSkillNames = nativeMissionSurface ? permitted.mission : permitted.production
+    const activeSkillNames = nativeMissionSurface ? grantSnapshot.permitted.mission : grantSnapshot.permitted.production
     const skillSurfaceCacheKey = input.surfaceCache
       ? JSON.stringify([
           input.occurrenceID,

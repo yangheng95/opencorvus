@@ -1,5 +1,7 @@
 # Specs Storage Index
 
+- [Harness 第十八轮根因治理（`Auth` 动态路径与纳秒 `stat` 缓存、`SearchCode` 批量 stat 取消/超时与单遍脱敏、`Format.file` 布尔回执免写后回读及零分配计行、`base64`/`text-mime`/`ProviderTransform` 零分配校验与并发内联、`ToolSurfaceResolver` 消除重复授权提取与嵌套扫描、`LLM.prepare` 单次键枚举与步骤零预算复用及 `Message.fromError` 全量瞬态网络错误码与 `safeStringify`）与第十九轮深度审计方案](records/2026-12/2026-12-14-harness-round18-auth-grep-format-transform-surface-llm-message-fixes.md)
+
 - [Harness 第十七轮根因治理（`turn-budget` 有界真 LRU 隔离 Ajv/零分配负载估算/单源系统估算、`PermissionInvocation` 规范 `attachment:` URI 与 Windows 路径归一化及 `list` 投机只读、`stream-activity` 共享单监听器中止流与 O(1) 错误码查表、`AttachmentStore` 数据库路径命名空间缓存、`AgentLoop` `safeStringify` 安全摘要错误、`SessionPromptState` 反向目录索引/零轮询 `idleWaiters` 唤醒/宿主中立定时器及 `PermissionAuthority` 实例级策略落盘记忆）与第十八轮深度审计方案](records/2026-12/2026-12-14-harness-round17-turn-budget-invocation-stream-attachment-state-authority-fixes.md)
 
 - [Harness 第十六轮根因治理（`repair-hint` 消除原型链碰撞与大小写全量修复、`provider-tool` 真 LRU/安全序列化/零分配调试、`ToolDispatcher` 消除 `attachments` 冗余遍历与跨项目 `projectID`、`CapabilityRevealOwner` SQL 下推与单次索引、`materializeString` 单遍游标扫描、`PromptParts` 宿主中立 URL 与流式 SHA-256 指纹、`ExtensionHost` 钩子分桶索引及常驻工具 Schema 瘦身破 `-50%` 里程碑）与第十七轮深度审计方案](records/2026-12/2026-12-14-harness-round16-repair-provider-tool-dispatcher-reveal-materialization-parts-extension-fixes.md)

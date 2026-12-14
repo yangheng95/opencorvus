@@ -171,11 +171,14 @@ export namespace Format {
     return result
   }
 
-  export async function file(file: string, authority: FormatterProcessAuthority) {
-    log.info("formatting", { file })
+  /** Run matching formatters for `file`; returns `true` if at least one formatter executed. */
+  export async function file(file: string, authority: FormatterProcessAuthority): Promise<boolean> {
     const ext = path.extname(file)
+    const formatters = await getFormatter(ext, authority)
+    if (formatters.length === 0) return false
+    log.info("formatting", { file })
 
-    for (const item of await getFormatter(ext, authority)) {
+    for (const item of formatters) {
       log.info("running", { command: item.command })
       try {
         const command = item.command.map((x) => x.replaceAll("$FILE", () => file))
@@ -197,5 +200,6 @@ export namespace Format {
         })
       }
     }
+    return true
   }
 }

@@ -30,21 +30,30 @@ export function decodeTextBytes(raw: Uint8Array, mime?: string): string {
  */
 const DATA_URL_BASE64_PATTERN = /^data:[^;,]+(?:;[^;,]+)*;base64,/i
 
-export function decodeDataUrlBase64(dataUrl: string, context: string): string {
+function extractDataUrlBase64Payload(dataUrl: string, context: string): string {
   if (typeof dataUrl !== "string" || !DATA_URL_BASE64_PATTERN.test(dataUrl)) {
     const preview = typeof dataUrl === "string" && dataUrl.length > 60 ? `${dataUrl.slice(0, 60)}…` : String(dataUrl)
     throw new Error(
       `${context}: expected data URL of form "data:<mime>;base64,<bytes>", got ${JSON.stringify(preview)}`,
     )
   }
-  const payload = dataUrl.slice(dataUrl.indexOf(",") + 1)
-  decodeRawBase64Payload(payload, context)
+  return dataUrl.slice(dataUrl.indexOf(",") + 1)
+}
+
+/** Zero-allocation strict validation for `data:<mime>;base64,<bytes>` URLs. */
+export function assertValidDataUrlBase64(dataUrl: string, context: string): void {
+  assertRawBase64Payload(extractDataUrlBase64Payload(dataUrl, context), context)
+}
+
+export function decodeDataUrlBase64(dataUrl: string, context: string): string {
+  const payload = extractDataUrlBase64Payload(dataUrl, context)
+  assertRawBase64Payload(payload, context)
   return payload
 }
 
 export function decodeDataUrlBase64Bytes(dataUrl: string, context: string): Buffer {
-  return decodeRawBase64Payload(decodeDataUrlBase64(dataUrl, context), context)
+  return decodeRawBase64Payload(extractDataUrlBase64Payload(dataUrl, context), context)
 }
 
-import { decodeRawBase64Payload } from "@/util/base64"
-export { decodeRawBase64Payload } from "@/util/base64"
+import { assertRawBase64Payload, decodeRawBase64Payload } from "@/util/base64"
+export { assertRawBase64Payload, decodeRawBase64Payload } from "@/util/base64"

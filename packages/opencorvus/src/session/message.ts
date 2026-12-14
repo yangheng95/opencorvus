@@ -16,7 +16,8 @@ import { SnapshotEmptyTreeError, SnapshotIntegrityError } from "@/snapshot/error
 import { fn } from "@/util/fn"
 import { ProviderError } from "@/provider/error"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
-import { type SystemError } from "bun"
+import { safeStringify } from "@/util/log-safety"
+import { isTransientTransportErrorCode } from "@/util/stream-activity"
 import type { Provider } from "@/provider/provider"
 import { decodeDataUrlBase64Bytes, decodeTextBytes } from "./text-mime"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
@@ -1817,11 +1818,15 @@ export namespace Message {
     return result
   }
 
+  const AssistantErrorSchema = Assistant.shape.error.unwrap()
+
   export function fromError(e: unknown, ctx: { providerID: string }) {
     // Persisted failures and reconstructed exceptions share the same wire
     // contract. A matching name alone does not imply a toObject method exists.
-    const canonical = Assistant.shape.error.unwrap().safeParse(e)
-    if (canonical.success) return Assistant.shape.error.unwrap().parse(ProviderError.redactSensitiveProviderValue(canonical.data))
+    const canonical = AssistantErrorSchema.safeParse(e)
+    if (canonical.success) return AssistantErrorSchema.parse(ProviderError.redactSensitiveProviderValue(canonical.data))
+    const errnoCode =
+      e !== null && typeof e === "object" && "code" in e ? (e as NodeJS.ErrnoException).code : undefined
     switch (true) {
       case e instanceof ExecutionCancellationError:
         return new Message.AbortedError(
@@ -1855,19 +1860,27 @@ export namespace Message {
           },
           { cause: e },
         ).toObject()
-      case (e as SystemError)?.code === "ECONNRESET":
+      case isTransientTransportErrorCode(errnoCode): {
+        const sysErr = e as NodeJS.ErrnoException
+        const message =
+          errnoCode === "ECONNRESET"
+            ? "Connection reset by server"
+            : sysErr.message
+              ? `Transient network error (${errnoCode}): ${sysErr.message}`
+              : `Transient network error (${errnoCode})`
         return new Message.APIError(
           {
-            message: "Connection reset by server",
+            message,
             isRetryable: true,
             metadata: {
-              code: (e as SystemError).code ?? "",
-              syscall: (e as SystemError).syscall ?? "",
-              message: (e as SystemError).message ?? "",
+              code: errnoCode,
+              syscall: sysErr.syscall ?? "",
+              message: sysErr.message ?? "",
             },
           },
           { cause: e },
         ).toObject()
+      }
       case APICallError.isInstance(e):
         const parsed = ProviderError.parseAPICallError({
           providerID: ctx.providerID,
@@ -1937,7 +1950,10 @@ export namespace Message {
             ).toObject()
           }
         } catch {}
-        return new NamedError.Unknown({ message: e instanceof Error ? e.toString() : JSON.stringify(e) }, { cause: e }).toObject()
+        return new NamedError.Unknown(
+          { message: e instanceof Error ? e.toString() : safeStringify(e) },
+          { cause: e },
+        ).toObject()
     }
   }
 }

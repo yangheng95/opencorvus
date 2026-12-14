@@ -92,9 +92,17 @@ function parseIncludeFilter(searchPath: string, searchIsFile: boolean, include: 
   }
 }
 
-async function statMtimesConcurrently(paths: readonly string[]): Promise<Map<string, number>> {
+async function statMtimesConcurrently(
+  paths: readonly string[],
+  abort: AbortSignal,
+  deadlineAt: number,
+): Promise<Map<string, number>> {
   const mtimes = new Map<string, number>()
   for (let i = 0; i < paths.length; i += STAT_CONCURRENCY) {
+    abort.throwIfAborted()
+    if (Date.now() >= deadlineAt) {
+      throw executionError(new Error(`search_code exceeded its ${SEARCH_CODE_TIMEOUT_MS}ms deadline`))
+    }
     const batch = paths.slice(i, i + STAT_CONCURRENCY)
     const results = await Promise.all(
       batch.map(async (filePath) => {
@@ -347,7 +355,7 @@ export const SearchCodeTool = Tool.define("search_code", {
     }
     const extraLines = searchCodeLineOffsets(prefixRecords)
     const uniqueMatchedPaths = [...new Set(records.map((record) => record.data.path.text))]
-    const modTimeByPath = await statMtimesConcurrently(uniqueMatchedPaths)
+    const modTimeByPath = await statMtimesConcurrently(uniqueMatchedPaths, ctx.abort, deadlineAt)
     const matches: Array<SearchCodeLine & { path: string; modTime: number }> = []
     for (const record of records) {
       ctx.abort.throwIfAborted()
@@ -389,7 +397,7 @@ export const SearchCodeTool = Tool.define("search_code", {
       const next = lineText.charCodeAt(end)
       if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end--
       const text = (start > 0 ? "..." : "") + lineText.slice(start, end) + (end < lineText.length ? "..." : "")
-      return { ...match, snippet: redactInlinePayloads(text) }
+      return { ...match, snippet: text }
     })
 
     let currentFile = ""
@@ -399,7 +407,8 @@ export const SearchCodeTool = Tool.define("search_code", {
           outputLines.push("")
         }
         currentFile = match.path
-        outputLines.push(`${match.path}:`)
+        const safePath = match.path.includes("data:") ? redactInlinePayloads(match.path) : match.path
+        outputLines.push(`${safePath}:`)
       }
       const location = match.endLine === match.lineNum ? `Line ${match.lineNum}` : `Lines ${match.lineNum}-${match.endLine}`
       outputLines.push(`  ${location}: ${match.snippet}`)
@@ -423,7 +432,7 @@ export const SearchCodeTool = Tool.define("search_code", {
         matches: totalMatches,
         truncated,
       },
-      output: redactInlinePayloads(outputLines.join("\n")),
+      output: outputLines.join("\n"),
       sources: presentedMatches.map((match) => fileSource({
         path: match.path,
         range: {
