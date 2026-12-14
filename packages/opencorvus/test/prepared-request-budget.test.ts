@@ -268,6 +268,32 @@ test("a preparation retry admits the original input and settles one activity for
   })
 }, 60_000)
 
+test("a completed summary uses the same hard capacity for retained input as a fresh turn", async () => {
+  await withProvider({ context: 120_000, output: 20_000, budget: 100_000, threshold: 0.9 }, async () => {
+    for (const size of [86_000, 94_000]) {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Retained input " + size })
+      const send = (text: string) => SessionPrompt.prompt({
+        sessionID, agent: "chat", author: "user", model: target, parts: [{ type: "text", text }],
+      })
+      await send("Hello")
+      const reply = await send("Read this. " + "abc ".repeat(size))
+      const history = await Session.messages({ sessionID })
+      expect(history.slice(3).map(({ info }) => info)).toMatchObject([
+        { author: "compaction", finish: "stop", parentID: history[2]!.info.id },
+        { author: "chat", id: reply.info.id, acceptedInputMessageIDs: [history[2]!.info.id] },
+      ])
+      if (size === 86_000) {
+        expect(reply.info).toMatchObject({ finish: "stop", time: { completed: expect.any(Number) } })
+        expect(reply.parts.filter((part) => part.type === "text").map((part) => part.text)).toEqual([answer])
+      } else {
+        expect(reply.info).toMatchObject({
+          finish: "error", error: { name: "PromptBudgetOverflowError", data: { usableBudget: 100_000 } },
+        })
+      }
+    }
+  })
+}, 90_000)
+
 test("the final request admits a single protected input up to its actual capacity", async () => {
   await withProvider({ context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9 }, async ({ requests }) => {
     using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params: any) => {

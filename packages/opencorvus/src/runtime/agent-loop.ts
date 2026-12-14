@@ -324,6 +324,12 @@ export interface TurnCycleAdapter<TResult = void> {
   }): Promise<AfterTurnStepDecision<TResult> | void>
 }
 
+function fullyCompacted(messages: Message.WithParts[], sourceID: string) {
+  return hasCompletedCompactionForSource(messages, sourceID) &&
+    !hasPostCompactionMaterialForSource(messages, sourceID) &&
+    !hasUncompactedRetainedTailForSource(messages, sourceID)
+}
+
 export namespace AgentLoop {
   /**
    * Execute one ReAct model step through `TurnStepAdapter`:
@@ -447,16 +453,17 @@ export namespace AgentLoop {
             decision.kind === "skip" &&
             input.lastFinished &&
             input.lastFinished.summary !== true &&
-            ContextBudget.isUsageOverflow(predictiveBudget, input.lastFinishedRequestTokens ?? input.lastFinished.tokens) &&
-            (!hasCompletedCompactionForSource(input.msgs, input.lastUser.id) ||
-              hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id))
+            ContextBudget.isUsageOverflow(predictiveBudget, input.lastFinishedRequestTokens ?? input.lastFinished.tokens)
           ) {
             decision = { kind: "compact" }
           }
 
-          if (decision.kind === "compact" && compactionAnchorIndex(input.msgs) < 0) {
-            // The first user message must remain verbatim. Pressure alone
-            // cannot schedule a summary when there is nothing after it.
+          if (
+            decision.kind === "compact" &&
+            (compactionAnchorIndex(input.msgs) < 0 || fullyCompacted(input.msgs, input.lastUser.id))
+          ) {
+            // The automatic trigger is not a ceiling. An anchor or a fully
+            // covered source can still fit within the prepared request.
             decision = predictiveBudget.hasExplicitCap && budget.totalTokensEst > predictiveBudget.usableBudget
               ? { kind: "fail-prompt-budget", reason: "nothing-to-compress" }
               : { kind: "skip" }
@@ -562,41 +569,8 @@ export namespace AgentLoop {
               messagePayloadChars: budget.messagePayloadChars,
               topPayloadParts,
             })
-            if (
-              hasCompletedCompactionForSource(input.msgs, input.lastUser.id) &&
-              !hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id) &&
-              !hasUncompactedRetainedTailForSource(input.msgs, input.lastUser.id)
-            ) {
-              if (!predictiveBudget.hasExplicitCap) {
-                log.warn("predictive-compaction-advisory-passthrough", {
-                  step: input.step,
-                  reason: "already-compacted-estimate-over-limit",
-                  totalTokensEst: budget.totalTokensEst,
-                  limit: predictiveBudget.limit,
-                  usableBudget: predictiveBudget.usableBudget,
-                })
-              } else {
-                return deferWithError(
-                  alreadyCompactedPromptBudgetError({
-                    sourceUserID: input.lastUser.id,
-                    reason:
-                      `Predictive compaction cannot recover this turn because the filtered ` +
-                      `prompt is still estimated at ${budget.totalTokensEst} tokens over ` +
-                      `limit=${predictiveBudget.limit}`,
-                    systemTokensEst: budget.systemTokensEst,
-                    messagePayloadChars: budget.messagePayloadChars,
-                    toolSchemaChars: budget.toolSchemaChars,
-                    systemChars: budget.systemChars,
-                    usableBudget: predictiveBudget.usableBudget,
-                    limit: predictiveBudget.limit,
-                    toolNames: budget.toolNames,
-                  }),
-                )
-              }
-            } else {
-              requestState.decision = { kind: "compact" }
-              return false
-            }
+            requestState.decision = decision
+            return false
           }
         }
 
@@ -649,11 +623,7 @@ export namespace AgentLoop {
         const confirmedOverflow = Message.ContextOverflowError.isInstance(result.assistantError)
         const currentMessages = result.postStepMessages ?? (await prepared.readPostStepMessages())
         const { budget, contextBudget } = requestState.final
-        if (
-          hasCompletedCompactionForSource(currentMessages, input.lastUser.id) &&
-          !hasPostCompactionMaterialForSource(currentMessages, input.lastUser.id) &&
-          !hasUncompactedRetainedTailForSource(currentMessages, input.lastUser.id)
-        ) {
+        if (fullyCompacted(currentMessages, input.lastUser.id)) {
           const decision = alreadyCompactedPromptBudgetError({
             sourceUserID: input.lastUser.id,
             reason: confirmedOverflow
