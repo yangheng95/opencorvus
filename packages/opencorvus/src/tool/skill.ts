@@ -88,11 +88,11 @@ function createSkillLoaderTool(input: { id: SkillSurfaceToolID; family: SkillSur
     const mounted = surface.skills
     const compatible = mounted.filter((skill) => skill.enabled).map((skill) => skill.skill)
 
-    const description = `Load an exact ${input.label} via {"name"} when the exact Skill name is already visible in the request, read bundled file via {"name","file"} (offset/column/limit), search via {"query"} (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}), or list via {}. Current agent: ${surface.agent}.`
+    const description = `Load an exact ${input.label} when the exact Skill name is already visible in the request. Set only name for the full SKILL.md. Set name and file for a bundled file. Only supporting text files accept offset, column or limit. Search with query (top ${DEFAULT_SKILL_SEARCH_RESULT_LIMIT}) or list with {}. Current agent: ${surface.agent}.`
 
     const parameters = z
       .object({
-        name: z.string().optional().describe("Exact Skill name (omit to search or list)"),
+        name: z.string().optional().describe("Exact Skill name. Set alone to load all instructions."),
         query: z.string().optional().describe("Fuzzy search terms when Skill name is unknown"),
         file: z.string().trim().min(1).optional().describe("Relative supporting-file path (requires name)"),
         offset: z.coerce.number().int().min(1).optional().describe("1-based start line (requires file)"),

@@ -2,7 +2,9 @@ import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Instance } from "../src/project/instance"
+import type { Provider } from "../src/provider/provider"
 import { Skill } from "../src/skill/skill"
+import { prepareProviderTool } from "../src/tool/provider-tool"
 import { SkillTool, MissionSkillTool } from "../src/tool/skill"
 import { Tool } from "../src/tool/tool"
 import { ReadTool } from "../src/tool/read"
@@ -351,16 +353,35 @@ test.each(["production", "mission"] as const)(
           path: ["file"],
           message: "Load the full SKILL.md with name alone. To page a supporting file, supply name and file with offset, column or limit.",
         }])
-        const root = await tool.execute(tool.parameters.parse({ name: skill.name }), context)
-        expect(root.metadata).toMatchObject({ name: skill.name, count: 1 })
-        expect(root.output).toContain(skill.content)
+        const provider = prepareProviderTool({
+          name: id,
+          source: "registry",
+          model: { id: "gpt-6.2-sol", providerID: "openai", api: { id: "gpt-6.2-sol", npm: "@ai-sdk/openai" } } as Provider.Model,
+          tool: {
+            description: tool.description,
+            inputSchema: tool.parameters,
+            execute: (args) => tool.execute(tool.parameters.parse(args), context),
+          },
+        })
+        const rootInput = { name: skill.name, query: null, file: null, offset: null, column: null, limit: null }
+        const call = { toolCallId: "load-root", messages: [], abortSignal: context.abort }
+        const root = await provider.execute!(rootInput, call)
+        expect(root).toMatchObject({
+          metadata: { name: skill.name, count: 1 },
+          output: expect.stringContaining(skill.content),
+        })
         const first = await tool.execute({ name: skill.name, file: "support.txt" }, context)
         expect(first.metadata).toMatchObject({ file: "support.txt", lines: 25, totalLines: 301, truncated: true })
-        const tail = await tool.execute(tool.parameters.parse({
-          name: skill.name, file: "support.txt", offset: 301, limit: 1,
-        }), context)
-        expect(tail.metadata).toMatchObject({ file: "support.txt", offset: 301, lines: 1, totalLines: 301, truncated: false })
-        expect(tail.output).toContain("301: END-OF-SUPPORT\n\n(End of file - total 301 lines)")
+        const tail = await provider.execute!(
+          { ...rootInput, file: "support.txt", offset: 301, limit: 1 },
+          { ...call, toolCallId: "page-support" },
+        )
+        expect(tail).toMatchObject({
+          metadata: { file: "support.txt", offset: 301, lines: 1, totalLines: 301, truncated: false },
+          output: expect.stringContaining("301: END-OF-SUPPORT\n\n(End of file - total 301 lines)"),
+        })
+        expect(provider.description).toContain("Set only name for the full SKILL.md")
+        expect(provider.description).toContain("Only supporting text files accept offset, column or limit")
         const unicode = await tool.execute({ name: skill.name, file: "unicode.txt" }, context)
         const expected = "a".repeat(1999)
         expect(unicode.metadata).toMatchObject({ preview: expected, offset: 1, lines: 1, totalLines: 1, startColumn: 1, endColumn: 1999, truncated: true })

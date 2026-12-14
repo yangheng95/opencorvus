@@ -112,7 +112,7 @@ test.each(["parent", "review"] as const)(
   30_000,
 )
 
-test("a missing shared inspection prerequisite resolves to the explicit Skill eligibility error", async () => {
+test("an explicitly requested Work artifact Skill reports its missing inspection prerequisite", async () => {
   await using project = await memoryProject()
   await Instance.provide({
     directory: project.path,
@@ -129,6 +129,7 @@ test("a missing shared inspection prerequisite resolves to the explicit Skill el
         agentID: "work",
         config,
         runtime,
+        explicitSkillNames: ["work-artifacts"],
         scope: "session",
       })
       expect(surface.skills.map(({ name, enabled, reason }) => ({ name, enabled, reason }))).toEqual(
