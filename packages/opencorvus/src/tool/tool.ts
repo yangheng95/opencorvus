@@ -132,6 +132,7 @@ export namespace Tool {
             // The AI SDK may pass strings for numbers (e.g. x: "500" instead of x: 500);
             // Zod preprocess/coerce transforms fix these, but only in the parse result.
             result = await materializeToolResultInlineAttachments({
+              owner: ctx,
               projectID: () => (typeof ctx.extra?.projectID === "string" ? ctx.extra.projectID : Instance.project.id),
               value: await execute(parsed, ctx),
             })

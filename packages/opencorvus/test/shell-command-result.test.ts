@@ -9,6 +9,7 @@ import { Message } from "@/session/message"
 import { SessionShell } from "@/session/shell-exec"
 import { Shell } from "@/shell/shell"
 import { shellCommandOutput, shellResultOutput } from "@opencorvus-ai/util/shell-result"
+import { AttachmentStore } from "@/storage/attachment-store"
 import { BashTool } from "@/tool/bash"
 import { Tool } from "@/tool/tool"
 import { Truncate } from "@/tool/truncation"
@@ -57,6 +58,35 @@ test.each([0, 7])("real Bash exit %i reaches both structured result and model-vi
       .toEqual({ type: "text", value: result.output })
   } })
 }, 30_000)
+
+test("Bash indexes repeated inline output once and replays the current locator as text", async () => {
+  await using project = await memoryProject("bash-inline")
+  await using target = await memoryProject("bash-copy")
+  const bytes = Buffer.from("file contents 中文")
+  const mime = "text/plain"
+  await fs.writeFile(path.join(project.path, "emit.cjs"),
+    `const value = "data:${mime};base64,${bytes.toString("base64")}"; process.stdout.write(value + " " + value)`)
+  const result = await Instance.provide({ directory: project.path, fn: async () => {
+    const ctx = await context()
+    const result = await (await BashTool.init()).execute({
+      command: `${JSON.stringify(process.execPath.replaceAll("\\", "/"))} emit.cjs`, description: "Emit the same file twice",
+    }, ctx)
+    const { url } = AttachmentStore.describe(Instance.project.id, bytes, mime).reference
+    expect(result.attachments).toMatchObject([{
+      type: "file", sessionID: ctx.sessionID, messageID: ctx.messageID, presentation: "attachment-index", url, mime,
+    }])
+    expect(result.output).toContain(`${url} ${url}`)
+    expect(await Message.toolResultToModelOutput({ toolCallId: ctx.callID, output: result }, model))
+      .toEqual({ type: "text", value: result.output })
+    return result
+  } })
+  await Instance.provide({ directory: target.path, fn: async () => {
+    const { url } = await AttachmentStore.write(Instance.project.id, bytes, mime)
+    const attachments = result.attachments!.map(file => ({ ...file, url }))
+    expect(await Message.toolResultToModelOutput({ ...result, attachments }, model))
+      .toEqual({ type: "text", value: `${result.output}\n\n[Attached file index: file — ${mime} — ${url}]` })
+  } })
+}, 60_000)
 
 test("a real user shell persists its observed exit and the same visible result", async () => {
   await using project = await memoryProject()

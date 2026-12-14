@@ -447,7 +447,7 @@ export namespace SessionShell {
       const partID = Identifier.ascending("part")
       const callID = ulid()
       const leaseID = leaseIDForPart(partID)
-      const part: Message.Part = {
+      const part = {
         type: "tool",
         id: partID,
         messageID: msg.id,
@@ -464,7 +464,7 @@ export namespace SessionShell {
             command: input.command,
           },
         },
-      }
+      } satisfies Message.ToolPart
       await Session.persistClaimedMessagePair({
         claim: { info: userMsg, parts: [userPart] },
         dependent: { info: msg, parts: [part] },
@@ -484,8 +484,7 @@ export namespace SessionShell {
       })
       return { msg, part }
     })()
-    const msg = occurrence.msg
-    let part = occurrence.part
+    const { msg, part } = occurrence
     const ownership = processOwnership(part)
     if (!ownership) throw new Error(`Session shell ${part.id} is missing its persisted execution ownership`)
     const leaseAbort = new AbortController()
@@ -675,33 +674,29 @@ export namespace SessionShell {
         }
 
         abort.throwIfAborted()
-        const output = await materializeToolResultInlineAttachments({
+        const { output, attachments } = await materializeToolResultInlineAttachments({
           projectID: session.projectID,
-          value: shellResultOutput(capturedOutput.result, exitCode),
+          owner: part,
+          value: { output: shellResultOutput(capturedOutput.result, exitCode), attachments: [] as Message.FilePart[] },
         })
         executionAbort.throwIfAborted()
-        const completedPart: Message.ToolPart =
-          part.state.status === "running"
-            ? {
-                ...part,
-                state: {
-                  status: "completed",
-                  time: {
-                    ...part.state.time,
-                    end: Date.now(),
-                  },
-                  input: part.state.input,
-                  title: "",
-                  metadata: {
-                    output: shellMetadataOutput(output),
-                    output_bytes: capturedOutput.outputBytes,
-                    exit: exitCode,
-                    description: "",
-                  },
-                  output,
-                },
-              }
-            : part
+        const completedPart: Message.ToolPart = {
+          ...part,
+          state: {
+            status: "completed",
+            time: { ...part.state.time, end: Date.now() },
+            input: part.state.input,
+            title: "",
+            metadata: {
+              output: shellMetadataOutput(output),
+              output_bytes: capturedOutput.outputBytes,
+              exit: exitCode,
+              description: "",
+            },
+            output,
+            ...(attachments.length ? { attachments } : {}),
+          },
+        }
         const completedMessage: Message.Assistant = {
           ...msg,
           finish: "stop",

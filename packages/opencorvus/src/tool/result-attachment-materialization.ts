@@ -1,3 +1,5 @@
+import { Identifier } from "@/id/id"
+import type { Message } from "@/session/message"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { decodeDataUrlBase64Bytes } from "@/session/text-mime"
@@ -6,12 +8,19 @@ export { redactToolDiagnosticValue } from "./diagnostic-value"
 type MaterializationContext = {
   projectID: string | (() => string)
   resolvedProjectID?: string
-  references: Map<string, string>
+  references: Map<string, AttachmentStore.Reference>
   memo: WeakMap<object, unknown>
   ancestors: WeakSet<object>
 }
 
-async function materializeString(input: string, context: MaterializationContext, filename?: string): Promise<string> {
+type OutputFiles = Map<string, AttachmentStore.Reference>
+
+async function materializeString(
+  input: string,
+  context: MaterializationContext,
+  filename?: string,
+  files?: OutputFiles,
+): Promise<string> {
   const first = findNextInlineBase64DataUrl(input, 0)
   if (!first) return input
   const chunks: string[] = []
@@ -30,10 +39,11 @@ async function materializeString(input: string, context: MaterializationContext,
       const bytes = decodeDataUrlBase64Bytes(dataUrl, "materializeToolResultInlineAttachments")
       context.resolvedProjectID ??=
         typeof context.projectID === "function" ? context.projectID() : context.projectID
-      reference = (await AttachmentStore.write(context.resolvedProjectID, bytes, span.mime, filename)).url
+      reference = await AttachmentStore.write(context.resolvedProjectID, bytes, span.mime, filename)
       context.references.set(dataUrl, reference)
     }
-    chunks.push(reference)
+    files?.set(reference.url, reference)
+    chunks.push(reference.url)
     cursor = span.end
     span = findNextInlineBase64DataUrl(input, cursor)
   }
@@ -43,7 +53,7 @@ async function materializeString(input: string, context: MaterializationContext,
   return chunks.join("")
 }
 
-async function materializeValue(value: unknown, context: MaterializationContext): Promise<unknown> {
+async function materializeValue(value: unknown, context: MaterializationContext, files?: OutputFiles): Promise<unknown> {
   if (typeof value === "string") return materializeString(value, context)
   if (!value || typeof value !== "object") return value
   if (context.ancestors.has(value)) {
@@ -88,7 +98,12 @@ async function materializeValue(value: unknown, context: MaterializationContext)
     }
     const output: Record<string, unknown> = {}
     context.memo.set(value, output)
+    const bodyKey = typeof record.output === "string" ? "output" : "text"
     for (const [key, item] of Object.entries(record)) {
+      if (files && key === bodyKey && typeof item === "string") {
+        output[key] = await materializeString(item, context, undefined, files)
+        continue
+      }
       output[key] = key === "url" && inlineAttachmentUrl !== undefined
         ? await materializeString(inlineAttachmentUrl, context, typeof record.filename === "string" ? record.filename : undefined)
         : await materializeValue(item, context)
@@ -147,11 +162,28 @@ export function cloneToolInputForPersistence<T>(value: T): T {
 export async function materializeToolResultInlineAttachments<T>(input: {
   projectID: string | (() => string)
   value: T
+  owner?: Pick<Message.FilePart, "sessionID" | "messageID">
 }): Promise<T> {
-  return materializeValue(input.value, {
+  const files: OutputFiles | undefined = input.owner && new Map()
+  const result = await materializeValue(input.value, {
     projectID: input.projectID,
     references: new Map(),
     memo: new WeakMap(),
     ancestors: new WeakSet(),
-  }) as Promise<T>
+  }, files)
+  // Only the producer knows which links originated here. Explicit file delivery
+  // wins over an index for the same bytes, regardless of object key order.
+  if (files?.size && input.owner) {
+    const record = result as { attachments?: Message.FilePart[] }
+    for (const file of record.attachments ?? []) files.delete(file.url)
+    for (const { url, mime } of files.values()) {
+      record.attachments ??= []
+      record.attachments.push({
+        type: "file", id: Identifier.ascending("part"),
+        sessionID: input.owner.sessionID, messageID: input.owner.messageID,
+        presentation: "attachment-index", url, mime,
+      })
+    }
+  }
+  return result as T
 }

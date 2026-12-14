@@ -18,7 +18,7 @@ export async function recoverCompletedToolResult(part: Message.ToolPart): Promis
     throw new HostProcessingFaultError(`Tool ${part.id} result belongs to a different Project`)
   }
   const result = await materializeToolResultInlineAttachments({
-    projectID: receipt.projectID, value: normalizeToolResult(receipt.value),
+    projectID: receipt.projectID, owner: part, value: normalizeToolResult(receipt.value),
   })
   toolResultControl(result.metadata)
   const binding = () => ({ id: Identifier.ascending("part"), sessionID: part.sessionID, messageID: part.messageID })

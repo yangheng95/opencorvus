@@ -114,7 +114,8 @@ test("structured aliases and an inline textual citation share their first named 
     const bytes = Buffer.from("Named original bytes 中文\n"), mime = "text/plain"
     const url = `data:${mime};base64,${bytes.toString("base64")}`
     const filenames = ["首发 #19 [原件]+%20.txt", "另一显示名称 #20.txt"]
-    const result = await materializeToolResultInlineAttachments({ projectID: Instance.project.id, value: {
+    const owner = { sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message") }
+    const result = await materializeToolResultInlineAttachments({ projectID: Instance.project.id, owner, value: {
       attachments: filenames.map((filename) => ({ mime, filename, url })), output: `原件 ${url} 完整引用`,
     } })
     const located = AttachmentStore.nameFromUrl(result.attachments[0]!.url)!

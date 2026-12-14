@@ -407,7 +407,7 @@ export namespace Message {
     mime: z.string(),
     filename: z.string().optional(),
     url: z.string(),
-    /** Manual uploads use a stable index row instead of provider-bound bytes. */
+    /** Manual uploads and links emitted in tool output can carry a locator instead of provider-bound bytes. */
     presentation: z.literal("attachment-index").optional(),
     source: FilePartSource.optional(),
   }).meta({
@@ -914,11 +914,7 @@ export namespace Message {
     omitAssistantReasoning?: boolean
   }
 
-  type ToolResultAttachment = {
-    mime: string
-    url: string
-    filename?: string
-  }
+  type ToolResultAttachment = Pick<FilePart, "mime" | "url" | "filename" | "presentation">
 
   type ResolvedToolResultAttachment = {
     mime: string
@@ -1087,10 +1083,12 @@ export namespace Message {
     // Resolve and integrity-check every attachment before consulting provider
     // capability. This makes unsupported transports observable without letting
     // missing or corrupt evidence masquerade as a harmless provider omission.
-    const resolvedAttachments = await Promise.all(rawAttachments.map(async (value, index) => ({
+    const verified = await Promise.all(rawAttachments.map(async (value, index) => ({
       ...await resolveToolResultAttachment(value),
       ordinal: index + 1,
+      indexText: attachmentIndexText({ ...value, type: "file" }),
     })))
+    const resolvedAttachments = verified.filter((attachment) => !attachment.indexText)
     const textAttachments = resolvedAttachments.filter((attachment) =>
       mediaInputModality(attachment.mime) !== "image" && isDecodableText(attachment.mime, attachment.filename),
     )
@@ -1184,7 +1182,12 @@ export namespace Message {
         : typeof outputObject.output === "string"
           ? outputObject.output
           : ""
-    const text = [baseText, decodedAttachmentText, unsupportedText, ...imageNotes]
+    // The stored transcript is historical. Only add a file locator when the
+    // current project reference is not already visible (e.g. after import).
+    const indexes = verified.flatMap(({ indexText, safeReference }) =>
+      indexText && !baseText.includes(safeReference) ? [indexText] : [],
+    )
+    const text = [baseText, ...indexes, decodedAttachmentText, unsupportedText, ...imageNotes]
       .filter((item) => item.length > 0)
       .join("\n\n")
 

@@ -10,7 +10,7 @@ import { serverErrorResponse } from "@/server/error-handler"
 import { SessionRoutes } from "@/server/routes/session"
 import { Session } from "@/session"
 import { SessionEventLog } from "@/session/event-log"
-import { ToolPartProgressTable } from "@/session/session.sql"
+import { SessionTable, ToolPartProgressTable } from "@/session/session.sql"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { Database, eq } from "@/storage/db"
 import { LIVE_OUTPUT_PREVIEW_BYTES } from "@/tool/live-metadata-sink"
@@ -139,6 +139,7 @@ function progressOf(partID: string) {
 
 test("a user command stores emitted data as a verified project file and keeps its observed exit", async () => {
   await using project = await memoryProject("shell-inline-output")
+  await using target = await memoryProject("shell-inline-replay")
   await fs.writeFile(path.join(project.path, "payload.cjs"),
     "process.stdout.write('data:text/plain;base64,' + Buffer.from('original 中文').toString('base64'))")
   await Instance.provide({ directory: project.path, fn: async () => {
@@ -161,13 +162,32 @@ test("a user command stores emitted data as a verified project file and keeps it
     expect(progressOf(part.id).at(-1)?.metadata).toMatchObject({
       output: expect.stringContaining("inline_binary_omitted"), exit: 0, output_bytes: outputBytes,
     })
-    const imported = await Session.create({ kind: "assistant", title: "Shell replay" })
-    await SessionEventLog.importJsonl(imported.id, await SessionEventLog.exportJsonl(session.id))
-    Database.close()
-    for (const copy of [session, imported, await Session.fork({ sessionID: imported.id })]) {
-      const tool = (await Session.messages({ sessionID: copy.id })).flatMap(m => m.parts).find(p => p.type === "tool")!
-      expect(tool.state).toMatchObject({ status: "completed", output: part.state.output, metadata: { exit: 0, output_bytes: outputBytes } })
-    }
+    expect(part.state.attachments).toMatchObject([{
+      sessionID: session.id, messageID: part.messageID, url: stdout, presentation: "attachment-index",
+    }])
+    const archive = await SessionEventLog.exportJsonl(session.id)
+    Database.immediateTransaction(db => db.delete(SessionTable).where(eq(SessionTable.id, session.id)).run())
+    await Instance.provide({ directory: target.path, fn: async () => {
+      const imported = await Session.create({ kind: "assistant", title: "Shell replay" })
+      await SessionEventLog.importJsonl(imported.id, archive)
+      const fork = await Session.fork({ sessionID: imported.id })
+      const replay = await Session.create({ kind: "assistant", title: "Re-exported" })
+      await SessionEventLog.importJsonl(replay.id, await SessionEventLog.exportJsonl(fork.id))
+      Database.close()
+      const local = AttachmentStore.describe(imported.projectID, emitted, "text/plain").reference
+      for (const copy of [imported, fork, replay]) {
+        const tool = (await Session.messages({ sessionID: copy.id })).flatMap(m => m.parts).find(p => p.type === "tool")!
+        expect(tool.state).toMatchObject({
+          status: "completed", output: part.state.output, metadata: { exit: 0, output_bytes: outputBytes },
+          attachments: [{
+            sessionID: copy.id, messageID: tool.messageID, type: "file", url: local.url,
+            mime: "text/plain", presentation: "attachment-index",
+          }],
+        })
+        const file = await AttachmentStore.readVerifiedReference({ projectID: copy.projectID, url: local.url })
+        expect(file.bytes).toEqual(emitted)
+      }
+    } })
   } })
 }, 60_000)
 

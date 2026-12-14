@@ -152,6 +152,7 @@ export async function finalizeStandardToolResult<
 }): Promise<Record<string, unknown>> {
   const result = await materializeToolResultInlineAttachments({
     projectID: input.projectID,
+    owner: input,
     value: input.rawResult,
   })
   const hostControl = toolResultControl(result.metadata)
@@ -184,7 +185,7 @@ export async function finalizeStandardToolResult<
     assertToolResultControlPreserved(hostControl, output.metadata)
     // Only re-materialize if an after-hook injected new raw base64 data URLs.
     if (containsInlineBase64DataUrl(output)) {
-      return materializeToolResultInlineAttachments({ projectID: input.projectID, value: output })
+      return materializeToolResultInlineAttachments({ projectID: input.projectID, owner: input, value: output })
     }
   }
   return output
