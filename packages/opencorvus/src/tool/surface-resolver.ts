@@ -19,6 +19,7 @@ import { ConversationCapability } from "@/conversation/capability"
 import { AgentRoleContract } from "@/agent/role-contract"
 import { Plugin } from "@/plugin"
 import { ToolRegistry } from "@/tool/registry"
+import { getBuiltinToolManifest } from "@/tool/tool-manifest"
 import { MCP } from "@/mcp"
 import { HostSessionMcpRuntime } from "@/mcp/host-session-runtime"
 import { mcpToolProviderKind } from "@/mcp/provider-kind"
@@ -844,9 +845,17 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     },
   ) => {
     let permissionProviderDigest: string | undefined
+    // Project the same bridge contract that run_script enforces. Keep it on
+    // the prepared definition so accounting and replay see the exact wording.
+    let description = item.description
+    if (item.id !== "run_script" && baseRegistryToolsByID.has("run_script")) {
+      const access = getBuiltinToolManifest(item.id)?.ptcAccess
+      if (access === "none") description += "\nTop-level calls only. Unavailable inside run_script."
+      if (access === "mutation_only") description += "\nInside run_script, requires allow_mutations: true."
+    }
     const registryTool = tool({
       id: item.id as any,
-      description: item.description,
+      description,
       inputSchema: item.parameters as any,
       async execute(args, opts) {
         const toolCallID = opts.toolCallId

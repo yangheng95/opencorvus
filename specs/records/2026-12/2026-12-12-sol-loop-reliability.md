@@ -3957,3 +3957,15 @@
 - 新会话 ses_hcl4QFPepzaILE5I6JoD 的真实请求为 gpt-6.2-sol。一次发送两张同名图、两个文本来源和筛选图。指定六项按上传位置 1 的局部、4、5、1、2、3 重排。68 号工具实测 2497 毫秒，四个图片快照位置 0、2、3、5，工具回执从 1 起的映射分别为 1 → 1、3 → 2、4 → 3、6 → 4。两个文本标题和实际区域对应，截图 region-live-307。72 号运行脚本调用了只支持顶层的 skill，收到明确错误后 74 至 76 三次直接调用成功。另行调查工具声明范围。
 - 仅在隔离项目生成 inspector/index.html、business.js、business.test.cjs。81 号业务测试退出 0。独立用 snapshots.js 和统计口径原文核对全部字段、筛选计数 3/2/1、三种单位差额和两种展开状态，均一致。首轮通过相对链接在侧栏查看并人工切换列表、对照、仅数量和全部，截图 coded-default-307、coded-compare-307、coded-quantity-307。单次通过不用于外推普遍准确率。
 - 新测试在修复前复现两个压缩边界和混读缺失映射。流式压缩与构建并行时触发原有 30 秒超时，保留限制单独重跑耗时 7 秒通过。compaction-single-step 选中 3 项、read-attachment-source 选中 3 项、tool-result-attachment-provider-projection 和 mcp-tool-result-model-projection 共 52 项通过。共 58 个聚焦检查。两端类型检查、语言键、样式、前端构建和渲染接口、docs:check、check:architecture-index 和 api:routes-check 均通过。保留既有构建大分块提示，未运行界面自动化。
+
+## 第二百九十五轮 Recall 与脚本调用范围一致性
+
+- 沿用用户要求与主 Recall。上一批 c8cbd9470 在上游。开发会话第 72 个工具请求以 run_script 调用 tools.skill，报未桥接。第 74 至 76 项顶层调用相同 skill 成功，消息和产物都已收敛。未发现调度或权限丢失，失败点在脚本工具映射解析。
+- 查阅 04-extensions、06-provider、脚本执行器、工具清单、双模式和错误测试、Skill 定义、工具解析、模型工具准备、预算、能力激活与回放。检索 ptcAccess、not bridged、prepareRegistryTool、prepareProviderTool、routineToolRefs 和所有同类约束。真实执行端按当前授权工具和清单的脚本访问级别决定绑定。现有 run_script 仅介绍如何自省，具体不可用说明仅在工具失败后显示。skill、mission_skill、bash、question 和产物来源查询等均为仅顶层，普通文件更改需要显式开启变更模式。04-extensions 中的旧清单还错误地把 artifact_search、artifact_read 列为可桥接。旧文档遗漏真实参考标识必须归属顶层回执的限制，应移除漂移的静态名单。
+- 在有 run_script 的常规执行面组装内置工具定义时，从同一个清单标明仅顶层和需要变更模式两类例外。保持描述主体和注册工具对象不变，按最终描述计入模型请求、定义预算和授权身份。统一覆盖角色、普通、Mission、重试和重新投影。脚本自省、动态扩展、外部工具、直接使用、权限与串并行顺序均不改，禁止新增发现步骤、流程控制、脚本代理、关键词规则或独立工具表。无数据库结构迁移或界面修改。以原型真实工具解析、能力预算、脚本执行和可见开发页面真实模型调用核验。仅在当前工作区提交本轮文件。
+
+### 第二百九十五轮实测和限制
+
+- 原版在真实能力解析时所提供的 Skill 描述以当前角色结尾，新增调用范围测试先失败。修复后直接可用 Skill、Bash、脚本内编辑限制和重建后的声明均匹配。skill-reveal、tool-definition-budget、run-script-result-integrity 中技能执行与恢复、发现和 Mission 计费、可用工具、并行文件调用和错误诊断共 6 项 64 个断言通过。后端类型、docs:check、check:architecture-index 和 api:routes-check 通过。没有新增路由、状态表或执行限制。
+- 15833 进程 48856，独立空项目，核对登录可用、目录投影、会话 ses_h1aF413sefZLizThjAvT 的实际模型均为 gpt-6.2-sol。复用上轮相同提示与同样的五份材料，按相同次序执行六项批读，耗时 3586 毫秒。上轮 14 次调用中第 72 项失败后恢复，本轮首个请求至交付的 13 次调用均成功，5 次直接加载 Skill，94 号纯业务命令退出 0，4 项通过。一次对照不能量化一般收益，首轮对比未排除项目上下文、系统负载和模型采样差异。
+- 在桌面侧栏实际打开新项目 inspector/index.html，三种筛选与对照均可操作。396 像素时首版副标题断行，回送实拍后 95 号一次读图和文件，96 号直接加载 Skill，97 号修改隔离项目。人工复查 396、507 和 400 像素时的布局，窄栏筛选换行、宽栏标题并排，纯调整宽度保留全部和对照选中状态。截图 independent-list-308、narrow-revision-308、wide-revision-308 和 narrow-restore-308。源码修改触发内嵌文档重新加载时，未持久化的交互状态恢复初始值，这一局限仍存在。本轮未修改预览生命周期。

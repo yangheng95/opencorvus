@@ -113,6 +113,9 @@ describe("search-native Skill reveal", () => {
         if (!skill?.execute) throw new Error("Explicit Skill loader is unavailable in the permanent base")
         expect(skill.description).toStartWith("Load an exact")
         expect(skill.description).toContain("exact Skill name is already visible in the request")
+        expect(skill.description).toEndWith("Top-level calls only. Unavailable inside run_script.")
+        expect(initial.tools.bash!.description).toEndWith("Top-level calls only. Unavailable inside run_script.")
+        expect(initial.tools.edit!.description).toEndWith("Inside run_script, requires allow_mutations: true.")
         const loaded = (await skill.execute(
           { name: "work-artifacts" },
           { toolCallId: "call_load_exact_work_artifacts", messages: [], abortSignal: new AbortController().signal },
@@ -139,6 +142,7 @@ describe("search-native Skill reveal", () => {
           output: expandedList,
         })
         const reconstructed = await resolveTestCapabilityTools(common)
+        expect(reconstructed.tools.skill!.description).toBe(skill.description)
         const report = (await reconstructed.tools.skill!.execute!(
           { name: "research-report" },
           { toolCallId: "call_load_reconstructed_report", messages: [], abortSignal: new AbortController().signal },
