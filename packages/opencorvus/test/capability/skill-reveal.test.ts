@@ -7,7 +7,7 @@ import { SessionProcessor } from "../../src/session/processor"
 import { PrimaryAssistantRegistry } from "../../src/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "../../src/agent/session-agent-runtime"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
-import { resolveTestCapabilityTools } from "../fixture/capability-occurrence"
+import { resolveTestCapabilityTools, workRoutineNames } from "../fixture/capability-occurrence"
 
 afterEach(async () => {
   await Instance.disposeAll()
@@ -96,28 +96,7 @@ describe("search-native Skill reveal", () => {
           messages: await Session.messages({ sessionID: session.id }),
         }
         const initial = await resolveTestCapabilityTools(common)
-        const routineNames = [
-          "capability_search",
-          "bash",
-          "code_intel",
-          "delegate_agent",
-          "edit",
-          "glob",
-          "memory",
-          "panel_wake_mission",
-          "process",
-          "question",
-          "read",
-          "run_script",
-          "search_code",
-          "todo",
-          "webfetch",
-          "websearch",
-          "work_artifact_inspect",
-          "write",
-          "skill",
-        ]
-        expect(Object.keys(initial.tools)).toEqual(routineNames)
+        expect(Object.keys(initial.tools)).toEqual(workRoutineNames)
         const loaderRef = initial.occurrence.ref("skill")
         expect(
           initial.occurrence.grants.grants.find((grant) => grant.ref.kind === "tool" && grant.ref.local_ref === "skill")
@@ -172,7 +151,7 @@ describe("search-native Skill reveal", () => {
           output: report,
         })
         const switchedOff = await resolveTestCapabilityTools({ ...common, tools: { skill: false } })
-        expect(switchedOff.tools.skill).toBeUndefined()
+        expect(Object.keys(switchedOff.tools)).toEqual(workRoutineNames.filter((name) => name !== "skill"))
         await Session.setPermission({
           sessionID: session.id,
           permission: [{ permission: "skill", pattern: "research-report", action: "deny" }],

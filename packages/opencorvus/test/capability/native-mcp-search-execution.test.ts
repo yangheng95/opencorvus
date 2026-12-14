@@ -22,31 +22,11 @@ import { MessageStore } from "../../src/session/message-store"
 import { SessionPrompt } from "../../src/session/prompt"
 import { findInteractiveArtifact } from "../../src/interactive-artifact/persist"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+import { workRoutineNames } from "../fixture/capability-occurrence"
 import { mockPreparedStream } from "../fixture/mock-prepared-stream"
 
 const SERVER_ID = "searchnative"
 const TOOL_ID = `${SERVER_ID}_echo`
-const workRoutineNames = [
-  "capability_search",
-  "apply_patch",
-  "bash",
-  "code_intel",
-  "delegate_agent",
-  "edit",
-  "glob",
-  "memory",
-  "panel_wake_mission",
-  "process",
-  "question",
-  "read",
-  "run_script",
-  "search_code",
-  "todo",
-  "webfetch",
-  "websearch",
-  "write",
-  "skill",
-]
 
 function model(): ProviderType.Model {
   return {
@@ -504,8 +484,6 @@ describe("native Session MCP search lifecycle", () => {
           const metadataViews = [
             ["mcp_prompt", `${SERVER_ID}_summarize`, "visible"],
             ["mcp_resource", `${SERVER_ID}_guide`, "visible"],
-            ["mcp_server", "browser", "installed_unbound"],
-            ["mcp_server", "computer", "installed_unbound"],
             ["mcp_server", SERVER_ID, "visible"],
           ]
           expect({ ask, switched, denied, initialDefinitions }).toEqual({

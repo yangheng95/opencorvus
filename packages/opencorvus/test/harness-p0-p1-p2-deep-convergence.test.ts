@@ -7,7 +7,17 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
 import { Bus } from "@/bus"
 import { CapabilitySearchInput } from "@/capability/descriptor"
-import { priorSessionRevealedCapabilities } from "@/capability/reveal-receipt"
+import {
+  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
+  capabilityRevealBaseDefinitions,
+  createCapabilityRevealReceipt,
+  foldCapabilityRevealReceipts,
+  priorSessionRevealedCapabilities,
+  providerToolDefinitionChars,
+  providerToolDefinitionDigest,
+  providerToolDefinitionTokens,
+  reduceCapabilityRevealCandidate,
+} from "@/capability/reveal-receipt"
 import { Config } from "@/config/config"
 import { Format } from "@/format"
 import { Identifier } from "@/id/id"
@@ -49,7 +59,7 @@ import {
   MANIFEST_OBSERVATION_ONLY_BUILTINS,
 } from "@/tool/tool-manifest"
 import { preparedCycle } from "./fixture/prepared-request-adapter"
-import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
+import { platformToolRef, resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 function mockModel(contextLimit = 4_000) {
@@ -335,6 +345,44 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           return { user, assistant, processor }
         }
 
+        // Earlier deployments exposed a different owner under the same public
+        // name and enough now-retired tools to exhaust the former history cap.
+        const archived = []
+        for (let group = 0; group < 13; group++) {
+          const { user, assistant } = await makeTurn("Earlier tools " + group)
+          const activated = Array.from({ length: 5 }, (_, index) => {
+            const n = group * 5 + index
+            const name = n === 0 ? "browser_act" : "retired_" + n
+            const ref = { ...platformToolRef(name), owner_ref: "archived-tools" }
+            const definition = { name, description: "Archived tool", input_schema: { type: "object" }, strict: false }
+            return {
+              requested_ref: ref, executable_ref: ref, provider_name: name, definition,
+              definition_digest: providerToolDefinitionDigest(definition),
+              payload_chars: providerToolDefinitionChars(definition), payload_tokens: providerToolDefinitionTokens(definition),
+            }
+          })
+          const prior = foldCapabilityRevealReceipts({
+            occurrenceID: user.id, parts: [], baseDefinition: capabilityRevealBaseDefinitions([]),
+          })
+          const next = reduceCapabilityRevealCandidate({ prior, activated })
+          const callID = Identifier.ascending("call")
+          const receipt = createCapabilityRevealReceipt({
+            occurrence_id: user.id, search_call_id: callID, prior_revision: 0, revision: 1,
+            result_refs: next.activeRefs, activated, active_refs: next.activeRefs,
+            active_definition_digest: next.definitionDigest,
+            active_payload_chars: next.payloadChars, active_payload_tokens: next.payloadTokens,
+          })
+          await Session.updatePart({
+            id: Identifier.ascending("part"), sessionID: session.id, messageID: assistant.id, type: "tool",
+            tool: "capability_search", callID,
+            state: {
+              status: "completed", input: { exact_refs: next.activeRefs }, title: "Earlier tools", output: "Discovered",
+              metadata: { [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: receipt },
+              time: { start: Date.now() - 1, end: Date.now() },
+            },
+          })
+          archived.push(user, assistant)
+        }
         const turn1 = await makeTurn("Find deferred browser & web tools")
         const resolvedTurn1 = await resolveTestCapabilityTools({
           config,
@@ -365,7 +413,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
 
         const turn2 = await makeTurn("Now use carried-forward tools without re-searching")
         const history = await Promise.all(
-          [turn1.user, turn1.assistant, turn2.user].map((item) =>
+          [...archived, turn1.user, turn1.assistant, turn2.user].map((item) =>
             MessageStore.get({ sessionID: session.id, messageID: item.id }),
           ),
         )
@@ -377,7 +425,8 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
           occurrenceID: turn2.user.id,
         })
         const carriedNames = carried.map((item) => item.providerName)
-        expect(carriedNames).toContain("browser_act")
+        expect(carried.filter((item) => item.providerName === "browser_act").map((item) => item.executableRef.owner_ref))
+          .toEqual(["archived-tools", "tool-registry"])
 
         const surfaceCache = createTurnToolSurfaceCache()
         const resolvedTurn2 = await SessionLoop.resolveTools({

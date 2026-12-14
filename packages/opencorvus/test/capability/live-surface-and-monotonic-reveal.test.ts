@@ -152,7 +152,7 @@ describe("live capability surface and monotonic-append reveal", () => {
           observedKeyOrderByStep.push(Object.keys(input.tools))
 
           if (step === 1) {
-            const params = { queries: ["zeta"], exact_refs: [], limit: 5 }
+            const params = { queries: ["mono_zeta"], exact_refs: [], limit: 5 }
             return {
               stream: (async function* () {
                 yield { type: "start" }
@@ -163,7 +163,7 @@ describe("live capability surface and monotonic-append reveal", () => {
           }
 
           if (step === 2) {
-            const params = { queries: ["alpha"], exact_refs: [], limit: 5 }
+            const params = { queries: ["mono_alpha"], exact_refs: [], limit: 5 }
             return {
               stream: (async function* () {
                 yield { type: "start" }

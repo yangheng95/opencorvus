@@ -23,6 +23,31 @@ import {
 } from "../../src/capability/reveal-receipt"
 import { routineToolRefs } from "../../src/capability/routine-tools"
 
+export const workRoutineNames = [
+  "capability_search",
+  "bash",
+  "code_intel",
+  "create_continuous_goal",
+  "delegate_agent",
+  "edit",
+  "get_continuous_goal",
+  "glob",
+  "memory",
+  "panel_wake_mission",
+  "process",
+  "question",
+  "read",
+  "run_script",
+  "search_code",
+  "todo",
+  "update_continuous_goal",
+  "webfetch",
+  "websearch",
+  "work_artifact_inspect",
+  "write",
+  "skill",
+]
+
 export async function bindTestCapabilityOccurrence(input: {
   config: Config.Info
   model: Provider.Model

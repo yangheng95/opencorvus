@@ -62,3 +62,18 @@
 - 全仓查 InstructionPrompt.resolve/loaded、instructionStart、resultConsumer、Tool.define、run_script、fileSource、工具附件物化与微压缩路径，复核 04-extensions、脚本完整性、指令去重、上下文投影、历史记录。直接和桥接读取共享 ReadTool.execute，旧逻辑在该处取得当前消息的领取权，早于脚本结算和宿主预览。脚本只转交快照、媒体与脚本选择的正文，没有转交这个领取事实。微压缩和恢复也只识别 read。内层调用失败、重试、并行扇出都会受同一提前领取影响。普通对话、Task、Mission、委派共用工具入口。消息内去重有实例和消息边界，回放来自完成部件，不涉及运行队列、唤醒策略或数据库格式变更。
 - 由宿主成功读取的源路径产生临时证据，聚合复用现有按调用序保存的脚本证据，用户脚本的返回值、日志和扩展输出均无权提供路径。内层工具只交付原始页面和事实。仅在最终模型预览成功后按同一规则交付、记录和压缩保护指令，保留分页、快照与原件保存契约。脚本汇总未必展示规则文件正文，故不能因脚本恰好读过规则文件就跳过它。覆盖脚本筛选、自身读取、批读、并发、失败后同消息重试、保存原件、微压缩及模型回放。检查工具通用层的导入依赖和无关工具开销。新代码不回写旧消息。
 - 第二轮已推送并通过全部推送检查。第三轮实测 64000 字符脚本结果保存原件且预览保留完整目录规则；读后抛错可在同消息重试，筛选只返回数字时模型仍看到规则。以脚本、普通、批量和附件四条实际结果构造回放，压缩三条后四份规则完整。聚焦 6 文件 68/68 通过；类型检查揭示目录结果仍直接创建 loaded，改为同一路径的空观察集合后通过。重跑脚本、预览、投影与工作线程 5 文件 56/56 通过，文档 369 项、架构索引 20 篇通过。
+
+## 第四轮 Recall 与计划：按实时可用能力核算跨轮额度
+
+- 按用户持续目标复查首轮 P1。使用隔离数据库、Session.updateMessage/updatePart、真实回执构造与读取器，写入 13 个既往用户轮次共 65 个已下线的模拟工具。再经 SessionLoop.resolveTools 真实激活 browser_observe。记录读回共 29 条消息，工具由 20 增至 21（6005 估算词元），下一轮回落至 20（5693），本次仍授权的工具丢失。仅历史工具名单是模拟数据，不依赖在线服务。
+- 已搜索 priorSessionRevealedCapabilities、capabilityRevealBaseDefinitions、activeDefinitionState、assertCapabilityToolDefinitionBudget、hasExecutableCapabilityGrant、resolveToolSurface、admitProviderToolName 及测试和当前 capability-search-runtime 架构。历史扫描在授权、配置档案、开关、常驻过滤前按旧大小计费并按名称去重，65 个下线条目占完前 64 个位置。旧尺寸与实时定义之间的差异也会使基础清单膨胀，在收纳当前回执时才报超限。当前和跨轮挂载注册表、运行时、扩展、模型上下文协议（Model Context Protocol，MCP）叶子的两段装配代码高度重复。当前回执的完整性错误仍应有精确错误契约。
+- 计划让历史只提供按顺序去重的候选身份。相同名称不同所有者先检查当前授权，按当前权限、消息开关、档案和实际可用定义，使用同一额度规则在写入工具表、名称所有权、脚本绑定与生命周期之前核算。失效或超额条目不扣费，后续能放下的定义继续处理。合并两段重复挂载，保留常驻在前与同轮已提交回执校验。覆盖会话、代理、用户轮次、压缩边界和缓存、同名换源、新旧尺寸、64 项边界、热更新与重放。无数据库迁移、用户界面、调度或模型传输协议变更。风险是额外准备定义及异常情况下的顺序变化，关注准确计量与加载次数。
+- 第三轮 228943aae 已推送。第四轮基线补查：模拟替换同名旧所有者，仍可恢复当前工具。9 文件初跑 44 项通过，5 项失败。3 条路径共用过期工作角色工具表，并在目录中仍要求已退役的浏览器和桌面 MCP 服务。技能测试重复相同常驻清单。另一个手写模型流以裸 zeta/alpha 模糊查找后主动发出尚未挂载的 mono_zeta/mono_alpha，且省略真实提供方的无效调用或执行结果，触发 ProcessorLostPartsError。核查 exact 规则、生产工具流、stream fixture、执行器与热加载用例后，为有序激活测试使用实际提供方名，统一常驻正向预期，去掉已退役服务的旧预期。另行通过真实本地传输复核非法工具的终态，保留生产完整性保护。
+
+- 第四轮复测 29 条持久消息，实际清单 20→21→21，最后一轮仍有 browser_observe，旧授权和同名退役所有者均不占当前额度。10 文件 58/58 通过，后端类型、文档、架构检查通过。真实本地流式服务返回未挂载的 retired_probe，持久化部件为 error，下一条模型请求含 tool-input-invalid 和 AI_NoSuchToolError，第二步 stop。说明前述手写流缺少真实错误事件。首个临时探测目录清理时有文件占用，自动审批阻止了清理。改由独立进程持有完整受控模型目录与数据库后重复验证，进程退出和外层测试清理都成功。未访问外部模型。
+
+## 第五轮 Recall 与计划：浏览器运行包与旧 MCP 入口
+
+- 用户追问「这个browser工具不是退役了吗为什么会出现在这里」「对应的mcp包是不是删除了？」。d329780ab 删除 src/mcp/browser 下 16 个文件。e05f5de24 清除 browser-mcp-node 构建外壳。现行 builtin:browser-use 由 BrowserUseExtension 注册四个工具，browser_observe 属于该原生扩展。之前的激活验证只调用 capability_search。git check-ignore 确认本机 dist 下有旧的 overlay-server 构建产物，属于用户现有输出，不删除或改写。当前没有依据判断外部包注册表或已发版本的状态。
+- 全仓搜索旧目录、命令、环境变量和依赖，核对 build.ts/build.local.ts、build-artifact、node-sidecar、package-native-binary、check-release-assets、runtime-executable-contract、install、命令参考、04-extensions、05-config、Config.migrateLegacyBuiltinMcp 与 12 月清理记录。打包和运行都需要 browser-runtime-node 下的 Node 可执行文件、worker.mjs 与 Playwright 依赖。旧安装器在本地与下载路径共用 install_bundle，却仍要求并 chmod 旧文件。两种语言的命令手册和当前架构还宣称有旧命令和保留 MCP 身份。配置迁移仅处理能识别的旧内置项，用户自定义服务器与授权时打开网页均是独立用途。历史方案和测试样例名不是安装入口。
+- 复现使用隔离目录、当前源码经 buildArtifactBrowserNodeBundle 生成的真实 worker、channel-runtime 固定 Node、copyRuntimeNodeModules 安装的 Playwright 依赖及本地现有二进制。用户界面入口只作为安装目录样本。Git Bash 运行 install --bundle --no-modify-path 返回 1，明确缺少 browser-mcp-node/node.exe。计划统一安装检查、可执行权限及当前文档。以 requiredNativeBundleFiles 产生安装验收输入，运行真实安装器并独立验证安装后的真实工作进程能响应 ping。仅使用自有临时 OPENCORVUS_HOME，不进行发布、浏览器操控或用户安装升级。检查同时覆盖含空格路径与项目现有打包契约。安装、包内通信与文档是本轮交付范围。

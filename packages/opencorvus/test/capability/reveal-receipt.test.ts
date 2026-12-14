@@ -6,6 +6,7 @@ import {
   ActivatedCapability,
   CapabilityRevealBaseDefinitionConflictError,
   capabilityRevealBaseDefinitions,
+  carriedToolUsage,
   CorruptCapabilityRevealError,
   createCapabilityRevealReceipt,
   createTurnCapabilityProjection,
@@ -79,6 +80,30 @@ function receiptPart(receipt: ReturnType<typeof createCapabilityRevealReceipt>, 
 }
 
 describe("monotonic occurrence capability reveal receipts", () => {
+  test("fits live replacements into the remaining allowance in activation order", () => {
+    const admitted: string[] = []
+    let usage: ReturnType<typeof carriedToolUsage> = { count: 62, chars: 159_000, tokens: 39_000 }
+    for (const item of [zetaActivation, makeToolActivation("grown"), alphaActivation, readActivation]) {
+      const definition = item.provider_name === "grown"
+        ? { ...item.definition, description: "Expanded ".repeat(200) }
+        : item.definition
+      const next = carriedToolUsage(item.requested_ref, definition, usage)
+      if (next) {
+        admitted.push(item.provider_name)
+        usage = next
+      }
+    }
+    expect(admitted).toEqual(["zeta_ext", "alpha_ext"])
+    expect(usage).toEqual({
+      count: 64,
+      chars: 159_000 + zetaActivation.payload_chars + alphaActivation.payload_chars,
+      tokens: 39_000 + zetaActivation.payload_tokens + alphaActivation.payload_tokens,
+    })
+    const changed = { ...alphaActivation.definition, description: "full ".repeat(7000) }
+    expect(() => carriedToolUsage({ ...alphaActivation.requested_ref, owner_ref: "project-tools" }, changed))
+      .toThrow("maximum is 32000 chars / 8000 estimated tokens")
+  })
+
   test("counts inherited and newly activated definitions against one session allowance", () => {
     const carried = Array.from({ length: 63 }, (_, index) => makeToolActivation("prior_" + index))
     const base = capabilityRevealBaseDefinitions(

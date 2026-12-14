@@ -99,13 +99,18 @@ class CapabilityToolDefinitionBudgetError extends Error {
 }
 
 export function assertCapabilityToolDefinitionBudget(
-  capabilityRef: string,
+  ref: CapabilityRef | string,
   definition: NormalizedProviderToolDefinition,
-): void {
-  const { chars, tokens } = measureToolDefinition(definition)
+) {
+  const metrics = measureToolDefinition(definition)
+  const { chars, tokens } = metrics
   if (chars > CAPABILITY_REVEAL_MAX_LEAF_CHARS || tokens > CAPABILITY_REVEAL_MAX_LEAF_TOKENS) {
-    throw new CapabilityToolDefinitionBudgetError(capabilityRef, chars, tokens)
+    if (typeof ref === "string") throw new CapabilityToolDefinitionBudgetError(ref, chars, tokens)
+    if (ref.kind !== "tool" || ref.source !== "platform" || ref.owner_ref !== "tool-registry") {
+      throw new CapabilityToolDefinitionBudgetError(CapabilityRefCodec.encode(ref), chars, tokens)
+    }
   }
+  return metrics
 }
 
 type ToolUsage = Readonly<{ count: number; chars: number; tokens: number }>
@@ -120,6 +125,17 @@ function withinExtensionBudget(usage: ToolUsage): boolean {
   return usage.count <= CAPABILITY_REVEAL_MAX_ACTIVE_REFS &&
     usage.chars <= CAPABILITY_REVEAL_MAX_ACTIVE_CHARS &&
     usage.tokens <= CAPABILITY_REVEAL_MAX_ACTIVE_TOKENS
+}
+
+/** Admit only the live definition. Historical sizes describe a previous surface. */
+export function carriedToolUsage(
+  ref: CapabilityRef,
+  definition: NormalizedProviderToolDefinition,
+  used: ToolUsage = EMPTY_USAGE,
+): ToolUsage | undefined {
+  const { chars, tokens } = assertCapabilityToolDefinitionBudget(ref, definition)
+  const next = addUsage(used, chars, tokens)
+  return withinExtensionBudget(next) ? next : undefined
 }
 
 export type CapabilityRevealBaseDefinition = Readonly<{
@@ -323,9 +339,8 @@ export function priorSessionRevealedCapabilities(input: {
 }): PriorSessionRevealedCapability[] {
   const boundary = input.messages.findIndex(({ info }) => info.role === "user" && info.id === input.occurrenceID)
   const limit = boundary >= 0 ? boundary : input.messages.length
-  const orderedByProviderName = new Map<string, PriorSessionRevealedCapability>()
+  const candidates = new Map<string, PriorSessionRevealedCapability>()
   const receiptsByOccurrence = new Map<string, CapabilityRevealReceiptV3[]>()
-  const occurrenceOrder: string[] = []
 
   for (let i = 0; i < limit; i += 1) {
     const { info, parts } = input.messages[i]!
@@ -341,25 +356,20 @@ export function priorSessionRevealedCapabilities(input: {
       if (!bucket) {
         bucket = []
         receiptsByOccurrence.set(info.parentID, bucket)
-        occurrenceOrder.push(info.parentID)
       }
       bucket.push(receipt)
     }
   }
 
-  let used = EMPTY_USAGE
-  for (const priorOccurrenceID of occurrenceOrder) {
-    const receipts = receiptsByOccurrence.get(priorOccurrenceID)!
+  for (const receipts of receiptsByOccurrence.values()) {
     receipts.sort((left, right) => left.revision - right.revision)
     for (const receipt of receipts) {
       for (const activation of receipt.activated) {
-        if (orderedByProviderName.has(activation.provider_name)) continue
-        // Bound old histories as well as newly admitted sessions. Reconstructed
-        // live schemas are measured again with the current provider.
-        const next = addUsage(used, activation.payload_chars, activation.payload_tokens)
-        if (!withinExtensionBudget(next)) continue
-        used = next
-        orderedByProviderName.set(activation.provider_name, {
+        // A replacement with the same public name can have a different owner.
+        // Select the first usable binding only after checking live grants.
+        const key = CapabilityRefCodec.encode(activation.executable_ref)
+        if (candidates.has(key)) continue
+        candidates.set(key, {
           requestedRef: activation.requested_ref,
           executableRef: activation.executable_ref,
           providerName: activation.provider_name,
@@ -368,7 +378,7 @@ export function priorSessionRevealedCapabilities(input: {
     }
   }
 
-  return [...orderedByProviderName.values()]
+  return [...candidates.values()]
 }
 
 export class CorruptCapabilityRevealError extends Error {

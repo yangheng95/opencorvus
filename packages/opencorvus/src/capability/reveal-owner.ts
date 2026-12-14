@@ -396,12 +396,8 @@ export function createCapabilityRevealOwner(input: {
           payload_chars: payloadChars,
           payload_tokens: providerToolDefinitionTokens(definition),
         })
-        const isPlatformRegistryTool =
-          requestedRef.kind === "tool" &&
-          requestedRef.source === "platform" &&
-          requestedRef.owner_ref === "tool-registry"
-        if (!isPlatformRegistryTool && !matchesPermanentBaseDefinition(input.baseDefinition, activation)) {
-          assertCapabilityToolDefinitionBudget(CapabilityRefCodec.encode(requestedRef), definition)
+        if (!matchesPermanentBaseDefinition(input.baseDefinition, activation)) {
+          assertCapabilityToolDefinitionBudget(requestedRef, definition)
         }
         return activation
       }

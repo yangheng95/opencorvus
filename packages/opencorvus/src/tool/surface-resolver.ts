@@ -86,9 +86,11 @@ import {
   type MissionCapabilitySearchAuthority,
 } from "@/capability/reveal-owner"
 import {
+  CAPABILITY_REVEAL_MAX_ACTIVE_REFS,
   CAPABILITY_SEARCH_INITIAL_MAX_CHARS,
   CAPABILITY_SEARCH_INITIAL_MAX_TOKENS,
   capabilityRevealBaseDefinitions,
+  carriedToolUsage,
   createTurnCapabilityProjection,
   foldCapabilityRevealReceipts,
   priorSessionRevealedCapabilities,
@@ -801,7 +803,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     }
   }
 
-  const bindRegistryTool = (
+  const prepareRegistryTool = (
     item: {
       id: string
       description: string
@@ -815,7 +817,6 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       repeatCallPolicy?: ToolRepeatCallPolicyResolver
       selfCommittedCompletion?: boolean
     },
-    options: { declaredRuntimeFinalization?: boolean; bind?: boolean } = {},
   ) => {
     let permissionProviderDigest: string | undefined
     const registryTool = tool({
@@ -923,17 +924,14 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     if (item.selfCommittedCompletion) {
       bindToolSelfCommittedCompletion(preparedRegistryTool as object, true)
     }
-    if (options.bind !== false) {
-      admitProviderToolName(
-        providerToolNameOwners,
-        item.id,
-        { source: "registry", ref: item.id },
-        { declaredRuntimeFinalization: options.declaredRuntimeFinalization },
-      )
-      tools[item.id] = preparedRegistryTool
-      toolSources.set(item.id, "registry")
-    }
     return preparedRegistryTool
+  }
+
+  const mountRegistryTool = (name: string, prepared: AITool, options?: { declaredRuntimeFinalization?: boolean }) => {
+    admitProviderToolName(providerToolNameOwners, name, { source: "registry", ref: name }, options)
+    tools[name] = prepared
+    toolSources.set(name, "registry")
+    return prepared
   }
 
   const runtimeToolOwner = sessionRuntimeToolOwner(runtimeContract)
@@ -1266,6 +1264,9 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       if (isSkillLoader(entry.providerName)) continue
       if (routineRegistryIDSet.has(entry.providerName)) continue
       if (excludedProfileTools.has(entry.providerName)) continue
+      if (!visibleExecutionToolIDs({
+        toolIDs: [entry.providerName], permission: executionPermission, switches: input.tools,
+      }).length) continue
       if (!hasExecutableCapabilityGrant(currentCatalog, executionHarnessProjection, entry.requestedRef, entry.executableRef)) {
         continue
       }
@@ -1316,7 +1317,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
   const searchRegistryTool = baseRegistryToolsByID.get(CAPABILITY_SEARCH_TOOL_ID)
   let searchDefinition: ReturnType<typeof normalizedProviderToolDefinition> | undefined
   if (searchRegistryTool) {
-    const preparedSearchTool = bindRegistryTool(searchRegistryTool)
+    const preparedSearchTool = mountRegistryTool(searchRegistryTool.id, prepareRegistryTool(searchRegistryTool))
     searchDefinition = normalizedProviderToolDefinition(CAPABILITY_SEARCH_TOOL_ID, preparedSearchTool)
     const searchPayloadChars = providerToolDefinitionChars(searchDefinition)
     const searchPayloadTokens = providerToolDefinitionTokens(searchDefinition)
@@ -1335,7 +1336,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     .flatMap((toolID) => {
       const item = baseRegistryToolsByID.get(toolID)
       if (!item) return []
-      return [{ toolID, tool: bindRegistryTool(item) }]
+      return [{ toolID, tool: mountRegistryTool(toolID, prepareRegistryTool(item)) }]
     })
 
   const routineProjectedDefinitions: ReturnType<typeof normalizedProviderToolDefinition>[] = []
@@ -1458,7 +1459,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     surfaceState.skillSurface = loaderExposed ? surface : { ...surface, tool_available: false }
     delete tools[loaderID === SkillTool.id ? MissionSkillTool.id : SkillTool.id]
     if (loaderExposed) {
-      bindRegistryTool(resolvedSkillTool, runtimeContract?.identity ? { declaredRuntimeFinalization: true } : {})
+      mountRegistryTool(loaderID, prepareRegistryTool(resolvedSkillTool), { declaredRuntimeFinalization: Boolean(runtimeContract?.identity) })
     } else {
       delete tools[loaderID]
     }
@@ -1476,58 +1477,61 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       ? normalizedProviderToolDefinition(permanentSkillToolID, tools[permanentSkillToolID]!)
       : undefined
 
-  // Keep the original routine + skill prefix in wire order, then monotonically
-  // carry forward prior-turn revealed capabilities in their original activation
-  // order so Turn 2+ preserves the exact Byte-0 KV Cache prefix without re-searching.
-  const continuedTools: Array<{
-    ref: CapabilityRef
-    executableRef: CapabilityRef
-    definition: ReturnType<typeof normalizedProviderToolDefinition>
-  }> = []
-  for (const entry of sessionContinuedCapabilities) {
-    const providerName = entry.providerName
-    if (Object.hasOwn(tools, providerName)) continue
-    const ref = entry.executableRef
+  // Replay both earlier and current turns in activation order. Only carry-over
+  // needs admission here. Current receipts have already spent their allowance.
+  const continuedTools: ReturnType<typeof normalizedProviderToolDefinition>[] = []
+  const continuedRefs: CapabilityRef[] = []
+  const continuedExecutableRefs: Record<string, string> = {}
+  let used: ReturnType<typeof carriedToolUsage>
+  const mountRevealed = async (
+    name: string,
+    ref: CapabilityRef,
+    registry: typeof baseRegistryToolsByID,
+    carried?: CapabilityRef,
+  ) => {
+    if (Object.hasOwn(tools, name)) return
+    const mount = (source: ProviderToolSource, tool: AITool, bind: () => AITool | undefined) => {
+      if (!carried) return bind()
+      const prepared = source === "registry" ? tool : prepareProviderTool({ name, source, model: input.model, tool })
+      const definition = normalizedProviderToolDefinition(name, prepared)
+      const next = carriedToolUsage(carried, definition, used)
+      if (!next || !bind()) return
+      used = next
+      continuedTools.push(definition)
+      continuedRefs.push(carried)
+      continuedExecutableRefs[name] = CapabilityRefCodec.encode(ref)
+    }
     try {
-      let prepared: AITool | undefined
       if (ref.kind === "tool" && ref.owner_ref === "tool-registry") {
-        const item = baseRegistryToolsByID.get(ref.local_ref)
-        if (item) prepared = bindRegistryTool(item)
-      } else {
-        const owned = await runtimeToolOwner?.exact(providerName)
-        if (owned) {
-          extras[providerName] = owned
-          prepared = bindExtraTool(providerName, owned)
-        } else {
-          const projected = await materializeExactProjectedExtension(providerName)
-          if (projected) {
-            extras[providerName] = projected
-            prepared = bindExtraTool(providerName, projected)
-          } else if (ref.kind === "mcp_tool") {
-            const rawMcp = await materializeLiveMcp(ref, currentCatalog)
-            prepared = bindMcpTool(ref.local_ref, rawMcp)
-          }
-        }
+        if (projectedRegistryToolIDs && !projectedRegistryToolIDs.has(ref.local_ref)) return
+        const item = registry.get(ref.local_ref)
+        if (!item) return
+        const prepared = prepareRegistryTool(item)
+        mount("registry", prepared, () => mountRegistryTool(item.id, prepared))
+        return
       }
-      if (prepared) {
-        continuedTools.push({
-          ref: entry.requestedRef,
-          executableRef: ref,
-          definition: normalizedProviderToolDefinition(providerName, prepared),
+      const extra = (await runtimeToolOwner?.exact(name)) ?? (await materializeExactProjectedExtension(name))
+      if (extra) {
+        mount("extra", extra, () => {
+          const prepared = bindExtraTool(name, extra)
+          extras[name] = extra
+          return prepared
         })
+      } else if (ref.kind === "mcp_tool") {
+        const raw = await materializeLiveMcp(ref, currentCatalog)
+        mount("mcp", raw, () => bindMcpTool(ref.local_ref, raw))
       }
     } catch (error) {
-      log.warn("skipping unavailable session-carried capability during live surface resolution", {
+      log.warn("skipping unavailable revealed capability during live surface resolution", {
         sessionID: input.session.id,
-        providerName,
+        providerName: name,
         error: error instanceof Error ? error.message : String(error),
       })
     }
   }
-
-  const continuedExecutableRefs: Record<string, string> = {}
-  for (const entry of continuedTools) {
-    continuedExecutableRefs[entry.definition.name] = CapabilityRefCodec.encode(entry.executableRef)
+  for (const entry of sessionContinuedCapabilities) {
+    if (continuedTools.length >= CAPABILITY_REVEAL_MAX_ACTIVE_REFS) break
+    await mountRevealed(entry.providerName, entry.executableRef, baseRegistryToolsByID, entry.requestedRef)
   }
 
   const searchBaseDefinition = capabilityRevealBaseDefinitions(
@@ -1536,7 +1540,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
       ...routineRegistryTools.map(({ toolID, tool: prepared }) => normalizedProviderToolDefinition(toolID, prepared)),
       ...routineProjectedDefinitions,
       ...(permanentSkillNormalizedDefinition ? [permanentSkillNormalizedDefinition] : []),
-      ...continuedTools.map(({ definition }) => definition),
+      ...continuedTools,
       ...(input.reservedProviderTools ?? []).map((reservation) =>
         normalizedProviderToolDefinition(reservation.name, reservation.tool),
       ),
@@ -1562,7 +1566,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     harnessProjectionHash: executionHarnessProjection.projection_hash,
     catalogRevision: currentCatalog.snapshot.catalog_revision,
     state: revealState,
-    permanentRefs: [...permanentRefs, ...continuedTools.map(({ ref }) => ref)],
+    permanentRefs: [...permanentRefs, ...continuedRefs],
   })
   surfaceState.capabilityProjection = turnCapabilityProjection
   surfaceState.routine = {
@@ -1591,43 +1595,8 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     ).map((item) => [item.id, item]),
   )
 
-  // Materialize revealed extensions strictly in monotonic activation order to preserve KV Cache prefix.
   for (const activation of revealState.definitions) {
-    const providerName = activation.provider_name
-    if (Object.hasOwn(tools, providerName)) continue
-    const ref = activation.executable_ref
-    try {
-      if (ref.kind === "tool" && ref.owner_ref === "tool-registry") {
-        if (projectedRegistryToolIDs && !projectedRegistryToolIDs.has(ref.local_ref)) continue
-        const item = activeRegistryByID.get(ref.local_ref)
-        if (item) bindRegistryTool(item)
-        continue
-      }
-      const owned = await runtimeToolOwner?.exact(providerName)
-      if (owned) {
-        extras[providerName] = owned
-        bindExtraTool(providerName, owned)
-        continue
-      }
-      const projected = await materializeExactProjectedExtension(providerName)
-      if (projected) {
-        extras[providerName] = projected
-        bindExtraTool(providerName, projected)
-        continue
-      }
-      if (ref.kind === "mcp_tool") {
-        const rawMcp = await materializeLiveMcp(ref, currentCatalog)
-        bindMcpTool(ref.local_ref, rawMcp)
-      }
-    } catch (error) {
-      // Live hot-reload resilience: if a previously revealed extension was removed or disabled,
-      // skip it gracefully rather than failing the whole turn with a stale-catalog error.
-      log.warn("skipping unavailable revealed capability during live surface resolution", {
-        sessionID: input.session.id,
-        providerName,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
+    await mountRevealed(activation.provider_name, activation.executable_ref, activeRegistryByID)
   }
 
   applyToolExecutionPolicy({
@@ -1681,7 +1650,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         { artifactSnapshotSource },
       )
       if (registryCandidate) {
-        executable = bindRegistryTool(registryCandidate, { bind: false })
+        executable = prepareRegistryTool(registryCandidate)
         source = "registry"
         materializedCandidates[providerName] = executable
       }

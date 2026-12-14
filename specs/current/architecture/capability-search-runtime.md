@@ -374,7 +374,10 @@ enforces the identical rule.
   capabilities revealed in earlier turns of the current post-compaction Session
   epoch monotonically carried forward in their original activation order (subject
   to live Harness grants, permissions, profile exclusions, and per-message
-  switches) and newly activated extensions monotonically appended after them so
+  switches and the session allowance). History retains candidate executable
+  identities in activation order. Only live definitions that fit are mounted and
+  charged. An unavailable or oversized leaf leaves the remaining capacity for
+  subsequent candidates. Newly activated extensions append after these tools so
   Byte-0 tool prefixes remain cache-stable across turns and steps without
   re-searching. Compaction checkpoints naturally reset the active reveal epoch.
   Re-searching an already-active base or carried-forward capability with an
