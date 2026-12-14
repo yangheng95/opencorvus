@@ -24,7 +24,7 @@ import { Log } from "@/util/log"
 import { renderUserRequestSection } from "@/intent/request-prompt"
 import { Instance } from "@/project/instance"
 import type { PromptProfileResolver } from "@/expert-squad/prompt-profile-resolver"
-import path from "node:path"
+import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { createStageToolMaterializerBinding } from "@/agent/stage-tool-materializer"
 import type { VisualSpec } from "./types"
 import {
@@ -240,7 +240,7 @@ async function buildPromptParts(input: FrontendDesignPromptProjection, agentID: 
 }
 
 function buildUserPrompt(input: FrontendDesignPromptProjection, agentID: string): string {
-  const visualSkeletonRef = path.join(input.artifactPaths.absoluteDir, "visual-html-skeleton").replaceAll("\\", "/")
+  const visualSkeletonRef = ProjectRuntimePaths.frontendDesignSkeletonDir(input.artifactPaths).replaceAll("\\", "/")
   const sections = [
     `# Delegation\n\nProjected agent "${agentID}" is asked through the frontend_design adapter to produce the high-fidelity visual HTML skeleton contract, frontend template, fillable modules, material inventory, visual/data contracts, known transcription problems, and projected-consumer handoff notes for this task. Read the exact DesignResourceManifest locator before assigning intent, authority, or relationships to neutral file refs; never infer semantics from MIME, filename, order, or task wording.`,
     `# Dispatch instruction\n\n${input.instruction}`,

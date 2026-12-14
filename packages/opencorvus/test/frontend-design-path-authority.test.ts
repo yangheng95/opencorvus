@@ -1,5 +1,10 @@
 import { afterEach, expect, test } from "bun:test"
 import path from "node:path"
+import { readFile, symlink } from "node:fs/promises"
+import { insertTaskProcessBinding, prepareTaskProcessBinding } from "@/engine/task-execution-capsule-binding"
+import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
+import { Tool } from "@/tool/tool"
+import { WriteTool } from "@/tool/write"
 import { EngineTaskTable } from "@/engine/engine.sql"
 import { projectFrontendDesignInput } from "@/frontend-design/input-projection"
 import { FrontendDesignTestHooks } from "@/frontend-design/agent"
@@ -20,10 +25,18 @@ test("designer file authoring and capture share the primary Task root from an is
   const taskID = Identifier.ascending("task")
   const workerID = Identifier.ascending("session")
   const workerDirectory = ProjectRuntimePaths.worktreeDir(primary.path, taskID, workerID)
-  const projectID = await Instance.provide({
+  const { projectID, rootID } = await Instance.provide({
     directory: primary.path,
     fn: async () => {
       const root = await Session.create({ kind: "root", title: "Canonical designer path" })
+      const binding = await prepareTaskProcessBinding({
+        mode: "native",
+        taskID,
+        projectID: Instance.project.id,
+        rootDirectory: primary.path,
+        packageRevisionSHA256: "a".repeat(64),
+        timeCreated: Date.now(),
+      })
       Database.immediateTransaction((db) => {
         db
           .insert(EngineTaskTable)
@@ -38,6 +51,7 @@ test("designer file authoring and capture share the primary Task root from an is
             time_created: Date.now(),
           })
           .run()
+        insertTaskProcessBinding({ db, payload: binding })
       })
       const result = await hostGit(["worktree", "add", "--detach", workerDirectory, "HEAD"], {
         cwd: primary.path,
@@ -45,7 +59,7 @@ test("designer file authoring and capture share the primary Task root from an is
       })
       expect(result.exitCode, result.stderr.toString()).toBe(0)
       await Project.addSandbox(Instance.project.id, workerDirectory)
-      return Instance.project.id
+      return { projectID: Instance.project.id, rootID: root.id }
     },
   })
   const input = {
@@ -61,6 +75,42 @@ test("designer file authoring and capture share the primary Task root from an is
         projectID,
         directory: workerDirectory,
       })
+      const session = await Session.create({ kind: "frontend-design", parentID: rootID, title: "Designer" })
+      const ctx: Tool.Context = {
+        sessionID: session.id,
+        messageID: Identifier.ascending("message"),
+        callID: Identifier.ascending("call"),
+        agent: "interface-designer",
+        abort: new AbortController().signal,
+        messages: [],
+        metadata() {},
+        executionSurface: Tool.executionSurface(["write"], []),
+        executionAuthority: await resolveSessionExecutionAuthority({
+          sessionID: session.id, projectID, expected: { kind: "task", taskID },
+        }),
+      }
+      const write = await WriteTool.init()
+      const root = ProjectRuntimePaths.frontendDesignPaths(primary.path, taskID).absoluteDir
+      const filePath = path.join(root, "visual-html-skeleton", "tokens.css")
+      const content = ":root { --accent: blue; }\n"
+      // Keep the fixture outside the sandbox's implicit temporary write area.
+      const saved = new Map(["TMPDIR", "TEMP", "TMP"].map(key => [key, process.env[key]] as const))
+      try {
+        for (const key of saved.keys()) process.env[key] = workerDirectory
+        await write.execute({ filePath, content }, ctx)
+        expect(await readFile(filePath, "utf8")).toBe(content)
+        await expect(write.execute({ filePath: path.join(root, "other.css"), content }, ctx))
+          .rejects.toMatchObject({ code: "SANDBOX_WRITE_DENIED" })
+        const linked = path.join(path.dirname(filePath), "linked")
+        await symlink(primary.path, linked, process.platform === "win32" ? "junction" : "dir")
+        await expect(write.execute({ filePath: path.join(linked, "tokens.css"), content }, ctx))
+          .rejects.toMatchObject({ code: "SANDBOX_WRITE_DENIED" })
+      } finally {
+        for (const [key, value] of saved) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+      }
       for (const mode of ["greenfield_original", "reference_parity"] as const) {
         const projection = projectFrontendDesignInput({ ...input, mode })
         expect(projection.artifactPaths).toEqual(ProjectRuntimePaths.frontendDesignPaths(primary.path, taskID))

@@ -232,6 +232,10 @@ export namespace ProjectRuntimePaths {
     }
   }
 
+  export function frontendDesignSkeletonDir(paths: ReturnType<typeof frontendDesignPaths>): string {
+    return path.join(paths.absoluteDir, "visual-html-skeleton")
+  }
+
   export function webpageEvidencePaths(projectDir: string, taskID: string): { relative: string; absolute: string } {
     return {
       relative: taskRelative(taskID, "webpage-evidence"),

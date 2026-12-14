@@ -1,7 +1,9 @@
 import path from "path"
-import { realpath } from "node:fs/promises"
+import { lstat, realpath } from "node:fs/promises"
 import { Tool } from "./tool"
 import { Instance } from "../project/instance"
+import { ProjectRuntimePaths } from "../project/runtime-paths"
+import { taskPrimaryProjectRoot } from "../project/task-runtime-root"
 import { Session } from "../session"
 import { Filesystem } from "../util/filesystem"
 import { Sandbox } from "@/sandbox"
@@ -72,6 +74,28 @@ export async function writeScope(ctx: Tool.Context) {
     checkDirectory,
     async checkWrite(target: string) {
       await checkDirectory(target)
+      const authority = ctx.executionAuthority
+      if (session.kind === "frontend-design" && authority?.kind === "task" && authority.sessionID === session.id) {
+        const primary = taskPrimaryProjectRoot(authority.taskID, { activeProjectID: session.projectID })
+        const skeleton = ProjectRuntimePaths.frontendDesignSkeletonDir(
+          ProjectRuntimePaths.frontendDesignPaths(primary, authority.taskID),
+        )
+        if (Filesystem.contains(skeleton, target)) {
+          // A linked ancestor (including a dangling link) must never relocate the Task-owned root.
+          let current = primary
+          for (const segment of path.relative(primary, target).split(path.sep)) {
+            current = path.join(current, segment)
+            const entry = await lstat(current).catch(error => {
+              if (!isMissingPathError(error)) throw error
+            })
+            if (!entry) break
+            if (entry.isSymbolicLink()) {
+              throw new Sandbox.SandboxWriteDeniedError(policy.mode, target, `Linked design artifact path: ${current}`)
+            }
+          }
+          return Sandbox.assertFileWriteAllowed({ ...policy, workspaceRoot: skeleton }, target)
+        }
+      }
       Sandbox.assertFileWriteAllowed(writePolicy, target)
     },
   }
