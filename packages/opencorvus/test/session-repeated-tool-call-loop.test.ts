@@ -163,6 +163,36 @@ describe("repeated Tool call runs across assistant turns", () => {
     expect(actions).toEqual([...Array(10).fill("allow"), "advisory_allow"])
   })
 
+  test("changing time fields, measurements and identifiers are progress in results and named errors", () => {
+    const Failure = NamedError.create("TimestampDiagnostic", z.object({ message: z.string(), observed: z.string() }))
+    for (const kind of ["event", "measurement", "identifier", "diagnostic"] as const) {
+      const run = SessionProcessor.createToolLoopState(`progress-${kind}`)
+      const actions = []
+      for (let step = 1; step <= 8; step++) {
+        const decision = evaluateRepeatedToolCall(run, "inspect_record", {}, Date.now(), String(step))
+        const timestamp = `2026-12-14T10:00:0${step}Z`
+        const output = { event: timestamp, measurement: `${step}ms`, identifier: `0xABCDE10${step}` }
+        if (kind === "diagnostic") {
+          decision.recordFailure?.(new Failure({ message: "Unexpected time", observed: timestamp }))
+        } else {
+          decision.recordCompletion?.({ title: kind, metadata: {}, output: output[kind] })
+        }
+        actions.push(decision.action)
+      }
+      expect(actions).toEqual(Array(8).fill("allow"))
+    }
+  })
+
+  test("a protocol error transition changes progress even if the process exit code is stable", () => {
+    const run = SessionProcessor.createToolLoopState("protocol-progress")
+    const counts = [true, true, true, false, false, false].map((is_error, step) => {
+      const decision = evaluateRepeatedToolCall(run, "inspect_record", {}, Date.now(), String(step))
+      decision.recordCompletion?.({ title: "Record", output: "same", metadata: { exit: 1, mcp_tool_result: { is_error } } })
+      return decision.count
+    })
+    expect(counts).toEqual([1, 2, 3, 4, 2, 3])
+  })
+
   test("incomparable results start a new run", () => {
     const run = SessionProcessor.createToolLoopState("unknown-progress")
     const tool = bindToolRepeatCallPolicy({}, () => ({ comparisonOutput: () => undefined }))
@@ -858,8 +888,8 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     })
   }, 30_000)
 
-  test.each(["completed", "error"] as const)(
-    "production step-per-message loop (no stopWhen) persists repeat advisory on %s tool calls so the next step receives it",
+  test.each(["completed", "error", "changing"] as const)(
+    "the next provider step receives the persisted %s result with only applicable repeat feedback",
     async (mode) => {
       const requests: any[] = []
       let step = 0
@@ -950,6 +980,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
               inputSchema: z.object({ id: z.string() }),
               execute: async () => {
                 if (mode === "error") throw new Error("Upstream returned 503")
+                if (mode === "changing") return { title: "Latency", output: `${step}ms`, metadata: {} }
                 return { title: "Inspect same", output: "unchanged:payload", metadata: {} }
               },
             })
@@ -997,7 +1028,14 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
             const fourthPart = allMessages
               .flatMap((m) => m.parts)
               .find((part): part is Message.ToolPart => part.type === "tool" && part.callID === "prod_call_4")
-            expect(fourthPart).toBeDefined()
+            const toolMessage = requests[4]?.messages.find(
+              (m: { role?: string; tool_call_id?: string }) => m.role === "tool" && m.tool_call_id === "prod_call_4",
+            )
+            if (mode === "changing") {
+              expect(fourthPart?.state).toMatchObject({ status: "completed", output: "4ms" })
+              expect(toolMessage?.content).toBe("4ms")
+              return
+            }
             if (mode === "completed") {
               expect(fourthPart?.state).toMatchObject({
                 status: "completed",
@@ -1015,12 +1053,8 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
                 },
               })
             }
-            const step5Messages = requests[4]?.messages ?? []
-            const step5ToolResult = step5Messages.find(
-              (m: { role?: string; tool_call_id?: string }) => m.role === "tool" && m.tool_call_id === "prod_call_4",
-            )
-            expect(step5ToolResult?.content).toContain("<system-reminder>")
-            expect(step5ToolResult?.content).toContain("returned an unchanged result 4 times")
+            expect(toolMessage?.content).toContain("<system-reminder>")
+            expect(toolMessage?.content).toContain("returned an unchanged result 4 times")
           },
         })
       } finally {

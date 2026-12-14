@@ -284,6 +284,14 @@ function resolveWorkdir(rawCwd: string): string {
   return path.isAbsolute(nativeCwd) ? nativeCwd : path.resolve(Instance.directory, nativeCwd)
 }
 
+// Compare the diagnostic, preserving business timestamps, measurements and
+// addresses. Persistent shells frame stdout/stderr as JSON with escaped lines.
+function failedCommandDiagnostic(output: string) {
+  return output
+    .replace(/(^|\\n|^  "(?:stdout|stderr)": ")\[\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?\](?=[ \t]+\S)/gm, "$1")
+    .replace(/(\b(?:elapsed|duration|took|finished in|completed in):?[ \t]+)\d+(?:\.\d+)?[ \t]*(?:ns|µs|ms|s|sec|seconds?)(?=\\[rn]|"$|$)/gim, "$1<duration>")
+}
+
 export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
   const declared = Shell.forTool(Instance.directory, init?.config ?? (await EffectiveConfig.effective()))
 
@@ -300,7 +308,8 @@ export const BashTool = Tool.define("bash", async (init?: Tool.InitContext) => {
           if (metadata.background === true) return undefined
           const exit = typeof metadata.exit === "number" ? metadata.exit : null
           const refused = metadata.refused === true
-          return JSON.stringify([exit, refused, output])
+          const diagnostic = exit !== null && exit !== 0 && !refused ? failedCommandDiagnostic(output) : output
+          return JSON.stringify([exit, refused, diagnostic])
         },
       }
     },

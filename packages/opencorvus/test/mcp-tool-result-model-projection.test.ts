@@ -10,7 +10,8 @@ import { ProviderTransform } from "@/provider/transform"
 import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
-import { SessionPromptOwner } from "@/session/prompt/owner"
+import { SessionEventLog } from "@/session/event-log"
+import { SessionObservationMicroCompactor } from "@/session/observation-micro-compaction"
 import { RequestBudget } from "@/session/request-budget"
 import { ToolContextPruning } from "@/session/tool-context-pruning"
 import { AttachmentStore } from "@/storage/attachment-store"
@@ -32,6 +33,9 @@ const model = {
   options: {}, headers: {}, status: "active", release_date: "2026-12-11",
 } as Provider.Model
 
+const policy = ToolContextPruning.Policy.parse({ threshold_chars: 512, head_chars: 0, tail_chars: 0 })
+const version = ToolContextPruning.CURRENT_VERSION
+const longText = "文🙂".repeat(350)
 const metadata = (is_error: boolean) => ({ mcp_tool_result: { is_error } })
 const messages = (output: ToolResultOutput): ModelMessage[] => [{
   role: "tool", content: [{ type: "tool-result", toolName: "mcp_receipt", toolCallId: "call_source", output }],
@@ -68,8 +72,8 @@ for (const is_error of [false, true]) {
     })
   })
 
-  for (const text of ["", "same opaque receipt", "文🙂".repeat(100)]) {
-    const pruned = Array.from(text).length > 64
+  for (const text of ["", "same opaque receipt", longText]) {
+    const pruned = text === longText
     test(`MCP isError=${is_error} preserves real image pixels with ${pruned ? "pruned text" : text ? "text" : "image-only"} content`, async () => {
       await using project = await memoryProject()
       await Instance.provide({ directory: project.path, fn: async () => {
@@ -87,15 +91,15 @@ for (const is_error of [false, true]) {
           attachments: materializedMcpAttachmentsToFileParts({ attachments: materialized.attachments,
             sessionID: Identifier.ascending("session"), messageID: Identifier.ascending("message") }),
         }, model)
-        const projected = ToolContextPruning.project(output, {
-          threshold_chars: pruned ? 64 : 512, head_chars: 0, tail_chars: 0,
-        }, 1)
+        const projected = ToolContextPruning.project(output, policy, version)
         const encoded = await ProviderTransform.message(messages(projected.output), model, {})
         const actual = result(encoded)
         if (actual.type !== "content") throw Error("Expected the original typed rich content")
         const reference = materialized.attachments[0]!
         const locator = `[model-image-input] Tool attachment 1 -> image 1; ref=${reference.url}`
-        const retained = pruned ? ToolContextPruning.MARKER : [text, locator].filter(Boolean).join("\n\n")
+        const body = [text, locator].filter(Boolean).join("\n\n")
+        const chars = Array.from(body).length
+        const retained = pruned ? ToolContextPruning.marker(version, chars, chars) : body
         expect(actual.value[0]).toEqual({ type: "text", text: `MCP isError=${is_error}\n\n${retained}` })
         const image = actual.value[1]
         if (image.type !== "image-data") throw Error("Expected the original prepared image")
@@ -124,7 +128,7 @@ for (const is_error of [false, true]) {
         path: { cwd: Instance.directory, root: Instance.worktree }, cost: 0,
         tokens: { input: 0, output: 0, reasoning: 0, total: 0, cache: { read: 0, write: 0 } },
       }))
-      const text = "文🙂".repeat(50)
+      const text = longText
       const part = Message.ToolPart.parse(await Session.updatePart({
         id: Identifier.ascending("part"), messageID: assistant.id, sessionID: session.id, type: "tool",
         tool: "mcp_receipt", callID: "call_source", state: { status: "completed", input: {}, output: text,
@@ -133,19 +137,29 @@ for (const is_error of [false, true]) {
       const original = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
       expect(original.toolResults.get(part.id)!.result.output)
         .toEqual(await Message.toolResultToModelOutput({ output: text, metadata: metadata(is_error) }, model))
-      const prunedOutput = ToolContextPruning.project(original.toolResults.get(part.id)!.result.output, {
-        threshold_chars: 64,
-        head_chars: 0,
-        tail_chars: 0,
-      }, 1).output
+      const chars = Array.from(text).length
+      const marker = ToolContextPruning.marker(version, chars, chars)
+      const receipt = ToolContextPruning.Receipt.parse({
+        version, actor: "orchestrator", policy, providerID: model.providerID, modelID: model.id,
+        charsBefore: chars, charsAfter: Array.from(marker).length, timeCreated: Date.now(),
+        sourceMessageID: assistant.id, promptGeneration: "mcp-result-replay",
+      })
+      SessionEventLog.append({
+        sessionID: session.id, kind: "session_control", refID: part.id,
+        payload: { control_kind: SessionObservationMicroCompactor.CONTROL_KIND, receipts: { [part.id]: receipt } },
+      })
+      await Database.awaitEffectIdle(10_000)
+      Database.close()
+      const replay = await Message.toModelProjection(await Session.messages({ sessionID: session.id }), model)
+      const prunedOutput = replay.toolResults.get(part.id)!.result.output
       expect(prunedOutput).toEqual({
         type: is_error ? "error-text" : "text",
-        value: ToolContextPruning.MARKER,
+        value: marker,
         providerOptions: metadata(is_error),
       })
       expect(result(await ProviderTransform.message(messages(prunedOutput), model, {}))).toEqual({
         type: is_error ? "error-text" : "text",
-        value: `MCP isError=${is_error}\n\n${ToolContextPruning.MARKER}`,
+        value: `MCP isError=${is_error}\n\n${marker}`,
         providerOptions: undefined,
       })
       expect(await MessageStore.part({ sessionID: session.id, messageID: assistant.id, partID: part.id }))

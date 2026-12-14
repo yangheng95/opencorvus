@@ -23,7 +23,8 @@ import { createSubagentWorktree, removeSubagentWorktree } from "@/session/subage
 import { BackgroundProcessRegistry } from "@/shell/background-registry"
 import { PersistentShellRegistry } from "@/shell/persistent-shell"
 import { normalizeCodeIntelResult } from "@/tool/code-intel"
-import { bindToolExecutionMode } from "@/tool/execution-mode"
+import { BashTool } from "@/tool/bash"
+import { bindToolExecutionMode, bindToolRepeatCallPolicy } from "@/tool/execution-mode"
 import { createToolExecutionSurface } from "@/tool/execution-surface"
 import { GlobTool } from "@/tool/glob"
 import { SearchCodeTool } from "@/tool/grep"
@@ -480,7 +481,10 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     }
   })
 
-  test("Wave2-P2-1: RepeatCallGuard catches failing loops with dynamic timestamps/durations and preserves active turn history across >120s approval pauses", () => {
+  test("Wave2-P2-1: RepeatCallGuard catches failing loops with dynamic timestamps/durations and preserves active turn history across >120s approval pauses", async () => {
+    await using project = await memoryProject("repeat-command-timing")
+    const bash = await Instance.provide({ directory: project.path, fn: () => BashTool.init() })
+    const definition = bindToolRepeatCallPolicy({}, bash.repeatCallPolicy!)
     const run = SessionProcessor.createToolLoopState("ses_repeat_test")
     const userMsgID = "msg_active_turn_1"
     let clock = 1_700_000_000_000
@@ -490,13 +494,13 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     for (let attempt = 1; attempt <= 7; attempt++) {
       // Simulate a 180-second human approval or reasoning gap between attempt 3 and 4 inside the SAME user turn!
       clock += attempt === 4 ? 180_000 : 1_000
-      const decision = SessionProcessor.TestHooks.evaluateRepeatedToolCall(
+      const decision = SessionProcessor.RepeatedCallTestHooks.evaluateRepeatedToolCall(
         run,
         "bash",
         { command: "bun test test/flaky.test.ts" },
         clock,
         `step_${attempt}`,
-        undefined,
+        definition,
         userMsgID,
       )
       actions.push(decision.action)
@@ -524,6 +528,16 @@ describe("Wave 2 Harness Remediation Positive Contracts", () => {
     expect(typeof advisories[3]).toBe("string")
     expect(typeof advisories[4]).toBe("string")
     expect(typeof advisories[5]).toBe("string")
+
+    const retry = SessionProcessor.createToolLoopState("ses_retry_progress")
+    const counts = Array.from({ length: 8 }, (_, step) => {
+      const decision = SessionProcessor.RepeatedCallTestHooks.evaluateRepeatedToolCall(
+        retry, "bash", { command: "status" }, clock + step, String(step), definition, userMsgID,
+      )
+      decision.recordCompletion?.({ title: "Wait", output: `Retry in ${8 - step}s`, metadata: { exit: 1 } })
+      return decision.count
+    })
+    expect(counts).toEqual([1, 2, 2, 2, 2, 2, 2, 2])
   })
 
   test("Wave2-P2-2: SessionRuntimeContext.ephemeralHandlesUpdate reconciles cold-restart lost handles and unmentioned post-compaction live handles idempotently", () => {
