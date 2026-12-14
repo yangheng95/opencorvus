@@ -16,6 +16,7 @@ import {
 } from "../services/api"
 import { localeTag, t } from "../utils/i18n"
 import { PreviewableImage } from "./ImagePreview"
+import { imageSequence, type ImageSequence } from "../utils/image-sequence"
 import { attachmentImagePreviewUrl, isStoredAttachmentUrl } from "../utils/attachment-resource"
 import { Disclosure } from "./ui/Disclosure"
 import { createResourceTextRead, ResourceTextDownload, ResourceTextPreview } from "./ResourceTextPreview"
@@ -77,6 +78,7 @@ type MediaKind = "image" | "video" | "audio" | "pdf" | "other"
 
 export type MessageFilePart = {
   type: "file"
+  displayLabel?: string
   id?: string
   messageID?: string
   url?: string
@@ -93,9 +95,11 @@ function isThumbnail(presentation?: FilePartPresentation) {
 }
 export type FilePartMessageRole = "user" | "assistant"
 
+type AttachmentLabelPart = { type?: string; id?: string; messageID?: string; filename?: string }
+
 export function messageAttachmentDisplayLabel(
   part: MessageFilePart,
-  parts: readonly { type?: string; id?: string; messageID?: string; filename?: string }[],
+  parts: readonly AttachmentLabelPart[],
 ): string | undefined {
   if (!part.id || !part.filename) return undefined
   const files = parts.filter((entry) => entry.type === "file" && entry.messageID === part.messageID)
@@ -157,6 +161,7 @@ export function storedFilePresentation(part: MessageFilePart) {
 
 export function FilePart(props: {
   part: MessageFilePart
+  imageGroup?: readonly AttachmentLabelPart[]
   presentation?: FilePartPresentation
   messageRole?: FilePartMessageRole
   displayLabel?: string
@@ -172,6 +177,12 @@ export function FilePart(props: {
     return dot > 0 ? [value.slice(0, dot), value.slice(dot)] : [value, ""]
   })
   const alt = () => props.part.alt || name()
+  const sequence = () => {
+    const group = props.imageGroup
+    if (!group) return
+    return imageSequence(group.filter(isImageFilePart), props.part, file =>
+      file.displayLabel ?? messageAttachmentDisplayLabel(file, group))
+  }
   const kind = () => kindOf(props.part)
   const authed = () => needsAuthedFetch(url())
   const thumbnail = () => isThumbnail(props.presentation)
@@ -222,12 +233,13 @@ export function FilePart(props: {
         <TextAttachment url={url()} name={name()} displayLabel={props.displayLabel} mime={props.part.mime || props.part.mediaType || ""} />
       </Match>
       <Match when={kind() === "image" && url() && authed()}>
-        <AuthedImage url={url()} name={name()} filename={props.part.filename} alt={alt()} displayLabel={props.displayLabel} presentation={props.presentation ?? "content"} focusOrigin={props.focusOrigin} />
+        <AuthedImage url={url()} name={name()} filename={props.part.filename} alt={alt()} displayLabel={props.displayLabel} presentation={props.presentation ?? "content"} focusOrigin={props.focusOrigin} sequence={sequence} />
       </Match>
       <Match when={kind() === "image" && url()}>
         <div class={composerThumbnail() ? "composer-attachment-thumbnail" : thumbnail() ? "msg-image-attachment" : "msg-img-wrap"}>
           <PreviewableImage
             src={resolveResourceUrl(url())}
+            sequence={sequence}
             alt={alt()}
             filename={props.part.filename}
             displayLabel={props.displayLabel}
@@ -466,7 +478,16 @@ function PdfAttachment(props: { url: string; name: string; displayLabel?: string
 // `initialValue` seeds the resource signal from the cache so a cache-hit
 // path renders on the first tick without a spinner flash.
 
-function AuthedImage(props: { url: string; name: string; filename?: string; alt: string; displayLabel?: string; presentation: FilePartPresentation; focusOrigin?: HTMLButtonElement }) {
+function AuthedImage(props: {
+  url: string
+  name: string
+  filename?: string
+  alt: string
+  displayLabel?: string
+  presentation: FilePartPresentation
+  focusOrigin?: HTMLButtonElement
+  sequence: () => ImageSequence | undefined
+}) {
   const thumbnail = () => isThumbnail(props.presentation)
   const composerThumbnail = () => props.presentation === "composer-thumbnail"
   const previewUrl = () => attachmentImagePreviewUrl(props.url)
@@ -498,6 +519,7 @@ function AuthedImage(props: { url: string; name: string; filename?: string; alt:
             <PreviewableImage
               src={resolved()}
               resourceUrl={props.url}
+              sequence={props.sequence}
               alt={props.alt}
               filename={props.filename}
               displayLabel={props.displayLabel}

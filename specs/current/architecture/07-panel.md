@@ -6181,6 +6181,19 @@ the existing preview revision, source, generation and API authority checks.
 This temporary representation does not change canonical originals or downloads.
 The full-image preview paints its outline outside the scaled image content.
 The complete rectangular frame remains visible at original size and at zoom.
+Opening one of several image attachments captures the ordered sources from
+that draft, queue entry, message or tool result. A shared URL or filename
+does not merge occurrences. Other file types retain their row positions
+but do not count as images. Only the selected full image is requested.
+Previous and next controls and unmodified horizontal arrow keys move within
+the group without wrapping or reopening the dialog. Each change advances
+the image revision, including when the previous image failed to load. Closing
+returns through the original trigger's dialog focus contract.
+The title uses the attachment's display label when available. Display position
+does not rename the downloaded file or replace the image description. Zoom
+controls occupy their own row outside the scrolling canvas and stay mounted
+across source changes. Deferred pan and zoom corrections apply only to the
+image revision, orientation and canvas that scheduled them.
 Its shared header and context menus expose orthogonal reading rotation. One
 preview-local angle resets with the existing source/revision lifecycle; it does
 not alter image bytes, original dimensions, copied image content or original

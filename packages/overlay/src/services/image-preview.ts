@@ -1,40 +1,56 @@
 import { createSignal } from "solid-js"
+import { adjacentImage, type ImageSequence, type ImageSource } from "../utils/image-sequence"
 
 export interface ImagePreviewState {
   open: boolean
   src: string
   alt: string
   filename?: string
+  label?: string
   revision: number
+  index: number
+  count: number
   resourceUrl?: string
   returnFocusTarget?: () => HTMLElement | null
 }
 
-const [imagePreviewState, setImagePreviewState] = createSignal<ImagePreviewState>({
-  open: false,
-  src: "",
-  alt: "",
-  revision: 0,
+type Session = ImageSequence & Pick<ImagePreviewState, "revision" | "returnFocusTarget">
+const [session, setSession] = createSignal<Session>({
+  items: [], index: 0, revision: 0,
 })
 
-export { imagePreviewState }
+export function imagePreviewState(): ImagePreviewState {
+  const { items, index, revision, returnFocusTarget } = session()
+  const item = items[index]
+  return {
+    open: !!item, index, count: items.length, revision, returnFocusTarget,
+    src: item?.src ?? "", alt: item?.alt ?? "", filename: item?.filename, label: item?.label,
+    resourceUrl: item?.resourceUrl ?? (item?.src.startsWith("/") ? item.src : undefined),
+  }
+}
 
-type ImagePreviewInput = Pick<ImagePreviewState, "src" | "resourceUrl" | "filename" | "returnFocusTarget"> & { alt?: string }
-
-export function openImagePreview(input: ImagePreviewInput): void {
-  if (!input.src) return
-  const resource = input.resourceUrl ?? (input.src.startsWith("/") ? input.src : undefined)
-  if (resource && !resource.startsWith("/")) throw new Error("Image preview resource must be host-relative")
-  setImagePreviewState((current) => ({
-    open: true, src: input.src, alt: input.alt ?? "", filename: input.filename, revision: current.revision + 1,
+export function openImagePreview(input: (ImageSource | ImageSequence) & Pick<Session, "returnFocusTarget">): void {
+  const { items, index } = "items" in input ? input : { items: [input], index: 0 }
+  if (!items[index]?.src) return
+  for (const item of items) {
+    if (item.resourceUrl && !item.resourceUrl.startsWith("/")) throw new Error("Image preview resource must be host-relative")
+  }
+  setSession((current) => ({
+    items, index, revision: current.revision + 1,
     returnFocusTarget: input.returnFocusTarget,
-    ...(resource ? { resourceUrl: resource } : {}),
   }))
+}
+
+export function stepImagePreview(direction: -1 | 1): void {
+  setSession(current => {
+    const next = adjacentImage(current, direction)
+    return next === current ? current : { ...current, index: next.index, revision: current.revision + 1 }
+  })
 }
 
 export function closeImagePreview(): void {
   // Dialog resolves its return target after the controlled state closes.
-  setImagePreviewState((current) => ({
-    open: false, src: "", alt: "", revision: current.revision + 1, returnFocusTarget: current.returnFocusTarget,
+  setSession((current) => ({
+    items: [], index: 0, revision: current.revision + 1, returnFocusTarget: current.returnFocusTarget,
   }))
 }

@@ -724,6 +724,9 @@ export function ChatComposer(props: ChatComposerProps) {
           name: attachment.filename,
         })
       : attachment.filename
+  const attachmentParts = createMemo(() => attachments().map((att, index) => ({
+    type: "file" as const, ...att, displayLabel: attachmentDisplayLabel(att, index),
+  })))
   const setAttachments = (next: ChatAttachment[] | ((prev: ChatAttachment[]) => ChatAttachment[])) => {
     const nextValue =
       typeof next === "function" ? (next as (prev: ChatAttachment[]) => ChatAttachment[])(attachments()) : next
@@ -1819,7 +1822,8 @@ export function ChatComposer(props: ChatComposerProps) {
                         when={att.kind === "folder"}
                         fallback={
                           <FilePart
-                            part={{ type: "file", ...att }}
+                            part={attachmentParts()[index()]!}
+                            imageGroup={attachmentParts()}
                             presentation="composer-thumbnail"
                             displayLabel={attachmentDisplayLabel(att, index())}
                           />

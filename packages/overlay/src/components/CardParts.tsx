@@ -102,6 +102,7 @@ function trailingLiveTextPart(parts: any[], streaming?: boolean): any | undefine
 
 function RenderableCardPart(props: {
   part: any
+  imageGroup: PartCollectionProps["parts"]
   attachmentLabel: (part: MessageFilePart) => string | undefined
   depth: number
   streaming?: boolean
@@ -137,6 +138,7 @@ function RenderableCardPart(props: {
       <Match when={part()?.type === "file"}>
         <FilePart
           part={part()}
+          imageGroup={props.imageGroup}
           presentation={props.filePresentation}
           messageRole={part().fileMessageRole ?? props.fileMessageRole}
           displayLabel={props.attachmentLabel(part())}
@@ -325,6 +327,7 @@ function BodyParts(props: PartCollectionProps) {
                 {(part) => (
                   <RenderableCardPart
                     part={part()}
+                    imageGroup={props.parts}
                     attachmentLabel={props.attachmentLabel}
                     depth={props.depth}
                     streaming={props.streaming}
@@ -492,6 +495,7 @@ function ExecutionEventRun(props: PartCollectionProps) {
                       <Show when={isConversationSourcePart(part())} fallback={
                         <RenderableCardPart
                           part={part()}
+                          imageGroup={props.parts}
                           attachmentLabel={props.attachmentLabel}
                           depth={props.depth}
                           streaming={props.streaming}
@@ -624,7 +628,7 @@ function PartCollection(props: PartCollectionProps) {
       <Show when={images().length}>
         <div class="chat-bubble__image-strip" data-ui="message-image-attachment-strip">
           <For each={images()}>
-            {(part) => <FilePart part={part} presentation="thumbnail" messageRole="user" displayLabel={props.attachmentLabel(part)} />}
+            {(part) => <FilePart part={part} imageGroup={images()} presentation="thumbnail" messageRole="user" displayLabel={props.attachmentLabel(part)} />}
           </For>
         </div>
       </Show>

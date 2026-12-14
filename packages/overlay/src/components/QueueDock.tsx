@@ -344,6 +344,7 @@ export function QueueDock(props: QueueDockProps) {
                     {(part) => (
                       <FilePart
                         part={part}
+                        imageGroup={images()}
                         presentation="composer-thumbnail"
                         displayLabel={part.filename || t("queue.attachment_only_preview")}
                       />

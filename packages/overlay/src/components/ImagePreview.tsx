@@ -4,7 +4,9 @@ import {
   closeImagePreview,
   imagePreviewState,
   openImagePreview,
+  stepImagePreview,
 } from "../services/image-preview"
+import type { ImageSequence } from "../utils/image-sequence"
 import { formatErrorDetails } from "../utils/error-details"
 import {
   captureApiAuthority,
@@ -72,6 +74,7 @@ function isAbortError(error: unknown): boolean {
 
 export function PreviewableImage(props: {
   src: string
+  sequence?: () => ImageSequence | undefined
   alt?: string
   filename?: string
   displayLabel?: string
@@ -106,7 +109,9 @@ export function PreviewableImage(props: {
     event.preventDefault()
     event.stopPropagation()
     const resourceUrl = props.resourceUrl ?? (props.src.startsWith("/") ? props.src : undefined)
-    openImagePreview({ src: props.src, alt: alt(), resourceUrl, filename: props.filename })
+    openImagePreview(props.sequence?.() ?? {
+      src: props.src, alt: alt(), resourceUrl, filename: props.filename, label: props.displayLabel,
+    })
   }
 
   return (
@@ -230,11 +235,9 @@ export function ImagePreviewHost() {
     setPanStart(null)
     setRotation(0)
     setImageFailed(false)
-    if (!state.open) {
-      pendingWheelScale = null
-      applyWheelScaleOnFrame.cancel()
-      return
-    }
+    pendingWheelScale = null
+    applyWheelScaleOnFrame.cancel()
+    if (!state.open) return
     setScale(1)
     setImageSize({ width: 0, height: 0 })
     queueMicrotask(() => {
@@ -293,6 +296,21 @@ export function ImagePreviewHost() {
     bodyRef.addEventListener("wheel", handleWheel, { passive: false })
   }
 
+  function afterImageLayout(update: (body: HTMLDivElement) => void): void {
+    const revision = imagePreviewState().revision
+    const angle = rotation()
+    const body = bodyRef
+    requestAnimationFrame(() => {
+      if (body?.isConnected && bodyRef === body && imagePreviewState().revision === revision && rotation() === angle) {
+        update(body)
+      }
+    })
+  }
+
+  function resetReadingOrigin(): void {
+    afterImageLayout(body => body.scrollTo(0, 0))
+  }
+
   function measureLoadedImage(image: HTMLImageElement): void {
     const nextSize = {
       width: image.naturalWidth,
@@ -306,11 +324,7 @@ export function ImagePreviewHost() {
     setImageFailed(false)
     setImageSize(nextSize)
     setScale(calculateImagePreviewOpenScale(nextSize, readViewportSize()))
-    requestAnimationFrame(() => {
-      if (!bodyRef) return
-      bodyRef.scrollLeft = 0
-      bodyRef.scrollTop = 0
-    })
+    resetReadingOrigin()
   }
 
   function applyScale(nextScale: number, anchor?: { x: number; y: number }): void {
@@ -332,7 +346,7 @@ export function ImagePreviewHost() {
     const ratioY = (anchorY - imageBounds.top) / Math.max(1, imageBounds.height)
 
     setScale(resolvedScale)
-    requestAnimationFrame(() => {
+    afterImageLayout(body => {
       const nextBounds = image.getBoundingClientRect()
       body.scrollLeft += nextBounds.left + ratioX * nextBounds.width - anchorX
       body.scrollTop += nextBounds.top + ratioY * nextBounds.height - anchorY
@@ -341,29 +355,17 @@ export function ImagePreviewHost() {
 
   function setFitScale(): void {
     applyScale(calculateImagePreviewFitScale(orientedSize(), readViewportSize()), { x: 0, y: 0 })
-    requestAnimationFrame(() => {
-      if (!bodyRef) return
-      bodyRef.scrollLeft = 0
-      bodyRef.scrollTop = 0
-    })
+    resetReadingOrigin()
   }
 
   function setWidthScale(): void {
     applyScale(calculateImagePreviewWidthScale(orientedSize(), readViewportSize()), { x: 0, y: 0 })
-    requestAnimationFrame(() => {
-      if (!bodyRef) return
-      bodyRef.scrollLeft = 0
-      bodyRef.scrollTop = 0
-    })
+    resetReadingOrigin()
   }
 
   function setOriginalScale(): void {
     applyScale(1, { x: 0, y: 0 })
-    requestAnimationFrame(() => {
-      if (!bodyRef) return
-      bodyRef.scrollLeft = 0
-      bodyRef.scrollTop = 0
-    })
+    resetReadingOrigin()
   }
 
   function updateScale(delta: number): void {
@@ -372,18 +374,13 @@ export function ImagePreviewHost() {
 
   function rotateImage(direction: -90 | 90): void {
     if (!imageReady()) return
-    const revision = imagePreviewState().revision
     const next = ((rotation() + direction + 360) % 360) as ImagePreviewRotation
     pendingWheelScale = null
     applyWheelScaleOnFrame.cancel()
     setPanStart(null)
     setRotation(next)
     setScale(calculateImagePreviewFitScale(orientedSize(), readViewportSize()))
-    requestAnimationFrame(() => {
-      if (!bodyRef || imagePreviewState().revision !== revision || rotation() !== next) return
-      bodyRef.scrollLeft = 0
-      bodyRef.scrollTop = 0
-    })
+    resetReadingOrigin()
   }
 
   async function prepareImageCopyBlob(src: string): Promise<Blob> {
@@ -543,6 +540,23 @@ export function ImagePreviewHost() {
     ) downloadButtonRef?.focus({ preventScroll: true })
   }
 
+  function navigateImages(event: KeyboardEvent): void {
+    if (imagePreviewState().count < 2 || event.defaultPrevented || event.isComposing ||
+        event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+    if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea, [contenteditable="true"]')) return
+    event.preventDefault()
+    event.stopPropagation()
+    stepImagePreview(event.key === "ArrowLeft" ? -1 : 1)
+    // A retry or download control may disappear or become disabled on a new source.
+    const revision = imagePreviewState().revision
+    queueMicrotask(() => {
+      if (document.activeElement === document.body && imagePreviewState().revision === revision) {
+        actionsTriggerRef?.focus({ preventScroll: true })
+      }
+    })
+  }
+
   function handleWheel(event: WheelEvent): void {
     if (!event.ctrlKey && !event.metaKey) return
     event.preventDefault()
@@ -623,13 +637,17 @@ export function ImagePreviewHost() {
   return (
     <Dialog
       id="imagePreviewDialog"
+      ref={(dialog) => {
+        dialog.addEventListener("keydown", navigateImages)
+        onCleanup(() => dialog.removeEventListener("keydown", navigateImages))
+      }}
       class="image-preview-dialog"
       overlayClass="image-preview-dialog__overlay"
       formClass="image-preview-dialog__form"
       headerClass="image-preview-dialog__header"
       open={imagePreviewState().open}
       returnFocusTarget={imagePreviewState().returnFocusTarget}
-      title={imagePreviewState().alt || t("image_preview.title")}
+      title={imagePreviewState().label || imagePreviewState().alt || t("image_preview.title")}
       onClose={closeImagePreview}
       wider
       draggable={false}
@@ -642,6 +660,28 @@ export function ImagePreviewHost() {
                 height: dimensionFormat().format(imageSize().height),
               })}
             </span>
+          </Show>
+          <Show when={imagePreviewState().count > 1}>
+            <div class="image-preview-dialog__navigation">
+              <Button type="button" class="image-preview-dialog__header-action" data-chrome="icon-action"
+                size="icon" variant="ghost" tone="neutral" aria-keyshortcuts="ArrowLeft"
+                title={t("image_preview.previous")} aria-label={t("image_preview.previous")}
+                aria-disabled={imagePreviewState().index === 0} onClick={() => stepImagePreview(-1)}>
+                <Icon name="chevron" class="image-preview-dialog__previous" />
+              </Button>
+              <span role="status" aria-atomic="true">
+                {t("image_preview.position", {
+                  current: dimensionFormat().format(imagePreviewState().index + 1),
+                  total: dimensionFormat().format(imagePreviewState().count),
+                })}
+              </span>
+              <Button type="button" class="image-preview-dialog__header-action" data-chrome="icon-action"
+                size="icon" variant="ghost" tone="neutral" aria-keyshortcuts="ArrowRight"
+                title={t("image_preview.next")} aria-label={t("image_preview.next")}
+                aria-disabled={imagePreviewState().index + 1 === imagePreviewState().count} onClick={() => stepImagePreview(1)}>
+                <Icon name="chevron" />
+              </Button>
+            </div>
           </Show>
           <DropdownMenu.Root placement="bottom-end">
             <DropdownMenu.Trigger
@@ -810,7 +850,6 @@ export function ImagePreviewHost() {
           </span>
         )}
       </Show>
-      <Show when={imageReady()}>
       <div class="image-preview-dialog__zoom" role="toolbar" aria-label={t("image_preview.controls")}>
         <Button
           type="button"
@@ -819,13 +858,14 @@ export function ImagePreviewHost() {
           tone="neutral"
           data-chrome="icon-action"
           title={t("image_preview.zoom_out")}
+          aria-disabled={!imageReady()}
           aria-label={t("image_preview.zoom_out")}
           onClick={() => updateScale(-SCALE_STEP)}
         >
           <Icon name="minimize" />
         </Button>
         <span class="image-preview-dialog__scale" role="status" aria-label={t("image_preview.current_zoom")}>
-          {scaleLabel()}
+          {imageReady() ? scaleLabel() : "—"}
         </span>
         <Button
           type="button"
@@ -834,13 +874,13 @@ export function ImagePreviewHost() {
           tone="neutral"
           data-chrome="icon-action"
           title={t("image_preview.zoom_in")}
+          aria-disabled={!imageReady()}
           aria-label={t("image_preview.zoom_in")}
           onClick={() => updateScale(SCALE_STEP)}
         >
           <Icon name="plus" />
         </Button>
       </div>
-      </Show>
     </Dialog>
   )
 }

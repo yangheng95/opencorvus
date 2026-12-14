@@ -75,6 +75,10 @@ type ToolAttachment = {
   filename?: string
 }
 
+function attachmentPositionLabel(index: number, name: string) {
+  return t("chat.attachment.duplicate_label", { position: (index + 1).toLocaleString(localeTag()), name })
+}
+
 function visibleToolAttachments(part: any): ToolAttachment[] {
   return toolAttachments(part).flatMap((attachment: unknown): ToolAttachment[] => {
     if (!isRecord(attachment)) return []
@@ -259,9 +263,14 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
         shortRelativePath(section.path, selectedConversationDirectory())
       const lang = section.kind === "directory" ? "plaintext" : extToLang(section.path)
       const code = section.body && section.kind !== "binary" ? renderCodeBlock(stripAnsi(section.body), lang, Infinity) : undefined
-      return { ...section, name, code, attachment }
+      const displayLabel = metadata.batchCount ? attachmentPositionLabel(index, [
+        section.kind === "directory" ? `${name}/` : name,
+        requestedReadWindow(input().files?.[index]),
+      ].filter(Boolean).join(t("card.meta_separator"))) : name
+      return { ...section, displayLabel, code, attachment: attachment && { ...attachment, displayLabel } }
     })
-    return { sections, remaining, reminder: receipt.reminder }
+    const files = sections.flatMap(section => section.attachment ? [section.attachment] : [])
+    return { sections, files, remaining, reminder: receipt.reminder }
   })
   const readSummary = createMemo(() => readView() && !state().metadata.batchCount ? readToolResultSummary(state().metadata) : undefined)
 
@@ -337,11 +346,15 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     if (!image && !location && !title && !facts) return
     return { image, label, location, title: title === location ? "" : title, facts }
   })
-  const otherAttachments = createMemo(() => readView()?.remaining ?? attachments().filter((file) => file !== evidence()?.image))
-  const imageGallery = createMemo(() =>
-    otherAttachments().length > 1 && otherAttachments().every(isImageFilePart) &&
-    (!FILE_READ_TOOLS.has(key()) || imageRead()),
-  )
+  const otherAttachments = createMemo(() => {
+    const files = readView()?.remaining ?? attachments().filter((file) => file !== evidence()?.image)
+    const gallery = files.length > 1 && files.every(isImageFilePart) && (!FILE_READ_TOOLS.has(key()) || imageRead())
+    const items = files.map((file, index) => ({
+      ...file,
+      displayLabel: gallery ? attachmentPositionLabel(index, file.filename || t("image_preview.title")) : undefined,
+    }))
+    return { gallery, items }
+  })
   const showStructuredOutput = createMemo(() => (toolDiffs()?.length ?? 0) > 0)
   const browserLiveView = createMemo(() => {
     if (status() !== "completed" || key() !== "browsersession") return null
@@ -444,23 +457,17 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
       </Show>
       <Show when={browserLiveView()}>{(live) => <BrowserLiveViewSurface {...live()} />}</Show>
       <Show when={computerControl()}>{(identity) => <ComputerControlSurface {...identity()} />}</Show>
-      <Show when={otherAttachments().length > 0}>
-        <section class="msg-tool-attachments" data-gallery={imageGallery() ? "true" : undefined}>
-          <For each={otherAttachments()}>
-            {(attachment, index) => {
-              const label = () => t("chat.attachment.duplicate_label", {
-                position: (index() + 1).toLocaleString(localeTag()),
-                name: attachment.filename || t("image_preview.title"),
-              })
-              return (
-                <Show when={imageGallery()} fallback={<FilePart part={attachment} />}>
-                  <figure class="msg-tool-attachment">
-                    <FilePart part={attachment} presentation="thumbnail" displayLabel={label()} />
-                    <figcaption title={label()}>{label()}</figcaption>
-                  </figure>
-                </Show>
-              )
-            }}
+      <Show when={otherAttachments().items.length > 0}>
+        <section class="msg-tool-attachments" data-gallery={otherAttachments().gallery ? "true" : undefined}>
+          <For each={otherAttachments().items}>
+            {(attachment) => (
+              <Show when={otherAttachments().gallery} fallback={<FilePart part={attachment} imageGroup={otherAttachments().items} />}>
+                <figure class="msg-tool-attachment">
+                  <FilePart part={attachment} imageGroup={otherAttachments().items} presentation="thumbnail" displayLabel={attachment.displayLabel} />
+                  <figcaption title={attachment.displayLabel}>{attachment.displayLabel}</figcaption>
+                </figure>
+              </Show>
+            )}
           </For>
         </section>
       </Show>
@@ -665,17 +672,11 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                   <section class="msg-tool-payload" aria-label={t("tool.output")}>
                     <div class="msg-tool-payload__label">{t("tool.output")}</div>
                     <For each={readView()?.sections}>
-                      {(section, index) => (
+                      {(section) => (
                         <div class="msg-read-section">
                           <Show when={state().metadata.batchCount}>
                             <div class="msg-read-section__name" title={section.path}>
-                              {t("chat.attachment.duplicate_label", {
-                                position: (index() + 1).toLocaleString(localeTag()),
-                                name: [
-                                  section.kind === "directory" ? `${section.name}/` : section.name,
-                                  requestedReadWindow(input().files?.[index()]),
-                                ].filter(Boolean).join(t("card.meta_separator")),
-                              })}
+                              {section.displayLabel}
                             </div>
                           </Show>
                           <Show when={section.code}>
@@ -684,7 +685,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                           <Show when={section.attachment}>
                             {(file) => (
                               <div class="msg-tool-attachments">
-                                <FilePart part={file()} presentation="thumbnail" displayLabel={section.name} />
+                                <FilePart part={file()} imageGroup={readView()?.files} presentation="thumbnail" displayLabel={section.displayLabel} />
                               </div>
                             )}
                           </Show>
