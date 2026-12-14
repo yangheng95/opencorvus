@@ -2008,10 +2008,11 @@ and link destinations retain their original meaning.
 Markdown image previews occupy a separate line within prose. Text before and
 after the image uses the full reading column. The preview button follows the
 rendered image width so the empty space beside it stays outside the hit area.
-While an attachment image destination is arriving at the end of a growing
-paragraph, the worker presents the authored label with the image loading style
-and retains the partial source in its title. Only a parsed image can initiate a
-read. A completed or interrupted turn renders its actual Markdown, including
+While an attachment destination is arriving at the end of a growing paragraph,
+list item, block quote or table cell, the worker presents the authored label.
+Images use the image loading style and links use noninteractive, dotted text.
+Both retain the partial source in their title. Only a parsed image can initiate
+a read. A completed or interrupted turn renders its actual Markdown, including
 any malformed syntax. This presentation never enters the completed block cache.
 Formal task-resource Markdown supplies the same lazy image slots with its
 accepted API authority, project directory and immutable document reference.

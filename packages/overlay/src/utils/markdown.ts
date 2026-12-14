@@ -178,8 +178,11 @@ marked.use({
   },
   extensions: [
     {
-      name: "growingAttachmentImage",
+      name: "growingAttachment",
       renderer(token) {
+        if (!token.image) {
+          return `<span class="md-growing-link" aria-busy="true" title="${escapeAttr(token.raw)}">${escapeHtml(token.text || t("common.loading"))}</span>`
+        }
         const label = token.text || t("image_preview.title")
         return `<span class="md-document-image" title="${escapeAttr(token.raw)}"><span class="md-document-image-loading" role="status">${escapeHtml(label)} · ${escapeHtml(t("common.loading"))}</span></span>`
       },
@@ -480,28 +483,44 @@ export function lexMarkdown(text: string): TokensList {
   return marked.lexer(text)
 }
 
-// Until the closing parenthesis, Marked treats an image destination as text.
+// Until the closing parenthesis, Marked treats a link or image destination as text.
 // Keep the existing tokens before it and never turn a partial path into a URL.
-function growingImageTail(tokens: Token[]): Token[] {
+function growingAttachmentTail(tokens: Token[]): Token[] {
   const tail = tokens.at(-1)
   if (tail?.type !== "text" || tail.tokens || tail.escaped || tail.raw !== tail.text) return tokens
-  const start = tail.raw.lastIndexOf("![")
-  if (start < 0 || tail.raw.slice(0, start).includes("`")) return tokens
+  const bracket = tail.raw.lastIndexOf("[")
+  if (bracket < 0 || tail.raw.slice(0, bracket).includes("`")) return tokens
+  const image = tail.raw[bracket - 1] === "!"
+  const start = image ? bracket - 1 : bracket
   const raw = tail.raw.slice(start)
-  const match = /^!\[([^\[\]\r\n]*)\]\(([^\s()<>]*)$/.exec(raw)
-  if (!match || !match[2]!.startsWith(`${ATTACHMENT_ROUTE_PREFIX}/`)) return tokens
+  const match = /^!?\[([^\[\]\r\n]*)\]\(([^\s()<>]*)$/.exec(raw)
+  if (!match) return tokens
+  const destination = match[2]!
+  const prefixPath = `${ATTACHMENT_ROUTE_PREFIX}/`
+  // A chunk can stop just after "](" or midway through the route prefix.
+  if (!destination.startsWith(prefixPath) && !prefixPath.startsWith(destination)) return tokens
   const result = tokens.slice(0, -1)
   const prefix = tail.raw.slice(0, start)
   if (prefix) result.push({ ...tail, raw: prefix, text: prefix })
-  result.push({ type: "growingAttachmentImage", raw, text: match[1] })
+  result.push({ type: "growingAttachment", raw, text: match[1], image })
   return result
 }
 
-export function renderMarkdownToken(token: Token, growingLine: boolean): string {
-  if (growingLine && token.type === "paragraph" && token.tokens) {
-    token = { ...token, tokens: growingImageTail(token.tokens) }
+function growingBlock(token: Token): Token {
+  if ((token.type === "paragraph" || token.type === "text") && token.tokens) {
+    const tokens = growingAttachmentTail(token.tokens)
+    return tokens === token.tokens ? token : { ...token, tokens }
   }
-  if (growingLine && token.type === "table" && !token.raw.trimEnd().endsWith("|")) {
+  if (token.type === "list" || token.type === "blockquote" || token.type === "list_item") {
+    const children: Token[] = "items" in token ? token.items : token.tokens ?? []
+    const last = children.at(-1)
+    if (!last) return token
+    const next = growingBlock(last)
+    if (next === last) return token
+    const updated = [...children.slice(0, -1), next]
+    return token.type === "list" ? { ...token, items: updated } : { ...token, tokens: updated }
+  }
+  if (token.type === "table" && !token.raw.trimEnd().endsWith("|")) {
     const rows: Tokens.TableCell[][] = token.rows
     const row = rows.at(-1)
     // Marked pads an unfinished row with empty cells. Only the last authored
@@ -509,12 +528,16 @@ export function renderMarkdownToken(token: Token, growingLine: boolean): string 
     const current = row?.findLast((cell) => cell.text.length > 0)
     if (row && current) {
       const tail = row.map((cell) => cell === current
-        ? { ...cell, tokens: [{ type: "growingTableCell", raw: cell.text, tokens: cell.tokens }] }
+        ? { ...cell, tokens: [{ type: "growingTableCell", raw: cell.text, tokens: growingAttachmentTail(cell.tokens) }] }
         : cell)
-      token = { ...token, rows: [...rows.slice(0, -1), tail] }
+      return { ...token, rows: [...rows.slice(0, -1), tail] }
     }
   }
-  return marked.parser([token]) as string
+  return token
+}
+
+export function renderMarkdownToken(token: Token, growingLine: boolean): string {
+  return marked.parser([growingLine ? growingBlock(token) : token]) as string
 }
 
 /** Alias for renderMarkdown — used by some callers. */

@@ -305,7 +305,8 @@
 }
 
 .msg-text a,
-.md-content a {
+.md-content a,
+.md-growing-link {
   color: color-mix(in srgb, var(--accent) 70%, var(--text-strong));
   text-decoration: underline;
   text-underline-offset: calc(2px * var(--ui-scale));
@@ -317,7 +318,8 @@
 :is(.msg-text, .md-content) code > a[data-api-resource-url] {
   word-break: break-all;
 }
-a[data-api-resource-url][aria-busy="true"] {
+a[data-api-resource-url][aria-busy="true"],
+.md-growing-link {
   cursor: progress;
   text-decoration-style: dotted;
 }
