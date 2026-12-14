@@ -3,7 +3,7 @@ import { tool, jsonSchema, type Tool as AITool, type ModelMessage } from "ai"
 import type { Config } from "@/config/config"
 import type { Provider } from "@/provider/provider"
 import { Message } from "@/session/message"
-import { withPreparedRequest } from "../fixture/prepared-request-adapter"
+import { preparedCycle, withPreparedRequest } from "../fixture/prepared-request-adapter"
 import {
   AgentLoop,
   collectLoopState,
@@ -11,7 +11,7 @@ import {
   partitionPendingDelivery,
   predictiveCompactionDecision,
   type PreparedTurnStep,
-  type TurnCycleHooks,
+  type TurnCycleAdapter,
   type TurnStepAdapter,
   type TurnStepConfig,
 } from "@/runtime/agent-loop"
@@ -89,11 +89,11 @@ function simpleTool(name: string): AITool {
 }
 
 describe("AgentLoop business-agnostic microkernel", () => {
-  test("runTurnCycle drives multi-step ReAct loop via flattened TurnStepAdapter + TurnCycleHooks until stop and cleanup runs on every step", async () => {
+  test("runTurnCycle drives multi-step ReAct loop via the session adapter until stop and cleanup runs on every step", async () => {
     const events: string[] = []
     const msgs = [userMessage("msg_u1", "solve the task")]
     let stepCalls = 0
-    const adapter: TurnStepAdapter & TurnCycleHooks = {
+    const adapter: TurnStepAdapter & Pick<TurnCycleAdapter, "afterStep"> = {
       async resolveTurnConfig({ step }): Promise<TurnStepConfig> {
         events.push(`resolve:${step}`)
         return {
@@ -157,8 +157,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
     const result = await AgentLoop.runTurnCycle({
       sessionID: "ses_agent_loop_test",
       abort: new AbortController().signal,
-      loadMessages: async () => msgs,
-      adapter: withPreparedRequest(adapter),
+      adapter: preparedCycle(msgs, adapter),
     })
 
     expect(result).toEqual({ steps: 2, outcome: "stop" })

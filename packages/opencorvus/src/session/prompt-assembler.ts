@@ -5,7 +5,7 @@ import { sideChatSystem } from "@/chat/side-chat"
 import { captureContinuousGoalUsage, continuousGoalSystem } from "@/continuous-goal/store"
 import { renderCapabilityBoundGuidance } from "@/prompt/capability-guidance"
 import { withObservableWorkNarrative } from "@/prompt/fragments/observable-work-narrative"
-import { VERIFICATION_DISCIPLINE } from "@/prompt/fragments/verification-discipline"
+import { INTERACTIVE_VERIFICATION, VERIFICATION_DISCIPLINE } from "@/prompt/fragments/verification-discipline"
 import type { Provider } from "@/provider/provider"
 import type { Message } from "./message"
 import { SystemPrompt } from "./system"
@@ -105,10 +105,13 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
     .filter(Boolean)
     .join("\n")
 
+  const verification = !completeSystemMode && (input.agentID === "coding" || input.agentID === "chat")
+    ? INTERACTIVE_VERIFICATION
+    : VERIFICATION_DISCIPLINE
   const executionPrompt =
     !completeSystemMode && HelperAgentRegistry.isID(input.agentID)
       ? composedStable
-      : [composedStable, VERIFICATION_DISCIPLINE].filter(Boolean).join("\n\n")
+      : [composedStable, verification].filter(Boolean).join("\n\n")
   const primaryHeader =
     !completeSystemMode && PrimaryAssistantRegistry.isID(input.agentID)
       ? withObservableWorkNarrative(executionPrompt)

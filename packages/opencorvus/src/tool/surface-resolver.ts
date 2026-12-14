@@ -147,7 +147,7 @@ interface ResolvedToolSurfaceState {
   skillSurface?: ResolvedSkillSurface
   skillFinalizer?: (availableToolNames: Iterable<string>) => Promise<ResolvedSkillSurface | undefined>
   capabilityProjection?: TurnCapabilityProjectionV3
-  permanentToolRefs?: readonly CapabilityRef[]
+  routine?: { permanentRefs: readonly CapabilityRef[]; visibleToolIDs: readonly string[] }
 }
 
 const resolvedToolSurfaces = new WeakMap<Record<string, AITool>, ResolvedToolSurfaceState>()
@@ -191,8 +191,10 @@ export function capabilityProjectionForResolvedTools(tools: Record<string, AIToo
   return resolvedToolSurfaces.get(tools)?.capabilityProjection
 }
 
-export function permanentToolRefsForResolvedTools(tools: Record<string, AITool>) {
-  return resolvedToolSurfaces.get(tools)?.permanentToolRefs
+export function routineSurfaceForResolvedTools(tools: Record<string, AITool>) {
+  const routine = resolvedToolSurfaces.get(tools)?.routine
+  if (!routine) throw new Error("Resolved tool surface is missing its routine definitions")
+  return routine
 }
 
 export function executionCoordinatorForResolvedTools(tools: Record<string, AITool>) {
@@ -1563,7 +1565,10 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
     permanentRefs: [...permanentRefs, ...continuedTools.map(({ ref }) => ref)],
   })
   surfaceState.capabilityProjection = turnCapabilityProjection
-  surfaceState.permanentToolRefs = permanentRefs
+  surfaceState.routine = {
+    permanentRefs: permanentRefs.filter((ref) => Object.hasOwn(tools, ref.local_ref)),
+    visibleToolIDs: visibleOccurrenceToolIDs.filter((name) => !excludedProfileTools.has(name)),
+  }
 
   const activeRegistryIDs = revealState.definitions
     .filter(

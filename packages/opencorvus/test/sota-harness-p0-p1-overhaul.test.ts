@@ -793,7 +793,6 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
                   system: sharedSystem,
                   systemLabels: ["core"],
                   modelMessages: sharedMessages,
-                  budgetSystem: sharedSystem,
                   maxOutputTokens: modelA.limit.output,
                 }
               },

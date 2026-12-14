@@ -4,7 +4,6 @@ import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import type { Provider } from "@/provider/provider"
 import { Session } from "@/session"
-import { SessionLoop } from "@/session/loop"
 import { Message } from "@/session/message"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -83,14 +82,8 @@ test("persists a steered next_step real-user Message verbatim with a distinct sy
         "A real user message arrived after the last completed assistant response. Address that message as current input, then continue the active work.",
       )
 
-      const projection = await SessionLoop.TestHooks.providerInputProjection({
-        system: [],
-        systemLabels: [],
-        dynamicContextText: "<session-state>\nCurrent task plan\n</session-state>",
-        msgs: [persisted],
-        model,
-      })
-      const providerUserTexts = projection.modelMessages.flatMap((message) =>
+      const providerMessages = await Message.toModelMessages([persisted], model)
+      const providerUserTexts = providerMessages.flatMap((message) =>
         message.role !== "user"
           ? []
           : typeof message.content === "string"
@@ -98,8 +91,6 @@ test("persists a steered next_step real-user Message verbatim with a distinct sy
             : message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])),
       )
 
-      expect(projection.system).toEqual(["<session-state>\nCurrent task plan\n</session-state>"])
-      expect(projection.systemLabels).toEqual(["session-state"])
       expect(providerUserTexts[0]).toBe(text)
       expect(providerUserTexts[1]).toContain("A real user message arrived after the last completed assistant response.")
     },
@@ -137,28 +128,14 @@ test("projects an agent-authored next_step handoff with its original participant
       })
 
       expect(persisted.parts).toHaveLength(1)
-      const projection = await SessionLoop.TestHooks.providerInputProjection({
-        system: [],
-        systemLabels: [],
-        dynamicContextText: "<session-state>\nCurrent mission plan\n</session-state>",
-        msgs: [persisted],
-        model,
-      })
+      const providerMessages = await Message.toModelMessages([persisted], model)
 
-      expect({
-        system: projection.system,
-        systemLabels: projection.systemLabels,
-        providerMessages: projection.modelMessages,
-      }).toEqual({
-        system: ["<session-state>\nCurrent mission plan\n</session-state>"],
-        systemLabels: ["session-state"],
-        providerMessages: [
-          expect.objectContaining({
-            role: "user",
-            content: [expect.objectContaining({ type: "text", text: handoffText })],
-          }),
-        ],
-      })
+      expect(providerMessages).toEqual([
+        expect.objectContaining({
+          role: "user",
+          content: [expect.objectContaining({ type: "text", text: handoffText })],
+        }),
+      ])
     },
   })
 }, 30_000)

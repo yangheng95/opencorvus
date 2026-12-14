@@ -14,17 +14,17 @@ const descriptors = {
   create_continuous_goal: {
     parameters: ContinuousGoalCreate.omit({ requestID: true }),
     description:
-      "Create a durable continuous goal for this Chat, Task or Mission ONLY when the user explicitly requests continuous goal mode. Do not infer it from an ordinary task. Unlike Delivery Slice Goals, this authorizes automatic further turns until complete, paused, blocked or budget-limited. Set tokenBudget/turnBudget only when the user explicitly specifies them. Token budget covers requests started after creation, including descendants; it stops new automatic turns, while accepted requests may settle and exceed it. turnBudget counts automatic continuations. This grants no additional permissions.",
+      "Create an ongoing goal only on explicit request. Set only user-specified budgets. Turn limits count automatic continuations, token limits include descendants. Accepted work can finish. Adds no permissions.",
   },
   get_continuous_goal: {
     parameters: z.object({}).strict(),
     description:
-      "Read this owner's durable continuous goal, exact revision, status, settled token usage and accepted continuation count. null means no goal. This is separate from Delivery Slice Goals.",
+      "Read the owner's goal, revision, status and settled usage, or null.",
   },
   update_continuous_goal: {
     parameters: ContinuousGoalUpdate.omit({ requestID: true }),
     description:
-      "Update the exact continuous goal revision returned by get_continuous_goal. Mark complete only when the actual objective is achieved and explain the evidence in reason. Mark blocked only for a concrete external blocker, listing unmet work. Set paused only on the user's explicit request; pause stops new automatic turns and lets accepted work settle. Resume with active, or change budgets, only with explicit user authorization. Preserve accumulated usage; completion does not replace Task/Mission completion contracts.",
+      "Use the revision from get_continuous_goal. Complete with evidence or block with an external dependency and unmet work. Pause, resume or change limits only on explicit request. Task and Mission completion are separate.",
   },
 }
 

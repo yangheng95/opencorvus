@@ -10,7 +10,7 @@ import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 export namespace ToolRegistry {
   const log = Log.create({ service: "tool.registry" })
 
-  async function all(): Promise<readonly Tool.Info[]> {
+  export async function all(): Promise<readonly Tool.Info[]> {
     const builtins = await builtInGlobalTools()
     const dynamicTools = await Plugin.extensionTools<Tool.Info>()
     if (dynamicTools.length === 0) return builtins

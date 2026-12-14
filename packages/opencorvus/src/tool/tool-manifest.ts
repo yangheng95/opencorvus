@@ -462,14 +462,6 @@ if (missingFromManifest.length > 0 || extraInManifest.length > 0) {
   )
 }
 
-export type ManifestPtcToolName = {
-  [K in GlobalToolID]: (typeof BUILTIN_TOOL_MANIFEST)[K]["ptcAccess"] extends "none" ? never : K
-}[GlobalToolID]
-
-export type ManifestPtcMutationOnlyToolName = {
-  [K in GlobalToolID]: (typeof BUILTIN_TOOL_MANIFEST)[K]["ptcAccess"] extends "mutation_only" ? K : never
-}[GlobalToolID]
-
 export function getBuiltinToolManifest(toolName: string): BuiltinToolManifestEntry | undefined {
   return Object.hasOwn(BUILTIN_TOOL_MANIFEST, toolName)
     ? BUILTIN_TOOL_MANIFEST[toolName as GlobalToolID]
@@ -477,7 +469,7 @@ export function getBuiltinToolManifest(toolName: string): BuiltinToolManifestEnt
 }
 
 export const MANIFEST_OBSERVATION_ONLY_BUILTINS: ReadonlySet<string> = new Set(
-  manifestKeys.filter((id) => (BUILTIN_TOOL_MANIFEST[id as GlobalToolID] as BuiltinToolManifestEntry).observationOnly),
+  manifestKeys.filter((id) => BUILTIN_TOOL_MANIFEST[id as GlobalToolID].observationOnly),
 )
 
 export const MANIFEST_OBSERVATION_ONLY_BUILTIN_ACTIONS: ReadonlyMap<string, ReadonlySet<unknown>> = new Map(
@@ -488,7 +480,7 @@ export const MANIFEST_OBSERVATION_ONLY_BUILTIN_ACTIONS: ReadonlyMap<string, Read
 )
 
 export const MANIFEST_WORKSPACE_READ_ONLY_BUILTINS: ReadonlySet<string> = new Set(
-  manifestKeys.filter((id) => (BUILTIN_TOOL_MANIFEST[id as GlobalToolID] as BuiltinToolManifestEntry).workspaceReadOnly),
+  manifestKeys.filter((id) => BUILTIN_TOOL_MANIFEST[id as GlobalToolID].workspaceReadOnly),
 )
 
 export const MANIFEST_BUILTIN_EFFECTS: ReadonlyMap<string, ToolManifestEffectClass> = new Map(
@@ -500,21 +492,6 @@ export const MANIFEST_BUILTIN_EFFECTS: ReadonlyMap<string, ToolManifestEffectCla
 
 export const MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS: ReadonlySet<string> = new Set(
   manifestKeys.filter(
-    (id) => (BUILTIN_TOOL_MANIFEST[id as GlobalToolID] as BuiltinToolManifestEntry).microCompactionProtected,
+    (id) => BUILTIN_TOOL_MANIFEST[id as GlobalToolID].microCompactionProtected,
   ),
 )
-
-export const MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES: readonly ManifestPtcMutationOnlyToolName[] = Object.freeze(
-  manifestKeys.filter(
-    (id): id is ManifestPtcMutationOnlyToolName =>
-      (BUILTIN_TOOL_MANIFEST[id as GlobalToolID] as BuiltinToolManifestEntry).ptcAccess === "mutation_only",
-  ),
-)
-
-export const MANIFEST_PTC_TOOL_NAMES: readonly ManifestPtcToolName[] = Object.freeze([
-  ...manifestKeys.filter((id): id is ManifestPtcToolName => {
-    const access = (BUILTIN_TOOL_MANIFEST[id as GlobalToolID] as BuiltinToolManifestEntry).ptcAccess
-    return access === "readonly" || access === "dual"
-  }),
-  ...MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES,
-])

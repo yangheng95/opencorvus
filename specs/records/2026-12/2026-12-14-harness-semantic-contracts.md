@@ -43,3 +43,13 @@
 - 已从远端跟踪分支核对 P0 提交 35dbae54d 已推送。相同隔离 coding 会话先查 browser_observe 再查 get_continuous_goal，再普通问答，实测 20→21→21→21 工具、5909→6221→6221→6221 估算词元。精确匹配只挂载本名，通用目标控制首轮可用，代价是新会话常驻增大，下一批压缩声明。模糊候选支持显式激活。会话继承与新增共用额度。原本系统段折入结果的分支已删除，工具结果保留原类型。编辑器按模型显式选项或原生适配器选取，工具提示写明读取前置条件，后台和工作区独立。
 - 能力准入与重放 23/23，模型转换与目录规则 6/6。回归发现低层直接流式入口缺少工具指导，按过滤后的实际工具组装，两个旧测试在插件已挂载后才切换环境变量，现按档案重新挂载隔离实例。两个委派测试补全真实执行表面。重跑 9 文件 47/47 通过，后端 typecheck 通过。
 - P2 全仓复核：providerInputProjection 唯一生产调用总是传空 dynamicContextText，运行时另有真实持久化上下文。删除这条空路径和测试专用投影，直接调用 Message.toModelProjection。AgentLoop.runTurnCycle 只有 SessionLoop 一个生产入口，其余 loadMessages 和内联 TurnStepAdapter 双分支来自测试；统一为 beforeStep/executeStep/afterStep，保持单步、重置、中断、压缩和终态语义。脚本手写工具映射重复注册清单，工作线程已改为必填绑定；下一步从当前注册表与声明派生可用绑定。普通问答继续保留验证和来源约束，交付专属验证要求仅绑定交付角色。检查上下文、压缩、工具、工作树、流式、循环和拓扑。
+
+### 2026-12-14 首批 P2 回验
+
+- P1 提交 461a12364 已正常推送。P2 在 11 个生产文件中新增 110 行、删除 356 行。移除无生产入口的双轨循环、空的动态上下文投影、重复提示装配、手写脚本工具映射及衍生列表。脚本从实际挂载的工具注册表按声明选取，读写同时受脚本模式和具体工具声明限制。普通交互使用精简验证约束，任务交付保留完整约束。工具清单复测 5703→6015→6015→6015 估算词元。与基线相比，最终减少 2088，首轮多 443（目标工具直接可用）。没有估算实际账单。
+- 本轮回归发现既有补丁移动测试缺少真实 read、提示测试漏算共用系统头、任务首轮测试未跟进已授权的浏览器和记忆工具。按生产契约修复后，脚本、提示、投影等 9 文件 95 项通过；后续完整任务、执行循环和压缩等 9 文件 86 项通过，2 个首轮测试期望修复后最终聚焦 5 文件 51 项通过。opencorvus 类型、文档、架构索引和死代码检查通过。另有下轮的 Windows 真实隔离问题，保留失败证据。
+
+## 第二轮 Recall 与计划：Windows 低完整性命令解释器
+
+- 用户最新目标要求持续主动挖掘、等价轻量化和真实回归。首批回归中 harness-p0-p1-p2-deep-convergence.test.ts 的 P2-3 在一次实际文件读取返回 66。隔离验证独立运行曾连续 40 次通过，另一次 12 次出现一次相同错误。启动自有普通 Git Bash 同时运行低完整性 Bash，连续 3/3 失败。标准错误是 MSYS 运行库初始化 NtCreateDirectoryObject 对同一 BaseNamedObjects 目录返回访问拒绝 0xC0000022，命令尚未开始。同样条件下用现有 ProcessSupervisor 运行原生 Windows PowerShell，读回原文、写返回 PermissionDenied。参考 [Windows 强制完整性控制](https://learn.microsoft.com/en-us/windows/win32/secauthz/mandatory-integrity-control) 与 [内核对象命名空间](https://learn.microsoft.com/en-us/windows/win32/termserv/kernel-object-namespaces)。
+- 检索了 Shell.acceptable、Sandbox.resolvePolicy、shellScope、permissionDescriptor、BashTool、SystemPrompt.environment、PersistentShellRegistry、PtyHost、ProcessSupervisor 及 Rust 命令参数、系统安全架构与既有沙箱和终端测试。问题与同一安装版本的进程共享对象有关，跨用户轮次、项目和并行参与者均可能触发。Task 进程胶囊另有进程执行权威；暂未发现队列或消息调度异常。旧路径依赖通用首选 Shell，低完整性进程与普通进程可能争用系统对象。启动前按有效策略确定只读 Windows 工作区的原生命令解释器，保持声明、作用域、缓存、前后台和持久执行一致。不降低现有隔离强度，不重试副作用，不干预用户进程。核实伪终端对受限令牌的支持。非 Windows 和普通模式保留现有解释器。用户影响为该只读模式使用 PowerShell 语法。隔离测试要求存在自有并发普通 Bash 时真实读取成功，写入返回明确权限错误，并回归现有沙箱与命令检查。

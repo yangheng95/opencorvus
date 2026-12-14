@@ -63,7 +63,7 @@ export {
  * `engine/*`, `mission/*`, `expert-squad/*`, `agent/*`, `scheduler/*`, or
  * `protocol/*`. Domain-specific turn policies (Conversation + Inbox, Task-root
  * Orchestrator activation, Expert-Squad Worker descriptors) plug in exclusively
- * through the `TurnLifecycleAdapter` seam below.
+ * through the turn adapters below.
  */
 
 const log = Log.create({ service: "runtime.agent-loop" })
@@ -211,32 +211,6 @@ export function maintenanceSummaryFailureMessage(message: Message.WithParts) {
   return `Session prompt loop ended after internal ${agent} summary checkpoint before continuation`
 }
 
-export async function providerInputProjection(input: {
-  system: readonly string[]
-  systemLabels: readonly string[]
-  dynamicContextText: string
-  msgs: Message.WithParts[]
-  model: Provider.Model
-}) {
-  const system = [...input.system]
-  const systemLabels = [...input.systemLabels]
-  if (input.dynamicContextText) {
-    system.push(input.dynamicContextText)
-    systemLabels.push("session-state")
-  }
-  const projection = await Message.toModelProjection(input.msgs, input.model)
-  return {
-    system,
-    systemLabels,
-    modelMessages: projection.messages,
-    toolResults: projection.toolResults,
-  }
-}
-
-// -----------------------------------------------------------------------------
-// TurnLifecycleAdapter seam & AgentLoop microkernel
-// -----------------------------------------------------------------------------
-
 export type AgentLoopStepDisposition = "continue" | "stop" | "compact"
 export type TurnStepOutcome = "continue" | "stop"
 
@@ -256,8 +230,8 @@ export type TurnStepPrompt = {
   system: string[]
   systemLabels: string[]
   modelMessages: ModelMessage[]
-  /** Optional fully-assembled system blocks used for pre-admission predictive budget evaluation. */
-  budgetSystem?: string[]
+  /** Labeled source blocks retained for diagnostics only. */
+  diagnosticSystem?: string[]
   /** Optional model max output tokens used for pre-admission predictive budget evaluation. */
   maxOutputTokens?: number
 }
@@ -294,6 +268,7 @@ export type PreparedTurnStep = {
   executeProviderStep: (input: {
     system: string[]
     systemLabels: string[]
+    diagnosticSystem?: string[]
     modelMessages: ModelMessage[]
     tools: Record<string, AITool>
     toolChoice?: LLM.StreamInput["toolChoice"]
@@ -316,14 +291,7 @@ export type ExecuteTurnStepInput = {
 }
 
 export type BeforeTurnStepDecision<TResult = void> =
-  | {
-      kind: "execute"
-      msgs: Message.WithParts[]
-      lastUser: Message.User
-      lastFinished: Message.Assistant | undefined
-      lastFinishedRequestTokens?: Message.Assistant["tokens"]
-      acceptedInputMessageIDs: readonly string[]
-    }
+  | ({ kind: "execute" } & Omit<ExecuteTurnStepInput, "step" | "sessionID" | "abort">)
   | { kind: "continue"; resetStep?: boolean }
   | { kind: "break"; result?: TResult }
 
@@ -348,16 +316,13 @@ export type AfterTurnStepDecision<TResult = void> =
   | { kind: "continue"; resetStep?: boolean }
   | { kind: "stop"; result?: TResult }
 
-/**
- * Multi-step turn cycle control hooks consumed by `AgentLoop.runTurnCycle`.
- */
-export interface TurnCycleHooks<TResult = void> {
-  beforeStep?(input: {
+export interface TurnCycleAdapter<TResult = void> {
+  beforeStep(input: {
     sessionID: string
     step: number
     abort: AbortSignal
   }): Promise<BeforeTurnStepDecision<TResult>>
-
+  executeStep(input: ExecuteTurnStepInput): Promise<TurnStepOutcome>
   afterStep?(input: {
     sessionID: string
     step: number
@@ -366,17 +331,6 @@ export interface TurnCycleHooks<TResult = void> {
     abort: AbortSignal
   }): Promise<AfterTurnStepDecision<TResult> | void>
 }
-
-/**
- * Turn cycle adapter for `AgentLoop.runTurnCycle`: callers provide either a
- * delegated `executeStep` implementation or the inline `TurnStepAdapter`
- * (`resolveTurnConfig` + `beforeTurn`), without needing throwing stubs.
- */
-export type TurnCycleAdapter<TResult = void> =
-  | (TurnCycleHooks<TResult> & {
-      executeStep(stepInput: ExecuteTurnStepInput): Promise<TurnStepOutcome>
-    })
-  | (TurnCycleHooks<TResult> & TurnStepAdapter & { executeStep?: undefined })
 
 export namespace AgentLoop {
   /**
@@ -737,7 +691,7 @@ export namespace AgentLoop {
       if (prepared.admitTurn) {
         const preAdmissionAllowed = evaluateRequestBudget(
           {
-            system: prompt.budgetSystem ?? system,
+            system,
             messages: modelMessages,
             tools,
             maxOutputTokens: prompt.maxOutputTokens ?? turnConfig.model.limit.output,
@@ -765,6 +719,7 @@ export namespace AgentLoop {
 
       const result = await prepared.executeProviderStep({
         system,
+        diagnosticSystem: prompt.diagnosticSystem,
         systemLabels,
         modelMessages,
         tools,
@@ -852,78 +807,28 @@ export namespace AgentLoop {
   export async function runTurnCycle<TResult = void>(input: {
     sessionID: string
     abort: AbortSignal
-    loadMessages?: () => Promise<Message.WithParts[]>
     adapter: TurnCycleAdapter<TResult>
     initialStep?: number
   }): Promise<{ steps: number; outcome: "stop" | "aborted"; result?: TResult }> {
     let step = input.initialStep ?? 0
     while (true) {
       if (input.abort.aborted) return { steps: step, outcome: "aborted" }
-      let stepMsgs: Message.WithParts[]
-      let lastUser: Message.User
-      let lastFinished: Message.Assistant | undefined
-      let lastFinishedRequestTokens: Message.Assistant["tokens"] | undefined
-      let acceptedInputMessageIDs: readonly string[]
-      if (input.adapter.beforeStep) {
-        const decision = await input.adapter.beforeStep({
-          sessionID: input.sessionID,
-          step,
-          abort: input.abort,
-        })
-        if (decision.kind === "continue") {
-          if (decision.resetStep) step = 0
-          continue
-        }
-        if (decision.kind === "break") {
-          return { steps: step, outcome: input.abort.aborted ? "aborted" : "stop", result: decision.result }
-        }
-        stepMsgs = decision.msgs
-        lastUser = decision.lastUser
-        lastFinished = decision.lastFinished
-        lastFinishedRequestTokens = decision.lastFinishedRequestTokens
-        acceptedInputMessageIDs = decision.acceptedInputMessageIDs
-      } else {
-        if (!input.loadMessages) {
-          throw new Error("AgentLoop.runTurnCycle requires either adapter.beforeStep or loadMessages")
-        }
-        stepMsgs = await input.loadMessages()
-        const state = collectLoopState(stepMsgs)
-        lastUser = state.lastUser
-        lastFinished = state.lastFinished
-        lastFinishedRequestTokens = state.lastFinishedRequestTokens
-        acceptedInputMessageIDs = currentUnacceptedInputBatch(stepMsgs, lastUser, [])
+      const { sessionID, abort, adapter } = input
+      const next = await adapter.beforeStep({ sessionID, step, abort })
+      if (next.kind === "break") {
+        return { steps: step, outcome: abort.aborted ? "aborted" : "stop", result: next.result }
       }
-      step++
-      const stepInput: ExecuteTurnStepInput = {
-        step,
-        sessionID: input.sessionID,
-        msgs: stepMsgs,
-        lastUser,
-        lastFinished,
-        lastFinishedRequestTokens,
-        acceptedInputMessageIDs,
-        abort: input.abort,
+      if (next.kind === "continue") {
+        if (next.resetStep) step = 0
+        continue
       }
-      const turn =
-        "executeStep" in input.adapter && typeof input.adapter.executeStep === "function"
-          ? await input.adapter.executeStep(stepInput)
-          : await executeStep(stepInput, input.adapter as TurnStepAdapter)
-      const after = await input.adapter.afterStep?.({
-        sessionID: input.sessionID,
-        step,
-        turn,
-        lastUser,
-        abort: input.abort,
-      })
-      if (after) {
-        if (after.kind === "continue") {
-          if (after.resetStep) step = 0
-          continue
-        }
-        return { steps: step, outcome: "stop", result: after.result }
-      }
-      if (turn === "continue") continue
-      return { steps: step, outcome: "stop" }
+      if (abort.aborted) return { steps: step, outcome: "aborted" }
+      const { kind: _kind, ...messages } = next
+      const turn = await adapter.executeStep({ ...messages, sessionID, abort, step: ++step })
+      const after = await adapter.afterStep?.({ sessionID, step, turn, lastUser: messages.lastUser, abort })
+      if (after?.kind === "stop") return { steps: step, outcome: "stop", result: after.result }
+      if (!after && turn === "stop") return { steps: step, outcome: "stop" }
+      if (after?.resetStep) step = 0
     }
   }
 }

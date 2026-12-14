@@ -14,6 +14,7 @@ import { RequestBudget } from "../src/session/request-budget"
 import { SessionRuntimeContext } from "../src/session/runtime-context"
 import { SystemPrompt } from "../src/session/system"
 import type { ResolvedSkillSurface } from "../src/skill/surface"
+import { ReadTool } from "../src/tool/read"
 import { ApplyPatchTool } from "../src/tool/apply_patch"
 import { ListTool, renderDirectoryTree } from "../src/tool/ls"
 import { MAX_PTC_RPC_RESPONSE_CHARS, RunScriptTool, serializePtcRpcResponse } from "../src/tool/run-script"
@@ -301,6 +302,9 @@ describe("Harness Round 14: RunScriptTool Caching & Bounded IPC, ListTool Window
       directory: project.path,
       fn: async () => {
         const session = await Session.create({ kind: "assistant", title: "R14 ApplyPatch" })
+        const reader = await ReadTool.init()
+        const observed = await reader.execute({ filePath: srcFile }, makeToolCtx(session.id))
+        expect(observed.output).toContain("export const value = 1")
         const applyPatch = await ApplyPatchTool.init()
 
         const toPatchPath = (absPath: string) => {

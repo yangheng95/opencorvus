@@ -43,11 +43,7 @@ import { SessionProcessor } from "./processor"
 import type { ProviderToolNameOwner } from "@/tool/provider-name-authority"
 import { SessionStatus, sessionLifecycleOrderKey } from "./status"
 import { ensureTitle } from "./prompt/title"
-import {
-  applyToolExecutionPolicy,
-  toolSwitchAllows as executionToolSwitchAllows,
-  visibleExecutionToolIDs,
-} from "@/tool/execution-surface"
+import { applyToolExecutionPolicy, toolSwitchAllows as executionToolSwitchAllows } from "@/tool/execution-surface"
 import { MemoryInjection } from "@/memory/injection"
 import { resolveSessionMessageIdentity } from "./message-identity"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
@@ -73,9 +69,9 @@ import {
   validateSessionRuntimeContractForContinuation as validateSessionRuntimeContractForContinuationImpl,
 } from "./runtime-contract-validation"
 import { CapabilityRules } from "@/capability/rules"
-import { harnessGrantedRefs, type HarnessGrantSet } from "@/capability/harness-projection"
+import type { HarnessGrantSet } from "@/capability/harness-projection"
 import type { LiveCapabilityCatalog } from "@/capability/catalog-binding"
-import { deferredRoutineToolNames, routineToolPrompt, routineToolRefs } from "@/capability/routine-tools"
+import { deferredRoutineToolNames, routineToolPrompt } from "@/capability/routine-tools"
 import {
   bindReservedProviderTool,
   capabilityProjectionForResolvedTools as capabilityProjectionForResolvedToolsImpl,
@@ -84,7 +80,7 @@ import {
   executionCoordinatorForResolvedTools as executionCoordinatorForResolvedToolsImpl,
   finalizeResolvedToolSkillSurface as finalizeResolvedToolSkillSurfaceImpl,
   materializeToolResultAttachments as materializeToolResultAttachmentsImpl,
-  permanentToolRefsForResolvedTools,
+  routineSurfaceForResolvedTools,
   prepareProviderTool as prepareProviderToolImpl,
   providerBoundInputSchema as providerBoundInputSchemaImpl,
   resolveToolSurface,
@@ -123,7 +119,6 @@ import {
   parseToolSchemaBudgetRatio,
   partitionPendingDelivery,
   predictiveCompactionDecision as predictiveCompactionDecisionImpl,
-  providerInputProjection,
   providerToolResultToModelOutput as providerToolResultToModelOutputImpl,
   readStructuredOutputEnforcement,
   selectPromptFinalMessageFromNewest as selectPromptFinalMessageFromNewestImpl,
@@ -907,10 +902,6 @@ export namespace SessionLoop {
             bindReservedProviderTool(tools, structuredOutput.name, structuredOutput.owner, structuredOutput.tool)
           }
           const runtimeSystemMode = messagePromptProjection?.systemMode ?? runtimeContract?.systemMode
-          let cachedAssembledSystem: string[] | undefined
-          let cachedCapabilitySurface:
-            | { readonly permanentToolIDs: readonly string[]; readonly deferredToolIDs: readonly string[] }
-            | undefined
           let pendingSkillBaselineCommit: (() => void) | undefined
           let pendingMicroCompactionCommit: (() => void) | undefined
           let pendingRuntimeContextParts: Array<{
@@ -1087,26 +1078,7 @@ export namespace SessionLoop {
                 )
               }
               const messageProjectionSystem = messagePromptProjection?.system ?? []
-              const policyVisibleGrantIDs = visibleExecutionToolIDs({
-                toolIDs: harnessGrantedRefs(occurrenceGrants, "execute")
-                  .filter(
-                    (ref) =>
-                      (ref.kind === "tool" && ref.source === "platform" && ref.owner_ref === "tool-registry") ||
-                      ref.kind === "mcp_tool",
-                  )
-                  .map((ref) => ref.local_ref),
-                permission: CapabilityRules.merge(agent.permission, input.session.permission),
-                switches: toolSwitches,
-              })
-              const activeRuntimeProfile = Plugin.activeRuntimeProfile()
-              const permanentRefs =
-                permanentToolRefsForResolvedTools(tools) ??
-                routineToolRefs({
-                  harness: occurrenceGrants,
-                  visibleToolIDs: policyVisibleGrantIDs,
-                  model: input.model,
-                  runtimeProfile: activeRuntimeProfile,
-                })
+              const { permanentRefs, visibleToolIDs } = routineSurfaceForResolvedTools(tools)
               if (
                 skillSurface &&
                 sessionSkillSections &&
@@ -1122,7 +1094,7 @@ export namespace SessionLoop {
                         baselineEntries: sessionSkillSections.baselineEntries,
                       })
                 const midTurnToolNames = new Set<string>([
-                  ...policyVisibleGrantIDs,
+                  ...visibleToolIDs,
                   ...Object.keys(tools),
                   ...(structuredOutputTool ? ["StructuredOutput"] : []),
                 ])
@@ -1173,16 +1145,11 @@ export namespace SessionLoop {
                 resolveMidTurnSkillCatalogUpdate = undefined
               }
               const permanentToolIDs = permanentRefs.map((ref) => ref.local_ref)
-              const hasCapabilitySearch = permanentToolIDs.includes("capability_search")
-              const deferredToolNames = hasCapabilitySearch
-                ? deferredRoutineToolNames({
-                    harness: occurrenceGrants,
-                    visibleToolIDs: policyVisibleGrantIDs,
-                    permanentRefs,
-                    model: input.model,
-                    runtimeProfile: activeRuntimeProfile,
-                  })
-                : []
+              const deferredToolNames = deferredRoutineToolNames({
+                harness: occurrenceGrants,
+                visibleToolIDs,
+                permanentRefs,
+              })
               const capabilitySurface = {
                 permanentToolIDs,
                 deferredToolIDs: deferredToolNames,
@@ -1229,8 +1196,7 @@ export namespace SessionLoop {
               // micro-compaction so `systemTokens` includes the core provider/role
               // system prompt, capability guidance, and response language rather
               // than omitting 4k-10k+ tokens of static prefix overhead.
-              cachedCapabilitySurface = capabilitySurface
-              cachedAssembledSystem = await assembleRequestSystemPrompt({
+              const system = await assembleRequestSystemPrompt({
                 agentID,
                 agent,
                 model: input.model,
@@ -1248,43 +1214,23 @@ export namespace SessionLoop {
                 model: input.model,
                 config,
                 systemTokens:
-                  RequestBudget.estimateSystemPayload(cachedAssembledSystem).tokensEst +
+                  RequestBudget.estimateSystemPayload(system).tokensEst +
                   RequestBudget.estimateToolPayload(tools).tokensEst,
                 promptGeneration: assistantMessage.id,
                 deferCommit: true,
               })
               pendingMicroCompactionCommit = microCompacted.commit
 
-              const { system, systemLabels, modelMessages } = await providerInputProjection({
-                system: initialSystem,
-                systemLabels: initialSystemLabels,
-                dynamicContextText: "",
-                msgs: microCompacted.messages,
-                model: input.model,
-              })
               return {
                 system,
-                systemLabels,
-                modelMessages,
-                budgetSystem: [...cachedAssembledSystem],
+                systemLabels: initialSystemLabels,
+                diagnosticSystem: runtimeSystemMode === "complete" ? initialSystem : undefined,
+                modelMessages: await Message.toModelMessages(microCompacted.messages, input.model),
                 maxOutputTokens: ProviderTransform.maxOutputTokens(input.model),
               }
             },
-            async executeProviderStep({ system, systemLabels, modelMessages, tools: stepTools, toolChoice, beforeRequest }) {
+            async executeProviderStep({ system, systemLabels, diagnosticSystem, modelMessages, tools: stepTools, toolChoice, beforeRequest }) {
               await ensureTurnAdmitted()
-              const assembledSystem =
-                cachedAssembledSystem ??
-                (await assembleRequestSystemPrompt({
-                  agentID,
-                  agent,
-                  model: input.model,
-                  system,
-                  systemLabels,
-                  user: stepInput.lastUser,
-                  sessionID: stepInput.sessionID,
-                  runtimeSystemMode,
-                  capabilitySurface: cachedCapabilitySurface,
-                }))
               const disposition = await processor.process(
                 {
                   config: turnConfig.config,
@@ -1293,9 +1239,9 @@ export namespace SessionLoop {
                   agent,
                   abort: stepInput.abort,
                   sessionID: stepInput.sessionID,
-                  system: assembledSystem,
+                  system,
                   systemPrecomposed: true,
-                  diagnosticSystem: runtimeSystemMode === "complete" ? system : undefined,
+                  diagnosticSystem,
                   systemLabels,
                   messages: modelMessages,
                   tools: stepTools,
@@ -2559,7 +2505,6 @@ export namespace SessionLoop {
       executeCompactionControl({ ...input, ownerGeneration: Identifier.ascending("call") }),
     isSettledReplyToUserMessage,
     projectMemoryContext,
-    providerInputProjection,
     waitForUserMessage,
     beginStandby,
     resolveToolExecutionAuthority,

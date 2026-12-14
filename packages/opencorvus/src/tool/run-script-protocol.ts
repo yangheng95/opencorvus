@@ -1,15 +1,4 @@
-import {
-  MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES,
-  MANIFEST_PTC_TOOL_NAMES,
-  type ManifestPtcMutationOnlyToolName,
-  type ManifestPtcToolName,
-} from "./tool-manifest"
-
 export const MAX_RPC_CALLS = 100
-export const PTC_MUTATION_ONLY_TOOL_NAMES: readonly ManifestPtcMutationOnlyToolName[] =
-  MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES
-export const PTC_TOOL_NAMES: readonly ManifestPtcToolName[] = MANIFEST_PTC_TOOL_NAMES
-export type PtcToolName = ManifestPtcToolName
 
 export type PtcToolSource = "builtin" | "mcp" | "extension"
 

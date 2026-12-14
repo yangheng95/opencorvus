@@ -251,16 +251,10 @@ test("append-only projection preserves historical tool results verbatim at the 9
       const first = await resultPart(session.id, user.id, largeOutput)
       const msgs = await Session.messages({ sessionID: session.id })
 
-      const projected = await SessionLoop.TestHooks.providerInputProjection({
-        system: ["STATIC_SYSTEM"],
-        systemLabels: ["static"],
-        dynamicContextText: "",
-        msgs,
-        model,
-      })
+      const projected = await Message.toModelProjection(msgs, model)
 
       const budget = ContextBudget.predictiveLimit({ config: parsedConfig, model })!
-      const estimate = RequestBudget.estimate({ system: projected.system, messages: projected.modelMessages })
+      const estimate = RequestBudget.estimate({ system: ["STATIC_SYSTEM"], messages: projected.messages })
       expect(estimate.totalTokensEst).toBeGreaterThan(budget.limit)
       expect(
         SessionLoop.predictiveCompactionDecision({

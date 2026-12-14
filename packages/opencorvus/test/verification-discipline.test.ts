@@ -3,8 +3,9 @@ import { HelperAgentRegistry } from "../src/agent/helper-agent-registry"
 import { PrimaryAssistantRegistry } from "../src/agent/primary-assistant-registry"
 import { RuntimeTemplateRegistry } from "../src/agent/runtime-template-registry"
 import { withObservableWorkNarrative } from "../src/prompt/fragments/observable-work-narrative"
-import { VERIFICATION_DISCIPLINE } from "../src/prompt/fragments/verification-discipline"
+import { INTERACTIVE_VERIFICATION, VERIFICATION_DISCIPLINE } from "../src/prompt/fragments/verification-discipline"
 import { LLM } from "../src/session/llm"
+import SYSTEM from "../src/session/prompt/system.txt"
 
 describe("shared execution verification contract", () => {
   test.each(PrimaryAssistantRegistry.ids)(
@@ -16,13 +17,10 @@ describe("shared execution verification contract", () => {
         model: {} as never,
         system: ["Current task evidence"],
       })
-      expect(result).toEqual([
-        withObservableWorkNarrative(
-          ["Configured execution instructions\nProject additions\nCurrent task evidence", VERIFICATION_DISCIPLINE].join(
-            "\n\n",
-          ),
-        ),
-      ])
+      const role = "Configured execution instructions\nProject additions"
+      const entry = ["coding", "chat", "work"].includes(agentID) ? [SYSTEM, role].join("\n\n") : role
+      const policy = agentID === "coding" || agentID === "chat" ? INTERACTIVE_VERIFICATION : VERIFICATION_DISCIPLINE
+      expect(result).toEqual([withObservableWorkNarrative(entry + "\nCurrent task evidence\n\n" + policy)])
     },
   )
 

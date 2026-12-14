@@ -65,7 +65,7 @@ export const RUNTIME_PROFILES: Readonly<Record<BuiltinRuntimeProfileID, RuntimeP
   "cli-minimal": Object.freeze({
     id: "cli-minimal",
     description:
-      "Minimal single-agent CLI profile mounting AgentLoop, core file/shell tools, append-only SessionEventLog, plugins/hooks, and on-demand MCP/Skills without Studio background daemons.",
+      "Single-agent CLI with core file and shell tools, the session event log and hooks.",
     features: Object.freeze({
       agentLoop: true,
       coreTools: true,

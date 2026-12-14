@@ -10,37 +10,16 @@ import { Plugin } from "@/plugin"
 import { Instance } from "@/project/instance"
 import { ProviderSchema } from "@/provider/schema"
 import { NamedError } from "@opencorvus-ai/util/error"
-import { ApplyPatchTool } from "./apply_patch"
-import { ArtifactReadTool, ArtifactSearchTool } from "./artifact-catalog"
-import { CodeIntelTool } from "./code-intel"
-import { ExternalCodeSearchTool } from "./codesearch"
-import { ContinuousGoalTools } from "./continuous-goal"
-import { DelegateAgentTool } from "./delegate-agent"
 import { dispatchPostToolFailureHook } from "./dispatcher"
-import { EditTool } from "./edit"
-import { readOnlySurfaceToolsOf } from "./execution-surface"
-import { GlobTool } from "./glob"
-import { SearchCodeTool } from "./grep"
-import { ListTool } from "./ls"
-import { MemoryTool } from "./memory"
-import { ProcessTool } from "./process"
-import { ReadTool } from "./read"
-import { TodoTool } from "./todo"
+import { readOnlySurfaceToolsOf, type ReadOnlySurfaceBridgedTool } from "./execution-surface"
+import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
-import { WebFetchTool } from "./webfetch"
-import { WebSearchTool } from "./websearch"
-import { WorkArtifactInspectTool } from "./work-artifact"
-import { WriteTool } from "./write"
-import { BrowserObserveTool } from "@/browser-use/tools"
-import { ComputerDiscoverTool, ComputerObserveTool } from "@/computer-use/tools"
+import { getBuiltinToolManifest } from "./tool-manifest"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { safeStringify } from "@/util/log-safety"
 
 import {
   MAX_RPC_CALLS,
-  PTC_MUTATION_ONLY_TOOL_NAMES,
-  type PtcToolDescriptor,
-  type PtcToolName,
   type RpcResponse,
   type SandboxOutcome,
   type ScriptInput,
@@ -118,35 +97,6 @@ const RunScriptWorkerError = NamedError.create(
   }),
 )
 
-const GetContinuousGoalTool = ContinuousGoalTools.find((item) => item.id === "get_continuous_goal")!
-
-const PTC_ALLOWED_TOOLS = {
-  read: ReadTool,
-  glob: GlobTool,
-  search_code: SearchCodeTool,
-  list: ListTool,
-  code_intel: CodeIntelTool,
-  todo: TodoTool,
-  memory: MemoryTool,
-  webfetch: WebFetchTool,
-  websearch: WebSearchTool,
-  external_code_search: ExternalCodeSearchTool,
-  process: ProcessTool,
-  delegate_agent: DelegateAgentTool,
-  artifact_search: ArtifactSearchTool,
-  artifact_read: ArtifactReadTool,
-  work_artifact_inspect: WorkArtifactInspectTool,
-  get_continuous_goal: GetContinuousGoalTool,
-  browser_observe: BrowserObserveTool,
-  computer_discover: ComputerDiscoverTool,
-  computer_observe: ComputerObserveTool,
-  apply_patch: ApplyPatchTool,
-  edit: EditTool,
-  write: WriteTool,
-} as const satisfies Record<PtcToolName, Tool.Info>
-
-const PTC_MUTATION_ONLY_SET = new Set<string>(PTC_MUTATION_ONLY_TOOL_NAMES)
-
 const RunScriptParams = z.object({
   code: z
     .string()
@@ -166,23 +116,34 @@ const RunScriptParams = z.object({
   description: z.string().min(1).max(200).optional().describe("Short script summary"),
 })
 
-export function resolveAvailablePtcTools(
-  ctx: Tool.Context,
-  options?: { allowMutations?: boolean },
-): PtcToolDescriptor[] {
-  const allowMutations = options?.allowMutations === true
-  const descriptors: PtcToolDescriptor[] = []
+type ScriptBinding =
+  | { source: "builtin"; info: Tool.Info; writable: boolean; initialized?: ReturnType<Tool.Info["init"]> }
+  | ReadOnlySurfaceBridgedTool
+
+// Resolve the current registration once. The worker sees only names and
+// sources. The host invokes these same definitions for the entire script.
+async function scriptBindings(ctx: Tool.Context, allowMutations: boolean) {
+  const registry = new Map((await ToolRegistry.all()).map((entry) => [entry.id, entry]))
   const dynamic = readOnlySurfaceToolsOf(ctx.executionSurface)
+  const bindings = new Map<string, ScriptBinding>()
   for (const name of ctx.executionSurface.toolIDs) {
     if (CapabilityRules.evaluate(name, "*", ctx.executionSurface.permission).action === "deny") continue
-    if (Object.hasOwn(PTC_ALLOWED_TOOLS, name)) {
-      if (allowMutations || !PTC_MUTATION_ONLY_SET.has(name)) descriptors.push({ name, source: "builtin" })
-    } else {
-      const bridged = dynamic.get(name)
-      if (bridged) descriptors.push({ name, source: bridged.source })
+    const bridged = dynamic.get(name)
+    if (bridged) {
+      bindings.set(name, bridged)
+      continue
     }
+    const access = getBuiltinToolManifest(name)?.ptcAccess
+    const info = registry.get(name)
+    if (!info || !access || access === "none" || (access === "mutation_only" && !allowMutations)) continue
+    bindings.set(name, { source: "builtin", info, writable: allowMutations && access !== "readonly" })
   }
-  return descriptors
+  return bindings
+}
+
+function isScriptObservation(name: string, args: unknown) {
+  return isWorkspaceReadOnlyBuiltin(name, args) &&
+    (name !== "todo" || (args as { action?: unknown })?.action === "read")
 }
 
 interface BridgedInvocationOutcome {
@@ -193,22 +154,15 @@ interface BridgedInvocationOutcome {
   sources?: Message.SourcePayload[]
 }
 
-type InitializedPtcTool = Awaited<ReturnType<Tool.Info["init"]>>
-
 async function invokeBridgedTool(
-  descriptor: PtcToolDescriptor,
+  binding: ScriptBinding,
   rawArgs: unknown,
   ctx: Tool.Context,
   rpcIndex: number,
-  options?: { allowMutations?: boolean; initializedTools?: Map<PtcToolName, Promise<InitializedPtcTool>> },
 ): Promise<BridgedInvocationOutcome> {
-  const allowMutations = options?.allowMutations === true
-  const toolName = descriptor.name
   const bridgedCallID = `${ctx.callID ?? "ptc"}:ptc:${rpcIndex}`
-
-  if (descriptor.source !== "builtin") {
-    const dynamicReadOnly = readOnlySurfaceToolsOf(ctx.executionSurface).get(toolName)!
-    const result = await dynamicReadOnly.invoke(rawArgs, bridgedCallID, ctx.abort)
+  if (binding.source !== "builtin") {
+    const result = await binding.invoke(rawArgs, bridgedCallID, ctx.abort)
     return {
       title: result.title,
       output: result.output,
@@ -218,38 +172,18 @@ async function invokeBridgedTool(
     }
   }
 
-  if (!Object.hasOwn(PTC_ALLOWED_TOOLS, toolName)) {
-    throw new Error(`Tool '${toolName}' is not permitted inside run_script`)
-  }
-  const builtinName = toolName as keyof typeof PTC_ALLOWED_TOOLS
-  const isReadOnlyPtcAction = (candidateArgs: unknown) =>
-    isWorkspaceReadOnlyBuiltin(builtinName, candidateArgs) &&
-    (builtinName !== "todo" || (candidateArgs as { action?: unknown })?.action === "read")
-  const assertReadOnlyPtcAction = (candidateArgs: unknown) => {
-    if (!isReadOnlyPtcAction(candidateArgs)) {
-      throw new Error(
-        `Tool '${builtinName}' only permits read-only observation actions inside run_script unless allow_mutations: true is passed`,
-      )
+  const builtinName = binding.info.id
+  const assertAccess = (args: unknown) => {
+    if (!binding.writable && !isScriptObservation(builtinName, args)) {
+      throw new Error(`Tool '${builtinName}' only permits read-only observation actions inside run_script`)
     }
   }
-  const toolInfo = PTC_ALLOWED_TOOLS[builtinName]
-  const cache = options?.initializedTools
-  let initPromise = cache?.get(builtinName)
-  if (!initPromise) {
-    initPromise = toolInfo.init({ agentID: ctx.agent, resultConsumer: "script" })
-    if (cache) {
-      cache.set(builtinName, initPromise)
-      void initPromise.catch(() => {
-        if (cache.get(builtinName) === initPromise) cache.delete(builtinName)
-      })
-    }
-  }
-  const initialized = await initPromise
+  const initialized = await (binding.initialized ??= binding.info.init({ agentID: ctx.agent, resultConsumer: "script" }))
   // A script may use the same strict root union it sees in the model's tool definitions.
   const model = ctx.extra?.model
   const args = model ? ProviderSchema.materializeInput(model, initialized.parameters, rawArgs) : rawArgs
-  if (!allowMutations) assertReadOnlyPtcAction(args)
   const parsedArgs = initialized.parameters.parse(args)
+  assertAccess(parsedArgs)
   const beforeHookOutput = await Plugin.trigger(
     "tool.execute.before",
     { tool: builtinName, sessionID: ctx.sessionID, callID: bridgedCallID },
@@ -263,9 +197,7 @@ async function invokeBridgedTool(
   const effectiveArgs = isDeepStrictEqual(parsedArgs, beforeHookOutput.args)
     ? parsedArgs
     : initialized.parameters.parse(beforeHookOutput.args)
-  if (!allowMutations) {
-    assertReadOnlyPtcAction(effectiveArgs)
-  }
+  if (effectiveArgs !== parsedArgs) assertAccess(effectiveArgs)
   const bridgedCtx: Tool.Context = {
     ...ctx,
     callID: bridgedCallID,
@@ -306,16 +238,15 @@ async function invokeBridgedTool(
 export const RunScriptTool = Tool.define("run_script", {
   description: [
     "Run parallel/chained host tools in an isolated QuickJS WASM sandbox (no ambient fs/shell/env/network; call `tools.available()` for mounted `tools.<name>` bindings).",
-    "Read-only by default (`allow_mutations: true` enables `apply_patch`, `edit`, `write`, `todo`, `memory` under PermissionAuthority/Sandbox).",
+    "Read-only by default. Set allow_mutations: true for mounted file editors, todo and memory writes under the same permissions.",
     `Awaited calls return {title, output, metadata}; host attaches snapshot media/sources in order. Supports at most ${MAX_RPC_CALLS} total host-tool calls across all concurrent branches.`,
   ].join("\n"),
   parameters: RunScriptParams,
   async execute(params, ctx) {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     const allowMutations = params.allow_mutations === true
-    const availableTools = resolveAvailablePtcTools(ctx, { allowMutations })
-    const bindings = new Map(availableTools.map((descriptor) => [descriptor.name, descriptor]))
-    const initializedTools = new Map<PtcToolName, Promise<InitializedPtcTool>>()
+    const bindings = await scriptBindings(ctx, allowMutations)
+    const availableTools = Array.from(bindings, ([name, binding]) => ({ name, source: binding.source }))
     const logs = createBoundedLogBuffer()
     const stderrLogs = createBoundedLogBuffer()
     const pendingHostRpcs = new Set<Promise<void>>()
@@ -401,12 +332,9 @@ export const RunScriptTool = Tool.define("run_script", {
             const binding = bindings.get(message.tool)
             if (!binding) throw new Error(`Tool '${message.tool}' is denied by the current execution surface`)
             const args: unknown = JSON.parse(message.argsJson)
-            const serializeMutation =
-              allowMutations &&
-              (!isWorkspaceReadOnlyBuiltin(message.tool, args) ||
-                (message.tool === "todo" && (args as { action?: unknown })?.action !== "read"))
-            const runBridged = () =>
-              invokeBridgedTool(binding, args, rpcCtx, rpcIndex, { allowMutations, initializedTools })
+            const serializeMutation = binding.source === "builtin" && binding.writable &&
+              !isScriptObservation(message.tool, args)
+            const runBridged = () => invokeBridgedTool(binding, args, rpcCtx, rpcIndex)
             const result = serializeMutation
               ? await (() => {
                   const next = mutationRpcQueue.then(runBridged, runBridged)
@@ -422,7 +350,7 @@ export const RunScriptTool = Tool.define("run_script", {
             respond(true, serializePtcRpcResponse({ title, output, metadata }))
             // An Office or explicit file snapshot has provenance even when it
             // supplies no model media. Keep the whole producing call in order.
-            const snapshot = message.tool === ReadTool.id &&
+            const snapshot = message.tool === "read" &&
               (metadata.readType === "binary" || (Array.isArray(metadata.snapshots) && metadata.snapshots.length > 0))
             if (attachments?.length || snapshot) evidence[rpcIndex - 1] = { attachments, sources }
           } catch (error) {

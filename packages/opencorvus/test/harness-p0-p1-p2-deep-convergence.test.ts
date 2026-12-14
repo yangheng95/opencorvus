@@ -17,8 +17,6 @@ import { Instance } from "@/project/instance"
 import {
   AgentLoop,
   type PreparedTurnStep,
-  type TurnCycleHooks,
-  type TurnStepAdapter,
   type TurnStepTermination,
 } from "@/runtime/agent-loop"
 import { Sandbox } from "@/sandbox"
@@ -39,7 +37,6 @@ import { SystemPrompt } from "@/session/system"
 import { ApplyPatchTool } from "@/tool/apply_patch"
 import { BashTool } from "@/tool/bash"
 import { ReadTool } from "@/tool/read"
-import { PTC_MUTATION_ONLY_TOOL_NAMES, PTC_TOOL_NAMES } from "@/tool/run-script-protocol"
 import { createTurnToolSurfaceCache } from "@/tool/surface-resolver"
 import { Tool } from "@/tool/tool"
 import { GLOBAL_TOOL_IDS } from "@/tool/tool-id-catalog"
@@ -47,10 +44,8 @@ import {
   BUILTIN_TOOL_MANIFEST,
   MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS,
   MANIFEST_OBSERVATION_ONLY_BUILTINS,
-  MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES,
-  MANIFEST_PTC_TOOL_NAMES,
 } from "@/tool/tool-manifest"
-import { withPreparedRequest } from "./fixture/prepared-request-adapter"
+import { preparedCycle } from "./fixture/prepared-request-adapter"
 import { resolveTestCapabilityTools } from "./fixture/capability-occurrence"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
@@ -480,13 +475,10 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     expect(isWorkspaceSerializedBuiltin("edit", {})).toBe(true)
     expect(isWorkspaceSerializedBuiltin("glob", {})).toBe(false)
 
-    // Micro-compaction protected set and PTC sets derive directly from manifest.
     expect(MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS.has("skill")).toBe(true)
-    expect(MANIFEST_MICRO_COMPACTION_PROTECTED_BUILTINS.has("read")).toBe(false)
-    expect(Array.from(PTC_TOOL_NAMES).sort()).toEqual(Array.from(MANIFEST_PTC_TOOL_NAMES).sort())
-    expect(Array.from(PTC_MUTATION_ONLY_TOOL_NAMES).sort()).toEqual(
-      Array.from(MANIFEST_PTC_MUTATION_ONLY_TOOL_NAMES).sort(),
-    )
+    expect(BUILTIN_TOOL_MANIFEST.read.ptcAccess).toBe("readonly")
+    expect(BUILTIN_TOOL_MANIFEST.edit.ptcAccess).toBe("mutation_only")
+    expect(BUILTIN_TOOL_MANIFEST.memory.ptcAccess).toBe("dual")
   })
 
   test("P1-3: ApplyPatchTool unconditionally enforces FileTime.assert on update/delete and auto_format_on_write controls tool-write formatting", async () => {
@@ -597,7 +589,7 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
       ],
     }
 
-    const adapter: TurnStepAdapter & TurnCycleHooks<string> = withPreparedRequest({
+    const adapter = preparedCycle<string>([userMsg], {
       async resolveTurnConfig() {
         return {
           agentID: "coding",
@@ -640,7 +632,6 @@ describe("Harness P0/P1/P2 Deep Convergence Positive Contracts", () => {
     const cycleResult = await AgentLoop.runTurnCycle<string>({
       sessionID: "ses_p21",
       abort: new AbortController().signal,
-      loadMessages: async () => [userMsg],
       adapter,
     })
 

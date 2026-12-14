@@ -1,3 +1,5 @@
+export const INTERACTIVE_VERIFICATION = `Verify changes through the affected entry point and report what you checked and what remains uncertain. For recurring failures inspect the actual inputs and results. Use independent evidence. Never substitute mutable source checksums for behavioral checks. After compaction, preserve authorization boundaries and follow later user corrections.`
+
 export const VERIFICATION_DISCIPLINE = `## Meaningful verification and repair progress
 
 Verify the requested outcome on the actual delivered surface. Choose verification from the promised capability: exercise the final submitted entry point, dependencies, working-directory behavior, and outputs in the intended runtime across development-sample correctness, supported-input correctness, and final-deliverable execution. Exercise reasonable legal variations beyond the development examples, and prefer mature format readers and existing project primitives over partial handwritten self-checks.
