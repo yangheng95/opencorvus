@@ -14,6 +14,7 @@ import {
   type BrowserAction,
   type BrowserMode,
   type BrowserObserveParams,
+  type BrowserSelectorProbe,
   type BrowserSessionParams,
   type BrowserTextObservation,
   type BrowserWorkerCancel,
@@ -298,7 +299,7 @@ function invalidateSnapshot(tab: ManagedTab) {
 function observationLocator(tab: ManagedTab, params: BrowserObserveParams): Locator | undefined {
   const root = params.frame ? tab.page.frameLocator(params.frame) : tab.page
   const selector = params.scope_ref ? `aria-ref=${params.scope_ref}` : params.selector
-  if (selector) return root.locator(selector).first()
+  if (selector) return root.locator(selector)
   if (params.mode === "text") return root.locator("body")
   if (params.frame) return root.locator(":root")
   return undefined
@@ -1022,7 +1023,7 @@ async function handleSession(
   return { session_id: session.sessionId, closed: true }
 }
 
-async function readPageData(tab: ManagedTab, params: BrowserObserveParams) {
+async function readPageData(tab: ManagedTab, params: BrowserObserveParams, first?: Locator) {
   if (params.mode === "diagnostics") {
     return { diagnostics: tab.diagnostics, dialogs: tab.dialogs, downloads: tab.downloads }
   }
@@ -1042,11 +1043,11 @@ async function readPageData(tab: ManagedTab, params: BrowserObserveParams) {
     const probed = await probeWebMcpTools(tab.page)
     return { webmcp_available: probed.webmcpAvailable, tools: probed.tools }
   }
-  if (params.mode !== "text") throw new BrowserUseError("BROWSER_WORKER_ERROR", "Expected a page data observation.")
+  if (params.mode !== "text" || !first) throw new BrowserUseError("BROWSER_WORKER_ERROR", "Expected a text target.")
   // Resolve once in the selector's own world. evaluateAll forces the page
   // world, which cannot see refs issued by Playwright's accessibility tree.
   // A current observation must not wait for a future match under the tab lock.
-  const [target] = await observationLocator(tab, params)!.elementHandles()
+  const [target] = await first.elementHandles()
   if (!target) return { text_status: "target_missing" }
   try {
     return await target.evaluate((element: Element, attribute?: string): BrowserTextObservation => {
@@ -1072,18 +1073,31 @@ async function handleObserve(
 
   return tab.operations.run(async () => {
     signal.throwIfAborted()
+    const navigation = tab.navigation
+    const candidates = params.mode === "snapshot" || params.mode === "text" ? observationLocator(tab, params) : undefined
+    const target = candidates?.first()
+    // Report the selector before narrowing to its first match. Visibility is
+    // an immediate layout probe, independent of the subsequent tree or text.
+    const count = candidates && (params.selector || params.mode === "snapshot") ? await candidates.count() : undefined
+    let probe: BrowserSelectorProbe | undefined
+    if (params.selector && target && count !== undefined) {
+      probe = count === 0 ? { matches: 0 } : { matches: count, first_visible: await target.isVisible() }
+    }
+    signal.throwIfAborted()
+    assertCaptureStillCurrent(tab, navigation)
     const identity = () => ({
       session_id: session.sessionId,
       tab_id: tab.tabId,
       active: tab.tabId === session.activeTabId,
+      ...(probe ? { selector_probe: probe } : {}),
     })
-    const navigation = tab.navigation
-    const target = params.mode === "snapshot" ? observationLocator(tab, params) : undefined
     // A missing scoped target still has a real viewport. It cannot issue an
     // actionable snapshot or leave an earlier snapshot current for this tab.
-    if (params.mode !== "snapshot" || (target && await target.count() === 0)) {
+    if (params.mode !== "snapshot" || count === 0) {
       if (params.mode === "snapshot") invalidateSnapshot(tab)
-      const data = params.mode === "snapshot" ? { snapshot_status: "target_missing" } : await readPageData(tab, params)
+      const data = params.mode === "snapshot" ? { snapshot_status: "target_missing" }
+        : count === 0 ? { text_status: "target_missing" }
+        : await readPageData(tab, params, target)
       signal.throwIfAborted()
       const url = String(tab.page.url())
       const title = await tab.page.title().catch(() => "")
@@ -1091,8 +1105,6 @@ async function handleObserve(
       return { ...identity(), url, title, origin: safeOrigin(url), ...data, ...(screenshot ? { screenshot } : {}) }
     }
 
-    signal.throwIfAborted()
-    assertCaptureStillCurrent(tab, navigation)
     const snap = await captureAriaSnapshot(tab, signal, {
       depth: params.depth,
       boxes: params.boxes,

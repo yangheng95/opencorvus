@@ -122,6 +122,12 @@ export const BrowserObserveParamsSchema = z
   })
 export type BrowserObserveParams = z.infer<typeof BrowserObserveParamsSchema>
 
+export const BrowserSelectorProbeSchema = z.union([
+  z.object({ matches: z.literal(0) }).strict(),
+  z.object({ matches: z.number().int().positive(), first_visible: z.boolean() }).strict(),
+])
+export type BrowserSelectorProbe = z.infer<typeof BrowserSelectorProbeSchema>
+
 export const BrowserSnapshotObservationSchema = z.discriminatedUnion("snapshot_status", [
   z.object({
     snapshot_status: z.literal("captured"),

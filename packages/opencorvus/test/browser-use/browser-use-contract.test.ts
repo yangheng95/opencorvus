@@ -418,10 +418,14 @@ describe("Next-Gen Native Browser Use contract", () => {
       session_id: "bs_a", mode: "snapshot", frame: "#panel", selector,
     }), { config: {} })
     try {
-      host.result = { snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", aria: "table [ref=e7]" }
+      host.result = {
+        snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", aria: "table [ref=e7]",
+        selector_probe: { matches: 2, first_visible: true },
+      }
       const snapshot = await read("table")
       expect(JSON.parse(snapshot.output.split("\n\n")[0]!)).toMatchObject({
         snapshot_status: "captured", snapshot_id: "s1", snapshot_kind: "full", snapshot_scope: { root: "subtree" },
+        selector_probe: { matches: 2, first_visible: true },
       })
       expect(snapshot.output).toContain("table [ref=e7]")
       const frame = await service.observe("owner", BrowserObserveParamsSchema.parse({
@@ -434,11 +438,30 @@ describe("Next-Gen Native Browser Use contract", () => {
         session_id: "bs_a", scope_ref: "e7", depth: 3,
       }), { config: {} })
       expect(JSON.parse(region.output.split("\n\n")[0]!).snapshot_scope).toEqual({ root: "subtree", depth: 3 })
-      host.result = { snapshot_status: "target_missing" }
+      host.result = {
+        snapshot_status: "captured", snapshot_id: "s2", snapshot_kind: "full", aria: "",
+        selector_probe: { matches: 3, first_visible: false },
+      }
+      const hidden = await read("input")
+      expect(JSON.parse(hidden.output.split("\n\n")[0]!)).toMatchObject({
+        snapshot_status: "captured", snapshot_id: "s2", selector_probe: { matches: 3, first_visible: false },
+      })
+      host.result = { snapshot_status: "target_missing", selector_probe: { matches: 0 } }
       const missing = await read("aside")
-      expect(JSON.parse(missing.output)).toMatchObject({ tab_id: "first", snapshot_status: "target_missing" })
+      expect(JSON.parse(missing.output)).toMatchObject({
+        tab_id: "first", snapshot_status: "target_missing", selector_probe: { matches: 0 },
+      })
       expect(missing.metadata.browser).toMatchObject({ tabId: "first", snapshotStatus: "target_missing" })
-      host.result = { snapshot_status: "captured", aria: "fragment" }
+      const text = () => service.observe("owner", BrowserObserveParamsSchema.parse({
+        session_id: "bs_a", mode: "text", selector: "input", attribute: "title",
+      }), { config: {} })
+      host.result = { text_status: "attribute_missing", selector_probe: { matches: 3, first_visible: false } }
+      expect(JSON.parse((await text()).output)).toMatchObject({
+        text_status: "attribute_missing", selector_probe: { matches: 3, first_visible: false },
+      })
+      host.result = { text_status: "read", text: "Title", truncated: false, selector_probe: { matches: 3 } }
+      await expect(text()).rejects.toMatchObject({ code: "BROWSER_WORKER_ERROR" })
+      host.result = { snapshot_status: "captured", aria: "fragment", selector_probe: { matches: 1, first_visible: true } }
       await expect(read("table")).rejects.toMatchObject({
         code: "BROWSER_WORKER_ERROR", details: { session_id: "bs_a", tab_id: "first", mode: "snapshot" },
       })

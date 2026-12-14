@@ -9,6 +9,7 @@ import {
   BrowserActParamsSchema,
   BrowserEvalParamsSchema,
   BrowserObserveParamsSchema,
+  BrowserSelectorProbeSchema,
   BrowserSessionParamsSchema,
   BrowserSnapshotObservationSchema,
   BrowserTextObservationSchema,
@@ -251,7 +252,8 @@ export class BrowserUseService {
     const reading = params.mode === "text" ? BrowserTextObservationSchema.safeParse(raw)
       : params.mode === "snapshot" ? BrowserSnapshotObservationSchema.safeParse(raw)
       : undefined
-    if (reading && !reading.success) {
+    const probe = params.selector && reading ? BrowserSelectorProbeSchema.safeParse(raw.selector_probe) : undefined
+    if ((reading && !reading.success) || (probe && !probe.success)) {
       throw new BrowserUseError("BROWSER_WORKER_ERROR", `Invalid ${params.mode} observation receipt.`, {
         session_id: params.session_id, tab_id: raw.tab_id, mode: params.mode,
       })
@@ -283,6 +285,7 @@ export class BrowserUseService {
       session_id: raw.session_id,
       tab_id: raw.tab_id,
       ...(snapshot ? { snapshot_status: snapshot.snapshot_status } : {}),
+      ...(probe?.data ? { selector_probe: probe.data } : {}),
       ...(captured ? {
         snapshot_id: captured.snapshot_id,
         snapshot_kind: captured.snapshot_kind,
