@@ -21,6 +21,7 @@ import {
   type MaterializedUserMessage,
 } from "./prompt/parts"
 import type { PromptInput } from "./prompt/schema"
+import { SessionPromptOwner } from "./prompt/owner"
 import { SessionPromptState } from "./prompt/state"
 
 export interface AdmittedInboxBatch {
@@ -76,18 +77,25 @@ async function prepareInboxReopen(sessionID: string, entry: SessionInbox.Entry, 
 }
 
 /**
- * Materialize an already-claimed SessionInbox batch into canonical User Messages
- * and mark the claim `admitted` inside one SQLite immediate transaction.
- * If preparation, materialization, or cancellation fails before commit, the
- * claim is returned intact to the head of `next_turn`.
+ * Claim inputs and commit the canonical messages and admission under the same
+ * owner generation. Failure before commit returns the batch to next_turn.
  */
-export async function admitClaimedInboxBatch(input: {
+export async function claimAndAdmitSessionInbox(input: {
   session: Pick<Session.Info, "id" | "projectID" | "kind">
   resumeMissionFrom?: string
-  claim: SessionInbox.ActiveClaim
+  target: SessionInbox.Lane
+  ownerGeneration: string
   abort: AbortSignal
-}): Promise<AdmittedInboxBatch> {
-  const { session, claim, abort } = input
+}): Promise<AdmittedInboxBatch | undefined> {
+  const { session, abort } = input
+  if (abort.aborted) return undefined
+  const claimed = SessionInbox.claim({
+    sessionID: session.id,
+    target: input.target,
+    ownerGeneration: input.ownerGeneration,
+  })
+  if (!claimed) return undefined
+  const { claim } = claimed
   let committed = false
   try {
     abort.throwIfAborted()
@@ -110,6 +118,7 @@ export async function admitClaimedInboxBatch(input: {
 
     abort.throwIfAborted()
     const { persisted, viewAfter } = Database.immediateTransaction((db) => {
+      SessionPromptOwner.requireGenerationInTransaction(db, session.id, claim.ownerGeneration)
       if (session.kind === "mission" && !reopen && currentMissionExecutionClosureInTransaction(db, session.id)?.state !== "opened") {
         throw new Error(`Mission ${session.id} closed before inbox admission`)
       }
@@ -162,31 +171,9 @@ export async function admitClaimedInboxBatch(input: {
         sessionID: session.id,
         claimID: claim.claimID,
         reason: abort.aborted ? "aborted_before_admission" : "failed_before_admission",
-        activeExecution: !abort.aborted,
+        activeExecution: error instanceof SessionPromptOwner.GenerationLostError ? undefined : !abort.aborted,
       })
     }
     throw error
   }
-}
-
-export async function claimAndAdmitSessionInbox(input: {
-  session: Pick<Session.Info, "id" | "projectID" | "kind">
-  resumeMissionFrom?: string
-  target: SessionInbox.Lane
-  ownerGeneration: string
-  abort: AbortSignal
-}): Promise<AdmittedInboxBatch | undefined> {
-  if (input.abort.aborted) return undefined
-  const claimed = SessionInbox.claim({
-    sessionID: input.session.id,
-    target: input.target,
-    ownerGeneration: input.ownerGeneration,
-  })
-  if (!claimed) return undefined
-  return admitClaimedInboxBatch({
-    session: input.session,
-    resumeMissionFrom: input.resumeMissionFrom,
-    claim: claimed.claim,
-    abort: input.abort,
-  })
 }

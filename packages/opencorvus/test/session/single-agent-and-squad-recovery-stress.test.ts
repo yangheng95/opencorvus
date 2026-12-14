@@ -21,6 +21,7 @@ import { Session } from "@/session"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { createExecutionCancellationOrigin } from "@/session/prompt/cancellation"
+import { holdPromptOwner } from "../fixture/session-prompt-owner"
 import { SessionPromptOwner } from "@/session/prompt/owner"
 import { Database } from "@/storage/db"
 import { EngineService } from "@/task-api"
@@ -332,14 +333,16 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
           expect(compactionCalls).toBe(1)
 
           // Simulate dead-owner process crash right after claiming Turn 3 before admission commits.
-          const stranded = SessionInbox.claim({
-            sessionID: session.id,
-            target: "next_turn",
-            ownerGeneration: "dead-owner-generation-stress-901",
-          })
-          expect(stranded?.claim.items.map((item) => item.requestID)).toEqual(["stress-turn-3"])
-          expect(SessionInbox.view(session.id).nextTurn).toEqual([])
-
+          {
+            using owner = holdPromptOwner(session.id)
+            const stranded = SessionInbox.claim({
+              sessionID: session.id,
+              target: "next_turn",
+              ownerGeneration: owner.generation,
+            })
+            expect(stranded?.claim.items.map((item) => item.requestID)).toEqual(["stress-turn-3"])
+            expect(SessionInbox.view(session.id).nextTurn).toEqual([])
+          }
           expect(SessionInbox.recoverDeadOwnerClaim(session.id)).toBe(true)
           const recoveredView = SessionInbox.view(session.id)
           expect(recoveredView.parked).toBe(true)
@@ -574,7 +577,8 @@ describe("Single-agent and Expert Squad combined interruption recovery & context
             })
             return sseToolCall(reqID, target.modelID, "read_parallel_results", "read_agent_message", { sources }, {
               prefixText: "Synthesizing heavy parallel worker outputs before compaction. ".repeat(500),
-              usage: { prompt_tokens: 240_000, completion_tokens: 96, total_tokens: 240_096 },
+              // Cross the declared million-token model's compaction threshold.
+              usage: { prompt_tokens: 920_000, completion_tokens: 96, total_tokens: 920_096 },
             })
           }
 

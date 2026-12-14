@@ -24,6 +24,14 @@ export namespace SessionPromptOwner {
   type RecoveryFencePermit = { sessionID: string; messageID: string }
   const recoveryFencePermits = new WeakMap<(db: Database.TxOrDb) => void, RecoveryFencePermit>()
 
+  export class GenerationLostError extends Error {
+    override readonly name = "SessionPromptGenerationLostError"
+
+    constructor(readonly sessionID: string) {
+      super(`Session ${sessionID} is no longer held by this prompt generation`)
+    }
+  }
+
   export class RecoveryFenceError extends Error {
     override readonly name = "SessionPromptRecoveryFenceError"
 
@@ -118,6 +126,22 @@ export namespace SessionPromptOwner {
       left.owner_process_instance_id === right.owner_process_instance_id &&
       left.owner_occurrence_id === right.owner_occurrence_id
     )
+  }
+
+  function ownedByProcess(authority: Authority, owner: ReturnType<typeof currentRuntimeProcessOccurrence>) {
+    return (
+      authority.owner_pid === owner.pid &&
+      authority.owner_process_instance_id === owner.processInstanceID &&
+      authority.owner_occurrence_id === owner.occurrenceID
+    )
+  }
+
+  export function requireGenerationInTransaction(db: Database.TxOrDb, sessionID: string, generation: string) {
+    Database.requireActiveTransaction("SessionPromptOwner.requireGenerationInTransaction")
+    const authority = currentInTransaction(db, sessionID)
+    if (authority?.generation !== generation || !ownedByProcess(authority, currentRuntimeProcessOccurrence())) {
+      throw new GenerationLostError(sessionID)
+    }
   }
 
   function observeAuthority(authority: Authority) {
@@ -342,10 +366,7 @@ export namespace SessionPromptOwner {
       const priorObservation = (() => {
         const authority = current(input.sessionID)
         if (!authority) return undefined
-        const sameProcess =
-          authority.owner_pid === owner.pid &&
-          authority.owner_process_instance_id === owner.processInstanceID &&
-          authority.owner_occurrence_id === owner.occurrenceID
+        const sameProcess = ownedByProcess(authority, owner)
         return {
           authority,
           observation: sameProcess ? ("exact_live" as const) : observeAuthority(authority),
@@ -384,10 +405,7 @@ export namespace SessionPromptOwner {
         if (priorObservation?.observation === "dead_or_reused") {
           releaseDeadInTransaction(db, { observed: priorObservation })
         } else if (prior) {
-          const sameProcess =
-            prior.owner_pid === owner.pid &&
-            prior.owner_process_instance_id === owner.processInstanceID &&
-            prior.owner_occurrence_id === owner.occurrenceID
+          const sameProcess = ownedByProcess(prior, owner)
           const observed = priorObservation!.observation
           if (!sameProcess) {
             return { acquired: false as const, authority: prior, observation: observed }

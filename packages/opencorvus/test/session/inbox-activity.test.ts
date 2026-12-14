@@ -10,6 +10,10 @@ import { UserInputProvenance } from "@/memory/user-input-provenance"
 import { Session, SessionStatus } from "@/session"
 import { settleInboxOnLoopExit } from "@/session/conversation-turn-adapter"
 import { SessionInbox } from "@/session/inbox"
+import { claimAndAdmitSessionInbox } from "@/session/inbox-admission"
+import { SessionPromptOwner } from "@/session/prompt/owner"
+import { configurePermissionProject, startControlledStreamingProvider } from "../fixture/controlled-streaming-provider"
+import { holdPromptOwner } from "../fixture/session-prompt-owner"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionPromptState } from "@/session/prompt/state"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -32,7 +36,8 @@ test("queue replay reads the pending and claimed originals and restores the late
       const original = enqueue("claimed")
       const text = "  edited\nwith detail  "
       SessionInbox.edit({ sessionID, itemID: original.item.id, expectedText: "claimed", text })
-      const active = SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: "queue-owner" })!
+      using owner = holdPromptOwner(sessionID)
+      const active = SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: owner.generation })!
       const pending = enqueue("pending")
 
       const decoded: unknown[] = []
@@ -81,7 +86,8 @@ test("compound queue changes return the exact committed order and preserve origi
       const removed = SessionInbox.removePendingByRequestPrefix({ sessionID, requestPrefix: "background-" })
       expect(removed.removedCount).toBe(2)
       expect(removed.view).toEqual(SessionInbox.view(sessionID))
-      const taken = SessionInbox.claim({ sessionID, ownerGeneration: "compound-owner", target: "next_turn" })!
+      using owner = holdPromptOwner(sessionID)
+      const taken = SessionInbox.claim({ sessionID, ownerGeneration: owner.generation, target: "next_turn" })!
       expect(taken.claim.items.map((item) => item.id)).toEqual([first.item.id])
       const cleared = SessionInbox.clear({ sessionID })
       expect(cleared.removedCount).toBe(2)
@@ -91,6 +97,50 @@ test("compound queue changes return the exact committed order and preserve origi
       expect(restored).toEqual(SessionInbox.view(sessionID))
     },
   })
+})
+
+test("an owner change during preparation returns the original batch for the successor", async () => {
+  await using project = await memoryProject()
+  const provider = startControlledStreamingProvider()
+  const model = { providerID: "inbox-claim-test", modelID: "controlled-chat" }
+  try {
+    await configurePermissionProject(project.path, model, provider.apiURL)
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Transfer during admission" })
+        const sessionID = session.id
+        const enqueue = (text: string) => SessionInbox.enqueue({
+          sessionID, model, lane: "next_step", parts: [{ type: "text", text }],
+        }).item.id
+        const ids = [enqueue("first correction"), enqueue("second correction")]
+        using previous = holdPromptOwner(sessionID)
+        const inflight = claimAndAdmitSessionInbox({
+          session, target: "next_step", ownerGeneration: previous.generation, abort: new AbortController().signal,
+        })
+        expect(SessionInbox.state(sessionID).activeClaim?.items.map((item) => item.id)).toEqual(ids)
+        using successor = holdPromptOwner(sessionID)
+        await expect(inflight).rejects.toMatchObject({ name: "SessionPromptGenerationLostError", sessionID })
+        expect(() => SessionInbox.claim({ sessionID, target: "next_turn", ownerGeneration: previous.generation }))
+          .toThrow(SessionPromptOwner.GenerationLostError)
+        expect(SessionInbox.state(sessionID).nextTurn.map((item) => item.id)).toEqual(ids)
+
+        const admitted = []
+        for (const id of ids) {
+          const result = await claimAndAdmitSessionInbox({
+            session, target: "next_turn", ownerGeneration: successor.generation, abort: new AbortController().signal,
+          })
+          expect(result?.claim.items.map((item) => item.id)).toEqual([id])
+          admitted.push(result!.messages[0]!.info.id)
+        }
+        const messages = await Session.messages({ sessionID })
+        expect(messages.map((item) => item.info.id)).toEqual(admitted)
+        expect(messages.map((item) => item.info.role === "user" && item.info.extra?.sessionInboxItemID)).toEqual(ids)
+      },
+    })
+  } finally {
+    provider.server.stop(true)
+  }
 })
 
 test("a peer queue replacement becomes visible with its own revision at the next scheduling read", async () => {

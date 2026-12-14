@@ -8,6 +8,7 @@ import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { SessionInbox } from "@/session/inbox"
 import { SessionInboxRunner } from "@/session/inbox-runner"
 import { SessionLoop } from "@/session/loop"
+import { holdPromptOwner } from "../fixture/session-prompt-owner"
 import { SessionPrompt } from "@/session/prompt"
 import { SessionProcessor } from "@/session/processor"
 import { withPreparedProcessorStep } from "../fixture/prepared-stream"
@@ -135,15 +136,16 @@ describe("SessionInbox durable reducer and operations", () => {
           lane: "next_step",
           parts: [{ type: "text", text: "Mid-turn steer" }],
         })
-        const claimed = SessionInbox.claim({
-          sessionID: session.id,
-          target: "next_turn",
-          ownerGeneration: "gen-dead-owner",
-        })
-        expect(claimed?.claim.items).toMatchObject([{ id: steer.item.id, lane: "next_turn" }])
-        expect(claimed?.view.nextTurn.map((item) => item.id)).toEqual([second.item.id, first.item.id])
-
-        // Simulate process death before admission: dead-owner recovery restores claimed batch to head of next_turn!
+        {
+          using owner = holdPromptOwner(session.id)
+          const claimed = SessionInbox.claim({
+            sessionID: session.id,
+            target: "next_turn",
+            ownerGeneration: owner.generation,
+          })
+          expect(claimed?.claim.items).toMatchObject([{ id: steer.item.id, lane: "next_turn" }])
+          expect(claimed?.view.nextTurn.map((item) => item.id)).toEqual([second.item.id, first.item.id])
+        }
         expect(SessionInbox.recoverDeadOwnerClaim(session.id)).toBe(true)
         const restored = SessionInbox.view(session.id)
         expect(restored.parked).toBe(true)

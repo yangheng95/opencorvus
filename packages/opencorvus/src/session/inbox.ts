@@ -923,6 +923,7 @@ export namespace SessionInbox {
     ownerGeneration: string
   }): { claim: ActiveClaim; view: View } | undefined {
     const result = Database.immediateTransaction((db) => {
+      SessionPromptOwner.requireGenerationInTransaction(db, input.sessionID, input.ownerGeneration)
       const queue = readPositions(db, input.sessionID)
       if (queue.activeClaim) {
         if (queue.activeClaim.ownerGeneration !== input.ownerGeneration) return undefined

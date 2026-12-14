@@ -1778,7 +1778,7 @@ export namespace SessionLoop {
 
     const rejectCallbacks = (error: unknown) => {
       const current = state(directory)[sessionID]
-      if (!current) return
+      if (current?.abort.signal !== abort) return
       for (const callback of current.callbacks) callback.reject(error)
       current.callbacks = []
     }
@@ -1836,7 +1836,9 @@ export namespace SessionLoop {
                 const attachedTargets = new Set(attachedReplyTargets(sessionID, directory))
                 const { visible, deliver } = partitionPendingDelivery(durableMessages, attachedTargets, acceptedInputMessageIDs)
                 const msgs = visible
-                const ownerGeneration = state(directory)[sessionID]?.durableOwner.generation
+                const promptOwner = state(directory)[sessionID]
+                if (promptOwner?.abort.signal !== abort) throw new SessionPromptLoopFinishedError(sessionID)
+                const ownerGeneration = promptOwner.durableOwner.generation
                 activeOwnerGeneration = ownerGeneration
                 const pendingControls = SessionControl.pending(sessionID)
                 for (const control of pendingControls) {
@@ -2052,7 +2054,7 @@ export namespace SessionLoop {
                     }
                     return { kind: "continue" }
                   }
-                  if (!ownerGeneration || state(directory)[sessionID]?.abort.signal !== abort) {
+                  if (state(directory)[sessionID]?.abort.signal !== abort) {
                     throw new SessionPromptLoopFinishedError(sessionID)
                   }
                   const result = await executeCompactionControl({
