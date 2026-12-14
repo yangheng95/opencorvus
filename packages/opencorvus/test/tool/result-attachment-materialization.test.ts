@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import sharp from "sharp"
 import { tmpdir } from "../fixture/fixture"
+import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
+import { Session } from "../../src/session"
 import { AttachmentStore } from "../../src/storage/attachment-store"
 import {
   cloneToolInputForPersistence,
@@ -28,6 +30,41 @@ describe("tool result attachment materialization", () => {
         expect(await AttachmentStore.read(Instance.project.id, name)).toEqual(bytes)
       },
     })
+  })
+
+  test("a nonempty payload after an empty header is stored through its attachment reference", async () => {
+    await using tmp = await tmpdir({ git: true })
+    await Instance.provide({
+      directory: tmp.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant" })
+        const { id: messageID } = await Session.updateMessage({
+          id: Identifier.ascending("message"), sessionID, role: "user", author: "user", agent: "chat",
+          model: { providerID: "local", modelID: "attachment" }, time: { created: Date.now() },
+        })
+        const id = Identifier.ascending("part")
+        const prefix = "data:text/plain;base64, then "
+        const payload = "data:text/plain;base64,SGVsbG8="
+        const part = { type: "text" as const, id, sessionID, messageID, text: prefix + payload }
+        await expect(Session.updatePart(part)).rejects.toMatchObject({ name: "InlineBase64InPartError", partID: id })
+
+        const projectID = Instance.project.id
+        const { text } = await materializeToolResultInlineAttachments({ projectID, value: part })
+        await Session.updatePart({ ...part, text })
+        const stored = (await Session.messages({ sessionID }))[0]!.parts[0]!
+        expect(stored).toMatchObject({ id, text })
+        expect(text).toStartWith(prefix + `/attachment/${projectID}/`)
+        const name = AttachmentStore.nameFromUrl(text.slice(prefix.length))!.name
+        expect(await AttachmentStore.read(projectID, name)).toEqual(Buffer.from("Hello"))
+      },
+    })
+  })
+
+  test("a structured attachment requires a single complete data URL", async () => {
+    const url = "data:text/plain;base64, then data:text/plain;base64,SGVsbG8="
+    await expect(materializeToolResultInlineAttachments({
+      projectID: "project-source-text", value: { mime: "text/plain", url },
+    })).rejects.toThrow("Tool result attachment URL must be a single complete inline base64 data URL")
   })
 
   test("preserves ordinary source text that contains an empty data URL header", async () => {

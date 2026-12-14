@@ -79,7 +79,6 @@ import {
   createTurnToolSurfaceCache,
   executionCoordinatorForResolvedTools as executionCoordinatorForResolvedToolsImpl,
   finalizeResolvedToolSkillSurface as finalizeResolvedToolSkillSurfaceImpl,
-  materializeToolResultAttachments as materializeToolResultAttachmentsImpl,
   routineSurfaceForResolvedTools,
   prepareProviderTool as prepareProviderToolImpl,
   providerBoundInputSchema as providerBoundInputSchemaImpl,
@@ -469,7 +468,6 @@ export namespace SessionLoop {
   export const prepareProviderTool = prepareProviderToolImpl
   export const providerToolResultToModelOutput = providerToolResultToModelOutputImpl
   export const summarizeModelMessagePayloads = summarizeModelMessagePayloadsImpl
-  export const materializeToolResultAttachments = materializeToolResultAttachmentsImpl
   export const lastRequestTokenUsage = lastRequestTokenUsageImpl
   export const completedCompactionForSource = completedCompactionForSourceImpl
   export const hasCompletedCompactionForSource = hasCompletedCompactionForSourceImpl

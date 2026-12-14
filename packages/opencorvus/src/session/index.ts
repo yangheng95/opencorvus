@@ -65,7 +65,7 @@ import { CapabilityRules } from "@/capability/rules"
 import { iife } from "@/util/iife"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { timelineMessageOrderKey, timelinePartOrderKey } from "@/timeline/order"
-import { inlineBase64DataUrlMatch, inlineBase64DataUrlSnippet } from "@/util/inline-base64"
+import { findNextInlineBase64DataUrl, inlineBase64DataUrlSnippet } from "@/util/inline-base64"
 import { withKeyedLock } from "@/util/lock"
 import { SessionControl } from "./control"
 import { CompactionHandoff } from "./compaction-handoff"
@@ -2284,12 +2284,8 @@ export namespace Session {
     // Cheap regex on the serialized string is O(N) over the part payload,
     // dominated by the JSON.stringify cost the insert below would pay
     // anyway. Triggers before the row touches SQLite — keeps the DB clean.
-    const serialized = JSON.stringify(data)
-    const match = inlineBase64DataUrlMatch(serialized)
-    if (match) {
-      const snippet = inlineBase64DataUrlSnippet(serialized, match)
-      throw new InlineBase64InPartError(partID, snippet)
-    }
+    const span = findNextInlineBase64DataUrl(JSON.stringify(data))
+    if (span) throw new InlineBase64InPartError(partID, inlineBase64DataUrlSnippet(span))
   }
 
   export function assertPartHasNoInlineBase64(part: Message.Part): void {

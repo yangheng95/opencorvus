@@ -17,7 +17,7 @@ import {
 import { PromptInput } from "../src/session/prompt/schema"
 import { MessageTable, PartTable } from "../src/session/session.sql"
 import { Database } from "../src/storage/db"
-import { finalizeStandardToolResult, materializeToolResultAttachments } from "../src/tool/dispatcher"
+import { finalizeStandardToolResult } from "../src/tool/dispatcher"
 import { MemoryTool } from "../src/tool/memory"
 import { prepareProviderTool, providerBoundInputSchema } from "../src/tool/provider-tool"
 import { materializeToolResultInlineAttachments } from "../src/tool/result-attachment-materialization"
@@ -187,10 +187,6 @@ describe("Harness Round 16: Safe Tool Repair, ProviderTool True-LRU & SafeString
         expect(attachments[0]!.sessionID).toBe("ses_r16")
         expect(attachments[0]!.messageID).toBe("msg_r16")
         expect(attachments[0]!.url).toStartWith(`/attachment/${explicitProjectID}/`)
-
-        // Already-materialized attachments short-circuit cleanly.
-        const passthrough = await materializeToolResultAttachments(attachments, explicitProjectID)
-        expect(passthrough).toBe(attachments)
       },
     })
   })

@@ -16,3 +16,13 @@ test.each([
     replacements: [{ start: 7, end: 7 + payload.length, replacement: marker }],
   })
 })
+
+test("an empty header preserves the actual position of the next binary payload", () => {
+  const prefix = "data:text/plain;base64, then "
+  const payload = "data:text/plain;base64,SGVsbG8="
+  const binaryMarker = "inline_binary_omitted(kind=data_url offset=29 media=text/plain payload_chars=8)"
+  const replacements: Array<[number, number, string]> = []
+  const actual = redactInlinePayloads(prefix + payload, (...span) => replacements.push(span))
+  expect(replacements[0]).toEqual([prefix.length, prefix.length + payload.length, binaryMarker])
+  expect(actual).toBe(`inline_payload_omitted(kind=data_url offset=0 chars=23) then ${binaryMarker}`)
+})

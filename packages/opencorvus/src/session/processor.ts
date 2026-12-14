@@ -55,10 +55,7 @@ import {
   registerMcpAppToolLifecycleController,
   type McpAppToolLifecycleController,
 } from "@/interactive-artifact/mcp-app-lifecycle"
-import {
-  cloneToolInputForPersistence,
-  materializeToolResultInlineAttachments,
-} from "@/tool/result-attachment-materialization"
+import { cloneToolInputForPersistence } from "@/tool/result-attachment-materialization"
 import { Instance } from "@/project/instance"
 import { isSpeculativeStreamReadOnlyBuiltin, isWorkspaceReadOnlyBuiltin } from "@/permission/invocation"
 import { persistMessageSources } from "./source-persistence"

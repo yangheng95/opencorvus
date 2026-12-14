@@ -126,7 +126,6 @@ import { Log } from "@/util/log"
 import {
   dispatchPostToolFailureHook,
   finalizeStandardToolResult,
-  materializeToolResultAttachments as materializeToolResultAttachmentsImpl,
   runWithMcpAppFailureGuard,
   triggerToolBeforeHook,
 } from "./dispatcher"
@@ -140,8 +139,6 @@ import {
 export { prepareProviderTool, providerBoundInputSchema, ToolInputSchemaError, type ProviderToolSource }
 
 const log = Log.create({ service: "tool.surface-resolver" })
-
-export const materializeToolResultAttachments = materializeToolResultAttachmentsImpl
 
 interface ResolvedToolSurfaceState {
   coordinator: ToolTurnExecutionCoordinator

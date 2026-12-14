@@ -1,5 +1,5 @@
 import { AttachmentStore } from "@/storage/attachment-store"
-import { findNextInlineBase64DataUrl, inlineBase64DataUrlMatch } from "@/util/inline-base64"
+import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { decodeDataUrlBase64Bytes } from "@/session/text-mime"
 export { redactToolDiagnosticValue } from "./diagnostic-value"
 
@@ -75,9 +75,11 @@ async function materializeValue(value: unknown, context: MaterializationContext)
       typeof record.mime === "string"
     ) {
       const declaredMime = record.mime.toLowerCase()
-      const match = inlineBase64DataUrlMatch(record.url)
-      const encodedMime = match?.[0].slice("data:".length).split(";", 1)[0]?.toLowerCase()
-      if (!match || !encodedMime || encodedMime !== declaredMime) {
+      const span = findNextInlineBase64DataUrl(record.url)
+      if (span?.start !== 0 || span.end !== record.url.length) {
+        throw new Error("Tool result attachment URL must be a single complete inline base64 data URL")
+      }
+      if (!span.mime || span.mime.toLowerCase() !== declaredMime) {
         throw new Error(
           `Tool result attachment MIME ${record.mime} does not match its inline data URL media type`,
         )

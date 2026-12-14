@@ -130,3 +130,10 @@
 - 已核对 02-data、security-permission、权限决策与恢复历史，检索 durableExecutionResult、resultFromDurable、completeExecution、authorizeAndExecute、PermissionExecutionResultTable 及回执、工具完成与恢复测试。聊天、Task、Mission 的直接和投影调用、脚本与外部协议均经权限层。即时策略放行且无需结果账本的路径不涉及该写入。需持久结果的新执行、远程任务恢复都汇入同一写入点。权限回放、会话中断恢复、完整性检查已共用解码。以精确 Project、会话与调用划分，在成功事务前检查实际序列化后读回的载荷，复用既有解码，移除无效检查。保留原始运行时对象以及真实 undefined 和 null 的不同语义。不可持久化属于已开始执行后的存储失败，必须保留原始启动证据和所有者，继续由既有租约、重启与重试流程判定结果未知，禁止重新执行。无新增数据库格式、权限策略、界面或发布改动。
 - 验收含原有大整数序列化失败、被省略的载荷、可读值、进程所有者、并发与多项目、恢复和账本检查器。另查到 dispatcher 内一个旧附件函数仅由测试和两处再导出引用，当前生产统一用 materializeToolResultInlineAttachments，下一轮单独核实后做减法。
 - 第十二轮 a287ec3ca 已推送。第十三轮原脚本重跑，正常三份值对应 undefined、json null、普通对象，被省略的载荷抛出 TypeError，三个最近事件按顺序为 requested、allowed_once、execution_started，真实 validateCurrentPermissionLedger 通过。权限两种模式、账本、工具回执与中断恢复、快速策略路径 5 文件共 50 项通过，覆盖多项目与同一协议任务的恢复。后端类型、文档及架构索引检查通过。未扫描或修改用户库。
+
+## 第十四轮 Recall 与计划：统一附件识别与写入
+
+- 持续执行原始目标。真实隔离会话的 Session.updatePart 单独接收 Hello 的非空内联 Base64（二进制转文本编码）数据时报 InlineBase64InPartError，前面加上空的 `data:text/plain;base64,` 和分隔文字后却把 60 个字符原样写入，读回仍有完整字节串。同一文本走 finalizeStandardToolResult 则得到正确的附件引用。诊断层将后者降为普通数据链接，丢失了媒体类型与载荷长度。
+- 全仓核对 02-data、附件来源与单遍物化记录、findNextInlineBase64DataUrl、inlineBase64DataUrlMatch、片段标记和写入、MCP、工具及恢复调用。普通字符串写入附件库的扫描会跳过空头部，存储校验、钩子后检查、附件媒体核对与诊断层则各自依赖只看第一个头部的匹配，另有正则再次计算负载长度。准备统一使用现有非空区间，将媒体、位置和长度直接来自该区间，保持诊断替换回调的当前位置，普通文本允许空头部，结构化附件要求单一完整地址。保留 MCP 文本独立的附件列表、阈值和顺序规则。所有写入入口在同一层核验，恢复沿用现有物化边界。不改数据库和外部协议。
+- 全仓 materializeToolResultAttachments 只在 dispatcher 定义，surface-resolver 和 SessionLoop 再导出，仅测试重新处理已落库附件。它单独解码且只看第一层附件，生产实际走 materializeToolResultInlineAttachments。删除旧函数、再导出、无调用的导入和仅测试旧函数的断言，保留实际项目和字节读回检查。验收通过真实 Session 写入错误、处理前后正文、附件库内容、插件与诊断、工具恢复测试及类型和文档检查。
+- 重跑同一隔离会话，混合内容和单独的 Hello 载荷均得到 InlineBase64InPartError，位置分别为 52、23，媒体类型为 text/plain，载荷长度均为 8。空头部原样存储，工具物化后再写入的文本保留前缀，取出项目引用读回 Hello 原字节，结构化拼接地址得到明确错误。诊断回调区间、临时项目附件写入、并发与跨项目、工具恢复 25 项，另有分派与 MCP 各 1 项，共 27 项通过。类型、文档和架构索引通过。7 个生产文件删除 90 行、新增 18 行，保留一个扫描入口。第十三轮 917e7c494 已推送。

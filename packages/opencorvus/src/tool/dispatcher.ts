@@ -1,13 +1,11 @@
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
 import { Plugin } from "@/plugin"
-import { AttachmentStore } from "@/storage/attachment-store"
-import { decodeDataUrlBase64Bytes } from "@/session/text-mime"
 import { isExecutionCancellationError } from "@/session/prompt/cancellation"
 import { assertToolResultControlPreserved, toolResultControl } from "@/session/tool-result-control"
 import type { McpAppToolLifecycleController } from "@/interactive-artifact/mcp-app-lifecycle"
 import { materializeToolResultInlineAttachments } from "@/tool/result-attachment-materialization"
-import { inlineBase64DataUrlMatch } from "@/util/inline-base64"
+import { findNextInlineBase64DataUrl } from "@/util/inline-base64"
 import { Log } from "@/util/log"
 
 const log = Log.create({ service: "tool.dispatcher" })
@@ -23,7 +21,7 @@ const NON_ENRICHABLE_TOOL_ERROR_NAMES = new Set([
 ])
 
 function containsInlineBase64DataUrl(value: unknown, seen = new WeakSet<object>()): boolean {
-  if (typeof value === "string") return Boolean(inlineBase64DataUrlMatch(value))
+  if (typeof value === "string") return Boolean(findNextInlineBase64DataUrl(value))
   if (!value || typeof value !== "object") return false
   if (seen.has(value)) return false
   seen.add(value)
@@ -124,47 +122,6 @@ export async function dispatchPostToolFailureHook(input: {
     return wrapped
   }
   return new Error(enrichedMessage, { cause: input.error })
-}
-
-export async function materializeToolResultAttachments(
-  attachments: unknown,
-  projectID?: string,
-): Promise<unknown> {
-  if (!Array.isArray(attachments) || attachments.length === 0) return attachments
-  const hasInlineDataUrl = attachments.some(
-    (attachment) =>
-      Boolean(attachment) &&
-      typeof attachment === "object" &&
-      !Array.isArray(attachment) &&
-      typeof (attachment as Record<string, unknown>).url === "string" &&
-      typeof (attachment as Record<string, unknown>).mime === "string" &&
-      ((attachment as Record<string, unknown>).url as string).startsWith("data:"),
-  )
-  if (!hasInlineDataUrl) return attachments
-  const resolvedProjectID = projectID ?? Instance.project.id
-  return Promise.all(
-    attachments.map(async (attachment: unknown) => {
-      if (!attachment || typeof attachment !== "object" || Array.isArray(attachment)) return attachment
-      const file = attachment as Record<string, unknown>
-      if (typeof file.url !== "string" || typeof file.mime !== "string") return attachment
-      if (!file.url.startsWith("data:")) return attachment
-      const bytes = decodeDataUrlBase64Bytes(
-        file.url,
-        `ToolDispatcher.materializeToolResultAttachments ${typeof file.filename === "string" ? file.filename : file.mime}`,
-      )
-      const ref = await AttachmentStore.write(
-        resolvedProjectID,
-        bytes,
-        file.mime,
-        typeof file.filename === "string" ? file.filename : undefined,
-      )
-      return {
-        ...file,
-        url: ref.url,
-        mime: ref.mime,
-      }
-    }),
-  )
 }
 
 export function stampSessionToolParts<T>(

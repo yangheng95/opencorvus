@@ -1,5 +1,3 @@
-const INLINE_BASE64_DATA_URL_RE =
-  /data:(?:[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?(?:;[a-z0-9!#$&^_.+-]+=[a-z0-9!#$&^_.+%:/-]+)*;base64,/i
 const INLINE_BASE64_DATA_URL_GLOBAL_RE =
   /data:(?:[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?(?:;[a-z0-9!#$&^_.+-]+=[a-z0-9!#$&^_.+%:/-]+)*;base64,/gi
 const INLINE_DATA_URL_RE =
@@ -54,20 +52,13 @@ export function findNextInlineBase64DataUrl(text: string, fromIndex = 0): Inline
   }
 }
 
-export function inlineBase64DataUrlMatch(text: string): RegExpExecArray | null {
-  const match = INLINE_BASE64_DATA_URL_RE.exec(text)
-  if (!match) return null
-  return scanBase64PayloadEnd(text, match.index + match[0].length) > match.index + match[0].length ? match : null
-}
-
 export function inlineDataUrlMatch(text: string): RegExpExecArray | null {
   return INLINE_DATA_URL_RE.exec(text)
 }
 
-export function inlineBase64DataUrlSnippet(text: string, match: RegExpExecArray): string {
-  const payload = inlineBase64PayloadAfterHeader(text, match)
-  const media = match[0].slice("data:".length).split(";", 1)[0] || "implicit"
-  return `inline_binary_omitted(kind=data_url offset=${match.index} media=${media} payload_chars=${payload.length})`
+export function inlineBase64DataUrlSnippet(span: InlineBase64DataUrlSpan): string {
+  const length = span.end - span.start - span.header.length
+  return `inline_binary_omitted(kind=data_url offset=${span.start} media=${span.mime || "implicit"} payload_chars=${length})`
 }
 
 export type InlineRawBase64PayloadMatch = {
@@ -113,11 +104,9 @@ export function redactInlinePayloads(
     redacted = redacted.slice(0, start) + replacement + redacted.slice(end)
   }
   for (;;) {
-    const match = inlineBase64DataUrlMatch(redacted)
-    if (!match) break
-    const payload = inlineBase64PayloadAfterHeader(redacted, match)
-    const end = match.index + match[0].length + payload.length
-    replace(match.index, end, inlineBase64DataUrlSnippet(redacted, match))
+    const span = findNextInlineBase64DataUrl(redacted)
+    if (!span) break
+    replace(span.start, span.end, inlineBase64DataUrlSnippet(span))
   }
   for (;;) {
     const match = inlineDataUrlMatch(redacted)
@@ -154,14 +143,6 @@ function decodeStrictBase64Token(token: string): Buffer | undefined {
   const reencoded = decoded.toString("base64").replace(/=+$/, "")
   if (reencoded !== withoutPadding) return undefined
   return decoded
-}
-
-function inlineBase64PayloadAfterHeader(text: string, match: RegExpExecArray): string {
-  return (
-    text
-      .slice(match.index + match[0].length)
-      .match(/^[A-Za-z0-9+/_-]*={0,2}/)?.[0] ?? ""
-  )
 }
 
 function hasBase64LexicalSignal(token: string): boolean {
