@@ -11,6 +11,7 @@ import { permissionAttemptIdentity, permissionRequestIdentity, readPermissionReq
 import { PermissionLedgerTable, PermissionExecutionResultTable } from "@/permission/permission.sql"
 import { ApplicationSchema } from "@/storage/schema"
 import { DATABASE_MIGRATIONS } from "@/storage/migrations"
+import { SCHEMA_DDL } from "@/storage/ddl"
 import { DATABASE_APPLICATION_ID, migrateSchema, schemaVersion } from "@/storage/schema-migration"
 import { Database, DatabaseUnavailableError } from "@/storage/db"
 import { createTestDatabase, editTestDatabase, resetDatabase } from "./fixture/db"
@@ -55,7 +56,7 @@ function migrate(value: ReturnType<typeof fixture>) {
     sqlite: value.sqlite,
     databasePath: value.databasePath,
     migrations: DATABASE_MIGRATIONS,
-    currentDDL: current.ddl!,
+    currentDDL: SCHEMA_DDL,
     applicationId: DATABASE_APPLICATION_ID,
     validate: () => validateCurrentPermissionLedger(value.db),
   })

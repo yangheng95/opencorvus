@@ -9,7 +9,6 @@ import {
 } from "../../src/engine/artifact-catalog-metadata"
 import { engineArtifactCatalogLabelIndex } from "../../src/engine/artifact-catalog-constants"
 import { readSchemaObjectShape } from "../../src/storage/schema-contract"
-import { DATABASE_MIGRATIONS } from "../../src/storage/migrations"
 import { createTestDatabase, editTestDatabase } from "../fixture/db"
 import { canonicalTaskCreationContract, taskCreationContractFingerprint } from "../../src/engine/task-creation-contract"
 import { Identifier } from "../../src/id/id"
@@ -410,7 +409,7 @@ test("reopens a freshly reset database with the exact current schema", async () 
     const sqlite = new BunDatabase(Database.Path(), { readonly: true })
     const reference = new BunDatabase(":memory:")
     try {
-      reference.exec(DATABASE_MIGRATIONS.at(-1)!.ddl!)
+      reference.exec(SCHEMA_DDL)
       expect([...readSchemaObjectShape(sqlite)]).toEqual([...readSchemaObjectShape(reference)])
     } finally {
       reference.close(true)

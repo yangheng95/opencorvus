@@ -4,6 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import {
   migrateSchema,
+  validateMigrationRegistry,
   schemaVersion,
   SchemaMigrationError,
   type SchemaMigration,
@@ -106,15 +107,8 @@ test("an invalid preparation boundary returns the explicit registry contract", (
   })
 })
 
-test("the immutable migration target constructs the current application schema", () => {
-  using value = fixture(SCHEMA_DDL)
-  const reference = new SQLite(":memory:")
-  try {
-    reference.exec(DATABASE_MIGRATIONS.at(-1)!.ddl!)
-    expect([...readSchemaObjectShape(reference)]).toEqual([...readSchemaObjectShape(value.sqlite)])
-  } finally {
-    reference.close(true)
-  }
+test("the application migration chain constructs the current schema", () => {
+  expect(validateMigrationRegistry(DATABASE_MIGRATIONS, SCHEMA_DDL)).toBe(DATABASE_MIGRATIONS.at(-1)!.version)
 })
 
 test("incremental sql-only revisions advance schema cleanly without duplicating full baseline DDL", () => {

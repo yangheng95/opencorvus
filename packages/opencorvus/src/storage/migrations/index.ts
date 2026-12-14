@@ -1,4 +1,4 @@
-import { SCHEMA_DDL } from "../ddl"
+import { MESSAGE_ACTIVATION_INDEX_DDL, OCV2_BASELINE_DDL } from "../ddl"
 import type { SchemaMigration } from "../schema-migration"
 
 /**
@@ -8,5 +8,6 @@ import type { SchemaMigration } from "../schema-migration"
  * Future evolutions from OCV2 v1 onward append lightweight incremental `sql` revisions here.
  */
 export const DATABASE_MIGRATIONS: readonly SchemaMigration[] = [
-  { version: 1, name: "Clean OCV2 SQLite baseline", ddl: SCHEMA_DDL },
+  { version: 1, name: "Clean OCV2 SQLite baseline", ddl: OCV2_BASELINE_DDL },
+  { version: 2, name: "Index task activation messages", sql: MESSAGE_ACTIVATION_INDEX_DDL },
 ]

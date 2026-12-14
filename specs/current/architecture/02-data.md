@@ -103,8 +103,9 @@ PASSIVE的busy/部分进度在下次周期继续；非暂态回写错误进入�
 
 ## 数据库基线纪元（`OCV2`）、轻量增量迁移与可重建派生索引
 
-- **干净基线纪元 `OCV2`**：自当前基线起，数据库以 SQLite 原生头部 `PRAGMA application_id = 0x4F435632`（`"OCV2"`）与 `PRAGMA user_version = 1` 标识；唯一注册表位于 `src/storage/migrations/index.ts`，版本 1 直接复用唯一权威 `SCHEMA_DDL`（零全量 SQL 快照拷贝），历史 v1..v21 迁移快照已全部退役。后续结构演进通过 `SchemaMigration.sql` 轻量增量 SQL（或可选声明式 `ddl` 表重建）追加连续版本；`check:database-migrations` 在内存 SQLite 中从基线版本 1 按序重放全部增量版本，并与直接执行当前 `SCHEMA_DDL` 的对象形状逐项比对，不依赖可变源码摘要。
-- **旧库零丢数据自动归档与原地重建**：当打开 `PRAGMA application_id = 0` 且存在旧表或 `user_version > 0` 的历史数据库（v0..v21）时，`migrateSchema` 在 `PRAGMA main.locking_mode = EXCLUSIVE` + `BEGIN IMMEDIATE` 独占事务内先将完整含 WAL 快照原子写入同目录 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`（rollback 头格式，独立可读），随后于同一事务内原地清表并按当前 `SCHEMA_DDL` 初始化 `OCV2` 版本 1，日志记为 `action: "rebuilt"`（附 `legacyVersion` 与 `backupPath`）；多进程并发开启同一旧库时后入者自动收敛至已完成重建的新库。`OCV2` 纪元内的既有库仍严格受 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_VERSION_AHEAD`、`SCHEMA_MIGRATION_REQUIRED` 与 WAL 独占 `migration-backups/` 自动备份保护。
+- **干净基线纪元 `OCV2`**：自当前基线起，数据库以 SQLite 原生头部 `PRAGMA application_id = 0x4F435632`（`"OCV2"`）标识纪元，`PRAGMA user_version` 标识纪元内的版本。唯一注册表位于 `src/storage/migrations/index.ts`，版本 1 的 `OCV2_BASELINE_DDL` 保留原始建库结构，历史 v1..v21 迁移快照已全部退役。后续结构演进通过 `SchemaMigration.sql` 轻量增量 SQL（或可选声明式 `ddl` 表重建）追加连续版本；`check:database-migrations` 在内存 SQLite 中从基线版本 1 按序重放全部增量版本，并与直接执行当前 `SCHEMA_DDL` 的对象形状逐项比对，不依赖可变源码摘要。
+- **OCV2 第 2 版**为消息增加部分表达式索引 `message_activation_idx`，只索引 `json_extract(data, '$.activationID') IS NOT NULL` 的记录。新库的 `SCHEMA_DDL` 与第 1 版升级共用建索引语句。任务恢复按执行编号跨会话核对全部候选，保留冲突事实、原顺序及项目归属校验。首次升级在现有独占备份事务内扫描消息建索引，原表与行号保持不变。
+- **旧库零丢数据自动归档与原地重建**：当打开 `PRAGMA application_id = 0` 且存在旧表或 `user_version > 0` 的历史数据库（v0..v21）时，`migrateSchema` 在 `PRAGMA main.locking_mode = EXCLUSIVE` + `BEGIN IMMEDIATE` 独占事务内先将完整含 WAL 快照原子写入同目录 `legacy-backups/<name>.legacy-v<from>.<ts>.<uuid>.sqlite`（rollback 头格式，独立可读），随后于同一事务内原地清表并按当前 `SCHEMA_DDL` 初始化 `OCV2` 当前版本，日志记为 `action: "rebuilt"`（附 `legacyVersion` 与 `backupPath`）；多进程并发开启同一旧库时后入者自动收敛至已完成重建的新库。`OCV2` 纪元内的既有库仍严格受 `SCHEMA_BASELINE_REQUIRED`、`SCHEMA_VERSION_AHEAD`、`SCHEMA_MIGRATION_REQUIRED` 与 WAL 独占 `migration-backups/` 自动备份保护。
 - **声明式可重建派生索引注册表（`src/storage/derived-index.ts`）**：`database_derived_index` 表记录每个派生索引（当前包含 `memory_fts` 与 `conversation_user_fts` 及其删除触发器）的 `definition_version`。开库时在 `migrateSchema` 事务内执行 `reconcileDerivedIndexesInTransaction`：版本一致时 O(1) 跳过；版本变化或缺失时自动丢弃并按当前声明重建该派生索引，再从权威事实表确定性回填（同时暴露 `Database.rebuildDerivedIndexes()` 支持显式重建）。未来调整 FTS5 分词器、列投影或过滤规则无需任何数据库迁移版本升级。
 
 ### Append-Only `session_event` 事件日志与事件驱动待机唤醒
@@ -149,6 +150,8 @@ SQLite 到同目录 `migration-backups` 或 `legacy-backups`，包含 WAL 中的
 最后已提交状态，再次开库重试。所有保护路径恢复原 foreign_keys 和 NORMAL locking mode，
 并通过真实 finalized main 访问确认物理解锁后才暴露业务连接；提交后的解锁失败保留已提交
 版本与原备份，不伪称回滚。升级不会自动 reset、执行 Task 或合成历史消息。
+
+> 本文下方沿用的版本 2 至 21 编号指引入 `OCV2` 前的历史变更。当前纪元的第 2 版仅增加执行编号索引，实际升级顺序以 `src/storage/migrations/index.ts` 为准。
 
 版本2用同一权限图校验器验证原请求、决定、源 grant、执行与结果完整性，再追加
 `grant_decision_indexed` 审计行，为历史无 slot 的 grant_used 建立唯一决定定位。

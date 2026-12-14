@@ -21,10 +21,12 @@ import {
 import { queryAllFinalized } from "@/storage/sqlite-statement"
 import { createTestDatabase, editTestDatabase, resetDatabase } from "../fixture/db"
 
+const currentVersion = DATABASE_MIGRATIONS.at(-1)!.version
+
 afterEach(resetDatabase)
 
 describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrations, and rebuildable derived FTS5 indexes", () => {
-  test("archives a WAL-backed pre-OCV2 legacy v21 database into legacy-backups and cleanly rebuilds OCV2 v1 in-place", async () => {
+  test("archives a WAL-backed pre-OCV2 legacy v21 database into legacy-backups and cleanly rebuilds current OCV2 in-place", async () => {
     await resetDatabase()
     const dbPath = Database.Path()
     fs.mkdirSync(path.dirname(dbPath), { recursive: true })
@@ -48,11 +50,11 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
       legacy.close(true)
     }
 
-    // Production open automatically archives legacy DB and rebuilds clean OCV2 v1 in-place:
+    // Production open automatically archives legacy DB and rebuilds current OCV2 in-place:
     const newIdentity = Database.Identity()
-    expect(newIdentity).not.toBe(oldIdentity)
+    expect(Database.allFinalized("SELECT instance_id FROM database_authority WHERE key='primary'")).toEqual([{ instance_id: newIdentity }])
     expect(Database.allFinalized("PRAGMA application_id")).toEqual([{ application_id: DATABASE_APPLICATION_ID }])
-    expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: 1 }])
+    expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: currentVersion }])
 
     // Verify all registered derived FTS5 indexes were initialized with current definition versions:
     const indexState = Database.allFinalized<{ name: string; definition_version: string }>(
@@ -86,6 +88,65 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     // Reopening the rebuilt OCV2 DB preserves its new identity and validates cleanly:
     Database.close()
     expect(Database.Identity()).toBe(newIdentity)
+  })
+
+  test("the production opener upgrades v1 with indexed activation lookup and preserves original messages and identity", async () => {
+    await resetDatabase()
+    const dbPath = Database.Path()
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+    const identity = randomUUID()
+    const baseline = new SQLite(dbPath)
+    const content = JSON.stringify({ role: "assistant", activationID: "lease-a", time: { created: 3, completed: 4 } })
+    try {
+      baseline.exec("PRAGMA journal_mode=WAL")
+      baseline.exec(DATABASE_MIGRATIONS[0]!.ddl!)
+      baseline.exec(`PRAGMA application_id = ${DATABASE_APPLICATION_ID}; PRAGMA user_version = 1`)
+      baseline.run("INSERT INTO database_authority(key, instance_id, time_created) VALUES('primary', ?, 1)", [identity])
+      baseline.run(
+        "INSERT INTO project(id, worktree, sandboxes, generation, time_created, time_updated) VALUES('p', '/p', '[]', ?, 1, 1)",
+        [randomUUID()],
+      )
+      baseline.exec(`
+        INSERT INTO session(id, project_id, slug, directory, title, version, kind, metadata, time_created, time_updated)
+          VALUES('s', 'p', 'slug', '/p', 'Activation lookup', '1', 'assistant', '{}', 2, 2);
+        INSERT INTO message(id, session_id, time_created, time_updated, data)
+          VALUES('source', 's', 2, 2, '{"role":"user","author":"user"}');
+      `)
+      baseline.run(
+        "INSERT INTO message(rowid, id, session_id, time_created, time_updated, data) VALUES(47, 'reply', 's', 3, 4, ?)",
+        [content],
+      )
+    } finally {
+      baseline.close(true)
+    }
+
+    expect(Database.Identity()).toBe(identity)
+    const byActivation = "SELECT rowid, id, data FROM message WHERE json_extract(data, '$.activationID')"
+    const match = [{ rowid: 47, id: "reply", data: content }]
+    for (const filter of ["= 'lease-a'", "IN ('lease-a', 'lease-b') ORDER BY time_created, id"]) {
+      const query = `${byActivation} ${filter}`
+      expect(Database.allFinalized(query)).toEqual(match)
+      expect(Database.allFinalized<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`).map((row) => row.detail))
+        .toContainEqual(expect.stringContaining("SEARCH message USING INDEX message_activation_idx"))
+    }
+    expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: currentVersion }])
+    Database.close()
+    expect(Database.Identity()).toBe(identity)
+
+    const directory = path.join(path.dirname(dbPath), "migration-backups")
+    const prefix = `${path.basename(dbPath)}.v1-to-v${currentVersion}.`
+    const name = fs.readdirSync(directory).filter((file) => file.startsWith(prefix)).sort().at(-1)
+    if (!name) throw new Error(`Missing automatic backup for ${prefix}`)
+    const original = new SQLite(path.join(directory, name), { readonly: true })
+    try {
+      expect(schemaVersion(original)).toBe(1)
+      expect(queryAllFinalized(original, "SELECT instance_id FROM database_authority WHERE key='primary'")).toEqual([
+        { instance_id: identity },
+      ])
+      expect(queryAllFinalized(original, `${byActivation} = 'lease-a'`)).toEqual(match)
+    } finally {
+      original.close(true)
+    }
   })
 
   test("validateMigrationRegistry replays baseline v1 + lightweight incremental sql v2/v3 without duplicating full DDL", () => {
@@ -173,7 +234,7 @@ describe("Clean OCV2 database baseline, legacy auto-archival, incremental migrat
     })
 
     // Reopen through Database.Client() — DerivedIndexRegistry reconciles both FTS5 indexes automatically without bumping user_version:
-    expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: DATABASE_MIGRATIONS[0]!.version }])
+    expect(Database.allFinalized("PRAGMA user_version")).toEqual([{ user_version: currentVersion }])
     expect(
       Database.allFinalized<{ chunk_id: string }>(
         "SELECT chunk_id FROM memory_fts WHERE memory_fts MATCH '派 生 索 引'",

@@ -4816,4 +4816,11 @@ WHEN EXISTS (SELECT 1 FROM protocol_event WHERE aggregate_type = 'session' AND a
 BEGIN SELECT RAISE(ABORT, 'session_event: deleted Session rejects new events'); END;
 `
 
-export const SCHEMA_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`
+export const OCV2_BASELINE_DDL = `${generatedSchemaDdl()}\n\n${DERIVED_INDEX_DDL}\n\n${STORAGE_EXTENSION_DDL}`
+
+// Cross-session recovery must see every claimant, including conflicting messages.
+export const MESSAGE_ACTIVATION_INDEX_DDL = `CREATE INDEX IF NOT EXISTS message_activation_idx
+  ON message (json_extract(data, '$.activationID'))
+  WHERE json_extract(data, '$.activationID') IS NOT NULL;`
+
+export const SCHEMA_DDL = `${OCV2_BASELINE_DDL}\n\n${MESSAGE_ACTIVATION_INDEX_DDL}`
