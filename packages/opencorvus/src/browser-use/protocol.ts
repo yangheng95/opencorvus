@@ -107,6 +107,13 @@ export const BrowserObserveParamsSchema = z
   .strict()
 export type BrowserObserveParams = z.infer<typeof BrowserObserveParamsSchema>
 
+export const BrowserTextObservationSchema = z.discriminatedUnion("text_status", [
+  z.object({ text_status: z.literal("read"), text: z.string(), truncated: z.boolean() }),
+  z.object({ text_status: z.literal("target_missing") }),
+  z.object({ text_status: z.literal("attribute_missing") }),
+])
+export type BrowserTextObservation = z.infer<typeof BrowserTextObservationSchema>
+
 const BrowserPointSchema = z.object({
   x: z.number(),
   y: z.number(),

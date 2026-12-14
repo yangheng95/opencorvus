@@ -13,6 +13,7 @@ import {
   type BrowserAction,
   type BrowserMode,
   type BrowserObserveParams,
+  type BrowserTextObservation,
   type BrowserWorkerCancel,
   type BrowserWorkerEvent,
   type BrowserWorkerRequest,
@@ -1047,21 +1048,23 @@ async function readPageData(tab: ManagedTab, params: BrowserObserveParams) {
     return { webmcp_available: probed.webmcpAvailable, tools: probed.tools }
   }
   if (params.mode !== "text") throw new BrowserUseError("BROWSER_WORKER_ERROR", "Expected a page data observation.")
-  let text = ""
-  if (params.scope_ref) {
-    const loc = tab.page.locator(`aria-ref=${params.scope_ref}`)
-    text = params.attribute
-      ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
-      : String((await loc.innerText({ timeout: 10_000 })) ?? "")
-  } else if (params.selector) {
-    const loc = tab.page.locator(params.selector).first()
-    text = params.attribute
-      ? String((await loc.getAttribute(params.attribute, { timeout: 10_000 })) ?? "")
-      : String((await loc.innerText({ timeout: 10_000 })) ?? "")
-  } else {
-    text = String((await tab.page.locator("body").innerText({ timeout: 10_000 })) ?? "")
+  // Resolve once in the selector's own world. evaluateAll forces the page
+  // world, which cannot see refs issued by Playwright's accessibility tree.
+  // A current observation must not wait for a future match under the tab lock.
+  const selector = params.scope_ref ? `aria-ref=${params.scope_ref}` : params.selector ?? "body"
+  const [target] = await tab.page.locator(selector).first().elementHandles()
+  if (!target) return { text_status: "target_missing" }
+  try {
+    return await target.evaluate((element: Element, attribute?: string): BrowserTextObservation => {
+      if (!element.isConnected) return { text_status: "target_missing" }
+      const text = attribute ? element.getAttribute(attribute) : (element as HTMLElement).innerText
+      if (text === null) return { text_status: "attribute_missing" }
+      if (typeof text !== "string") throw new Error("The selected element does not support innerText.")
+      return { text_status: "read", text: text.slice(0, 64_000), truncated: text.length > 64_000 }
+    }, params.attribute)
+  } finally {
+    await target.dispose()
   }
-  return { text: text.slice(0, 64_000), truncated: text.length > 64_000 }
 }
 
 async function handleObserve(

@@ -318,7 +318,7 @@ describe("Next-Gen Native Browser Use contract", () => {
       override async request() {
         return {
           session_id: "bs_a", tab_id: "second", active: false, ...background,
-          origin: "https://example.org", text: "Requested passage",
+          origin: "https://example.org", text_status: "read", text: "Requested passage", truncated: true,
         }
       }
     }()
@@ -328,10 +328,41 @@ describe("Next-Gen Native Browser Use contract", () => {
     await service.returnControl("bs_a")
     const params = BrowserObserveParamsSchema.parse({ session_id: "bs_a", tab_id: "second", mode: "text" })
     const result = await service.observe("owner", params, { config: {} })
-    expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({ tab_id: "second", ...background })
+    expect(JSON.parse(result.output.split("\n\n")[0]!)).toMatchObject({
+      tab_id: "second", ...background, text_status: "read", truncated: true,
+    })
     expect(result.output).toContain("Requested passage")
     expect(host.getOwnership("bs_a")).toMatchObject({ ...selected, freshObservationRequired: true })
     await host.dispose()
+  })
+
+  test("text observations distinguish empty values, missing targets and missing attributes", async () => {
+    const host = new class extends BrowserRuntimeHost {
+      reading: Record<string, unknown> = {}
+      override async request() {
+        return { session_id: "bs_a", tab_id: "first", active: true, url: "https://example.org", ...this.reading }
+      }
+    }()
+    host.registerSessionOwnership("bs_a", "owner", "session:owner")
+    const service = new BrowserUseService(host)
+    const params = BrowserObserveParamsSchema.parse({
+      session_id: "bs_a", mode: "text", scope_ref: "e4", attribute: "title",
+    })
+    try {
+      for (const text_status of ["read", "target_missing", "attribute_missing"]) {
+        host.reading = text_status === "read" ? { text_status, text: "", truncated: false } : { text_status }
+        const result = await service.observe("owner", params, { config: {} })
+        const header = JSON.parse(result.output.split("\n\n")[0]!)
+        expect(header).toMatchObject({ tab_id: "first", text_status })
+        if (text_status === "read") expect(header.truncated).toBe(false)
+      }
+      host.reading = { text_status: "read" }
+      await expect(service.observe("owner", params, { config: {} })).rejects.toMatchObject({
+        code: "BROWSER_WORKER_ERROR", details: { session_id: "bs_a", tab_id: "first", mode: "text" },
+      })
+    } finally {
+      await host.dispose()
+    }
   })
 
   test("an incomplete screenshot receipt identifies the requested observation", async () => {

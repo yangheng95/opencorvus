@@ -10,6 +10,7 @@ import {
   BrowserEvalParamsSchema,
   BrowserObserveParamsSchema,
   BrowserSessionParamsSchema,
+  BrowserTextObservationSchema,
   BrowserUseConfigSchema,
   BrowserUseError,
   browserCancellation,
@@ -238,6 +239,14 @@ export class BrowserUseService {
       })
     }
 
+    const reading = params.mode === "text" ? BrowserTextObservationSchema.safeParse(raw) : undefined
+    if (reading && !reading.success) {
+      throw new BrowserUseError("BROWSER_WORKER_ERROR", "Invalid text observation receipt.", {
+        session_id: params.session_id, tab_id: raw.tab_id, mode: params.mode,
+      })
+    }
+    const observation = reading?.data
+
     // Apply page identity in receipt order, before attachment writes can yield to a later tab selection.
     if (raw.active === true) {
       this.host.updateSessionMetadata(params.session_id, {
@@ -266,6 +275,8 @@ export class BrowserUseService {
       title: raw.title,
       origin,
       provenance: { untrusted_surface: "web", origin },
+      ...(observation ? { text_status: observation.text_status } : {}),
+      ...(observation?.text_status === "read" ? { truncated: observation.truncated } : {}),
       ...(raw.stats ? { stats: raw.stats } : {}),
       ...(raw.diagnostics_summary ? { diagnostics_summary: raw.diagnostics_summary } : {}),
       ...(materializedScreenshot
@@ -292,8 +303,8 @@ export class BrowserUseService {
     let untrustedBody = ""
     if (params.mode === "snapshot" && typeof raw.aria === "string") {
       untrustedBody = wrapUntrustedWebContent({ origin, url, kind: `aria_${raw.snapshot_kind ?? "full"}`, body: raw.aria })
-    } else if (params.mode === "text" && typeof raw.text === "string") {
-      untrustedBody = wrapUntrustedWebContent({ origin, url, kind: "text", body: raw.text })
+    } else if (observation?.text_status === "read") {
+      untrustedBody = wrapUntrustedWebContent({ origin, url, kind: "text", body: observation.text })
     } else if (params.mode === "webmcp") {
       untrustedBody = wrapUntrustedWebContent({
         origin,
