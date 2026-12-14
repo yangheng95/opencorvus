@@ -2809,7 +2809,7 @@ export const SessionRoutes = lazy(() =>
       describeRoute({
         summary: "Update pending session inbox item",
         description:
-          "Edit text, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.",
+          "Edit text using the original literal text as expectedText, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.",
         operationId: "session.inbox.update",
         responses: {
           200: {
@@ -2827,8 +2827,9 @@ export const SessionRoutes = lazy(() =>
           },
           ...errors(400, 404),
           409: namedErrorResponse(
-            "Queued item is no longer pending or steering is unavailable",
+            "Queued item is no longer pending, its text changed, or steering is unavailable",
             "SessionInboxItemNotPendingError",
+            "SessionInboxEditConflictError",
             "SessionInboxSteerUnavailableError",
           ),
         },
@@ -2843,7 +2844,7 @@ export const SessionRoutes = lazy(() =>
       validator(
         "json",
         z.discriminatedUnion("kind", [
-          z.object({ kind: z.literal("edit"), text: z.string().min(1) }).strict(),
+          z.object({ kind: z.literal("edit"), expectedText: z.string(), text: z.string().min(1) }).strict(),
           z.object({ kind: z.literal("move"), toIndex: z.number().int().min(0) }).strict(),
           z.object({ kind: z.literal("steer") }).strict(),
           z.object({ kind: z.literal("send_now") }).strict(),
@@ -2856,7 +2857,7 @@ export const SessionRoutes = lazy(() =>
         let view: SessionInbox.View
         switch (action.kind) {
           case "edit":
-            view = SessionInbox.edit({ sessionID, itemID, text: action.text }).view
+            view = SessionInbox.edit({ sessionID, itemID, expectedText: action.expectedText, text: action.text }).view
             break
           case "move":
             view = SessionInbox.move({ sessionID, itemID, toIndex: action.toIndex }).view

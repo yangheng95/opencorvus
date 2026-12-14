@@ -113171,7 +113171,7 @@
         ]
       },
       "patch": {
-        "description": "Edit text, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.",
+        "description": "Edit text using the original literal text as expectedText, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.",
         "operationId": "session.inbox.update",
         "parameters": [
           {
@@ -113211,6 +113211,9 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "expectedText": {
+                        "type": "string"
+                      },
                       "kind": {
                         "const": "edit",
                         "type": "string"
@@ -113222,6 +113225,7 @@
                     },
                     "required": [
                       "kind",
+                      "expectedText",
                       "text"
                     ],
                     "type": "object"
@@ -113397,6 +113401,26 @@
                           "type": "object"
                         },
                         "name": {
+                          "const": "SessionInboxEditConflictError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
                           "const": "SessionInboxSteerUnavailableError",
                           "type": "string"
                         }
@@ -113411,7 +113435,7 @@
                 }
               }
             },
-            "description": "Queued item is no longer pending or steering is unavailable"
+            "description": "Queued item is no longer pending, its text changed, or steering is unavailable"
           }
         },
         "summary": "Update pending session inbox item",

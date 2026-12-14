@@ -169,8 +169,18 @@ export function applySessionInboxView(view: SessionInboxView): boolean {
     setSessionInboxStore(produce((draft) => {
       const edits = draft.edits[view.sessionID]
       if (edits) {
-        const present = new Set([...view.nextStep, ...view.nextTurn].map((entry) => entry.id))
-        const retained = edits.filter((edit) => present.has(edit.id) || (edit.text.trim() && edit.text !== edit.original))
+        const present = new Map([...view.nextStep, ...view.nextTurn].map((entry) => [entry.id, entry]))
+        const retained = edits.filter((edit) => {
+          const entry = present.get(edit.id)
+          if (!entry) return edit.text.trim() && edit.text !== edit.original
+          const saved = entryEditableText(entry)
+          // Follow peer changes only for untouched drafts or when both writers agree.
+          if (edit.text === edit.original || edit.text === saved) {
+            edit.original = saved
+            edit.text = saved
+          }
+          return true
+        })
         if (retained.length) draft.edits[view.sessionID] = retained
         else delete draft.edits[view.sessionID]
       }

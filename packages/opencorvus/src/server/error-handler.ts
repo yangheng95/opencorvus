@@ -70,6 +70,7 @@ const NAMED_ERROR_STATUS: ReadonlyMap<string, ContentfulStatusCode> = new Map<st
   ["PublicSessionPromptIdentityConflictError", 409],
   ["SessionInboxItemNotPendingError", 409],
   ["SessionInboxEditUnsupportedError", 400],
+  ["SessionInboxEditConflictError", 409],
   ["SessionInboxSteerUnavailableError", 409],
   ["SessionInboxRequestConflictError", 409],
   ["ProjectConversationCreationConflictError", 409],

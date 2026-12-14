@@ -111,6 +111,15 @@ export namespace SessionInbox {
     }),
   )
 
+  export const EditConflictError = NamedError.create(
+    "SessionInboxEditConflictError",
+    z.object({
+      sessionID: z.string(),
+      itemID: z.string(),
+      message: z.string(),
+    }),
+  )
+
   export const SteerUnavailableError = NamedError.create(
     "SessionInboxSteerUnavailableError",
     z.object({
@@ -682,7 +691,12 @@ export namespace SessionInbox {
     return result
   }
 
-  export function edit(input: { sessionID: string; itemID: string; text: string }): { item: Entry; view: View } {
+  export function edit(input: {
+    sessionID: string
+    itemID: string
+    expectedText: string
+    text: string
+  }): { item: Entry; view: View } {
     if (!input.text.trim()) {
       throw new EditUnsupportedError({
         sessionID: input.sessionID,
@@ -708,6 +722,17 @@ export namespace SessionInbox {
           sessionID: input.sessionID,
           itemID: input.itemID,
           message: "Only text-only queued messages can be edited inline",
+        })
+      }
+      // Compare only this item's literal text. Moving it or editing a sibling
+      // changes the queue revision without changing the editor's base.
+      const saved = literalText(target.parts)
+      if (saved === input.text) return { item: target, view: buildViewInTransaction(db, current, active) }
+      if (saved !== input.expectedText) {
+        throw new EditConflictError({
+          sessionID: input.sessionID,
+          itemID: input.itemID,
+          message: "The queued message changed. Review the saved text before editing again.",
         })
       }
       const nextParts: PartInput[] = [{ type: "text", text: input.text }]

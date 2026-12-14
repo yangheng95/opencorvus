@@ -12891,7 +12891,7 @@ export class Inbox extends HeyApiClient {
   /**
    * Update pending session inbox item
    *
-   * Edit text, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.
+   * Edit text using the original literal text as expectedText, reorder within next_turn, promote to next_step steering while running, or send immediately when parked.
    */
   public update<ThrowOnError extends boolean = false>(
     parameters: {
@@ -12900,6 +12900,7 @@ export class Inbox extends HeyApiClient {
       directory?: string
       body:
         | {
+            expectedText: string
             kind: "edit"
             text: string
           }

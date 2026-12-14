@@ -30,7 +30,9 @@ try {
       } else if (operation === "reorder") {
         const first = SessionInbox.view(sessionID).nextTurn.find((entry) => entry.requestID === messageID)
         if (!first) throw new Error("Missing first request")
-        SessionInbox.edit({ sessionID, itemID: first.id, text: "Revised request" })
+        SessionInbox.edit({
+          sessionID, itemID: first.id, expectedText: SessionInbox.literalText(first.parts), text: "Revised request",
+        })
         const second = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "Urgent request" }] })
         SessionInbox.move({ sessionID, itemID: second.item.id, toIndex: 0 })
       } else if (operation === "clear") {

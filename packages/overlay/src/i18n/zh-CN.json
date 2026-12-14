@@ -4123,7 +4123,11 @@
     "other": "{{count}} 个附件"
   },
   "queue.attachment_only_preview": "附件消息",
-  "queue.error_already_admitted": "该消息已被发送至当前对话。",
+  "queue.error_left": "这条消息已离开队列。",
+  "queue.error_edit_refresh": "这条消息已在其他窗口修改，暂时无法读取新版。请重试保存。",
+  "queue.edit_conflict": "其他窗口修改了这条消息，请核对下方已保存的版本。",
+  "queue.save_mine": "用我的草稿覆盖",
+  "queue.keep_saved": "保留已存版本",
   "queue.error_edit_failed": "无法修改该排队消息。",
   "queue.error_reorder_failed": "无法调整该排队消息的顺序。",
   "queue.error_steer_failed": "无法将该消息提升为中途引导。",

@@ -47,6 +47,23 @@ test("each pending item retains its own edit across project changes, reordering 
   expect(sessionInboxEdits("south")).toEqual([{ id: "C", original: "C", text: "C1" }])
 })
 
+test("peer updates advance untouched and matching drafts while preserving a competing draft's base", () => {
+  const items = ["A", "B", "C"].map((id) => entry("north", id))
+  applySessionInboxView(view("north", 3, items))
+  editInboxDraft(items[0])
+  editInboxDraft(items[1], "B local")
+  editInboxDraft(items[2], "C agreed")
+  const changed = [" A\npeer ", "B peer", "C agreed"].map((text, index) => ({
+    ...items[index], parts: [{ type: "text", text }], textPreview: text.trim(),
+  }))
+  applySessionInboxView(view("north", 6, changed))
+  expect(sessionInboxEdits("north")).toEqual([
+    { id: "A", original: " A\npeer ", text: " A\npeer " },
+    { id: "B", original: "B", text: "B local" },
+    { id: "C", original: "C agreed", text: "C agreed" },
+  ])
+})
+
 test("a claim retains changed prose, and a late snapshot keeps the newer queue revision", () => {
   const original = entry("north", "A")
   const unchanged = entry("north", "B")

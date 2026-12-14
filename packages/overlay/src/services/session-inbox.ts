@@ -172,7 +172,7 @@ async function patchSessionInboxItem(input: {
   directory: string
   itemID: string
   body:
-    | { kind: "edit"; text: string }
+    | { kind: "edit"; expectedText: string; text: string }
     | { kind: "move"; toIndex: number }
     | { kind: "steer" }
     | { kind: "send_now" }
@@ -203,10 +203,11 @@ export function editSessionInboxItem(input: {
   sessionID: string
   directory: string
   itemID: string
+  expectedText: string
   text: string
   authority?: ApiAuthority
 }): Promise<SessionInboxView> {
-  return patchSessionInboxItem({ ...input, body: { kind: "edit", text: input.text } })
+  return patchSessionInboxItem({ ...input, body: { kind: "edit", expectedText: input.expectedText, text: input.text } })
 }
 
 export function moveSessionInboxItem(input: {

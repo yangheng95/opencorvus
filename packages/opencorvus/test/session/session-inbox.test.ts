@@ -104,11 +104,15 @@ describe("SessionInbox durable reducer and operations", () => {
 
         // Non-text items reject inline edit cleanly.
         expect(() =>
-          SessionInbox.edit({ sessionID: session.id, itemID: withAttachment.item.id, text: "nope" }),
+          SessionInbox.edit({
+            sessionID: session.id, itemID: withAttachment.item.id, expectedText: "With attachment", text: "nope",
+          }),
         ).toThrow(SessionInbox.EditUnsupportedError)
 
         // Edit text-only item and reorder second before first.
-        const edited = SessionInbox.edit({ sessionID: session.id, itemID: second.item.id, text: "Second edited" })
+        const edited = SessionInbox.edit({
+          sessionID: session.id, itemID: second.item.id, expectedText: "Second follow-up", text: "Second edited",
+        })
         expect(edited.item.textPreview).toBe("Second edited")
         const moved = SessionInbox.move({ sessionID: session.id, itemID: second.item.id, toIndex: 0 })
         expect(moved.view.nextTurn.map((item) => item.id)).toEqual([
@@ -283,6 +287,37 @@ describe("SessionLoop dual-lane execution, mid-turn steer, and Stop parking", ()
       },
     })
   }, 30_000)
+
+  test("edits compare literal item text across moves, independent updates, retries and competing writers", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const session = await Session.create({ kind: "assistant", title: "Inbox edit concurrency" })
+        const sessionID = session.id
+        const first = SessionInbox.enqueue({ sessionID, parts: [{ type: "text", text: "First" }] })
+        const second = SessionInbox.enqueue({
+          sessionID,
+          parts: [{ type: "text", text: "  A" }, { type: "text", text: "B  " }],
+        })
+        const draft = { sessionID, itemID: second.item.id, expectedText: "  A\n\nB  ", text: "  A\nB  " }
+        SessionInbox.move({ sessionID, itemID: second.item.id, toIndex: 0 })
+        SessionInbox.edit({ sessionID, itemID: first.item.id, expectedText: "First", text: "Sibling" })
+        const saved = SessionInbox.edit(draft)
+        expect(saved.view.nextTurn.map((entry) => SessionInbox.literalText(entry.parts))).toEqual(["  A\nB  ", "Sibling"])
+        expect(SessionInbox.edit(draft).view.revision).toBe(saved.view.revision)
+        expect(() => SessionInbox.edit({ ...draft, text: "Stale edit" })).toThrow(SessionInbox.EditConflictError)
+        const merged = SessionInbox.edit({ ...draft, expectedText: draft.text, text: "  A\nB + C  " })
+        expect(merged.view.revision).toBe(saved.view.revision + 1)
+        expect(SessionInbox.literalText(merged.item.parts)).toBe("  A\nB + C  ")
+
+        const steer = SessionInbox.enqueue({ sessionID, lane: "next_step", parts: [{ type: "text", text: "Steer" }] })
+        const correction = { sessionID, itemID: steer.item.id, expectedText: "Steer", text: "Steer 2" }
+        expect(SessionInbox.edit(correction).view.nextStep[0].textPreview).toBe("Steer 2")
+        expect(() => SessionInbox.edit({ ...correction, text: "Steer 3" })).toThrow(SessionInbox.EditConflictError)
+      },
+    })
+  })
 
   test("delivers mid-turn next_step steer before turn end, enforces one-send-one-turn, parks on Stop, and resumes explicitly", async () => {
     await using project = await memoryProject()

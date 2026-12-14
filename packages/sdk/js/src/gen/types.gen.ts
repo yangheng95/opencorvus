@@ -32395,6 +32395,7 @@ export type SessionInboxRemoveResponse = SessionInboxRemoveResponses[keyof Sessi
 export type SessionInboxUpdateData = {
   body:
     | {
+        expectedText: string
         kind: "edit"
         text: string
       }
@@ -32443,7 +32444,7 @@ export type SessionInboxUpdateErrors = {
         name: "LogFileNotFoundError"
       }
   /**
-   * Queued item is no longer pending or steering is unavailable
+   * Queued item is no longer pending, its text changed, or steering is unavailable
    */
   409:
     | {
@@ -32451,6 +32452,12 @@ export type SessionInboxUpdateErrors = {
           [key: string]: unknown
         }
         name: "SessionInboxItemNotPendingError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "SessionInboxEditConflictError"
       }
     | {
         data: {

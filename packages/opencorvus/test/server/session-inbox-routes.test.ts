@@ -290,9 +290,19 @@ describe("Session inbox HTTP and SSE routes", () => {
           const editRes = await app.request(`/session/${session.id}/inbox/${itemB}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ kind: "edit", text: revisedText }),
+            body: JSON.stringify({ kind: "edit", expectedText: "Queued item B", text: revisedText }),
           })
           expect(editRes.status).toBe(200)
+          const competingEdit = await app.request(`/session/${session.id}/inbox/${itemB}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ kind: "edit", expectedText: "Queued item B", text: "Competing edit" }),
+          })
+          expect(competingEdit.status).toBe(409)
+          expect(await competingEdit.json()).toMatchObject({
+            name: "SessionInboxEditConflictError",
+            data: { sessionID: session.id, itemID: itemB },
+          })
 
           const moveRes = await app.request(`/session/${session.id}/inbox/${itemB}`, {
             method: "PATCH",

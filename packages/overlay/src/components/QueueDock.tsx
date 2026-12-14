@@ -38,9 +38,19 @@ export interface QueueDockProps {
   disabled?: boolean
 }
 
+function inboxConflictName(error: ApiError) {
+  const body = error.body
+  return body && typeof body === "object" && "name" in body ? body.name : undefined
+}
+
 function describeInboxError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
-    if (error.status === 409) return t("queue.error_already_admitted")
+    if (error.status === 409) {
+      const name = inboxConflictName(error)
+      if (name === "SessionInboxEditConflictError") return t("queue.error_edit_refresh")
+      if (name === "SessionInboxItemNotPendingError") return t("queue.error_left")
+      return fallback
+    }
     if (error.summary) return error.summary
   }
   if (error instanceof Error && error.message) return error.message
@@ -102,39 +112,38 @@ export function QueueDock(props: QueueDockProps) {
 
   const formattedCount = createMemo(() => new Intl.NumberFormat(localeTag()).format(totalCount()))
 
-  async function refreshOnConflict() {
-    if (!props.sessionID || !props.directory) return
-    try {
-      await getSessionInbox({ sessionID: props.sessionID, directory: props.directory })
-    } catch {
-      // Retain original error message if refresh also fails.
-    }
-  }
-
   async function runRowAction(
     itemID: string,
     fn: () => Promise<unknown>,
     fallbackError: string,
   ): Promise<boolean> {
     if (!canMutate()) return false
+    const sessionID = props.sessionID
     setMutatingID(itemID)
     setErrorMessage(null)
     try {
       await fn()
       return true
     } catch (error) {
-      setErrorMessage(describeInboxError(error, fallbackError))
+      if (props.sessionID !== sessionID) return false
       if (error instanceof ApiError && error.status === 409) {
-        void refreshOnConflict()
+        try {
+          await getSessionInbox({ sessionID, directory: props.directory })
+          // The refreshed row presents the actual versions for comparison.
+          if (inboxConflictName(error) === "SessionInboxEditConflictError") return false
+        } catch {
+          // Keep the draft and report that the latest version could not be read.
+        }
       }
+      if (props.sessionID === sessionID) setErrorMessage(describeInboxError(error, fallbackError))
       return false
     } finally {
       setMutatingID((current) => (current === itemID ? null : current))
     }
   }
 
-  async function saveEdit(current: InboxEdit | undefined) {
-    if (!current) return
+  async function saveEdit(current: InboxEdit | undefined, expectedText = current?.original) {
+    if (!current || expectedText === undefined || anyActionBusy()) return
     const sessionID = props.sessionID
     const text = current.text
     if (!text.trim()) return
@@ -145,6 +154,7 @@ export function QueueDock(props: QueueDockProps) {
           sessionID,
           directory: props.directory,
           itemID: current.id,
+          expectedText,
           text,
           authority: captureApiAuthority(),
         }),
@@ -190,6 +200,10 @@ export function QueueDock(props: QueueDockProps) {
   function renderEntryRow(entry: SessionInboxEntry, lane: "next_step" | "next_turn", indexInLane: () => number) {
     const editing = () => edits().find((item) => item.id === entry.id)
     const isEditing = () => Boolean(editing())
+    const conflict = createMemo(() => {
+      const edit = editing()
+      return edit && edit.original !== entryEditableText(entry)
+    })
     const cancelEdit = () => {
       const edit = editing()
       if (edit) discardInboxEdit(entry.sessionID, edit)
@@ -256,41 +270,66 @@ export function QueueDock(props: QueueDockProps) {
             </div>
           }
         >
-          <textarea
-            rows={3}
-            class="oc-queue-dock__editor"
-            data-ui="queue-dock-inline-editor"
-            aria-label={t("queue.edit_input_aria")}
-            value={editing()?.text ?? ""}
-            disabled={anyActionBusy()}
-            ref={(el) => {
-              queueMicrotask(() => {
-                if (!el.isConnected) return
-                sizeChat(el)
-                if (focusEditorID === entry.id) {
-                  focusEditorID = undefined
-                  el.focus()
-                  el.setSelectionRange(el.value.length, el.value.length)
+          <div class="oc-queue-dock__edit">
+            <Show when={conflict()}>
+              <div class="oc-queue-dock__comparison">
+                <div class="oc-queue-dock__comparison-heading">
+                  <span role="status">{t("queue.edit_conflict")}</span>
+                  <div class="oc-queue-dock__choices">
+                    <Button type="button" variant="ghost" size="mini" tone="neutral" disabled={anyActionBusy()} onClick={cancelEdit}>
+                      {t("queue.keep_saved")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="mini"
+                      tone="accent"
+                      disabled={anyActionBusy() || !editing()?.text.trim()}
+                      onClick={() => void saveEdit(editing(), entryEditableText(entry))}
+                    >
+                      {t("queue.save_mine")}
+                    </Button>
+                  </div>
+                </div>
+                <div class="oc-queue-dock__saved-text" tabindex="0">{entryEditableText(entry)}</div>
+              </div>
+            </Show>
+            <textarea
+              rows={3}
+              class="oc-queue-dock__editor"
+              data-ui="queue-dock-inline-editor"
+              aria-label={t("queue.edit_input_aria")}
+              value={editing()?.text ?? ""}
+              disabled={anyActionBusy()}
+              ref={(el) => {
+                queueMicrotask(() => {
+                  if (!el.isConnected) return
+                  sizeChat(el)
+                  if (focusEditorID === entry.id) {
+                    focusEditorID = undefined
+                    el.focus()
+                    el.setSelectionRange(el.value.length, el.value.length)
+                  }
+                })
+              }}
+              onInput={(event) => {
+                editInboxDraft(entry, event.currentTarget.value)
+                sizeChat(event.currentTarget)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+                  event.preventDefault()
+                  if (!conflict()) void saveEdit(editing())
+                } else if (event.key === "Escape") {
+                  event.preventDefault()
+                  cancelEdit()
                 }
-              })
-            }}
-            onInput={(event) => {
-              editInboxDraft(entry, event.currentTarget.value)
-              sizeChat(event.currentTarget)
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-                event.preventDefault()
-                void saveEdit(editing())
-              } else if (event.key === "Escape") {
-                event.preventDefault()
-                cancelEdit()
-              }
-            }}
-          />
+              }}
+            />
+          </div>
         </Show>
 
-        <Show when={canMutate()}>
+        <Show when={canMutate() && !conflict()}>
           <div class="oc-queue-dock__actions">
             <Show
               when={isEditing()}
@@ -594,7 +633,7 @@ export function QueueDock(props: QueueDockProps) {
                 <Show when={props.parkedEditPending}>
                   <span class="oc-queue-dock__edit-hint" role="status">{t("queue.finish_edit")}</span>
                 </Show>
-                <div class="oc-queue-dock__parked-actions">
+                <div class="oc-queue-dock__choices">
                   <Button
                     type="button"
                     variant="outline"

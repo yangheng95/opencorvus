@@ -593,6 +593,7 @@ Entity lifecycle times remain under `data.time`; diagnostic event time does not 
 - **交互提交保序**：支持Inbox的当前Session在运行、正在停止或已有待处理输入时，输入框继续通过唯一Inbox准入；已有待处理事实同时包含该Session的规范两车道及尚在提交的请求。停止时本地transport请求被移除、活动控件暂时消失或`parked`尚未变化，都不能让后来输入直接物化并越过队头。停止/驻留期间默认下一轮；仅真正运行时保留用户的queue/steer选择。完全idle且没有待处理输入时才使用普通立即准入，其他Session/Project的队列不参与当前输入选择。
 - **队列原文编辑**：纯文本待处理输入使用唯一多行原文编辑器，保留正文换行和首尾空白；非空校验不改写实际提交文本。Enter保存、Shift+Enter换行，输入法合成中的Enter保持原生行为；取消编辑保留上次已保存的Inbox正文。预览压缩空白只用于显示摘要，不得回写编辑内容；含附件条目继续遵守既有不可行内编辑契约。
 - **暂停期间的修改**：当前会话暂停队列中的原文经修改后，队列栏提示先保存或取消。恢复全部、单条立即发送和通过主输入框发送新消息都会唤醒队列，三个入口均须等待修改处理完毕。已离队条目的本地草稿可复制或丢弃，不影响在队条目与新消息。此约束仅作用于本地唤醒操作，其他会话、外部客户端和运行中的执行轮次保持原有语义。
+- **同一消息多端编辑**：`session.inbox.update` 的 `edit` 必传 `expectedText`（打开时的完整原文，多段文本以两个换行连接）和目标 `text`。事务内按两条车道中的当前条目核对，底稿相同方可写入。目标已是现有全文时直接返回当前视图，其他旧稿返回 `409 SessionInboxEditConflictError`。顺序、其他条目的变化不影响保存。编辑器跟随未改动的原文，冲突时保留草稿并展示已存版本。此时回车不覆盖，取消保留已存版本，显式覆盖仍须核对正在比较的已存原文。已离队按 `SessionInboxItemNotPendingError` 单独处理。
 - **Continuous Goal 礼让**：当目标会话 `SessionInbox.hasPending(sessionID)` 为真时，`goalContinuationFrontier` 暂缓自动续轮，避免自主目标循环抢跑人类排队或驻留输入。
 - **传输与快照一致**：`session.connected` 快照内联 `conversationSnapshot.inbox`，后续状态变化通过 `SessionInbox.Event.Updated` 经 `session-mirror` 以临时协议事件 `session.inbox.updated` 推送给连接端，前端以单调递增的 `revision` 守卫防止乱序覆盖。 读取视图时，条目和事件取自同一事务。其他进程只提交队列操作时，会话流在外部数据库提交通知后检查所选会话的队列序号。序号前进时按已提交事实重新投影队列，通过同一临时事件传递。暂停和恢复等活动状态仍可在相同序号更新。
 

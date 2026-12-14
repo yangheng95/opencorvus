@@ -4123,7 +4123,11 @@
     "other": "{{count}} attachments"
   },
   "queue.attachment_only_preview": "Attachment message",
-  "queue.error_already_admitted": "This message was already sent to the conversation.",
+  "queue.error_left": "This message has left the queue.",
+  "queue.error_edit_refresh": "The message changed elsewhere. Couldn't load the latest version. Try saving again.",
+  "queue.edit_conflict": "Changed elsewhere. Compare the saved version below.",
+  "queue.save_mine": "Replace with my draft",
+  "queue.keep_saved": "Keep saved version",
   "queue.error_edit_failed": "Could not update the queued message.",
   "queue.error_reorder_failed": "Could not reorder the queued message.",
   "queue.error_steer_failed": "Could not promote this message to steer.",

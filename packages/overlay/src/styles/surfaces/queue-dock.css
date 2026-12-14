@@ -88,7 +88,7 @@
   overflow-wrap: anywhere;
 }
 
-.oc-queue-dock__parked-actions {
+.oc-queue-dock__choices {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -185,6 +185,7 @@
   gap: var(--ui-gap-3xs);
 }
 
+.oc-queue-dock__edit,
 .oc-queue-dock__unsent {
   display: flex;
   flex: 1 1 auto;
@@ -193,6 +194,25 @@
   gap: var(--ui-gap-xs);
   font-size: var(--ui-font-caption);
   color: var(--text-soft);
+}
+
+.oc-queue-dock__comparison-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-gap-sm);
+  color: var(--text);
+}
+
+.oc-queue-dock__saved-text {
+  max-height: 3lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-normal);
 }
 
 .oc-queue-dock__editor {
