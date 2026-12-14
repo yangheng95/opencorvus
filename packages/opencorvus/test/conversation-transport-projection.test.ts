@@ -5,6 +5,7 @@ import {
   CONVERSATION_TOOL_FILE_CHANGES_METADATA_KEY,
   CONVERSATION_TOOL_IDENTITY_METADATA_KEY,
   conversationToolIdentity,
+  decodeNativeToolReceipt,
   conversationToolFileChanges,
   mcpToolResultMetadata,
   toolExecutionStatus,
@@ -178,6 +179,16 @@ test.each([
       }
     }
     expect(part.state).toMatchObject({ status: "completed", output })
+  }
+})
+
+test("native observations preserve the ordered receipt and the full external body across blank lines", () => {
+  const header = { ok: true, completed_actions: [{ index: 0, detail: "line one\n\nline two" }] }
+  for (const body of [
+    '<untrusted_desktop_data kind="ax_diff">\nEdit\n\nButton\n</untrusted_desktop_data>',
+    '<untrusted_web_data>\n{"ok":false}\n\nArticle\n</untrusted_web_data>',
+  ]) {
+    expect(decodeNativeToolReceipt(JSON.stringify(header) + "\n\n" + body)).toEqual({ header, body })
   }
 })
 

@@ -11,14 +11,26 @@ import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
 
+test("a tight preview retains the largest complete control prefix and the window tree", async () => {
+  const sample = Array.from({ length: 20 }, (_, index) => ({ index, label: "x".repeat(105) }))
+  const tree = "<untrusted_desktop_data>\n- Window\n</untrusted_desktop_data>"
+  const full = JSON.stringify({ elements_sample: sample }) + "\n\n" + tree
+  const preview = await Truncate.output(full, {
+    direction: "both", samplePath: ["elements_sample"], maxBytes: 2000, maxLines: 10,
+  })
+  const [head, observed] = preview.content.split("\n\n")
+  expect(observed).toBe(tree)
+  expect(JSON.parse(head!)).toEqual({ elements_sample: sample.slice(0, 5), elements_sample_omitted: 15 })
+})
+
 test("when only the sample is too long, the complete observation precedes the omission notice", async () => {
   const tree = "<untrusted_desktop_data>\n- Window\n  - Document\n</untrusted_desktop_data>"
   for (const sample of [
-    Array.from({ length: 120 }, (_, index) => ({ index, values: Array(16).fill(0) })),
+    Array.from({ length: 120 }, (_, index) => ({ index, label: "文".repeat(160) })),
     [{ index: 15, label: "文".repeat(Truncate.MAX_BYTES) }],
   ]) {
     const receipt = { coverage: { nodes_visited: 120 }, elements_sample: sample, screenshot: { width: 640 } }
-    const full = JSON.stringify(receipt, null, 2) + "\n\n" + tree
+    const full = JSON.stringify(receipt) + "\n\n" + tree
     const preview = await Truncate.output(full, { direction: "both", samplePath: ["elements_sample"] })
     const [header, observed, notice] = preview.content.split("\n\n")
     expect(preview.truncated).toBe(true)
@@ -48,7 +60,7 @@ test("large window receipts preserve complete sample rows, coverage, image ident
     for (const source of [ComputerObserveTool, ComputerActTool]) {
       const action = source === ComputerActTool
       const receipt = action ? { ok: true, completed_actions: [{ index: 0 }], observe: window } : window
-      const output = JSON.stringify(receipt, null, 2) + "\n\n" + tree
+      const output = JSON.stringify(receipt) + "\n\n" + tree
       const definition = await source.init()
       const tool = Tool.define("window_report", {
         description: "Read a large native window report",

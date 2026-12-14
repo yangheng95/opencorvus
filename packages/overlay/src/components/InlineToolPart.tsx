@@ -731,6 +731,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     label={t("tool.output")}
                     value={originalOutput()}
                     readableText={readableOutputText()}
+                    nativeReceipt={["browser_observe", "browser_act", "computer_observe", "computer_act"].includes(toolName())}
                     collapsed={imageRead() || collapseOutput()}
                   >
                     <ResultMedia />

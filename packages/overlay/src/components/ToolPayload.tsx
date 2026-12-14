@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show, untrack } from "solid-js"
 import stripAnsi from "strip-ansi"
+import { decodeNativeToolReceipt } from "@opencorvus-ai/transport-protocol"
 import { conversationUiStore, setToolPayloadDisplayState, toolPayloadDisplayState } from "../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
 import { captureTextReadingAnchor, resolveTextReadingTop } from "../utils/conversation-reading-anchor"
@@ -122,6 +123,7 @@ function PayloadEntries(props: {
 
 function PayloadValue(props: {
   value: unknown
+  sectionLabel?: string
   depth: number
   stateKey: string
   path: string[]
@@ -135,7 +137,7 @@ function PayloadValue(props: {
   )
   const key = () => JSON.stringify([props.stateKey, props.path])
   const defaultOpen = createMemo(() =>
-    shouldAutoExpandPayloadNode({
+    !props.sectionLabel && shouldAutoExpandPayloadNode({
       value: props.value,
       depth: props.depth,
       inArray: props.inArray,
@@ -144,7 +146,7 @@ function PayloadValue(props: {
   )
   const open = () => toolPayloadDisplayState(key())?.expanded ?? defaultOpen()
   const limit = () => toolPayloadDisplayState(key())?.limit ?? payloadInitialLimit(props.depth, Array.isArray(props.value))
-  const preview = createMemo(() => (open() ? "" : summarizePayloadNode(props.value)))
+  const preview = createMemo(() => (open() || props.sectionLabel ? "" : summarizePayloadNode(props.value)))
   const showMore = () => setToolPayloadDisplayState(key(), { limit: limit() + 100 })
 
   return (
@@ -198,6 +200,7 @@ function PayloadValue(props: {
                 }}
               >
                 <summary class="msg-tool-object__summary">
+                  <Show when={props.sectionLabel}><span>{props.sectionLabel}</span></Show>
                   <span class="msg-tool-object__count">
                     {tc(Array.isArray(props.value) ? "tool.items" : "tool.fields", items().length)}
                   </span>
@@ -233,6 +236,7 @@ export function ToolPayload(props: {
   label: string
   value: string
   readableText?: string
+  nativeReceipt?: boolean
   live?: boolean
   collapsed?: boolean
   children?: JSX.Element
@@ -300,10 +304,15 @@ export function ToolPayload(props: {
     }),
     diagnosticID: "tool-payload",
   })
-  const parsed = createMemo(() => {
+  const parsed = createMemo<{ value: unknown; body?: string } | undefined>(() => {
     if (props.live) return undefined
+    const text = props.readableText ?? props.value
+    if (props.nativeReceipt) {
+      const receipt = decodeNativeToolReceipt(text)
+      return receipt && { value: receipt.header, body: receipt.body }
+    }
     try {
-      return { value: JSON.parse(props.readableText ?? props.value) as unknown }
+      return { value: JSON.parse(text) as unknown }
     } catch {
       return undefined
     }
@@ -372,7 +381,23 @@ export function ToolPayload(props: {
           data-tool-message-id={props.messageID}
         >
           <Show when={parsed() && !raw()} fallback={<pre>{displayedText()}</pre>}>
-            <PayloadValue value={parsed()!.value} depth={0} stateKey={props.stateKey} path={[]} />
+            <Show
+              when={parsed()!.body}
+              fallback={<PayloadValue value={parsed()!.value} depth={0} stateKey={props.stateKey} path={[]} />}
+            >
+              {(body) => (
+                <div class="msg-tool-root">
+                  <PayloadValue
+                    value={parsed()!.value}
+                    depth={1}
+                    stateKey={props.stateKey}
+                    path={["receipt"]}
+                    sectionLabel={t("tool.receipt_details")}
+                  />
+                  <pre>{body()}</pre>
+                </div>
+              )}
+            </Show>
           </Show>
         </div>
       </Show>

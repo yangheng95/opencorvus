@@ -9242,6 +9242,11 @@ the current container. Narrow payloads place the label above the existing
 controls; wide payloads retain a single row when it fits. Raw/readable and
 expand/collapse keep their existing state and reading-position owners.
 Completed Tool payloads bind Raw and Copy to their canonical `state.output`.
+Browser and desktop observation and action receipts can have a JSON header,
+a blank line and an external observation. The readable view initially folds
+the header into the existing field inspector and displays the observed body
+verbatim below it. Expanding the header preserves the original field names,
+ordered samples and any omission counts. Only the header supplies execution facts.
 ANSI removal and native Bash/Skill wrapper presentation belong only to the
 existing readable projection. Decoded JSON string leaves and scalar-array chips
 apply the same ANSI presentation cleanup after parsing, retaining multiline

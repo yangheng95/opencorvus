@@ -1628,6 +1628,7 @@
   "markdown.render_failed": "Markdown rendering failed: {{message}}",
   "tool.loaded_instructions": "Loaded instructions",
   "tool.output": "Output",
+  "tool.receipt_details": "Tool receipt",
   "tool.command_no_output": "The command produced no output.",
   "tool.command_workdir": "Specified working directory",
   "config.title": "Settings",

@@ -697,7 +697,7 @@ export class ComputerUseService {
 
       return {
         title: `Observed window ${appName} (${state.elements.length} controls)`,
-        output: `${JSON.stringify(header, null, 2)}\n\n${fencedTree}`,
+        output: `${JSON.stringify(header)}\n\n${fencedTree}`,
         ...(stored
           ? { attachments: [stored.attachment] }
           : {}),
@@ -937,7 +937,7 @@ export class ComputerUseService {
         ...(postObserveError ? { observe_error: postObserveError } : {}),
       }
       const output = postObserveBody
-        ? `${JSON.stringify(receipt, null, 2)}\n\n${postObserveBody}`
+        ? `${JSON.stringify(receipt)}\n\n${postObserveBody}`
         : JSON.stringify(receipt, null, 2)
 
       return {

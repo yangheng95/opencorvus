@@ -245,8 +245,8 @@ export namespace Truncate {
     const sample = record[key]
     if (!Array.isArray(sample) || !sample.length) return lines
 
-    // Serialized rows have variable line counts and UTF-8 lengths. Find the
-    // largest complete prefix that fits both limits including the omitted count.
+    // Keep the receipt on one line, as emitted by the producer. Fit the largest
+    // complete prefix by encoded byte length including the omitted count.
     let low = 0
     let high = sample.length - 1
     let best: string | undefined
@@ -254,15 +254,15 @@ export namespace Truncate {
       const count = Math.floor((low + high) / 2)
       record[key] = sample.slice(0, count)
       record[`${key}_omitted`] = sample.length - count
-      const candidate = JSON.stringify(receipt, null, 2)
-      if (Buffer.byteLength(candidate) <= available && !exceedsLineLimit(candidate, maxLines - 2)) {
+      const candidate = JSON.stringify(receipt)
+      if (Buffer.byteLength(candidate) <= available) {
         best = candidate
         low = count + 1
       } else {
         high = count - 1
       }
     }
-    return best ? [...best.split("\n"), ...lines.slice(end)] : lines
+    return best ? [best, ...lines.slice(end)] : lines
   }
 
   function buildHeadTailPreview(input: {

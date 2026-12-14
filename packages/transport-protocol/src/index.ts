@@ -837,12 +837,12 @@ function boundedIdentityText(value: unknown): value is string {
 
 // Only the native receipt header describes execution and coverage. The tree
 // following the blank line belongs to the observed page or application.
-function nativeReceiptHeader(output: unknown): Record<string, unknown> | undefined {
+export function decodeNativeToolReceipt(output: unknown) {
   if (typeof output !== "string") return
   const end = output.indexOf("\n\n")
   try {
     const header: unknown = JSON.parse(end < 0 ? output : output.slice(0, end))
-    if (toolIdentityRecord(header)) return header
+    if (toolIdentityRecord(header)) return { header, body: end < 0 ? undefined : output.slice(end + 2) }
   } catch {
     // A bounded tool output can end before the header is complete.
   }
@@ -874,7 +874,7 @@ function nativeActionIdentity(
 
   let failure: unknown = deferred ? facts : undefined
   if (!deferred) {
-    const receipt = nativeReceiptHeader(output)
+    const receipt = decodeNativeToolReceipt(output)?.header
     if (receipt?.ok === false) failure = receipt.failed_action
   }
   if (toolIdentityRecord(failure) && typeof failure.index === "number" && Number.isSafeInteger(failure.index) &&
@@ -912,7 +912,7 @@ export function conversationToolIdentity(
       }
       return native
     }
-    const header = nativeReceiptHeader(output)
+    const header = decodeNativeToolReceipt(output)?.header
     if (header?.ok === true) {
       if (Array.isArray(header.completed_actions)) native.completedCount = header.completed_actions.length
       const error = tool === "browser_act" ? header.readback_error : header.observe_error
@@ -931,7 +931,7 @@ export function conversationToolIdentity(
       }
       return
     }
-    const header = nativeReceiptHeader(output)
+    const header = decodeNativeToolReceipt(output)?.header
     if (header?.mode === "window" && toolIdentityRecord(header.coverage)) {
       return windowObservationIdentity(partialWindowRead(header.coverage), header.coverage.nodes_visited)
     }

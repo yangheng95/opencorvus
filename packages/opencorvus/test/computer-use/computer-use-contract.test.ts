@@ -30,6 +30,7 @@ import {
   type RawZoomResult,
 } from "../../src/computer-use/backend"
 import { ComputerUseService } from "../../src/computer-use/service"
+import { Truncate } from "../../src/tool/truncation"
 import { frontmostCandidates, windowZIndex } from "../../src/computer-use/window-order"
 import { permissionDescriptor } from "../../src/permission/invocation"
 import { builtInToolProviderState } from "../../src/tool/global-tools"
@@ -445,6 +446,12 @@ describe("Desktop execution lifetime", () => {
         sessionId: request.session_id, action: { ...action, element_token: field.element_token },
       }])
       expect(completed.observe.elements_sample).toEqual(controls.slice(0, 120))
+      // A short window tree and its complete control sample share a small line budget.
+      for (const report of [result, receipt]) {
+        expect(await Truncate.output(report.output, { direction: "both", maxLines: 16 })).toEqual({
+          truncated: false, content: report.output,
+        })
+      }
 
       backend.getWindowState = async (input) => ({ ...await get(input), elements: [], tree_markdown: "- Text 'Ready'" })
       const label = await service.observe(owner, {
@@ -1172,8 +1179,8 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
           include_screenshot: false,
           diff: true,
         })
-        expect(obs2.output).toContain('"snapshot_kind": "diff"')
         const obs2Header = JSON.parse(obs2.output.split("\n\n<untrusted_desktop_data")[0]!)
+        expect(obs2Header.snapshot_kind).toBe("diff")
 
         // 9. Explicit desktop escalation unlocks desktop observe while still enforcing self-control point guard
         const esc = await service.session(owner, {

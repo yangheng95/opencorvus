@@ -1628,6 +1628,7 @@
   "markdown.render_failed": "Markdown 渲染失败：{{message}}",
   "tool.loaded_instructions": "已加载指令",
   "tool.output": "输出",
+  "tool.receipt_details": "工具回执",
   "tool.command_no_output": "命令没有输出。",
   "tool.command_workdir": "指定工作目录",
   "config.title": "设置",
