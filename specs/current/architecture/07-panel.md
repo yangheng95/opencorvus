@@ -4529,6 +4529,13 @@ their existing typography. Soft wrapping follows the available payload width;
 the original string, Raw and Copy remain owned by the same producing Part.
 Tool payloads expose named Input, Output and Details groups. Format, expansion
 and copy actions name their own payload while retaining compact visible labels.
+When a tool returns a text payload with screenshots or attachments, its Output
+group places those results between the toolbar and the text. Text expansion,
+format and copy operate on the text independently of the media preview.
+When every item in a binary read has a matching image attachment, Output
+shows the images first and the original read receipt expands on demand.
+Multiple images use ordered thumbnails with filenames and positions. Single
+images keep the existing reading size. Mixed reads retain their text and files.
 The changing Raw/Readable action is an ordinary button; choosing a format reveals
 an initially collapsed payload through its existing expansion state. Output's
 bounded preview keeps its independent full-height expansion. Controls reference

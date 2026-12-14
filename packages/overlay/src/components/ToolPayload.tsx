@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, on, onCleanup, Show, untrack } from "solid-js"
 import stripAnsi from "strip-ansi"
 import { conversationUiStore, setToolPayloadDisplayState, toolPayloadDisplayState } from "../store/conversation-ui"
 import { createAnimationFrameScheduler } from "../utils/animation-frame"
@@ -235,6 +235,7 @@ export function ToolPayload(props: {
   readableText?: string
   live?: boolean
   collapsed?: boolean
+  children?: JSX.Element
 }) {
   const id = createUniqueId()
   const raw = createMemo(() => toolPayloadDisplayState(props.stateKey)?.raw ?? false)
@@ -361,6 +362,7 @@ export function ToolPayload(props: {
       <Show when={clipboard.failure()}>
         {(failure) => <Feedback tone="error" title={t("clipboard.copy_failed")} details={failure().details}>{failure().message}</Feedback>}
       </Show>
+      {props.children}
       <Show when={contentVisible()}>
         <div
           ref={setContent}

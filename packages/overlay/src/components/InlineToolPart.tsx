@@ -39,7 +39,7 @@ import { BrowserLiveViewSurface } from "./BrowserLiveViewSurface"
 import { ToolPayload } from "./ToolPayload"
 import { createClipboardCopy } from "./ui/clipboard-copy"
 import { shouldCollapseCompletedToolOutput, unwrapSkillToolOutput } from "../utils/tool-payload-format"
-import { conversationDeferredToolState, conversationToolIdentity } from "@opencorvus-ai/transport-protocol"
+import { conversationDeferredToolState, conversationToolIdentity, ReadToolResultFacts } from "@opencorvus-ai/transport-protocol"
 
 // Same tool-kind sets used to drive code rendering below.
 const FILE_WRITE_TOOLS = new Set(["write", "writefile"])
@@ -289,7 +289,16 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     const metadata = state().metadata
     return isRecord(metadata) && typeof metadata.output === "string" ? stripAnsi(metadata.output) : ""
   })
+  const attachments = createMemo(() => status() === "completed" ? visibleToolAttachments(part()) : [])
+  const imageRead = createMemo(() => {
+    if (!FILE_READ_TOOLS.has(key()) || !attachments().length) return false
+    const metadata = state().metadata
+    const facts = ReadToolResultFacts.safeParse(metadata)
+    return facts.success && facts.data.readType === "binary" &&
+      attachments().length === (metadata.batchCount ?? 1) && attachments().every(isImageFilePart)
+  })
   const readView = createMemo(() => {
+    if (imageRead()) return null
     if (status() !== "completed") return null
     if (!FILE_READ_TOOLS.has(key())) return null
     return parseReadOutput(output())
@@ -301,7 +310,7 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
   // which is only rendered when the user expanded it.
   const codeResult = createMemo(() => {
     const k = key()
-    if (!isFileContentTool(k)) return null
+    if (!isFileContentTool(k) || imageRead()) return null
     if (FILE_READ_TOOLS.has(k) && status() !== "completed") return null
     if (status() !== "completed" && status() !== "running" && status() !== "pending") return null
     const parsedRead = readView()
@@ -337,7 +346,6 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     const changes = toolFileChangesFromState(state(), selectedConversationDirectory(), context)
     return changes.length > 0 ? changes : null
   })
-  const attachments = createMemo(() => status() === "completed" ? visibleToolAttachments(part()) : [])
   const evidence = createMemo(() => {
     if (status() !== "completed") return
     const metadata = isRecord(state().metadata) ? state().metadata : {}
@@ -374,6 +382,10 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     return { image, label, location, title: title === location ? "" : title, facts }
   })
   const otherAttachments = createMemo(() => attachments().filter((file) => file !== evidence()?.image))
+  const imageGallery = createMemo(() =>
+    otherAttachments().length > 1 && otherAttachments().every(isImageFilePart) &&
+    (!FILE_READ_TOOLS.has(key()) || imageRead()),
+  )
   const showStructuredOutput = createMemo(() => (toolDiffs()?.length ?? 0) > 0)
   const browserLiveView = createMemo(() => {
     if (status() !== "completed" || key() !== "browsersession") return null
@@ -452,6 +464,57 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
     status() === "completed" &&
     FILE_READ_TOOLS.has(key()) &&
     Boolean((codeResult() && !showStructuredOutput()) || readView()?.note || readView()?.reminder)
+
+  const ResultMedia = () => (
+    <>
+      <Show when={evidence()}>
+        {(result) => (
+          <section class="msg-tool-evidence" data-capture={result().image ? "true" : "false"}>
+            <Show when={result().image}>
+              {(image) => <FilePart part={image()} presentation="thumbnail" />}
+            </Show>
+            <div class="msg-tool-evidence__meta">
+              <Show when={result().image}>
+                <div class="msg-tool-evidence__kind">{result().label}</div>
+                <div class="msg-tool-evidence__name">{result().image?.filename}</div>
+              </Show>
+              <Show when={result().title}>
+                <div class="msg-tool-evidence__name">{result().title}</div>
+              </Show>
+              <Show when={result().location}>
+                <div class="msg-tool-evidence__location">{result().location}</div>
+              </Show>
+              <Show when={result().facts}>
+                <div class="msg-tool-evidence__facts">{result().facts}</div>
+              </Show>
+            </div>
+          </section>
+        )}
+      </Show>
+      <Show when={browserLiveView()}>{(live) => <BrowserLiveViewSurface {...live()} />}</Show>
+      <Show when={computerControl()}>{(identity) => <ComputerControlSurface {...identity()} />}</Show>
+      <Show when={otherAttachments().length > 0}>
+        <section class="msg-tool-attachments" data-gallery={imageGallery() ? "true" : undefined}>
+          <For each={otherAttachments()}>
+            {(attachment, index) => {
+              const label = () => t("chat.attachment.duplicate_label", {
+                position: (index() + 1).toLocaleString(localeTag()),
+                name: attachment.filename || t("image_preview.title"),
+              })
+              return (
+                <Show when={imageGallery()} fallback={<FilePart part={attachment} />}>
+                  <figure class="msg-tool-attachment">
+                    <FilePart part={attachment} presentation="thumbnail" displayLabel={label()} />
+                    <figcaption title={label()}>{label()}</figcaption>
+                  </figure>
+                </Show>
+              )
+            }}
+          </For>
+        </section>
+      </Show>
+    </>
+  )
 
   const showChip = () => mode() !== "body"
   const showBody = () => mode() === "block" || mode() === "body"
@@ -686,46 +749,17 @@ export function InlineToolPart(props: { part: any; mode?: "inline" | "block" | "
                     </Show>
                   </section>
                 </Show>
-                <Show when={evidence()}>
-                  {(result) => (
-                    <section class="msg-tool-evidence" data-capture={result().image ? "true" : "false"}>
-                      <Show when={result().image}>
-                        {(image) => <FilePart part={image()} presentation="thumbnail" />}
-                      </Show>
-                      <div class="msg-tool-evidence__meta">
-                        <Show when={result().image}>
-                          <div class="msg-tool-evidence__kind">{result().label}</div>
-                          <div class="msg-tool-evidence__name">{result().image?.filename}</div>
-                        </Show>
-                        <Show when={result().title}>
-                          <div class="msg-tool-evidence__name">{result().title}</div>
-                        </Show>
-                        <Show when={result().location}>
-                          <div class="msg-tool-evidence__location">{result().location}</div>
-                        </Show>
-                        <Show when={result().facts}>
-                          <div class="msg-tool-evidence__facts">{result().facts}</div>
-                        </Show>
-                      </div>
-                    </section>
-                  )}
-                </Show>
-                <Show when={browserLiveView()}>{(live) => <BrowserLiveViewSurface {...live()} />}</Show>
-                <Show when={computerControl()}>{(identity) => <ComputerControlSurface {...identity()} />}</Show>
-                <Show when={otherAttachments().length > 0}>
-                  <section class="msg-tool-attachments">
-                    <For each={otherAttachments()}>{(attachment) => <FilePart part={attachment} />}</For>
-                  </section>
-                </Show>
-                <Show when={showPlainOutput()}>
+                <Show when={showPlainOutput()} fallback={<ResultMedia />}>
                   <ToolPayload
                     stateKey={payloadStateKey("output")}
                     messageID={part().messageID}
                     label={t("tool.output")}
                     value={originalOutput()}
                     readableText={readableOutputText()}
-                    collapsed={collapseOutput()}
-                  />
+                    collapsed={imageRead() || collapseOutput()}
+                  >
+                    <ResultMedia />
+                  </ToolPayload>
                 </Show>
                 <Show when={progressOutput().trim()}>
                   <ToolPayload
