@@ -100,7 +100,7 @@ async function executeSearch(
   callID: string,
   queries: string[],
   metadata: Message.ToolPart["metadata"],
-  limit = 5,
+  limit?: number,
 ) {
   const params = CapabilitySearchInput.parse({ queries, limit })
   const running = await Session.updatePart({
@@ -146,6 +146,27 @@ async function executeSearch(
   expect((await MessageStore.parts(context.assistant.id)).find((part) => part.id === running.id)).toEqual(completed)
   return { params, options, result, completed, request, receipt }
 }
+
+test("one search loads a combined native tool set and preserves the whole receipt", async () => {
+  await using project = await memoryProject("combined-native-discovery")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const context = await occurrence()
+    const base = Object.keys(context.resolved.tools)
+    const queries = [
+      "browser_act", "browser_eval", "browser_observe", "browser_session",
+      "computer_act", "computer_discover", "computer_observe", "computer_session",
+    ]
+    const { params, result } = await executeSearch(context, "call_native_set", queries, {})
+    expect(params.limit).toBe(8)
+    const visible = JSON.parse(result.output)
+    expect(visible.search_window.returned_count).toBe(8)
+    expect(visible.active_refs.map((ref: { local_ref: string }) => ref.local_ref)).toEqual(queries)
+    expect(Object.keys((await context.resolve()).tools)).toEqual([...base, ...queries])
+    expect(CapabilitySearchInput.parse({ exact_refs: visible.active_refs }).limit).toBe(8)
+    expect(CapabilitySearchInput.parse({ queries, limit: 3 }).limit).toBe(3)
+    expect(CapabilitySearchInput.parse({ queries: ["browser"] }).limit).toBe(5)
+  } })
+})
 
 test("name queries activate only the requested tool and fuzzy browsing preserves the inherited budget", async () => {
   await using project = await memoryProject("exact-discovery")

@@ -1,5 +1,6 @@
 import { capabilityRef, CapabilityRefCodec, type CapabilityRef } from "@opencorvus-ai/util/capability-ref"
 import { bindHarnessProjection, harnessGrantedRefs } from "../../src/capability/harness-projection"
+import { CAPABILITY_SEARCH_MAX_ITEMS } from "../../src/capability/descriptor"
 import type { Config } from "../../src/config/config"
 import { Identifier } from "../../src/id/id"
 import type { Provider } from "../../src/provider/provider"
@@ -212,12 +213,12 @@ export async function resolveTestCapabilityTools(input: {
     .filter((localRef) => !baseProviderNames.includes(localRef))
     .map((localRef) => occurrence.ref(localRef))
     .filter((ref) => !prior.active.has(CapabilityRefCodec.encode(ref)))
-  for (let offset = 0; offset < activeRefs.length; offset += 5) {
-    const exactRefs = activeRefs.slice(offset, offset + 5)
+  for (let offset = 0; offset < activeRefs.length; offset += CAPABILITY_SEARCH_MAX_ITEMS) {
+    const exactRefs = activeRefs.slice(offset, offset + CAPABILITY_SEARCH_MAX_ITEMS)
     const search = tools.capability_search
     if (!search?.execute) throw new Error("Test occurrence has no capability_search Tool.")
     const revealResult = (await search.execute(
-      { queries: [""], exact_refs: exactRefs, limit: 5 },
+      { queries: [""], exact_refs: exactRefs, limit: CAPABILITY_SEARCH_MAX_ITEMS },
       {
         toolCallId: `call_test_reveal_${offset}_${Identifier.ascending("part")}`,
         messages: [],

@@ -263,9 +263,16 @@ export const CapabilityCatalogContext = z
   .strict()
 export type CapabilityCatalogContext = z.infer<typeof CapabilityCatalogContext>
 
+export const CAPABILITY_SEARCH_MAX_ITEMS = 8
+const DEFAULT_SEARCH_WINDOW = 5
+
+export function capabilitySearchTerms(queries: readonly string[]) {
+  return [...new Set(queries.map((query) => query.trim()).filter(Boolean))]
+}
+
 export const CapabilitySearchInput = z
   .object({
-    queries: z.array(z.string().max(500)).max(4).default([""]),
+    queries: z.array(z.string().max(500)).max(CAPABILITY_SEARCH_MAX_ITEMS).default([""]),
     kinds: z.array(CapabilityKind).max(20).optional().describe("Kind filters"),
     next_owner_kinds: z.array(CapabilityNextOwnerKind).max(20).optional().describe("Next-owner filters"),
     owner_refs: z.array(z.string().trim().min(1).max(320)).max(20).optional().describe("Owner refs"),
@@ -275,11 +282,11 @@ export const CapabilitySearchInput = z
           message: "Capability activation requires exact leaf references.",
         }),
       )
-      .max(5)
+      .max(CAPABILITY_SEARCH_MAX_ITEMS)
       .default([]),
     product_pillar: z.enum(["code", "work"]).optional(),
     auto_reveal: z.boolean().optional().describe("true also activates fuzzy matches, false browses only. Default: exact names only."),
-    limit: z.coerce.number().int().min(1).max(5).default(5),
+    limit: z.coerce.number().int().min(1).max(CAPABILITY_SEARCH_MAX_ITEMS).optional(),
   })
   .strict()
   .superRefine((input, context) => {
@@ -287,6 +294,11 @@ export const CapabilitySearchInput = z
     if (new Set(refs).size !== refs.length) {
       context.addIssue({ code: "custom", path: ["exact_refs"], message: "exact_refs must contain unique references." })
     }
+  })
+  .transform((input) => {
+    const limit = input.limit ??
+      Math.max(DEFAULT_SEARCH_WINDOW, capabilitySearchTerms(input.queries).length || input.exact_refs.length)
+    return { ...input, limit }
   })
 export type CapabilitySearchInput = z.infer<typeof CapabilitySearchInput>
 

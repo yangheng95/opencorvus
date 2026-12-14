@@ -274,12 +274,12 @@ describe("occurrence capability reveal owner", () => {
     expect(CapabilitySearchInput.parse({ exact_refs: [readRef] })).toEqual({
       queries: [""], exact_refs: [readRef], limit: 5,
     })
-    const queries = ["read", "file", "ledger", "records"]
-    expect(CapabilitySearchInput.parse({ queries }).queries).toEqual(queries)
-    const tooMany = CapabilitySearchInput.safeParse({ queries: [...queries, "fifth"] })
-    if (tooMany.success) throw new Error("Five search queries must produce the bounded-input error")
+    const queries = ["read", "file", "ledger", "records", "inspect", "lookup", "paths", "tables"]
+    expect(CapabilitySearchInput.parse({ queries })).toMatchObject({ queries, limit: 8 })
+    const tooMany = CapabilitySearchInput.safeParse({ queries: [...queries, "ninth"] })
+    if (tooMany.success) throw new Error("Nine search queries must produce the bounded-input error")
     expect(tooMany.error.issues).toEqual([
-      expect.objectContaining({ code: "too_big", path: ["queries"], maximum: 4 }),
+      expect.objectContaining({ code: "too_big", path: ["queries"], maximum: 8 }),
     ])
   })
 

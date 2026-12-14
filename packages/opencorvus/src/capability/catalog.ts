@@ -13,6 +13,7 @@ import {
   CapabilitySearchFilterDiagnostic,
   CapabilitySearchInput,
   CapabilitySearchResult,
+  capabilitySearchTerms,
   CapabilitySetDescriptor,
   createCapabilityCatalogProjection,
   createCapabilityCatalogSource,
@@ -555,7 +556,7 @@ export function projectCapabilityCatalogSearch(
             `Use one of ${JSON.stringify(compatibleNextOwnerKinds)} or omit next_owner_kinds.`,
         })
       : null
-  const needles = [...new Set(input.queries.map((query) => query.trim()).filter(Boolean))]
+  const needles = capabilitySearchTerms(input.queries)
   // Exact selection without a separate query describes the selected leaves.
   // Apply it to visible candidates only, keeping explicit text searches independent.
   const selectedRefs = needles.length === 0 && input.exact_refs.length

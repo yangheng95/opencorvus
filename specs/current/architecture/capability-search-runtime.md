@@ -211,8 +211,11 @@ changes the original producer execution directory or its possible effects.
 
 ## Search and reveal contract
 
-One search accepts zero to four queries, exact kind/owner filters, at most five
-metadata results, and explicit activation refs (`exact_refs`). Every supplied
+One search accepts up to eight queries, exact kind/owner filters, up to eight
+metadata results and up to eight explicit activation refs (`exact_refs`).
+The default result window is five, or the number of distinct trimmed nonempty
+queries if larger. Without search terms, the default expands to cover the
+explicit references. A supplied `limit` takes precedence. Every supplied
 structural filter is conjunctive. With no search terms and no exact references,
 both `queries=[]` and `[""]` browse the bounded structural window. With exact
 references and no search terms, metadata matches only those full identities
@@ -267,7 +270,8 @@ and stale contenders receive a typed conflict.
   1,000 estimated tokens. The conditional
   response encoder remains outside the Harness but is counted in the immutable
   Provider base and total payload budget.
-- One search activates at most five exact leaves.
+- One search activates at most eight exact leaves, so related tools needed
+  together can share a single change to the Provider tool list.
 - The session extension allowance covers carried and newly revealed tools
   together. It is bounded by 64 active references, 160,000 normalized characters
   and 40,000 estimated tokens. Individual extension leaves are bounded by

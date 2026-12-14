@@ -2,6 +2,7 @@ import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent, type SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { ACP } from "@/acp/agent"
 import { harnessGrantedRefs } from "@/capability/harness-projection"
+import { CAPABILITY_SEARCH_MAX_ITEMS } from "@/capability/descriptor"
 import { Config } from "@/config/config"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -545,11 +546,15 @@ async function resolveSessionTools(title: string, activeLocalRefs: readonly stri
     }
     return matches[0]!.descriptor_ref
   })
-  for (let offset = 0; offset < exactRefs.length; offset += 5) {
+  for (let offset = 0; offset < exactRefs.length; offset += CAPABILITY_SEARCH_MAX_ITEMS) {
     const search = tools.capability_search
     if (!search?.execute) throw new Error("Permission checker occurrence has no capability_search Tool.")
     await search.execute(
-      { queries: [""], exact_refs: exactRefs.slice(offset, offset + 5), limit: 5 },
+      {
+        queries: [""],
+        exact_refs: exactRefs.slice(offset, offset + CAPABILITY_SEARCH_MAX_ITEMS),
+        limit: CAPABILITY_SEARCH_MAX_ITEMS,
+      },
       {
         toolCallId: `call_permission_check_reveal_${offset}_${Identifier.ascending("part")}`,
         messages: [],

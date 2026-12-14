@@ -7,12 +7,11 @@ import { MessageStore } from "@/session/message-store"
 import { MessageTable, ToolPartRequestTable } from "@/session/session.sql"
 import { projectToolPartInTransaction } from "@/session/tool-part-facts"
 import { EXACT_CAPABILITY_NAME_SCORE, projectCapabilityCatalogSearch } from "./catalog"
-import { CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
+import { CAPABILITY_SEARCH_MAX_ITEMS, CapabilitySearchInput, type CapabilityDescriptor } from "./descriptor"
 import type { LiveCapabilityCatalog } from "./catalog-binding"
 import { harnessGrantAllows, type HarnessGrantSet, type HarnessProjection } from "./harness-projection"
 import {
   assertCapabilityToolDefinitionBudget,
-  CAPABILITY_REVEAL_MAX_RESULTS,
   CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
   ActivatedCapability,
   CorruptCapabilityRevealError,
@@ -415,7 +414,7 @@ export function createCapabilityRevealOwner(input: {
         const activeKeys = new Set(prior.active.keys())
         for (const result of results) {
           if (result.score !== EXACT_CAPABILITY_NAME_SCORE && params.auto_reveal !== true) continue
-          if (activated.length >= CAPABILITY_REVEAL_MAX_RESULTS) break
+          if (activated.length >= CAPABILITY_SEARCH_MAX_ITEMS) break
           if (result.availability !== "visible") continue
           if (result.next_owner.kind === "open_settings" || result.next_owner.kind === "unavailable") continue
           const encoded = CapabilityRefCodec.encode(result.ref)

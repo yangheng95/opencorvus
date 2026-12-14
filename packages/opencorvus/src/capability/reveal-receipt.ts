@@ -4,13 +4,13 @@ import type { Message } from "@/session/message"
 import { canonicalDigestSource, canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
 import { CapabilityRef, CapabilityRefCodec } from "@opencorvus-ai/util/capability-ref"
 import { Token } from "@/util/token"
+import { CAPABILITY_SEARCH_MAX_ITEMS } from "./descriptor"
 
 const SHA256 = /^[a-f0-9]{64}$/
 
 export const CAPABILITY_REVEAL_RECEIPT_METADATA_KEY = "opencorvus_capability_reveal_v3"
 export const CAPABILITY_SEARCH_INITIAL_MAX_CHARS = 4_000
 export const CAPABILITY_SEARCH_INITIAL_MAX_TOKENS = 1_000
-export const CAPABILITY_REVEAL_MAX_RESULTS = 5
 export const CAPABILITY_REVEAL_MAX_ACTIVE_REFS = 64
 export const CAPABILITY_REVEAL_MAX_LEAF_CHARS = 32_000
 export const CAPABILITY_REVEAL_MAX_LEAF_TOKENS = 8_000
@@ -290,8 +290,8 @@ const CapabilityRevealReceiptV3 = z
     search_call_id: z.string().min(1),
     prior_revision: z.number().int().nonnegative(),
     revision: z.number().int().positive(),
-    result_refs: z.array(CapabilityRef).max(CAPABILITY_REVEAL_MAX_RESULTS),
-    activated: z.array(ActivatedCapability).max(CAPABILITY_REVEAL_MAX_RESULTS),
+    result_refs: z.array(CapabilityRef).max(CAPABILITY_SEARCH_MAX_ITEMS),
+    activated: z.array(ActivatedCapability).max(CAPABILITY_SEARCH_MAX_ITEMS),
     active_refs: z.array(CapabilityRef).max(CAPABILITY_REVEAL_MAX_ACTIVE_REFS),
     active_definition_digest: z.string().regex(SHA256),
     active_payload_chars: z.number().int().min(0),

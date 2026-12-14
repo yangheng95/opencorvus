@@ -1,10 +1,10 @@
-import { CapabilitySearchInput } from "@/capability/descriptor"
+import { CAPABILITY_SEARCH_MAX_ITEMS, CapabilitySearchInput } from "@/capability/descriptor"
 import { CAPABILITY_REVEAL_OWNER_EXTRA_KEY, type CapabilityRevealOwner } from "@/capability/reveal-owner"
 import { Tool } from "./tool"
 
 export const CAPABILITY_SEARCH_TOOL_ID = "capability_search" as const
 const CAPABILITY_SEARCH_DESCRIPTION =
-  "Search deferred tools, MCP servers, skills or Expert Squads. Exact names in `queries` activate matches. Keywords browse candidates. `exact_refs` selects leaves and, without keywords, returns their details. Set `auto_reveal=true` for fuzzy activation or false to browse."
+  `Search deferred tools, MCP servers, skills or Expert Squads. Group up to ${CAPABILITY_SEARCH_MAX_ITEMS} exact names needed together in one \`queries\` array to activate them. Keywords browse candidates. \`exact_refs\` selects leaves and, without keywords, returns their details. Set \`auto_reveal=true\` for fuzzy activation or false to browse.`
 
 export const CapabilitySearchTool = Tool.define(CAPABILITY_SEARCH_TOOL_ID, async () => {
   return {
