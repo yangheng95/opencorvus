@@ -345,6 +345,35 @@ describe("independent continuous goal persistence and authority audit", () => {
     })
   }
 
+  test("nested sessions charge their own Mission and Task under independent live objectives", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const mission = await ownerFixture("mission")
+      const linked = await ownerFixture("task", mission.owner)
+      const standalone = await ownerFixture("task")
+      const chat = await ownerFixture("chat")
+      const branches = [
+        { parent: linked.agent, owner: mission.owner, tokens: 31 },
+        { parent: standalone.agent, owner: standalone.owner, tokens: 47 },
+        { parent: chat.session, owner: chat.owner, tokens: 53 },
+      ]
+      const active = []
+      for (const { parent, owner, tokens } of branches) {
+        const goal = createContinuousGoal(owner, { requestID: "start", objective: "Track " + owner.kind }, "user")
+        const child = await Session.create({ kind: "assistant", parentID: parent.id })
+        const leaf = await Session.create({ kind: "assistant", parentID: child.id })
+        active.push({ goal, leaf, owner, tokens })
+      }
+      for (const { goal, leaf, tokens } of active) {
+        expect(inheritedContinuousGoal(leaf.id)).toEqual(goal)
+        recordUsage(leaf.id, tokens, captureContinuousGoalUsage(leaf.id))
+      }
+      for (const { goal, owner, tokens } of active) {
+        expect(readContinuousGoal(owner)).toMatchObject({ id: goal.id, tokensUsed: tokens })
+      }
+    } })
+  }, 30_000)
+
   test("archived Mission retains unresolved scope ownership over its child Task", async () => {
     await using project = await memoryProject()
     await Instance.provide({

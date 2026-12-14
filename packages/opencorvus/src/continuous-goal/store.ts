@@ -1,13 +1,13 @@
 import { isDeepStrictEqual } from "node:util"
-import { Database, and, asc, eq, inArray, sql } from "@/storage/db"
+import { Database, and, asc, eq, inArray, sql, type SQL } from "@/storage/db"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
 import { setSessionTitleFromGoalInTransaction } from "@/session/first-message-title"
 import { SessionTable } from "@/session/session.sql"
 import { EngineTaskTable } from "@/engine/engine.sql"
-import { taskIDForSession } from "@/engine/task-session-lineage"
+import { sessionLineageIdentity, taskIDForSession } from "@/engine/task-session-lineage"
 import { isTaskStoppingInTransaction } from "@/engine/task-stop-fence"
-import { listAllMissionTasks, taskDeletedInTransaction } from "@/engine/store"
+import { listAllMissionTasks, missionTaskBinding, taskDeletedInTransaction } from "@/engine/store"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 import { ProtocolStore } from "@/protocol/store"
 import { Identifier } from "@/id/id"
@@ -197,8 +197,8 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): ContinuousGo
   const initial = ContinuousGoalCreate.parse(created.payload?.input)
   const updates = rows.filter((event) => event.type === UPDATED && event.payload?.goal_id === created.id)
   const last = updates.at(-1)
-  const update = last ? ContinuousGoalUpdate.parse(last.payload?.input) : undefined
   const revisions = updates.map((event) => ContinuousGoalUpdate.parse(event.payload?.input))
+  const update = revisions.at(-1)
   const tokenBudget =
     revisions.filter((value) => value.tokenBudget !== undefined).at(-1)?.tokenBudget ?? initial.tokenBudget
   const turnBudget =
@@ -208,7 +208,7 @@ function project(owner: GoalOwner, rows: Event[], goalID?: string): ContinuousGo
       db.all<{ total: number }>(sql`
     SELECT coalesce(sum(u.total_tokens),0) AS total FROM provider_usage_event u
     WHERE u.id IN (SELECT json_extract(payload,'$.usage_id') FROM protocol_event
-      WHERE type='continuous_goal.usage' AND json_extract(payload,'$.goal_id')=${created.id})
+      WHERE aggregate_type='stream' AND aggregate_id=${created.id} AND type='continuous_goal.usage')
   `)[0]!.total,
   )
   const turnsAccepted = rows.filter(
@@ -254,19 +254,15 @@ export function readContinuousGoal(owner: GoalOwner): ContinuousGoalView | undef
 }
 
 export function projectGoalOwners(projectID = Instance.project.id): ContinuousGoalOwner[] {
+  return goalOwnersWhere(sql`(${ProtocolEventTable.project_id}=${projectID} OR
+    (${ProtocolEventTable.aggregate_type}='session' AND ${ProtocolEventTable.aggregate_id} IN
+    (SELECT id FROM session WHERE project_id=${projectID})))`)
+}
+
+function goalOwnersWhere(filter: SQL): ContinuousGoalOwner[] {
   const rows = Database.use((db) =>
-    db
-      .select()
-      .from(ProtocolEventTable)
-      .where(
-        and(
-          sql`(${ProtocolEventTable.project_id}=${projectID} OR
-      (${ProtocolEventTable.aggregate_type}='session' AND ${ProtocolEventTable.aggregate_id} IN
-      (SELECT id FROM session WHERE project_id=${projectID})))`,
-          eq(ProtocolEventTable.type, CREATED),
-        ),
-      )
-      .all(),
+    db.select({ payload: ProtocolEventTable.payload }).from(ProtocolEventTable)
+      .where(and(eq(ProtocolEventTable.type, CREATED), filter)).all(),
   )
   return [
     ...new Map(
@@ -278,22 +274,22 @@ export function projectGoalOwners(projectID = Instance.project.id): ContinuousGo
   ]
 }
 
+function availableOwner(candidate: ContinuousGoalOwner, includeArchived = false) {
+  try {
+    return resolveGoalOwner(candidate, { includeArchived })
+  } catch (error) {
+    if (ContinuousGoalError.isInstance(error) && error.data.code === "owner_unavailable") return
+    throw error
+  }
+}
+
 function assertExclusiveGoalScope(owner: GoalOwner) {
   const scope = new Set(goalScopeSessionIDs(owner))
   for (const other of projectGoalOwners(owner.projectID)) {
     if (other.kind === owner.kind && other.id === owner.id) continue
-    let otherOwner: GoalOwner
-    try {
-      // Archiving pauses execution while retaining the unresolved goal's scope.
-      otherOwner = resolveGoalOwner(other, { includeArchived: true })
-    } catch (error) {
-      if (
-        ContinuousGoalError.isInstance(error as Error) &&
-        (error as InstanceType<typeof ContinuousGoalError>).data.code === "owner_unavailable"
-      )
-        continue
-      throw error
-    }
+    // Archiving pauses execution while retaining the unresolved goal's scope.
+    const otherOwner = availableOwner(other, true)
+    if (!otherOwner) continue
     const goal = readContinuousGoal(otherOwner)
     if (goal && goal.status !== "complete" && goalScopeSessionIDs(otherOwner).some((id) => scope.has(id)))
       return goalError(
@@ -350,18 +346,29 @@ export function updateContinuousGoal(owner: GoalOwner, raw: z.input<typeof Conti
 }
 
 export function inheritedContinuousGoal(sessionID: string): ContinuousGoalView | undefined {
-  for (const candidate of projectGoalOwners()) {
-    let owner: GoalOwner
-    try {
-      owner = resolveGoalOwner(candidate, { includeArchived: true })
-    } catch (error) {
-      if (
-        ContinuousGoalError.isInstance(error as Error) &&
-        (error as InstanceType<typeof ContinuousGoalError>).data.code === "owner_unavailable"
-      )
-        continue
-      throw error
-    }
+  const lineage = sessionLineageIdentity(sessionID)
+  if (!lineage || lineage.projectID !== Instance.project.id) return
+  // Mission tasks can have an independent root. Use the persisted binding to
+  // narrow candidates, then verify membership with the normal scope authority.
+  const ids = new Set(lineage.sessionIDs)
+  const tasks = Database.use((db) =>
+    db.select({ id: EngineTaskTable.id, source: EngineTaskTable.source, metadata: EngineTaskTable.metadata })
+      .from(EngineTaskTable)
+      .where(and(eq(EngineTaskTable.project_id, lineage.projectID), inArray(EngineTaskTable.session_id, lineage.sessionIDs)))
+      .all(),
+  )
+  for (const task of tasks) {
+    ids.add(task.id)
+    const mission = missionTaskBinding(task)
+    if (mission) ids.add(mission.missionSessionID)
+  }
+  const candidates = goalOwnersWhere(and(
+    inArray(ProtocolEventTable.aggregate_type, ["session", "task"]),
+    inArray(ProtocolEventTable.aggregate_id, [...ids]),
+  )!)
+  for (const candidate of candidates) {
+    const owner = availableOwner(candidate, true)
+    if (!owner) continue
     const goal = readContinuousGoal(owner)
     if (goal && goal.status !== "complete" && goalScopeSessionIDs(owner).includes(sessionID)) return goal
   }
@@ -386,17 +393,8 @@ export function pauseContinuousGoalForArchive(target: { taskID: string } | { ses
             ) === target.sessionID
           : candidate.id === target.sessionID
     if (!matches) continue
-    let owner: GoalOwner
-    try {
-      owner = resolveGoalOwner(candidate)
-    } catch (error) {
-      if (
-        ContinuousGoalError.isInstance(error as Error) &&
-        (error as InstanceType<typeof ContinuousGoalError>).data.code === "owner_unavailable"
-      )
-        continue
-      throw error
-    }
+    const owner = availableOwner(candidate)
+    if (!owner) continue
     const goal = readContinuousGoal(owner)
     if (!goal || goal.status === "complete") continue
     updateContinuousGoal(

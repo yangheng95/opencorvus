@@ -64,6 +64,10 @@ Explicit paused/blocked intent takes precedence over exhausted budgets; budget_l
 is derived only for active intent. Resuming preserves all usage and rechecks the limit.
 
 At most one unresolved goal owns any overlapping Session/Task/Mission scope.
+For prompt and usage lookup, the current Session ancestry, its Tasks and their
+persisted Mission bindings identify candidate owners. The normal ownership and
+scope checks apply before inheritance. Project-wide recovery still enumerates
+owners independently of the Session that initiated a request.
 Archived owners retain that scope and inherited usage association while paused.
 the public Goal GET includes archived owners for history reading and reports
 the `owner_archived` boundary. Their UI permits reading details while edits

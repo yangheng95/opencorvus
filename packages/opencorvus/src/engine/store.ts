@@ -295,6 +295,21 @@ export function sessionIDsForTask(taskID: string): string[] {
   )
 }
 
+export function missionTaskBinding(
+  task: Pick<TaskRow, "source" | "metadata">,
+): { missionID: string; missionSessionID: string } | undefined {
+  if (task.source !== "mission") return undefined
+  const metadata = task.metadata
+  if (!metadata || typeof metadata !== "object") return undefined
+  if ((metadata as Record<string, unknown>).actor !== "mission") return undefined
+  const mission = (metadata as Record<string, unknown>).mission
+  if (!mission || typeof mission !== "object") return undefined
+  const missionID = (mission as Record<string, unknown>).id
+  const missionSessionID = (mission as Record<string, unknown>).session_id
+  if (typeof missionID !== "string" || typeof missionSessionID !== "string") return undefined
+  return { missionID, missionSessionID }
+}
+
 function missionTaskConditions(input: { projectID: string; missionID: string; sessionID: string }) {
   return [
     eq(EngineTaskTable.project_id, input.projectID),
