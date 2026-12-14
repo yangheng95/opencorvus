@@ -186,7 +186,7 @@ async function rewindAndFork(input: {
   const filesReverted = outcome.applied
   const forkedSession =
     input.forkConversation === true
-      ? await Session.fork({ sessionID: input.sessionID, messageID: input.targetMessageID })
+      ? await Session.fork({ sessionID: input.sessionID, throughMessageID: input.targetMessageID })
       : undefined
   return {
     sessionID: plan.sessionID,

@@ -3248,7 +3248,19 @@ export namespace EngineService {
         .from(SessionTable)
         .where(and(
           eq(SessionTable.project_id, projectID),
-          sql`json_extract(${SessionTable.metadata}, '$.sideChat.sourceSessionID') IN (SELECT value FROM json_each(${deleting}))`,
+          sessionNotDeletedSql(SessionTable.id),
+          sql`(
+            json_extract(${SessionTable.metadata}, '$.sideChat.sourceSessionID') IN (SELECT value FROM json_each(${deleting}))
+            OR json_extract(${SessionTable.metadata}, '$.fork.sourceSessionID') IN (SELECT value FROM json_each(${deleting}))
+            OR (
+              json_type(${SessionTable.metadata}, '$.fork.ancestorSessionIDs') = 'array'
+              AND EXISTS (
+                SELECT 1
+                FROM json_each(${SessionTable.metadata}, '$.fork.ancestorSessionIDs') AS ancestor_entry
+                WHERE ancestor_entry.value IN (SELECT value FROM json_each(${deleting}))
+              )
+            )
+          )`,
           sql`${SessionTable.id} NOT IN (SELECT value FROM json_each(${deleting}))`,
         ))
         .limit(1)

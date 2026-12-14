@@ -83,6 +83,7 @@ import {
   projectNameWithDirectoryHint,
 } from "../utils/project-directory"
 import { Icon, type IconName } from "./ui/Icon"
+import { canForkChatInWorktree, type SessionForkIsolation } from "../services/session-fork"
 import { Badge } from "./ui/Badge"
 import { Button } from "./ui/Button"
 import { LedgerList } from "./LedgerList"
@@ -143,6 +144,7 @@ export interface WorkLedgerProps {
   onDeleteProject: NonNullable<ProjectLedgerGroupProps["onDeleteProject"]>
   onSelectProject: (directory: string) => void | Promise<void>
   onStopChat: (row: WorkLedgerChatRow) => void | Promise<void>
+  onForkChat?: (row: WorkLedgerChatRow, isolation: SessionForkIsolation) => void | Promise<void>
   onRenameChat: (row: WorkLedgerChatRow, presentation?: WorkLedgerRenamePresentation) => void | Promise<void>
   onArchiveChat: (row: WorkLedgerChatRow) => void | Promise<void>
 }
@@ -170,6 +172,7 @@ function rowTitle(row: WorkLedgerItemRow): string {
 }
 
 function rowDirectory(row: WorkLedgerRow): string {
+  if (row.kind === "chat" && row.projectDirectory) return row.projectDirectory
   return row.directory || ""
 }
 
@@ -469,6 +472,7 @@ function WorkLedgerRowView(props: {
   onRenameTask: WorkLedgerProps["onRenameTask"]
   onArchiveTask: (row: WorkLedgerTaskRow) => void | Promise<void>
   onStopChat: (row: WorkLedgerChatRow) => void | Promise<void>
+  onForkChat?: WorkLedgerProps["onForkChat"]
   onRenameChat: WorkLedgerProps["onRenameChat"]
   onArchiveChat: (row: WorkLedgerChatRow) => void | Promise<void>
 }) {
@@ -491,6 +495,15 @@ function WorkLedgerRowView(props: {
     const current = row()
     return current.kind === "mission" ? current.pendingPromptText : undefined
   }
+  const chatForkInfo = () => {
+    const current = row()
+    return current.kind === "chat" ? current.fork : undefined
+  }
+  const tooltipForkSourceLabel = () => {
+    const fork = chatForkInfo()
+    if (!fork) return ""
+    return fork.sourceTitle?.trim() || fork.sourceSessionID.slice(0, 12)
+  }
   const tooltipTime = createMemo(() => {
     const current = row()
     const isTask = current.kind === "task"
@@ -503,7 +516,13 @@ function WorkLedgerRowView(props: {
   const tooltipTimeDetail = () => detailStamp(tooltipTime().timestamp)
   const tooltipDateTime = () => new Date(tooltipTime().timestamp).toISOString()
   const hasTooltipSummary = () =>
-    Boolean(tooltipTitle() || tooltipFolderName() || tooltipTime().timestamp || tooltipMissionRequest())
+    Boolean(
+      tooltipTitle() ||
+        tooltipFolderName() ||
+        tooltipTime().timestamp ||
+        tooltipMissionRequest() ||
+        chatForkInfo(),
+    )
   const missionTaskCount = () => (row().kind === "mission" ? (row() as WorkLedgerMissionRow).tasks.length : 0)
   const hasMissionTasks = () => missionTaskCount() > 0
   const [pointerWithinMission, setPointerWithinMission] = createSignal(false)
@@ -713,6 +732,18 @@ function WorkLedgerRowView(props: {
                   </span>
                 </Show>
                 <span class="work-row-title">{presentationTitle()}</span>
+                <Show when={chatForkInfo()}>
+                  {(fork) => (
+                    <span
+                      class="work-row-fork-mark"
+                      data-ui="work-row-fork-mark"
+                      data-isolation={fork().isolation}
+                      aria-hidden="true"
+                    >
+                      <Icon name={fork().isolation === "worktree" ? "git-branch" : "git-fork"} size="compact" />
+                    </span>
+                  )}
+                </Show>
                 <Show when={hasLocalDraft()}>
                   <Badge
                     class="work-row-local-draft"
@@ -770,6 +801,24 @@ function WorkLedgerRowView(props: {
                       <Icon name="folder" size="medium" />
                       <span class="work-ledger-tooltip__fact-value">{tooltipFolderName()}</span>
                     </div>
+                  </Show>
+                  <Show when={chatForkInfo()}>
+                    {(fork) => (
+                      <>
+                        <div class="work-ledger-tooltip__fact" data-ui="work-row-summary-fork-source">
+                          <Icon name="git-fork" size="medium" />
+                          <span class="work-ledger-tooltip__fact-value">
+                            {t("fork.lineage.from_short", { title: tooltipForkSourceLabel() })}
+                          </span>
+                        </div>
+                        <Show when={fork().isolation === "worktree" && fork().worktreeBranch}>
+                          <div class="work-ledger-tooltip__fact" data-ui="work-row-summary-fork-worktree">
+                            <Icon name="git-branch" size="medium" />
+                            <span class="work-ledger-tooltip__fact-value">{fork().worktreeBranch}</span>
+                          </div>
+                        </Show>
+                      </>
+                    )}
                   </Show>
                   <Show when={hasLocalDraft()}>
                     <div class="work-ledger-tooltip__fact" data-ui="work-row-summary-local-draft">
@@ -862,6 +911,41 @@ function WorkLedgerRowView(props: {
                       <Icon name="download" />
                       {downloadLabel()}
                     </DropdownMenu.Item>
+                  </Show>
+                  <Show when={row().kind === "chat" && row().archived === undefined && props.onForkChat}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      data-ui="chat-row-fork"
+                      disabled={busy()}
+                      onSelect={() =>
+                        void runAction("fork", () => {
+                          const current = row()
+                          if (current.kind === "chat") return props.onForkChat?.(current, "shared")
+                        })
+                      }
+                    >
+                      <Icon name="git-fork" />
+                      {t("fork.action.session")}
+                    </DropdownMenu.Item>
+                    <Show when={canForkChatInWorktree(row() as WorkLedgerChatRow)}>
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        data-ui="chat-row-fork-worktree"
+                        disabled={busy()}
+                        onSelect={() =>
+                          void runAction("fork-worktree", () => {
+                            const current = row()
+                            if (current.kind === "chat") return props.onForkChat?.(current, "worktree")
+                          })
+                        }
+                      >
+                        <Icon name="git-branch" />
+                        {t("fork.action.worktree")}
+                      </DropdownMenu.Item>
+                    </Show>
+                    <DropdownMenu.Separator />
                   </Show>
                   <DropdownMenu.Item
                     as="button"
@@ -959,6 +1043,7 @@ function WorkLedgerTaskChildRow(props: {
   onRenameTask: WorkLedgerProps["onRenameTask"]
   onArchiveTask: (row: WorkLedgerTaskRow) => void | Promise<void>
   onStopChat: (row: WorkLedgerChatRow) => void | Promise<void>
+  onForkChat?: WorkLedgerProps["onForkChat"]
   onRenameChat: WorkLedgerProps["onRenameChat"]
   onArchiveChat: (row: WorkLedgerChatRow) => void | Promise<void>
 }) {
@@ -1020,6 +1105,7 @@ function WorkLedgerProjectGroupView(props: {
   onDeleteProject: WorkLedgerProps["onDeleteProject"]
   onSelectProject: WorkLedgerProps["onSelectProject"]
   onStopChat: WorkLedgerProps["onStopChat"]
+  onForkChat?: WorkLedgerProps["onForkChat"]
   onRenameChat: WorkLedgerProps["onRenameChat"]
   onArchiveChat: WorkLedgerProps["onArchiveChat"]
   showProjectHeader?: boolean
@@ -1075,6 +1161,7 @@ function WorkLedgerProjectGroupView(props: {
           onRenameTask={props.onRenameTask}
           onArchiveTask={props.onArchiveTask}
           onStopChat={props.onStopChat}
+          onForkChat={props.onForkChat}
           onRenameChat={props.onRenameChat}
           onArchiveChat={props.onArchiveChat}
         />
@@ -1497,21 +1584,23 @@ export function WorkLedger(props: WorkLedgerProps) {
   })
 
   const currentLocation = createMemo(() => {
-    const directory = activeProjectDirectory()
-    const group = groups.find((item) => projectDirectoryKey(item.directory) === projectDirectoryKey(directory))
-    if (!group) return null
-    for (const row of group.items) {
-      const child = row.kind === "mission" ? row.tasks.find(selected) : undefined
-      if (child || selected(row)) {
-        return {
-          directory: group.directory,
-          parentRowKey: rowKey(row),
-          rowKey: rowKey(child ?? row),
-          pinned: isPinnedProjectGroup(group),
+    for (const group of groups) {
+      for (const row of group.items) {
+        const child = row.kind === "mission" ? row.tasks.find(selected) : undefined
+        if (child || selected(row)) {
+          return {
+            directory: group.directory,
+            parentRowKey: rowKey(row),
+            rowKey: rowKey(child ?? row),
+            pinned: isPinnedProjectGroup(group),
+          }
         }
       }
     }
     if (props.primarySurface === "conversation" && (props.selectedTaskID || props.selectedSessionID)) return null
+    const directory = activeProjectDirectory()
+    const group = groups.find((item) => projectDirectoryKey(item.directory) === projectDirectoryKey(directory))
+    if (!group) return null
     if (!isPinnedProjectGroup(group) && settingsStore.workLedgerOrganization === "one-list") return null
     return {
       directory: group.directory,
@@ -1716,6 +1805,7 @@ export function WorkLedger(props: WorkLedgerProps) {
       onDeleteProject={props.onDeleteProject}
       onSelectProject={props.onSelectProject}
       onStopChat={props.onStopChat}
+      onForkChat={props.onForkChat}
       onRenameChat={props.onRenameChat}
       onArchiveChat={props.onArchiveChat}
       showProjectHeader={showProjectHeader}

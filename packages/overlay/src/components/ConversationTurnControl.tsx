@@ -26,6 +26,8 @@ export interface ConversationTurnControlProps {
   copyText?: string
   agentSteerOpen?: boolean
   onAgentSteerToggle?: () => void
+  forkTurnMode?: "before_message" | "through_message"
+  onForkTurn?: () => Promise<void>
 }
 
 /** The sole bottom action and usage surface for one visible Conversation turn.
@@ -33,6 +35,7 @@ export interface ConversationTurnControlProps {
  * mount both surfaces. */
 export function ConversationTurnControl(props: ConversationTurnControlProps) {
   const [copyState, setCopyState] = createSignal<"idle" | "copied">("idle")
+  const [forking, setForking] = createSignal(false)
   const [selectedModelKey, setSelectedModelKey] = createSignal(ALL_MODELS)
   let copyFeedbackTimer: number | undefined
 
@@ -96,6 +99,26 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
     }
   }
 
+  async function forkTurn(): Promise<void> {
+    if (!props.onForkTurn || forking()) return
+    setForking(true)
+    try {
+      await props.onForkTurn()
+    } catch (error) {
+      reportError({
+        id: `chat-turn-fork:${props.node.id}`,
+        title: t("common.error"),
+        message: t("fork.error.turn_failed"),
+        details: formatErrorDetails(error),
+      })
+    } finally {
+      setForking(false)
+    }
+  }
+
+  const forkLabel = () =>
+    t(props.forkTurnMode === "before_message" ? "fork.turn.before_user" : "fork.turn.through_assistant")
+
   return (
     <div class="conversation-turn-control" data-ui="conversation-turn-control">
       <div class="conversation-turn-control__actions">
@@ -113,6 +136,23 @@ export function ConversationTurnControl(props: ConversationTurnControlProps) {
             onClick={() => void copyTurn()}
           >
             <Icon name={copyState() === "copied" ? "check" : "copy"} />
+          </Button>
+        </Show>
+        <Show when={props.onForkTurn}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            tone="neutral"
+            data-chrome="icon-action"
+            data-ui="conversation-turn-fork"
+            data-fork-mode={props.forkTurnMode}
+            disabled={forking()}
+            title={forkLabel()}
+            aria-label={forkLabel()}
+            onClick={() => void forkTurn()}
+          >
+            <Icon name={forking() ? "loading" : "git-fork"} />
           </Button>
         </Show>
         <Show when={props.onAgentSteerToggle}>

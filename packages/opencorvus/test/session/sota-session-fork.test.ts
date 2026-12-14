@@ -1,0 +1,814 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
+import {
+  CAPABILITY_REVEAL_RECEIPT_METADATA_KEY,
+  createCapabilityRevealReceipt,
+  priorSessionRevealedCapabilities,
+  providerToolDefinitionChars,
+  providerToolDefinitionDigest,
+  providerToolDefinitionTokens,
+} from "../../src/capability/reveal-receipt"
+import { createRightSidebarConversationSession } from "../../src/chat/session"
+import { Identifier } from "../../src/id/id"
+import { Instance, runOutsideInstanceContext } from "../../src/project/instance"
+import { Server } from "../../src/server/server"
+import { Session } from "../../src/session"
+import { SessionEventLog } from "../../src/session/event-log"
+import { SESSION_FORKED_CONTROL_KIND } from "../../src/session/fork-lineage"
+import type { Message } from "../../src/session/message"
+import { SessionObservationMicroCompactor } from "../../src/session/observation-micro-compaction"
+import { SessionRewind } from "../../src/session/rewind"
+import { SessionRuntimeContext } from "../../src/session/runtime-context"
+import { SessionTable } from "../../src/session/session.sql"
+import { TodoStore } from "../../src/session/todo-store"
+import { ToolContextPruning } from "../../src/session/tool-context-pruning"
+import { Snapshot } from "../../src/snapshot"
+import { Database, eq } from "../../src/storage/db"
+import { EngineService } from "../../src/task-api"
+import { Tool } from "../../src/tool/tool"
+import { Truncate } from "../../src/tool/truncation"
+import { listWorkLedger, readWorkLedgerSelection } from "../../src/work-ledger/projection"
+import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
+
+afterEach(async () => {
+  await Instance.disposeAll()
+  await resetMemoryDatabase()
+})
+
+const SAMPLE_HASH = "a".repeat(64)
+
+function makeUserMessage(
+  sessionID: string,
+  text: string,
+  created = Date.now(),
+  explicitID?: string,
+): { info: Message.Info; parts: Message.Part[] } {
+  const id = explicitID ?? Identifier.ascending("message")
+  return {
+    info: {
+      id,
+      sessionID,
+      role: "user",
+      author: "user",
+      agent: "coding",
+      model: { providerID: "openai", modelID: "gpt-5.4" },
+      time: { created },
+    } as Message.Info,
+    parts: [
+      {
+        type: "text",
+        id: Identifier.ascending("part"),
+        messageID: id,
+        sessionID,
+        text,
+      } as Message.Part,
+    ],
+  }
+}
+
+function makeAssistantMessage(
+  sessionID: string,
+  parentID: string,
+  text: string,
+  options?: {
+    created?: number
+    completed?: number
+    finish?: string
+    acceptedInputMessageIDs?: string[]
+    extraParts?: (messageID: string) => Message.Part[]
+  },
+): { info: Message.Info; parts: Message.Part[] } {
+  const id = Identifier.ascending("message")
+  const created = options?.created ?? Date.now()
+  const completed = options?.completed ?? (options?.finish === "unknown" ? undefined : created + 10)
+  return {
+    info: {
+      id,
+      sessionID,
+      role: "assistant",
+      author: "coding",
+      agent: "coding",
+      parentID,
+      ...(options?.acceptedInputMessageIDs ? { acceptedInputMessageIDs: options.acceptedInputMessageIDs } : {}),
+      cost: 0,
+      path: { cwd: ".", root: "." },
+      tokens: { total: 10, input: 6, output: 4, reasoning: 0, cache: { read: 0, write: 0 } },
+      modelID: "gpt-5.4",
+      providerID: "openai",
+      finish: options?.finish ?? "stop",
+      time: { created, ...(completed !== undefined ? { completed } : {}) },
+    } as Message.Info,
+    parts: [
+      {
+        type: "text",
+        id: Identifier.ascending("part"),
+        messageID: id,
+        sessionID,
+        text,
+      } as Message.Part,
+      ...(options?.extraParts ? options.extraParts(id) : []),
+    ],
+  }
+}
+
+describe("SOTA Session Fork contracts", () => {
+  test("purpose='fork' creates an independent root conversation preserving experience, config, numbering, and timeline isolation while purpose='subagent' keeps execution parentID", async () => {
+    await using project = await memoryProject("sota-fork-root-vs-subagent")
+    const headers = {
+      "x-opencorvus-directory": project.path,
+      "content-type": "application/json",
+    }
+
+    const seeded = await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const source = await createRightSidebarConversationSession("work", {
+          title: "Architecture Design",
+          configOverlay: { agent: { coding: { temperature: 0.2 } } },
+        })
+        const u1 = makeUserMessage(source.id, "Propose module boundaries")
+        await Session.persistMessage(u1)
+        const a1 = makeAssistantMessage(source.id, u1.info.id, "Here are three clean module boundaries.")
+        await Session.persistMessage(a1)
+
+        const subagentBase = await createRightSidebarConversationSession("chat", {
+          title: "Subagent Parent",
+        })
+        const subagentChild = await Session.fork({
+          sessionID: subagentBase.id,
+          purpose: "subagent",
+          title: "Delegated Worker",
+        })
+        return { source, subagentBase, subagentChild }
+      },
+    })
+
+    expect(seeded.subagentChild.parentID).toBe(seeded.subagentBase.id)
+
+    await Instance.disposeAll()
+    const fork1Res = await runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${seeded.source.id}/fork`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({}),
+      }),
+    )
+    const fork1 = (await fork1Res.json()) as Session.Info
+
+    const fork2Res = await runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${seeded.source.id}/fork`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({}),
+      }),
+    )
+    const fork2 = (await fork2Res.json()) as Session.Info
+
+    expect({
+      status1: fork1Res.status,
+      status2: fork2Res.status,
+      fork1ParentID: fork1.parentID,
+      fork2ParentID: fork2.parentID,
+      fork1Title: fork1.title,
+      fork2Title: fork2.title,
+      fork1Experience: (fork1.metadata as { conversation?: { experience?: string } })?.conversation?.experience,
+      fork1Temperature: (
+        fork1.metadata as { configOverlay?: { agent?: { coding?: { temperature?: number } } } }
+      )?.configOverlay?.agent?.coding?.temperature,
+      fork1SourceID: Session.forkLineage(fork1.metadata)?.sourceSessionID,
+      fork1RootID: Session.forkLineage(fork1.metadata)?.rootSessionID,
+    }).toEqual({
+      status1: 200,
+      status2: 200,
+      fork1ParentID: undefined,
+      fork2ParentID: undefined,
+      fork1Title: "Architecture Design (fork #1)",
+      fork2Title: "Architecture Design (fork #2)",
+      fork1Experience: "work",
+      fork1Temperature: 0.2,
+      fork1SourceID: seeded.source.id,
+      fork1RootID: seeded.source.id,
+    })
+
+    // Forked root session accepts independent PATCH /session/:id/config updates while delegated subagent child maps to ChildSessionConfigError.
+    const patchRes = await runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${fork1.id}/config`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ agent: { coding: { temperature: 0.4 } } }),
+      }),
+    )
+    const subagentPatchRes = await runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${seeded.subagentChild.id}/config`, {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ agent: { coding: { temperature: 0.4 } } }),
+      }),
+    )
+    expect({
+      forkPatchStatus: patchRes.status,
+      subagentPatchStatus: subagentPatchRes.status,
+      subagentErrorName: ((await subagentPatchRes.json()) as { name?: string }).name,
+    }).toEqual({
+      forkPatchStatus: 200,
+      subagentPatchStatus: 400,
+      subagentErrorName: "ChildSessionConfigError",
+    })
+
+    // Adding a follow-up message in fork1 stays exclusively in fork1's conversation timeline.
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const branchMsg = makeUserMessage(fork1.id, "Divergent follow-up in fork 1 only")
+        await Session.persistMessage(branchMsg)
+      },
+    })
+
+    await Instance.disposeAll()
+    const sourceConvRes = await runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${seeded.source.id}/conversation`, { headers }),
+    )
+    const sourceConv = (await sourceConvRes.json()) as { transcript: Message.VisibleWithParts[] }
+    expect(
+      sourceConv.transcript.map((msg) => msg.parts.filter((p) => p.type === "text").map((p) => p.text)),
+    ).toEqual([["Propose module boundaries"], ["Here are three clean module boundaries."]])
+
+    const forksListRes = await runOutsideInstanceContext(() =>
+      Server.App().request(`/session/${seeded.source.id}/forks`, { headers }),
+    )
+    const forksList = (await forksListRes.json()) as Session.Info[]
+    expect({
+      status: forksListRes.status,
+      ids: forksList.map((entry) => entry.id).sort(),
+    }).toEqual({
+      status: 200,
+      ids: [fork1.id, fork2.id].sort(),
+    })
+
+    // Work Ledger projects forkCount on source and fork lineage summary on child forks.
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const sourceSelection = await readWorkLedgerSelection({
+          kind: "session",
+          id: seeded.source.id,
+          directory: project.path,
+        })
+        const fork1Selection = await readWorkLedgerSelection({
+          kind: "session",
+          id: fork1.id,
+          directory: project.path,
+        })
+        expect({
+          sourceKind: sourceSelection.kind,
+          sourceForkCount: sourceSelection.kind === "chat" ? sourceSelection.forkCount : undefined,
+          fork1Kind: fork1Selection.kind,
+          fork1LineageSource: fork1Selection.kind === "chat" ? fork1Selection.fork?.sourceSessionID : undefined,
+          fork1SourceTitle: fork1Selection.kind === "chat" ? fork1Selection.fork?.sourceTitle : undefined,
+        }).toEqual({
+          sourceKind: "chat",
+          sourceForkCount: 2,
+          fork1Kind: "chat",
+          fork1LineageSource: seeded.source.id,
+          fork1SourceTitle: "Architecture Design",
+        })
+      },
+    })
+  }, 60_000)
+
+  test("throughMessageID, messageID, settledOnly, and SessionRewind.rewindAndFork enforce deterministic inclusive/exclusive boundaries and historical TodoStore snapshots", async () => {
+    const gitRepo = await mkdtemp(path.join(os.tmpdir(), "oc-sota-fork-boundaries-"))
+    try {
+      execFileSync("git", ["init"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["config", "user.email", "test@opencorvus.invalid"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["config", "user.name", "OpenCorvus Test"], { cwd: gitRepo, stdio: "ignore" })
+      const trackedFile = path.join(gitRepo, "plan.txt")
+      await writeFile(trackedFile, "turn-1\n", "utf8")
+      execFileSync("git", ["add", "plan.txt"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["commit", "-m", "turn 1 baseline"], { cwd: gitRepo, stdio: "ignore" })
+
+      await Instance.provide({
+        directory: gitRepo,
+        fn: async () => {
+          const source = await createRightSidebarConversationSession("chat", { title: "Boundary Source" })
+
+          // Client-minted user message IDs are not guaranteed to be lexicographically ordered across turns.
+          const u1 = makeUserMessage(source.id, "Turn 1 prompt", 1_000, "msg_zzzz_client_turn1")
+          await Session.persistMessage(u1)
+          // Mid-turn steering message created slightly after assistant reply started
+          const u1Steer = makeUserMessage(source.id, "Mid-turn steering clarification", 1_150, "msg_yyyy_client_steer1")
+          await Session.persistMessage(u1Steer)
+          const a1 = makeAssistantMessage(source.id, u1Steer.info.id, "Turn 1 settled answer", {
+            created: 1_100,
+            completed: 1_200,
+            acceptedInputMessageIDs: [u1.info.id, u1Steer.info.id],
+            extraParts: (messageID) => [
+              {
+                type: "tool",
+                id: Identifier.ascending("part"),
+                messageID,
+                sessionID: source.id,
+                callID: "call-todo-1",
+                tool: "todo",
+                state: {
+                  status: "completed",
+                  input: {},
+                  output: "1 item",
+                  title: "Updated todos",
+                  metadata: {
+                    todos: [{ content: "Implement Turn 1 contract", status: "in_progress", priority: "high" }],
+                  },
+                  time: { start: 1_120, end: 1_130 },
+                },
+              } as Message.Part,
+            ],
+          })
+          await Session.persistMessage(a1)
+
+          const baseHash = await Snapshot.trackRequired()
+          await writeFile(trackedFile, "turn-2\n", "utf8")
+          const patch2 = await Snapshot.patch(baseHash)
+
+          const u2 = makeUserMessage(source.id, "Turn 2 prompt", 2_000, "msg_aaaa_client_turn2")
+          await Session.persistMessage(u2)
+          const a2 = makeAssistantMessage(source.id, u2.info.id, "Turn 2 settled answer", {
+            created: 2_100,
+            completed: 2_200,
+            extraParts: (messageID) => [
+              {
+                type: "patch",
+                id: Identifier.ascending("part"),
+                messageID,
+                sessionID: source.id,
+                hash: patch2.hash,
+                files: patch2.files,
+              } as Message.Part,
+              {
+                type: "tool",
+                id: Identifier.ascending("part"),
+                messageID,
+                sessionID: source.id,
+                callID: "call-todo-2",
+                tool: "todo",
+                state: {
+                  status: "completed",
+                  input: {},
+                  output: "2 items",
+                  title: "Updated todos",
+                  metadata: {
+                    todos: [
+                      { content: "Implement Turn 1 contract", status: "completed", priority: "high" },
+                      { content: "Ship Turn 2 extension", status: "in_progress", priority: "medium" },
+                    ],
+                  },
+                  time: { start: 2_120, end: 2_130 },
+                },
+              } as Message.Part,
+            ],
+          })
+          await Session.persistMessage(a2)
+          await TodoStore.update({
+            sessionID: source.id,
+            todos: [
+              { content: "Implement Turn 1 contract", status: "completed", priority: "high" },
+              { content: "Ship Turn 2 extension", status: "in_progress", priority: "medium" },
+            ],
+          })
+
+          // Add an unsettled in-flight Turn 3
+          const u3 = makeUserMessage(source.id, "Turn 3 in-flight prompt", 3_000)
+          await Session.persistMessage(u3)
+          const a3 = makeAssistantMessage(source.id, u3.info.id, "Partial streaming...", {
+            created: 3_100,
+            finish: "unknown",
+          })
+          await Session.persistMessage(a3)
+
+          // 1) throughMessageID on a1 inclusively keeps u1, a1, and its mid-turn steered u1Steer, and restores Turn 1 todos!
+          const forkThroughA1 = await Session.fork({
+            sessionID: source.id,
+            throughMessageID: a1.info.id,
+          })
+          const throughMsgs = await Session.messages({ sessionID: forkThroughA1.id })
+          expect({
+            boundaryMode: Session.forkLineage(forkThroughA1.metadata)?.boundaryMode,
+            texts: throughMsgs.map((m) => (m.parts[0] as { text?: string })?.text),
+            todos: await TodoStore.get(forkThroughA1.id),
+          }).toEqual({
+            boundaryMode: "through_message",
+            texts: ["Turn 1 prompt", "Mid-turn steering clarification", "Turn 1 settled answer"],
+            todos: [{ content: "Implement Turn 1 contract", status: "in_progress", priority: "high" }],
+          })
+
+          // 2) messageID on u2 exclusively cuts before u2 (keeping Turn 1 + steering).
+          const forkBeforeU2 = await Session.fork({
+            sessionID: source.id,
+            messageID: u2.info.id,
+          })
+          const beforeU2Msgs = await Session.messages({ sessionID: forkBeforeU2.id })
+          expect({
+            boundaryMode: Session.forkLineage(forkBeforeU2.metadata)?.boundaryMode,
+            texts: beforeU2Msgs.map((m) => (m.parts[0] as { text?: string })?.text),
+          }).toEqual({
+            boundaryMode: "before_message",
+            texts: ["Turn 1 prompt", "Mid-turn steering clarification", "Turn 1 settled answer"],
+          })
+
+          // 3) settledOnly drops the live unsettled Turn 3 and keeps settled Turns 1 & 2.
+          const forkSettled = await Session.fork({
+            sessionID: source.id,
+            settledOnly: true,
+          })
+          const settledMsgs = await Session.messages({ sessionID: forkSettled.id })
+          expect({
+            boundaryMode: Session.forkLineage(forkSettled.metadata)?.boundaryMode,
+            texts: settledMsgs.map((m) => (m.parts[0] as { text?: string })?.text),
+            todosCount: (await TodoStore.get(forkSettled.id)).length,
+          }).toEqual({
+            boundaryMode: "settled",
+            texts: [
+              "Turn 1 prompt",
+              "Mid-turn steering clarification",
+              "Turn 1 settled answer",
+              "Turn 2 prompt",
+              "Turn 2 settled answer",
+            ],
+            todosCount: 2,
+          })
+
+          // 4) SessionRewind.rewindAndFork at targetMessageID = a1.info.id reverts Turn 2's file patch AND inclusively keeps Turn 1 in forkedSession!
+          const rewound = await SessionRewind.rewindAndFork({
+            sessionID: source.id,
+            targetMessageID: a1.info.id,
+            applyFiles: true,
+            forkConversation: true,
+          })
+          const rewoundMsgs = await Session.messages({ sessionID: rewound.forkedSession!.id })
+          expect({
+            filesReverted: rewound.filesReverted,
+            diskText: await readFile(trackedFile, "utf8"),
+            rewoundTexts: rewoundMsgs.map((m) => (m.parts[0] as { text?: string })?.text),
+          }).toEqual({
+            filesReverted: true,
+            diskText: "turn-1\n",
+            rewoundTexts: ["Turn 1 prompt", "Mid-turn steering clarification", "Turn 1 settled answer"],
+          })
+        },
+      })
+    } finally {
+      await rm(gitRepo, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  test("KV cache continuity preserves exact cross-midnight message bytes, remaps capability_search receipts & observation micro-compaction masks, copies prefix baselines, and routes root cacheAffinityKey", async () => {
+    await using project = await memoryProject("sota-fork-kv-continuity")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const source = await createRightSidebarConversationSession("chat", { title: "KV Warm Prefix" })
+
+        // Source session AND its first turn were both created 3 days ago on the same calendar day
+        const threeDaysAgo = Date.now() - 3 * 24 * 60 * 60 * 1_000
+        Database.use((db) =>
+          db
+            .update(SessionTable)
+            .set({ time_created: threeDaysAgo, time_updated: threeDaysAgo })
+            .where(eq(SessionTable.id, source.id))
+            .run(),
+        )
+        const u1 = makeUserMessage(source.id, "Search capability and inspect big output", threeDaysAgo)
+        await Session.persistMessage(u1)
+
+        const activatedRef = {
+          kind: "tool" as const,
+          source: "platform" as const,
+          owner_ref: "tool-registry",
+          local_ref: "lsp_diagnostics",
+        }
+        const toolDefinition = {
+          name: "lsp_diagnostics",
+          description: "Read workspace Language Server Protocol diagnostics",
+          input_schema: { type: "object" },
+          strict: false,
+        } as const
+        const toolDigest = providerToolDefinitionDigest(toolDefinition)
+        const toolChars = providerToolDefinitionChars(toolDefinition)
+        const toolTokens = providerToolDefinitionTokens(toolDefinition)
+        const revealPartID = Identifier.ascending("part")
+        const obsToolPartID = Identifier.ascending("part")
+        const a1 = makeAssistantMessage(source.id, u1.info.id, "Revealed capability and inspected logs.", {
+          created: threeDaysAgo + 100,
+          completed: threeDaysAgo + 200,
+          extraParts: (messageID) => [
+            {
+              type: "tool",
+              id: revealPartID,
+              messageID,
+              sessionID: source.id,
+              callID: "call-cap-search-1",
+              tool: "capability_search",
+              state: {
+                status: "completed",
+                input: { query: "lsp diagnostics" },
+                output: "Activated lsp_diagnostics",
+                title: "capability_search",
+                metadata: {
+                  [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: createCapabilityRevealReceipt({
+                    occurrence_id: u1.info.id,
+                    search_call_id: "call-cap-search-1",
+                    prior_revision: 0,
+                    revision: 1,
+                    result_refs: [activatedRef],
+                    activated: [
+                      {
+                        requested_ref: activatedRef,
+                        executable_ref: activatedRef,
+                        provider_name: "lsp_diagnostics",
+                        definition: toolDefinition,
+                        definition_digest: toolDigest,
+                        payload_chars: toolChars,
+                        payload_tokens: toolTokens,
+                      },
+                    ],
+                    active_refs: [activatedRef],
+                    active_definition_digest: SAMPLE_HASH,
+                    active_payload_chars: 100 + toolChars,
+                    active_payload_tokens: 25 + toolTokens,
+                  }),
+                },
+                time: { start: threeDaysAgo + 110, end: threeDaysAgo + 120 },
+              },
+            } as Message.Part,
+            {
+              type: "tool",
+              id: obsToolPartID,
+              messageID,
+              sessionID: source.id,
+              callID: "call-read-1",
+              tool: "read",
+              state: {
+                status: "completed",
+                input: { filePath: "large.log" },
+                output: "x".repeat(5_000),
+                title: "read large.log",
+                metadata: {},
+                time: { start: threeDaysAgo + 130, end: threeDaysAgo + 150 },
+              },
+            } as Message.Part,
+          ],
+        })
+        await Session.persistMessage(a1)
+
+        const policy = SessionObservationMicroCompactor.DEFAULT_POLICY
+        const charsBefore = 5_000
+        const charsAfter = ToolContextPruning.projectedChars(
+          policy,
+          charsBefore,
+          ToolContextPruning.CURRENT_VERSION,
+        )
+        const pruningReceipt = ToolContextPruning.Receipt.parse({
+          version: ToolContextPruning.CURRENT_VERSION,
+          actor: "orchestrator",
+          policy,
+          providerID: "openai",
+          modelID: "gpt-5.4",
+          charsBefore,
+          charsAfter,
+          timeCreated: threeDaysAgo + 180,
+          sourceMessageID: a1.info.id,
+          promptGeneration: "gen-1",
+        })
+
+        // Append session_control prefix baselines and observation micro-compaction receipt to source
+        SessionEventLog.append({
+          sessionID: source.id,
+          kind: "session_control",
+          refID: "skill-baseline:coding:v1",
+          payload: {
+            control_kind: SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND,
+            fingerprint: "skill-fp-v1",
+            block: "<skills_baseline/>",
+          },
+          timeCreated: threeDaysAgo + 160,
+        })
+        SessionEventLog.append({
+          sessionID: source.id,
+          kind: "session_control",
+          refID: `project-memory-baseline:${project.path}`,
+          payload: {
+            control_kind: "project_memory_baseline",
+            directory: project.path,
+            hash: SAMPLE_HASH,
+          },
+          timeCreated: threeDaysAgo + 170,
+        })
+        SessionEventLog.append({
+          sessionID: source.id,
+          kind: "session_control",
+          refID: `micro-compaction:${a1.info.id}`,
+          payload: {
+            control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+            newly_masked_count: 1,
+            total_masked_count: 1,
+            receipts: {
+              [obsToolPartID]: pruningReceipt,
+            },
+          },
+          timeCreated: threeDaysAgo + 180,
+        })
+
+        const fork1 = await Session.fork({ sessionID: source.id })
+        const fork2 = await Session.fork({ sessionID: fork1.id })
+        const fork2Subagent = await Session.fork({ sessionID: fork2.id, purpose: "subagent" })
+
+        const fork1Messages = await Session.messages({ sessionID: fork1.id })
+        const nextOccurrenceID = Identifier.ascending("message")
+        const revealedOnFork1 = priorSessionRevealedCapabilities({
+          messages: fork1Messages,
+          sessionID: fork1.id,
+          agentID: "coding",
+          occurrenceID: nextOccurrenceID,
+        })
+
+        const fork1Events = SessionEventLog.list(fork1.id)
+        const controlKinds = fork1Events
+          .filter((event) => event.kind === "session_control")
+          .map((event) => (event.payload as { control_kind?: string }).control_kind)
+
+        const forkedAssistantMessage = fork1Messages[1]!
+        const forkedReadPart = forkedAssistantMessage.parts.find(
+          (part) => part.type === "tool" && part.tool === "read",
+        )!
+        const latchedMasks = SessionObservationMicroCompactor.loadLatchedReceipts(fork1.id)
+        const remappedReceipt = latchedMasks.get(forkedReadPart.id)
+
+        expect({
+          // Byte-exact copied user parts (only the original single text part, zero extra calendar reminder part)
+          copiedUserPartCount: fork1Messages[0]!.parts.length,
+          copiedUserText: (fork1Messages[0]!.parts[0] as { text?: string })?.text,
+          // Dynamically revealed tools remain active on Turn 1 of the fork
+          revealedProviderNames: revealedOnFork1.map((item) => item.providerName),
+          // Control events include session_forked + baselines + micro-compaction receipt
+          controlKinds,
+          // Latched micro-compaction mask targets the remapped cloned part ID and remapped sourceMessageID
+          latchedCharsBefore: remappedReceipt?.charsBefore,
+          latchedSourceMessageID: remappedReceipt?.sourceMessageID,
+          // Multi-generation forks and delegated subagents share the root cacheAffinityKey
+          fork1Affinity: Session.cacheAffinityKey(fork1),
+          fork2Affinity: Session.cacheAffinityKey(fork2),
+          subagentAffinity: Session.cacheAffinityKey(fork2Subagent, fork2),
+        }).toEqual({
+          copiedUserPartCount: 1,
+          copiedUserText: "Search capability and inspect big output",
+          revealedProviderNames: ["lsp_diagnostics"],
+          controlKinds: [
+            SESSION_FORKED_CONTROL_KIND,
+            SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND,
+            "project_memory_baseline",
+            SessionObservationMicroCompactor.CONTROL_KIND,
+          ],
+          latchedCharsBefore: 5_000,
+          latchedSourceMessageID: forkedAssistantMessage.info.id,
+          fork1Affinity: source.id,
+          fork2Affinity: source.id,
+          subagentAffinity: source.id,
+        })
+      },
+    })
+  }, 60_000)
+
+  test("isolation='worktree' provisions an isolated Git worktree grouped under the owning Project in WorkLedger, and ancestor deletion tombstones truncation artifacts across multi-generation forks", async () => {
+    const gitRepo = await mkdtemp(path.join(os.tmpdir(), "oc-sota-fork-worktree-"))
+    let isolatedWorktreeDir = ""
+    try {
+      execFileSync("git", ["init"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["config", "user.email", "test@opencorvus.invalid"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["config", "user.name", "OpenCorvus Test"], { cwd: gitRepo, stdio: "ignore" })
+      await writeFile(path.join(gitRepo, "README.md"), "# SOTA Fork Repo\n", "utf8")
+      execFileSync("git", ["add", "README.md"], { cwd: gitRepo, stdio: "ignore" })
+      execFileSync("git", ["commit", "-m", "initial commit"], { cwd: gitRepo, stdio: "ignore" })
+
+      await Instance.provide({
+        directory: gitRepo,
+        fn: async () => {
+          const rootSource = await createRightSidebarConversationSession("chat", { title: "Worktree Root" })
+          const truncated = await Truncate.output(
+            "line\n".repeat(3_000),
+            {
+              maxLines: 20,
+              sessionID: rootSource.id,
+              executionAuthority: {
+                kind: "conversation",
+                sessionID: rootSource.id,
+                projectID: rootSource.projectID,
+                directory: gitRepo,
+              },
+            },
+            Tool.executionSurface(["read", "bash"], []),
+          )
+          expect(truncated.truncated).toBe(true)
+          const savedOutputPath = truncated.truncated && truncated.outputPath ? truncated.outputPath : ""
+          expect(Boolean(savedOutputPath)).toBe(true)
+
+          const u1 = makeUserMessage(rootSource.id, "Run verbose build", 1_000)
+          await Session.persistMessage(u1)
+          const a1 = makeAssistantMessage(rootSource.id, u1.info.id, "Verbose build completed.", {
+            created: 1_100,
+            completed: 1_200,
+            extraParts: (messageID) => [
+              {
+                type: "tool",
+                id: Identifier.ascending("part"),
+                messageID,
+                sessionID: rootSource.id,
+                callID: "call-bash-verbose",
+                tool: "bash",
+                state: {
+                  status: "completed",
+                  input: { command: "bun run build" },
+                  output: truncated.content,
+                  title: "bun run build",
+                  metadata: { outputPath: savedOutputPath, truncated: true },
+                  time: { start: 1_110, end: 1_180 },
+                },
+              } as Message.Part,
+            ],
+          })
+          await Session.persistMessage(a1)
+
+          // Generation 1: shared fork; Generation 2: isolated worktree grandchild fork
+          const gen1Fork = await Session.fork({ sessionID: rootSource.id })
+          const gen2WorktreeFork = await Session.fork({
+            sessionID: gen1Fork.id,
+            isolation: "worktree",
+          })
+          isolatedWorktreeDir = gen2WorktreeFork.directory
+          const lineage = Session.forkLineage(gen2WorktreeFork.metadata)!
+
+          // Write an isolated edit inside the forked worktree and verify main repo README.md stays pristine
+          await writeFile(path.join(isolatedWorktreeDir, "README.md"), "# Modified in Fork Worktree\n", "utf8")
+
+          const ledger = await listWorkLedger({ directory: gitRepo, limit: 50 })
+          const worktreeChatRow = ledger.rows.find(
+            (row) => row.kind === "chat" && row.id === gen2WorktreeFork.id,
+          )
+
+          expect({
+            isolation: lineage.isolation,
+            hasBranch: Boolean(lineage.worktreeBranch),
+            ancestorSessionIDs: lineage.ancestorSessionIDs,
+            distinctDirectory: path.resolve(isolatedWorktreeDir) !== path.resolve(gitRepo),
+            mainRepoReadme: await readFile(path.join(gitRepo, "README.md"), "utf8"),
+            worktreeReadme: await readFile(path.join(isolatedWorktreeDir, "README.md"), "utf8"),
+            ledgerProjectDirectoryMatchesMainRepo:
+              worktreeChatRow?.kind === "chat" &&
+              path.resolve(worktreeChatRow.projectDirectory ?? "") === path.resolve(gitRepo),
+          }).toEqual({
+            isolation: "worktree",
+            hasBranch: true,
+            ancestorSessionIDs: [rootSource.id, gen1Fork.id],
+            distinctDirectory: true,
+            mainRepoReadme: "# SOTA Fork Repo\n",
+            worktreeReadme: "# Modified in Fork Worktree\n",
+            ledgerProjectDirectoryMatchesMainRepo: true,
+          })
+
+          // Delete both rootSource and gen1Fork; grandchild gen2WorktreeFork is still live so rootSource's tool-output file must remain readable via tombstoning!
+          const delGen1 = await EngineService.deleteSession(gen1Fork.id)
+          const delRoot = await EngineService.deleteSession(rootSource.id)
+          const retainedContent = await readFile(savedOutputPath, "utf8")
+
+          expect({
+            gen1Outcome: delGen1.status,
+            gen1Retained: delGen1.sessionHistoryRetained,
+            rootOutcome: delRoot.status,
+            rootRetained: delRoot.sessionHistoryRetained,
+            retainedStartsWithLine: retainedContent.startsWith("line\n"),
+          }).toEqual({
+            gen1Outcome: "tombstoned",
+            gen1Retained: true,
+            rootOutcome: "tombstoned",
+            rootRetained: true,
+            retainedStartsWithLine: true,
+          })
+        },
+      })
+    } finally {
+      if (isolatedWorktreeDir) {
+        try {
+          execFileSync("git", ["worktree", "remove", "--force", isolatedWorktreeDir], {
+            cwd: gitRepo,
+            stdio: "ignore",
+          })
+        } catch {
+          /* best-effort test teardown */
+        }
+        await rm(isolatedWorktreeDir, { recursive: true, force: true }).catch(() => undefined)
+      }
+      await rm(gitRepo, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }, 60_000)
+})

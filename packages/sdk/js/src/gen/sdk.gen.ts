@@ -523,6 +523,8 @@ import type {
   SessionEventsResponses,
   SessionForkErrors,
   SessionForkResponses,
+  SessionForksErrors,
+  SessionForksResponses,
   SessionGetErrors,
   SessionGetResponses,
   SessionHarnessStreamErrors,
@@ -6189,9 +6191,25 @@ export class Control extends HeyApiClient {
         | {
             action: "fork_session"
             /**
+             * Workspace isolation mode ('shared' or 'worktree').
+             */
+            isolation?: "shared" | "worktree"
+            /**
+             * Optional exclusive message ID boundary to fork before.
+             */
+            messageID?: string
+            /**
              * Session ID to fork.
              */
             sessionID: string
+            /**
+             * Optional inclusive message ID boundary to fork through.
+             */
+            throughMessageID?: string
+            /**
+             * Optional title for the forked session.
+             */
+            title?: string
           }
         | {
             action: "delete_session"
@@ -13244,7 +13262,7 @@ export class Session4 extends HeyApiClient {
   /**
    * Get session children
    *
-   * Retrieve all child sessions that were forked from the specified parent session.
+   * Retrieve all child execution sessions owned by the specified parent session.
    */
   public children<ThrowOnError extends boolean = false>(
     parameters: {
@@ -13445,14 +13463,18 @@ export class Session4 extends HeyApiClient {
   /**
    * Fork session
    *
-   * Create a new session by copying an existing session at a specific message point. Copying retained history does not require an available execution model; sending in the copy uses its normal runtime admission.
+   * Create an independent root session by branching an existing session (in full, strictly before messageID, or inclusively through throughMessageID), optionally in an isolated Git worktree. Copying retained history does not require an available execution model; sending in the copy uses its normal runtime admission.
    */
   public fork<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
       directory?: string
+      isolation?: "shared" | "worktree"
       messageID?: string
       purpose?: "fork" | "side-chat"
+      settledOnly?: boolean
+      throughMessageID?: string
+      title?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -13463,8 +13485,12 @@ export class Session4 extends HeyApiClient {
           args: [
             { in: "path", key: "sessionID" },
             { in: "query", key: "directory" },
+            { in: "body", key: "isolation" },
             { in: "body", key: "messageID" },
             { in: "body", key: "purpose" },
+            { in: "body", key: "settledOnly" },
+            { in: "body", key: "throughMessageID" },
+            { in: "body", key: "title" },
           ],
         },
       ],
@@ -13478,6 +13504,36 @@ export class Session4 extends HeyApiClient {
         ...options?.headers,
         ...params.headers,
       },
+    })
+  }
+
+  /**
+   * List session forks
+   *
+   * Retrieve all live standalone sessions directly forked from the specified source session in the current project.
+   */
+  public forks<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      directory?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams(
+      [parameters],
+      [
+        {
+          args: [
+            { in: "path", key: "sessionID" },
+            { in: "query", key: "directory" },
+          ],
+        },
+      ],
+    )
+    return (options?.client ?? this.client).get<SessionForksResponses, SessionForksErrors, ThrowOnError>({
+      url: "/session/{sessionID}/forks",
+      ...options,
+      ...params,
     })
   }
 

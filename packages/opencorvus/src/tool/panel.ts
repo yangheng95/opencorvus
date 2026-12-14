@@ -2071,7 +2071,13 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
       case "fork_session": {
         const target = await Session.getInProject({ sessionID: params.sessionID, projectID: Instance.project.id })
         assertPublicSessionOperationAuthority(target, "session.fork")
-        const session = await Session.fork({ sessionID: params.sessionID })
+        const session = await Session.fork({
+          sessionID: params.sessionID,
+          ...(params.throughMessageID ? { throughMessageID: params.throughMessageID } : {}),
+          ...(params.messageID ? { messageID: params.messageID } : {}),
+          ...(params.isolation ? { isolation: params.isolation } : {}),
+          ...(params.title ? { title: params.title } : {}),
+        })
         return {
           title: "Session forked",
           output: JSON.stringify({

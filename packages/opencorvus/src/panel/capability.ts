@@ -584,11 +584,15 @@ const PanelCapabilityRegistry = list(
   }),
   item({
     action: "fork_session",
-    description: "Fork an existing session.",
+    description: "Fork an existing session (optionally at a message boundary or in an isolated Git worktree).",
     kind: "mutation",
     surfaces: sharedSurfaces,
     params: {
       sessionID: z.string().describe("Session ID to fork."),
+      throughMessageID: z.string().optional().describe("Optional inclusive message ID boundary to fork through."),
+      messageID: z.string().optional().describe("Optional exclusive message ID boundary to fork before."),
+      isolation: z.enum(["shared", "worktree"]).optional().describe("Workspace isolation mode ('shared' or 'worktree')."),
+      title: z.string().optional().describe("Optional title for the forked session."),
     },
     local_action_types: ["select_session"],
     local_action_surfaces: ["panel"],

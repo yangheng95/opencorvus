@@ -1690,7 +1690,7 @@ export const SessionRoutes = lazy(() =>
       describeRoute({
         summary: "Get session children",
         tags: ["Session"],
-        description: "Retrieve all child sessions that were forked from the specified parent session.",
+        description: "Retrieve all child execution sessions owned by the specified parent session.",
         operationId: "session.children",
         responses: {
           200: {
@@ -1710,6 +1710,34 @@ export const SessionRoutes = lazy(() =>
         const sessionID = c.req.valid("param").sessionID
         await assertActiveProjectSession(sessionID)
         return c.json(await Session.children(sessionID))
+      },
+    )
+    .get(
+      "/:sessionID/forks",
+      describeRoute({
+        summary: "List session forks",
+        tags: ["Session"],
+        description:
+          "Retrieve all live standalone sessions directly forked from the specified source session in the current project.",
+        operationId: "session.forks",
+        responses: {
+          200: {
+            description: "List of direct session forks",
+            content: { "application/json": { schema: resolver(Session.Info.array()) } },
+          },
+          ...errors(400, 404),
+        },
+      }),
+      validator(
+        "param",
+        z.object({
+          sessionID: Session.forks.schema,
+        }),
+      ),
+      async (c) => {
+        const sessionID = c.req.valid("param").sessionID
+        await assertActiveProjectSession(sessionID)
+        return c.json(await Session.forks(sessionID))
       },
     )
     .get(
@@ -1928,11 +1956,12 @@ export const SessionRoutes = lazy(() =>
       describeRoute({
         summary: "Fork session",
         description:
-          "Create a new session by copying an existing session at a specific message point. Copying retained history does not require an available execution model; sending in the copy uses its normal runtime admission.",
+          "Create an independent root session by branching an existing session (in full, strictly before messageID, or inclusively through throughMessageID), optionally in an isolated Git worktree. Copying retained history does not require an available execution model; sending in the copy uses its normal runtime admission.",
         operationId: "session.fork",
         responses: {
           200: { description: "200", content: { "application/json": { schema: resolver(Session.Info) } } },
           400: SessionCopyBadRequest,
+          ...errors(404),
           409: namedErrorResponse(
             "The source execution identity is owned by its Task or Mission",
             "MissionSessionAuthorityError",
@@ -1946,18 +1975,42 @@ export const SessionRoutes = lazy(() =>
           sessionID: Session.fork.schema.shape.sessionID,
         }),
       ),
-      validator("json", Session.fork.schema.pick({ messageID: true, purpose: true })),
+      validator(
+        "json",
+        z
+          .object({
+            messageID: Session.fork.schema.shape.messageID,
+            throughMessageID: Session.fork.schema.shape.throughMessageID,
+            purpose: z.enum(["fork", "side-chat"]).optional(),
+            isolation: Session.fork.schema.shape.isolation,
+            settledOnly: Session.fork.schema.shape.settledOnly,
+            title: z.string().trim().min(1).max(200).optional(),
+          })
+          .strict(),
+      ),
       async (c) => {
         const sessionID = c.req.valid("param").sessionID
         const body = c.req.valid("json")
+        if (body.messageID && body.throughMessageID) {
+          return c.json(
+            badRequestBody("session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both"),
+            400,
+          )
+        }
         const session = await assertActiveProjectSession(sessionID)
-        assertPublicSessionOperationAuthority(session, "session.fork")
+        if (body.purpose !== "side-chat") {
+          assertPublicSessionOperationAuthority(session, "session.fork")
+        }
         const port = await Plugin.openHarnessPort(sessionID)
         const receipt = await port.submit({
           type: "fork",
           submissionID: resolveRequestID(c),
           ...(body.messageID ? { messageID: body.messageID } : {}),
+          ...(body.throughMessageID ? { throughMessageID: body.throughMessageID } : {}),
           ...(body.purpose ? { purpose: body.purpose } : {}),
+          ...(body.isolation ? { isolation: body.isolation } : {}),
+          ...(body.settledOnly !== undefined ? { settledOnly: body.settledOnly } : {}),
+          ...(body.title ? { title: body.title } : {}),
         })
         return c.json(receipt.detail?.session as Session.Info)
       },

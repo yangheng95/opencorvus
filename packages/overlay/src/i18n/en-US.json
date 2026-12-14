@@ -4169,5 +4169,21 @@
   "queue.error_send_now_failed": "Could not send the queued message now.",
   "queue.error_remove_failed": "Could not remove the queued message.",
   "queue.error_resume_failed": "Could not resume the queued messages.",
-  "queue.error_clear_failed": "Could not clear the queued messages."
+  "queue.error_clear_failed": "Could not clear the queued messages.",
+  "fork.action.session": "Fork conversation",
+  "fork.action.worktree": "Fork in isolated worktree",
+  "fork.turn.through_assistant": "Fork from here",
+  "fork.turn.before_user": "Fork and edit from here",
+  "fork.lineage.from_short": "Forked from {{title}}",
+  "fork.lineage.jump_to_source": "Jump to source conversation: {{title}}",
+  "fork.lineage.source_unavailable": "Source conversation “{{title}}” is archived or deleted",
+  "fork.lineage.worktree_branch_hint": "Isolated Git worktree branch: {{branch}}",
+  "fork.lineage.children_count": "{{count}} forks",
+  "fork.lineage.loading_children": "Loading forks…",
+  "fork.cmdk.fork_current": "Fork current conversation",
+  "fork.cmdk.fork_current_hint": "Create an independent branched conversation from the current history",
+  "fork.cmdk.fork_worktree": "Fork current conversation in isolated worktree",
+  "fork.cmdk.fork_worktree_hint": "Create an isolated Git worktree and branched conversation",
+  "fork.error.turn_failed": "Could not fork conversation from this turn",
+  "fork.error.chat_required": "Only standalone conversations can be forked"
 }

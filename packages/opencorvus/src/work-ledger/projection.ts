@@ -23,8 +23,9 @@ import { Session } from "@/session"
 import { resolveSessionActivityStatus } from "@/session/lifecycle"
 import { MessageTable, SessionTable } from "@/session/session.sql"
 import { sessionNotDeletedSql } from "@/session/retention-read"
-import { Database, and, eq, inArray, sql } from "@/storage/db"
+import { Database, and, eq, inArray, isNull, sql } from "@/storage/db"
 import { rightSidebarConversationExperience } from "@/chat/session"
+import { sessionForkLineage } from "@/session/fork-lineage"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
 export {
@@ -111,6 +112,121 @@ function latestTaskSettledAtMap(db: Database.TxOrDb, taskIDs: readonly string[])
   return settled
 }
 
+type ChatForkProjectionContext = {
+  projectWorktrees: ReadonlyMap<string, string>
+  forkSources: ReadonlyMap<
+    string,
+    {
+      title: string
+      directory: string
+      experience?: "chat" | "work"
+      available: boolean
+    }
+  >
+  forkCounts: ReadonlyMap<string, number>
+}
+
+function buildChatForkProjectionContext(
+  db: Database.TxOrDb,
+  chatSessions: readonly Session.Info[],
+): ChatForkProjectionContext {
+  if (chatSessions.length === 0) {
+    return {
+      projectWorktrees: new Map(),
+      forkSources: new Map(),
+      forkCounts: new Map(),
+    }
+  }
+  const projectIDs = [...new Set(chatSessions.map((s) => s.projectID).filter(Boolean))]
+  const projectWorktrees = new Map<string, string>()
+  if (projectIDs.length > 0) {
+    const projectRows = db
+      .select({ id: ProjectTable.id, worktree: ProjectTable.worktree })
+      .from(ProjectTable)
+      .where(inArray(ProjectTable.id, projectIDs))
+      .all()
+    for (const row of projectRows) {
+      projectWorktrees.set(row.id, row.worktree)
+    }
+  }
+
+  const sourceIDs = [
+    ...new Set(
+      chatSessions
+        .map((s) => sessionForkLineage(s.metadata)?.sourceSessionID)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ]
+  const forkSources = new Map<
+    string,
+    {
+      title: string
+      directory: string
+      experience?: "chat" | "work"
+      available: boolean
+    }
+  >()
+  if (sourceIDs.length > 0) {
+    const sourceRows = db
+      .select({
+        id: SessionTable.id,
+        title: SessionTable.title,
+        directory: SessionTable.directory,
+        kind: SessionTable.kind,
+        metadata: SessionTable.metadata,
+        timeArchived: SessionTable.time_archived,
+      })
+      .from(SessionTable)
+      .where(and(inArray(SessionTable.id, sourceIDs), sessionNotDeletedSql(SessionTable.id)))
+      .all()
+    for (const row of sourceRows) {
+      const experience = rightSidebarConversationExperience({
+        kind: row.kind,
+        metadata: row.metadata ?? undefined,
+      })
+      forkSources.set(row.id, {
+        title: row.title,
+        directory: row.directory,
+        ...(experience ? { experience } : {}),
+        available: row.timeArchived === null,
+      })
+    }
+  }
+
+  const chatIDs = [...new Set(chatSessions.map((s) => s.id))]
+  const forkCounts = new Map<string, number>()
+  if (chatIDs.length > 0 && projectIDs.length > 0) {
+    const chatIDJson = JSON.stringify(chatIDs)
+    const countRows = db
+      .select({
+        sourceID: sql<string | null>`json_extract(${SessionTable.metadata}, '$.fork.sourceSessionID')`,
+        count: sql<number>`COUNT(*)`,
+      })
+      .from(SessionTable)
+      .where(
+        and(
+          inArray(SessionTable.project_id, projectIDs),
+          isNull(SessionTable.time_archived),
+          sessionNotDeletedSql(SessionTable.id),
+          sql`json_extract(${SessionTable.metadata}, '$.fork.sourceSessionID') IN (SELECT value FROM json_each(${chatIDJson}))`,
+        ),
+      )
+      .groupBy(sql`json_extract(${SessionTable.metadata}, '$.fork.sourceSessionID')`)
+      .all()
+    for (const row of countRows) {
+      if (row.sourceID && typeof row.count === "number" && row.count > 0) {
+        forkCounts.set(row.sourceID, row.count)
+      }
+    }
+  }
+
+  return {
+    projectWorktrees,
+    forkSources,
+    forkCounts,
+  }
+}
+
 /** The selected reader has its own identity; active sidebar membership is not ownership. */
 export async function readWorkLedgerSelection(input: { kind: "task" | "session"; id: string; directory: string }): Promise<WorkLedgerArchiveRowValue> {
   const unavailable = () => new NotFoundError({ message: "Selected Work Ledger item is unavailable in this Project and directory." })
@@ -136,7 +252,11 @@ export async function readWorkLedgerSelection(input: { kind: "task" | "session";
       )
     }
     if (rightSidebarConversationExperience(session)) {
-      return workLedgerChatFromSession(session, latestSessionSettledAtMap(db, [session.id]))
+      return workLedgerChatFromSession(
+        session,
+        latestSessionSettledAtMap(db, [session.id]),
+        buildChatForkProjectionContext(db, [session]),
+      )
     }
     throw unavailable()
   })
@@ -294,10 +414,20 @@ function workLedgerMissionFromRecord(
   })
 }
 
-function workLedgerChatFromSession(session: Session.Info, sessionSettledAt: ReadonlyMap<string, number>) {
+function workLedgerChatFromSession(
+  session: Session.Info,
+  sessionSettledAt: ReadonlyMap<string, number>,
+  forkContext: ChatForkProjectionContext,
+) {
   const experience = rightSidebarConversationExperience(session)
   if (!experience) throw new Error(`Work Ledger conversation candidate ${session.id} is missing its experience`)
   const lastSettledAt = sessionSettledAt.get(session.id)
+  const owningWorktree = forkContext.projectWorktrees.get(session.projectID)
+  const projectDirectory =
+    owningWorktree && !Project.samePath(owningWorktree, session.directory) ? owningWorktree : undefined
+  const lineage = sessionForkLineage(session.metadata)
+  const sourceMeta = lineage ? forkContext.forkSources.get(lineage.sourceSessionID) : undefined
+  const forkCount = forkContext.forkCounts.get(session.id)
   return WorkLedgerChatRow.parse({
     kind: "chat",
     experience,
@@ -305,6 +435,7 @@ function workLedgerChatFromSession(session: Session.Info, sessionSettledAt: Read
     sessionID: session.id,
     title: session.title,
     directory: session.directory,
+    ...(projectDirectory ? { projectDirectory } : {}),
     created: session.time.created,
     started: session.time.created,
     updated: session.time.updated,
@@ -312,6 +443,25 @@ function workLedgerChatFromSession(session: Session.Info, sessionSettledAt: Read
     pinned: session.time.pinned !== undefined,
     archived: session.time.archived,
     status: chatStatus(session.id),
+    ...(lineage
+      ? {
+          fork: {
+            sourceSessionID: lineage.sourceSessionID,
+            ...(sourceMeta?.title ? { sourceTitle: sourceMeta.title } : {}),
+            ...(sourceMeta?.directory ? { sourceDirectory: sourceMeta.directory } : {}),
+            ...(sourceMeta?.experience ? { sourceExperience: sourceMeta.experience } : {}),
+            sourceAvailable: sourceMeta?.available ?? false,
+            rootSessionID: lineage.rootSessionID,
+            forkedAt: lineage.forkedAt,
+            ...(lineage.forkPointMessageID ? { forkPointMessageID: lineage.forkPointMessageID } : {}),
+            boundaryMode: lineage.boundaryMode,
+            inheritedMessageCount: lineage.inheritedMessageCount,
+            isolation: lineage.isolation,
+            ...(lineage.worktreeBranch ? { worktreeBranch: lineage.worktreeBranch } : {}),
+          },
+        }
+      : {}),
+    ...(forkCount !== undefined && forkCount > 0 ? { forkCount } : {}),
   })
 }
 
@@ -385,7 +535,16 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
         WHERE ${SessionTable.kind} = 'mission'
           AND ${sessionArchiveCondition}
           AND json_extract(${SessionTable.metadata}, '$.mission.id') IS NOT NULL
-          AND (${directory ?? null} IS NULL OR ${SessionTable.directory} = ${directory ?? null})
+          AND (
+            ${directory ?? null} IS NULL
+            OR ${SessionTable.directory} = ${directory ?? null}
+            OR EXISTS (
+              SELECT 1
+              FROM ${ProjectTable} AS owning_project
+              WHERE owning_project.id = ${SessionTable.project_id}
+                AND owning_project.worktree = ${directory ?? null}
+            )
+          )
           AND (
             ${search ?? null} IS NULL
             OR 'mission' GLOB ${search ?? null}
@@ -435,7 +594,16 @@ function topRowCandidates(input: Required<Pick<WorkLedgerListInput, "limit">> & 
           AND ${sessionArchiveCondition}
           AND json_extract(${SessionTable.metadata}, '$.conversation.surface') = 'right-sidebar'
           AND json_extract(${SessionTable.metadata}, '$.conversation.experience') IN ('chat', 'work')
-          AND (${directory ?? null} IS NULL OR ${SessionTable.directory} = ${directory ?? null})
+          AND (
+            ${directory ?? null} IS NULL
+            OR ${SessionTable.directory} = ${directory ?? null}
+            OR EXISTS (
+              SELECT 1
+              FROM ${ProjectTable} AS owning_project
+              WHERE owning_project.id = ${SessionTable.project_id}
+                AND owning_project.worktree = ${directory ?? null}
+            )
+          )
           AND (
             ${search ?? null} IS NULL
             OR 'chat' GLOB ${search ?? null}
@@ -502,6 +670,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
     const resolvedMissions = new Map<string, ReturnType<typeof missionRecord>>()
     const sessionIDs: string[] = []
     const taskIDs: string[] = []
+    const chatSessions: Session.Info[] = []
     for (const candidate of page) {
       if (candidate.kind === "mission") {
         if (!candidate.sessionID) throw new Error(`Work Ledger Mission ${candidate.id} has no Session identity`)
@@ -514,6 +683,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
       } else if (candidate.kind === "chat") {
         const session = Session.readLiveInTransaction(db, { sessionID: candidate.id })
         resolvedSessions.set(candidate.id, session)
+        chatSessions.push(session)
         sessionIDs.push(session.id)
       } else if (candidate.kind === "task") {
         taskIDs.push(candidate.id)
@@ -521,6 +691,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
     }
     const sessionSettledAt = latestSessionSettledAtMap(db, sessionIDs)
     const taskSettledAt = latestTaskSettledAtMap(db, taskIDs)
+    const chatForkContext = buildChatForkProjectionContext(db, chatSessions)
     const rows = page.map((candidate) => {
       // Exhaustive on purpose. The `task` arm used to be an unconditional fallback
       // after three `if`s, so a fifth candidate kind added to the UNION query would
@@ -542,7 +713,7 @@ function listWorkLedgerProjection(input: WorkLedgerListInput) {
           )
         }
         case "chat":
-          return workLedgerChatFromSession(resolvedSessions.get(candidate.id)!, sessionSettledAt)
+          return workLedgerChatFromSession(resolvedSessions.get(candidate.id)!, sessionSettledAt, chatForkContext)
         case "task":
           return workLedgerTaskFromTaskID(candidate.id, interactionCounts, taskSettledAt)
         default: {

@@ -4169,5 +4169,21 @@
   "queue.error_send_now_failed": "无法立即发送该排队消息。",
   "queue.error_remove_failed": "无法从队列中移除该消息。",
   "queue.error_resume_failed": "无法恢复发送队列中的消息。",
-  "queue.error_clear_failed": "无法清空消息队列。"
+  "queue.error_clear_failed": "无法清空消息队列。",
+  "fork.action.session": "分支会话",
+  "fork.action.worktree": "在隔离工作树中分支",
+  "fork.turn.through_assistant": "从此处分支",
+  "fork.turn.before_user": "从此处分支并编辑",
+  "fork.lineage.from_short": "分支自 {{title}}",
+  "fork.lineage.jump_to_source": "跳转到源会话：{{title}}",
+  "fork.lineage.source_unavailable": "源会话「{{title}}」已归档或删除",
+  "fork.lineage.worktree_branch_hint": "隔离 Git 工作树分支：{{branch}}",
+  "fork.lineage.children_count": "{{count}} 个分支",
+  "fork.lineage.loading_children": "正在加载分支…",
+  "fork.cmdk.fork_current": "分支当前会话",
+  "fork.cmdk.fork_current_hint": "基于当前对话历史创建独立分支会话",
+  "fork.cmdk.fork_worktree": "在隔离工作树中分支当前会话",
+  "fork.cmdk.fork_worktree_hint": "创建独立 Git 工作树与对话分支，互不干扰代码修改",
+  "fork.error.turn_failed": "无法从该轮次创建分支会话",
+  "fork.error.chat_required": "仅独立对话会话支持创建分支"
 }

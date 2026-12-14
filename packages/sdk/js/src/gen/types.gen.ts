@@ -960,6 +960,10 @@ export type Config = {
      * Workspace-relative subpaths forced read-only in workspace-write mode (defaults to .git, .opencorvus, .husky, .env).
      */
     protected_workspace_subpaths?: Array<string>
+    /**
+     * Require OS kernel filesystem isolation for shell execution (fails closed with SANDBOX_UNAVAILABLE on hosts without kernel workspace-write confinement such as native Windows).
+     */
+    require_kernel_isolation?: boolean
   }
   /**
    * Unified security preset aligning permission_mode and OS sandbox defaults: 'read-only' (ask + read-only + no network), 'auto' (workspace_auto + workspace-write + no network), or 'full-access' (full_access + unconfined + network). Explicit permission_mode or sandbox fields override the preset. Never alters skill or MCP capability grants.
@@ -21925,9 +21929,25 @@ export type GatewayControlActionData = {
     | {
         action: "fork_session"
         /**
+         * Workspace isolation mode ('shared' or 'worktree').
+         */
+        isolation?: "shared" | "worktree"
+        /**
+         * Optional exclusive message ID boundary to fork before.
+         */
+        messageID?: string
+        /**
          * Session ID to fork.
          */
         sessionID: string
+        /**
+         * Optional inclusive message ID boundary to fork through.
+         */
+        throughMessageID?: string
+        /**
+         * Optional title for the forked session.
+         */
+        title?: string
       }
     | {
         action: "delete_session"
@@ -31996,8 +32016,12 @@ export type SessionEventsResponse = SessionEventsResponses[keyof SessionEventsRe
 
 export type SessionForkData = {
   body?: {
+    isolation?: "shared" | "worktree"
     messageID?: string
     purpose?: "fork" | "side-chat"
+    settledOnly?: boolean
+    throughMessageID?: string
+    title?: string
   }
   path: {
     sessionID: string
@@ -32016,6 +32040,22 @@ export type SessionForkErrors = {
    * Invalid copy request or archived/nested side conversation source
    */
   400: BadRequestError | SideChatSourceError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
   /**
    * The source execution identity is owned by its Task or Mission
    */
@@ -32044,6 +32084,54 @@ export type SessionForkResponses = {
 }
 
 export type SessionForkResponse = SessionForkResponses[keyof SessionForkResponses]
+
+export type SessionForksData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: {
+    /**
+     * Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.
+     */
+    directory?: string
+  }
+  url: "/session/{sessionID}/forks"
+}
+
+export type SessionForksErrors = {
+  /**
+   * Bad request
+   */
+  400: BadRequestError
+  /**
+   * Not found
+   */
+  404:
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "NotFoundError"
+      }
+    | {
+        data: {
+          [key: string]: unknown
+        }
+        name: "LogFileNotFoundError"
+      }
+}
+
+export type SessionForksError = SessionForksErrors[keyof SessionForksErrors]
+
+export type SessionForksResponses = {
+  /**
+   * List of direct session forks
+   */
+  200: Array<Session>
+}
+
+export type SessionForksResponse = SessionForksResponses[keyof SessionForksResponses]
 
 export type SessionHarnessStreamData = {
   body?: never
@@ -41734,10 +41822,26 @@ export type WorkLedgerListResponses = {
           created: number
           directory: string
           experience: "chat" | "work"
+          fork?: {
+            boundaryMode: "full" | "settled" | "through_message" | "before_message"
+            forkPointMessageID?: string
+            forkedAt: number
+            inheritedMessageCount: number
+            isolation: "shared" | "worktree"
+            rootSessionID: string
+            sourceAvailable?: boolean
+            sourceDirectory?: string
+            sourceExperience?: "chat" | "work"
+            sourceSessionID: string
+            sourceTitle?: string
+            worktreeBranch?: string
+          }
+          forkCount?: number
           id: string
           kind: "chat"
           lastSettledAt?: number
           pinned: boolean
+          projectDirectory?: string
           sessionID: string
           started: number
           status: "active" | "idle" | "terminal"
@@ -41855,10 +41959,26 @@ export type WorkLedgerListArchivedResponses = {
           created: number
           directory: string
           experience: "chat" | "work"
+          fork?: {
+            boundaryMode: "full" | "settled" | "through_message" | "before_message"
+            forkPointMessageID?: string
+            forkedAt: number
+            inheritedMessageCount: number
+            isolation: "shared" | "worktree"
+            rootSessionID: string
+            sourceAvailable?: boolean
+            sourceDirectory?: string
+            sourceExperience?: "chat" | "work"
+            sourceSessionID: string
+            sourceTitle?: string
+            worktreeBranch?: string
+          }
+          forkCount?: number
           id: string
           kind: "chat"
           lastSettledAt?: number
           pinned: boolean
+          projectDirectory?: string
           sessionID: string
           started: number
           status: "active" | "idle" | "terminal"
@@ -42172,10 +42292,26 @@ export type WorkLedgerSelectionResponses = {
         created: number
         directory: string
         experience: "chat" | "work"
+        fork?: {
+          boundaryMode: "full" | "settled" | "through_message" | "before_message"
+          forkPointMessageID?: string
+          forkedAt: number
+          inheritedMessageCount: number
+          isolation: "shared" | "worktree"
+          rootSessionID: string
+          sourceAvailable?: boolean
+          sourceDirectory?: string
+          sourceExperience?: "chat" | "work"
+          sourceSessionID: string
+          sourceTitle?: string
+          worktreeBranch?: string
+        }
+        forkCount?: number
         id: string
         kind: "chat"
         lastSettledAt?: number
         pinned: boolean
+        projectDirectory?: string
         sessionID: string
         started: number
         status: "active" | "idle" | "terminal"

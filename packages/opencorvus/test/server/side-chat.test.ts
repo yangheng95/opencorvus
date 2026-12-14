@@ -219,10 +219,16 @@ describe("source-scoped side conversations", () => {
       }),
     )
     const forked = (await fork.json()) as Session.Info
-    expect({ status: fork.status, projectID: forked.projectID, parentID: forked.parentID }).toEqual({
+    expect({
+      status: fork.status,
+      projectID: forked.projectID,
+      parentID: forked.parentID,
+      forkSourceSessionID: Session.forkLineage(forked.metadata)?.sourceSessionID,
+    }).toEqual({
       status: 200,
       projectID: saved.source.projectID,
-      parentID: saved.source.id,
+      parentID: undefined,
+      forkSourceSessionID: saved.source.id,
     })
     for (const target of [created, forked]) {
       await Instance.disposeAll()

@@ -220,6 +220,7 @@ export interface ChatComposerProps {
   /** Resolve and activate the Project that owns a real attachment upload. */
   resolveAttachmentDirectory: (selectionEpoch: number, authority: ApiAuthority) => ComposerProjectOperation
   onSideChat?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
+  onForkConversation?: (prompt: string, sourceDraft: ComposerDraftRevision | undefined) => Promise<void>
   onGoal: () => void
   goalHud?: () => JSX.Element
   formID?: string
@@ -736,6 +737,13 @@ export function ChatComposer(props: ChatComposerProps) {
     if (command.kind === "goal") return command
     if (command.kind === "side" && props.onSideChat && !composerQuotation(props.draftKey) && attachments().length === 0)
       return command
+    if (
+      command.kind === "fork" &&
+      props.onForkConversation &&
+      !composerQuotation(props.draftKey) &&
+      attachments().length === 0
+    )
+      return command
     return undefined
   })
   const attachmentCounts = createMemo(() => composerAttachmentCounts(attachments()))
@@ -1238,6 +1246,10 @@ export function ChatComposer(props: ChatComposerProps) {
       }
       if (command?.kind === "side" && props.onSideChat) {
         await props.onSideChat(command.text, captureComposerDraftRevision(submittedDraftKey))
+        return
+      }
+      if (command?.kind === "fork" && props.onForkConversation) {
+        await props.onForkConversation(command.text, captureComposerDraftRevision(submittedDraftKey))
         return
       }
       const directives = resolveComposerMentionDirectives(trimmed, mentionCatalog())

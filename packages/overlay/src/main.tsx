@@ -68,7 +68,18 @@ import { ScreenshotBrowserPanel } from "./components/ScreenshotBrowserPanel"
 import { SubagentConversationPanel } from "./components/SubagentConversationPanel"
 import { SideChatPanel, type SideChatRequest } from "./components/SideChatPanel"
 import { QuotationSelection } from "./components/QuotationSelection"
-import { clearComposerDraftRevision, setComposerQuotation, startComposerDraftStorage } from "./services/composer-draft"
+import {
+  clearComposerDraftRevision,
+  setComposerQuotation,
+  startComposerDraftStorage,
+  type ComposerDraftRevision,
+} from "./services/composer-draft"
+import {
+  forkConversationSession,
+  listenTurnFork,
+  setTurnForkEnabled,
+  type SessionForkIsolation,
+} from "./services/session-fork"
 import type { Quotation } from "./services/quotation"
 import { RightDock, type RightDockPanel, type RightDockTab } from "./components/RightDock"
 import { FileEditorPane, type FileEditorTextShortcuts } from "./components/FileEditorPane"
@@ -1538,6 +1549,63 @@ async function stopWorkLedgerChat(row: WorkLedgerChatRow): Promise<void> {
   refreshWorkLedgerViews({ sessionID: row.sessionID, conversationExperience: row.experience })
 }
 
+async function forkWorkLedgerChat(
+  row: WorkLedgerChatRow,
+  options: {
+    isolation?: SessionForkIsolation
+    messageID?: string
+    throughMessageID?: string
+    initialDraft?: string
+    sourceDraft?: ComposerDraftRevision
+  } = {},
+): Promise<void> {
+  const authority = captureApiAuthority()
+  const focusOrigin = document.activeElement
+  const hasExplicitBoundary = Boolean(options.messageID || options.throughMessageID)
+  const forked = await forkConversationSession({
+    sessionID: row.sessionID,
+    directory: row.directory,
+    authority,
+    ...(options.messageID ? { messageID: options.messageID } : {}),
+    ...(options.throughMessageID ? { throughMessageID: options.throughMessageID } : {}),
+    ...(options.isolation ? { isolation: options.isolation } : {}),
+    ...(!hasExplicitBoundary && row.status === "active" ? { settledOnly: true } : {}),
+  })
+  if (!isApiAuthorityCurrent(authority)) return
+  if (options.sourceDraft) {
+    void clearComposerDraftRevision(options.sourceDraft)
+  }
+  const initialDraft = options.initialDraft?.trim()
+  if (initialDraft) {
+    setComposerDraft(workspaceComposerDraftKey("", forked.id, forked.directory), initialDraft)
+  }
+  await selectConversationWithUILifecycle(forked.id, forked.directory, row.experience)
+  if (!isApiAuthorityCurrent(authority)) return
+  refreshWorkLedgerViews()
+  if (initialDraft) {
+    queueMicrotask(() => {
+      if (document.querySelector(".dialog")) return
+      const target = document.querySelector<HTMLTextAreaElement>("#solidChatComposer textarea")
+      if (
+        target?.isConnected &&
+        !target.disabled &&
+        target.getClientRects().length &&
+        !target.closest('[inert], [hidden], [aria-hidden="true"]')
+      ) {
+        target.focus({ preventScroll: true })
+        try {
+          const length = target.value.length
+          target.setSelectionRange(length, length)
+        } catch {
+          /* detached native input */
+        }
+      }
+    })
+  } else {
+    focusComposerInput(focusOrigin)
+  }
+}
+
 async function renameWorkLedgerChat(row: WorkLedgerChatRow, presentation?: WorkLedgerRenamePresentation): Promise<void> {
   const authority = captureApiAuthority()
   await showAppDialog({
@@ -2537,6 +2605,11 @@ function OverlayRoot() {
     const read = selectionRead()
     return read?.kind === "unavailable" ? read.cause : undefined
   }
+  createEffect(() => {
+    const item = readableSelectedItem()
+    setTurnForkEnabled(Boolean(item && item.kind === "chat" && item.archived === undefined && !selectionReadError()))
+  })
+  onCleanup(() => setTurnForkEnabled(false))
   type ArchiveFocusIntent = {
     key: string
     selectionID: string
@@ -2788,6 +2861,19 @@ function OverlayRoot() {
     const disposePaneResizers = initPaneResizers(paneCallbacks, workspacePaneConfig)
     onCleanup(disposePaneResizers)
     onCleanup(observeTooltipPointer(document))
+    onCleanup(
+      listenTurnFork(async (request) => {
+        const item = readableSelectedItem()
+        if (!item || item.kind !== "chat" || item.sessionID !== request.sessionID || item.archived !== undefined) {
+          throw new Error(t("fork.error.chat_required"))
+        }
+        await forkWorkLedgerChat(item, {
+          messageID: request.messageID,
+          throughMessageID: request.throughMessageID,
+          initialDraft: request.initialDraft,
+        })
+      }),
+    )
   })
 
   createEffect<string>((previousKey) => {
@@ -3117,6 +3203,9 @@ function OverlayRoot() {
       onArchiveConversationItem={(row) =>
         archiveActiveWorkLedgerItem(row)
       }
+      onForkConversation={(row, isolation) =>
+        runUserNavigation("chat.fork", () => forkWorkLedgerChat(row, { isolation }))
+      }
       onOpenAutomationSession={openAutomationSession}
       onOpenArchivedItem={openArchivedItem}
       sidebarToggle={
@@ -3199,6 +3288,9 @@ function OverlayRoot() {
           onDeleteProject={deleteWorkLedgerProject}
           onSelectProject={selectWorkLedgerProject}
           onStopChat={stopWorkLedgerChat}
+          onForkChat={(row, isolation) =>
+            runUserNavigation("work-ledger.fork-chat", () => forkWorkLedgerChat(row, { isolation }))
+          }
           onRenameChat={renameWorkLedgerChat}
           onArchiveChat={archiveWorkLedgerChat}
         />
@@ -3230,6 +3322,22 @@ function OverlayRoot() {
           goalHud={goalHud}
           onAcceptedSubmit={() => setAcceptedComposerSubmissionRevision((revision) => revision + 1)}
           onSideChat={async (prompt, sourceDraft) => requestSideChat(undefined, prompt, sourceDraft)}
+          onForkConversation={
+            readableSelectedItem()?.kind === "chat" && !selectedArchived() && !selectionReadError()
+              ? async (prompt, sourceDraft) => {
+                  const item = readableSelectedItem()
+                  if (!item || item.kind !== "chat" || item.archived !== undefined) {
+                    throw new Error(t("fork.error.chat_required"))
+                  }
+                  await runUserNavigation("composer.fork-chat", () =>
+                    forkWorkLedgerChat(item, {
+                      initialDraft: prompt,
+                      sourceDraft,
+                    }),
+                  )
+                }
+              : undefined
+          }
           availability={
             !canComposeChat() || selectionUnavailable() || selectedArchived()
               ? "unavailable"

@@ -135,6 +135,8 @@ function rowMatches(row: WorkLedgerMissionRow | WorkLedgerTaskRow, query: string
 
 export function CommandPalette(props: {
   onNewChat: () => Promise<void>
+  onForkCurrentChat?: (isolation: "shared" | "worktree") => Promise<void>
+  canForkCurrentWorktree?: boolean
   onOpenGoal?: () => void
   goalReadOnly?: boolean
   onOpenFiles?: () => void
@@ -173,6 +175,30 @@ export function CommandPalette(props: {
         runAfterClose: true,
         run: openFiles,
       })
+    }
+
+    const forkCurrentChat = props.onForkCurrentChat
+    if (forkCurrentChat) {
+      cmds.push({
+        id: "chat:fork",
+        label: t("fork.cmdk.fork_current"),
+        hint: t("fork.cmdk.fork_current_hint"),
+        group: t("cmdk.group.commands"),
+        keywords: "fork branch duplicate clone conversation session 分支 复刻",
+        icon: "git-fork",
+        run: () => forkCurrentChat("shared"),
+      })
+      if (props.canForkCurrentWorktree) {
+        cmds.push({
+          id: "chat:fork-worktree",
+          label: t("fork.cmdk.fork_worktree"),
+          hint: t("fork.cmdk.fork_worktree_hint"),
+          group: t("cmdk.group.commands"),
+          keywords: "fork branch worktree git isolated sandbox conversation session 隔离 工作树 分支",
+          icon: "git-branch",
+          run: () => forkCurrentChat("worktree"),
+        })
+      }
     }
 
     const openGoal = props.onOpenGoal

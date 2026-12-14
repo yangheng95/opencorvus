@@ -94,6 +94,7 @@ describe("Session fork commits the target and its transcript in one transaction"
         const forkedReply = forked[1]!
         expect({
           parentEdge: fork.parentID,
+          forkSourceSessionID: Session.forkLineage(fork.metadata)?.sourceSessionID,
           kind: fork.kind,
           forkedRoles: forked.map((m) => m.info.role),
           forkedSessionIDs: [...new Set(forked.map((m) => m.info.sessionID))],
@@ -103,7 +104,8 @@ describe("Session fork commits the target and its transcript in one transaction"
           forkedTexts: forked.map((m) => (m.parts[0] as { text?: string })?.text),
           sourceUntouched: sourceAfter.map((m) => m.info.id),
         }).toEqual({
-          parentEdge: source.id,
+          parentEdge: undefined,
+          forkSourceSessionID: source.id,
           kind: "assistant",
           forkedRoles: ["user", "assistant", "user"],
           forkedSessionIDs: [fork.id],
@@ -187,11 +189,10 @@ describe("Session fork commits the target and its transcript in one transaction"
         const fork = await Session.fork({ sessionID: source.id })
         await Database.awaitEffectIdle(5_000)
         const forked = await Session.messages({ sessionID: fork.id })
-        const childRows = Database.use((db) =>
-          db.select().from(SessionTable).where(eq(SessionTable.parent_id, source.id)).all(),
-        )
+        const childForks = await Session.forks(source.id)
         expect({
-          childIDs: childRows.map((row) => row.id),
+          forkParentID: fork.parentID,
+          childIDs: childForks.map((row) => row.id),
           forkedRoles: forked.map((message) => message.info.role),
           forkedTexts: forked.map((message) => (message.parts[0] as { text?: string })?.text),
           forkCreatedPublicationCount: Database.use((db) => db.select().from(BusPublicationOutboxTable).all()).filter(
@@ -200,6 +201,7 @@ describe("Session fork commits the target and its transcript in one transaction"
               (row.properties as { info?: { id?: string } }).info?.id === fork.id,
           ).length,
         }).toEqual({
+          forkParentID: undefined,
           childIDs: [fork.id],
           forkedRoles: ["user", "assistant"],
           forkedTexts: ["source input", "source reply"],

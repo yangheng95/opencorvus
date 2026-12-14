@@ -20,6 +20,8 @@ import { TaskStatusHeader } from "./TaskStatusHeader"
 import { ContinuousGoalControl, type GoalFormRequest, type GoalLaunchContext } from "./ContinuousGoalControl"
 import type { ContinuousGoalCreateInput } from "../services/continuous-goal"
 import { WorkOutcomeBadge } from "./WorkOutcomeBadge"
+import { SessionForkLineagePill } from "./SessionForkLineagePill"
+import { canForkChatInWorktree, type SessionForkIsolation } from "../services/session-fork"
 import { TitlebarBrand } from "./titlebar/TitlebarBrand"
 import { TitlebarMenubar } from "./titlebar/TitlebarMenubar"
 import { TitlebarNavigation } from "./titlebar/TitlebarNavigation"
@@ -61,6 +63,7 @@ import {
   workLedgerActionFailureText,
   workLedgerArchiveLabel,
   workLedgerRenameLabel,
+  type WorkLedgerChatRow,
   type WorkLedgerItemRow,
   type WorkLedgerMissionRow,
 } from "../services/work-ledger"
@@ -84,6 +87,7 @@ function ChatViewTitle(props: {
   onPinnedChange: (row: WorkLedgerItemRow, pinned: boolean) => void | Promise<void>
   onRename: (row: WorkLedgerItemRow) => void | Promise<void>
   onArchive: (row: WorkLedgerItemRow) => void | Promise<void>
+  onForkChat?: (row: WorkLedgerChatRow, isolation: SessionForkIsolation) => void | Promise<void>
 }) {
   const usageText = createMemo(() =>
     formatUsageStrip(cardTreeStore.usageAggregate, localeTag(), t("usage.table_tokens")),
@@ -361,6 +365,39 @@ function ChatViewTitle(props: {
                   <span>{t("chat.search_action")}</span>
                 </DropdownMenu.Item>
                 <DropdownMenu.Separator />
+                <Show when={item().kind === "chat" && item().archived === undefined && props.onForkChat}>
+                  <DropdownMenu.Item
+                    as="button"
+                    type="button"
+                    data-ui="chat-title-fork"
+                    disabled={itemActionBusy()}
+                    onSelect={() =>
+                      void runItemAction("fork", (row) => {
+                        if (row.kind === "chat") return props.onForkChat?.(row, "shared")
+                      })
+                    }
+                  >
+                    <Icon name="git-fork" size="medium" />
+                    <span>{t("fork.action.session")}</span>
+                  </DropdownMenu.Item>
+                  <Show when={canForkChatInWorktree(item() as WorkLedgerChatRow)}>
+                    <DropdownMenu.Item
+                      as="button"
+                      type="button"
+                      data-ui="chat-title-fork-worktree"
+                      disabled={itemActionBusy()}
+                      onSelect={() =>
+                        void runItemAction("fork-worktree", (row) => {
+                          if (row.kind === "chat") return props.onForkChat?.(row, "worktree")
+                        })
+                      }
+                    >
+                      <Icon name="git-branch" size="medium" />
+                      <span>{t("fork.action.worktree")}</span>
+                    </DropdownMenu.Item>
+                  </Show>
+                  <DropdownMenu.Separator />
+                </Show>
                 <Show when={item().kind === "chat"}>
                   <For each={["markdown", "json", "bundle"] as const}>
                     {(format) => (
@@ -506,6 +543,7 @@ export interface AppProps {
   onConversationPinnedChange: (row: WorkLedgerItemRow, pinned: boolean) => void | Promise<void>
   onRenameConversationItem: (row: WorkLedgerItemRow) => void | Promise<void>
   onArchiveConversationItem: (row: WorkLedgerItemRow) => void | Promise<void>
+  onForkConversation?: (row: WorkLedgerChatRow, isolation: SessionForkIsolation) => void | Promise<void>
   onOpenAutomationSession: (session: AutomationRunSession) => Promise<void>
   onOpenArchivedItem: (row: WorkLedgerItemRow, trigger: HTMLButtonElement) => Promise<void>
 }
@@ -832,8 +870,13 @@ export function App(props: AppProps) {
                                   onPinnedChange={props.onConversationPinnedChange}
                                   onRename={props.onRenameConversationItem}
                                   onArchive={props.onArchiveConversationItem}
+                                  onForkChat={props.onForkConversation}
                                 />
                                 <WorkOutcomeBadge item={props.conversationItem()} />
+                                <SessionForkLineagePill
+                                  item={props.conversationItem}
+                                  onSelectChat={props.onSelectChat}
+                                />
                                 <div class="chat-header-status" id="solidTaskStatusMount">
                                 <TaskStatusHeader item={props.conversationItem} />
                                 </div>
@@ -841,6 +884,28 @@ export function App(props: AppProps) {
                               <div class="chat-header-meta oc-surface-header__actions">
                                 <div class="chat-header-actions" data-no-drag="true">
                                   <BrowserSessionMenu />
+                                  <Show
+                                    when={
+                                      props.conversationItem()?.kind === "chat" &&
+                                      props.conversationItem()?.archived === undefined &&
+                                      props.onForkConversation
+                                    }
+                                  >
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      tone="neutral"
+                                      onClick={() => {
+                                        const row = props.conversationItem()
+                                        if (row?.kind === "chat") void props.onForkConversation?.(row, "shared")
+                                      }}
+                                      aria-label={t("fork.action.session")}
+                                      title={t("fork.action.session")}
+                                      data-ui="header-fork-session"
+                                    >
+                                      <Icon name="git-fork" size="medium" />
+                                    </Button>
+                                  </Show>
                                   <Show when={boardStore.selectedSource}>
                                     <Button
                                       variant="ghost"
@@ -1034,6 +1099,20 @@ export function App(props: AppProps) {
       <div id="commandPaletteHost">
         <CommandPalette
           onNewChat={props.onNewChat}
+          onForkCurrentChat={
+            props.conversationItem()?.kind === "chat" &&
+            props.conversationItem()?.archived === undefined &&
+            props.onForkConversation
+              ? async (isolation) => {
+                  const row = props.conversationItem()
+                  if (row?.kind === "chat") await props.onForkConversation?.(row, isolation)
+                }
+              : undefined
+          }
+          canForkCurrentWorktree={
+            props.conversationItem()?.kind === "chat" &&
+            canForkChatInWorktree(props.conversationItem() as WorkLedgerChatRow)
+          }
           onOpenGoal={props.primarySurface() === "conversation" && (props.homeActive || props.conversationItem()) ? openGoalForm : undefined}
           goalReadOnly={goalReadOnly()}
           onOpenFiles={filesAvailable() ? openProjectFiles : undefined}

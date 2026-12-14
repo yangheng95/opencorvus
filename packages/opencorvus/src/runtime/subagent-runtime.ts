@@ -130,7 +130,8 @@ export interface SubagentForkInput extends SubagentTurnExecutionInput {
   readonly sourceSessionID: string
   readonly directory?: string
   readonly messageID?: string
-  readonly purpose?: "fork" | "side-chat"
+  readonly throughMessageID?: string
+  readonly purpose?: "fork" | "side-chat" | "subagent"
   readonly title?: string
   readonly metadata?: Record<string, unknown>
 }
@@ -161,6 +162,10 @@ export interface RegisterManagedSubagentRunInput {
   readonly readOnly?: boolean
   readonly forked?: boolean
   readonly controller?: AbortController
+  readonly onSettled?: (
+    snapshot: ManagedSubagentRunSnapshot,
+    context: { readonly consumedByParent: boolean; readonly activeWaiters: number },
+  ) => void
 }
 
 interface ManagedSubagentEntry {
@@ -179,6 +184,8 @@ interface ManagedSubagentEntry {
   error?: string
   handle: SubagentRunHandle
   controller?: AbortController
+  activeWaiters: number
+  consumedByParent: boolean
   settledPromise: Promise<void>
 }
 
@@ -574,8 +581,9 @@ export namespace SubagentRuntime {
     }
     const forked = await Session.fork({
       sessionID: input.sourceSessionID,
-      messageID: input.messageID,
-      purpose: input.purpose,
+      ...(input.messageID !== undefined ? { messageID: input.messageID } : {}),
+      ...(input.throughMessageID !== undefined ? { throughMessageID: input.throughMessageID } : {}),
+      purpose: input.purpose ?? "subagent",
       ...(input.directory !== undefined ? { directory: input.directory } : {}),
       ...(input.permission !== undefined ? { permission: input.permission } : {}),
       ...(input.title !== undefined ? { title: input.title } : {}),
@@ -706,7 +714,23 @@ export namespace SubagentRuntime {
       startedAt: Date.now(),
       handle: input.handle,
       controller: input.controller,
+      activeWaiters: 0,
+      consumedByParent: false,
       settledPromise: Promise.resolve(),
+    }
+    const emitSettled = () => {
+      if (!input.onSettled) return
+      if (entry.status !== "completed" && entry.status !== "error") return
+      queueMicrotask(() => {
+        try {
+          input.onSettled?.(toManagedSnapshot(entry), {
+            consumedByParent: entry.consumedByParent,
+            activeWaiters: entry.activeWaiters,
+          })
+        } catch {
+          // Never allow observer errors to destabilize managed run tracking.
+        }
+      })
     }
     entry.settledPromise = input.handle.completion.then(
       (outcome) => {
@@ -719,6 +743,7 @@ export namespace SubagentRuntime {
         entry.finalMessageID = outcome.finalMessageID
         entry.handoff = outcome.handoff
         entry.error = undefined
+        emitSettled()
       },
       (error) => {
         if (entry.status !== "running") return
@@ -730,6 +755,7 @@ export namespace SubagentRuntime {
         entry.status = isAbort ? "aborted" : "error"
         entry.endedAt = Date.now()
         entry.error = error instanceof Error ? error.message : String(error)
+        emitSettled()
       },
     )
     store.bySessionID.set(sessionID, entry)
@@ -1082,6 +1108,7 @@ export namespace SubagentRuntime {
         const allDone = Promise.allSettled(active.map((entry) => entry.settledPromise)).then(() => "settled" as const)
         let timer: ReturnType<typeof setTimeout> | undefined
         let onAbort: (() => void) | undefined
+        for (const entry of active) entry.activeWaiters += 1
         try {
           const outcome = await Promise.race([
             allDone,
@@ -1104,14 +1131,28 @@ export namespace SubagentRuntime {
           ])
           timedOut = outcome === "timeout" && active.some((entry) => entry.status === "running")
         } finally {
+          for (const entry of active) entry.activeWaiters = Math.max(0, entry.activeWaiters - 1)
           if (timer !== undefined) clearTimeout(timer)
           if (onAbort && input.signal) input.signal.removeEventListener("abort", onAbort)
         }
       }
     }
+    for (const item of resolved) {
+      if (item.kind === "live" && item.entry.status !== "running") {
+        item.entry.consumedByParent = true
+      }
+    }
     const snapshots = resolved.map((item) => (item.kind === "live" ? toManagedSnapshot(item.entry) : item.snapshot))
     const allSettled = snapshots.every((item) => item.status !== "running")
     return { snapshots, allSettled, timedOut }
+  }
+
+  export function markManagedRunConsumed(parentSessionID: string, sessionID: string): void {
+    const store = managedSubagentStore()
+    const entry = store.bySessionID.get(sessionID)
+    if (entry && entry.parentSessionID === parentSessionID) {
+      entry.consumedByParent = true
+    }
   }
 
   export async function cancelManagedRun(input: {

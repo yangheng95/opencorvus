@@ -299,6 +299,18 @@
   flex: 0 1 auto;
 }
 
+.work-row-fork-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.work-row[data-active="true"] .work-row-fork-mark {
+  color: var(--text-soft);
+}
+
 .work-row-local-draft-icon.oc-icon {
   display: none;
 }

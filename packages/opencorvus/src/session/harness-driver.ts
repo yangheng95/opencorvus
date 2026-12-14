@@ -449,8 +449,12 @@ export namespace SessionHarnessDriver {
             const forked = await Session.fork({
               sessionID,
               ...(op.messageID ? { messageID: op.messageID } : {}),
+              ...(op.throughMessageID ? { throughMessageID: op.throughMessageID } : {}),
               ...(op.purpose ? { purpose: op.purpose } : {}),
               ...(op.directory ? { directory: op.directory } : {}),
+              ...(op.isolation ? { isolation: op.isolation } : {}),
+              ...(op.settledOnly !== undefined ? { settledOnly: op.settledOnly } : {}),
+              ...(op.title ? { title: op.title } : {}),
             })
             return {
               submissionID,

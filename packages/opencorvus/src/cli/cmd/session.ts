@@ -54,6 +54,7 @@ export const SessionCommand = cmd({
   builder: (yargs: Argv) =>
     yargs
       .command(SessionListCommand)
+      .command(SessionForkCommand)
       .command(SessionDeleteCommand)
       .command(SessionContextCommand)
       .command(SessionRewindCommand)
@@ -281,6 +282,79 @@ const SessionContextCommand = cmd({
         process.stdout.write(JSON.stringify(report, null, 2) + EOL)
       } else {
         process.stdout.write(SessionContextDiagnostics.formatReport(report) + EOL)
+      }
+    })
+  },
+})
+
+const SessionForkCommand = cmd({
+  command: "fork <sessionID>",
+  describe: "branch an existing session into an independent root session with KV-cache and context continuity",
+  builder: (yargs: Argv) =>
+    yargs
+      .positional("sessionID", {
+        describe: "source session ID to fork",
+        type: "string",
+        demandOption: true,
+      })
+      .option("through", {
+        type: "string",
+        describe: "inclusive message ID checkpoint to fork through (keeps this message and earlier turns)",
+      })
+      .option("before", {
+        type: "string",
+        describe: "exclusive message ID boundary to fork strictly before (omits this message and later turns)",
+      })
+      .option("title", {
+        type: "string",
+        describe: "custom title for the forked session",
+      })
+      .option("worktree", {
+        type: "boolean",
+        describe: "create an isolated managed Git worktree for the forked session",
+        default: false,
+      })
+      .option("settled-only", {
+        type: "boolean",
+        describe: "fork only through the latest completed assistant reply when the source is running",
+        default: false,
+      })
+      .option("json", {
+        type: "boolean",
+        describe: "output forked session metadata as JSON",
+        default: false,
+      }),
+  handler: async (args) => {
+    if (args.through && args.before) {
+      throw new Error("Cannot combine --through and --before; choose either an inclusive or exclusive message boundary.")
+    }
+    await bootstrap(process.cwd(), async () => {
+      const port = await Plugin.openHarnessPort(args.sessionID)
+      const receipt = await port.submit({
+        type: "fork",
+        ...(args.before ? { messageID: args.before } : {}),
+        ...(args.through ? { throughMessageID: args.through } : {}),
+        ...(args.title ? { title: args.title } : {}),
+        ...(args.worktree ? { isolation: "worktree" as const } : {}),
+        ...(args.settledOnly ? { settledOnly: true } : {}),
+      })
+      const forked = receipt.detail?.session as Session.Info
+      if (args.json) {
+        process.stdout.write(JSON.stringify(forked, null, 2) + EOL)
+        return
+      }
+      const lineage = Session.forkLineage(forked.metadata)
+      process.stdout.write(`Forked session: ${forked.id}${EOL}`)
+      process.stdout.write(`Title: ${forked.title}${EOL}`)
+      process.stdout.write(`Directory: ${forked.directory}${EOL}`)
+      if (lineage) {
+        process.stdout.write(
+          `Lineage: source=${lineage.sourceSessionID} | boundary=${lineage.boundaryMode}${
+            lineage.forkPointMessageID ? ` (${lineage.forkPointMessageID})` : ""
+          } | inherited=${lineage.inheritedMessageCount} messages | isolation=${lineage.isolation}${
+            lineage.worktreeBranch ? ` (${lineage.worktreeBranch})` : ""
+          }${EOL}`,
+        )
       }
     })
   },
@@ -524,17 +598,26 @@ const SessionListCommand = cmd({
   },
 })
 
+function formatSessionDisplayTitle(session: Session.Info): string {
+  const lineage = Session.forkLineage(session.metadata)
+  if (!lineage) return session.title
+  const suffix = lineage.isolation === "worktree" ? `[fork·wt]` : `[fork]`
+  return `${session.title} ${suffix}`
+}
+
 function formatSessionTable(sessions: Session.Info[]): string {
   const lines: string[] = []
+  const displayTitles = sessions.map(formatSessionDisplayTitle)
 
   const maxIdWidth = Math.max(20, ...sessions.map((s) => s.id.length))
-  const maxTitleWidth = Math.max(25, ...sessions.map((s) => s.title.length))
+  const maxTitleWidth = Math.max(25, ...displayTitles.map((t) => t.length))
 
   const header = `Session ID${" ".repeat(maxIdWidth - 10)}  Title${" ".repeat(maxTitleWidth - 5)}  Updated`
   lines.push(header)
   lines.push("─".repeat(header.length))
-  for (const session of sessions) {
-    const truncatedTitle = Locale.truncate(session.title, maxTitleWidth)
+  for (let index = 0; index < sessions.length; index++) {
+    const session = sessions[index]!
+    const truncatedTitle = Locale.truncate(displayTitles[index]!, maxTitleWidth)
     const timeStr = Locale.todayTimeOrDateTime(session.time.updated)
     const line = `${session.id.padEnd(maxIdWidth)}  ${truncatedTitle.padEnd(maxTitleWidth)}  ${timeStr}`
     lines.push(line)
@@ -544,13 +627,29 @@ function formatSessionTable(sessions: Session.Info[]): string {
 }
 
 function formatSessionJSON(sessions: Session.Info[]): string {
-  const jsonData = sessions.map((session) => ({
-    id: session.id,
-    title: session.title,
-    updated: session.time.updated,
-    created: session.time.created,
-    projectId: session.projectID,
-    directory: session.directory,
-  }))
+  const jsonData = sessions.map((session) => {
+    const lineage = Session.forkLineage(session.metadata)
+    return {
+      id: session.id,
+      title: session.title,
+      updated: session.time.updated,
+      created: session.time.created,
+      projectId: session.projectID,
+      directory: session.directory,
+      ...(lineage
+        ? {
+            fork: {
+              sourceSessionId: lineage.sourceSessionID,
+              rootSessionId: lineage.rootSessionID,
+              boundaryMode: lineage.boundaryMode,
+              ...(lineage.forkPointMessageID ? { forkPointMessageId: lineage.forkPointMessageID } : {}),
+              inheritedMessageCount: lineage.inheritedMessageCount,
+              isolation: lineage.isolation,
+              ...(lineage.worktreeBranch ? { worktreeBranch: lineage.worktreeBranch } : {}),
+            },
+          }
+        : {}),
+    }
+  })
   return JSON.stringify(jsonData, null, 2)
 }

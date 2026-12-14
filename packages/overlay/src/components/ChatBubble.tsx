@@ -28,6 +28,7 @@ import { Badge } from "./ui/Badge"
 import { Icon } from "./ui/Icon"
 import { ConversationTurnControl } from "./ConversationTurnControl"
 import { AssistantMessageFailure } from "./AssistantMessageFailure"
+import { requestTurnFork, resolveTurnForkBoundary } from "../services/session-fork"
 
 function UnsupportedChatBubbleChild(props: { child: CardNode; parentID: string }): null {
   throw new Error(`ChatBubble: unsupported child kind "${props.child.kind}" for ${props.parentID}`)
@@ -229,6 +230,10 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
     if (isUser()) return true
     return props.node.status !== "pending" && props.node.status !== "running"
   })
+  const turnForkBoundary = createMemo(() => {
+    if (isGoalController()) return undefined
+    return resolveTurnForkBoundary(props.node, isUser(), answerText())
+  })
 
   const setExpanded = (value: boolean) => {
     if (!collapsible()) return
@@ -390,12 +395,14 @@ export function ChatBubble(props: { node: CardNode; depth: number; collapsible?:
             </div>
           </Show>
         </div>
-        <Show when={hasFinalTurnOutput() || steerTargetSessionID()}>
+        <Show when={hasFinalTurnOutput() || steerTargetSessionID() || Boolean(turnForkBoundary())}>
           <ConversationTurnControl
             node={props.node}
             copyText={hasFinalTurnOutput() ? answerText() : undefined}
             agentSteerOpen={steerController.open()}
             onAgentSteerToggle={steerTargetSessionID() ? onAgentSteerToggle : undefined}
+            forkTurnMode={turnForkBoundary()?.mode}
+            onForkTurn={turnForkBoundary() ? () => requestTurnFork(turnForkBoundary()!) : undefined}
           />
         </Show>
       </div>

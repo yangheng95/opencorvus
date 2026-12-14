@@ -3487,7 +3487,25 @@ execution-model bootstrap. The addressed source must belong to the current
 Project; the list reads that source's nonarchived retained side Sessions through
 the existing metadata relation. Creating a side Session and making an ordinary
 Session fork use that same Project identity admission and the canonical atomic
-history-copy transaction. They retain source configuration and permission facts
+history-copy transaction. Ordinary conversation forks (`purpose: "fork"`) are
+independent root conversation Sessions (`parentID: undefined`) carrying typed
+`metadata.fork` (`SessionForkLineage`) and preserving the source `chat` / `work`
+conversation identity, root configuration overlay, permission snapshot, KV-cache
+prefix baselines/micro-compaction receipts, historical `TodoStore` snapshot at the
+fork boundary (`full`, `settled`, inclusive `through_message`, or exclusive
+`before_message`), and root `cacheAffinityKey`; optional `isolation: "worktree"`
+allocates a managed Git worktree registered on the owning Project while
+`WorkLedgerChatRow.projectDirectory` groups worktree forks under that Project's
+primary tree and `GET /session/:sessionID/forks` enumerates active direct forks.
+In Overlay, standalone conversations expose header/title/ledger whole-session and
+isolated-worktree fork actions, turn-level `ConversationTurnControl` fork ("Fork
+from here" on completed assistant replies via `throughMessageID`; "Fork & edit from
+here" on user messages via `messageID` with composer draft prefill), composer
+`/fork [prompt]`, Command Palette fork actions, and bidirectional
+`SessionForkLineagePill` navigation between source and child forks. Task and
+Mission execution Sessions remain governed by their dedicated authority and
+continue to disallow ordinary `session.fork` in favor of retained Side chats.
+They retain source configuration and permission facts
 without resolving an execution model. Source lineage, Task/Mission operation
 authority, archive/nesting and deletion admission still apply. Sending in a copy
 and admitting Goal continuation keep their original runtime and model checks.

@@ -1,9 +1,9 @@
-export type ComposerCommand = { kind: "goal" | "side" | "message"; text: string }
+export type ComposerCommand = { kind: "goal" | "side" | "fork" | "message"; text: string }
 
 /** Explicit composer commands open local controls before message submission. */
 export function parseComposerCommand(input: string): ComposerCommand {
   const text = input.trim()
-  const match = /^\/(goal|side)(?:\s+([\s\S]*))?$/.exec(text)
+  const match = /^\/(goal|side|fork)(?:\s+([\s\S]*))?$/.exec(text)
   if (!match) return { kind: "message", text }
-  return { kind: match[1] as "goal" | "side", text: (match[2] || "").trim() }
+  return { kind: match[1] as "goal" | "side" | "fork", text: (match[2] || "").trim() }
 }

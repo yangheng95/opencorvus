@@ -1,0 +1,264 @@
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js"
+import { captureApiAuthority, isApiAuthorityCurrent } from "../services/api"
+import { listConversationForks, type ForkedSessionResponse } from "../services/session-fork"
+import type { WorkLedgerChatRow, WorkLedgerItemRow } from "../services/work-ledger"
+import { localeTag, t } from "../utils/i18n"
+import { relativeTime } from "../utils/time"
+import { Badge } from "./ui/Badge"
+import { Button } from "./ui/Button"
+import { DropdownMenu } from "./ui/DropdownMenu"
+import { Icon } from "./ui/Icon"
+import { Tooltip } from "./ui/Tooltip"
+
+function extractForkExperience(
+  session: ForkedSessionResponse,
+  fallback: "chat" | "work",
+): "chat" | "work" {
+  const conversation =
+    session.metadata && typeof session.metadata === "object"
+      ? (session.metadata as Record<string, unknown>).conversation
+      : undefined
+  const experience =
+    conversation && typeof conversation === "object"
+      ? (conversation as Record<string, unknown>).experience
+      : undefined
+  return experience === "chat" || experience === "work" ? experience : fallback
+}
+
+function isWorktreeFork(session: ForkedSessionResponse): boolean {
+  const fork =
+    session.metadata && typeof session.metadata === "object"
+      ? (session.metadata as Record<string, unknown>).fork
+      : undefined
+  return Boolean(fork && typeof fork === "object" && (fork as Record<string, unknown>).isolation === "worktree")
+}
+
+export function SessionForkLineagePill(props: {
+  item: () => WorkLedgerItemRow | null
+  onSelectChat: (sessionID: string, directory: string, experience: "chat" | "work") => void | Promise<void>
+}) {
+  const chatRow = createMemo<WorkLedgerChatRow | null>(() => {
+    const current = props.item()
+    return current?.kind === "chat" ? current : null
+  })
+  const forkInfo = createMemo(() => chatRow()?.fork)
+  const forkCount = createMemo(() => chatRow()?.forkCount ?? 0)
+
+  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [loading, setLoading] = createSignal(false)
+  const [children, setChildren] = createSignal<ForkedSessionResponse[]>([])
+  const [loadError, setLoadError] = createSignal("")
+  let activeFetch: AbortController | undefined
+
+  function cancelFetch() {
+    activeFetch?.abort()
+    activeFetch = undefined
+  }
+
+  onCleanup(cancelFetch)
+
+  createEffect(
+    on(
+      () => `${chatRow()?.sessionID ?? ""}\0${chatRow()?.directory ?? ""}`,
+      () => {
+        cancelFetch()
+        setMenuOpen(false)
+        setChildren([])
+        setLoadError("")
+        setLoading(false)
+      },
+    ),
+  )
+
+  async function loadForks() {
+    const row = chatRow()
+    if (!row) return
+    cancelFetch()
+    const controller = new AbortController()
+    activeFetch = controller
+    const authority = captureApiAuthority()
+    setLoading(true)
+    setLoadError("")
+    try {
+      const list = await listConversationForks({
+        sessionID: row.sessionID,
+        directory: row.directory,
+        authority,
+        signal: controller.signal,
+      })
+      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+      setChildren(list)
+    } catch (error) {
+      if (controller.signal.aborted || !isApiAuthorityCurrent(authority)) return
+      setLoadError(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (activeFetch === controller) {
+        activeFetch = undefined
+        setLoading(false)
+      }
+    }
+  }
+
+  function handleMenuOpenChange(open: boolean) {
+    setMenuOpen(open)
+    if (open) {
+      void loadForks()
+    } else {
+      cancelFetch()
+    }
+  }
+
+  const formattedCount = () => new Intl.NumberFormat(localeTag()).format(forkCount())
+
+  return (
+    <Show when={chatRow() && (forkInfo() || forkCount() > 0)}>
+      <div class="session-fork-lineage" data-ui="session-fork-lineage">
+        <Show when={forkInfo()}>
+          {(fork) => {
+            const sourceLabel = () => fork().sourceTitle?.trim() || fork().sourceSessionID.slice(0, 12)
+            const canNavigateParent = () => fork().sourceAvailable !== false
+            return (
+              <>
+                <Tooltip.Root openDelay={200} closeDelay={60} placement="bottom-start" gutter={6} fitViewport>
+                  <Show
+                    when={canNavigateParent()}
+                    fallback={
+                      <Tooltip.Trigger
+                        as="span"
+                        class="session-fork-lineage__pill"
+                        data-ui="session-fork-parent-link"
+                        data-available="false"
+                        aria-label={t("fork.lineage.source_unavailable", { title: sourceLabel() })}
+                      >
+                        <Icon name="git-fork" size="compact" />
+                        <span class="session-fork-lineage__label">
+                          {t("fork.lineage.from_short", { title: sourceLabel() })}
+                        </span>
+                      </Tooltip.Trigger>
+                    }
+                  >
+                    <Tooltip.Trigger
+                      as={Button}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      tone="neutral"
+                      class="session-fork-lineage__pill"
+                      data-ui="session-fork-parent-link"
+                      data-available="true"
+                      aria-label={t("fork.lineage.jump_to_source", { title: sourceLabel() })}
+                      onClick={() => {
+                        const row = chatRow()
+                        if (!row) return
+                        void props.onSelectChat(
+                          fork().sourceSessionID,
+                          fork().sourceDirectory || row.directory,
+                          fork().sourceExperience || row.experience,
+                        )
+                      }}
+                    >
+                      <Icon name="git-fork" size="compact" />
+                      <span class="session-fork-lineage__label">
+                        {t("fork.lineage.from_short", { title: sourceLabel() })}
+                      </span>
+                    </Tooltip.Trigger>
+                  </Show>
+                  <Tooltip.Portal>
+                    <Tooltip.Content class="card-meta-tooltip" data-ui="session-fork-parent-tooltip">
+                      <span>
+                        {canNavigateParent()
+                          ? t("fork.lineage.jump_to_source", { title: sourceLabel() })
+                          : t("fork.lineage.source_unavailable", { title: sourceLabel() })}
+                      </span>
+                    </Tooltip.Content>
+                  </Tooltip.Portal>
+                </Tooltip.Root>
+                <Show when={fork().isolation === "worktree" && fork().worktreeBranch}>
+                  <Badge
+                    size="sm"
+                    tone="neutral"
+                    class="session-fork-lineage__worktree"
+                    data-ui="session-fork-worktree-badge"
+                    title={t("fork.lineage.worktree_branch_hint", { branch: fork().worktreeBranch! })}
+                  >
+                    <Icon name="git-branch" size="compact" />
+                    <span>{fork().worktreeBranch}</span>
+                  </Badge>
+                </Show>
+              </>
+            )
+          }}
+        </Show>
+
+        <Show when={forkCount() > 0}>
+          <DropdownMenu.Root
+            placement="bottom-start"
+            gutter={6}
+            fitViewport
+            open={menuOpen()}
+            onOpenChange={handleMenuOpenChange}
+          >
+            <DropdownMenu.Trigger
+              as={Button}
+              type="button"
+              variant="ghost"
+              size="sm"
+              tone="neutral"
+              class="session-fork-lineage__pill session-fork-lineage__children-trigger"
+              data-ui="session-fork-children-trigger"
+              title={t("fork.lineage.children_count", { count: formattedCount() })}
+              aria-label={t("fork.lineage.children_count", { count: formattedCount() })}
+            >
+              <Icon name="git-fork" size="compact" />
+              <span class="session-fork-lineage__label">
+                {t("fork.lineage.children_count", { count: formattedCount() })}
+              </span>
+              <Icon name="chevron-down" size="compact" />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content class="session-fork-children-menu" data-ui="session-fork-children-menu">
+                <Show when={loading()}>
+                  <div class="session-fork-children-menu__status">
+                    <Icon name="loading" size="compact" />
+                    <span>{t("fork.lineage.loading_children")}</span>
+                  </div>
+                </Show>
+                <Show when={!loading() && loadError()}>
+                  <div class="session-fork-children-menu__status" data-tone="error">
+                    <span>{loadError()}</span>
+                  </div>
+                </Show>
+                <Show when={!loading() && !loadError()}>
+                  <For each={children()}>
+                    {(child) => (
+                      <DropdownMenu.Item
+                        as="button"
+                        type="button"
+                        class="session-fork-children-menu__item"
+                        data-ui="session-fork-child-item"
+                        data-fork-session-id={child.id}
+                        onSelect={() => {
+                          const row = chatRow()
+                          if (!row) return
+                          void props.onSelectChat(
+                            child.id,
+                            child.directory,
+                            extractForkExperience(child, row.experience),
+                          )
+                        }}
+                      >
+                        <Icon name={isWorktreeFork(child) ? "git-branch" : "git-fork"} size="compact" />
+                        <span class="session-fork-children-menu__title">{child.title || child.id}</span>
+                        <span class="session-fork-children-menu__time">{relativeTime(child.time.updated)}</span>
+                      </DropdownMenu.Item>
+                    )}
+                  </For>
+                </Show>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        </Show>
+      </div>
+    </Show>
+  )
+}

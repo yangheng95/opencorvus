@@ -160,3 +160,125 @@
   line-height: var(--ui-line-height-tight);
   white-space: nowrap;
 }
+
+.session-fork-lineage {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 0 1 auto;
+  gap: var(--ui-gap-xs);
+}
+
+.session-fork-lineage__pill,
+.session-fork-lineage__pill.oc-button {
+  --oc-button-height: var(--oc-density-chip-height);
+  --oc-button-padding-x: var(--ui-gap-md);
+  --oc-button-gap: var(--ui-gap-xs);
+  --oc-button-bg: var(--surface-inset);
+  --oc-button-border: var(--oc-border-width) solid var(--border);
+  --oc-button-color: var(--text-soft);
+  --oc-button-shadow: none;
+
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: calc(220px * var(--ui-scale));
+  height: var(--oc-density-chip-height);
+  padding: 0 var(--ui-gap-md);
+  gap: var(--ui-gap-xs);
+  border-radius: var(--oc-radius-pill);
+  border: var(--oc-border-width) solid var(--border);
+  background: var(--surface-inset);
+  color: var(--text-soft);
+  font-family: var(--font);
+  font-size: var(--ui-font-caption);
+  font-weight: var(--ui-font-weight-medium);
+  line-height: var(--ui-line-height-tight);
+  white-space: nowrap;
+}
+
+.session-fork-lineage__pill.oc-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  --oc-button-bg: var(--surface-hover);
+  --oc-button-border: var(--oc-border-width) solid var(--border-hover);
+  --oc-button-color: var(--text-strong);
+
+  background: var(--surface-hover);
+  border-color: var(--border-hover);
+  color: var(--text-strong);
+}
+
+.session-fork-lineage__pill[data-available="false"] {
+  color: var(--text-muted);
+}
+
+.session-fork-lineage__pill > .oc-icon {
+  flex: 0 0 auto;
+}
+
+.session-fork-lineage__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-fork-lineage__worktree.oc-badge {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: calc(180px * var(--ui-scale));
+  gap: var(--ui-gap-xs);
+  font-family: var(--mono);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+}
+
+.session-fork-lineage__worktree > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-fork-children-menu {
+  min-width: calc(240px * var(--ui-scale));
+  max-width: calc(360px * var(--ui-scale));
+}
+
+.session-fork-children-menu__status {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+  padding: var(--ui-gap-sm) var(--ui-gap-md);
+  color: var(--text-muted);
+  font-size: var(--ui-font-secondary);
+  line-height: var(--ui-line-height-tight);
+}
+
+.session-fork-children-menu__status[data-tone="error"] {
+  color: var(--bad);
+}
+
+.session-fork-children-menu__item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ui-gap-sm);
+}
+
+.session-fork-children-menu__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-font-body);
+  line-height: var(--ui-line-height-tight);
+}
+
+.session-fork-children-menu__time {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-line-height-tight);
+  font-variant-numeric: tabular-nums;
+}

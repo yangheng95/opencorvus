@@ -509,6 +509,25 @@ export const WorkLedgerMissionRow = z
   })
   .strict()
 
+export const WorkLedgerForkInfo = z
+  .object({
+    sourceSessionID: z.string().min(1),
+    sourceTitle: z.string().optional(),
+    sourceDirectory: z.string().optional(),
+    sourceExperience: z.enum(["chat", "work"]).optional(),
+    sourceAvailable: z.boolean().optional(),
+    rootSessionID: z.string().min(1),
+    forkedAt: z.number(),
+    forkPointMessageID: z.string().min(1).optional(),
+    boundaryMode: z.enum(["full", "settled", "through_message", "before_message"]),
+    inheritedMessageCount: z.number().int().nonnegative(),
+    isolation: z.enum(["shared", "worktree"]),
+    worktreeBranch: z.string().min(1).optional(),
+  })
+  .strict()
+
+export type WorkLedgerForkInfo = z.infer<typeof WorkLedgerForkInfo>
+
 export const WorkLedgerChatRow = z
   .object({
     kind: z.literal("chat"),
@@ -517,6 +536,7 @@ export const WorkLedgerChatRow = z
     sessionID: z.string(),
     title: z.string(),
     directory: z.string(),
+    projectDirectory: z.string().optional(),
     created: z.number(),
     started: z.number(),
     updated: z.number(),
@@ -524,6 +544,8 @@ export const WorkLedgerChatRow = z
     pinned: z.boolean(),
     archived: z.number().optional(),
     status: WorkLedgerChatStatus,
+    fork: WorkLedgerForkInfo.optional(),
+    forkCount: z.number().int().nonnegative().optional(),
   })
   .strict()
 

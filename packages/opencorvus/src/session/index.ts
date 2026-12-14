@@ -10,7 +10,7 @@ import { Flag } from "../flag/flag"
 import { Identifier } from "../id/id"
 import { Installation } from "../installation"
 
-import { Database, NotFoundError, eq, and, gt, gte, isNull, desc, like, inArray, or, sql } from "../storage/db"
+import { Database, NotFoundError, eq, and, asc, gt, gte, isNull, desc, like, inArray, or, sql } from "../storage/db"
 import type { SQL } from "../storage/db"
 import {
   SessionTable,
@@ -21,6 +21,9 @@ import {
   ToolPartRequestTable,
   ToolPartProgressTable,
   ToolPartOutcomeTable,
+  SessionEventTable,
+  TodoTable,
+  TodoSnapshotTable,
   SESSION_KINDS,
   type PartData,
   type SessionKind,
@@ -106,7 +109,23 @@ import { settleAbandonedProviderActivity } from "./provider-activity-facts"
 import { assertSessionDeletionAdmissionInTransaction } from "./deletion-cleanup"
 import { sessionDeletedInTransaction, sessionNotDeletedSql } from "./retention-read"
 import { sideChatIdentity, SideChatSourceError } from "@/chat/side-chat-identity"
+import { rightSidebarConversationExperience, rightSidebarConversationSelectedTaskID } from "@/chat/identity"
 import { EffectiveConfig } from "@/config/effective"
+import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY, CapabilityRevealReceiptV3 } from "@/capability/reveal-receipt"
+import { redactInlinePayloads } from "@/util/inline-base64"
+import { Todo } from "./todo"
+import {
+  ForkBoundaryMode,
+  ForkIsolationMode,
+  SESSION_FORKED_CONTROL_KIND,
+  SessionForkLineage,
+  SessionForkPurpose,
+  buildSessionForkLineage,
+  listDirectSessionForkRows,
+  nextForkedTitleInProject,
+  resolveSessionCacheAffinityKey,
+  sessionForkLineage,
+} from "./fork-lineage"
 
 export namespace Session {
   const log = Log.create({ service: "session" })
@@ -280,14 +299,87 @@ export namespace Session {
     }
   }
 
-  function getForkedTitle(title: string): string {
-    const match = title.match(/^(.+) \(fork #(\d+)\)$/)
-    if (match) {
-      const base = match[1]
-      const num = parseInt(match[2], 10)
-      return `${base} (fork #${num + 1})`
+  export const ForkLineage = SessionForkLineage
+  export type ForkLineage = SessionForkLineage
+  export const forkLineage = sessionForkLineage
+  export const cacheAffinityKey = resolveSessionCacheAffinityKey
+
+  function stripNullValues(value: unknown): unknown {
+    if (value === null || value === undefined) return undefined
+    if (Array.isArray(value)) return value.map(stripNullValues)
+    if (typeof value === "object") {
+      const out: Record<string, unknown> = {}
+      for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+        const cleaned = stripNullValues(item)
+        if (cleaned !== undefined) out[key] = cleaned
+      }
+      return out
     }
-    return `${title} (fork #1)`
+    return value
+  }
+
+  function closeSettledHelperDependencies(
+    msgs: readonly Message.WithParts[],
+    selectedIDs: Set<string>,
+  ): Message.WithParts[] {
+    // A checkpoint can be created after the owner Message that later completes.
+    // Keep its original representation only when all local dependencies are already completed history.
+    for (const message of msgs) {
+      if (
+        selectedIDs.has(message.info.id) ||
+        message.info.role !== "assistant" ||
+        !HelperAgentRegistry.isID(message.info.agent) ||
+        message.info.time.completed === undefined ||
+        message.info.finish === "unknown"
+      )
+        continue
+      const markers = message.parts.filter((part): part is Message.CompactionPart => part.type === "compaction")
+      const settled =
+        message.info.summary === true
+          ? CompactionHandoff.isValidSummaryMessage(message.info) && markers.length > 0
+          : isSettledReplyToUserMessage(message, message.info.parentID)
+      if (!settled) continue
+      const dependencies = [
+        message.info.parentID,
+        ...Message.acceptedInputMessageIDs(message.info),
+        ...markers.flatMap((marker) =>
+          [
+            marker.anchor_id,
+            marker.tail_start_id,
+            ...(marker.covered_parts ?? []).map((entry) => entry.messageID),
+          ].filter((id): id is string => id !== undefined),
+        ),
+      ]
+      if (dependencies.every((id) => selectedIDs.has(id))) selectedIDs.add(message.info.id)
+    }
+    return msgs.filter((message) => selectedIDs.has(message.info.id))
+  }
+
+  function selectSettledHistory(msgs: readonly Message.WithParts[]): Message.WithParts[] {
+    // A live turn may contain unresolved Tool calls. Fork only through a
+    // completed assistant response, keeping whole real turns as context.
+    const lastComplete = msgs.findLastIndex(
+      (message) =>
+        message.info.role === "assistant" &&
+        !HelperAgentRegistry.isID(message.info.agent) &&
+        message.info.finish !== "unknown" &&
+        isSettledReplyToUserMessage(message, message.info.parentID),
+    )
+    const acceptedInputs = new Set(
+      msgs.slice(0, lastComplete + 1).flatMap((msg) =>
+        msg.info.role === "assistant" ? Message.acceptedInputMessageIDs(msg.info) : [],
+      ),
+    )
+    // A steering input can be created after the assistant Message starts
+    // and still belong to its completed reply. Preserve that exact accepted
+    // batch, rather than cutting it off at the assistant's creation order.
+    const completedHistory = msgs.filter(
+      (msg, index) => index <= lastComplete || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
+    )
+    return closeSettledHelperDependencies(
+      msgs,
+      new Set(completedHistory.map((message) => message.info.id)),
+    )
   }
 
   export const Info = z
@@ -414,16 +506,28 @@ export namespace Session {
     z.object({
       sessionID: Identifier.schema("session"),
       messageID: Identifier.schema("message").optional(),
-      purpose: z.enum(["fork", "side-chat"]).optional(),
+      throughMessageID: Identifier.schema("message").optional(),
+      purpose: SessionForkPurpose.optional(),
       directory: z.string().min(1).optional(),
+      isolation: ForkIsolationMode.optional(),
+      settledOnly: z.boolean().optional(),
       permission: Info.shape.permission,
       title: z.string().optional(),
       metadata: z.record(z.string(), z.unknown()).optional(),
     }),
     async (input) => {
+      if (input.messageID && input.throughMessageID) {
+        throw new Error("Session.fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both")
+      }
       const original = await getInProject({ sessionID: input.sessionID, projectID: Instance.project.id })
       if (!original) throw new Error("session not found")
-      const side = input.purpose === "side-chat"
+      const purpose = input.purpose ?? "fork"
+      const side = purpose === "side-chat"
+      const subagent = purpose === "subagent"
+      const requestedIsolation = input.isolation ?? "shared"
+      if (side && requestedIsolation === "worktree") {
+        throw new Error("Cannot open a side chat in an isolated worktree")
+      }
       const { taskIDForSession } = await import("@/engine/task-session-lineage")
       const assertCopyOwnership = () => {
         if (side) return
@@ -446,202 +550,504 @@ export namespace Session {
           message: `Cannot open a side chat from a ${reason} source.`,
         })
       }
-      const targetDirectory = input.directory ? Filesystem.resolve(input.directory) : original.directory
-      if (side && input.directory !== undefined && !Project.samePath(targetDirectory, original.directory)) {
-        throw new Error(`Cannot open a side chat in a different directory than source session ${original.id}`)
+
+      let msgs = await messages({ sessionID: input.sessionID })
+      if (side || input.settledOnly === true) {
+        msgs = selectSettledHistory(msgs)
       }
-      if (!side && input.directory !== undefined) {
-        const project = Project.get(original.projectID)
-        const allowedDirectories = [
-          original.directory,
-          ...(project ? [project.worktree, ...project.sandboxes] : [Instance.project.worktree, ...Instance.project.sandboxes]),
-        ]
-        const rawDelegation =
-          input.metadata && typeof input.metadata.delegation === "object" && input.metadata.delegation !== null
-            ? (input.metadata.delegation as Record<string, unknown>)
-            : undefined
-        const isOwnedSubagentWorktree =
-          rawDelegation?.worktreeIsolation === true &&
-          typeof rawDelegation.worktreeDirectory === "string" &&
-          Project.samePath(rawDelegation.worktreeDirectory, targetDirectory) &&
-          typeof rawDelegation.baseWorktree === "string" &&
-          allowedDirectories.some((candidate) => Project.samePath(candidate, rawDelegation.baseWorktree as string))
-        if (!isOwnedSubagentWorktree && !allowedDirectories.some((candidate) => Project.samePath(candidate, targetDirectory))) {
+      let boundaryMode: z.output<typeof ForkBoundaryMode> =
+        input.settledOnly === true && !input.throughMessageID && !input.messageID ? "settled" : "full"
+      let forkPointMessageID: string | undefined
+      if (input.throughMessageID) {
+        const targetIndex = msgs.findIndex((msg) => msg.info.id === input.throughMessageID!)
+        if (targetIndex === -1) {
+          throw new NotFoundError({
+            message: `Message not found in session ${input.sessionID}: ${input.throughMessageID}`,
+          })
+        }
+        const targetMsg = msgs[targetIndex]!
+        if (
+          targetMsg.info.role === "assistant" &&
+          (targetMsg.info.finish === "unknown" || targetMsg.info.time.completed === undefined)
+        ) {
           throw new Error(
-            `Cannot fork session ${original.id} into directory ${targetDirectory} outside project ${original.projectID}`,
+            `Cannot fork through incomplete assistant message ${input.throughMessageID}; wait for completion, abort the turn, or fork before its user message.`,
           )
         }
-      }
-      const title = side ? `Side chat · ${original.title}` : (input.title ?? getForkedTitle(original.title))
-      // A normal standalone fork retains Session ancestry; a side conversation is an
-      // independent assistant root with a reference to its source. Both use
-      // this single transcript-copy primitive. The target Session and its
-      // complete bounded transcript commit in ONE transaction: an interrupted
-      // fork leaves nothing visible — no child Session carrying a transcript
-      // prefix — so a retry simply runs a whole new fork.
-      const prepared = await prepareNext({
-        directory: side ? original.directory : targetDirectory,
-        parentID: side ? undefined : input.sessionID,
-        kind: side ? "assistant" : original.kind,
-        title,
-        ...(side
-          ? {
-              permission: original.permission,
-              metadata: { configOverlay: (await EffectiveConfig.overlay({ sessionID: original.id })) ?? {} },
-            }
-          : {
-              ...(input.permission !== undefined ? { permission: input.permission } : {}),
-              ...(input.metadata ? { metadata: input.metadata } : {}),
-            }),
-      })
-      let msgs = await messages({ sessionID: input.sessionID })
-      if (side) {
-        // A live turn may contain unresolved Tool calls. Fork only through a
-        // completed assistant response, keeping whole real turns as context.
-        const lastComplete = msgs.findLastIndex(
-          (message) =>
-            message.info.role === "assistant" &&
-            !HelperAgentRegistry.isID(message.info.agent) &&
-            message.info.finish !== "unknown" &&
-            isSettledReplyToUserMessage(message, message.info.parentID),
-        )
         const acceptedInputs = new Set(
-          msgs.slice(0, lastComplete + 1).flatMap((msg) =>
+          msgs.slice(0, targetIndex + 1).flatMap((msg) =>
             msg.info.role === "assistant" ? Message.acceptedInputMessageIDs(msg.info) : [],
           ),
         )
-        // A steering input can be created after the assistant Message starts
-        // and still belong to its completed reply. Preserve that exact accepted
-        // batch, rather than cutting it off at the assistant's creation order.
-        const completedHistory = msgs.filter(
-          (msg, index) => index <= lastComplete || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
+        const selected = msgs.filter(
+          (msg, index) => index <= targetIndex || (msg.info.role === "user" && acceptedInputs.has(msg.info.id)),
         )
-        const selectedIDs = new Set(completedHistory.map((message) => message.info.id))
-        // A checkpoint can be created after the owner Message that later completes.
-        // Keep its original representation only when all local dependencies are already completed history.
-        for (const message of msgs) {
-          if (selectedIDs.has(message.info.id) || message.info.role !== "assistant" ||
-              !HelperAgentRegistry.isID(message.info.agent) || message.info.time.completed === undefined ||
-              message.info.finish === "unknown") continue
-          const markers = message.parts.filter((part): part is Message.CompactionPart => part.type === "compaction")
-          const settled = message.info.summary === true
-            ? CompactionHandoff.isValidSummaryMessage(message.info) && markers.length > 0
-            : isSettledReplyToUserMessage(message, message.info.parentID)
-          if (!settled) continue
-          const dependencies = [message.info.parentID, ...Message.acceptedInputMessageIDs(message.info),
-            ...markers.flatMap(marker => [marker.anchor_id, marker.tail_start_id,
-              ...(marker.covered_parts ?? []).map(entry => entry.messageID)].filter((id): id is string => id !== undefined))]
-          if (dependencies.every(id => selectedIDs.has(id))) selectedIDs.add(message.info.id)
-        }
-        msgs = msgs.filter(message => selectedIDs.has(message.info.id))
-      }
-      const cutoff = input.messageID ? msgs.findIndex((msg) => msg.info.id >= input.messageID!) : -1
-      if (cutoff >= 0) msgs = msgs.slice(0, cutoff)
-      const idMap = new Map(msgs.map((msg) => [msg.info.id, Identifier.ascending("message")]))
-      const partIDMaps = new Map(msgs.map((msg) => [msg.info.id,
-        new Map(msg.parts.map((part) => [part.id, Identifier.ascending("part")])),
-      ]))
-      const copiedMessageID = (messageID: string, owner: string) => {
-        const copied = idMap.get(messageID)
-        if (!copied) {
-          throw new HostProcessingFaultError(`${owner} references Message ${messageID} outside the copied history`)
-        }
-        return copied
-      }
-      const clones: { info: Message.Info; parts: Message.Part[] }[] = []
-      const artifactCopies: { sourceMessageID: string; messageID: string; artifacts: ReadonlyMap<string, string> }[] = []
-
-      for (const msg of msgs) {
-        const newID = idMap.get(msg.info.id)!
-        const partIDs = partIDMaps.get(msg.info.id)!
-        const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(part =>
-          part.type === "interactive-artifact" ? [part.artifactID] : []))
-        artifactCopies.push({ sourceMessageID: msg.info.id, messageID: newID, artifacts })
-
-        const parentID =
-          msg.info.role === "assistant" ? copiedMessageID(msg.info.parentID, `Message ${msg.info.id}`) : undefined
-        const { orderKey: _clonedMessageOrderKey, ...messageInfo } = msg.info
-        let clonedInfo = {
-          ...messageInfo,
-          sessionID: prepared.id,
-          id: newID,
-          copySources: MessageCopyEvidence.copy(msg, partIDs),
-          ...(parentID && { parentID }),
-          ...(msg.info.role === "assistant" && msg.info.acceptedInputMessageIDs
-            ? {
-                acceptedInputMessageIDs: msg.info.acceptedInputMessageIDs.map((id) =>
-                  copiedMessageID(id, `Message ${msg.info.id}`),
-                ),
-              }
-            : {}),
-        } as Message.Info
-        if (clonedInfo.role === "assistant") {
-          clonedInfo = AssistantDiagnostics.rebind(clonedInfo, AssistantDiagnostics.identity(clonedInfo))
-        }
-        const clonedParts = msg.parts.map((part) => {
-          const { orderKey: _clonedPartOrderKey, ...partInfo } = part
-          const originalToolPartID = "toolPartID" in part ? part.toolPartID : undefined
-          const toolPartID = originalToolPartID === undefined ? undefined : partIDs.get(originalToolPartID)
-          if (originalToolPartID !== undefined && toolPartID === undefined) {
-            throw new HostProcessingFaultError(`Part ${part.id} references a Tool outside its Message`)
-          }
-          const copiedBoundary = (messageID: string | undefined) => {
-            if (messageID === undefined) return undefined
-            return copiedMessageID(messageID, `Compaction Part ${part.id}`)
-          }
-          return {
-            ...partInfo,
-            id: partIDs.get(part.id)!,
-            messageID: clonedInfo.id,
-            sessionID: prepared.id,
-            ...(toolPartID ? { toolPartID } : {}),
-            ...(part.type === "interactive-artifact" ? { artifactID: artifacts.get(part.artifactID)! } : {}),
-            ...(part.type === "compaction"
-              ? { anchor_id: copiedBoundary(part.anchor_id), tail_start_id: copiedBoundary(part.tail_start_id) }
-              : {}),
-          } as Message.Part
-        })
-        clones.push({ info: clonedInfo, parts: clonedParts })
-      }
-      for (const clone of clones) {
-        for (const part of clone.parts) {
-          if (part.type !== "compaction" || !part.covered_parts) continue
-          part.covered_parts = part.covered_parts.map((entry) => {
-            const targetID = copiedMessageID(entry.messageID, `Compaction Part ${part.id}`)
-            return CompactionCoverage.copy(entry, msgs.find((msg) => msg.info.id === entry.messageID),
-              clones.find((msg) => msg.info.id === targetID)!, partIDMaps.get(entry.messageID)!)
+        msgs = closeSettledHelperDependencies(msgs, new Set(selected.map((m) => m.info.id)))
+        boundaryMode = "through_message"
+        forkPointMessageID = input.throughMessageID
+      } else if (input.messageID) {
+        const cutoff = msgs.findIndex((msg) => msg.info.id === input.messageID!)
+        if (cutoff < 0) {
+          throw new NotFoundError({
+            message: `Message not found in session ${input.sessionID}: ${input.messageID}`,
           })
         }
+        msgs = msgs.slice(0, cutoff)
+        boundaryMode = "before_message"
+        forkPointMessageID = input.messageID
       }
 
-      const forkedSession = Database.immediateTransaction((db) => {
-        assertCopyOwnership()
-        assertSessionDeletionAdmissionInTransaction(db, original.id)
-        if (side)
-          prepared.metadata = {
-            ...prepared.metadata,
-            sideChat: { sourceSessionID: original.id, inheritedMessageIDs: clones.map((clone) => clone.info.id) },
-          }
-        const session = persistPreparedNextInTransaction(db, prepared)
-        // Finish copied inputs before any assistant reference freezes them.
-        // Source chronology remains authoritative even when causal dependency
-        // order differs from Message creation order. All rows commit together.
-        for (const role of ["user", "assistant"] as const) {
-          for (const clone of clones) {
-            if (clone.info.role !== role) continue
-            persistMessageBundleRows(clone, undefined, undefined, undefined, { preserveCreated: true })
+      let createdWorktree: { name: string; branch: string; directory: string } | undefined
+      if (requestedIsolation === "worktree" && !input.directory) {
+        const { Worktree } = await import("@/worktree")
+        createdWorktree = await Instance.provide({
+          directory: original.directory,
+          fn: () => Worktree.create({ name: `fork-${Slug.create()}` }),
+        })
+      }
+
+      try {
+        const targetDirectory = createdWorktree
+          ? Filesystem.resolve(createdWorktree.directory)
+          : input.directory
+            ? Filesystem.resolve(input.directory)
+            : original.directory
+        if (side && input.directory !== undefined && !Project.samePath(targetDirectory, original.directory)) {
+          throw new Error(`Cannot open a side chat in a different directory than source session ${original.id}`)
+        }
+        if (!side && (input.directory !== undefined || createdWorktree !== undefined)) {
+          const project = Project.get(original.projectID)
+          const allowedDirectories = [
+            original.directory,
+            ...(project ? [project.worktree, ...project.sandboxes] : [Instance.project.worktree, ...Instance.project.sandboxes]),
+          ]
+          const rawDelegation =
+            input.metadata && typeof input.metadata.delegation === "object" && input.metadata.delegation !== null
+              ? (input.metadata.delegation as Record<string, unknown>)
+              : undefined
+          const isOwnedSubagentWorktree =
+            rawDelegation?.worktreeIsolation === true &&
+            typeof rawDelegation.worktreeDirectory === "string" &&
+            Project.samePath(rawDelegation.worktreeDirectory, targetDirectory) &&
+            typeof rawDelegation.baseWorktree === "string" &&
+            allowedDirectories.some((candidate) => Project.samePath(candidate, rawDelegation.baseWorktree as string))
+          if (!isOwnedSubagentWorktree && !allowedDirectories.some((candidate) => Project.samePath(candidate, targetDirectory))) {
+            throw new Error(
+              `Cannot fork session ${original.id} into directory ${targetDirectory} outside project ${original.projectID}`,
+            )
           }
         }
-        copyMessageInteractiveArtifactsInTransaction(db, {
-          projectID: Instance.project.id, sourceSessionID: original.id,
-          sessionID: session.id, messages: artifactCopies,
+
+        const rawOverlay = !subagent ? await EffectiveConfig.overlay({ sessionID: original.id }) : undefined
+        const normalizedOverlay = rawOverlay ? Config.Overlay.parse(stripNullValues(rawOverlay) ?? {}) : undefined
+        const sourceExperience = rightSidebarConversationExperience(original)
+        const sourceSelectedTaskID = rightSidebarConversationSelectedTaskID(original)
+        const inheritedConversation =
+          purpose === "fork" && sourceExperience
+            ? {
+                conversation: {
+                  experience: sourceExperience,
+                  surface: "right-sidebar" as const,
+                  ...(sourceSelectedTaskID ? { selectedTaskID: sourceSelectedTaskID } : {}),
+                },
+              }
+            : {}
+
+        const initialTitle = side
+          ? `Side chat · ${original.title}`
+          : (input.title ?? Database.use((db) => nextForkedTitleInProject(db, original.projectID, original.title)))
+
+        // A standalone conversation fork (`purpose: "fork"`) and a side conversation
+        // (`purpose: "side-chat"`) are independent root Sessions (`parentID: undefined`),
+        // preventing parent/child transcript cross-talk, ChildSessionConfigError, and
+        // cascade deletion; only delegated child subagent forks (`purpose: "subagent"`)
+        // carry the execution `parentID` edge. All commit in ONE transaction.
+        const prepared = await prepareNext({
+          directory: side ? original.directory : targetDirectory,
+          parentID: subagent ? input.sessionID : undefined,
+          kind: side ? "assistant" : original.kind,
+          title: initialTitle,
+          ...(side
+            ? {
+                permission: original.permission,
+                metadata: { configOverlay: rawOverlay ?? {} },
+              }
+            : subagent
+              ? {
+                  ...(input.permission !== undefined ? { permission: input.permission } : {}),
+                  metadata: {
+                    ...(input.metadata ?? {}),
+                    forkedCacheAffinityKey: resolveSessionCacheAffinityKey(original),
+                  },
+                }
+              : {
+                  permission: input.permission !== undefined ? input.permission : original.permission,
+                  metadata: {
+                    ...inheritedConversation,
+                    ...(normalizedOverlay && Object.keys(normalizedOverlay).length > 0
+                      ? { configOverlay: normalizedOverlay }
+                      : {}),
+                    ...(input.metadata ?? {}),
+                  },
+                }),
         })
-        return session
-      })
-      if (Project.samePath(forkedSession.directory, original.directory)) {
-        FileTime.copySession(original.id, forkedSession.id)
+
+        const idMap = new Map(msgs.map((msg) => [msg.info.id, Identifier.ascending("message")]))
+        const partIDMaps = new Map(msgs.map((msg) => [msg.info.id,
+          new Map(msg.parts.map((part) => [part.id, Identifier.ascending("part")])),
+        ]))
+        const allPartIDMap = new Map<string, string>()
+        for (const map of partIDMaps.values()) {
+          for (const [oldPartID, newPartID] of map) {
+            allPartIDMap.set(oldPartID, newPartID)
+          }
+        }
+        const copiedMessageID = (messageID: string, owner: string) => {
+          const copied = idMap.get(messageID)
+          if (!copied) {
+            throw new HostProcessingFaultError(`${owner} references Message ${messageID} outside the copied history`)
+          }
+          return copied
+        }
+        const clones: { info: Message.Info; parts: Message.Part[] }[] = []
+        const artifactCopies: { sourceMessageID: string; messageID: string; artifacts: ReadonlyMap<string, string> }[] = []
+
+        for (const msg of msgs) {
+          const newID = idMap.get(msg.info.id)!
+          const partIDs = partIDMaps.get(msg.info.id)!
+          const artifacts = prepareInteractiveArtifactCopies(msg.parts.flatMap(part =>
+            part.type === "interactive-artifact" ? [part.artifactID] : []))
+          artifactCopies.push({ sourceMessageID: msg.info.id, messageID: newID, artifacts })
+
+          const parentID =
+            msg.info.role === "assistant" ? copiedMessageID(msg.info.parentID, `Message ${msg.info.id}`) : undefined
+          const { orderKey: _clonedMessageOrderKey, ...messageInfo } = msg.info
+          let clonedInfo = {
+            ...messageInfo,
+            sessionID: prepared.id,
+            id: newID,
+            copySources: MessageCopyEvidence.copy(msg, partIDs),
+            ...(parentID && { parentID }),
+            ...(msg.info.role === "assistant" && msg.info.acceptedInputMessageIDs
+              ? {
+                  acceptedInputMessageIDs: msg.info.acceptedInputMessageIDs.map((id) =>
+                    copiedMessageID(id, `Message ${msg.info.id}`),
+                  ),
+                }
+              : {}),
+          } as Message.Info
+          if (clonedInfo.role === "assistant") {
+            clonedInfo = AssistantDiagnostics.rebind(clonedInfo, AssistantDiagnostics.identity(clonedInfo))
+          }
+          const clonedParts = msg.parts.map((part) => {
+            const { orderKey: _clonedPartOrderKey, ...partInfo } = part
+            const originalToolPartID = "toolPartID" in part ? part.toolPartID : undefined
+            const toolPartID = originalToolPartID === undefined ? undefined : partIDs.get(originalToolPartID)
+            if (originalToolPartID !== undefined && toolPartID === undefined) {
+              throw new HostProcessingFaultError(`Part ${part.id} references a Tool outside its Message`)
+            }
+            const copiedBoundary = (messageID: string | undefined) => {
+              if (messageID === undefined) return undefined
+              return copiedMessageID(messageID, `Compaction Part ${part.id}`)
+            }
+            let remappedPartInfo = partInfo
+            if (
+              part.type === "tool" &&
+              part.tool === "capability_search" &&
+              part.state.status === "completed" &&
+              part.state.metadata &&
+              part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] !== undefined
+            ) {
+              const parsedReceipt = CapabilityRevealReceiptV3.safeParse(
+                part.state.metadata[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY],
+              )
+              if (parsedReceipt.success) {
+                const mappedOccurrence = idMap.get(parsedReceipt.data.occurrence_id)
+                if (mappedOccurrence && mappedOccurrence !== parsedReceipt.data.occurrence_id) {
+                  remappedPartInfo = {
+                    ...partInfo,
+                    state: {
+                      ...part.state,
+                      metadata: {
+                        ...part.state.metadata,
+                        [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: {
+                          ...parsedReceipt.data,
+                          occurrence_id: mappedOccurrence,
+                        },
+                      },
+                    },
+                  } as typeof partInfo
+                }
+              }
+            }
+            return {
+              ...remappedPartInfo,
+              id: partIDs.get(part.id)!,
+              messageID: clonedInfo.id,
+              sessionID: prepared.id,
+              ...(toolPartID ? { toolPartID } : {}),
+              ...(part.type === "interactive-artifact" ? { artifactID: artifacts.get(part.artifactID)! } : {}),
+              ...(part.type === "compaction"
+                ? { anchor_id: copiedBoundary(part.anchor_id), tail_start_id: copiedBoundary(part.tail_start_id) }
+                : {}),
+            } as Message.Part
+          })
+          clones.push({ info: clonedInfo, parts: clonedParts })
+        }
+        for (const clone of clones) {
+          for (const part of clone.parts) {
+            if (part.type !== "compaction" || !part.covered_parts) continue
+            part.covered_parts = part.covered_parts.map((entry) => {
+              const targetID = copiedMessageID(entry.messageID, `Compaction Part ${part.id}`)
+              return CompactionCoverage.copy(entry, msgs.find((msg) => msg.info.id === entry.messageID),
+                clones.find((msg) => msg.info.id === targetID)!, partIDMaps.get(entry.messageID)!)
+            })
+          }
+        }
+
+        let historicalTodos: Todo.Info[] | undefined
+        let foundHistoricalTodoTool = false
+        if (!side) {
+          for (let mi = clones.length - 1; mi >= 0 && !foundHistoricalTodoTool; mi -= 1) {
+            const parts = clones[mi]!.parts
+            for (let pi = parts.length - 1; pi >= 0; pi -= 1) {
+              const part = parts[pi]!
+              if (part.type === "tool" && part.tool === "todo" && part.state.status === "completed") {
+                const rawTodos = part.state.metadata?.todos
+                if (Array.isArray(rawTodos)) {
+                  const parsedTodos = z.array(Todo.Info).safeParse(rawTodos)
+                  if (parsedTodos.success) {
+                    historicalTodos = parsedTodos.data.map((todo) => ({
+                      content: redactInlinePayloads(todo.content),
+                      status: todo.status,
+                      priority: todo.priority,
+                    }))
+                    foundHistoricalTodoTool = true
+                    break
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        const effectiveIsolation: z.output<typeof ForkIsolationMode> =
+          createdWorktree || !Project.samePath(targetDirectory, original.directory) ? "worktree" : requestedIsolation
+
+        const forkedSession = Database.immediateTransaction((db) => {
+          assertCopyOwnership()
+          assertSessionDeletionAdmissionInTransaction(db, original.id)
+          if (!side && input.title === undefined) {
+            prepared.title = nextForkedTitleInProject(db, original.projectID, original.title)
+          }
+          let forkLineage: SessionForkLineage | undefined
+          if (side) {
+            prepared.metadata = {
+              ...prepared.metadata,
+              sideChat: { sourceSessionID: original.id, inheritedMessageIDs: clones.map((clone) => clone.info.id) },
+            }
+          } else if (purpose === "fork") {
+            forkLineage = buildSessionForkLineage({
+              sourceSessionID: original.id,
+              sourceMetadata: original.metadata,
+              forkedAt: prepared.time.created,
+              forkPointMessageID,
+              boundaryMode,
+              inheritedMessageCount: clones.length,
+              isolation: effectiveIsolation,
+              ...(createdWorktree
+                ? {
+                    worktreeBaseDirectory: original.directory,
+                    worktreeBranch: createdWorktree.branch,
+                    worktreeName: createdWorktree.name,
+                  }
+                : !Project.samePath(targetDirectory, original.directory)
+                  ? { worktreeBaseDirectory: original.directory }
+                  : {}),
+            })
+            prepared.metadata = {
+              ...(prepared.metadata ?? {}),
+              fork: forkLineage,
+            }
+          }
+          const session = persistPreparedNextInTransaction(db, prepared)
+
+          SessionEventLog.appendInTransaction(db, {
+            sessionID: session.id,
+            kind: "session_control",
+            refID: `fork:${original.id}`,
+            payload: {
+              control_kind: SESSION_FORKED_CONTROL_KIND,
+              purpose,
+              source_session_id: original.id,
+              root_session_id: forkLineage?.rootSessionID ?? original.id,
+              boundary_mode: boundaryMode,
+              ...(forkPointMessageID ? { fork_point_message_id: forkPointMessageID } : {}),
+              inherited_message_count: clones.length,
+              isolation: effectiveIsolation,
+              directory: session.directory,
+            },
+            timeCreated: session.time.created,
+          })
+
+          // Finish copied inputs before any assistant reference freezes them.
+          // Source chronology remains authoritative even when causal dependency
+          // order differs from Message creation order. All rows commit together.
+          for (const role of ["user", "assistant"] as const) {
+            for (const clone of clones) {
+              if (clone.info.role !== role) continue
+              persistMessageBundleRows(clone, undefined, undefined, undefined, { preserveCreated: true })
+            }
+          }
+          copyMessageInteractiveArtifactsInTransaction(db, {
+            projectID: Instance.project.id, sourceSessionID: original.id,
+            sessionID: session.id, messages: artifactCopies,
+          })
+
+          // Inherit active post-checkpoint prompt-prefix baselines and latched
+          // observation micro-compaction masks strictly after copied checkpoints
+          // so system[0] and message projections remain byte-identical on turn 1.
+          const sourceEvents = db
+            .select()
+            .from(SessionEventTable)
+            .where(
+              and(
+                eq(SessionEventTable.session_id, original.id),
+                inArray(SessionEventTable.kind, ["compaction_checkpoint", "session_control"]),
+              ),
+            )
+            .orderBy(asc(SessionEventTable.seq))
+            .all()
+          let lastCopiedCompactionSeq = 0
+          let nextUncopiedCompactionSeq = Number.POSITIVE_INFINITY
+          for (const ev of sourceEvents) {
+            if (ev.kind !== "compaction_checkpoint") continue
+            if (allPartIDMap.has(ev.ref_id)) {
+              lastCopiedCompactionSeq = ev.seq
+            } else if (ev.seq > lastCopiedCompactionSeq && nextUncopiedCompactionSeq === Number.POSITIVE_INFINITY) {
+              nextUncopiedCompactionSeq = ev.seq
+            }
+          }
+          const latestSkillBaselines = new Map<string, (typeof sourceEvents)[number]>()
+          let latestMemoryBaseline: (typeof sourceEvents)[number] | undefined
+          const remappedMicroCompactionReceipts: Record<string, unknown> = {}
+          for (const ev of sourceEvents) {
+            if (ev.kind !== "session_control") continue
+            if (ev.seq <= lastCopiedCompactionSeq || ev.seq >= nextUncopiedCompactionSeq) continue
+            const controlKind = ev.payload.control_kind
+            if (controlKind === SessionRuntimeContext.SKILL_BASELINE_CONTROL_KIND) {
+              latestSkillBaselines.set(ev.ref_id, ev)
+            } else if (controlKind === "project_memory_baseline") {
+              latestMemoryBaseline = ev
+            } else if (controlKind === SessionObservationMicroCompactor.CONTROL_KIND) {
+              const rawReceipts = ev.payload.receipts
+              if (rawReceipts && typeof rawReceipts === "object" && !Array.isArray(rawReceipts)) {
+                for (const [oldPartID, receipt] of Object.entries(rawReceipts as Record<string, unknown>)) {
+                  const newPartID = allPartIDMap.get(oldPartID)
+                  if (newPartID) {
+                    if (receipt && typeof receipt === "object" && !Array.isArray(receipt)) {
+                      const rec = receipt as Record<string, unknown>
+                      const oldSourceMsgID = typeof rec.sourceMessageID === "string" ? rec.sourceMessageID : undefined
+                      const newSourceMsgID = oldSourceMsgID ? idMap.get(oldSourceMsgID) : undefined
+                      remappedMicroCompactionReceipts[newPartID] = newSourceMsgID
+                        ? { ...rec, sourceMessageID: newSourceMsgID }
+                        : rec
+                    } else {
+                      remappedMicroCompactionReceipts[newPartID] = receipt
+                    }
+                  }
+                }
+              }
+            }
+          }
+          for (const baseline of latestSkillBaselines.values()) {
+            SessionEventLog.appendInTransaction(db, {
+              sessionID: session.id,
+              kind: "session_control",
+              refID: baseline.ref_id,
+              payload: baseline.payload,
+              timeCreated: session.time.created,
+            })
+          }
+          if (latestMemoryBaseline && Project.samePath(session.directory, original.directory)) {
+            SessionEventLog.appendInTransaction(db, {
+              sessionID: session.id,
+              kind: "session_control",
+              refID: latestMemoryBaseline.ref_id,
+              payload: latestMemoryBaseline.payload,
+              timeCreated: session.time.created,
+            })
+          }
+          if (Object.keys(remappedMicroCompactionReceipts).length > 0) {
+            SessionEventLog.appendInTransaction(db, {
+              sessionID: session.id,
+              kind: "session_control",
+              refID: `fork-micro-compaction:${original.id}`,
+              payload: {
+                control_kind: SessionObservationMicroCompactor.CONTROL_KIND,
+                inherited_from_session_id: original.id,
+                newly_masked_count: Object.keys(remappedMicroCompactionReceipts).length,
+                total_masked_count: Object.keys(remappedMicroCompactionReceipts).length,
+                receipts: remappedMicroCompactionReceipts,
+              },
+              timeCreated: session.time.created,
+            })
+          }
+
+          if (!side) {
+            const todosToPersist = foundHistoricalTodoTool
+              ? (historicalTodos ?? [])
+              : boundaryMode === "full"
+                ? db
+                    .select()
+                    .from(TodoTable)
+                    .where(eq(TodoTable.session_id, original.id))
+                    .orderBy(asc(TodoTable.position))
+                    .all()
+                    .map((row) => ({
+                      content: redactInlinePayloads(row.content),
+                      status: row.status,
+                      priority: row.priority,
+                    }))
+                : []
+            if (todosToPersist.length > 0) {
+              db.insert(TodoSnapshotTable)
+                .values({ session_id: session.id, revision: session.time.created })
+                .onConflictDoUpdate({
+                  target: TodoSnapshotTable.session_id,
+                  set: { revision: session.time.created },
+                })
+                .run()
+              db.insert(TodoTable)
+                .values(
+                  todosToPersist.map((todo, position) => ({
+                    session_id: session.id,
+                    content: todo.content,
+                    status: todo.status,
+                    priority: todo.priority,
+                    position,
+                  })),
+                )
+                .run()
+            }
+          }
+
+          return session
+        })
+        if (Project.samePath(forkedSession.directory, original.directory)) {
+          FileTime.copySession(original.id, forkedSession.id)
+        }
+        return forkedSession
+      } catch (error) {
+        if (createdWorktree) {
+          const { Worktree } = await import("@/worktree")
+          await Instance.provide({
+            directory: original.directory,
+            fn: () => Worktree.remove({ directory: createdWorktree!.directory }),
+          }).catch(() => undefined)
+        }
+        throw error
       }
-      return forkedSession
     },
   )
 
@@ -1374,6 +1780,18 @@ export namespace Session {
     return rows.map(fromRow)
   })
 
+  export const forks = fn(Identifier.schema("session"), async (sourceSessionID) => {
+    const project = Instance.project
+    await getInProject({ sessionID: sourceSessionID, projectID: project.id })
+    const rows = Database.use((db) =>
+      listDirectSessionForkRows(db, {
+        sourceSessionID,
+        projectID: project.id,
+      }),
+    )
+    return rows.map(fromRow)
+  })
+
   // Flat list of session IDs in the subtree rooted at `sessionID`, parent
   // first then descendants. Lives here as the single source for "walk the
   // session tree" — callers that need to cancel/abort/cleanup every session
@@ -2005,7 +2423,7 @@ export namespace Session {
         Bus.publishOwnedInTransaction(Message.Event.Created, { info: createdInfo })
       }
       const finalPersistedInitialInfo = messageWithPersistedCreated(input.info, initialPersisted.time.created)
-      const runtimeContextParts = existing
+      const runtimeContextParts = existing || options?.preserveCreated
         ? []
         : SessionRuntimeContext.buildUserMessagePartsInTransaction(db, {
             info: finalPersistedInitialInfo,

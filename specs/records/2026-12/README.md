@@ -1,5 +1,7 @@
 # 2026-12 Records
 
+- [对标 SOTA Harness 的会话分支（Session Fork）架构设计与端到端实现方案](2026-12-14-sota-session-fork-design-and-implementation.md)
+
 - [Harness 反直觉逻辑根因治理、做减法重构与二轮深度扫描方案](2026-12-14-harness-intuitiveness-subtraction-and-wave2-audit.md)
 
 - [Harness 行为一致性与持续问题挖掘](2026-12-14-harness-semantic-contracts.md)

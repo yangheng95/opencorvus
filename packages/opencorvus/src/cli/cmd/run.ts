@@ -387,7 +387,17 @@ export const RunCommand = cmd({
           : args.session
 
         if (baseID && args.fork) {
-          const forked = await runRequest("session.fork", sdk.session.fork({ sessionID: baseID }, { signal }))
+          const customTitle = title()
+          const forked = await runRequest(
+            "session.fork",
+            sdk.session.fork(
+              {
+                sessionID: baseID,
+                ...(customTitle ? { title: customTitle } : {}),
+              },
+              { signal },
+            ),
+          )
           return forked.id
         }
 

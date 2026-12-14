@@ -20,6 +20,7 @@ import { Instance } from "@/project/instance"
 import { HelperAgentRegistry } from "@/agent/helper-agent-registry"
 import type { SessionAgentRuntime } from "@/agent/session-agent-runtime"
 import { Message } from "./message"
+import { Session } from "./index"
 import { SessionEvents } from "./events"
 import { sessionLifecycleOrderKey } from "./status"
 import { Plugin, type ChatParamsOutput } from "@/plugin"
@@ -235,11 +236,22 @@ export namespace LLM {
 
     const variant =
       !input.small && input.model.variants && input.user?.variant ? input.model.variants[input.user.variant] : {}
+    const cacheSessionID = input.small
+      ? input.sessionID
+      : await (async () => {
+          try {
+            const current = await Session.get(input.sessionID)
+            const parent = current.parentID ? await Session.get(current.parentID).catch(() => undefined) : undefined
+            return Session.cacheAffinityKey(current, parent)
+          } catch {
+            return input.sessionID
+          }
+        })()
     const base = input.small
       ? ProviderTransform.smallOptions(input.model)
       : ProviderTransform.options({
           model: input.model,
-          sessionID: input.sessionID,
+          sessionID: cacheSessionID,
           providerOptions: provider.options,
         })
     const systemText = system.length === 1 ? system[0]! : system.join("\n")

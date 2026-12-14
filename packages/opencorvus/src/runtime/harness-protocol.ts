@@ -100,8 +100,12 @@ export const HarnessOpSchema = z
         type: z.literal("fork"),
         submissionID: z.string().min(1).optional(),
         messageID: z.string().min(1).optional(),
-        purpose: z.enum(["fork", "side-chat"]).optional(),
+        throughMessageID: z.string().min(1).optional(),
+        purpose: z.enum(["fork", "side-chat", "subagent"]).optional(),
         directory: z.string().min(1).optional(),
+        isolation: z.enum(["shared", "worktree"]).optional(),
+        settledOnly: z.boolean().optional(),
+        title: z.string().min(1).max(200).optional(),
       })
       .strict(),
     z
@@ -128,6 +132,13 @@ export const HarnessOpSchema = z
         code: z.ZodIssueCode.custom,
         path: ["text"],
         message: "steer requires either non-empty text or parts",
+      })
+    }
+    if (op.type === "fork" && op.messageID && op.throughMessageID) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["throughMessageID"],
+        message: "fork accepts either messageID (exclusive) or throughMessageID (inclusive), not both",
       })
     }
   })

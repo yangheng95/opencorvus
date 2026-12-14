@@ -3091,6 +3091,10 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "require_kernel_isolation": {
+                "description": "Require OS kernel filesystem isolation for shell execution (fails closed with SANDBOX_UNAVAILABLE on hosts without kernel workspace-write confinement such as native Windows).",
+                "type": "boolean"
               }
             },
             "type": "object"
@@ -81691,8 +81695,28 @@
                         "const": "fork_session",
                         "type": "string"
                       },
+                      "isolation": {
+                        "description": "Workspace isolation mode ('shared' or 'worktree').",
+                        "enum": [
+                          "shared",
+                          "worktree"
+                        ],
+                        "type": "string"
+                      },
+                      "messageID": {
+                        "description": "Optional exclusive message ID boundary to fork before.",
+                        "type": "string"
+                      },
                       "sessionID": {
                         "description": "Session ID to fork.",
+                        "type": "string"
+                      },
+                      "throughMessageID": {
+                        "description": "Optional inclusive message ID boundary to fork through.",
+                        "type": "string"
+                      },
+                      "title": {
+                        "description": "Optional title for the forked session.",
                         "type": "string"
                       }
                     },
@@ -105150,7 +105174,7 @@
     },
     "/session/{sessionID}/children": {
       "get": {
-        "description": "Retrieve all child sessions that were forked from the specified parent session.",
+        "description": "Retrieve all child execution sessions owned by the specified parent session.",
         "operationId": "session.children",
         "parameters": [
           {
@@ -112140,7 +112164,7 @@
     },
     "/session/{sessionID}/fork": {
       "post": {
-        "description": "Create a new session by copying an existing session at a specific message point. Copying retained history does not require an available execution model; sending in the copy uses its normal runtime admission.",
+        "description": "Create an independent root session by branching an existing session (in full, strictly before messageID, or inclusively through throughMessageID), optionally in an isolated Git worktree. Copying retained history does not require an available execution model; sending in the copy uses its normal runtime admission.",
         "operationId": "session.fork",
         "parameters": [
           {
@@ -112166,7 +112190,15 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
+                  "isolation": {
+                    "enum": [
+                      "shared",
+                      "worktree"
+                    ],
+                    "type": "string"
+                  },
                   "messageID": {
                     "format": "starts_with",
                     "pattern": "^msg.*",
@@ -112177,6 +112209,19 @@
                       "fork",
                       "side-chat"
                     ],
+                    "type": "string"
+                  },
+                  "settledOnly": {
+                    "type": "boolean"
+                  },
+                  "throughMessageID": {
+                    "format": "starts_with",
+                    "pattern": "^msg.*",
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 200,
+                    "minLength": 1,
                     "type": "string"
                   }
                 },
@@ -112212,6 +112257,57 @@
               }
             },
             "description": "Invalid copy request or archived/nested side conversation source"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "LogFileNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not found"
           },
           "409": {
             "content": {
@@ -112270,6 +112366,118 @@
           {
             "lang": "js",
             "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.fork({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/session/{sessionID}/forks": {
+      "get": {
+        "description": "Retrieve all live standalone sessions directly forked from the specified source session in the current project.",
+        "operationId": "session.forks",
+        "parameters": [
+          {
+            "description": "Project directory for project-scoped routes. Equivalent to the x-opencorvus-directory request header.",
+            "in": "query",
+            "name": "directory",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sessionID",
+            "required": true,
+            "schema": {
+              "pattern": "^ses_(?:[A-Za-z0-9]|[A-Za-z0-9-][A-Za-z0-9._-]*[A-Za-z0-9])$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Session"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "List of direct session forks"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadRequestError"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "NotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "name": {
+                          "const": "LogFileNotFoundError",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "data"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "summary": "List session forks",
+        "tags": [
+          "Session"
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createOpenCorvusClient } from \"@opencorvus-ai/sdk\"\n\nconst client = createOpenCorvusClient()\nawait client.session.forks({\n  ...\n})"
           }
         ]
       }
@@ -144451,6 +144659,81 @@
                                 ],
                                 "type": "string"
                               },
+                              "fork": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "boundaryMode": {
+                                    "enum": [
+                                      "full",
+                                      "settled",
+                                      "through_message",
+                                      "before_message"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "forkPointMessageID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "forkedAt": {
+                                    "type": "number"
+                                  },
+                                  "inheritedMessageCount": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "isolation": {
+                                    "enum": [
+                                      "shared",
+                                      "worktree"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "rootSessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sourceAvailable": {
+                                    "type": "boolean"
+                                  },
+                                  "sourceDirectory": {
+                                    "type": "string"
+                                  },
+                                  "sourceExperience": {
+                                    "enum": [
+                                      "chat",
+                                      "work"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "sourceSessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sourceTitle": {
+                                    "type": "string"
+                                  },
+                                  "worktreeBranch": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sourceSessionID",
+                                  "rootSessionID",
+                                  "forkedAt",
+                                  "boundaryMode",
+                                  "inheritedMessageCount",
+                                  "isolation"
+                                ],
+                                "type": "object"
+                              },
+                              "forkCount": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
                               "id": {
                                 "type": "string"
                               },
@@ -144463,6 +144746,9 @@
                               },
                               "pinned": {
                                 "type": "boolean"
+                              },
+                              "projectDirectory": {
+                                "type": "string"
                               },
                               "sessionID": {
                                 "type": "string"
@@ -144977,6 +145263,81 @@
                                 ],
                                 "type": "string"
                               },
+                              "fork": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "boundaryMode": {
+                                    "enum": [
+                                      "full",
+                                      "settled",
+                                      "through_message",
+                                      "before_message"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "forkPointMessageID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "forkedAt": {
+                                    "type": "number"
+                                  },
+                                  "inheritedMessageCount": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "isolation": {
+                                    "enum": [
+                                      "shared",
+                                      "worktree"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "rootSessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sourceAvailable": {
+                                    "type": "boolean"
+                                  },
+                                  "sourceDirectory": {
+                                    "type": "string"
+                                  },
+                                  "sourceExperience": {
+                                    "enum": [
+                                      "chat",
+                                      "work"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "sourceSessionID": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sourceTitle": {
+                                    "type": "string"
+                                  },
+                                  "worktreeBranch": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sourceSessionID",
+                                  "rootSessionID",
+                                  "forkedAt",
+                                  "boundaryMode",
+                                  "inheritedMessageCount",
+                                  "isolation"
+                                ],
+                                "type": "object"
+                              },
+                              "forkCount": {
+                                "maximum": 9007199254740991,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
                               "id": {
                                 "type": "string"
                               },
@@ -144989,6 +145350,9 @@
                               },
                               "pinned": {
                                 "type": "boolean"
+                              },
+                              "projectDirectory": {
+                                "type": "string"
                               },
                               "sessionID": {
                                 "type": "string"
@@ -146093,6 +146457,81 @@
                           ],
                           "type": "string"
                         },
+                        "fork": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "boundaryMode": {
+                              "enum": [
+                                "full",
+                                "settled",
+                                "through_message",
+                                "before_message"
+                              ],
+                              "type": "string"
+                            },
+                            "forkPointMessageID": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "forkedAt": {
+                              "type": "number"
+                            },
+                            "inheritedMessageCount": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "isolation": {
+                              "enum": [
+                                "shared",
+                                "worktree"
+                              ],
+                              "type": "string"
+                            },
+                            "rootSessionID": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sourceAvailable": {
+                              "type": "boolean"
+                            },
+                            "sourceDirectory": {
+                              "type": "string"
+                            },
+                            "sourceExperience": {
+                              "enum": [
+                                "chat",
+                                "work"
+                              ],
+                              "type": "string"
+                            },
+                            "sourceSessionID": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sourceTitle": {
+                              "type": "string"
+                            },
+                            "worktreeBranch": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sourceSessionID",
+                            "rootSessionID",
+                            "forkedAt",
+                            "boundaryMode",
+                            "inheritedMessageCount",
+                            "isolation"
+                          ],
+                          "type": "object"
+                        },
+                        "forkCount": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "id": {
                           "type": "string"
                         },
@@ -146105,6 +146544,9 @@
                         },
                         "pinned": {
                           "type": "boolean"
+                        },
+                        "projectDirectory": {
+                          "type": "string"
                         },
                         "sessionID": {
                           "type": "string"
