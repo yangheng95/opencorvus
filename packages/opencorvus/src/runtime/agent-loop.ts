@@ -402,7 +402,6 @@ export namespace AgentLoop {
           maxOutputTokens: request.maxOutputTokens,
         })
         const predictiveBudget = request.contextBudget
-        requestState.final = { budget, contextBudget: predictiveBudget }
         log.info("context-diagnostics", {
           step: input.step,
           providerID: turnConfig.model.providerID,
@@ -430,7 +429,9 @@ export namespace AgentLoop {
           totalTokensEst: budget.totalTokensEst,
         })
 
-        if (predictiveBudget.auto) {
+        // A retry is still part of the admitted reply. Its current request
+        // must pass the hard capacity check, but it cannot withdraw a send.
+        if (!requestState.final && predictiveBudget.auto) {
           const ratio = turnConfig.toolSchemaBudgetRatio ?? parseToolSchemaBudgetRatio()
           let decision = predictiveCompactionDecision({
             totalTokensEst: budget.totalTokensEst,
@@ -606,6 +607,7 @@ export namespace AgentLoop {
           messagePayloadTokensEst: budget.messagePayloadTokensEst,
           mediaTokensEst: budget.mediaTokensEst,
         })
+        requestState.final = { budget, contextBudget: predictiveBudget }
         return true
       }
 

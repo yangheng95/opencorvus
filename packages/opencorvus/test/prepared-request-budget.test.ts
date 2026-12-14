@@ -21,7 +21,7 @@ const target = { providerID: "prepared-budget", modelID: "continuation" }
 const answer = "The local streaming response completed."
 
 async function withProvider(
-  options: { context: number; output: number; budget: number; threshold: number; usage?: number; firstAnswer?: string },
+  options: { context: number; output: number; budget: number; threshold: number; usage?: number; firstAnswer?: string; overloadAt?: number },
   run: (fixture: { project: string; requests: Record<string, unknown>[] }) => Promise<void>,
 ) {
   const requests: Record<string, unknown>[] = []
@@ -31,6 +31,11 @@ async function withProvider(
     async fetch(request) {
       const body = (await request.json()) as Record<string, unknown>
       requests.push(body)
+      if (requests.length === options.overloadAt) {
+        return Response.json({ error: { message: "Temporary overload", type: "server_error" } }, {
+          status: 503, headers: { "retry-after": "0" },
+        })
+      }
       const event = (delta: unknown, finish: string | null) =>
         `data: ${JSON.stringify({
           id: "prepared-budget-response",
@@ -195,6 +200,46 @@ for (const mode of ["retry", "summary"] as const) {
       })
       expect(providerOutcomes(reply.info.id)).toMatchObject([{ outcome: "done", attempt_count: mode === "retry" ? 2 : 1 }])
       if (mode === "summary") expect(history.at(-2)?.info).toMatchObject({ author: "compaction", finish: "stop" })
+    })
+  }, 90_000)
+}
+
+for (const pressure of ["threshold", "capacity"] as const) {
+  test(`a 503 retry crossing the ${pressure} retains its original activity and settles the reply`, async () => {
+    await withProvider({
+      context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9, overloadAt: 2,
+    }, async ({ requests }) => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: pressure })
+      const send = (text: string) => SessionPrompt.prompt({
+        sessionID, agent: "chat", author: "user", model: target, parts: [{ type: "text", text }],
+      })
+      await send("Start here.")
+      const output = pressure === "threshold" ? 20_000 : 5_000
+      let preparations = 0
+      using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params: any) => {
+        if (name === "chat.params") params.maxOutputTokens = ++preparations === 2 ? 30_000 : output
+        return params
+      })
+      const reply = await send("Read this. " + "abc ".repeat(pressure === "threshold" ? 73_000 : 84_000))
+      const history = await Session.messages({ sessionID })
+      const [source, original] = history.slice(2)
+      expect(reply.info).toMatchObject({ role: "assistant", parentID: source!.info.id, finish: "stop" })
+      const sent = requests.slice(1).map((request) => request.max_tokens)
+      if (pressure === "threshold") {
+        expect(sent).toEqual([20_000, 30_000])
+        expect(original!.info).toMatchObject({ id: reply.info.id, time: { completed: expect.any(Number) } })
+        expect(providerOutcomes(reply.info.id)).toMatchObject([{ outcome: "done", attempt_count: 2 }])
+      } else {
+        expect(sent).toEqual([5_000, 5_000, 5_000])
+        expect(history.slice(3).map(({ info }) => info)).toMatchObject([
+          { finish: "error", error: { name: "ContextOverflowError" }, time: { completed: expect.any(Number) } },
+          { author: "compaction", finish: "stop" },
+          { id: reply.info.id, finish: "stop" },
+        ])
+        expect(providerOutcomes(original!.info.id)).toMatchObject([
+          { outcome: "failed", error_class: "context_overflow", attempt_count: 2 },
+        ])
+      }
     })
   }, 90_000)
 }
