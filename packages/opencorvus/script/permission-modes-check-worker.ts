@@ -182,16 +182,13 @@ function openAiCompatibleModelServer() {
   })
 }
 
-async function exerciseTransportClients(input: {
+async function exerciseTransportClients(baseUrl: string, input: {
   projectDirectory: string
   sessionID: string
   requestID: string
   toolCallID: string
   target: string
 }) {
-  markActivity("transport:start")
-  const server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
-  const baseUrl = `http://${server.hostname}:${server.port}`
   const sdk = createOpenCorvusClient({ baseUrl, directory: input.projectDirectory })
   const sseAbort = new AbortController()
   const pair = acpByteStreamPair()
@@ -350,9 +347,6 @@ async function exerciseTransportClients(input: {
       },
     })
     markActivity("transport:mcp-disconnect-done")
-    markActivity("transport:process-settlement-start")
-    await server.stop(true)
-    markActivity("transport:process-settlement-done")
   }
 }
 
@@ -633,6 +627,8 @@ async function main() {
   await writeMcpTaskFixture(mcpTaskFixture, mcpTaskState)
   await writePluginFixture(pluginFixture, pluginState)
 
+  let server: ReturnType<typeof Server.listen> | undefined
+  let failure: unknown
   try {
     await Instance.provide({
       directory: projectDirectory,
@@ -1068,7 +1064,9 @@ async function main() {
       fn: () => SessionRuntimeContractStore.dispose(evidence.mcpTaskRecovery.sessionID),
     })
     markActivity("recovery:runtime-disposed")
-    const transports = await exerciseTransportClients({
+    markActivity("transport:start")
+    server = Server.listen({ hostname: "127.0.0.1", port: 0, randomPort: true })
+    const transports = await exerciseTransportClients(server.url.origin, {
       projectDirectory,
       ...evidence.transportRecovery,
     })
@@ -1080,23 +1078,32 @@ async function main() {
     ) {
       throw new Error(`Permission transport checker mismatch: ${JSON.stringify(transports)}`)
     }
-    Object.assign(evidence, { transports })
-    markActivity("matrix:cleanup-complete")
-    markActivity("transport:prompt-finished")
-    markActivity()
-    process.stdout.write(`${JSON.stringify({ status: "passed", ...evidence })}\n`)
+    return { ...evidence, transports }
+  } catch (error) {
+    failure = error
+    throw error
   } finally {
-    modelServer.stop(true)
-    markActivity("cleanup:settle-runtime")
-    const terminated = await Server.settleCurrentProcessExecution("Permission checker cleanup", {
-      disposeInstances: () => Instance.disposeAll(),
-      runtimeInactivityTimeoutMilliseconds: INACTIVITY_MS,
-    })
-    await Server.releaseRuntimeHandoff(terminated.releaseHandoff)
-    markActivity("cleanup:runtime-settled")
-    markActivity("cleanup:close-database")
-    Database.close()
-    await removeManagedDirectoryTree(root)
+    try {
+      markActivity("cleanup:settle-runtime")
+      // Both a live listener and a failed bind already own process settlement.
+      if (server) await server.stop(true)
+      else if (failure instanceof Server.ListenerStartupError) await failure.settled
+      else {
+        const terminated = await Server.settleCurrentProcessExecution("Permission checker cleanup", {
+          disposeInstances: () => Instance.disposeAll(),
+          runtimeInactivityTimeoutMilliseconds: INACTIVITY_MS,
+        })
+        await Server.releaseRuntimeHandoff(terminated.releaseHandoff)
+      }
+      markActivity("cleanup:runtime-settled")
+      Database.close()
+      await removeManagedDirectoryTree(root)
+    } catch (error) {
+      if (failure !== undefined) throw new AggregateError([failure, error], "Permission check and cleanup failed")
+      throw error
+    } finally {
+      await modelServer.stop(true)
+    }
   }
 }
 
@@ -1117,7 +1124,8 @@ async function runWithInactivityWatchdog() {
   }, 1_000)
   timer.unref()
   try {
-    await Promise.race([main(), inactive])
+    const evidence = await Promise.race([main(), inactive])
+    process.stdout.write(`${JSON.stringify({ status: "passed", ...evidence })}\n`)
   } finally {
     clearInterval(timer)
   }
