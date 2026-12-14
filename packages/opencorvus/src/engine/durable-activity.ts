@@ -15,19 +15,22 @@ import { createHash } from "node:crypto"
 import { projectToolPartsInTransaction } from "@/session/tool-part-facts"
 import { ProtocolEventTable } from "@/protocol/protocol.sql"
 
-type ActivityRow = DurableActivityCursor & { revision: string }
+type ActivityRow = DurableActivityCursor & { revision: string; superseded?: boolean }
 
 function revisionDigest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex")
 }
 
 function latestActivity(rows: readonly ActivityRow[]): DurableActivityCursor {
-  const latest = [...rows].sort(
-    (left, right) =>
-      right.time_updated - left.time_updated ||
-      left.source.localeCompare(right.source) ||
-      left.id.localeCompare(right.id),
-  )[0]
+  let latest: ActivityRow | undefined
+  for (const row of rows) {
+    if (row.superseded) continue
+    if (!latest || row.time_updated > latest.time_updated ||
+        (row.time_updated === latest.time_updated &&
+          (row.source.localeCompare(latest.source) || row.id.localeCompare(latest.id)) < 0)) {
+      latest = row
+    }
+  }
   if (!latest) throw new Error("Durable activity scope is empty")
   return DurableActivityCursorSchema.parse({
     source: latest.source,
@@ -114,6 +117,11 @@ function readSessionTree(db: Database.TxOrDb, input: { projectID: string; rootSe
 }
 
 function sessionActivity(sessionTree: ReturnType<typeof readSessionTree>): ActivityRow[] {
+  // Progress arrives in (time_created, id) order. A committed outcome
+  // supersedes all progress for its request, even after a clock rollback.
+  const heads = new Map<string, string>()
+  for (const row of sessionTree.toolProgress) heads.set(row.request_part_id, row.id)
+  for (const row of sessionTree.toolOutcomes) heads.set(row.request_part_id, row.id)
   return [
     ...sessionTree.sessions.map((session) => ({
       source: "session" as const,
@@ -137,12 +145,14 @@ function sessionActivity(sessionTree: ReturnType<typeof readSessionTree>): Activ
       source: "part" as const,
       id: request.id,
       time_updated: request.time_created,
+      superseded: heads.has(request.id),
       revision: revisionDigest(request.data),
     })),
     ...sessionTree.toolProgress.map((progress) => ({
       source: "part" as const,
       id: progress.id,
       time_updated: progress.time_created,
+      superseded: heads.get(progress.request_part_id) !== progress.id,
       revision: revisionDigest({ title: progress.title, metadata: progress.metadata }),
     })),
     ...sessionTree.toolOutcomes.map((outcome) => ({

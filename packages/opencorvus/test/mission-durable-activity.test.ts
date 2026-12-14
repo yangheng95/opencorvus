@@ -773,10 +773,21 @@ describe("Mission durable activity", () => {
       if (request.type !== "tool") throw Error("Missing request")
       expect(await cursor()).toMatchObject({ source: "part", id: request.id, tasks: [] })
       await Bun.sleep(8)
+      // A previous process committed with a fast clock. Both progress facts
+      // share its millisecond and settlement commits on the current clock.
+      const previous = { id: Identifier.ascending("part"), time_created: Date.now() + 60_000 }
+      Database.immediateTransaction(db => db.insert(ToolPartProgressTable).values({
+        ...previous, request_part_id: request.id, metadata: { output_bytes: 5 },
+      }).run())
+      expect(await cursor()).toMatchObject({ source: "part", id: previous.id, time_updated: previous.time_created })
       await Session.appendToolProgress({ sessionID, messageID: assistant.id, partID: request.id, metadata: { output_bytes: 17 } })
       const progress = Database.use(db => db.select().from(ToolPartProgressTable)
-        .where(eq(ToolPartProgressTable.request_part_id, request.id)).get()!)
-      expect(await cursor()).toMatchObject({ source: "part", id: progress.id, time_updated: progress.time_created })
+        .where(eq(ToolPartProgressTable.request_part_id, request.id))
+        .orderBy(asc(ToolPartProgressTable.time_created), asc(ToolPartProgressTable.id)).all())
+      expect(progress.map(row => [row.time_created, row.metadata?.output_bytes])).toEqual([
+        [previous.time_created, 5], [previous.time_created, 17],
+      ])
+      expect(await cursor()).toMatchObject({ source: "part", id: progress[1]!.id, time_updated: previous.time_created })
       await Bun.sleep(8)
       const time = { start, end: Date.now() }
       await Session.updatePart({ ...request, state: kind === "root"
