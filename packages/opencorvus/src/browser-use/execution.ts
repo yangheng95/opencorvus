@@ -11,6 +11,22 @@ import {
   type BrowserWorkerRequest,
 } from "./protocol"
 
+// Capturing the viewport can advance a render frame. Read actionable data
+// last so we don't hand out references retired by our own capture.
+export async function readBrowserObservation<Image, Data>(input: {
+  capture: () => Promise<Image>
+  title: () => Promise<string>
+  read: () => Promise<Data>
+  checkCurrent: () => void
+}) {
+  const screenshot = await input.capture()
+  const title = await input.title()
+  input.checkCurrent()
+  const data = await input.read()
+  input.checkCurrent()
+  return { screenshot, title, data }
+}
+
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const
 
 export function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } | undefined {

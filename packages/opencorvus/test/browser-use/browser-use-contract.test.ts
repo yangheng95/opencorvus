@@ -12,7 +12,7 @@ import {
   filterInteractiveAriaSnapshot,
   wrapUntrustedWebContent,
 } from "@/browser-use/security"
-import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
+import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, readBrowserObservation, runBrowserActions, typeBrowserText } from "@/browser-use/execution"
 import { BrowserUseTools } from "@/browser-use/tools"
 import { BrowserRuntimeHost } from "@/browser-use/runtime-host"
 import { BrowserUseExtension } from "@/browser-use/extension"
@@ -26,6 +26,34 @@ import { Instance } from "@/project/instance"
 import { tmpdir } from "../fixture/fixture"
 
 describe("Next-Gen Native Browser Use contract", () => {
+  test("observation receipts read the revision available after asynchronous capture", async () => {
+    let revision = 1
+    const result = await readBrowserObservation({
+      capture: async () => {
+        await Promise.resolve()
+        return ++revision
+      },
+      title: async () => String(revision),
+      read: async () => revision,
+      checkCurrent: () => {},
+    })
+    expect(result).toEqual({ screenshot: 2, title: "2", data: 2 })
+  })
+
+  test("observation receipts propagate cancellation during the last read", async () => {
+    const controller = new AbortController()
+    const reason = new Error("owner cancelled readback")
+    await expect(readBrowserObservation({
+      capture: async () => undefined,
+      title: async () => "session",
+      read: async () => {
+        controller.abort(reason)
+        return 2
+      },
+      checkCurrent: () => controller.signal.throwIfAborted(),
+    })).rejects.toBe(reason)
+  })
+
   test("tab activation belongs to the isolated context even when every tab has the same URL", () => {
     const tab = { type: "tab", title: "Same", url: "https://example.org", embedderData: { tabActive: true } }
     const targets = [

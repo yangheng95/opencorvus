@@ -23,7 +23,7 @@ import {
   type BrowserWorkerRequest,
   type BrowserWorkerResponse,
 } from "./protocol"
-import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, runBrowserActions, typeBrowserText } from "./execution"
+import { activeTabTarget, BrowserTabs, BrowserWorkerCalls, configureTabViewport, parsePngDimensions, readBrowserObservation, runBrowserActions, typeBrowserText } from "./execution"
 import { filterInteractiveAriaSnapshot, normalizeOrigin } from "./security"
 import { computeAccessibilityDiff } from "../util/accessibility-diff"
 import { FifoPermitPool } from "../util/queue"
@@ -420,11 +420,10 @@ async function captureAriaSnapshot(
     ...(options.boxes ? { boxes: true } : {}),
   }
 
-  const rawAria: string = await (options.target ?? page).ariaSnapshot(snapOpts)
-
-  const url = String(page.url?.() ?? "about:blank")
-  const title = String((await page.title?.().catch(() => "")) ?? "")
-  const screenshot = await captureViewportScreenshot(tab, navigation, signal, Boolean(options.screenshot))
+  const { data: rawAria, url, title, screenshot } = await captureObservation(
+    tab, navigation, signal, Boolean(options.screenshot),
+    (): Promise<string> => (options.target ?? page).ariaSnapshot(snapOpts),
+  )
   const filtered = options.interactiveOnly ? filterInteractiveAriaSnapshot(rawAria) : rawAria
 
   const snapshotId = `snap_${++snapshotCounter}_${createHash("sha256").update(url).update("\0").update(rawAria).digest("hex").slice(0, 8)}`
@@ -453,6 +452,25 @@ async function captureAriaSnapshot(
     totalLines: diffResult.totalLines,
     screenshot,
   }
+}
+
+async function captureObservation<T>(
+  tab: ManagedTab,
+  navigation: number,
+  signal: AbortSignal,
+  requested: boolean,
+  read: () => Promise<T>,
+) {
+  const observation = await readBrowserObservation({
+    capture: () => captureViewportScreenshot(tab, navigation, signal, requested),
+    title: () => tab.page.title().catch(() => ""),
+    read,
+    checkCurrent: () => {
+      signal.throwIfAborted()
+      assertCaptureStillCurrent(tab, navigation)
+    },
+  })
+  return { ...observation, url: String(tab.page.url()) }
 }
 
 async function captureViewportScreenshot(
@@ -1222,13 +1240,10 @@ async function handleObserve(
     // actionable snapshot or leave an earlier snapshot current for this tab.
     if (params.mode !== "snapshot" || count === 0) {
       if (params.mode === "snapshot") invalidateSnapshot(tab)
-      const data = params.mode === "snapshot" ? { snapshot_status: "target_missing" }
-        : count === 0 ? { text_status: "target_missing" }
-        : await readPageData(tab, params, target)
-      signal.throwIfAborted()
-      const url = String(tab.page.url())
-      const title = await tab.page.title().catch(() => "")
-      const screenshot = await captureViewportScreenshot(tab, navigation, signal, params.screenshot)
+      const { data, url, title, screenshot } = await captureObservation(tab, navigation, signal, params.screenshot, async () =>
+        params.mode === "snapshot" ? { snapshot_status: "target_missing" }
+          : count === 0 ? { text_status: "target_missing" }
+          : readPageData(tab, params, target))
       return { ...identity(), url, title, origin: safeOrigin(url), ...data, ...(screenshot ? { screenshot } : {}) }
     }
 
