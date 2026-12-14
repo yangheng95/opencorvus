@@ -40,6 +40,7 @@ export const ComputerObserveTool = Tool.define<typeof ComputerObserveParamsSchem
       "Observe a target native window (`mode: 'window'`, returning UIA/AX accessibility tree + `element_token` handles + incremental diff + occlusion (`unknown` if overlap order is unavailable) + optional screenshot), native-res region crop (`mode: 'zoom'`), or full desktop (`mode: 'desktop'`, after explicit escalation).",
     parameters: ComputerObserveParamsSchema,
     previewDirection: "both",
+    previewSamplePath: ["elements_sample"],
     async execute(params, ctx) {
       return getComputerUseService().observe(ctx.sessionID, params, await Tool.sessionOptions(ctx))
     },
@@ -53,6 +54,7 @@ export const ComputerActTool = Tool.define<typeof ComputerActParamsSchema, Recor
       "Execute an ordered batch of desktop actions (`click`, `double_click`, `right_click`, `set_value`, `type_text`, `press_key`, `hotkey`, `scroll`, `drag`, `bring_to_front`, `launch_app`, `close_app`). Prefer observed window controls and background delivery where supported. For set_value pass pid, the observed control and value directly. On STALE_OBSERVATION, observe again and check the new state before acting.",
     parameters: ComputerActParamsSchema,
     previewDirection: "both",
+    previewSamplePath: ["observe", "elements_sample"],
     async execute(params, ctx) {
       return getComputerUseService().act(ctx.sessionID, params, await Tool.sessionOptions(ctx))
     },

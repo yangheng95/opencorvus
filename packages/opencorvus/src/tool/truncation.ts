@@ -31,6 +31,8 @@ export namespace Truncate {
     maxLines?: number
     maxBytes?: number
     direction?: "head" | "tail" | "both"
+    /** Ordered sample in a JSON header separated from the observed body by a blank line. */
+    samplePath?: readonly [string, ...string[]]
     sessionID?: string
     executionAuthority?: SessionExecutionAuthority
   }
@@ -212,21 +214,82 @@ export namespace Truncate {
     return encoded.subarray(start).toString("utf8")
   }
 
+  // Reserve the opening boundary as well as the receipt. Only contract the
+  // producer-declared sample, never the tree, control indices or saved file.
+  function fitReceiptSample(
+    lines: readonly string[],
+    path: NonNullable<Options["samplePath"]>,
+    maxLines: number,
+    maxBytes: number,
+  ) {
+    const end = lines.indexOf("")
+    if (end <= 0 || end + 1 >= lines.length) return lines
+    const header = lines.slice(0, end).join("\n")
+    const available = maxBytes - Buffer.byteLength(lines[end + 1]!) - 2
+    if (end + 2 <= maxLines && Buffer.byteLength(header) <= available) return lines
+    let receipt: unknown
+    try {
+      receipt = JSON.parse(header)
+    } catch {
+      return lines
+    }
+    let parent = receipt
+    for (const field of path.slice(0, -1)) {
+      if (!parent || typeof parent !== "object" || !Object.hasOwn(parent, field)) return lines
+      parent = (parent as Record<string, unknown>)[field]
+    }
+    if (!parent || typeof parent !== "object") return lines
+    const record = parent as Record<string, unknown>
+    const key = path.at(-1)!
+    const sample = record[key]
+    if (!Array.isArray(sample) || !sample.length) return lines
+
+    // Serialized rows have variable line counts and UTF-8 lengths. Find the
+    // largest complete prefix that fits both limits including the omitted count.
+    let low = 0
+    let high = sample.length - 1
+    let best: string | undefined
+    while (low <= high) {
+      const count = Math.floor((low + high) / 2)
+      record[key] = sample.slice(0, count)
+      record[`${key}_omitted`] = sample.length - count
+      const candidate = JSON.stringify(receipt, null, 2)
+      if (Buffer.byteLength(candidate) <= available && !exceedsLineLimit(candidate, maxLines - 2)) {
+        best = candidate
+        low = count + 1
+      } else {
+        high = count - 1
+      }
+    }
+    return best ? [...best.split("\n"), ...lines.slice(end)] : lines
+  }
+
   function buildHeadTailPreview(input: {
     recoverable?: boolean
+    samplePath?: Options["samplePath"]
     lines: readonly string[]
     totalBytes: number
     maxLines: number
     maxBytes: number
   }): string {
-    const { lines, totalBytes, maxLines, maxBytes } = input
+    const { totalBytes, maxLines, maxBytes } = input
     const headByteBudget = Math.floor(maxBytes * 0.4)
+    const headLineBudget = maxLines === 1 ? 0 : Math.max(1, Math.floor(maxLines * 0.4))
+    const lines = input.samplePath && headLineBudget > 2
+      ? fitReceiptSample(input.lines, input.samplePath, headLineBudget, headByteBudget)
+      : input.lines
     let headText = ""
     let tailText = ""
     let headConsumedLines = 0
     let tailConsumedLines = 0
 
-    if (lines.length === 1) {
+    // If reducing the sample was sufficient, keep the entire observation
+    // together and put the omission notice after its closing boundary.
+    const reduced = lines !== input.lines && lines.length <= maxLines ? lines.join("\n") : undefined
+    if (reduced !== undefined && Buffer.byteLength(reduced) <= maxBytes) {
+      headText = reduced
+      headConsumedLines = lines.length
+    } else if (lines.length === 1) {
       const encoded = Buffer.from(lines[0]!, "utf8")
       headText = headByteBudget > 0 ? decodeUtf8Prefix(encoded, headByteBudget) : ""
       const headKeptBytes = Buffer.byteLength(headText, "utf8")
@@ -234,7 +297,6 @@ export namespace Truncate {
       tailText = tailByteBudget > 0 ? decodeUtf8Suffix(encoded, tailByteBudget) : ""
       if (headText.length > 0 || tailText.length > 0) headConsumedLines = 1
     } else {
-      const headLineBudget = maxLines === 1 ? 0 : Math.max(1, Math.floor(maxLines * 0.4))
       const tailLineBudget = maxLines - headLineBudget
       const headOut: string[] = []
       let headBytes = 0
@@ -291,8 +353,8 @@ export namespace Truncate {
 
     const keptBytes = Buffer.byteLength(headText, "utf8") + Buffer.byteLength(tailText, "utf8")
     const omittedBytes = Math.max(0, totalBytes - keptBytes)
-    const omittedLines = Math.max(0, lines.length - (headConsumedLines + tailConsumedLines))
-    const counts = `${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${lines.length} lines`
+    const omittedLines = Math.max(0, input.lines.length - (headConsumedLines + tailConsumedLines))
+    const counts = `${omittedBytes} bytes / ${omittedLines} lines omitted from ${totalBytes} bytes / ${input.lines.length} lines`
     const notice = input.recoverable
       ? `...truncated (${counts})...`
       : `...truncated (${counts}; active execution surface cannot read a saved copy — narrow your query, filter, or range if you need the omitted middle)...`
@@ -329,12 +391,11 @@ export namespace Truncate {
     }
 
     const lines = text.split("\n")
+    const headTailPreview = (recoverable: boolean) =>
+      buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes, recoverable, samplePath: options.samplePath })
 
     if (!surface || !hasRecoveryTool(surface)) {
-      return {
-        content: buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
-        truncated: true,
-      }
+      return { content: headTailPreview(false), truncated: true }
     }
 
     const id = Identifier.ascending("tool")
@@ -358,17 +419,14 @@ export namespace Truncate {
       : ProjectRuntimePaths.rootSessionToolOutputDir(projectRoot, sessionID)
     const filepath = path.join(outputDir, id)
     if (CapabilityRules.evaluate("read", filepath, surface.permission).action === "deny") {
-      return {
-        content: buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes }),
-        truncated: true,
-      }
+      return { content: headTailPreview(false), truncated: true }
     }
 
     await Filesystem.write(filepath, text)
 
     const hint = `The tool output was truncated. Full output saved to: ${filepath}\nUse Read with offset/limit to view the required sections.`
     if (direction === "both") {
-      const preview = buildHeadTailPreview({ lines, totalBytes, maxLines, maxBytes, recoverable: true })
+      const preview = headTailPreview(true)
       return { content: `${preview}\n\n${hint}`, truncated: true, outputPath: filepath }
     }
 

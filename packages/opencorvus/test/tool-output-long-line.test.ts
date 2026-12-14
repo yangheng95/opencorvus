@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import z from "zod"
+import { ComputerActTool, ComputerObserveTool } from "@/computer-use/tools"
 import { resolveSessionExecutionAuthority } from "@/engine/task-session-lineage"
 import { Instance } from "@/project/instance"
 import { Session } from "@/session"
@@ -9,6 +10,87 @@ import { Truncate } from "@/tool/truncation"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterAll(resetMemoryDatabase)
+
+test("when only the sample is too long, the complete observation precedes the omission notice", async () => {
+  const tree = "<untrusted_desktop_data>\n- Window\n  - Document\n</untrusted_desktop_data>"
+  for (const sample of [
+    Array.from({ length: 120 }, (_, index) => ({ index, values: Array(16).fill(0) })),
+    [{ index: 15, label: "文".repeat(Truncate.MAX_BYTES) }],
+  ]) {
+    const receipt = { coverage: { nodes_visited: 120 }, elements_sample: sample, screenshot: { width: 640 } }
+    const full = JSON.stringify(receipt, null, 2) + "\n\n" + tree
+    const preview = await Truncate.output(full, { direction: "both", samplePath: ["elements_sample"] })
+    const [header, observed, notice] = preview.content.split("\n\n")
+    expect(preview.truncated).toBe(true)
+    expect(observed).toBe(tree)
+    expect(notice).toContain(`omitted from ${Buffer.byteLength(full)} bytes / ${full.split("\n").length} lines`)
+    const parsed = JSON.parse(header!)
+    expect(parsed.elements_sample).toEqual(sample.slice(0, sample.length - parsed.elements_sample_omitted))
+    expect(parsed.screenshot).toEqual({ width: 640 })
+    expect(parsed.coverage).toEqual({ nodes_visited: 120 })
+  }
+})
+
+test("large window receipts preserve complete sample rows, coverage, image identity and the original report", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const session = await Session.create({ kind: "assistant", title: "Large window report" })
+    const executionAuthority = await resolveSessionExecutionAuthority({
+      sessionID: session.id, projectID: Instance.project.id, expected: { kind: "conversation" },
+    })
+    const controls = Array.from({ length: 120 }, (_, index) => ({
+      element_index: index * 2, label: "长窗口名🍀".repeat(35), actions: ["set_value", "text"],
+    }))
+    const coverage = { nodes_visited: 1600, truncated: true, nodes_pending: 2137 }
+    const screenshot = { attachmentUrl: "/attachment/qa/window.png", width: 1366, height: 900 }
+    const window = { mode: "window", coverage, element_count: 1495, elements_sample: controls, screenshot }
+    const tree = ["<untrusted_desktop_data>", ...Array(3000).fill("row 文字"), "</untrusted_desktop_data>"].join("\n")
+    for (const source of [ComputerObserveTool, ComputerActTool]) {
+      const action = source === ComputerActTool
+      const receipt = action ? { ok: true, completed_actions: [{ index: 0 }], observe: window } : window
+      const output = JSON.stringify(receipt, null, 2) + "\n\n" + tree
+      const definition = await source.init()
+      const tool = Tool.define("window_report", {
+        description: "Read a large native window report",
+        parameters: z.object({}),
+        previewDirection: definition.previewDirection,
+        previewSamplePath: definition.previewSamplePath,
+        async execute() {
+          return { title: "Window", output, metadata: {} as { outputPath?: string; truncated?: boolean } }
+        },
+      })
+      const ctx: Tool.Context = {
+        sessionID: session.id, messageID: "message", agent: "work", messages: [], metadata() {},
+        abort: new AbortController().signal, executionAuthority, executionSurface: Tool.executionSurface(["read"], []),
+      }
+      const report = await tool.init()
+      for (const executionSurface of [
+        ctx.executionSurface, Tool.executionSurface([], []),
+        Tool.executionSurface(["read"], [{ permission: "read", pattern: "*", action: "deny" }]),
+      ]) {
+        const result = await report.execute({}, { ...ctx, executionSurface })
+        expect(result.metadata.truncated).toBe(true)
+        const [head, beginning] = result.output.split("\n\n")
+        const parsed = JSON.parse(head!)
+        if (action) expect(parsed).toMatchObject({ ok: true, completed_actions: [{ index: 0 }] })
+        const view = action ? parsed.observe : parsed
+        expect(view).toMatchObject({ coverage, element_count: 1495, screenshot })
+        expect(view.elements_sample.length).toBeGreaterThan(0)
+        expect(view.elements_sample_omitted).toBeGreaterThan(0)
+        expect(view.elements_sample).toEqual(controls.slice(0, controls.length - view.elements_sample_omitted))
+        expect(beginning!.split("\n")[0]).toBe("<untrusted_desktop_data>")
+        expect(result.output).toContain("</untrusted_desktop_data>")
+        expect(result.output).toContain(`omitted from ${Buffer.byteLength(output)} bytes / ${output.split("\n").length} lines`)
+        if (executionSurface === ctx.executionSurface) {
+          const file = result.metadata.outputPath
+          if (!file) throw new Error("Expected recoverable original")
+          expect(await fs.readFile(file, "utf8")).toBe(output)
+        }
+      }
+      expect((await (await tool.init({ resultConsumer: "script" })).execute({}, ctx)).output).toBe(output)
+    }
+  } })
+})
 
 test("a structured tool keeps the receipt and both content boundaries before the recovery hint", async () => {
   await using project = await memoryProject()

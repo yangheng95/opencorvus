@@ -68,6 +68,7 @@ export namespace Tool {
       repeatCallPolicy?: ToolRepeatCallPolicyResolver
       selfCommittedCompletion?: boolean
       previewDirection?: Truncate.Options["direction"]
+      previewSamplePath?: Truncate.Options["samplePath"]
       execute(
         args: z.infer<Parameters>,
         ctx: Context,
@@ -150,7 +151,12 @@ export namespace Tool {
           if (result.metadata.truncated === undefined) {
             const preview = await Truncate.output(
               result.output,
-              { sessionID: ctx.sessionID, executionAuthority: ctx.executionAuthority, direction: toolInfo.previewDirection },
+              {
+                sessionID: ctx.sessionID,
+                executionAuthority: ctx.executionAuthority,
+                direction: toolInfo.previewDirection,
+                samplePath: toolInfo.previewSamplePath,
+              },
               ctx.executionSurface,
             )
             result = {
