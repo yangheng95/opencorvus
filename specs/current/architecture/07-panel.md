@@ -4050,7 +4050,12 @@ ordering and content.
 
 Consecutive Tool/Patch runs have one chronological disclosure, labelled by the
 latest actual Tool name and its summary. A detail's error styling belongs to
-that invocation. Failure counts still cover the whole run. One expansion directly exposes all
+that invocation. For multiple calls the overall counts sit next to the action
+total, separated from the latest Tool and its detail. When just one earlier
+call accounts for a status, the count names that action. The visible row,
+accessible name and tooltip share these counts and attribution. The latter
+two explicitly identify the latest action when group statuses are present.
+One expansion directly exposes all
 results in order; multiple results have static identities rather than nested
 per-Tool toggles. The shared identity row reserves the Tool name's intrinsic
 width, capped at 220 scaled pixels. When a detail is present, the name is also

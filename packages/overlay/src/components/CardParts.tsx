@@ -389,38 +389,58 @@ function ExecutionEventRun(props: PartCollectionProps) {
   // Identity follows chronology; an earlier pending call must not rename the
   // latest call. Activity and errors still represent every result in the run.
   const latest = () => tools().at(-1)
-  const pendingCount = () => tools().filter((tool) => tool.status === "pending").length
-  const runningCount = () => tools().filter((tool) => tool.status === "running").length
-  const activeCount = () => pendingCount() + runningCount()
-  const errorCount = () => tools().filter((tool) => tool.status === "error").length
-  const cancelledCount = () => tools().filter((tool) => tool.status === "cancelled").length
-  const skippedCount = () => tools().filter((tool) => tool.status === "skipped").length
-  const nonzeroExitCount = () => tools().filter((tool) => tool.commandExitCode !== undefined && tool.commandExitCode !== 0).length
+  const multiple = () => tools().length > 1
   const number = (count: number) => count.toLocaleString(localeTag())
-  const pendingLabel = createMemo(() => {
-    const count = pendingCount()
-    if (!count) return ""
-    const chars = tools().reduce((total, tool) => total + (tool.pendingInputChars ?? 0), 0)
-    return toolInputProgress(t("tool.group_receiving_input", { count: number(count) }), chars)
+  const total = () => multiple() ? t("card.activity.tools", { count: number(tools().length) }) : ""
+  const active = () => props.streaming && tools().some((tool) => tool.status === "pending" || tool.status === "running")
+  const statuses = createMemo(() => {
+    const entries: { kind: string; text: string }[] = []
+    function add(kind: string, calls: ToolDisplayModel[], label: (count: string) => string) {
+      if (!calls.length) return
+      const status = label(number(calls.length))
+      const text = calls.length === 1 && calls[0] !== latest()
+        ? t("tool.group_status_owner", { status, tool: calls[0].label })
+        : status
+      entries.push({ kind, text })
+    }
+
+    const pending = tools().filter((tool) => tool.status === "pending")
+    add("pending", pending, (count) => toolInputProgress(
+      t("tool.group_receiving_input", { count }),
+      pending.reduce((sum, tool) => sum + (tool.pendingInputChars ?? 0), 0),
+    ))
+    add("running", tools().filter((tool) => tool.status === "running"), (count) => t("tool.group_running", { count }))
+    add("error", tools().filter((tool) => tool.status === "error"), (count) => t("tool.group_errors", { count }))
+    add("cancelled", tools().filter((tool) => tool.status === "cancelled"), (count) => t("tool.group_cancelled", { count }))
+    add("skipped", tools().filter((tool) => tool.status === "skipped"), (count) => t("tool.group_skipped", { count }))
+    add("nonzero", tools().filter((tool) => tool.commandExitCode !== undefined && tool.commandExitCode !== 0),
+      (count) => t("tool.group_nonzero_exit", { count }))
+    return entries
   })
-  const active = () => Boolean(props.streaming && activeCount() > 0)
-  const hasVisibleStatus = () => Boolean(pendingCount() || runningCount() || errorCount() || cancelledCount() || skippedCount() || nonzeroExitCount())
-  const summary = () => [
-    tools().length > 1 ? t("card.activity.tools", { count: number(tools().length) }) : "",
-    latest() ? toolIdentitySummary(latest()!) : t("transcript.execution_patch", { count: props.parts.length }),
-    pendingLabel(),
-    runningCount() ? t("tool.group_running", { count: number(runningCount()) }) : "",
-    errorCount() ? t("tool.group_errors", { count: number(errorCount()) }) : "",
-    cancelledCount() ? t("tool.group_cancelled", { count: number(cancelledCount()) }) : "",
-    skippedCount() ? t("tool.group_skipped", { count: number(skippedCount()) }) : "",
-    nonzeroExitCount() ? t("tool.group_nonzero_exit", { count: number(nonzeroExitCount()) }) : "",
-  ].filter(Boolean).join(t("card.meta_separator"))
+  const summary = () => {
+    const tool = latest()
+    if (!tool) return t("transcript.execution_patch", { count: props.parts.length })
+    const identity = toolIdentitySummary(tool)
+    const labels = statuses().map(({ text }) => text)
+    if (!multiple()) return [identity, ...labels].join(t("card.meta_separator"))
+    return [total(), ...labels, labels.length ? t("tool.group_latest", { action: identity }) : identity].join(t("card.meta_separator"))
+  }
+  const Status = () => (
+    <Show when={statuses().length}>
+      <span class="msg-disclosure-dot" aria-hidden="true" />
+      <span class="msg-work-details__status">
+        <Index each={statuses()}>
+          {(entry) => <span data-status={entry().kind}>{entry().text}</span>}
+        </Index>
+      </span>
+    </Show>
+  )
   return (
     <section
       ref={section}
       class="msg-work-details"
       data-expanded={expanded() ? "true" : "false"}
-      data-multiple-tools={tools().length > 1 ? "true" : undefined}
+      data-multiple-tools={multiple() ? "true" : undefined}
       data-active={active() ? "true" : undefined}
     >
       <Button
@@ -441,36 +461,15 @@ function ExecutionEventRun(props: PartCollectionProps) {
         <span class="msg-disclosure-leading msg-work-details__tool-icon" aria-hidden="true">
           <Icon name={latest()?.icon ?? "edit"} size="compact" />
         </span>
-        <Show when={tools().length > 1}>
-          <span class="msg-work-details__count">{t("card.activity.tools", { count: number(tools().length) })}</span>
-          <span class="msg-disclosure-dot" aria-hidden="true" />
+        <Show when={multiple()}>
+          <span class="msg-work-details__count">{total()}</span>
+          <Status />
+          <span class={statuses().length ? "msg-work-details__divider" : "msg-disclosure-dot"} aria-hidden="true" />
         </Show>
         <Show when={latest()} fallback={<span class="msg-transcript-disclosure__label">{summary()}</span>}>
           {(tool) => <ExecutionToolIdentity tool={tool()} hideLeadingIcon />}
         </Show>
-        <Show when={hasVisibleStatus()}>
-          <span class="msg-disclosure-dot" aria-hidden="true" />
-          <span class="msg-work-details__status">
-            <Show when={pendingCount()}>
-              <span data-status="pending">{pendingLabel()}</span>
-            </Show>
-            <Show when={runningCount()}>
-              <span data-status="running">{t("tool.group_running", { count: number(runningCount()) })}</span>
-            </Show>
-            <Show when={errorCount()}>
-              <span data-status="error">{t("tool.group_errors", { count: number(errorCount()) })}</span>
-            </Show>
-            <Show when={cancelledCount()}>
-              <span>{t("tool.group_cancelled", { count: number(cancelledCount()) })}</span>
-            </Show>
-            <Show when={skippedCount()}>
-              <span>{t("tool.group_skipped", { count: number(skippedCount()) })}</span>
-            </Show>
-            <Show when={nonzeroExitCount()}>
-              <span data-command-exit="nonzero">{t("tool.group_nonzero_exit", { count: number(nonzeroExitCount()) })}</span>
-            </Show>
-          </span>
-        </Show>
+        <Show when={!multiple()}><Status /></Show>
         <span class="msg-disclosure-chevron" aria-hidden="true">
           <Icon name="chevron" size="compact" />
         </span>

@@ -3906,6 +3906,8 @@
   "tool.group_receiving_input": "{{count}} 个正在接收参数",
   "tool.group_running": "{{count}} 个执行中",
   "tool.group_errors": "{{count}} 次失败",
+  "tool.group_status_owner": "{{status}}（{{tool}}）",
+  "tool.group_latest": "最近操作 · {{action}}",
   "tool.group_cancelled": "{{count}} 个已取消",
   "tool.group_skipped": "{{count}} 个已跳过",
   "tool.group_nonzero_exit": "命令非零退出：{{count}}",
