@@ -2685,3 +2685,26 @@
 - 使用 opencorvus 包的 test 脚本重新执行 test/storage/database-checkpoint.test.ts 通过 8 项。test/shared-database-multi-backend.test.ts 和 test/storage/database-transaction-contract.test.ts 共 7 项通过。按原批次执行 test/runtime/tool-pipeline.test.ts、test/browser-use/browser-use-contract.test.ts、test/work-conserving-queue.test.ts 和 test/computer-use/computer-use-contract.test.ts 分别通过 7、25、19、37 项。合计 103 项。后端 typecheck 退出 0。
 - 15722 可见开发页面，原隔离目录，核对目录、接口和实际模型 gpt-6.2-sol。请求 920 在浏览器内嵌框勾选首框，下一步等待 600 毫秒到期，回执保留首步成功及 BROWSER_OPERATION_TIMEOUT。921 截图已选。924 至 927 在独立新开的 Windows 字符映射表取得原生编辑框，写入后重新观察。人工分别打开浏览器和桌面原图复核。编辑框可见宽度只显示到 R209-ON:BROWSER_OPERATION，原生读取完整值 R209-ON:BROWSER_OPERATION_TIMEOUT。928 至 930 关闭专用窗口、销毁桌面会话并关闭浏览器会话均已收到完成回执。
 - Ubuntu 另以发行版 fonts-noto-cjk 包解压到隔离临时字体目录复验，q27 原图中文段落可读。未安装到系统或随产品交付。此项覆盖 Linux 浏览器工作进程和字体依赖，不能据此推断 Linux 原生桌面、macOS 或全平台交付通过。
+
+
+## 第二百一十轮 Recall 与实施方案
+
+- 用户要求测试复杂场景并确认当前设计能否跨平台。上一轮已在 Windows 验证跨工具，Ubuntu 已有可见浏览器及受限的 Wayland 桌面。未委托。并行修改涉及压缩、提示词和能力元数据，保留现场，等并行完成再推送。d354f5830 已提交。
+- 已读前述 167、189 至 191、206 至 209 轮，04-extensions 的桌面协议，检索 ComputerBackend、nativeActionRequest、Windows 路径、应用启动、窗口层级、截图、原生健康、运行包及对应契约测试。当前子系统默认显示会话缺少窗口管理器提供的客户列表，Wayland 没有可用的截图协议。尚无在提供完整窗口管理信息时执行桌面任务的直接证据。
+- 在 Ubuntu 24.04 的独立临时目录解包发行版依赖，用 Xephyr 启动用户可见的嵌套 X Window System 11（X11）桌面及真实窗口管理器，以现有 Linux 打包依赖和当前生产后端逐次交互。核实窗口查找、观察、真实图片、原生操作、回读与释放。只使用本次独立窗口，不操作其他应用，无界面自动化测试，不变更系统安装与用户设置。按返回信息和人工审图确定边界。发现故障后先审计共用路径、明确根因及验收再实施。暂不涉及结构、迁移和发布。
+
+
+### 第二百一十轮修订方案与直接证据
+
+- 使用 Ubuntu 的 [Xephyr](https://manpages.ubuntu.com/manpages/noble/man1/Xephyr.1.html) 和独立窗口管理器。当前 0.12.2 在可见桌面 1060×746 取得整屏原图。xev 的普通点击按下 state 0x0，生产后端发送带 ctrl 的 (265,195) 点击仍是 0x0。对照 Ctrl+J 的 J 事件为 0x4。查两系统实际工具声明，Linux 的 click 缺少 modifier。Windows 0.12.2 虽有声明，可见 15723 Work 真实 6.2 Sol 先选 Ham 再用桌面点击 Sausages，回执 943、947、967 用 Ctrl、Control、ctrl 前台令牌点击，浏览器控件回读 944、948、968 均只剩 Sausages，969 文本回读 sausages。后台点击也会丢原选择。三种拼写均有实测，不能靠调整提示词解决。服务把驱动已派发的动作计入完成，驱动注明效果未验证，后续以应用状态判定。对照[平台说明](https://cua.ai/docs/cua-driver/concepts/platform-support)和[Windows 输入说明](https://github.com/trycua/cua/blob/main/libs/cua-driver/rust/Skills/cua-driver/WINDOWS.md)。
+- 临时隔离对照 [0.73.7](https://registry.npmjs.org/@trycua%2fcua-driver/0.73.7) 和 [0.47.24](https://registry.npmjs.org/@trycua%2fcua-driver/0.47.24)。两者保留修饰键，前者实际调用 escalateSession 时缺失 EscalateSessionInput。后者保持现有范围升级，Linux 同一 (265,195) 桌面按下 0x4、释放 0x104。Windows 同窗口 4327754 在 Ham、Sausages 已选时前台加选 Eggs，三个原生 selected 均为 true。后台返回 COMPUTER_BACKGROUND_UNAVAILABLE，重读仍为三项。采用经实测且保留现有契约的 0.47.24，原生包打包范围不变，macOS 强制同进程创建，避免默认守护进程。未验证 macOS 实机。窗口遮挡排序在本机 JWM 与显示次序有分歧，另用第二套管理器核对，不直接反转所有 Linux 排名。
+- 检索驱动全仓引用、运行包依赖、配置和扩展架构、面板截图、发现、控制、健康与动作、服务及工具声明、技能生成、回执消费、锁和生命周期、原生结构与元数据测试。候选版本的默认观察只有树。显式 full_output 可得原生令牌和 window_title，Windows 关键字查询返回总数 99 与 4 个对应控件，Linux 为 122 与 9。采用这一数据源，移除从显示树再提取行号的旧逻辑。按原生总量保留 element_count，快照只绑定返回的控件，把索引按同一观察中的原生命令令牌传给驱动。裸索引已经不是驱动入参。动作以当前 effect 与真实回读为准，移除旧 verified 读取。窗口 4194305 观察后旧 zoom 丢会话导致归属错误，传入实际会话后取得图像。离屏过宽的 8388615 原图可见部分已返回，放大仍报捕获错误，保留实际错误。
+- 另在原受限 Wayland 会话直接重复查询新版驱动，连续 90、6、11 毫秒均正常返回两项能力失败，旧版的进程级失败缓存已失去前提，会掩盖后续恢复。移除跨轮缓存，保留并发合并和明确失败诊断。会话锁、接管、取消、项目隔离、队列、模型控制流、数据结构和发布范围不变。新增或更新单一控件身份、捕获恢复、驱动元数据正向验收，再回到两个实际桌面复核。
+
+
+### 第二百一十轮结果
+
+- 新增契约在原实现上出现三处失败，分别是双重能力失败后恢复、实际驱动观察参数、筛选后索引绑定。更新固定版本与服务后，opencorvus 的 test 脚本执行 test/computer-use/driver-payload.test.ts、test/computer-use/computer-use-contract.test.ts、test/computer-use/windows-dpi.test.ts、test/gui/screenshot-cua.test.ts 分别 8、37、3、3 项通过。后端 typecheck 当前被平行修改中的 run-script.ts 和 tool-manifest.ts 10 条类型错误阻塞，未修改其文件。使用仓库 copyRuntimeNodeModules 和 validatePackagedRuntimeNodeModules，从同版本隔离安装逐一验证 Windows、macOS、Linux GNU 的 x64 与 arm64 原生驱动依赖。Windows、Ubuntu x64 均从安装目录外启动实际编译后的元数据程序，回报 0.47.24 可用。六种依赖检查不代表六种实机。
+- 15723 会话的浏览器独立回读 971 确认候选驱动测试后的 Eggs、Ham 和 Sausages 三项。15724 可见开发页面的 6.2 Sol 从新会话完整复验。981 仅选 Ham，982 原生版本 0.47.24，983 取回原图，985 重新定位，986 对 s00000002:26 一次前台 ctrl 点击。987 浏览器读到 Ham 和 Sausages 两项选中，另外两项未选。988、989 重新取桌面图片并成功放大至 210×159。人工打开点击前、浏览器回读、局部放大三张原图逐一核对，按 Escape 均回到原链接。990、991 释放桌面和浏览器成功。
+- Ubuntu 上当前生产后端使用单独的 X11 显示 :210，Blackbox 管理窗口。获取事件监视窗口截图后同会话成功放大至 116×119。独立启动的 GTK 应用 1617 窗口 14680071 输入 R210 · 跨平台 4827，原生回执 effect 为 confirmed，新快照值相同。人工复核 228×152 整窗图、228×87 放大图与 1060×746 桌面图。桌面点击事件复读 0x4。原 Wayland 会话仍缺截图能力，未验证完整 Linux Work 与模型请求。
+- 同一显示上，JWM 提供的 _NET_CLIENT_LIST_STACKING 以最前窗口开头，与[窗口管理器规范](https://specifications.freedesktop.org/wm/latest/ar01s03.html)相反。Blackbox 正确按从后到前报告，层级与生产后端、人工截图吻合，切换事件监视窗口到最前后，原生次序由 1068、952、1617 改为 1068、1617、952。没有统一反转 Linux 顺序。JWM 下的遮挡判断、部分离屏窗口局部放大仍有限制，需另行处理。

@@ -9,16 +9,17 @@ import { createDriverHealth, createNativeDriver, disposeNativeDriver, nativeActi
 import { Capability } from "@/platform/capability"
 import { ComputerActionSchema } from "@/computer-use/protocol"
 
-test("Linux screen capture reports the specific failed capability and requested operation", async () => {
+test("concurrent Linux capture checks share a probe and observe a recovered Wayland session", async () => {
+  let status = "fail"
   const driver = {
     async callTool(name: string, args: string) {
       expect({ name, args }).toEqual({ name: "health_report", args: "{}" })
       const checks = [
-        { name: "wayland_backend", status: "fail", message: "Activation unavailable" },
-        { name: "screen_capture_capability", status: "fail", message: "No capture portal" },
+        { name: "wayland_backend", status, message: "Activation unavailable" },
+        { name: "screen_capture_capability", status, message: "No capture portal" },
       ]
       return {
-        structuredJson: JSON.stringify({ overall: "degraded", checks }),
+        structuredJson: JSON.stringify({ overall: status === "fail" ? "degraded" : "ok", checks }),
         text: "", rawJson: "{}", images: [], isError: false, degraded: true,
       }
     },
@@ -27,14 +28,16 @@ test("Linux screen capture reports the specific failed capability and requested 
   const pending = health.read(driver)
   const other = health.read({ ...driver })
   expect(await other).toBe(await pending)
-  expect(await health.read({ ...driver })).toBe(await pending)
-  expect(await pending).toMatchObject({ observed_at_ms: expect.any(Number), valid_until: "process_restart" })
+  expect(await pending).toMatchObject({ overall: "degraded" })
   for (const operation of ["get_window_state", "zoom", "get_desktop_state"]) {
     await expect(health.requireScreenCapture(driver, operation)).rejects.toMatchObject({
       code: "COMPUTER_BACKEND_ERROR", message: "No capture portal",
       details: { operation, capability: "screen_capture_capability", status: "fail" },
     })
   }
+  status = "pass"
+  expect(await health.read(driver)).toMatchObject({ overall: "ok" })
+  await health.requireScreenCapture(driver, "get_window_state")
 })
 
 test("Linux health refreshes after a transient capture failure on a working compositor", async () => {
@@ -105,7 +108,7 @@ test("launch maps the target and preserves each argument as a distinct value", (
 })
 
 test("native click preserves scope, target, button, click count and modifier names", () => {
-  const point = { ...target, scope: "window", element_index: 0, delivery_mode: "background" }
+  const point = { ...target, scope: "window", element_token: "s00000001:0", delivery_mode: "foreground" }
   expect(request({ kind: "double_click", ...point })).toEqual({
     name: "click", args: { session, ...point, button: "left", count: 2 },
   })
@@ -133,7 +136,7 @@ test("key actions distinguish a single press from a chord", () => {
 })
 
 // Reads driver metadata only. Never dispatch any of these requests to the desktop.
-test.skipIf(process.platform !== "win32")("all action kinds satisfy the installed Windows driver schemas", async () => {
+test("all action kinds satisfy the installed native driver schemas", async () => {
   const report = await Capability.collect(true)
   expect(report.items.find((entry) => entry.id === "screen_capture")).toMatchObject({
     state: "ok", detail: "@trycua/cua-driver",
@@ -147,10 +150,10 @@ test.skipIf(process.platform !== "win32")("all action kinds satisfy the installe
       { kind: "launch_app", app: "Example.Package_abcdef1234567!Editor", args: ["a b"] },
       { kind: "launch_app", app: "C:\\Example\\Editor.exe" },
       { kind: "launch_app", app: "Editor" },
-      { kind: "click", ...target, element_token: "e0", button: "middle", modifiers: ["ctrl"] },
+      { kind: "click", ...target, element_token: "s00000001:0", button: "middle", modifiers: ["ctrl"], delivery_mode: "foreground" },
       { kind: "double_click", ...target, x: 0, y: 15, from_zoom: true },
       { kind: "right_click", scope: "desktop", x: 30, y: 40 },
-      { kind: "set_value", ...target, element_index: 0, value: "abc" },
+      { kind: "set_value", ...target, element_token: "s00000001:0", value: "abc" },
       { kind: "type_text", ...target, text: "中文", delay_ms: 10, delivery_mode: "background" },
       { kind: "press_key", ...target, key: "a", modifiers: ["ctrl"] },
       { kind: "hotkey", ...target, keys: ["ctrl", "a"] },
@@ -163,12 +166,21 @@ test.skipIf(process.platform !== "win32")("all action kinds satisfy the installe
       new Set(ComputerActionSchema.options.map((item) => item.shape.kind.value)),
     )
     for (const action of actions) {
-      const { name, args } = request(action)
+      const { name, args } = request(action, process.platform)
       const schema = tools.find((tool) => tool.name === name)?.inputSchema
       if (!schema) throw new Error(`Missing driver tool: ${name}`)
       const valid = ajv.validate(schema, args)
       expect(valid, `${action.kind}: ${ajv.errorsText()}`).toBe(true)
     }
+    expect(tools.find(tool => tool.name === "click")?.inputSchema).toMatchObject({
+      properties: { modifier: { type: "array", items: { type: "string" } } },
+    })
+    expect(tools.find(tool => tool.name === "get_window_state")?.inputSchema).toMatchObject({
+      properties: { full_output: { type: "boolean" } },
+    })
+    expect(tools.find(tool => tool.name === "zoom")?.inputSchema).toMatchObject({
+      properties: { session: { type: "string" } },
+    })
   } finally {
     await disposeNativeDriver(driver)
   }

@@ -1356,23 +1356,23 @@ Browser Use 作为 `ExtensionHost` 的一等原生扩展（`src/browser-use/exte
 
 ### Computer Use（进程内原生 `builtin:computer-use` 扩展子系统）
 
-Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/extension.ts`，`id: "builtin:computer-use"`）在 Host 进程内直连随包分发的 `@trycua/cua-driver@0.12.2`（UniFFI 原生绑定），受 `RuntimeProfileFeatures.computerUse` 与 `config.computer.enabled` 门控，已彻底删除遗留 `src/mcp/computer/*`（Stdio 子进程 → Localhost HTTP 回调同进程 Host 自环）与 `opencorvus mcp computer` CLI 子命令。
+Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/extension.ts`，`id: "builtin:computer-use"`）在 Host 进程内直连随包分发的 `@trycua/cua-driver@0.47.24`（UniFFI 原生绑定），受 `RuntimeProfileFeatures.computerUse` 与 `config.computer.enabled` 门控，已彻底删除遗留 `src/mcp/computer/*`（Stdio 子进程 → Localhost HTTP 回调同进程 Host 自环）与 `opencorvus mcp computer` CLI 子命令。
 
 - **4 个正交原生工具**（默认在 Revision 0 进入零 Schema `deferredRoutineToolNames`，经 `capability_search` 单步激活）：
   - `computer_session`（`attach` 默认 `capture_scope: "auto"` 窗口优先模式 / `status` / `health` / `escalate_desktop` 显式升级全桌面 / `destroy`）
   - `computer_discover`（只读零弹窗列出窗口 `list_windows`、应用 `list_apps`、桌面无障碍概览 `desktop_tree`，并标注自控与敏感应用拦截原因）
   - `computer_observe`（`mode: "window"` 基于 Windows UIA / macOS AX / Linux AT-SPI2 返回结构化控件树、`element_token`、Z-Order 遮挡报告与增量 AX Diff；`mode: "zoom"` 返回原生分辨率局部放大图；`mode: "desktop"` 需先经 `escalate_desktop`）
   - 整窗、局部放大、全桌面与动作回读按原始图片字节识别 PNG、JPEG 或 WebP 及实际像素尺寸。保持驱动原件和对应媒体类型，由附件存储统一提供扩展名、摘要与资源地址。局部放大的输入区域是窗口截图坐标 `x1, y1, x2, y2`，驱动可能增加边距，输出尺寸以实际图片为准。
-  - 窗口观察的 `max_elements` 限制遍历节点数，`max_depth` 限制深度。`element_count` 和原生控件索引保留本次遍历范围。查询缩小树和结构化样本，`coverage.sample_scope` 为 `query_tree` 时只取树中编号对应的真实控件。未查询的观察和动作回读从全部遍历控件中取样。两种样本均按原生顺序保留至多 120 项，动作校验使用完整快照。有限或降级观察附 `coverage`，指明本次范围和实际驱动降级原因，不作为下次完整树的增量基线。
+  - 窗口观察的 `max_elements` 限制遍历节点数，`max_depth` 限制深度。`element_count` 和原生控件索引保留本次遍历范围。窗口观察显式请求 `full_output`，以原生 `total_element_count` 报告本次遍历总量。查询时驱动直接提供筛选后的树及对应的结构化控件，`coverage.elements_scope` 和 `coverage.sample_scope` 均为 `query_tree`。未查询的观察和动作回读从全部遍历控件中取样。两种样本均按原生顺序保留至多 120 项，动作按本次观察全部返回控件校验，稀疏索引在当前窗口快照中解析为原生 `element_token`。整桌面观察只支持桌面目标。局部放大沿用所属驱动会话。有限或降级观察附 `coverage`，指明本次范围和实际驱动降级原因，不作为下次完整树的增量基线。
   - 窗口列表的 `z_index` 越大越靠前，驱动无法提供时保持 `null`。桌面坐标命中和同等匹配的截图候选共用这一顺序，未知层级的候选也可能在前。截图无法唯一选择时报告歧义。观察的遮挡比例按确定在前的窗口交集取并集。缺少目标、无法确定可见面积或重叠窗口次序不明时使用 `state: "unknown"` 和 `covered_ratio: null`。驱动健康、窗口发现和可获取截图是不同能力，尤其在 Linux 上应分别确认。
-  - 平台报告、面板截图和桌面服务通过同一个动态导入加载原生驱动。编译产物按可执行程序旁的 `package.json` 解析原生包的 `import` 入口，使用与 `require` 共同的物理解析起点。模块可加载只说明依赖可用。Linux 请求图片时读取驱动的 `screen_capture_capability`，明确失败时用 `COMPUTER_BACKEND_ERROR` 返回原始能力诊断。纯控件观察独立可用。只有该能力和 `wayland_backend` 同时明确失败时，复用物理服务进程内首次失败报告并标明 `observed_at_ms` 和 `valid_until: process_restart`。修复显示环境后，重启该服务进程重新检测。面板单次截图在操作完成或失败时均释放持有的驱动。
+  - 平台报告、面板截图和桌面服务通过同一个动态导入加载原生驱动。编译产物按可执行程序旁的 `package.json` 解析原生包的 `import` 入口，使用与 `require` 共同的物理解析起点。模块可加载只说明依赖可用。Linux 请求图片时读取驱动的 `screen_capture_capability`，明确失败时用 `COMPUTER_BACKEND_ERROR` 返回原始能力诊断。纯控件观察独立可用。同一时刻并发的 Linux 请求共用正在进行的检查，检查结束后的请求重新获取当前能力，包括显示环境恢复后的结果。面板单次截图在操作完成或失败时均释放持有的驱动。
   - `computer_act`（有序批处理动作组，优先用控件及受支持的后台投递，`set_value` 直接接受进程号、控件和值。支持 `snapshot_id` / `observation_digest` 过期校验 `STALE_OBSERVATION`、物理桌面锁串行化与执行后自动回传增量观测）
   - 同一运行根的各服务进程共用桌面锁，覆盖观察、动作组及回读。缓存只记目标编号和随机版本。动作派发前使桌面及目标窗口的早先观察失效，关闭应用涉及同进程所有窗口，桌面动作涉及全部窗口。版本不符或丢失时先重新观察。该协调范围限于经这些服务派发的输入，不能推断外部应用或人工操作。
 - **宿主机安全防线与 DPI 契约**：
   - **防自控保护（Self-Control Prevention）**：硬性禁止 Computer Use 观察或操控 OpenCorvus 自身进程 PID、窗口及审批弹窗（含全桌面坐标命中检测），违反即返回 `COMPUTER_SELF_CONTROL_FORBIDDEN`。
   - **敏感应用拒绝名单**：默认拦截密码管理器、系统认证/UAC 等敏感应用（`config.computer.app_denylist` / `app_allowlist`），返回 `COMPUTER_SENSITIVE_APP_DENIED`。
   - **Windows DPI 契约**：`src/computer-use/windows-dpi.ts` 在创建原生驱动前通过 Koffi 建立并验证 Per-Monitor V2 DPI 进程默认值。
-  - 应用启动使用 `launch_app`。公开的 `app` 映射到驱动的 `name`，Windows 绝对路径使用 `path`，应用用户模型标识（Application User Model ID，AUMID）使用 `aumid`。独立参数数组按顺序传入 `additional_arguments`。点击使用驱动的 `click`，保留作用范围、按钮、次数和修饰键。单键使用 `press_key`，组合键使用 `hotkey`。
+  - 应用启动使用 `launch_app`。公开的 `app` 映射到驱动的 `name`，Windows 绝对路径使用 `path`，应用用户模型标识（Application User Model ID，AUMID）使用 `aumid`。独立参数数组按顺序传入 `additional_arguments`。点击使用驱动的 `click`，保留作用范围、按钮、次数和修饰键。Windows 的带修饰键点击使用前台投递，明确请求后台时返回 `COMPUTER_BACKGROUND_UNAVAILABLE`。动作回执保留驱动 `effect` 和原始证据，派发成功不能代替实际选择结果。单键使用 `press_key`，组合键使用 `hotkey`。
   - **桌面会话生命周期**。同一项目内每个对话只拥有一个有效桌面会话。并发连接按对话串行，后续连接复用已发布的会话。按编号查询、默认查询和控制请求读取同一记录。销毁先撤销原会话，等待该会话已派发的动作和观察结算再结束驱动会话。对话释放中止排队请求并回收迟到的连接，项目释放在全部相关操作结算后关闭驱动。不同对话独立连接，物理桌面操作仍共用进程锁。
   - **人类接管与健康诊断**。Overlay 与 HTTP 路由 `GET /computer/health`、`POST /computer/{status,takeover,return}` 直连 `ComputerUseService`。控制卡绑定对话和桌面会话编号。会话已结束或已被替换时，原卡显示已结束，不能控制后续会话。接管和交还写入 `SessionEventLog`。
   - **取消与恢复**。观察和动作在排队前绑定当前桌面控制权与工具执行轮次，跨项目共用进程内物理桌面锁。接管或销毁撤销该轮等待者及未派发动作，交还不恢复旧请求。已派发动作保留真实回执，中途停止时 `failed_action` 指出首个未派发步骤并标明 `COMPUTER_RUN_REVOKED`。失效轮次的迟到回读不能发布新观察。交还后须重新观察目标窗口，旧引用返回 `STALE_OBSERVATION`。启动应用不依赖已有窗口。

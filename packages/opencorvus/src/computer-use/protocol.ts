@@ -160,7 +160,9 @@ export const ComputerActionSchema = z.discriminatedUnion("kind", [
       y: z.number().nonnegative().optional(),
       from_zoom: z.boolean().optional(),
       button: z.enum(["left", "right", "middle"]).default("left"),
-      modifiers: z.array(z.string().min(1)).max(4).optional(),
+      modifiers: z.array(z.string().min(1)).max(4).optional().describe(
+        "Keys held during the click, e.g. ['ctrl'] or ['shift']. Windows requires foreground delivery for modified clicks.",
+      ),
       delivery_mode: DeliveryModeSchema.optional(),
     })
     .strict(),

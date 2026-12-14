@@ -59,30 +59,11 @@ interface WindowObservation {
 
 const WINDOW_CONTROL_SAMPLE_LIMIT = 120
 
-function windowControlSample(state: RawWindowState, query?: string) {
-  if (!query) return state.elements.slice(0, WINDOW_CONTROL_SAMPLE_LIMIT)
-
-  // The driver filters the tree, but retains indices from its entire walk.
-  // Only a numbered row can select a real control from this snapshot. Never
-  // parse a handle from display text or renumber a filtered result.
-  const indices = new Set<number>()
-  for (const row of state.tree_markdown.matchAll(/^[ \t]*- \[(\d+)\](?=[ \t]|$)/gm)) {
-    indices.add(Number(row[1]))
-  }
-  const sample: RawWindowState["elements"] = []
-  for (const control of state.elements) {
-    if (typeof control.element_index !== "number" || !indices.has(control.element_index)) continue
-    sample.push(control)
-    if (sample.length === WINDOW_CONTROL_SAMPLE_LIMIT) break
-  }
-  return sample
-}
-
 function observationCoverage(state: RawWindowState, request?: ComputerObserveParams) {
   if (!state.degraded && !request?.query && !request?.max_elements && !request?.max_depth) return undefined
   return {
     ...(request?.query ? {
-      tree_query: request.query, elements_scope: "all_walked_controls", sample_scope: "query_tree",
+      tree_query: request.query, elements_scope: "query_tree", sample_scope: "query_tree",
     } : {}),
     ...(request?.max_elements ? { max_nodes: request.max_elements } : {}),
     ...(request?.max_depth ? { max_depth: request.max_depth } : {}),
@@ -103,15 +84,22 @@ function bindWindowAction(action: ComputerAction, index: number, observation: Wi
       { index, observed, requested })
   }
   if (action.kind === "close_app") return action
-  const token = "element_token" in action ? action.element_token : undefined
-  const position = "element_index" in action ? action.element_index : undefined
-  if ((token !== undefined || position !== undefined) && !observation.elements.some((element) =>
-    (token === undefined || element.element_token === token) &&
-    (position === undefined || element.element_index === position)
-  )) {
-    throw new ComputerUseError("STALE_OBSERVATION",
-      `Action ${index + 1} references a control outside the current window snapshot. Observe again.`,
-      { index, observed, snapshot_id: observation.snapshotId })
+  if ("element_index" in action || "element_token" in action) {
+    const { element_index, element_token, ...rest } = action
+    if (element_index !== undefined || element_token !== undefined) {
+      // A filtered result keeps the original, sparse indices. Only the
+      // driver's token from this observation can address the control.
+      const control = observation.elements.find((element) =>
+        (element_token === undefined || element.element_token === element_token) &&
+        (element_index === undefined || element.element_index === element_index)
+      )
+      if (typeof control?.element_token !== "string" || !control.element_token) {
+        throw new ComputerUseError("STALE_OBSERVATION",
+          `Action ${index + 1} references a control outside the current window snapshot. Observe again.`,
+          { index, observed, snapshot_id: observation.snapshotId })
+      }
+      return { ...rest, ...requested, element_token: control.element_token }
+    }
   }
   return { ...action, ...requested }
 }
@@ -679,8 +667,8 @@ export class ComputerUseService {
         window_kind: classifyWindowKind(appName),
         occlusion,
         ...(coverage ? { coverage } : {}),
-        element_count: state.elements.length,
-        elements_sample: windowControlSample(state, params.query),
+        element_count: state.elementCount,
+        elements_sample: state.elements.slice(0, WINDOW_CONTROL_SAMPLE_LIMIT),
         ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
       }
 
@@ -747,6 +735,10 @@ export class ComputerUseService {
         const desktopObs = observation
         // Validate pixel bounds before dispatching any input
         for (const action of params.actions) {
+          if (("element_token" in action && action.element_token !== undefined) ||
+              ("element_index" in action && action.element_index !== undefined)) {
+            throw new ComputerUseError("STALE_OBSERVATION", "Window controls require a current window observation.")
+          }
           if ("x" in action && typeof action.x === "number" && typeof action.y === "number" && action.scope === "desktop") {
             if (action.x >= desktopObs.width || action.y >= desktopObs.height) {
               throw new ComputerUseError("COMPUTER_INPUT_OUT_OF_BOUNDS", "Desktop coordinate is outside observed bounds.", {
@@ -900,8 +892,8 @@ export class ComputerUseService {
             snapshot_id: nextSnapshotId,
             snapshot_kind: diffResult.kind,
             ...(coverage ? { coverage } : {}),
-            element_count: postState.elements.length,
-            elements_sample: windowControlSample(postState),
+            element_count: postState.elementCount,
+            elements_sample: postState.elements.slice(0, WINDOW_CONTROL_SAMPLE_LIMIT),
             ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
           }
           postObserveBody = wrapUntrustedDesktopContent({

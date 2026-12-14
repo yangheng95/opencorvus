@@ -28,7 +28,7 @@ Use the 4 native Computer Use tools (`computer_session`, `computer_discover`, `c
    - Prefer the observed `element_token` for `click`, `double_click`, `right_click`, `set_value` and `type_text`. For `set_value` pass the target `pid`, control and `value` directly.
    - Use `delivery_mode: "background"` where supported. Only the three click actions, `type_text`, `press_key` and `hotkey` accept `delivery_mode`.
    - Group predictable sequential actions into one `actions` array; stop the group before dialogs, mode transitions, or uncertain outcomes.
-   - Only set `delivery_mode: "foreground"` or use `bring_to_front` when the target control rejects background input or is occluded.
+   - Set `delivery_mode: "foreground"` for Windows clicks with modifiers, or when the target rejects background input. Use `bring_to_front` for an occluded target. Verify a modified click by reading the whole selection, including the items that should remain selected.
 
 ## Errors, Safety & Human Takeover
 

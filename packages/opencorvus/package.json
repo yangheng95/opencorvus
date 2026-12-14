@@ -105,7 +105,7 @@
     "@opencorvus-ai/util": "workspace:*",
     "@openrouter/ai-sdk-provider": "3.1.0",
     "@parcel/watcher": "2.6.0",
-    "@trycua/cua-driver": "0.12.2",
+    "@trycua/cua-driver": "0.47.24",
     "@zip.js/zip.js": "2.7.62",
     "ai": "catalog:",
     "ai-gateway-provider": "4.0.1",

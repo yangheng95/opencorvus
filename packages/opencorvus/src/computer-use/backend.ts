@@ -30,6 +30,7 @@ export interface RawWindowState {
   tree_markdown: string
   degraded?: boolean
   degradedReason?: string
+  elementCount: number
   elements: Array<Record<string, unknown>>
   screenshotBase64?: string
   width?: number
@@ -162,23 +163,15 @@ function failedCheck(report: Record<string, unknown>, name: string) {
   return report.checks.find((check) => check?.name === name && check.status === "fail")
 }
 
-// With both Wayland and capture unavailable, a second native capability
-// probe can block even on a fresh driver in the same process. Retain only
-// this explicit failure and mark its lifetime in the public diagnosis.
+// Share an in-flight display probe. Each later request must see changes to
+// the compositor and capture portal, including recovery after a failure.
 export function createDriverHealth(platform = process.platform) {
   let current: Promise<Record<string, unknown>> | undefined
   function read(driver: ToolDriver) {
     if (platform !== "linux") return driverHealthReport(driver)
     if (current) return current
-    current = driverHealthReport(driver).then((report) => {
-      if (failedCheck(report, "wayland_backend") && failedCheck(report, "screen_capture_capability")) {
-        return { ...report, observed_at_ms: Date.now(), valid_until: "process_restart" }
-      }
+    current = driverHealthReport(driver).finally(() => {
       current = undefined
-      return report
-    }, (error) => {
-      current = undefined
-      throw error
     })
     return current
   }
@@ -190,7 +183,6 @@ export function createDriverHealth(platform = process.platform) {
     if (failure) {
       throw new ComputerUseError("COMPUTER_BACKEND_ERROR", failure.message || "Screen capture unavailable", {
         operation, capability: failure.name, status: failure.status,
-        observed_at_ms: report.observed_at_ms, valid_until: report.valid_until,
       })
     }
   }
@@ -209,7 +201,7 @@ export function loadNativeDriverSdk(): Promise<CuaSdk> {
 export async function createNativeDriver() {
   await prepareComputerHostDpi()
   const sdk = await loadNativeDriverSdk()
-  const driver = sdk.CuaDriver.create(sdk.DriverOptions.new({ claudeCodeCompatibility: false }))
+  const driver = sdk.CuaDriver.create({ embedded: true, claudeCodeCompatibility: false })
   if (!driver.isAvailable()) {
     ;(driver as OwnedCuaDriver).uniffiDestroy()
     throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "The bundled @trycua/cua-driver is unavailable on this host.")
@@ -423,6 +415,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
   }): Promise<RawWindowState> {
     const result = await this.call("get_window_state", {
       session: input.sessionId,
+      full_output: true,
       pid: input.pid,
       window_id: input.windowId,
       include_screenshot: input.includeScreenshot,
@@ -443,10 +436,11 @@ export class NativeCuaComputerBackend implements ComputerBackend {
       pid: input.pid,
       window_id: input.windowId,
       app_name: String(parsed.app_name ?? ""),
-      title: String(parsed.title ?? ""),
+      title: String(parsed.window_title ?? ""),
       tree_markdown: treeMarkdown,
       ...(result.degraded || parsed.degraded === true ? { degraded: true } : {}),
       ...(typeof parsed.degraded_reason === "string" ? { degradedReason: parsed.degraded_reason } : {}),
+      elementCount: Number(parsed.total_element_count),
       elements,
       ...(image ? { screenshotBase64: image.dataBase64 } : {}),
       ...(typeof parsed.screenshot_width === "number" ? { width: parsed.screenshot_width } : {}),
@@ -464,6 +458,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
     y2: number
   }): Promise<RawZoomResult> {
     const result = await this.call("zoom", {
+      session: input.sessionId,
       pid: input.pid,
       window_id: input.windowId,
       x1: input.x1,
@@ -508,7 +503,7 @@ export class NativeCuaComputerBackend implements ComputerBackend {
   async executeAction(input: { sessionId: string; action: ComputerAction }): Promise<Record<string, unknown>> {
     const { name, args } = nativeActionRequest(input.sessionId, input.action)
     const result = await this.call(name, args)
-    return { text: result.text, ...("session" in args ? { verified: result.verified } : {}), ...parseStructured(result) }
+    return { text: result.text, ...parseStructured(result) }
   }
 
   async dispose(): Promise<void> {

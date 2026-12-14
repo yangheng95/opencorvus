@@ -99,6 +99,7 @@ function createMockBackend(initialWindows: RawWindowRecord[]) {
         app_name: win.app_name,
         title: win.title,
         tree_markdown: filtered.join("\n"),
+        elementCount: 2,
         elements: [
           { element_index: 0, element_token: "el_editor", role: "Edit" },
           { element_index: 1, element_token: "el_save", role: "Button" },
@@ -152,7 +153,7 @@ describe("Desktop execution lifetime", () => {
   const action = { kind: "set_value", ...target, element_token: "el_editor", value: "one" } as const
 
   async function attached(window = target) {
-    const { backend } = createMockBackend([{
+    const { backend, executedActions } = createMockBackend([{
       ...window,
       app_name: "Editor",
       title: "Document",
@@ -171,7 +172,7 @@ describe("Desktop execution lifetime", () => {
     }
     const initial = await observe()
     const request = { session_id, snapshot_id: initial.snapshot_id, actions: [{ ...action, ...window }], return_observe: "none" as const }
-    return { service, backend, request, observe }
+    return { service, backend, request, observe, executedActions }
   }
 
   // Pause a real service boundary deterministically, without sending any native input.
@@ -388,8 +389,8 @@ describe("Desktop execution lifetime", () => {
     })
   })
 
-  test("query samples use native row indices from the whole walk and preserve the action handle", async () => {
-    const { service, request, backend } = await attached()
+  test("query samples and index-based actions use the handles from the native query result", async () => {
+    const { service, request, backend, executedActions } = await attached()
     const get = backend.getWindowState
     const controls = Array.from({ length: 130 }, (_, i) => ({
       element_index: i, element_token: `ctrl_${i}`, role: "Button",
@@ -398,25 +399,29 @@ describe("Desktop execution lifetime", () => {
     backend.getWindowState = async (input) => ({
       ...await get(input),
       tree_markdown: '- Window "Notes [3]"\n  - [128] Button "Parent"\n    - [1705] Edit "Editor"\n  - Text "See [90]"',
-      elements: [...controls, field],
+      elementCount: 131,
+      elements: input.query ? [controls[128]!, field] : [...controls, field],
     })
     try {
       const result = await service.observe(owner, {
         ...target, session_id: request.session_id, mode: "window", query: "Editor", include_screenshot: false, diff: true,
       }, options)
       const header = JSON.parse(result.output.split("\n\n")[0]!)
-      expect(header.coverage).toMatchObject({ tree_query: "Editor", sample_scope: "query_tree" })
+      expect(header.coverage).toMatchObject({ tree_query: "Editor", elements_scope: "query_tree", sample_scope: "query_tree" })
       expect(header.element_count).toBe(131)
       expect(header.elements_sample).toEqual([controls[128], field])
       const receipt = await service.act(owner, {
         ...request, snapshot_id: header.snapshot_id, return_observe: "tree",
-        actions: [{ ...action, element_index: field.element_index, element_token: field.element_token }],
+        actions: [{ kind: "set_value", ...target, element_index: field.element_index, value: "one" }],
       }, options)
       const completed = JSON.parse(receipt.output.split("\n\n")[0]!)
       expect(completed.ok).toBe(true)
+      expect(executedActions).toEqual([{
+        sessionId: request.session_id, action: { ...action, element_token: field.element_token },
+      }])
       expect(completed.observe.elements_sample).toEqual(controls.slice(0, 120))
 
-      backend.getWindowState = get
+      backend.getWindowState = async (input) => ({ ...await get(input), elements: [], tree_markdown: "- Text 'Ready'" })
       const label = await service.observe(owner, {
         ...target, session_id: request.session_id, mode: "window", query: "Ready", include_screenshot: false, diff: true,
       }, options)
@@ -433,7 +438,7 @@ describe("Desktop execution lifetime", () => {
     const { service, request, backend, observe } = await attached()
     const get = backend.getWindowState
     backend.getWindowState = async (input) => ({
-      ...await get(input), elements: [], tree_markdown: "Editor label", degraded: true, degradedReason: "ax_tree_empty",
+      ...await get(input), elementCount: 0, elements: [], tree_markdown: "Editor label", degraded: true, degradedReason: "ax_tree_empty",
     })
     const limited = await service.observe(owner, {
       ...target, session_id: request.session_id, mode: "window",
@@ -596,7 +601,7 @@ describe("Desktop execution lifetime", () => {
     const list = backend.listWindows
     const read = backend.getWindowState
     backend.listWindows = async () => (await list()).map((row) => ({ ...row, minimized: true, is_on_screen: false }))
-    backend.getWindowState = async () => ({ ...target, app_name: "Editor", title: "Document", elements: [], tree_markdown: "" })
+    backend.getWindowState = async () => ({ ...target, app_name: "Editor", title: "Document", elementCount: 0, elements: [], tree_markdown: "" })
     return () => { backend.getWindowState = read }
   }
 
@@ -1115,6 +1120,12 @@ describe("Native Computer Use — service lifecycle, stale fence, takeover, and 
         })
         const desktopHeader = JSON.parse(desktopObs.output)
         expect(desktopHeader.display_id).toBe("display:0")
+
+        await expect(service.act(owner, {
+          session_id: sid, observation_digest: desktopHeader.observation_digest,
+          actions: [{ kind: "click", scope: "desktop", button: "left", element_index: 0 }],
+          return_observe: "none",
+        })).rejects.toMatchObject({ code: "STALE_OBSERVATION" })
 
         // Out-of-bounds desktop coordinates are rejected before dispatch
         await expect(
