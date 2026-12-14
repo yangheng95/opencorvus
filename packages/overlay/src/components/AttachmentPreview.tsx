@@ -27,6 +27,7 @@ export function AttachmentPreviewHost() {
     const entry = attachmentPreviewState()
     return !!entry && isApiAuthorityCurrent(entry.authority) && boardStore.selectEpoch === entry.selection
   }
+  const returnFocusTarget = () => current() ? attachmentPreviewState()!.resolveTrigger() : null
   createEffect(() => {
     if (attachmentPreviewState()?.open && !current()) closeAttachmentPreview()
   })
@@ -90,13 +91,18 @@ export function AttachmentPreviewHost() {
   createEffect(() => {
     const entry = attachmentPreviewState()
     if (!entry || !open() || !loading() || error()) return
-    entry.trigger.setAttribute("aria-busy", "true")
-    onCleanup(() => entry.trigger.removeAttribute("aria-busy"))
+    const trigger = entry.resolveTrigger()
+    trigger?.setAttribute("aria-busy", "true")
+    onCleanup(() => trigger?.removeAttribute("aria-busy"))
   })
   createEffect(() => {
     const value = reference()
     if (!open() || !value || presentation() !== "image") return
-    openImagePreview({ src: value.url, alt: label(), filename: value.filename })
+    const { resolveTrigger } = attachmentPreviewState()!
+    openImagePreview({
+      src: value.url, alt: label(), filename: value.filename,
+      returnFocusTarget: () => attachmentPreviewState()?.resolveTrigger === resolveTrigger ? returnFocusTarget() : null,
+    })
     const revision = untrack(imagePreviewState).revision
     createEffect(() => {
       if (imagePreviewState().revision !== revision) closeAttachmentPreview()
@@ -118,7 +124,7 @@ export function AttachmentPreviewHost() {
       class="attachment-preview-dialog"
       formClass="attachment-preview-dialog__frame"
       title={label()}
-      returnFocusTarget={() => current() ? attachmentPreviewState()?.trigger ?? null : null}
+      returnFocusTarget={returnFocusTarget}
       onClose={closeAttachmentPreview}
       footer={<>
         <Show when={reference()}>{(value) => <Show when={text()}>

@@ -841,6 +841,11 @@ Server-relative canonical attachment links in Markdown and composer attachments
 use the shared attachment preview host. It reads the verified canonical reference
 through the current authorized API connection. Images open directly in the
 single ImagePreviewHost. The selection owns only the image revision it opened.
+When streaming replaces a Markdown attachment link, the attachment dialog and
+its image preview resolve the opener in the same conversation window by
+Session, message, exact resource URL and occurrence within that message.
+Dialog retains ownership of focus restoration and visibility checks. A retired
+selection or API authority cannot redirect focus into another conversation.
 Text, archive and media use the existing strict text reader and FilePart readers.
 Document references transfer to the File tab after metadata resolution.
 Other inline PDFs retain their original download beside the reader.

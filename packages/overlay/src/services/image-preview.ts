@@ -7,6 +7,7 @@ export interface ImagePreviewState {
   filename?: string
   revision: number
   resourceUrl?: string
+  returnFocusTarget?: () => HTMLElement | null
 }
 
 const [imagePreviewState, setImagePreviewState] = createSignal<ImagePreviewState>({
@@ -18,16 +19,22 @@ const [imagePreviewState, setImagePreviewState] = createSignal<ImagePreviewState
 
 export { imagePreviewState }
 
-export function openImagePreview(input: { src: string; alt?: string; resourceUrl?: string; filename?: string }): void {
+type ImagePreviewInput = Pick<ImagePreviewState, "src" | "resourceUrl" | "filename" | "returnFocusTarget"> & { alt?: string }
+
+export function openImagePreview(input: ImagePreviewInput): void {
   if (!input.src) return
   const resource = input.resourceUrl ?? (input.src.startsWith("/") ? input.src : undefined)
   if (resource && !resource.startsWith("/")) throw new Error("Image preview resource must be host-relative")
   setImagePreviewState((current) => ({
     open: true, src: input.src, alt: input.alt ?? "", filename: input.filename, revision: current.revision + 1,
+    returnFocusTarget: input.returnFocusTarget,
     ...(resource ? { resourceUrl: resource } : {}),
   }))
 }
 
 export function closeImagePreview(): void {
-  setImagePreviewState((current) => ({ open: false, src: "", alt: "", revision: current.revision + 1 }))
+  // Dialog resolves its return target after the controlled state closes.
+  setImagePreviewState((current) => ({
+    open: false, src: "", alt: "", revision: current.revision + 1, returnFocusTarget: current.returnFocusTarget,
+  }))
 }

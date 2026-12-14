@@ -628,6 +628,7 @@ export function ImagePreviewHost() {
       formClass="image-preview-dialog__form"
       headerClass="image-preview-dialog__header"
       open={imagePreviewState().open}
+      returnFocusTarget={imagePreviewState().returnFocusTarget}
       title={imagePreviewState().alt || t("image_preview.title")}
       onClose={closeImagePreview}
       wider
