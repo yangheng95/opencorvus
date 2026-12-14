@@ -1,3 +1,7 @@
+import { RUNTIME_CONTEXT_METADATA_KEY } from "@opencorvus-ai/transport-protocol"
+
+export const RUNTIME_CONTEXT_UPDATES_METADATA_KEY = "runtime_context_updates"
+
 export type CanonicalToolResult = {
   output: string
   title: string
@@ -30,6 +34,17 @@ function safeJsonStringify(value: unknown): string {
   }
 }
 
+// Only the session can announce context it actually appended to a tool's output.
+function toolMetadata(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const metadata = value as Record<string, unknown>
+  if (!(RUNTIME_CONTEXT_METADATA_KEY in metadata) && !(RUNTIME_CONTEXT_UPDATES_METADATA_KEY in metadata)) return metadata
+  const copy = { ...metadata }
+  delete copy[RUNTIME_CONTEXT_METADATA_KEY]
+  delete copy[RUNTIME_CONTEXT_UPDATES_METADATA_KEY]
+  return copy
+}
+
 /** Canonicalize every successful provider-stream Tool result at the Session
  * persistence boundary. */
 export function normalizeToolResult(input: unknown): CanonicalToolResult {
@@ -50,10 +65,7 @@ export function normalizeToolResult(input: unknown): CanonicalToolResult {
       ...result,
       output,
       title: typeof result.title === "string" ? result.title : "",
-      metadata:
-        result.metadata && typeof result.metadata === "object" && !Array.isArray(result.metadata)
-          ? (result.metadata as Record<string, unknown>)
-          : {},
+      metadata: toolMetadata(result.metadata),
       ...(result.attachments !== undefined ? { attachments: result.attachments } : {}),
       ...(result.display !== undefined ? { display: result.display } : {}),
       ...(result.sources !== undefined ? { sources: result.sources } : {}),

@@ -678,9 +678,6 @@ describe("Harness Logic Coherence and Subtraction", () => {
             baselineEntries: [],
           })
           expect(latestSkills).toEqual([{ name: "deploy-audit", description: "Verify deployment readiness" }])
-
-          const announced = SessionRuntimeContext.announcedSkillNamesFromMessages([msg])
-          expect(announced.has("deploy-audit")).toBe(true)
         },
       })
     } finally {

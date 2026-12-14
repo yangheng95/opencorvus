@@ -2090,8 +2090,7 @@ export namespace Session {
       for (const part of options.inputContext ?? []) {
         if (
           persistedMessage.role !== "assistant" || part.sessionID !== persistedMessage.sessionID ||
-          part.messageID !== persistedMessage.parentID || part.type !== "text" ||
-          part.kind !== "context" || part.source !== "system" || !SessionRuntimeContext.readMetadata(part.metadata)
+          part.messageID !== persistedMessage.parentID || !SessionRuntimeContext.readContextPart(part)
         ) {
           throw new Error(`Invalid runtime context Part ${part.id} for assistant Message ${persistedMessage.id}`)
         }

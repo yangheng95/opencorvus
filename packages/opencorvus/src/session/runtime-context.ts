@@ -3,7 +3,6 @@ import {
   RuntimeContextMetadataSchema,
   type RuntimeContextMetadata,
 } from "@opencorvus-ai/transport-protocol"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import { Identifier } from "@/id/id"
 import { ProjectMemory } from "@/memory/project-memory"
 import { Database, and, desc, eq, gt, gte, or, sql } from "@/storage/db"
@@ -11,9 +10,9 @@ import { CompactionHandoff } from "./compaction-handoff"
 import { SessionEventLog } from "./event-log"
 import type { Message } from "./message"
 import { MessageTable, PartTable, SessionTable, ToolPartOutcomeTable, ToolPartRequestTable } from "./session.sql"
+import { RUNTIME_CONTEXT_UPDATES_METADATA_KEY } from "./tool-result-normalization"
 
 const MEMORY_BASELINE = "project_memory_baseline" as const
-const RUNTIME_CONTEXT_UPDATES_METADATA_KEY = "runtime_context_updates" as const
 
 function utcOffset(now: Date): string {
   const min = -now.getTimezoneOffset()
@@ -51,8 +50,7 @@ export namespace SessionRuntimeContext {
       const message = messages[i]!
       if (message.info.role !== "user") continue
       for (const part of message.parts) {
-        if (part.type !== "text" || part.source !== "system" || part.kind !== "context") continue
-        const meta = readMetadata(part.metadata)
+        const meta = readContextPart(part)
         if (meta?.kind === "project_memory") previous = meta.snapshot
       }
     }
@@ -211,18 +209,6 @@ export namespace SessionRuntimeContext {
     ].join("\n")
   }
 
-  export function formatSkillsDeltaText(
-    skills: ReadonlyArray<{ name: string; description: string }>,
-    toolID: string,
-  ): string {
-    return [
-      "<newly-mounted-skills>",
-      `Additional skills mounted during this session (callable via \`${toolID}\`):`,
-      ...skills.map((item) => `- ${item.name}: ${item.description}`),
-      "</newly-mounted-skills>",
-    ].join("\n")
-  }
-
   export function formatContinuedUserInputText(): string {
     return [
       "<system-reminder>",
@@ -234,6 +220,11 @@ export namespace SessionRuntimeContext {
   export function readMetadata(metadata: Record<string, unknown> | undefined): RuntimeContextMetadata | undefined {
     const parsed = RuntimeContextMetadataSchema.safeParse(metadata?.[RUNTIME_CONTEXT_METADATA_KEY])
     return parsed.success ? parsed.data : undefined
+  }
+
+  export function readContextPart(part: Message.Part): RuntimeContextMetadata | undefined {
+    if (part.type !== "text" || part.source !== "system" || part.kind !== "context" || !part.text) return undefined
+    return readMetadata(part.metadata)
   }
 
   export function readAllMetadata(metadata: Record<string, unknown> | undefined): RuntimeContextMetadata[] {
@@ -408,61 +399,39 @@ export namespace SessionRuntimeContext {
     sessionID: string,
     sessionCreatedAt: number,
   ): string {
-    const boundary = activeCompactionWindowInTransaction(db, sessionID)
-    const boundaryFilter = messageAfterBoundaryCondition(boundary)
-
-    const partRow = db
-      .select({
-        messageTime: MessageTable.time_created,
-        messageID: MessageTable.id,
-        partID: PartTable.id,
-        data: PartTable.data,
-      })
-      .from(PartTable)
-      .innerJoin(MessageTable, eq(PartTable.message_id, MessageTable.id))
-      .where(
-        and(
-          eq(MessageTable.session_id, sessionID),
-          ...(boundaryFilter ? [boundaryFilter] : []),
-          sql`json_extract(${PartTable.data}, '$.metadata.runtime_context.kind') = 'calendar'`,
-        ),
-      )
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), desc(PartTable.id))
-      .limit(1)
-      .get()
-
-    const outcomeRow = db
-      .select({
-        messageTime: MessageTable.time_created,
-        messageID: MessageTable.id,
-        partID: ToolPartOutcomeTable.id,
-        data: ToolPartOutcomeTable.data,
-      })
-      .from(ToolPartOutcomeTable)
-      .innerJoin(ToolPartRequestTable, eq(ToolPartOutcomeTable.request_part_id, ToolPartRequestTable.id))
-      .innerJoin(MessageTable, eq(ToolPartRequestTable.message_id, MessageTable.id))
-      .where(
-        and(
-          eq(MessageTable.session_id, sessionID),
-          ...(boundaryFilter ? [boundaryFilter] : []),
-          sql`json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context.kind') = 'calendar'`,
-        ),
-      )
-      .orderBy(desc(MessageTable.time_created), desc(MessageTable.id), desc(ToolPartOutcomeTable.id))
-      .limit(1)
-      .get()
-
-    const partMeta = partRow && "metadata" in partRow.data ? readMetadata(partRow.data.metadata) : undefined
-    const outcomeMeta = outcomeRow && "metadata" in outcomeRow.data ? readMetadata(outcomeRow.data.metadata) : undefined
-
-    if (partMeta && outcomeMeta && partRow && outcomeRow) {
-      const outcomeNewer =
-        outcomeRow.messageTime > partRow.messageTime ||
-        (outcomeRow.messageTime === partRow.messageTime && outcomeRow.messageID > partRow.messageID)
-      return outcomeNewer ? outcomeMeta.snapshot : partMeta.snapshot
+    const active = and(
+      eq(MessageTable.session_id, sessionID),
+      messageAfterBoundaryCondition(activeCompactionWindowInTransaction(db, sessionID)),
+    )
+    // Match MessageStore's timeline. A tool's position belongs to its request,
+    // not the independently identified outcome or the time the tool finished.
+    // CROSS JOIN keeps the session index first instead of scanning all text parts.
+    const updates = db.all<{ entry: string }>(sql`
+      SELECT ${MessageTable.time_created} AS message_time, ${MessageTable.id} AS message_key,
+             ${PartTable.time_created} AS part_time, ${PartTable.id} AS part_key,
+             json_extract(${PartTable.data}, '$.metadata.runtime_context') AS entry
+      FROM ${MessageTable} CROSS JOIN ${PartTable} ON ${PartTable.message_id} = ${MessageTable.id}
+      WHERE ${active} AND json_extract(${MessageTable.data}, '$.role') = 'user'
+        AND json_extract(${PartTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
+        AND json_extract(${PartTable.data}, '$.type') = 'text'
+        AND json_extract(${PartTable.data}, '$.source') = 'system'
+        AND json_extract(${PartTable.data}, '$.kind') = 'context'
+        AND length(json_extract(${PartTable.data}, '$.text')) > 0
+      UNION ALL
+      SELECT ${MessageTable.time_created}, ${MessageTable.id},
+             ${ToolPartRequestTable.time_created}, ${ToolPartRequestTable.id},
+             json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context')
+      FROM ${MessageTable} JOIN ${ToolPartRequestTable} ON ${ToolPartRequestTable.message_id} = ${MessageTable.id}
+      JOIN ${ToolPartOutcomeTable} ON ${ToolPartOutcomeTable.request_part_id} = ${ToolPartRequestTable.id}
+      WHERE ${active} AND json_extract(${MessageTable.data}, '$.role') = 'assistant'
+        AND json_extract(${ToolPartOutcomeTable.data}, '$.metadata.runtime_context.kind') = 'calendar'
+        AND json_extract(${ToolPartOutcomeTable.data}, '$.outcome') = 'completed'
+      ORDER BY message_time DESC, message_key DESC, part_time DESC, part_key DESC
+    `)
+    for (const { entry } of updates) {
+      const parsed = RuntimeContextMetadataSchema.safeParse(JSON.parse(entry))
+      if (parsed.success) return parsed.data.snapshot
     }
-    if (partMeta) return partMeta.snapshot
-    if (outcomeMeta) return outcomeMeta.snapshot
     return formatCalendar(new Date(sessionCreatedAt))
   }
 
@@ -470,7 +439,7 @@ export namespace SessionRuntimeContext {
     sessionID: string,
     now = new Date(),
   ): { calendar: string; text: string; metadata: RuntimeContextMetadata } | undefined {
-    return Database.use((db) => {
+    return Database.transaction((db) => {
       const session = db
         .select({ timeCreated: SessionTable.time_created })
         .from(SessionTable)
@@ -512,7 +481,7 @@ export namespace SessionRuntimeContext {
     const extra: Message.TextPart[] = []
 
     const hasCalendarPart = input.parts.some(
-      (part) => part.type === "text" && readMetadata(part.metadata)?.kind === "calendar",
+      (part) => readContextPart(part)?.kind === "calendar",
     )
     if (!hasCalendarPart) {
       const session = db
@@ -538,7 +507,7 @@ export namespace SessionRuntimeContext {
     }
 
     const hasContinuedPart = input.parts.some(
-      (part) => part.type === "text" && readMetadata(part.metadata)?.kind === "continued_user_input",
+      (part) => readContextPart(part)?.kind === "continued_user_input",
     )
     const hasUserText = input.parts.some(
       (part) => part.type === "text" && part.kind !== "context" && part.text.trim().length > 0,
@@ -573,85 +542,19 @@ export namespace SessionRuntimeContext {
       const msg = input.messages[mi]!
       for (let pi = msg.parts.length - 1; pi >= 0; pi--) {
         const part = msg.parts[pi]!
-        if (part.type === "text") {
-          for (const meta of readAllMetadata(part.metadata)) {
-            if (meta.kind === "skills_catalog") {
-              const parsed = parseSkillCatalogSnapshot(meta.snapshot)
-              if (parsed && parsed.toolID === input.toolID) {
-                return parsed.entries
-              }
-            }
-          }
-        }
-        if (part.type === "tool" && part.state.status === "completed") {
-          for (const meta of readAllMetadata(part.state.metadata)) {
-            if (meta.kind === "skills_catalog") {
-              const parsed = parseSkillCatalogSnapshot(meta.snapshot)
-              if (parsed && parsed.toolID === input.toolID) {
-                return parsed.entries
-              }
-            }
-          }
+        const records = msg.info.role === "user"
+          ? [readContextPart(part)]
+          : part.type === "tool" && part.state.status === "completed"
+            ? readAllMetadata(part.state.metadata).reverse()
+            : []
+        for (const meta of records) {
+          if (meta?.kind !== "skills_catalog") continue
+          const parsed = parseSkillCatalogSnapshot(meta.snapshot)
+          if (parsed?.toolID === input.toolID) return parsed.entries
         }
       }
     }
     return normalizeSkillCatalogEntries(input.baselineEntries)
-  }
-
-  /**
-   * Collect all skill names already announced in active (post-compaction)
-   * conversation history — either via persisted `runtime_context(skills_catalog | skills_delta)`
-   * parts or via completed `capability_search` reveal receipts.
-   */
-  export function announcedSkillNamesFromMessages(messages: readonly Message.WithParts[]): Set<string> {
-    const names = new Set<string>()
-    for (const msg of messages) {
-      for (const part of msg.parts) {
-        const runtimeRecords =
-          part.type === "text"
-            ? readAllMetadata(part.metadata)
-            : part.type === "tool" && part.state.status === "completed"
-              ? readAllMetadata(part.state.metadata)
-              : []
-        for (const meta of runtimeRecords) {
-          if (meta.kind === "skills_catalog") {
-            const parsed = parseSkillCatalogSnapshot(meta.snapshot)
-            if (parsed) {
-              for (const entry of parsed.entries) names.add(entry.name)
-            }
-          } else if (meta.kind === "skills_delta") {
-            try {
-              const parsed = JSON.parse(meta.snapshot)
-              if (Array.isArray(parsed)) {
-                for (const item of parsed) {
-                  if (typeof item === "string" && item.length > 0) names.add(item)
-                }
-              }
-            } catch {
-              // Ignore malformed legacy snapshot strings.
-            }
-          }
-        }
-        if (part.type === "tool" && part.tool === "capability_search" && part.state.status === "completed") {
-          const receipt = part.state.metadata?.[CAPABILITY_REVEAL_RECEIPT_METADATA_KEY] as
-            | { activated?: Array<{ requested_ref?: { kind?: unknown; local_ref?: unknown } }> }
-            | undefined
-          if (Array.isArray(receipt?.activated)) {
-            for (const entry of receipt.activated) {
-              const ref = entry?.requested_ref
-              if (
-                (ref?.kind === "skill" || ref?.kind === "mission_skill") &&
-                typeof ref.local_ref === "string" &&
-                ref.local_ref.length > 0
-              ) {
-                names.add(ref.local_ref)
-              }
-            }
-          }
-        }
-      }
-    }
-    return names
   }
 
   export interface PersistedSkillSurfaceBaseline {

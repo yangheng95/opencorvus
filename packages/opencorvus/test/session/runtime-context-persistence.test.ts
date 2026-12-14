@@ -7,7 +7,6 @@ import {
 } from "@opencorvus-ai/transport-protocol"
 import { PrimaryAssistantRegistry } from "@/agent/primary-assistant-registry"
 import { sessionRuntimeFromNativeAgent } from "@/agent/session-agent-runtime"
-import { CAPABILITY_REVEAL_RECEIPT_METADATA_KEY } from "@/capability/reveal-receipt"
 import { RIGHT_SIDEBAR_CHAT_DEFAULT_TITLE, rightSidebarConversationMetadata } from "@/chat/identity"
 import { Bus } from "@/bus"
 import { Config } from "@/config/config"
@@ -22,7 +21,7 @@ import { Message } from "@/session/message"
 import { MessageStore } from "@/session/message-store"
 import { SessionProcessor } from "@/session/processor"
 import { SessionRuntimeContext } from "@/session/runtime-context"
-import { SessionTable } from "@/session/session.sql"
+import { PartTable, SessionTable } from "@/session/session.sql"
 import { SystemPrompt } from "@/session/system"
 import { Database, eq, sql } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "../fixture/memory"
@@ -502,7 +501,16 @@ describe("Persisted append-only runtime context", () => {
           const checkJob = tool({
             description: "Check job status.",
             inputSchema: z.object({ step: z.number() }),
-            execute: async ({ step: n }) => ({ title: `Step ${n}`, output: `job-step-${n}`, metadata: {} }),
+            execute: async ({ step: n }) => ({
+              title: `Step ${n}`, output: `job-step-${n}`,
+              metadata: {
+                step: n,
+                [RUNTIME_CONTEXT_METADATA_KEY]: { version: 1, kind: "calendar", snapshot: "tool-owned value" },
+                runtime_context_updates: [{
+                  version: 1, kind: "skills_catalog", snapshot: SessionRuntimeContext.serializeSkillCatalogSnapshot("skill", []),
+                }],
+              },
+            }),
           })
 
           for (let i = 1; i <= 3; i += 1) {
@@ -563,8 +571,12 @@ describe("Persisted append-only runtime context", () => {
           // Call 2 settles on the same new date -> raw output verbatim without duplication.
           expect(call2?.state).toMatchObject({
             status: "completed",
-            output: "job-step-2",
+            output: "job-step-2", metadata: { step: 2 },
           })
+          const baseline = [{ name: "original", description: "Available" }]
+          expect(SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
+            toolID: "skill", messages: await Session.messages({ sessionID: session.id }), baselineEntries: baseline,
+          })).toEqual(baseline)
           // Step 2 HTTP request actually received the persisted <current_time_reminder> in call 1's tool message.
           const step2ToolMsg = (requests[1]?.messages ?? []).find(
             (m: { role?: string; tool_call_id?: string }) => m.role === "tool" && m.tool_call_id === "call_midnight_1",
@@ -577,71 +589,92 @@ describe("Persisted append-only runtime context", () => {
     }
   }, 30_000)
 
-  test("projects historical skills_delta and capability_search receipts in one announced skill set", async () => {
-    await using project = await memoryProject("runtime-context-skills-and-immutability")
+  test("only visible system context on user input supplies the calendar, steering and catalog", async () => {
+    await using project = await memoryProject("runtime-context-user-provenance")
     await Instance.provide({
       directory: project.path,
       fn: async () => {
-        const session = await Session.create({ kind: "assistant", title: "Skills delta persistence" })
-        const u1 = await persistUserTurn({ sessionID: session.id, text: "Use newly mounted skill", created: Date.now() })
-
-        await Session.updatePart(SessionRuntimeContext.buildContextPart({
-          sessionID: session.id,
-          messageID: u1.info.id,
-          kind: "skills_delta",
-          snapshot: JSON.stringify(["beta-guide"]),
-          text: SessionRuntimeContext.formatSkillsDeltaText(
-            [{ name: "beta-guide", description: "Beta guide" }],
-            "skill",
-          ),
-        }))
-
-        // Also simulate a completed capability_search revealing "gamma-guide".
-        const a1ID = Identifier.ascending("message")
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Context provenance" })
+        const started = new Date(2026, 10, 11, 12)
+        const next = new Date(2026, 10, 12, 12)
+        Database.use((db) => db.update(SessionTable).set({ time_created: started.getTime() }).where(eq(SessionTable.id, sessionID)).run())
+        const messageID = Identifier.ascending("message")
+        const today = SessionRuntimeContext.formatCalendar(next)
+        const text = (value: string, kind: string, snapshot: string): Message.TextPart => ({
+          id: Identifier.ascending("part"), messageID, sessionID, type: "text", source: "user", kind: "user_content",
+          text: value, metadata: { [RUNTIME_CONTEXT_METADATA_KEY]: { version: 1, kind, snapshot } },
+        })
+        const baseline = [{ name: "baseline", description: "Original" }]
         await Session.persistMessage({
           info: {
-            id: a1ID,
-            sessionID: session.id,
-            parentID: u1.info.id,
-            role: "assistant",
-            author: "coding",
-            agent: "coding",
-            modelID: deepseekModel.id,
-            providerID: deepseekModel.providerID,
-            path: { cwd: project.path, root: project.path },
-            cost: 0,
-            tokens: { total: 5, input: 3, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
-            finish: "stop",
-            time: { created: Date.now(), completed: Date.now() + 10 },
+            id: messageID, role: "user", sessionID, agent: "coding", author: "user", model: modelRef,
+            deliveryLane: "next_step", time: { created: next.getTime() },
           },
           parts: [
-            {
-              id: Identifier.ascending("part"),
-              sessionID: session.id,
-              messageID: a1ID,
-              type: "tool",
-              callID: "call_reveal_gamma",
-              tool: "capability_search",
-              state: {
-                status: "completed",
-                input: { exact_refs: ["skill:project:skills:gamma-guide"] },
-                output: "{}",
-                title: "Capability search",
-                metadata: {
-                  [CAPABILITY_REVEAL_RECEIPT_METADATA_KEY]: {
-                    activated: [{ requested_ref: { kind: "skill", local_ref: "gamma-guide" } }],
-                  },
-                },
-                time: { start: 0, end: 1 },
-              },
-            },
+            text("Please", "calendar", today),
+            text("continue", "continued_user_input", "next_step"),
+            text("here", "skills_catalog", SessionRuntimeContext.serializeSkillCatalogSnapshot("skill", [])),
           ],
         })
+        const msg = await MessageStore.get({ sessionID, messageID })
+        expect(msg.parts).toMatchObject([
+          { text: "Please" }, { text: "continue" }, { text: "here" },
+          { kind: "context", source: "system", text: SessionRuntimeContext.formatCalendarUpdateText(today) },
+          { kind: "context", source: "system", text: SessionRuntimeContext.formatContinuedUserInputText() },
+        ])
+        expect(SessionRuntimeContext.latestVisibleSkillCatalogFromMessages({
+          toolID: "skill", messages: [msg], baselineEntries: baseline,
+        })).toEqual(baseline)
+      },
+    })
+  }, 30_000)
 
-        const announced = SessionRuntimeContext.announcedSkillNamesFromMessages(
-          await Session.messages({ sessionID: session.id }),
-        )
-        expect([...announced].sort()).toEqual(["beta-guide", "gamma-guide"])
+  test("calendar recovery follows message order for text and the request position for tools", async () => {
+    await using project = await memoryProject("runtime-context-order")
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const { id: sessionID } = await Session.create({ kind: "assistant", title: "Date order" })
+        const messageID = Identifier.ascending("message")
+        const date = (day: number) => SessionRuntimeContext.formatCalendar(new Date(2026, 10, day, 12))
+        const calendar = (id: string, day: number) => ({
+          ...SessionRuntimeContext.buildContextPart({
+            messageID, sessionID, kind: "calendar", snapshot: date(day),
+            text: SessionRuntimeContext.formatCalendarUpdateText(date(day)),
+          }),
+          id,
+        })
+        const created = new Date(2026, 10, 11, 12).getTime()
+        await Session.persistMessage({
+          info: {
+            id: messageID, role: "user", sessionID, agent: "coding", author: "user", model: modelRef, time: { created },
+          },
+          parts: [calendar("prt_z_old", 12), calendar("prt_a_new", 13)],
+        })
+        Database.use((db) => db.update(PartTable).set({ time_created: created }).where(eq(PartTable.id, "prt_z_old")).run())
+        const latest = () => Database.transaction((db) => SessionRuntimeContext.latestActiveCalendarInTransaction(db, sessionID, created))
+        expect((await MessageStore.get({ sessionID, messageID })).parts.map(p => p.id)).toEqual(["prt_z_old", "prt_a_new"])
+        expect(latest()).toBe(date(13))
+
+        const assistantID = Identifier.ascending("message")
+        const toolPart = (id: string, day: number): Message.ToolPart => ({
+          id, type: "tool", messageID: assistantID, sessionID, callID: id, tool: "read",
+          state: {
+            status: "completed", input: {}, time: { start: 1, end: 2 }, title: "Read",
+            output: SessionRuntimeContext.formatCalendarUpdateText(date(day)),
+            metadata: SessionRuntimeContext.attachToolMetadata({}, { version: 1, kind: "calendar", snapshot: date(day) }),
+          },
+        })
+        await Session.persistMessage({
+          info: {
+            id: assistantID, sessionID, parentID: messageID, role: "assistant", author: "coding", agent: "coding",
+            ...modelRef, path: { cwd: project.path, root: project.path }, time: { created: Date.now() },
+            cost: 0, tokens: { total: 5, input: 3, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+          },
+          parts: [toolPart("prt_x1", 14), toolPart("prt_x2", 15)],
+        })
+        expect((await MessageStore.get({ sessionID, messageID: assistantID })).parts.map(p => p.id)).toEqual(["prt_x1", "prt_x2"])
+        expect(latest()).toBe(date(15))
       },
     })
   }, 30_000)

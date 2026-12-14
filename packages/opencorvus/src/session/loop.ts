@@ -977,12 +977,6 @@ export namespace SessionLoop {
               pendingRuntimeContextParts = []
               const lastUserWithParts = stepInput.msgs.find((msg) => msg.info.id === stepInput.lastUser.id)
               const prepareContext = (kind: RuntimeContextMetadata["kind"], snapshot: string, text: string) => {
-                const duplicate = lastUserWithParts?.parts.some((part) => {
-                  if (part.type !== "text") return false
-                  const meta = SessionRuntimeContext.readMetadata(part.metadata)
-                  return meta?.kind === kind && meta.snapshot === snapshot
-                })
-                if (duplicate) return
                 pendingRuntimeContextParts.push(SessionRuntimeContext.buildContextPart({
                   sessionID: stepInput.sessionID,
                   messageID: stepInput.lastUser.id,
