@@ -1,3 +1,4 @@
+import type { Config } from "@/config/config"
 import type { Tool } from "./tool"
 import { Flag } from "@/flag/flag"
 import { Plugin } from "@/plugin"
@@ -8,18 +9,16 @@ import { isSkillFamilyToolID } from "./skill"
 
 export type BuiltInToolProviderState = "available" | "deferred" | "unavailable"
 
-export interface BuiltInToolProviderEnvironment {}
-
 export function builtInToolProviderState(
   toolID: string,
-  _environment: BuiltInToolProviderEnvironment,
+  config?: Pick<Config.Info, "browser" | "computer">,
 ): BuiltInToolProviderState {
   if (isSkillFamilyToolID(toolID)) return "deferred"
   if (BROWSER_USE_TOOL_ID_SET.has(toolID)) {
-    return Plugin.activeRuntimeProfile().features.browserUse ? "available" : "unavailable"
+    return config?.browser?.enabled !== false && Plugin.activeRuntimeProfile().features.browserUse ? "available" : "unavailable"
   }
   if (COMPUTER_USE_TOOL_ID_SET.has(toolID)) {
-    return Plugin.activeRuntimeProfile().features.computerUse ? "available" : "unavailable"
+    return config?.computer?.enabled !== false && Plugin.activeRuntimeProfile().features.computerUse ? "available" : "unavailable"
   }
   if (toolID === "question") {
     return ["app", "cli", "desktop"].includes(Flag.OPENCORVUS_CLIENT) || Flag.OPENCORVUS_ENABLE_QUESTION_TOOL

@@ -1254,24 +1254,19 @@ export namespace PromptProfileResolver {
     }
   }
 
-  function providerEnvironment(config: ConfigLike) {
-    return {}
-  }
-
   function expandedProjectedBuiltInToolIDs(input: {
     inheritedToolIDs: Iterable<string>
     explicitToolIDs: Iterable<string>
     projectableToolIDs: ReadonlySet<string>
-    config: ConfigLike
     context: string
   }): string[] {
     const toolIDs = new Set<string>()
-    const environment = providerEnvironment(input.config)
+    // Package grants describe the role. The live registry applies per-step configuration.
     for (const toolID of input.inheritedToolIDs) {
-      if (builtInToolProviderState(toolID, environment) !== "unavailable") toolIDs.add(toolID)
+      if (builtInToolProviderState(toolID) !== "unavailable") toolIDs.add(toolID)
     }
     for (const toolID of input.explicitToolIDs) {
-      if (builtInToolProviderState(toolID, environment) === "unavailable") {
+      if (builtInToolProviderState(toolID) === "unavailable") {
         throw new Error(`${input.context} cannot project unavailable built-in tool ${JSON.stringify(toolID)}`)
       }
       toolIDs.add(toolID)
@@ -1280,12 +1275,11 @@ export namespace PromptProfileResolver {
     return [...toolIDs]
   }
 
-  function expandedSchedulerBuiltInToolIDs(grants: MaterializedExpertSquadCapabilities, config: ConfigLike): string[] {
+  function expandedSchedulerBuiltInToolIDs(grants: MaterializedExpertSquadCapabilities): string[] {
     return expandedProjectedBuiltInToolIDs({
       inheritedToolIDs: grants.builtInToolIDs.filter((toolID) => !grants.explicitBuiltInToolIDs.includes(toolID)),
       explicitToolIDs: grants.explicitBuiltInToolIDs,
       projectableToolIDs: AgentToolPool.orchestratorSchedulerProjectableToolIDs(),
-      config,
       context: "Orchestrator scheduler template",
     })
   }
@@ -1293,13 +1287,11 @@ export namespace PromptProfileResolver {
   function expandedWorkerBuiltInToolIDs(
     baseRole: RuntimeTemplateID,
     grants: MaterializedExpertSquadCapabilities,
-    config: ConfigLike,
   ): string[] {
     return expandedProjectedBuiltInToolIDs({
       inheritedToolIDs: grants.builtInToolIDs.filter((toolID) => !grants.explicitBuiltInToolIDs.includes(toolID)),
       explicitToolIDs: grants.explicitBuiltInToolIDs,
       projectableToolIDs: AgentToolPool.projectableRuntimeTemplateBuiltInToolIDs(baseRole),
-      config,
       context: `Worker base-role template ${baseRole}`,
     })
   }
@@ -1431,7 +1423,7 @@ export namespace PromptProfileResolver {
       runtime: { kind: "scheduler" },
       context: "capability_projection.scheduler",
     })
-    const builtInToolIDs = expandedSchedulerBuiltInToolIDs(grants, config)
+    const builtInToolIDs = expandedSchedulerBuiltInToolIDs(grants)
     const defaultTools = resolvedProviderRefs(
       grants.defaultToolRefs,
       defaultToolProviderName,
@@ -1635,7 +1627,7 @@ export namespace PromptProfileResolver {
       runtime: { kind: "worker", baseRole },
       context,
     })
-    const builtInToolIDs = expandedWorkerBuiltInToolIDs(baseRole, grants, input.config)
+    const builtInToolIDs = expandedWorkerBuiltInToolIDs(baseRole, grants)
     const defaultTools = resolvedProviderRefs(
       grants.defaultToolRefs,
       defaultToolProviderName,

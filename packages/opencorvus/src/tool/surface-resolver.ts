@@ -10,6 +10,7 @@ import { normalizeToolResult } from "@/session/tool-result-normalization"
 import { Session } from "@/session"
 import type { Provider } from "@/provider/provider"
 import { Instance } from "@/project/instance"
+import { Shell } from "@/shell/shell"
 import { materializeMcpToolResult, materializedMcpAttachmentsToFileParts } from "@/mcp/materialize"
 import { artifactSnapshotSourceForRuntimeContract } from "@/build/merge-back-publication-authority"
 import { EffectiveConfig } from "@/config/effective"
@@ -1295,6 +1296,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
         input.model.api.npm,
         input.agentID,
         artifactSnapshotSource,
+        baseRegistryToolIDs.includes("bash") ? Shell.forTool(Instance.directory, input.config) : undefined,
         baseRegistryToolIDs,
       ])
     : undefined

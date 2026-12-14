@@ -3,6 +3,7 @@ import { InstructionPrompt } from "../session/instruction"
 import type { Message } from "../session/message"
 import type { CapabilityRules } from "../capability/rules"
 import type { Config } from "../config/config"
+import { EffectiveConfig } from "../config/effective"
 import type { ResolvedSkillSurface } from "../skill/surface"
 import type { PromptInput } from "../session/prompt/schema"
 import { Truncate } from "./truncation"
@@ -44,6 +45,11 @@ export namespace Tool {
     executionSurface: ToolExecutionSurface
     prompt?(input: PromptInput): Promise<Message.WithParts>
     metadata(input: { title?: string; metadata?: M }): void
+  }
+
+  /** Read at invocation so cached definitions and nested calls see the same session policy. */
+  export async function sessionOptions(ctx: Context) {
+    return { config: await EffectiveConfig.effective({ sessionID: ctx.sessionID }), signal: ctx.abort }
   }
 
   export function requireExecutionAuthority(ctx: Pick<Context, "executionAuthority">): SessionExecutionAuthority {

@@ -382,6 +382,11 @@ enforces the identical rule.
   re-searching. Compaction checkpoints naturally reset the active reveal epoch.
   Re-searching an already-active base or carried-forward capability with an
   identical executable ref and normalized definition digest is idempotent.
+- Role grants describe eligible tools. The registry applies the current browser
+  and computer settings when it builds the callable list. Direct and scripted
+  native calls read the owning session's effective settings at execution time.
+  Cached base definitions include the selected shell and terminal support in
+  their cache key when `bash` is present.
 - Runtime-projected and dispatch-stage Tools live behind one
   `RuntimeToolOwner.leaves` binding list. The runtime contract contains no Tool
   record, `projectedTools`, `stageTools`, or parallel projected/stage ID arrays.

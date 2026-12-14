@@ -11,6 +11,8 @@ import { Identifier } from "../../src/id/id"
 import { Instance } from "../../src/project/instance"
 import type { Provider } from "../../src/provider/provider"
 import { Message, Session } from "../../src/session"
+import { SystemPrompt } from "../../src/session/system"
+import { Shell } from "../../src/shell/shell"
 import { SessionLoop } from "../../src/session/loop"
 import { MessageStore } from "../../src/session/message-store"
 import { SessionProcessor } from "../../src/session/processor"
@@ -156,6 +158,51 @@ test("name queries activate only the requested tool and fuzzy browsing preserves
     context.resolved = updated
     await executeSearch(context, "call_browse", ["browser"], {})
     expect(Object.keys((await context.resolve()).tools)).toEqual([...core, "browser_observe"])
+  } })
+}, 30_000)
+
+test("cached session tools follow the current native settings and declared shell on each step", async () => {
+  await using project = await memoryProject("live-native-settings")
+  await Instance.provide({ directory: project.path, fn: async () => {
+    const current = await occurrence()
+    const { session, agent, processor, user } = current
+    const core = Object.keys(current.resolved.tools)
+    const cache = createTurnToolSurfaceCache()
+    const names = ["browser_session", "computer_session"]
+    await executeSearch(current, "call_native", names, {})
+    const resolve = async () => {
+      const config = await Config.get()
+      const tools = await SessionLoop.resolveTools({
+        session, agent, agentID: "coding", processor, model, messages: [], config,
+        occurrenceID: user.id, harnessGrants: current.resolved.occurrence.grants, surfaceCache: cache,
+      })
+      const [environment] = await SystemPrompt.environment(model, { sessionID: session.id, config })
+      return { tools, environment }
+    }
+    const initial = await resolve()
+    expect(Object.keys(initial.tools)).toEqual([...core, ...names])
+    expect(initial.tools.bash!.description).toContain(Shell.acceptable())
+    await Config.updateProjectPatch({ sandbox: { mode: "read-only" } })
+    const restricted = await resolve()
+    expect(Object.keys(restricted.tools)).toEqual([...core, ...names])
+    const shell = process.platform === "win32"
+      ? path.join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+      : Shell.acceptable()
+    expect(restricted.tools.bash!.description).toContain(shell)
+    expect(restricted.environment).toContain(`Shell: ${shell}`)
+    await Config.updateProjectPatch({ browser: { enabled: false }, computer: { enabled: false } })
+    expect(Object.keys((await resolve()).tools)).toEqual(core)
+    for (const [name, code] of [["browser_session", "BROWSER_DISABLED"], ["computer_session", "COMPUTER_DISABLED"]] as const) {
+      await expect(initial.tools[name]!.execute!({ action: "status" }, {
+        toolCallId: Identifier.ascending("call"), messages: [], abortSignal: new AbortController().signal,
+      })).rejects.toMatchObject({ data: { code } })
+    }
+    await Config.updateProjectPatch({
+      browser: { enabled: true }, computer: { enabled: true }, sandbox: { mode: "workspace-write" },
+    })
+    const restored = await resolve()
+    expect(Object.keys(restored.tools)).toEqual([...core, ...names])
+    expect(restored.tools.bash!.description).toBe(initial.tools.bash!.description)
   } })
 }, 30_000)
 
