@@ -253,7 +253,7 @@ test("append-only projection preserves historical tool results verbatim at the 9
 
       const projected = await Message.toModelProjection(msgs, model)
 
-      const budget = ContextBudget.predictiveLimit({ config: parsedConfig, model })!
+      const budget = ContextBudget.forRequest({ config: parsedConfig, model })
       const estimate = RequestBudget.estimate({ system: ["STATIC_SYSTEM"], messages: projected.messages })
       expect(estimate.totalTokensEst).toBeGreaterThan(budget.limit)
       expect(

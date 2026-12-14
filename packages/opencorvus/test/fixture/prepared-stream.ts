@@ -12,7 +12,7 @@ function localPreparedRequest(input: LLM.StreamInput): LLM.PreparedRequest {
     system: input.system,
     messages: input.messages,
     tools: input.tools,
-    capacityTokens: ContextBudget.usable({
+    contextBudget: ContextBudget.forRequest({
       config: input.config ?? Config.Info.parse({}),
       model: input.model,
       effectiveOutputTokens: maxOutputTokens,

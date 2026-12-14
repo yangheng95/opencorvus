@@ -7,8 +7,6 @@ export namespace ContextBudget {
   export const COMPACTION_THRESHOLD_DEFAULT = 0.9
   /** Fallback runtime prompt window ONLY when a model declares neither `limit.context` nor `limit.input`. */
   export const UNKNOWN_MODEL_CONTEXT_DEFAULT = 256_000
-  /** Alias for the unknown-model fallback ceiling; known model windows are never capped by this default. */
-  export const MAX_CONTEXT_TOKENS_DEFAULT = UNKNOWN_MODEL_CONTEXT_DEFAULT
   export const DEFAULT_OUTPUT_RESERVE_CAP = 32_000
   export const DEFAULT_OUTPUT_RESERVE_MAX_RATIO = 0.25
   export const DEFAULT_TAIL_TURNS = 2
@@ -72,34 +70,28 @@ export namespace ContextBudget {
     return tokens.total || tokens.input + tokens.output + tokens.cache.read + tokens.cache.write
   }
 
-  export function threshold(input: { config: Config.Info }) {
+  function threshold(input: { config: Config.Info }) {
     return input.config.compaction?.threshold ?? COMPACTION_THRESHOLD_DEFAULT
   }
 
-  export function predictiveLimit(input: {
-    config: Config.Info
-    model: Provider.Model
-    effectiveOutputTokens?: number
-  }) {
-    if (input.config.compaction?.auto === false) return undefined
-    const budget = capacity(input)
-    const usableBudget = budget.tokens
-    const ratio = threshold({ config: input.config })
+  export function forRequest(input: { config: Config.Info; model: Provider.Model; effectiveOutputTokens?: number }) {
+    const { tokens: usableBudget, hasExplicitCap } = capacity(input)
+    const ratio = threshold(input)
+    // Compare fractions before rounding up. E.g. 100000 * 0.55 is slightly above 55000.
+    const whole = Math.floor(usableBudget * ratio)
+    const limit = usableBudget > 0 && whole / usableBudget < ratio ? whole + 1 : whole
     return {
       usableBudget,
       threshold: ratio,
-      limit: Math.floor(usableBudget * ratio),
-      hasExplicitCap: budget.hasExplicitCap,
+      limit,
+      hasExplicitCap,
+      auto: input.config.compaction?.auto !== false,
     }
   }
 
-  export function isUsageOverflow(input: {
-    config: Config.Info
-    tokens: Message.Assistant["tokens"]
-    model: Provider.Model
-    effectiveOutputTokens?: number
-  }) {
-    if (input.config.compaction?.auto === false) return false
-    return usageCount(input.tokens) >= usable(input) * threshold({ config: input.config })
+  export type Request = ReturnType<typeof forRequest>
+
+  export function isUsageOverflow(budget: Request, tokens: Message.Assistant["tokens"]) {
+    return budget.auto && usageCount(tokens) >= budget.limit
   }
 }

@@ -4,6 +4,7 @@ import path from "node:path"
 import z from "zod"
 import { tool, type ModelMessage } from "ai"
 import { Config } from "@/config/config"
+import { ContextBudget } from "@/session/context-budget"
 import { DeclarativeHooks } from "@/hooks"
 import { Identifier } from "@/id/id"
 import { Instance } from "@/project/instance"
@@ -791,7 +792,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
                   system,
                   messages: modelMessages,
                   tools,
-                  capacityTokens: 300_000,
+                  contextBudget: ContextBudget.forRequest({ config: {}, model: modelA, effectiveOutputTokens: modelA.limit.output }),
                   maxOutputTokens: modelA.limit.output,
                   recordValidatedBudget(est) {
                     recordedBudgets.push(est.totalTokensEst)

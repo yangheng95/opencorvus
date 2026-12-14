@@ -394,11 +394,7 @@ export namespace AgentLoop {
           ? "none"
           : undefined
 
-      type BudgetRequestShape = Pick<
-        LLM.PreparedRequest,
-        "system" | "messages" | "tools" | "maxOutputTokens" | "recordValidatedBudget"
-      >
-      const sameBudgetRequest = (a: BudgetRequestShape, b: BudgetRequestShape): boolean => {
+      const sameBudgetRequest = (a: LLM.PreparedRequest, b: LLM.PreparedRequest): boolean => {
         if (a.maxOutputTokens !== b.maxOutputTokens) return false
         if (a.system.length !== b.system.length) return false
         for (let i = 0; i < a.system.length; i += 1) {
@@ -419,9 +415,9 @@ export namespace AgentLoop {
       }
 
       const requestState: {
-        budget?: ReturnType<typeof estimateTurnRequestBudget>
+        final?: { budget: ReturnType<typeof estimateTurnRequestBudget>; contextBudget: ContextBudget.Request }
         preAdmissionSnapshot?: {
-          request: BudgetRequestShape
+          request: LLM.PreparedRequest
           budget: ReturnType<typeof estimateTurnRequestBudget>
         }
         decision?: { kind: "compact" } | { kind: "stop"; error: NonNullable<Message.Assistant["error"]> }
@@ -431,7 +427,7 @@ export namespace AgentLoop {
         return false
       }
       const evaluateRequestBudget = (
-        request: BudgetRequestShape,
+        request: LLM.PreparedRequest,
         phase: "pre-admission" | "final",
       ): boolean => {
         const budget =
@@ -445,7 +441,7 @@ export namespace AgentLoop {
                 tools: request.tools,
                 maxOutputTokens: request.maxOutputTokens,
               })
-        requestState.budget = budget
+        const predictiveBudget = request.contextBudget
         if (phase === "pre-admission") {
           requestState.preAdmissionSnapshot = {
             request: {
@@ -453,12 +449,12 @@ export namespace AgentLoop {
               messages: [...request.messages],
               tools: { ...request.tools },
               maxOutputTokens: request.maxOutputTokens,
+              contextBudget: predictiveBudget,
             },
             budget,
           }
-        }
-
-        if (phase === "final") {
+        } else {
+          requestState.final = { budget, contextBudget: predictiveBudget }
           log.info("context-diagnostics", {
             step: input.step,
             providerID: turnConfig.model.providerID,
@@ -487,22 +483,7 @@ export namespace AgentLoop {
           })
         }
 
-        const predictiveBudget = ContextBudget.predictiveLimit({
-          config: turnConfig.config,
-          model: turnConfig.model,
-          effectiveOutputTokens: request.maxOutputTokens,
-        })
-        const usagePressure =
-          input.lastFinished &&
-          input.lastFinished.summary !== true &&
-          ContextBudget.isUsageOverflow({
-            config: turnConfig.config,
-            model: turnConfig.model,
-            tokens: input.lastFinishedRequestTokens ?? input.lastFinished.tokens,
-            effectiveOutputTokens: request.maxOutputTokens,
-          })
-
-        if (!predictiveBudget) {
+        if (!predictiveBudget.auto) {
           if (phase === "final") {
             log.warn("predictive-compaction-skipped-no-budget", {
               step: input.step,
@@ -524,7 +505,9 @@ export namespace AgentLoop {
           })
           if (
             decision.kind === "skip" &&
-            usagePressure &&
+            input.lastFinished &&
+            input.lastFinished.summary !== true &&
+            ContextBudget.isUsageOverflow(predictiveBudget, input.lastFinishedRequestTokens ?? input.lastFinished.tokens) &&
             (!hasCompletedCompactionForSource(input.msgs, input.lastUser.id) ||
               hasPostCompactionMaterialForSource(input.msgs, input.lastUser.id))
           ) {
@@ -608,7 +591,7 @@ export namespace AgentLoop {
                   message:
                     `Compaction cannot recover this prepared request ` +
                     `(reason=${decision.reason}). totalTokensEst=${budget.totalTokensEst} ` +
-                    `> limit=${predictiveBudget.limit}; system+tool schemas alone ` +
+                    `>= limit=${predictiveBudget.limit}; system+tool schemas alone ` +
                     `=${nonCompressiblePromptChars} chars. Increase the configured prompt budget or ` +
                     `compaction threshold within the model's input capacity.`,
                   systemTokensEst: budget.systemTokensEst,
@@ -689,12 +672,18 @@ export namespace AgentLoop {
       }
 
       if (prepared.admitTurn) {
+        const maxOutputTokens = prompt.maxOutputTokens ?? turnConfig.model.limit.output
         const preAdmissionAllowed = evaluateRequestBudget(
           {
             system,
             messages: modelMessages,
             tools,
-            maxOutputTokens: prompt.maxOutputTokens ?? turnConfig.model.limit.output,
+            maxOutputTokens,
+            contextBudget: ContextBudget.forRequest({
+              config: turnConfig.config,
+              model: turnConfig.model,
+              effectiveOutputTokens: maxOutputTokens,
+            }),
           },
           "pre-admission",
         )
@@ -740,8 +729,7 @@ export namespace AgentLoop {
         })
         return "continue"
       }
-      const budget = requestState.budget
-      if (!budget) {
+      if (!requestState.final) {
         if (result.assistantError) return "stop"
         throw new Error("The Provider adapter must inspect its final prepared request")
       }
@@ -755,12 +743,7 @@ export namespace AgentLoop {
       if (result.disposition === "compact") {
         const confirmedOverflow = Message.ContextOverflowError.isInstance(result.assistantError)
         const currentMessages = result.postStepMessages ?? (await prepared.readPostStepMessages())
-        const usableBudget = ContextBudget.usable({
-          config: turnConfig.config,
-          model: turnConfig.model,
-          effectiveOutputTokens: budget.effectiveOutputLimit,
-        })
-        const overflowLimit = Math.floor(usableBudget * ContextBudget.threshold({ config: turnConfig.config }))
+        const { budget, contextBudget } = requestState.final
         if (
           hasCompletedCompactionForSource(currentMessages, input.lastUser.id) &&
           !hasPostCompactionMaterialForSource(currentMessages, input.lastUser.id) &&
@@ -775,8 +758,8 @@ export namespace AgentLoop {
             messagePayloadChars: budget.messagePayloadChars,
             toolSchemaChars: budget.toolSchemaChars,
             systemChars: budget.systemChars,
-            usableBudget,
-            limit: overflowLimit,
+            usableBudget: contextBudget.usableBudget,
+            limit: contextBudget.limit,
             toolNames: budget.toolNames,
           })
           await prepared.onTermination({

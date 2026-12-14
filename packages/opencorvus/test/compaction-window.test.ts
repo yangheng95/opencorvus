@@ -8,7 +8,7 @@ const model = { limit: { context: 1_050_000, input: 922_000, output: 128_000 } }
 
 describe("configured compaction context window", () => {
   test("uses the full catalog model window by default and compacts before its threshold", () => {
-    const budget = ContextBudget.predictiveLimit({ config: {}, model })!
+    const budget = ContextBudget.forRequest({ config: {}, model })
     expect(ContextBudget.capacity({ config: {}, model })).toEqual({
       status: "known",
       tokens: 922_000,
@@ -16,6 +16,7 @@ describe("configured compaction context window", () => {
     })
     expect(budget).toEqual({
       usableBudget: 922_000,
+      auto: true,
       threshold: 0.9,
       limit: 829_800,
       hasExplicitCap: false,
@@ -58,8 +59,9 @@ describe("configured compaction context window", () => {
       tokens: 512_000,
       hasExplicitCap: true,
     })
-    expect(ContextBudget.predictiveLimit({ config, model })).toEqual({
+    expect(ContextBudget.forRequest({ config, model })).toEqual({
       usableBudget: 512_000,
+      auto: true,
       threshold: 0.9,
       limit: 460_800,
       hasExplicitCap: true,
@@ -94,6 +96,14 @@ describe("configured compaction context window", () => {
         model,
       }),
     ).toEqual({ status: "known", tokens: 922_000, hasExplicitCap: false })
+  })
+
+  test("uses the first whole token at the threshold even for fractional or rounded products", () => {
+    const budget = (max_context_tokens: number, threshold: number) => ContextBudget.forRequest({
+      config: { compaction: { max_context_tokens, threshold } }, model,
+    })
+    expect(budget(100_000, 0.55).limit).toBe(55_000)
+    expect(budget(100_001, 0.90).limit).toBe(90_001)
   })
 
   test("validates a positive whole-token ceiling", () => {

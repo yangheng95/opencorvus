@@ -304,7 +304,7 @@ export function predictiveCompactionDecision(input: {
   minResidueTokens?: number
 }): PredictiveCompactionDecision {
   if (input.usableBudget === 0) return { kind: "fail-prompt-budget", reason: "post-compaction-still-over" }
-  if (input.totalTokensEst <= input.limit) return { kind: "skip" }
+  if (input.totalTokensEst < input.limit) return { kind: "skip" }
 
   if (input.toolSchemaTokensEst > input.usableBudget * input.toolSchemaBudgetRatio) {
     return { kind: "fail-tool-schema" }
@@ -313,11 +313,11 @@ export function predictiveCompactionDecision(input: {
   const minResidueTokens = input.minResidueTokens ?? COMPACTION_MIN_RESIDUE_TOKENS
   const nonCompressibleTokens = input.systemTokensEst + input.toolSchemaTokensEst
   const postCompactionMinTokens = nonCompressibleTokens + minResidueTokens
-  if (postCompactionMinTokens > input.limit) {
+  if (postCompactionMinTokens >= input.limit) {
     return { kind: "fail-prompt-budget", reason: "post-compaction-still-over" }
   }
 
-  const overflowTokens = input.totalTokensEst - input.limit
+  const overflowTokens = input.totalTokensEst - input.limit + 1
   if (input.messagePayloadTokensEst + input.mediaTokensEst < overflowTokens + minResidueTokens) {
     return { kind: "fail-prompt-budget", reason: "nothing-to-compress" }
   }

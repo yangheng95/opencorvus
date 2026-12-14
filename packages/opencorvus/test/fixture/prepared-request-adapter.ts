@@ -18,7 +18,7 @@ export function withPreparedRequest<T extends TurnStepAdapter>(adapter: T): T {
             system: request.system,
             messages: request.modelMessages,
             tools: request.tools,
-            capacityTokens: ContextBudget.usable({
+            contextBudget: ContextBudget.forRequest({
               config: input.turnConfig.config,
               model: input.turnConfig.model,
               effectiveOutputTokens: maxOutputTokens,

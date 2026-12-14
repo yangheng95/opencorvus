@@ -66,6 +66,8 @@ describe("predictive compaction decision", () => {
   })
 
   test("compacts when the compressible body can absorb the overflow", () => {
+    expect(SessionLoop.predictiveCompactionDecision({ ...base, totalTokensEst: 89_999 })).toEqual({ kind: "skip" })
+    expect(SessionLoop.predictiveCompactionDecision({ ...base, totalTokensEst: 90_000 })).toEqual({ kind: "compact" })
     expect(SessionLoop.predictiveCompactionDecision(base)).toEqual({ kind: "compact" })
   })
 

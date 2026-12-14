@@ -16,7 +16,7 @@ import { ProviderError } from "@/provider/error"
 import { LLM } from "./llm"
 import { recordProviderActivityEvent } from "./provider-activity-facts"
 import { EngineConfig } from "@/engine/config"
-import { CompactionOverflow } from "./compaction-overflow"
+import { ContextBudget } from "./context-budget"
 import {
   withLLMActivity,
   chunkHeartbeatKind,
@@ -1994,11 +1994,7 @@ export namespace SessionProcessor {
                           // Its usage cannot predict the next conversation step.
                           if (
                             input.assistantMessage.author !== "compaction" &&
-                            await CompactionOverflow.isOverflow({
-                              tokens: usage.tokens,
-                              model: input.model,
-                              sessionID: input.assistantMessage.sessionID,
-                            })
+                            ContextBudget.isUsageOverflow(request.contextBudget, usage.tokens)
                           ) {
                             needsCompaction = true
                           }

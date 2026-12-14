@@ -46,7 +46,7 @@ export namespace LLM {
     messages: ModelMessage[]
     system: string[]
     tools: Record<string, Tool>
-    capacityTokens: number
+    contextBudget: ContextBudget.Request
     maxOutputTokens: number
     /** Record a pre-validated total token estimate computed over this exact prepared request so step-0 `prepareStep` avoids a redundant full scan. */
     recordValidatedBudget?: (estimate: {
@@ -76,8 +76,6 @@ export namespace LLM {
     systemLabels?: string[]
     abort: AbortSignal
     messages: ModelMessage[]
-    /** Pack source-derived messages against the final system, Tools and output reservation. */
-    prepareMessages?: (request: PreparedRequest) => ModelMessage[] | Promise<ModelMessage[]>
     small?: boolean
     tools: Record<string, Tool>
     retries?: number
@@ -304,20 +302,12 @@ export namespace LLM {
         : ProviderLLM.baseHeaders(input.model, input.sessionID)),
       ...headers,
     }
-    const capacity = ContextBudget.capacity({
+    const contextBudget = ContextBudget.forRequest({
       config,
       model: input.model,
       effectiveOutputTokens: params.maxOutputTokens,
     })
-    const requestMessages = input.prepareMessages
-      ? await input.prepareMessages({
-          messages: input.messages,
-          system,
-          tools,
-          capacityTokens: capacity.tokens,
-          maxOutputTokens: params.maxOutputTokens ?? maxOutputTokens,
-        })
-      : input.messages
+    const requestMessages = input.messages
     let prevalidatedBudget:
       | {
           totalTokensEst: number
@@ -334,11 +324,11 @@ export namespace LLM {
       messagePayloadTokensEst: number
       mediaTokensEst: number
     }) => {
-      if (estimate.totalTokensEst > capacity.tokens) {
-        if (!capacity.hasExplicitCap) {
+      if (estimate.totalTokensEst > contextBudget.usableBudget) {
+        if (!contextBudget.hasExplicitCap) {
           l.warn("final-request-estimate-exceeds-model-capacity", {
             totalTokensEst: estimate.totalTokensEst,
-            capacityTokens: capacity.tokens,
+            capacityTokens: contextBudget.usableBudget,
             systemTokensEst: estimate.systemTokensEst,
             toolSchemaTokensEst: estimate.toolSchemaTokensEst,
             messagePayloadTokensEst: estimate.messagePayloadTokensEst,
@@ -347,7 +337,7 @@ export namespace LLM {
           return
         }
         throw new Message.ContextOverflowError({
-          message: `Final request exceeds configured prompt capacity: estimated ${estimate.totalTokensEst} tokens, capacity ${capacity.tokens}; system=${estimate.systemTokensEst}, tools=${estimate.toolSchemaTokensEst}, messages=${estimate.messagePayloadTokensEst}, media=${estimate.mediaTokensEst}.`,
+          message: `Final request exceeds configured prompt capacity: estimated ${estimate.totalTokensEst} tokens, capacity ${contextBudget.usableBudget}; system=${estimate.systemTokensEst}, tools=${estimate.toolSchemaTokensEst}, messages=${estimate.messagePayloadTokensEst}, media=${estimate.mediaTokensEst}.`,
         })
       }
     }
@@ -360,7 +350,7 @@ export namespace LLM {
       messages: requestMessages,
       system,
       tools,
-      capacityTokens: capacity.tokens,
+      contextBudget,
       maxOutputTokens: params.maxOutputTokens ?? maxOutputTokens,
       recordValidatedBudget(estimate) {
         prevalidatedBudget = estimate

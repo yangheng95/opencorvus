@@ -19,7 +19,7 @@ const target = { providerID: "prepared-budget", modelID: "continuation" }
 const answer = "The local streaming response completed."
 
 async function withProvider(
-  options: { context: number; output: number; budget: number; threshold: number },
+  options: { context: number; output: number; budget: number; threshold: number; usage?: number },
   run: (fixture: { project: string; requests: Record<string, unknown>[] }) => Promise<void>,
 ) {
   const requests: Record<string, unknown>[] = []
@@ -36,6 +36,9 @@ async function withProvider(
           created: 1,
           model: target.modelID,
           choices: [{ index: 0, delta, finish_reason: finish }],
+          ...(finish && options.usage ? {
+            usage: { prompt_tokens: options.usage - 100, completion_tokens: 100, total_tokens: options.usage },
+          } : {}),
         })}\n\n`
       return new Response(
         event({ role: "assistant", content: answer }, null) + event({}, "stop") + "data: [DONE]\n\n",
@@ -150,6 +153,80 @@ test("the final output reservation admits and streams the same prepared request"
   })
 })
 
+async function preparedTurn(project: string) {
+  const session = await Session.create({ kind: "assistant", title: "Prepared stream" })
+  const user = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID: session.id,
+    role: "user",
+    author: "user",
+    agent: "chat",
+    model: target,
+    time: { created: Date.now() },
+  })
+  const assistant = await Session.updateMessage({
+    id: Identifier.ascending("message"),
+    sessionID: session.id,
+    parentID: user.id,
+    acceptedInputMessageIDs: [user.id],
+    role: "assistant",
+    author: "chat",
+    agent: "chat",
+    path: { cwd: project, root: project },
+    ...target,
+    cost: 0,
+    tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    time: { created: Date.now() },
+  })
+  if (user.role !== "user" || assistant.role !== "assistant") throw new Error("Actual participant roles required")
+  const controller = new AbortController()
+  const model = await Provider.getModel(target.providerID, target.modelID)
+  const agent = sessionRuntimeFromNativeAgent(
+    await PrimaryAssistantRegistry.get("chat", { config: await Config.get() }),
+  )
+  const processor = SessionProcessor.create({
+    assistantMessage: assistant,
+    sessionID: session.id,
+    model,
+    abort: controller.signal,
+  })
+  const input = {
+    user,
+    agentID: "chat",
+    agent,
+    abort: controller.signal,
+    sessionID: session.id,
+    system: [],
+    tools: {},
+    model,
+    messages: [{ role: "user" as const, content: "Prepare the requested operation." }],
+  }
+  return { processor, controller, input, assistant, user, session }
+}
+
+test("recorded usage uses the output reservation and threshold of the request actually sent", async () => {
+  await withProvider({ context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9, usage: 85_000 },
+    async ({ project, requests }) => {
+      for (const [output, limit, disposition] of [[20_000, 90_000, "continue"], [30_000, 81_000, "compact"]] as const) {
+        const { processor, input, assistant } = await preparedTurn(project)
+        using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params: any) => {
+          if (name === "chat.params") params.maxOutputTokens = output
+          return params
+        })
+        const result = await processor.process(input, {
+          beforeRequest: async (request) => {
+            expect(request.contextBudget.limit).toBe(limit)
+            return true
+          },
+        })
+        expect(requests.at(-1)).toMatchObject({ model: target.modelID, stream: true, max_tokens: output })
+        expect(result).toBe(disposition)
+        const stored = await MessageStore.get({ sessionID: input.sessionID, messageID: assistant.id })
+        expect(stored.info).toMatchObject({ finish: "stop", tokens: { total: 85_000, input: 84_900, output: 100 } })
+      }
+    })
+})
+
 for (const mode of ["cancel", "resume"] as const) {
   test(
     mode === "cancel"
@@ -157,54 +234,9 @@ for (const mode of ["cancel", "resume"] as const) {
       : "a deferred request resumes the same assistant and accepted input identity through a real stream",
     async () => {
       await withProvider({ context: 120_000, output: 16_000, budget: 100_000, threshold: 0.9 }, async ({ project }) => {
-        const session = await Session.create({ kind: "assistant", title: "Prepared cancellation" })
-        const user = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          role: "user",
-          author: "user",
-          agent: "chat",
-          model: target,
-          time: { created: Date.now() },
-        })
-        const assistant = await Session.updateMessage({
-          id: Identifier.ascending("message"),
-          sessionID: session.id,
-          parentID: user.id,
-          acceptedInputMessageIDs: [user.id],
-          role: "assistant",
-          author: "chat",
-          agent: "chat",
-          path: { cwd: project, root: project },
-          ...target,
-          cost: 0,
-          tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          time: { created: Date.now() },
-        })
-        if (user.role !== "user" || assistant.role !== "assistant") throw new Error("Actual participant roles required")
-        const controller = new AbortController()
-        const model = await Provider.getModel(target.providerID, target.modelID)
-        const agent = sessionRuntimeFromNativeAgent(
-          await PrimaryAssistantRegistry.get("chat", { config: await Config.get() }),
-        )
-        const processor = SessionProcessor.create({
-          assistantMessage: assistant,
-          sessionID: session.id,
-          model,
-          abort: controller.signal,
-        })
+        const { processor, controller, input, assistant, user, session } = await preparedTurn(project)
         const result = await processor.process(
-          {
-            user,
-            agentID: "chat",
-            agent,
-            abort: controller.signal,
-            sessionID: session.id,
-            system: [],
-            tools: {},
-            model,
-            messages: [{ role: "user", content: "Prepare the requested operation." }],
-          },
+          input,
           {
             beforeRequest: async () => {
               if (mode === "cancel") controller.abort(new DOMException("Cancel prepared request", "AbortError"))
@@ -221,14 +253,7 @@ for (const mode of ["cancel", "resume"] as const) {
             acceptedInputMessageIDs: [user.id],
           })
           await processor.process({
-            user,
-            agentID: "chat",
-            agent,
-            abort: controller.signal,
-            sessionID: session.id,
-            system: [],
-            tools: {},
-            model,
+            ...input,
             messages: [{ role: "user", content: "Complete the prepared operation." }],
           })
           const completed = await MessageStore.get({ sessionID: session.id, messageID: assistant.id })

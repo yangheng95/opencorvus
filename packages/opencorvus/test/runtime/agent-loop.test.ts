@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { tool, jsonSchema, type Tool as AITool, type ModelMessage } from "ai"
 import type { Config } from "@/config/config"
+import { ContextBudget } from "@/session/context-budget"
 import type { Provider } from "@/provider/provider"
 import { Message } from "@/session/message"
 import { preparedCycle, withPreparedRequest } from "../fixture/prepared-request-adapter"
@@ -344,7 +345,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
           config: {} as Config.Info,
         }
       },
-      async beforeTurn() {
+      async beforeTurn({ turnConfig }) {
         return {
           assistantMessageID: "msg_a_schema_passthrough",
           tools: bloatedTools,
@@ -360,7 +361,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
               system,
               messages: modelMessages,
               tools,
-              capacityTokens: 6_000,
+              contextBudget: ContextBudget.forRequest({ ...turnConfig, effectiveOutputTokens: 1_000 }),
               maxOutputTokens: 1_000,
             })
             expect(allowed).toBe(true)

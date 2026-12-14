@@ -19,6 +19,7 @@ const model = {
 } as unknown as Provider.Model
 
 const config = {} as Config.Info
+const budget = ContextBudget.forRequest({ config, model })
 
 function stepFinishPart(input: number, id: string) {
   return {
@@ -56,7 +57,7 @@ describe("compaction overflow metric", () => {
 
     // The accumulated total would have fired the threshold; the real
     // last-request usage does not.
-    expect(ContextBudget.isUsageOverflow({ config, tokens: tokens(6_900_000), model })).toBe(true)
+    expect(ContextBudget.isUsageOverflow(budget, tokens(6_900_000))).toBe(true)
     expect(lastRequest).toEqual(tokens(150_000))
     expect(ContextBudget.usageCount(lastRequest!)).toBe(151_000)
   })
@@ -67,7 +68,7 @@ describe("compaction overflow metric", () => {
       parts: [stepFinishPart(1_000_000, "prt_step1")],
     } as unknown as Message.WithParts
     const lastRequest = SessionLoop.lastRequestTokenUsage(message)
-    expect(ContextBudget.isUsageOverflow({ config, tokens: lastRequest!, model })).toBe(true)
+    expect(ContextBudget.isUsageOverflow(budget, lastRequest!)).toBe(true)
   })
 
   test("includes cached input in the final request context measurement", () => {
@@ -85,6 +86,8 @@ describe("compaction overflow metric", () => {
     } as unknown as Message.WithParts
     const usage = SessionLoop.lastRequestTokenUsage(message)!
     expect(ContextBudget.usageCount(usage)).toBe(231_000)
-    expect(ContextBudget.isUsageOverflow({ config, tokens: usage, model })).toBe(true)
+    const capped = ContextBudget.forRequest({ config: { compaction: { max_context_tokens: 256_000 } }, model })
+    expect(capped.limit).toBe(230_400)
+    expect(ContextBudget.isUsageOverflow(capped, usage)).toBe(true)
   })
 })
