@@ -43,11 +43,10 @@ import {
   PartTable,
   ProviderActivityOutcomeTable,
   ProviderActivityRequestTable,
-  ToolPartOutcomeTable,
   ToolPartRequestTable,
   SessionTable,
 } from "@/session/session.sql"
-import { projectToolPartInTransaction } from "@/session/tool-part-facts"
+import { projectToolPartsInTransaction } from "@/session/tool-part-facts"
 import { Database, and, asc, desc, eq, inArray, sql } from "@/storage/db"
 import { Log } from "@/util/log"
 import { canonicalJSONValue, compareCanonicalStrings } from "@/util/canonical-digest"
@@ -636,7 +635,7 @@ function eventForTaskRootMessage(ingress: typeof EngineTaskRootIngressTable.$inf
 function interactionFacts(
   db: Database.TxOrDb,
   ingress: typeof EngineTaskRootIngressTable.$inferSelect,
-  assistantIDs: Set<string>,
+  activationByAssistant: ReadonlyMap<string, string>,
 ): InteractionFact[] {
   const ingressID = ingress.id
   return (
@@ -651,7 +650,7 @@ function interactionFacts(
         const reconciliation = payload.activity_reconciliation
         const assistantMessageID =
           reconciliation?.ingress_id === ingressID ? reconciliation.assistant_message_id : payload.tool?.messageID
-        if (!assistantMessageID || !assistantIDs.has(assistantMessageID)) return []
+        if (!assistantMessageID || !activationByAssistant.has(assistantMessageID)) return []
         return [
           {
             id: row.id,
@@ -706,8 +705,8 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
   const decisions: DecisionFact[] = []
   const activityRequests: ActivityRequestFact[] = []
   const activityOutcomes: ActivityOutcomeFact[] = []
-  const assistantIDs = new Set<string>()
-  const activationAssistants = new Map<string, string>()
+  const activationByAssistant = new Map<string, string>()
+  const seenActivations = new Set<string>()
   const continuations = new Map<string, AssistantTurnFact | null>()
   const task = db
     .select({ sessionID: EngineTaskTable.session_id, projectID: EngineTaskTable.project_id })
@@ -725,9 +724,7 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
       )
     }
     const assistant = parsedAssistant.data
-    assistantIDs.add(assistant.id)
     if (!assistant.activationID) continue
-    const priorAssistant = activationAssistants.get(assistant.activationID)
     const session = db
       .select({ parentID: SessionTable.parent_id, projectID: SessionTable.project_id, kind: SessionTable.kind })
       .from(SessionTable)
@@ -738,14 +735,15 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
       session.parentID !== task.sessionID ||
       session.projectID !== task.projectID ||
       session.kind !== "orchestrator" ||
-      (priorAssistant && priorAssistant !== assistant.id)
+      seenActivations.has(assistant.activationID)
     ) {
       throw new TaskRootIngressIntegrityError(
         ingress.id,
         `Task-root activation ${assistant.activationID} has conflicting assistant authority`,
       )
     }
-    activationAssistants.set(assistant.activationID, assistant.id)
+    seenActivations.add(assistant.activationID)
+    activationByAssistant.set(assistant.id, assistant.activationID)
     const parent = db
       .select({ data: MessageTable.data, sessionID: MessageTable.session_id })
       .from(MessageTable)
@@ -773,19 +771,19 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
       .where(eq(ToolPartRequestTable.message_id, assistant.id))
       .orderBy(asc(ToolPartRequestTable.time_created), asc(ToolPartRequestTable.id))
       .all()
-    const toolParts = requests.map((part) => projectToolPartInTransaction(db, part)!)
-    for (const part of toolParts) {
+    const { parts, outcomes } = projectToolPartsInTransaction(db, requests, new Map([[assistant.id, row.session_id]]))
+    const toolParts: Message.ToolPart[] = []
+    for (const request of requests) {
+      const part = parts.get(request.id)
+      if (!part) throw new TaskRootIngressIntegrityError(ingress.id, `Invalid tool request ${request.id} on ${assistant.id}`)
+      toolParts.push(part)
       activityRequests.push({
         id: part.id,
         activationID: assistant.activationID,
         assistantMessageID: assistant.id,
         idempotency: "query_required",
       })
-      const outcome = db
-        .select()
-        .from(ToolPartOutcomeTable)
-        .where(eq(ToolPartOutcomeTable.request_part_id, part.id))
-        .get()
+      const outcome = outcomes.get(part.id)
       if (outcome) {
         activityOutcomes.push({
           id: outcome.id,
@@ -793,8 +791,12 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
           outcome: outcome.data.outcome === "completed" ? "completed" : "failed",
         })
       }
-      if (outcome?.data.outcome !== "completed" || !isOrchestratorDecisionToolName(part.tool)) continue
-      const effect = orchestratorDecisionToolCompletionEffect({ tool: part.tool, stateInput: part.state.input, stateOutput: part.state.status === "completed" ? part.state.output : undefined })
+      if (part.state.status !== "completed" || !isOrchestratorDecisionToolName(part.tool)) continue
+      const effect = orchestratorDecisionToolCompletionEffect({
+        tool: part.tool,
+        stateInput: part.state.input,
+        stateOutput: part.state.output,
+      })
       if (effect === "satisfies_current_epoch") {
         decisions.push({ id: part.id, assistantMessageID: assistant.id, command: part.tool })
       }
@@ -844,38 +846,34 @@ export const readTaskRootIngressEvidence: TaskRootIngressEvidenceReader = (db, i
     turns.push(turn)
     predecessor = turn.id
   }
-  if (assistantIDs.size > 0) {
+  if (activationByAssistant.size > 0) {
     const providerRequests = db
-      .select()
+      .select({
+        id: ProviderActivityRequestTable.id,
+        assistantID: ProviderActivityRequestTable.assistant_message_id,
+        outcome: { id: ProviderActivityOutcomeTable.id, data: ProviderActivityOutcomeTable.data },
+      })
       .from(ProviderActivityRequestTable)
-      .where(inArray(ProviderActivityRequestTable.assistant_message_id, [...assistantIDs]))
+      .leftJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
+      .where(inArray(ProviderActivityRequestTable.assistant_message_id, [...activationByAssistant.keys()]))
       .all()
-    for (const request of providerRequests) {
+    for (const { id, assistantID, outcome } of providerRequests) {
       activityRequests.push({
-        id: request.id,
-        activationID: Message.Assistant.parse({
-          ...assistantRows.find((row) => row.id === request.assistant_message_id)!.data,
-          id: request.assistant_message_id,
-          sessionID: assistantRows.find((row) => row.id === request.assistant_message_id)!.session_id,
-        }).activationID!,
-        assistantMessageID: request.assistant_message_id,
+        id,
+        activationID: activationByAssistant.get(assistantID)!,
+        assistantMessageID: assistantID,
         idempotency: "query_required",
       })
-      const outcome = db
-        .select()
-        .from(ProviderActivityOutcomeTable)
-        .where(eq(ProviderActivityOutcomeTable.request_id, request.id))
-        .get()
       if (outcome) {
         activityOutcomes.push({
           id: outcome.id,
-          requestID: request.id,
+          requestID: id,
           outcome: outcome.data.outcome === "done" ? "completed" : "failed",
         })
       }
     }
   }
-  const interactions = interactionFacts(db, ingress, assistantIDs)
+  const interactions = interactionFacts(db, ingress, activationByAssistant)
   for (const interaction of interactions) {
     if (interaction.activityRequestID && interaction.outcome === "answered") {
       activityOutcomes.push({

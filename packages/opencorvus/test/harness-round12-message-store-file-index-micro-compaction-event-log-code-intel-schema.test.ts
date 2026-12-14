@@ -201,7 +201,12 @@ describe("Harness Round 12: Batched MessageStore, Cached/Bounded File, SQL Micro
           const reqRows = db.select().from(ToolPartRequestTable).all()
           return projectToolPartsInTransaction(db, reqRows)
         })
-        expect(directBatch.size).toBe(12)
+        expect(directBatch.parts.size).toBe(12)
+        expect(directBatch.outcomes.size).toBe(8)
+        for (const [id, outcome] of directBatch.outcomes) {
+          expect(outcome.id).toBe(toolOutcomePartIdentity(id))
+          expect(directBatch.parts.get(id)?.state.status).toBe(outcome.data.outcome === "completed" ? "completed" : "error")
+        }
       },
     })
   })

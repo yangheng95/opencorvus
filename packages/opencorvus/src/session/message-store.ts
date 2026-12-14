@@ -179,7 +179,7 @@ function partsByMessageIDsInTransaction(
   const toolRows = loadedRows
     .filter((entry): entry is Extract<LoadedPartRow, { kind: "tool" }> => entry.kind === "tool")
     .map((entry) => entry.row)
-  const projectedTools = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID, copies)
+  const { parts: projectedTools } = projectToolPartsInTransaction(db, toolRows, sessionIDByMessageID, copies)
 
   for (const loaded of loadedRows) {
     const part: Message.Part =
@@ -340,7 +340,7 @@ function projectConversationActivityRows(
         } as typeof ToolPartRequestTable.$inferSelect,
       }))
       const sessionIDByMessageID = new Map(rows.map((row) => [row.message_id, row.sessionID]))
-      const projectedTools = projectToolPartsInTransaction(
+      const { parts: projectedTools } = projectToolPartsInTransaction(
         db,
         parsedRows.map((entry) => entry.toolRow),
         sessionIDByMessageID,
@@ -724,7 +724,7 @@ export namespace MessageStore {
         .where(isNull(ToolPartOutcomeTable.id))
         .orderBy(ToolPartRequestTable.time_created, ToolPartRequestTable.id)
         .all().map(row => row.request)
-      const projected = projectToolPartsInTransaction(db, requests, new Map([[input.messageID, input.sessionID]]))
+      const { parts: projected } = projectToolPartsInTransaction(db, requests, new Map([[input.messageID, input.sessionID]]))
       return requests.map(row => orderedToolPart(row, projected.get(row.id)))
     })
   }

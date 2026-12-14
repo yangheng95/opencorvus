@@ -116,7 +116,8 @@ export function isToolRequestPartData(value: unknown): value is ToolRequestPartD
 
 /**
  * Batch-project persisted `ToolPartRequestTable` rows in a constant number of
- * chunked SQLite queries, avoiding per-part `MessageTable`, `ToolPartOutcomeTable`,
+ * chunked SQLite queries. Return the same terminal facts used to project the parts.
+ * This avoids per-part `MessageTable`, `ToolPartOutcomeTable`,
  * `PermissionExecutionResultTable`, and `ToolPartProgressTable` N+1 lookups.
  */
 export function projectToolPartsInTransaction(
@@ -124,16 +125,17 @@ export function projectToolPartsInTransaction(
   rows: readonly (typeof ToolPartRequestTable.$inferSelect)[],
   knownSessionIDByMessageID?: ReadonlyMap<string, string>,
   copies?: Map<string, CopiedToolFacts>,
-): Map<string, Message.ToolPart> {
-  const projected = new Map<string, Message.ToolPart>()
-  if (rows.length === 0) return projected
+) {
+  const parts = new Map<string, Message.ToolPart>()
+  const outcomes = new Map<string, typeof ToolPartOutcomeTable.$inferSelect>()
+  if (rows.length === 0) return { parts, outcomes }
 
   const validRows: Array<{ row: typeof ToolPartRequestTable.$inferSelect; request: ToolRequestPartData }> = []
   for (const row of rows) {
     if (!isToolRequestPartData(row.data)) continue
     validRows.push({ row, request: row.data })
   }
-  if (validRows.length === 0) return projected
+  if (validRows.length === 0) return { parts, outcomes }
 
   const sessionIDByMessageID = new Map<string, string>(knownSessionIDByMessageID)
   const missingMessageIDs: string[] = []
@@ -162,23 +164,22 @@ export function projectToolPartsInTransaction(
   }
 
   const requestIDs = validRows.map(({ row }) => row.id)
-  const outcomesByRequestID = new Map<string, typeof ToolPartOutcomeTable.$inferSelect>()
   for (let index = 0; index < requestIDs.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
     const chunk = requestIDs.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE)
-    const outcomes = db
+    const receipts = db
       .select()
       .from(ToolPartOutcomeTable)
       .where(inArray(ToolPartOutcomeTable.request_part_id, chunk))
       .all()
-    for (const outcome of outcomes) {
-      outcomesByRequestID.set(outcome.request_part_id, outcome)
+    for (const outcome of receipts) {
+      outcomes.set(outcome.request_part_id, outcome)
     }
   }
 
-  const outputsByOutcomeID = completedToolOutcomeOutputs(db, [...outcomesByRequestID.values()])
+  const outputsByOutcomeID = completedToolOutcomeOutputs(db, [...outcomes.values()])
 
   const history = copies ? toolProgressHistory(db, requestIDs) : undefined
-  const progressRequestIDs = copies ? [] : requestIDs.filter((id) => outcomesByRequestID.get(id)?.data.outcome !== "completed")
+  const progressRequestIDs = copies ? [] : requestIDs.filter((id) => outcomes.get(id)?.data.outcome !== "completed")
   const progressByRequestID = new Map<string, LatestToolProgressSnapshot>()
   for (let index = 0; index < progressRequestIDs.length; index += TOOL_PART_QUERY_CHUNK_SIZE) {
     const chunk = progressRequestIDs.slice(index, index + TOOL_PART_QUERY_CHUNK_SIZE)
@@ -219,14 +220,14 @@ export function projectToolPartsInTransaction(
   }
 
   for (const { row, request } of validRows) {
-    const outcome = outcomesByRequestID.get(row.id)
+    const outcome = outcomes.get(row.id)
     const progress = history?.get(row.id)
     copies?.set(row.id, {
       request,
       progress: progress ?? [],
       failure: outcome?.data.outcome === "failed" ? outcome.data : undefined,
     })
-    projected.set(
+    parts.set(
       row.id,
       assembleToolPart({
         row,
@@ -239,7 +240,7 @@ export function projectToolPartsInTransaction(
     )
   }
 
-  return projected
+  return { parts, outcomes }
 }
 
 export function projectToolPartInTransaction(
@@ -251,7 +252,7 @@ export function projectToolPartInTransaction(
     db,
     [row],
     knownSessionID ? new Map([[row.message_id, knownSessionID]]) : undefined,
-  ).get(row.id)
+  ).parts.get(row.id)
 }
 
 export function toolRequestData(part: Message.ToolPart): ToolRequestPartData {

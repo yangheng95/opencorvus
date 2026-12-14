@@ -228,7 +228,7 @@ function readTaskActivity(db: Database.TxOrDb, task: TaskRow) {
 export function readTaskDurableActivityScope(db: Database.TxOrDb, task: TaskRow) {
   const scope = readTaskActivity(db, task)
   const owners = new Map(scope.messages.map((message) => [message.id, message.session_id]))
-  const projected = projectToolPartsInTransaction(db, scope.toolRequests, owners)
+  const { parts: projected } = projectToolPartsInTransaction(db, scope.toolRequests, owners)
   const ends = new Map(scope.toolOutcomes.map((row) => [row.request_part_id, row.time_created]))
   const tools = scope.toolRequests.map((request) => {
     const part = projected.get(request.id)

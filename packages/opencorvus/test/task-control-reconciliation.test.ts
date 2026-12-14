@@ -35,7 +35,7 @@ import { Session } from "@/session"
 import { Message } from "@/session/message"
 import { MessageTable, ToolPartOutcomeTable, ToolPartRequestTable } from "@/session/session.sql"
 import { recordProviderActivityEvent } from "@/session/provider-activity-facts"
-import { Database, and, asc, eq } from "@/storage/db"
+import { Database, and, asc, eq, sql } from "@/storage/db"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 import { recordTestProcessIdentity } from "./fixture/process-liveness"
 
@@ -171,6 +171,29 @@ async function createExpiredDecisionGapFixture(input: {
 }
 
 describe("Task-control reconciliation", () => {
+  test("reports an unprojectable stored tool request as an ingress evidence fault", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const fixture = await createExpiredDecisionGapFixture({
+          projectPath: project.path,
+          semanticTurnLimit: 2,
+          label: "malformed-tool",
+        })
+        const data = JSON.stringify({ type: "tool-request", tool: "read", input: {}, time: { start: Date.now() } })
+        Database.use((db) => db.run(sql`
+          INSERT INTO tool_part_request(id, message_id, data, time_created)
+          VALUES (${Identifier.ascending("part")}, ${fixture.assistantID}, ${data}, ${Date.now()})
+        `))
+        expect(projectTaskRootIngress(fixture.ingress.id, Date.now(), readTaskRootIngressEvidence)).toEqual({
+          state: "host_fault",
+          reason: "evidence_violation",
+        })
+      },
+    })
+  })
+
   test("reduces a source-backed Question through its immutable Task owner event", async () => {
     await using project = await memoryProject()
     await Instance.provide({
@@ -1369,6 +1392,19 @@ describe("Task-control reconciliation", () => {
               tool: "manage_task",
               state: { status: "running", input: { action: "inspect" }, time: { start: Date.now() } },
             })
+            const providerID = Identifier.ascending("part")
+            recordProviderActivityEvent(assistant.id, {
+              type: "started", id: providerID, ts: Date.now(), sessionID: assistant.sessionID,
+              provider: assistant.providerID, model: assistant.modelID,
+            })
+            const pending = Database.use((db) => readTaskRootIngressEvidence(db, fixture.ingress))
+            expect(pending.activityRequests.filter((item) => item.activationID === activationID)).toEqual(
+              [request.id, providerID].map((id) => ({
+                id, activationID, assistantMessageID: assistant.id, idempotency: "query_required",
+              })),
+            )
+            expect(pending.activityOutcomes.map((item) => item.requestID)).toEqual([fixture.providerRequestID])
+            recordProviderActivityEvent(assistant.id, { type: "terminal", id: providerID, ts: Date.now(), outcome: "done" })
             await Session.updatePart({
               ...request,
               state: {
@@ -1466,7 +1502,7 @@ describe("Task-control reconciliation", () => {
             expectedSuccessorControl.messageID,
           ],
           leaseIDs: [fixture.lease.activationID, leases[1]!.id],
-          activity: { requestCount: 2, outcomes: ["completed", "completed"] },
+          activity: { requestCount: 3, outcomes: ["completed", "completed", "completed"] },
           projection: { state: "resolved", decisionIDs: [expect.any(String)] },
         })
       },
