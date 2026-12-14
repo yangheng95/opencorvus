@@ -72,10 +72,11 @@ export namespace FileTime {
       if (oldestFile !== undefined) sessionFiles.delete(oldestFile)
     }
     sessionFiles.set(key, revision)
+    return revision
   }
 
   export function read(sessionID: string, file: string, bytes: Uint8Array) {
-    recordRevision(sessionID, file, contentRevision(fileKey(file), bytes))
+    return recordRevision(sessionID, file, contentRevision(fileKey(file), bytes))
   }
 
   export function get(sessionID: string, file: string) {

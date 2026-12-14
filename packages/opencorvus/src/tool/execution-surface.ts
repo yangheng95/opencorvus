@@ -5,6 +5,7 @@ import type { TurnCapabilityProjectionV3 } from "@/capability/reveal-receipt"
 export interface ToolExecutionSurface {
   toolIDs: readonly string[]
   permission: CapabilityRules.Ruleset
+  switches?: Readonly<Record<string, boolean>>
   harness_projection?: HarnessProjection
   capability_projection?: TurnCapabilityProjectionV3
   permission_layers?: Readonly<{
@@ -104,6 +105,7 @@ export function createToolExecutionSurface(input: {
     agent?: CapabilityRules.Ruleset
     session?: CapabilityRules.Ruleset
   }
+  switches?: Readonly<Record<string, boolean>>
   harnessProjection?: HarnessProjection
   capabilityProjection?: TurnCapabilityProjectionV3
 }): ToolExecutionSurface {
@@ -125,6 +127,7 @@ export function createToolExecutionSurface(input: {
   return Object.freeze({
     toolIDs: Object.freeze(toolIDs),
     permission: Object.freeze(permission) as CapabilityRules.Ruleset,
+    ...(input.switches ? { switches: Object.freeze({ ...input.switches }) } : {}),
     ...(input.harnessProjection ? { harness_projection: input.harnessProjection } : {}),
     ...(input.capabilityProjection ? { capability_projection: input.capabilityProjection } : {}),
     ...(permissionLayers ? { permission_layers: permissionLayers } : {}),

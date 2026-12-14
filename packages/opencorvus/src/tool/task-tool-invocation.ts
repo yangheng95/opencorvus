@@ -45,6 +45,7 @@ export async function withTaskToolInvocation<T>(
     identity: Object.freeze({ ...identity }),
     executionSurface: createToolExecutionSurface({
       toolIDs: executionSurface.toolIDs,
+      switches: executionSurface.switches,
       permission: executionSurface.permission,
       permissionLayers: executionSurface.permission_layers,
       harnessProjection: executionSurface.harness_projection,

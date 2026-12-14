@@ -121,6 +121,45 @@ describe("repeated Tool call runs across assistant turns", () => {
     } })
   }, 30_000)
 
+  test("paged reads track page content and revisions outside the page, then stop on confirmed stagnation", async () => {
+    await using project = await memoryProject("paged-progress")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Paged progress" })
+      const reader = await ReadTool.init()
+      const definition = bindToolRepeatCallPolicy({}, reader.repeatCallPolicy!)
+      const run = SessionProcessor.createToolLoopState(sessionID)
+      const input = { filePath: "progress.txt", limit: 1 }
+      const actions: string[] = []
+      for (let step = 1; step <= 22; step++) {
+        const first = Math.min(step, 8)
+        await fs.writeFile(path.join(project.path, input.filePath), `page ${first}\nstep ${Math.min(step, 16)}`)
+        const call = evaluateRepeatedToolCall(run, "read", input, Date.now(), String(step), definition, "current")
+        actions.push(call.action)
+        if (call.action === "hard_break") break
+        const result = await reader.execute(input, {
+          sessionID, messageID: Identifier.ascending("message"), callID: `read_${step}`,
+          agent: "coding", abort: new AbortController().signal, messages: [], metadata() {},
+          executionAuthority: { kind: "conversation", sessionID, projectID: Instance.project.id, directory: project.path },
+          executionSurface: Tool.executionSurface(["read"], []),
+        })
+        expect(result.output).toContain(`1: page ${first}`)
+        expect(result.metadata.truncated).toBe(true)
+        call.recordCompletion?.(result)
+      }
+      expect(actions).toEqual([...Array(18).fill("allow"), ...Array(3).fill("advisory_allow"), "hard_break"])
+    } })
+  }, 30_000)
+
+  test("incomparable results start a new run", () => {
+    const run = SessionProcessor.createToolLoopState("unknown-progress")
+    const tool = bindToolRepeatCallPolicy({}, () => ({ comparisonOutput: () => undefined }))
+    for (let i = 0; i < 12; i++) {
+      const call = evaluateRepeatedToolCall(run, "monitor", {}, Date.now(), String(i), tool)
+      expect(call).toMatchObject({ action: "allow", count: 1 })
+      call.recordCompletion?.({ title: "monitor", output: "", metadata: {} })
+    }
+  })
+
   test.each(["output", "list"])("process %s starts a new run on output, exit and fresh user input", async (action) => {
     const sessionID = `ses_progress_${action}`
     const run = SessionProcessor.createToolLoopState(sessionID)
@@ -524,7 +563,7 @@ describe("SessionProcessor live two-tier Doom-Loop streaming contract", () => {
     "compares completed shell output across streamed steps (%s)",
     async (mode) => {
       const executed: number[] = []
-      const advancing = mode === "advancing" || mode === "failed" || mode === "truncated"
+      const advancing = mode === "advancing" || mode === "failed" || mode === "truncated" || mode === "background"
       const attempts = mode === "advancing" || mode === "alternating" ? 8 : 4
       const { persisted, requests, projection } = await runProcessorTurn({
         shellPolicy: true,

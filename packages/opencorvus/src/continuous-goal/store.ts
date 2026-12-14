@@ -413,24 +413,31 @@ export function pauseContinuousGoalForArchive(target: { taskID: string } | { ses
   }
 }
 
-export function continuousGoalSystem(sessionID?: string): string[] {
+export function continuousGoalSystem(sessionID?: string, toolIDs: readonly string[] = []): string[] {
   if (!sessionID) return []
   const goal = inheritedContinuousGoal(sessionID)
   if (!goal) return []
   const { tokensUsed: _tokensUsed, turnsAccepted: _turnsAccepted, updatedAt: _updatedAt, ...stableGoal } = goal
-  return [
-    "Continuous goal (durable user-authorized execution intent; separate from Delivery Slice Goals):\n" +
-      JSON.stringify(stableGoal) +
-      "\nKeep working toward this objective across turns. Preserve user constraints and permissions. " +
-      "Live tokensUsed and turnsAccepted counters are omitted here to keep the prompt prefix cacheable; " +
-      "the owner can call get_continuous_goal for live usage and update_continuous_goal to update status or budgets. " +
-      "Mark complete only with actual outcome evidence; " +
-      "mark blocked only with a concrete external blocker and unmet work. Pause only on the user's instruction. " +
-      "Do not create goals or raise budgets without an explicit user request. Workers report evidence to the owner. " +
-      "Goal completion does not replace the normal Task/Mission completion contract. " +
-      "Paused or budget-limited goals accept no new automatic goal turns; already accepted work may settle. " +
-      "Token usage includes this execution's descendant Sessions and is checked before each automatic continuation.",
-  ]
+  const owner = goal.sessionID === sessionID
+  const guidance = {
+    active: owner
+      ? "Continue the active objective within the user's constraints. Complete only with evidence. Report concrete blockers and unmet work."
+      : "Work only on the delegated scope and report evidence to the goal owner.",
+    paused: "Paused. Keep this objective as background only. Wait for explicit user authorization to resume.",
+    blocked: "Blocked. Report the outstanding dependency when relevant. Wait for resolution before continuing.",
+    budget_limited: "Budget reached. Report usage when relevant. Wait for an explicit budget decision.",
+    complete: "Completed.",
+  }[goal.status]
+  return [[
+    "Continuous goal (separate from Task or Mission completion):",
+    JSON.stringify(stableGoal),
+    guidance,
+    "The goal adds no permissions. Only the user may authorize creation, pause, resume or budget changes.",
+    ...(owner && toolIDs.includes("get_continuous_goal")
+      ? ["Use get_continuous_goal for the current revision and total usage including descendants."] : []),
+    ...(owner && toolIDs.includes("update_continuous_goal")
+      ? ["Use update_continuous_goal for authorized changes with the exact revision and evidence."] : []),
+  ].join("\n")]
 }
 
 /** Capture before streaming. The callback links the exact usage row inside its insertion transaction. */

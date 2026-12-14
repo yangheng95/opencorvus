@@ -1,3 +1,4 @@
+import { CONTINUOUS_GOAL_TOOL_IDS } from "@/continuous-goal/schema"
 import type { SessionKind } from "@/session/session.sql"
 import { WORK_ARTIFACT_INSPECT_TOOL_ID } from "@/work-artifact/profile-registry"
 
@@ -12,6 +13,7 @@ export const CONVERSATION_CODING_CORE_ROUTINE_TOOL_IDS: ReadonlySet<string> = ne
   "bash",
   "capability_search",
   "code_intel",
+  ...CONTINUOUS_GOAL_TOOL_IDS,
   "delegate_agent",
   "edit",
   "glob",

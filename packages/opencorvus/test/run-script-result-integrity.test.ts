@@ -8,6 +8,9 @@ import { Instance } from "@/project/instance"
 import { ProjectRuntimePaths } from "@/project/runtime-paths"
 import { Session } from "@/session"
 import { AttachmentStore } from "@/storage/attachment-store"
+import { createHarnessGrantSet, bindHarnessProjection } from "@/capability/harness-projection"
+import { createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/execution-surface"
+import { platformToolRef } from "./fixture/capability-occurrence"
 import { RunScriptTool } from "@/tool/run-script"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
@@ -30,6 +33,27 @@ async function inProject(check: (tool: Awaited<ReturnType<typeof RunScriptTool.i
     } as Tool.Context)
   } })
 }
+
+test("script lists and calls the selected tools under the current message switches", async () => {
+  await inProject(async (tool, ctx) => {
+    const toolIDs = ["read", "glob", "run_script"]
+    const switches = { glob: false }
+    const grants = createHarnessGrantSet({
+      context: { kind: "conversation", agent_id: "coding" },
+      owner_revision: "test",
+      grants: toolIDs.map((name) => ({ ref: platformToolRef(name), access: "discover_execute" })),
+    })
+    const executionSurface = createToolExecutionSurface({
+      toolIDs: visibleExecutionToolIDs({ toolIDs, switches, permission: [] }),
+      switches, permission: [], harnessProjection: bindHarnessProjection(grants, { catalogRevision: grants.grant_hash }),
+    })
+    const active = { ...ctx, executionSurface }
+    const result = await tool.execute({ code: "return tools.available()" }, active)
+    expect(JSON.parse(result.output.slice("Result:\n".length))).toEqual([{ name: "read", source: "builtin" }])
+    await expect(tool.execute({ code: 'return tools.glob({pattern:"*.ts"})' }, active))
+      .rejects.toThrow("Tool 'glob' is denied by the current execution surface")
+  })
+}, 30_000)
 
 test("scripts aggregate a full structured tool result while the direct preview retains its readable original", async () => {
   await inProject(async (tool, ctx) => {

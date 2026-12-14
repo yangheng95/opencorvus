@@ -534,7 +534,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         author: ctx.agent,
         model: { providerID: model.providerID, modelID: model.id },
         promptText: input.instruction!,
-        tools: profile.toolSet.defaultSwitches,
+        tools: { ...ctx.executionSurface.switches, ...profile.toolSet.defaultSwitches },
         permission: childPermission,
         signal: runSignal,
         ...(inheritedWorktreeDir
@@ -628,7 +628,7 @@ export const DelegateAgentTool = Tool.define<typeof DelegateAgentParameters, Del
         forked: forkContext,
         ...(createdWorktree ? { worktreeDirectory: createdWorktree.worktreeDir } : {}),
       }),
-      tools: profile.toolSet.defaultSwitches,
+      tools: { ...ctx.executionSurface.switches, ...profile.toolSet.defaultSwitches },
       permission: childPermission,
       signal: runSignal,
       ...(createdWorktree

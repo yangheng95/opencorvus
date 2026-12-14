@@ -884,7 +884,8 @@ describe("durable continuous goal contracts", () => {
           "user",
         )
 
-        const beforePrompt = continuousGoalSystem(session.id)
+        const visible = ["get_continuous_goal", "update_continuous_goal"]
+        const beforePrompt = continuousGoalSystem(session.id, visible)
         expect(beforePrompt).toHaveLength(1)
         const parsedBefore = JSON.parse(beforePrompt[0]!.split("\n")[1]!)
         expect(parsedBefore).toEqual({
@@ -911,7 +912,7 @@ describe("durable continuous goal contracts", () => {
           tokensUsed: 1_250,
           turnsAccepted: 1,
         })
-        expect(continuousGoalSystem(session.id)).toEqual(beforePrompt)
+        expect(continuousGoalSystem(session.id, visible)).toEqual(beforePrompt)
 
         const paused = updateContinuousGoal(
           owner,
@@ -925,6 +926,7 @@ describe("durable continuous goal contracts", () => {
           "user",
         )
         const afterPausePrompt = continuousGoalSystem(session.id)
+        expect(afterPausePrompt[0]!.split("\n")[2]).toBe("Paused. Keep this objective as background only. Wait for explicit user authorization to resume.")
         const parsedAfterPause = JSON.parse(afterPausePrompt[0]!.split("\n")[1]!)
         expect(parsedAfterPause).toMatchObject({
           id: paused.id,

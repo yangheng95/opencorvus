@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { AgentToolPool } from "../src/agent/tool-pool-contract"
-import { WORK_ARTIFACT_TOOL_IDS } from "../src/tool/tool-id-catalog"
+import { BROWSER_USE_TOOL_IDS, COMPUTER_USE_TOOL_IDS, WORK_ARTIFACT_TOOL_IDS } from "../src/tool/tool-id-catalog"
 import { permissionDescriptor } from "../src/permission/invocation"
 import { Instance } from "../src/project/instance"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
@@ -46,6 +46,11 @@ const conversationEffects = [
 
 const continuousGoalTools = ["create_continuous_goal", "get_continuous_goal", "update_continuous_goal"] as const
 
+const primaryTools = [
+  "delegate_agent", "skill_market", ...continuousGoalTools,
+  ...BROWSER_USE_TOOL_IDS, ...COMPUTER_USE_TOOL_IDS, ...conversationEffects,
+]
+
 describe("execution authority Tool surfaces", () => {
   test("binds the source and generated general Mission Skill to the ordered Mission Panel leaf contract", async () => {
     const generated = builtinMissionSkillSources.find((item) => item.name === "general")
@@ -79,19 +84,16 @@ describe("execution authority Tool surfaces", () => {
       taskBuild: AgentToolPool.runtimeTemplateAssignment("build"),
     }).toEqual({
       coding: {
-        global: ["delegate_agent", "skill_market", ...continuousGoalTools, ...conversationEffects],
+        global: primaryTools,
         private: [],
       },
       chat: {
-        global: ["delegate_agent", "skill_market", ...continuousGoalTools, ...conversationEffects, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS],
+        global: [...primaryTools, ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS],
         private: [],
       },
       work: {
         global: [
-          "delegate_agent",
-          "skill_market",
-          ...continuousGoalTools,
-          ...conversationEffects,
+          ...primaryTools,
           ...RIGHT_SIDEBAR_PANEL_LEAF_TOOL_IDS,
           ...WORK_ARTIFACT_TOOL_IDS,
         ],

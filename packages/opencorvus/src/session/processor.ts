@@ -157,7 +157,7 @@ export namespace SessionProcessor {
     }
   }
 
-  type CallRecord = { signature: string; at: number; stepKey?: string; resultKey?: string }
+  type CallRecord = { signature: string; at: number; stepKey?: string; resultKey?: string | null }
 
   /** Owned by one active loop, shared across its streamed processor steps. */
   export type ToolLoopState = {
@@ -194,15 +194,10 @@ export namespace SessionProcessor {
         const current = at(index)
         const earlier = at(index - period)
         if (current.signature !== earlier.signature) break
-        // The proposed call has no result yet. Only two observed, comparable
-        // completions can disprove a repeated cycle. Skips and errors still count.
-        if (
-          current.resultKey !== undefined &&
-          earlier.resultKey !== undefined &&
-          current.resultKey !== earlier.resultKey
-        ) {
-          break
-        }
+        // An explicitly incomparable observation ends this run. Pending calls
+        // still participate in same-batch duplicate detection.
+        if (current.resultKey === null || earlier.resultKey === null) break
+        if (current.resultKey !== undefined && earlier.resultKey !== undefined && current.resultKey !== earlier.resultKey) break
         matched += 1
       }
       const repeats = Math.floor((period + matched) / period)
@@ -318,11 +313,6 @@ export namespace SessionProcessor {
     return text ? `${text}\n\n${block}` : block
   }
 
-  function defaultComparisonOutput(result: ReturnType<typeof normalizeToolResult>): string {
-    const text = result.output ?? ""
-    return `len:${text.length}:${text.slice(0, 16_384)}`
-  }
-
   function failureComparisonKey(error: unknown): string {
     if (error instanceof Error) return `${error.name}:${error.message.slice(0, 4_096)}`
     if (typeof error === "string") return `value:${error.slice(0, 4_096)}`
@@ -414,7 +404,7 @@ export namespace SessionProcessor {
     const comparisonOutput = policy?.comparisonOutput
     const allowDefaultOutputDiff = comparisonOutput !== null
     const resolveAdvisoryIfUnchanged = () => {
-      if (!advisoryMessage) return undefined
+      if (!advisoryMessage || record.resultKey === null) return undefined
       const advanced =
         record.resultKey !== undefined &&
         previousCycleRecord?.resultKey !== undefined &&
@@ -428,9 +418,9 @@ export namespace SessionProcessor {
         record.at = Math.max(record.at, completedAt)
         if (typeof comparisonOutput === "function") {
           const text = comparisonOutput(result)
-          if (text !== undefined) record.resultKey = sha256Text("repeat-call-output", text)
+          record.resultKey = text === undefined ? null : sha256Text("repeat-call-output", text)
         } else if (allowDefaultOutputDiff) {
-          record.resultKey = sha256Text("repeat-call-output", defaultComparisonOutput(result))
+          record.resultKey = sha256Text("repeat-call-output", result.output)
         }
         return resolveAdvisoryIfUnchanged()
       },
@@ -1516,7 +1506,7 @@ export namespace SessionProcessor {
                   // The SDK stringifies input errors before tool-error. Preserve the
                   // preceding validation fact; dynamic alone also describes MCP execution.
                   const invalidToolCalls = new Set<string>()
-                  const observedRepeatedCallIDs = new Set<string>()
+                  const providerCalls = new Map<string, RepeatedToolCallDecision>()
                   type PreparedStepState = {
                     stepKey: string
                   }
@@ -1848,8 +1838,7 @@ export namespace SessionProcessor {
                             if (!speculated) {
                               stepSawNonSpeculativeCall = true
                             }
-                          } else if (!hasLocalExecutor && !observedRepeatedCallIDs.has(value.toolCallId)) {
-                            observedRepeatedCallIDs.add(value.toolCallId)
+                          } else if (!hasLocalExecutor && !providerCalls.has(value.toolCallId)) {
                             const doomLoop = evaluateRepeatedToolCall(
                               toolLoop,
                               value.toolName,
@@ -1859,6 +1848,7 @@ export namespace SessionProcessor {
                               streamInput.tools[value.toolName] as object | undefined,
                               streamInput.user?.id ?? input.assistantMessage.parentID,
                             )
+                            providerCalls.set(value.toolCallId, doomLoop)
                             if (doomLoop.action === "hard_break") {
                               log.warn("repeated identical tool call hard circuit breaker", {
                                 sessionID: input.sessionID,
@@ -1879,6 +1869,8 @@ export namespace SessionProcessor {
                           markToolExecutionStarted(run.attempt)
                           run.resume(toolPauseOwner(value.toolCallId))
                           const output = normalizeToolResult(value.output)
+                          const advisory = providerCalls.get(value.toolCallId)?.recordCompletion?.(output)
+                          if (advisory) output.output = withSystemReminder(output.output, advisory)
                           const control = await completeToolPart(
                             {
                               toolCallId: value.toolCallId,
@@ -1908,6 +1900,7 @@ export namespace SessionProcessor {
                           const classification = invalidToolCalls.delete(value.toolCallId)
                             ? "tool-input-invalid"
                             : "tool-execution"
+                          providerCalls.get(value.toolCallId)?.recordFailure?.(value.error)
                           const toolErrorAccepted = await persistToolCallError({
                             toolCallId: value.toolCallId,
                             toolName: value.toolName,

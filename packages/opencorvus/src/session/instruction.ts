@@ -211,10 +211,8 @@ export namespace InstructionPrompt {
         ? Instance.project.worktree
         : Instance.worktree
       for (const dir of ancestorDirectoriesRootToLeaf(Instance.directory, workspaceBoundary)) {
-        const matches = await findInstructionFilesInDir(dir)
-        for (const p of matches) {
-          addPath(p)
-        }
+        const selected = await find(dir)
+        if (selected) addPath(selected)
       }
     }
 
@@ -413,7 +411,7 @@ export namespace InstructionPrompt {
       for (const part of msg.parts) {
         if (part.type === "tool" && part.tool === "read" && part.state.status === "completed") {
           const loaded = part.state.metadata?.loaded
-          if (!loaded || !Array.isArray(loaded)) continue
+          if (!Array.isArray(loaded) || typeof part.state.metadata?.instructionStart !== "number") continue
           for (const p of loaded) {
             if (typeof p === "string") paths.add(p)
           }
@@ -455,26 +453,25 @@ export namespace InstructionPrompt {
     return pending
   }
 
-  export async function resolve(messages: Message.WithParts[], filepath: string, messageID: string) {
-    const target = path.resolve(filepath)
-    const targetKey = Filesystem.normalizeForCompare(target)
+  export async function resolve(messages: Message.WithParts[], files: string | readonly string[], messageID: string) {
     const root = path.resolve(Instance.directory)
     const rootKey = Filesystem.normalizeForCompare(root)
-
-    // Collect nested subdirectories strictly inside `root` from shallowest to
-    // deepest so subdirectory instructions apply in canonical outer -> inner order.
-    // Short-circuit before any disk scan when reading root-level or outside-root files.
-    const candidateDirs: string[] = []
-    let current = path.dirname(target)
-    while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {
-      candidateDirs.push(current)
-      const parent = path.dirname(current)
-      if (parent === current) break
-      current = parent
+    const candidateDirs = new Set<string>()
+    const targets = new Set<string>()
+    for (const file of typeof files === "string" ? [files] : files) {
+      const target = path.resolve(file)
+      targets.add(Filesystem.normalizeForCompare(target))
+      const dirs: string[] = []
+      let current = path.dirname(target)
+      while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {
+        dirs.push(current)
+        const parent = path.dirname(current)
+        if (parent === current) break
+        current = parent
+      }
+      for (const dir of dirs.reverse()) candidateDirs.add(dir)
     }
-    if (candidateDirs.length === 0) return []
-    candidateDirs.reverse()
-
+    if (candidateDirs.size === 0) return []
     const system = await systemPathKeysForMessage(messageID)
     const already = new Set(Array.from(loaded(messages), (p) => Filesystem.normalizeForCompare(p)))
     const results: { filepath: string; content: string }[] = []
@@ -483,16 +480,21 @@ export namespace InstructionPrompt {
       const found = await find(dir)
       if (!found) continue
       const foundKey = Filesystem.normalizeForCompare(found)
-      if (foundKey === targetKey || system.has(foundKey) || already.has(foundKey) || isClaimed(messageID, found)) {
+      if (targets.has(foundKey) || system.has(foundKey) || already.has(foundKey) || isClaimed(messageID, found)) {
         continue
       }
-      claim(messageID, found)
       const content = await renderInstructionFile(found)
       if (content) {
         results.push({ filepath: found, content })
       }
     }
 
-    return results
+    // Claim together only after every render succeeded. A failed batch must
+    // not prevent another read from delivering its rules in the same step.
+    return results.filter(({ filepath }) => {
+      if (isClaimed(messageID, filepath)) return false
+      claim(messageID, filepath)
+      return true
+    })
   }
 }

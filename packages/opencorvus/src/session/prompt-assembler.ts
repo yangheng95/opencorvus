@@ -88,7 +88,7 @@ export async function composeSystemPrompt(input: ComposeSystemPromptInput): Prom
   // Project memory may cover several sessions. Its model owner supplies accounting and configuration only.
   const executionSessionID = input.agentID === "memory" ? undefined : input.sessionID
   const sideChatBlocks = await sideChatSystem(executionSessionID)
-  const continuousGoalBlocks = continuousGoalSystem(executionSessionID)
+  const continuousGoalBlocks = continuousGoalSystem(executionSessionID, input.capabilitySurface?.permanentToolIDs)
 
   const composedStable = [
     // use agent prompt otherwise provider prompt, unless caller supplied

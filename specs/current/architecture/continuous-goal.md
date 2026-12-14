@@ -8,7 +8,11 @@ The single implementation is src/continuous-goal. Native Chat and Mission tools 
 the projected Task scheduler expose create_continuous_goal, get_continuous_goal and
 update_continuous_goal directly. Creation, pause, resume and budget changes require
 explicit user intent. Workers inherit context and usage scope, and report evidence
-to that owner; they cannot change the parent goal.
+to that owner. Only the owner can change the goal. The system prompt names controls
+from the role's effective routine tools. Minimal profiles can carry objective and
+status without advertising unavailable actions. Only active goals direct work.
+Paused, blocked and budget-limited goals supply their status and the conditions
+for continuing. Completed goals leave the execution context.
 
 GET/POST/PATCH /continuous-goal/:kind/:ownerID uses the same project-scoped store.
 kind is chat, task or mission. ownerID is a Task ID for task and the canonical Session

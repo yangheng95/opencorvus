@@ -2,7 +2,6 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { isDeepStrictEqual } from "node:util"
 import { Worker } from "node:worker_threads"
 import z from "zod"
-import { harnessGrantedRefs } from "@/capability/harness-projection"
 import { CapabilityRules } from "@/capability/rules"
 import type { Message } from "@/session/message"
 import { PermissionAuthority } from "@/permission/authority"
@@ -40,7 +39,6 @@ import { safeStringify } from "@/util/log-safety"
 import {
   MAX_RPC_CALLS,
   PTC_MUTATION_ONLY_TOOL_NAMES,
-  PTC_TOOL_NAMES,
   type PtcToolDescriptor,
   type PtcToolName,
   type RpcResponse,
@@ -168,40 +166,21 @@ const RunScriptParams = z.object({
   description: z.string().min(1).max(200).optional().describe("Short script summary"),
 })
 
-function isToolPermittedOnExecutionSurface(toolName: string, ctx: Tool.Context): boolean {
-  if (CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
-    return false
-  }
-  if (ctx.executionSurface.toolIDs.includes(toolName)) {
-    return true
-  }
-  if (ctx.executionSurface.harness_projection) {
-    return harnessGrantedRefs(ctx.executionSurface.harness_projection, "execute").some(
-      (ref) => (ref.kind === "tool" || ref.kind === "mcp_tool") && ref.local_ref === toolName,
-    )
-  }
-  return false
-}
-
 export function resolveAvailablePtcTools(
   ctx: Tool.Context,
   options?: { allowMutations?: boolean },
 ): PtcToolDescriptor[] {
   const allowMutations = options?.allowMutations === true
   const descriptors: PtcToolDescriptor[] = []
-  const seen = new Set<string>()
-  for (const name of PTC_TOOL_NAMES) {
-    if (!allowMutations && PTC_MUTATION_ONLY_SET.has(name)) continue
-    if (!isToolPermittedOnExecutionSurface(name, ctx)) continue
-    seen.add(name)
-    descriptors.push({ name, source: "builtin" })
-  }
-  for (const [name, bridged] of readOnlySurfaceToolsOf(ctx.executionSurface)) {
-    if (seen.has(name)) continue
+  const dynamic = readOnlySurfaceToolsOf(ctx.executionSurface)
+  for (const name of ctx.executionSurface.toolIDs) {
     if (CapabilityRules.evaluate(name, "*", ctx.executionSurface.permission).action === "deny") continue
-    if (!ctx.executionSurface.toolIDs.includes(name) && bridged.source !== "extension") continue
-    seen.add(name)
-    descriptors.push({ name, source: bridged.source })
+    if (Object.hasOwn(PTC_ALLOWED_TOOLS, name)) {
+      if (allowMutations || !PTC_MUTATION_ONLY_SET.has(name)) descriptors.push({ name, source: "builtin" })
+    } else {
+      const bridged = dynamic.get(name)
+      if (bridged) descriptors.push({ name, source: bridged.source })
+    }
   }
   return descriptors
 }
@@ -217,23 +196,18 @@ interface BridgedInvocationOutcome {
 type InitializedPtcTool = Awaited<ReturnType<Tool.Info["init"]>>
 
 async function invokeBridgedTool(
-  toolName: string,
+  descriptor: PtcToolDescriptor,
   rawArgs: unknown,
   ctx: Tool.Context,
   rpcIndex: number,
   options?: { allowMutations?: boolean; initializedTools?: Map<PtcToolName, Promise<InitializedPtcTool>> },
 ): Promise<BridgedInvocationOutcome> {
   const allowMutations = options?.allowMutations === true
-  if (CapabilityRules.evaluate(toolName, "*", ctx.executionSurface.permission).action === "deny") {
-    throw new Error(`Tool '${toolName}' is denied by the current execution surface`)
-  }
+  const toolName = descriptor.name
   const bridgedCallID = `${ctx.callID ?? "ptc"}:ptc:${rpcIndex}`
 
-  const dynamicReadOnly = readOnlySurfaceToolsOf(ctx.executionSurface).get(toolName)
-  if (dynamicReadOnly) {
-    if (!ctx.executionSurface.toolIDs.includes(toolName) && dynamicReadOnly.source !== "extension") {
-      throw new Error(`Tool '${toolName}' is not active on the current execution surface`)
-    }
+  if (descriptor.source !== "builtin") {
+    const dynamicReadOnly = readOnlySurfaceToolsOf(ctx.executionSurface).get(toolName)!
     const result = await dynamicReadOnly.invoke(rawArgs, bridgedCallID, ctx.abort)
     return {
       title: result.title,
@@ -247,7 +221,7 @@ async function invokeBridgedTool(
   if (!Object.hasOwn(PTC_ALLOWED_TOOLS, toolName)) {
     throw new Error(`Tool '${toolName}' is not permitted inside run_script`)
   }
-  const builtinName = toolName as PtcToolName
+  const builtinName = toolName as keyof typeof PTC_ALLOWED_TOOLS
   const isReadOnlyPtcAction = (candidateArgs: unknown) =>
     isWorkspaceReadOnlyBuiltin(builtinName, candidateArgs) &&
     (builtinName !== "todo" || (candidateArgs as { action?: unknown })?.action === "read")
@@ -257,9 +231,6 @@ async function invokeBridgedTool(
         `Tool '${builtinName}' only permits read-only observation actions inside run_script unless allow_mutations: true is passed`,
       )
     }
-  }
-  if (!isToolPermittedOnExecutionSurface(toolName, ctx)) {
-    throw new Error(`Tool '${toolName}' is not available on the current execution surface`)
   }
   const toolInfo = PTC_ALLOWED_TOOLS[builtinName]
   const cache = options?.initializedTools
@@ -343,6 +314,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const timeoutMs = Math.min(params.timeout_ms ?? DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)
     const allowMutations = params.allow_mutations === true
     const availableTools = resolveAvailablePtcTools(ctx, { allowMutations })
+    const bindings = new Map(availableTools.map((descriptor) => [descriptor.name, descriptor]))
     const initializedTools = new Map<PtcToolName, Promise<InitializedPtcTool>>()
     const logs = createBoundedLogBuffer()
     const stderrLogs = createBoundedLogBuffer()
@@ -426,13 +398,15 @@ export const RunScriptTool = Tool.define("run_script", {
           }
           try {
             if (rpcIndex > MAX_RPC_CALLS) throw new Error(`PTC exceeded max tool RPC calls (${MAX_RPC_CALLS})`)
+            const binding = bindings.get(message.tool)
+            if (!binding) throw new Error(`Tool '${message.tool}' is denied by the current execution surface`)
             const args: unknown = JSON.parse(message.argsJson)
             const serializeMutation =
               allowMutations &&
               (!isWorkspaceReadOnlyBuiltin(message.tool, args) ||
                 (message.tool === "todo" && (args as { action?: unknown })?.action !== "read"))
             const runBridged = () =>
-              invokeBridgedTool(message.tool, args, rpcCtx, rpcIndex, { allowMutations, initializedTools })
+              invokeBridgedTool(binding, args, rpcCtx, rpcIndex, { allowMutations, initializedTools })
             const result = serializeMutation
               ? await (() => {
                   const next = mutationRpcQueue.then(runBridged, runBridged)

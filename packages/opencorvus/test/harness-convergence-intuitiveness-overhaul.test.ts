@@ -34,6 +34,8 @@ import { SessionProcessor } from "@/session/processor"
 import { assembleRequestSystemPrompt } from "@/session/prompt-assembler"
 import { SystemPrompt } from "@/session/system"
 import { BashTool } from "@/tool/bash"
+import { ReadTool } from "@/tool/read"
+import { InstructionPrompt } from "@/session/instruction"
 import {
   bindToolSelfCommittedCompletion,
   TOOL_SELF_COMMITTED_METADATA_KEY,
@@ -255,6 +257,69 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
       },
     })
   }, 60_000)
+
+  test("read delivers scoped rules once with snapshots and retains full instruction segments on projection replay", async () => {
+    await using project = await memoryProject("instruction-boundary")
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const session = await Session.create({ kind: "assistant", title: "Scoped instructions" })
+      const sessionID = session.id
+      const reader = await ReadTool.init()
+      const model = makeModel({ limit: { context: 10_000, input: 8_000, output: 1000 } })
+      const messages: Message.WithParts[] = []
+      const userTurn = (text: string) => {
+        const id = Identifier.ascending("message")
+        messages.push({
+          info: Message.User.parse({ id, sessionID, role: "user", author: "user", agent: "coding",
+            model: { providerID: model.providerID, modelID: model.id }, time: { created: Date.now() } }),
+          parts: [{ id: Identifier.ascending("part"), type: "text", sessionID, messageID: id, text }],
+        })
+        return id
+      }
+      const rule = "First rule\n" + "Verify amounts 严格🦅\n".repeat(120) + "Final rule"
+      for (const mode of ["file", "batch", "attachment"] as const) {
+        const parentID = userTurn("Inspect " + mode)
+        const dir = path.join(project.path, mode)
+        await fs.mkdir(dir)
+        const filePath = path.join(dir, "source.ts")
+        await fs.writeFile(path.join(dir, "AGENTS.md"), rule)
+        await fs.writeFile(filePath, "export const value = 1\n".repeat(600))
+        const messageID = Identifier.ascending("message")
+        const callID = Identifier.ascending("call")
+        const input = mode === "batch" ? { files: [filePath] } : { filePath, asAttachment: mode === "attachment" }
+        const result = await reader.execute(input, {
+          sessionID, messageID, callID, messages, metadata() {}, agent: "coding", abort: new AbortController().signal,
+          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID, directory: project.path },
+          executionSurface: Tool.executionSurface(["read"], []),
+        })
+        expect(result.output).toContain(rule)
+        const now = Date.now()
+        messages.push({
+          info: Message.Assistant.parse({
+            id: messageID, sessionID, parentID, role: "assistant", author: "coding",
+            agent: "coding", modelID: model.id, providerID: model.providerID, path: { cwd: project.path, root: project.path },
+            cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: now, completed: now }, finish: "stop",
+          }),
+          parts: [{ id: Identifier.ascending("part"), type: "tool", messageID, sessionID, callID, tool: "read",
+            state: { status: "completed", title: result.title, input, metadata: result.metadata, output: result.output,
+              time: { start: now, end: now } } }],
+        })
+      }
+      userTurn("Summarize the observations")
+      const reduced = SessionObservationMicroCompactor.applyToMessages({
+        sessionID, messages, model, config: await Config.get(), systemTokens: 1500,
+      })
+      expect(reduced.newlyMaskedCount).toBe(2)
+      const replay = SessionObservationMicroCompactor.projectLatchedReceipts(sessionID, messages)
+      expect(InstructionPrompt.loaded(replay).size).toBe(3)
+      const { toolResults } = await Message.toModelProjection(replay, model)
+      expect(toolResults.size).toBe(3)
+      for (const { result } of toolResults.values()) {
+        if (result.output.type !== "text") throw new Error("Expected a text observation")
+        expect(result.output.value).toContain(rule)
+      }
+    } })
+  }, 30_000)
 
   test("Pillar 2: SessionObservationMicroCompactor defers durable commit until commit() is called and remains idempotent", async () => {
     await using project = await memoryProject("pillar2-micro-compaction-defer")

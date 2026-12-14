@@ -73,7 +73,7 @@ export type ToolRepeatCallPolicy = Readonly<{
   /** Observable progress of the resource, independent of elapsed time. */
   progressKey?: string
   /**
-   * Select complete, meaningful output for comparison without presentation metadata.
+   * Select observed progress for comparison. Returning undefined means progress is unknown and resets the run.
    * Omit to use the runtime's default normalized output fingerprint; pass `null` to
    * explicitly disable raw-output diffing (e.g. when `progressKey` tracks state and
    * rendered output contains volatile wall-clock durations).

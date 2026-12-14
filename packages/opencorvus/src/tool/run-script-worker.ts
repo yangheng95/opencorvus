@@ -9,7 +9,6 @@ import {
 import { transform as transformTypeScript } from "sucrase"
 import { parentPort, workerData } from "node:worker_threads"
 import {
-  PTC_TOOL_NAMES,
   type PtcToolDescriptor,
   type RpcResponse,
   type ScriptInput,
@@ -493,10 +492,7 @@ async function executeSandbox(input: ScriptInput): Promise<SandboxOutcome> {
         pendingHostRpcs.add(rpcPromise)
       })
 
-      const resolvedDescriptors: readonly PtcToolDescriptor[] =
-        input.availableTools ??
-        PTC_TOOL_NAMES.map((name) => ({ name, source: "builtin" as const }))
-      const bootstrapEval = vm.evalCode(buildSandboxBootstrapJs(resolvedDescriptors), "sandbox-bootstrap.js")
+      const bootstrapEval = vm.evalCode(buildSandboxBootstrapJs(input.availableTools), "sandbox-bootstrap.js")
       if (bootstrapEval.error) {
         hostBridge.dispose()
         handleVmError(bootstrapEval.error)
