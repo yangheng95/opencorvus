@@ -318,42 +318,25 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
           }
           if (system.includes("# Base Developer")) {
             const step = developerStep++
-            if (step === 0) {
-              const publication = published("developer", "committed-before-disconnect")
-              const reader = publication.stream.getReader()
+            if (step === 0) return published("developer", "committed-before-disconnect")
+            if (step === 1) {
+              // The harness executes writes only after the model stream closes.
+              // Interrupt the first request carrying the committed Tool receipt.
+              const receipts = options.prompt.flatMap(message => message.role === "tool"
+                ? message.content.filter(part => part.type === "tool-result" && part.toolName === "artifact_publish")
+                : [])
+              expect(receipts).toHaveLength(1)
+              const committed = Database.use(db => db.select({ label: EngineArtifactTable.label })
+                .from(EngineArtifactTable).where(eq(EngineArtifactTable.task_id, taskID)).all())
+              expect(committed.filter(row => row.label === "developer-committed-before-disconnect")).toHaveLength(1)
               return {
                 stream: new ReadableStream({
-                  async start(controller) {
-                    try {
-                      while (true) {
-                        const next = await reader.read()
-                        if (next.done) break
-                        // SDK 7 admits Tool execution at model-call-end. Publish
-                        // that event before waiting for the real side effect.
-                        controller.enqueue(next.value)
-                      }
-                      const until = Date.now() + 15_000
-                      let committed = false
-                      while (Date.now() < until) {
-                        const rows = Database.use((db) =>
-                          db.select().from(EngineArtifactTable).where(eq(EngineArtifactTable.task_id, taskID)).all(),
-                        )
-                        if (rows.some((r) => r.label === "developer-committed-before-disconnect")) {
-                          committed = true
-                          break
-                        }
-                        await Bun.sleep(10)
-                      }
-                      if (!committed) throw new Error("Recovery fixture did not reach its durable publication boundary")
-                      controller.error(new Error("socket connection was closed unexpectedly"))
-                    } catch (e) {
-                      controller.error(e)
-                    }
-                  },
+                  start(controller) { controller.enqueue({ type: "stream-start", warnings: [] }) },
+                  pull(controller) { controller.error(new Error("socket connection was closed unexpectedly")) },
                 }),
               }
             }
-            if (step === 1) return published("developer", "recovered-final-delivery")
+            if (step === 2) return published("developer", "recovered-final-delivery")
             return answer("The prior committed operation was preserved and final delivery is ready.")
           }
           if (system.includes("# Base Tester")) {
@@ -680,9 +663,9 @@ test("a Mission recovers a committed side effect, corrects a stale continuation 
         expect({ taskID, calls, failures, rootStep, developerStep, testerStep }).toMatchObject({
           taskID: expect.any(String),
           failures: [],
-          // The committed disconnect now has one in-turn streaming recovery
-          // before the explicit Task repair and stale-continuation scenarios.
-          developerStep: 5,
+          // Initial publication, interrupted receipt, recovered publication,
+          // final answer, explicit repair and corrected continuation.
+          developerStep: 6,
           testerStep: 2,
         })
         expect(requireTask(taskID).activity_status).toBe("inactive")
