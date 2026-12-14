@@ -20,6 +20,17 @@ function facts(overrides: Partial<TaskRootIngressFacts> = {}): TaskRootIngressFa
 }
 
 describe("Task-root fact reducer", () => {
+  test("same-time activations select the database's binary ID winner in either observation order", () => {
+    const base = { targetID: "ing_1", timeActivated: 20, expiresAt: 100 }
+    const earlier = { ...base, id: "act_Z", ownerOccurrenceID: "first" }
+    const winner = { ...base, id: "act_a", ownerOccurrenceID: "second" }
+    for (const leases of [[earlier, winner], [winner, earlier]]) {
+      expect(reduceTaskRootIngressFacts(facts({ leases }), 21)).toEqual({
+        state: "leased", activationID: "act_a", ownerOccurrenceID: "second", expiresAt: 100,
+      })
+    }
+  })
+
   test("settles a prose-only reply under its original ingress", () => {
     const input = facts({
       leases: [{ id: "act_1", targetID: "ing_1", ownerOccurrenceID: "occ_1", timeActivated: 20, expiresAt: 100 }],

@@ -1,4 +1,5 @@
 import { Identifier } from "@/id/id"
+import { isLaterLease } from "./control-lease-order"
 import { Log } from "@/util/log"
 import { Database, and, desc, eq, gt, sql } from "@/storage/db"
 import {
@@ -122,6 +123,13 @@ export function acquireControlLeaseInTransaction(
   }
   const leaseID = input.leaseID === undefined ? Identifier.ascending("call") : input.leaseID.trim()
   if (!leaseID) throw new Error("Control lease identity must be non-empty")
+  // Releasing or explicitly superseding a lease changes eligibility, not
+  // the ordering used by every current-owner read and admission trigger.
+  if (current && !isLaterLease(input.now, leaseID, current.time_activated, current.id)) {
+    throw new ControlLeaseFenceLostError(
+      `Stale lease claim ${input.target}/${input.targetID}/${leaseID} would sort behind ${current.id}`,
+    )
+  }
   const lease = {
     id: leaseID,
     target: input.target,

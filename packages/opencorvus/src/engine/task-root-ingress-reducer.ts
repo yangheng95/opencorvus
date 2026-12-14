@@ -1,3 +1,5 @@
+import { isLaterLease } from "./control-lease-order"
+
 type TaskRootIngressPolicyFact = {
   id: string
   semanticTurnLimit: number
@@ -154,9 +156,12 @@ export function taskRootIngressReleasesHeadOfLine(projection: TaskRootIngressPro
 }
 
 export function latestTaskRootIngressLease(facts: TaskRootIngressFacts): ActivationLeaseFact | undefined {
-  return facts.leases
-    .filter((lease) => lease.targetID === facts.ingress.id)
-    .toSorted((left, right) => right.timeActivated - left.timeActivated || right.id.localeCompare(left.id))[0]
+  let latest: ActivationLeaseFact | undefined
+  for (const lease of facts.leases) {
+    if (lease.targetID !== facts.ingress.id) continue
+    if (!latest || isLaterLease(lease.timeActivated, lease.id, latest.timeActivated, latest.id)) latest = lease
+  }
+  return latest
 }
 
 function activityOutcomeByRequest(facts: TaskRootIngressFacts): Map<string, readonly ActivityOutcomeFact[]> {

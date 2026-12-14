@@ -3,6 +3,7 @@ import {
   acquireControlLease,
   acquireControlLeaseInTransaction,
   assertControlLeaseInTransaction,
+  ControlLeaseFenceLostError,
   currentControlLeaseInTransaction,
   releaseControlLease,
   releaseControlLeaseInTransaction,
@@ -116,6 +117,53 @@ describe("control lease settlement", () => {
         expect(next.lease.owner_occurrence_id).toBe("owner-two")
       },
     })
+  })
+
+  test("a same-time contender observes the durable winner and can retry its exact identity later", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      const targetID = Identifier.ascending("call")
+      const now = 3_500_000
+      const base = { target: "effect" as const, targetID, now, leaseMilliseconds: 1_000 }
+      const first = acquireControlLease({ ...base, ownerOccurrenceID: "original", leaseID: "lease_Z" })
+      expect(releaseControlLease({ target: "effect", targetID, leaseID: first.lease.id,
+        ownerOccurrenceID: "original", now })).toBe(true)
+      const next = { ...base, ownerOccurrenceID: "next", leaseID: "lease_A" }
+      expect(() => acquireControlLease(next)).toThrow(ControlLeaseFenceLostError)
+      expect(Database.use(db => currentControlLeaseInTransaction(db, base.target, targetID))).toMatchObject({
+        id: first.lease.id, owner_occurrence_id: "original", expires_at: now,
+      })
+      const admitted = acquireControlLease({ ...next, now: now + 1 })
+      expect(admitted).toMatchObject({ acquired: true, lease: { id: "lease_A", time_activated: now + 1 } })
+      expect(acquireControlLease({ ...base, ownerOccurrenceID: "rival", now: now + 2 }))
+        .toEqual({ acquired: false, lease: admitted.lease })
+      expect(Database.use(db => assertControlLeaseInTransaction(db, {
+        target: "effect", targetID, leaseID: next.leaseID, ownerOccurrenceID: "next", now: now + 2,
+      }))).toEqual(admitted.lease)
+    } })
+  })
+
+  test("explicit replacement advances the same durable order across a clock regression and restart", async () => {
+    await using project = await memoryProject()
+    const targetID = Identifier.ascending("call")
+    const now = 3_600_000
+    const base = { target: "task_root_ingress" as const, targetID, now, leaseMilliseconds: 10_000 }
+    const winner = await Instance.provide({ directory: project.path, fn: async () => {
+      const first = acquireControlLease({ ...base, leaseID: "act_Z", ownerOccurrenceID: "first" })
+      const next = { ...base, leaseID: "act_a", ownerOccurrenceID: "second", supersedeLeaseID: first.lease.id }
+      expect(() => acquireControlLease({ ...next, now: now - 1 })).toThrow(ControlLeaseFenceLostError)
+      const acquired = acquireControlLease(next)
+      expect(acquired).toMatchObject({ acquired: true, lease: { id: "act_a", owner_occurrence_id: "second" } })
+      return acquired.lease
+    } })
+    await Instance.disposeAll()
+    await Database.awaitEffectIdle(10_000)
+    Database.close()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      expect(Database.use(db => currentControlLeaseInTransaction(db, base.target, targetID))).toEqual(winner)
+      expect(() => acquireControlLease({ ...base, leaseID: "act_B", ownerOccurrenceID: "delayed", supersedeLeaseID: winner.id }))
+        .toThrow(ControlLeaseFenceLostError)
+    } })
   })
 
   test("the successor owns the current physical lease after a superseded holder's handback", async () => {

@@ -357,6 +357,8 @@ Live Task message streams preserve per-Task live sequences across idle settlemen
 
 Each row contains one activation identity, target identity, owner occurrence, activation time, and mutable live expiry. A successor inserts a new row only when no latest valid lease exists. Acquisition and every renewal also append one immutable `engine_control_activation_lease_grant(lease_id, ordinal, expires_at, time_created)` row before the transaction commits; release shortens only the live expiry and never rewrites the grant history. A durable business attempt freezes the exact retained lease, grant ordinal, and admission-time expiry. Live admission chooses the current lease by `(time_activated DESC, id DESC)` and the latest grant ordinal in the same writer transaction. A grant appended after an attempt remains valid historical renewal rather than reinterpreting the original admission.
 
+Every successful claim must sort after the current row for that target, even after release or explicit supersession. At equal activation times, the database and Task projection compare identifiers in binary order. Contention with another live owner returns the current lease. An otherwise eligible claim that cannot advance this order raises `ControlLeaseFenceLostError` and can retry at a later activation time. Only successful claims append a lease and its first grant.
+
 Before an external effect or resolution append, the worker rereads the exact lease, epoch, deadline, and unresolved facts. Lease validity never proves business completion. Process-local owner maps and runtime settlement registries are performance and shutdown primitives only.
 
 ## Tool and Provider effects
