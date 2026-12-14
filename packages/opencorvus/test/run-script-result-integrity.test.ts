@@ -11,6 +11,7 @@ import { AttachmentStore } from "@/storage/attachment-store"
 import { createHarnessGrantSet, bindHarnessProjection } from "@/capability/harness-projection"
 import { createToolExecutionSurface, visibleExecutionToolIDs } from "@/tool/execution-surface"
 import { platformToolRef } from "./fixture/capability-occurrence"
+import { ReadTool } from "@/tool/read"
 import { RunScriptTool } from "@/tool/run-script"
 import { TodoTool } from "@/tool/todo"
 import { Tool } from "@/tool/tool"
@@ -103,6 +104,49 @@ test("script tools consume the active provider's root union arguments before cla
     await expect(tool.execute({
       code: `return tools.memory({operation:{action:"delete",fileId:"mem_readonly_probe"}})`,
     }, scope)).rejects.toThrow("only permits read-only observation actions inside run_script")
+  })
+}, 30_000)
+
+test("script completion delivers scoped rules in host call order after saving the script's original result", async () => {
+  await inProject(async (tool, ctx) => {
+    const paths = []
+    for (const dir of ["west", "east"]) {
+      const folder = path.join(Instance.directory, dir)
+      await fs.mkdir(folder)
+      const rule = path.join(folder, "AGENTS.md")
+      await fs.writeFile(rule, `Rule for ${dir}`)
+      await fs.writeFile(path.join(folder, "a.txt"), "sample")
+      paths.push(rule)
+    }
+    const result = await tool.execute({
+      code: `const [page] = await Promise.all([
+        tools.read({filePath:"west/a.txt"}),
+        tools.read({files:["east/AGENTS.md","east/a.txt","west/a.txt"]})
+      ])
+      return page.output.repeat(600)`,
+    }, ctx)
+    const metadata = result.metadata as Record<string, unknown>
+    expect(metadata).toMatchObject({ loaded: paths, rpcCalls: 2, truncated: true })
+    const rules = result.output.slice(Number(metadata.instructionStart))
+    expect(rules.match(/Rule for \w+/g)).toEqual(["Rule for west", "Rule for east"])
+    // A later ordinary read has the same page the script actually consumed.
+    const page = await (await ReadTool.init()).execute({ filePath: "west/a.txt" }, ctx)
+    expect(await fs.readFile(String(metadata.outputPath), "utf8")).toBe("Result:\n" + page.output.repeat(600))
+  })
+}, 30_000)
+
+test("a failed script leaves scoped instructions available for a same-message retry", async () => {
+  await inProject(async (tool, ctx) => {
+    const dir = path.join(Instance.directory, "nested")
+    await fs.mkdir(dir)
+    const rule = path.join(dir, "AGENTS.md")
+    await fs.writeFile(rule, "Check currency units")
+    await fs.writeFile(path.join(dir, "sheet.txt"), "USD")
+    const read = 'await tools.read({filePath:"nested/sheet.txt"})'
+    await expect(tool.execute({ code: read + '; throw new Error("retry")' }, ctx)).rejects.toThrow("Error: retry")
+    const retry = await tool.execute({ code: read + "; return 42" }, { ...ctx, callID: Identifier.ascending("call") })
+    expect(retry.metadata).toMatchObject({ loaded: [rule], instructionStart: "Result:\n42".length })
+    expect(retry.output).toContain("Check currency units")
   })
 }, 30_000)
 

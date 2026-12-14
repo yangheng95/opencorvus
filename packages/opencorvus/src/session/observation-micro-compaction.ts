@@ -8,6 +8,7 @@ import { Log } from "@/util/log"
 import { Token } from "@/util/token"
 import { ContextBudget } from "./context-budget"
 import { SessionEventLog, type SessionEventRecord } from "./event-log"
+import { InstructionPrompt } from "./instruction"
 import type { Message } from "./message"
 import { RequestBudget } from "./request-budget"
 import { ToolContextPruning } from "./tool-context-pruning"
@@ -359,7 +360,7 @@ export namespace SessionObservationMicroCompactor {
           // Keep the producer's entire instruction segment. The receipt's
           // normal policy is sufficient to replay the same split after restart.
           const start = part.state.metadata?.instructionStart
-          const suffix = part.tool === "read" && typeof start === "number"
+          const suffix = InstructionPrompt.carriesFileInstructions(part.tool) && typeof start === "number"
             ? ToolContextPruning.countCodePoints(part.state.output.slice(start))
             : 0
           const observationPolicy = suffix

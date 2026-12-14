@@ -149,6 +149,7 @@ function isScriptObservation(name: string, args: unknown) {
 interface BridgedInvocationOutcome {
   title: string
   output: string
+  observedFiles?: string[]
   metadata: Record<string, unknown>
   attachments?: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[]
   sources?: Message.SourcePayload[]
@@ -251,7 +252,7 @@ export const RunScriptTool = Tool.define("run_script", {
     const stderrLogs = createBoundedLogBuffer()
     const pendingHostRpcs = new Set<Promise<void>>()
     let mutationRpcQueue: Promise<void> = Promise.resolve()
-    const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources">[] = []
+    const evidence: Pick<BridgedInvocationOutcome, "attachments" | "sources" | "observedFiles">[] = []
     const restoreCallerContext = AsyncLocalStorage.snapshot()
     const scriptAbortController = new AbortController()
     const rpcAbortSignal = AbortSignal.any([ctx.abort, scriptAbortController.signal])
@@ -352,7 +353,10 @@ export const RunScriptTool = Tool.define("run_script", {
             // supplies no model media. Keep the whole producing call in order.
             const snapshot = message.tool === "read" &&
               (metadata.readType === "binary" || (Array.isArray(metadata.snapshots) && metadata.snapshots.length > 0))
-            if (attachments?.length || snapshot) evidence[rpcIndex - 1] = { attachments, sources }
+            const observedFiles = binding.source === "builtin" && message.tool === "read" ? result.observedFiles : undefined
+            if (attachments?.length || snapshot || observedFiles?.length) {
+              evidence[rpcIndex - 1] = { attachments, sources: attachments?.length || snapshot ? sources : undefined, observedFiles }
+            }
           } catch (error) {
             respond(false, error instanceof Error ? error.message : String(error))
           }
@@ -409,11 +413,13 @@ export const RunScriptTool = Tool.define("run_script", {
     if (sections.length === 0) {
       sections.push("(script completed with no output)")
     }
+    const observedFiles = evidence.flatMap((result) => result.observedFiles ?? [])
     const attachments = evidence.flatMap((result) => result.attachments ?? [])
     const sources = evidence.flatMap((result) => result.sources ?? [])
     return {
       title: params.description ?? `PTC script (${rpcCount} tool calls)`,
       output: sections.join("\n\n"),
+      ...(observedFiles.length ? { observedFiles } : {}),
       ...(attachments.length ? { attachments } : {}),
       ...(sources.length ? { sources } : {}),
       metadata: {

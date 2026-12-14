@@ -1,4 +1,5 @@
 import z from "zod"
+import { InstructionPrompt } from "../session/instruction"
 import type { Message } from "../session/message"
 import type { CapabilityRules } from "../capability/rules"
 import type { Config } from "../config/config"
@@ -67,6 +68,8 @@ export namespace Tool {
         title: string
         metadata: M
         output: string
+        /** Host-only paths from completed reads, consumed after the outer preview. */
+        observedFiles?: string[]
         attachments?: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[]
         sources?: Message.SourcePayload[]
         display?: Omit<Message.InteractiveArtifactPart, "id" | "sessionID" | "messageID" | "orderKey">[]
@@ -125,26 +128,30 @@ export namespace Tool {
           }
           // Producer-owned pages keep their own cursor. A script consumes the
           // actual payload, and its final result gets the model preview once.
-          if (result.metadata.truncated !== undefined) {
-            return result
-          }
           if (initCtx?.resultConsumer === "script") {
+            if (result.metadata.truncated !== undefined) return result
             return { ...result, metadata: { ...result.metadata, truncated: false } }
           }
-          const truncated = await Truncate.output(
-            result.output,
-            { sessionID: ctx.sessionID, executionAuthority: ctx.executionAuthority, direction: toolInfo.previewDirection },
-            ctx.executionSurface,
-          )
-          return {
-            ...result,
-            output: truncated.content,
-            metadata: {
-              ...result.metadata,
-              truncated: truncated.truncated,
-              ...(truncated.truncated && truncated.outputPath ? { outputPath: truncated.outputPath } : {}),
-            },
+          if (result.metadata.truncated === undefined) {
+            const preview = await Truncate.output(
+              result.output,
+              { sessionID: ctx.sessionID, executionAuthority: ctx.executionAuthority, direction: toolInfo.previewDirection },
+              ctx.executionSurface,
+            )
+            result = {
+              ...result,
+              output: preview.content,
+              metadata: {
+                ...result.metadata,
+                truncated: preview.truncated,
+                ...(preview.truncated && preview.outputPath ? { outputPath: preview.outputPath } : {}),
+              },
+            }
           }
+          if (!result.observedFiles || !InstructionPrompt.carriesFileInstructions(id)) return result
+          const { observedFiles, ...page } = result
+          const delivered = await InstructionPrompt.deliver(ctx, id, observedFiles, page.output)
+          return { ...page, output: delivered.output, metadata: { ...page.metadata, ...delivered.metadata } }
         }
         return {
           ...toolInfo,

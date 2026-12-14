@@ -3,6 +3,7 @@ import os from "os"
 import { readdir } from "fs/promises"
 import { Global } from "../global"
 import { Filesystem } from "../util/filesystem"
+import { redactInlinePayloads } from "../util/inline-base64"
 import { abortAfterAny } from "../util/abort"
 import { disposeHttpResponseBody, readHttpResponseBody } from "../util/http-response-body"
 import { proxiedFetchInit, resolveNetworkProxy } from "../util/network-proxy"
@@ -405,11 +406,31 @@ export namespace InstructionPrompt {
     return [...(await loadPromise)]
   }
 
+  export function carriesFileInstructions(tool: string) {
+    return tool === "read" || tool === "run_script"
+  }
+
+  export async function deliver(
+    ctx: { messages: Message.WithParts[]; messageID: string },
+    tool: string,
+    files: readonly string[],
+    page: string,
+  ) {
+    // A script can summarize even the instruction file itself.
+    const instructions = await resolve(ctx.messages, files, ctx.messageID, tool === "read")
+    if (!instructions.length) return { output: page, metadata: { loaded: [] as string[] } }
+    const rules = redactInlinePayloads(instructions.map((item) => item.content).join("\n\n"))
+    return {
+      output: page + "\n\n<system-reminder>\n" + rules + "\n</system-reminder>",
+      metadata: { loaded: instructions.map((item) => item.filepath), instructionStart: page.length },
+    }
+  }
+
   export function loaded(messages: Message.WithParts[]) {
     const paths = new Set<string>()
     for (const msg of messages) {
       for (const part of msg.parts) {
-        if (part.type === "tool" && part.tool === "read" && part.state.status === "completed") {
+        if (part.type === "tool" && carriesFileInstructions(part.tool) && part.state.status === "completed") {
           const loaded = part.state.metadata?.loaded
           if (!Array.isArray(loaded) || typeof part.state.metadata?.instructionStart !== "number") continue
           for (const p of loaded) {
@@ -453,14 +474,14 @@ export namespace InstructionPrompt {
     return pending
   }
 
-  export async function resolve(messages: Message.WithParts[], files: string | readonly string[], messageID: string) {
+  export async function resolve(messages: Message.WithParts[], files: string | readonly string[], messageID: string, showingFiles = true) {
     const root = path.resolve(Instance.directory)
     const rootKey = Filesystem.normalizeForCompare(root)
     const candidateDirs = new Set<string>()
     const targets = new Set<string>()
     for (const file of typeof files === "string" ? [files] : files) {
       const target = path.resolve(file)
-      targets.add(Filesystem.normalizeForCompare(target))
+      if (showingFiles) targets.add(Filesystem.normalizeForCompare(target))
       const dirs: string[] = []
       let current = path.dirname(target)
       while (Filesystem.contains(root, current) && Filesystem.normalizeForCompare(current) !== rootKey) {

@@ -35,6 +35,7 @@ import { assembleRequestSystemPrompt } from "@/session/prompt-assembler"
 import { SystemPrompt } from "@/session/system"
 import { BashTool } from "@/tool/bash"
 import { ReadTool } from "@/tool/read"
+import { RunScriptTool } from "@/tool/run-script"
 import { InstructionPrompt } from "@/session/instruction"
 import {
   bindToolSelfCommittedCompletion,
@@ -276,7 +277,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         return id
       }
       const rule = "First rule\n" + "Verify amounts 严格🦅\n".repeat(120) + "Final rule"
-      for (const mode of ["file", "batch", "attachment"] as const) {
+      for (const mode of ["file", "batch", "script", "attachment"] as const) {
         const parentID = userTurn("Inspect " + mode)
         const dir = path.join(project.path, mode)
         await fs.mkdir(dir)
@@ -285,12 +286,17 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
         await fs.writeFile(filePath, "export const value = 1\n".repeat(600))
         const messageID = Identifier.ascending("message")
         const callID = Identifier.ascending("call")
-        const input = mode === "batch" ? { files: [filePath] } : { filePath, asAttachment: mode === "attachment" }
-        const result = await reader.execute(input, {
+        const context: Tool.Context = {
           sessionID, messageID, callID, messages, metadata() {}, agent: "coding", abort: new AbortController().signal,
-          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID, directory: project.path },
-          executionSurface: Tool.executionSurface(["read"], []),
-        })
+          executionAuthority: { kind: "conversation", projectID: Instance.project.id, sessionID },
+          executionSurface: Tool.executionSurface(["read", "run_script"], []),
+        }
+        const input = mode === "script"
+          ? { code: 'await tools.read({filePath:"script/source.ts"}); return "summary ".repeat(2400)' }
+          : mode === "batch" ? { files: [filePath] } : { filePath, asAttachment: mode === "attachment" }
+        const result = "code" in input
+          ? await (await RunScriptTool.init()).execute(input, context)
+          : await reader.execute(input, context)
         expect(result.output).toContain(rule)
         const now = Date.now()
         messages.push({
@@ -300,7 +306,7 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
             cost: 0, tokens: { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
             time: { created: now, completed: now }, finish: "stop",
           }),
-          parts: [{ id: Identifier.ascending("part"), type: "tool", messageID, sessionID, callID, tool: "read",
+          parts: [{ id: Identifier.ascending("part"), type: "tool", messageID, sessionID, callID, tool: mode === "script" ? "run_script" : "read",
             state: { status: "completed", title: result.title, input, metadata: result.metadata, output: result.output,
               time: { start: now, end: now } } }],
         })
@@ -309,11 +315,11 @@ describe("Harness Convergence & Intuitiveness Overhaul (Pillars 1-6)", () => {
       const reduced = SessionObservationMicroCompactor.applyToMessages({
         sessionID, messages, model, config: await Config.get(), systemTokens: 1500,
       })
-      expect(reduced.newlyMaskedCount).toBe(2)
+      expect(reduced.newlyMaskedCount).toBe(3)
       const replay = SessionObservationMicroCompactor.projectLatchedReceipts(sessionID, messages)
-      expect(InstructionPrompt.loaded(replay).size).toBe(3)
+      expect(InstructionPrompt.loaded(replay).size).toBe(4)
       const { toolResults } = await Message.toModelProjection(replay, model)
-      expect(toolResults.size).toBe(3)
+      expect(toolResults.size).toBe(4)
       for (const { result } of toolResults.values()) {
         if (result.output.type !== "text") throw new Error("Expected a text observation")
         expect(result.output.value).toContain(rule)

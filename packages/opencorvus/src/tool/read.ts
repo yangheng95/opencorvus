@@ -10,7 +10,6 @@ import { File } from "../file"
 import DESCRIPTION from "./read.txt"
 import { Instance } from "../project/instance"
 import { assertExternalDirectory } from "./external-directory"
-import { InstructionPrompt } from "../session/instruction"
 import type { Message } from "../session/message"
 import { Filesystem } from "../util/filesystem"
 import { AttachmentStore } from "../storage/attachment-store"
@@ -253,17 +252,6 @@ async function readSnapshot(ctx: Tool.Context, input: {
   return { preview, output: `${preview}\n${JSON.stringify(facts, null, 2)}`, source, facts }
 }
 
-async function deliverRead(ctx: Tool.Context, files: string | readonly string[], body: string) {
-  const page = redactInlinePayloads(body)
-  const instructions = await InstructionPrompt.resolve(ctx.messages, files, ctx.messageID)
-  if (!instructions.length) return { output: page, metadata: { loaded: [] as string[] } }
-  const rules = redactInlinePayloads(instructions.map((item) => item.content).join("\n\n"))
-  return {
-    output: page + "\n\n<system-reminder>\n" + rules + "\n</system-reminder>",
-    metadata: { loaded: instructions.map((item) => item.filepath), instructionStart: page.length },
-  }
-}
-
 export const ReadTool = Tool.define("read", {
   description: READ_TOOL_DESCRIPTION,
   parameters: ReadToolParameters,
@@ -298,7 +286,6 @@ export const ReadTool = Tool.define("read", {
       const sections: string[] = []
       const revisions: string[] = []
       const previewParts: string[] = []
-      const observedFiles: string[] = []
       const sources: ReturnType<typeof fileSource>[] = []
       const snapshots: Array<{ index: number; source: AttachmentStore.Reference; profile?: string }> = []
       const attachments: Omit<Message.FilePart, "id" | "sessionID" | "messageID">[] = []
@@ -383,7 +370,6 @@ export const ReadTool = Tool.define("read", {
         const entryTitle = original
           ? (original.filename ?? AttachmentStore.displayFilename(original))
           : path.relative(Instance.worktree, filepath)
-        observedFiles.push(filepath)
         const snapshot = await readSnapshot(ctx, {
           files: fsAdapter, filepath, size: stat.size, original, column: entry.column,
         })
@@ -434,19 +420,18 @@ export const ReadTool = Tool.define("read", {
         )
       }
 
-      const { output, metadata } = await deliverRead(ctx, observedFiles, sections.join("\n\n"))
       const firstRel = path.relative(Instance.worktree, path.isAbsolute(entries[0]!.filePath) ? entries[0]!.filePath : path.resolve(Instance.directory, entries[0]!.filePath))
       const title = entries.length === 1 ? firstRel : `${entries.length} files (${firstRel}, ...)`
       const preview = previewParts.slice(0, 10).join("\n")
       return {
         title,
-        output,
+        output: redactInlinePayloads(sections.join("\n\n")),
+        observedFiles: sources.map((source) => source.path),
         metadata: {
           preview,
           truncated: anyTruncated,
           batchCount: entries.length,
           revisions,
-          ...metadata,
           ...(snapshots.length ? { snapshots } : {}),
           ...ReadToolResultFacts.parse(snapshots.length === entries.length
             ? { readType: "binary", lines: 0, totalLines: 0 }
@@ -541,10 +526,10 @@ export const ReadTool = Tool.define("read", {
       return {
         title,
         output,
+        observedFiles: [],
         metadata: {
           preview: sliced.slice(0, 20).join("\n"),
           truncated,
-          loaded: [] as string[],
           ...ReadToolResultFacts.parse({ readType: "directory", offset, lines: sliced.length, totalLines: entries.length }),
         },
       }
@@ -562,14 +547,13 @@ export const ReadTool = Tool.define("read", {
       files, filepath, size: stat.size, original, column: params.column, asAttachment: params.asAttachment,
     })
     if (snapshot) {
-      const { output, metadata } = await deliverRead(ctx, filepath, snapshot.output)
       return {
         title,
-        output,
+        output: redactInlinePayloads(snapshot.output),
+        observedFiles: [filepath],
         metadata: {
           preview: snapshot.preview,
           truncated: false,
-          ...metadata,
           ...snapshot.facts,
           ...ReadToolResultFacts.parse({ readType: "binary", lines: 0, totalLines: 0 }),
         },
@@ -588,17 +572,16 @@ export const ReadTool = Tool.define("read", {
     })
     const preview = redactInlinePayloads(page.raw.slice(0, 20).join("\n"))
 
-    const { output, metadata } = await deliverRead(ctx, filepath, renderReadTextBlock(filepath, page))
     const revision = recordFileTime()
 
     return {
       title,
-      output,
+      output: redactInlinePayloads(renderReadTextBlock(filepath, page)),
+      observedFiles: [filepath],
       metadata: {
         preview,
         truncated: page.truncated,
         revisions: [revision],
-        ...metadata,
         ...ReadToolResultFacts.parse({
           readType: "text", offset: page.offset, lines: page.lines, totalLines: page.totalLines,
           ...((page.lineContinues || page.column > 1) ? { startColumn: page.column, endColumn: page.lastReadColumn } : {}),
