@@ -380,12 +380,29 @@ export namespace AttachmentStore {
    * `project.worktree`, leaving registered-but-missing files when the two
    * diverged.
    */
-  export async function write(projectID: string, data: Buffer, mime: string, filename?: string): Promise<Reference> {
+  export function write(
+    projectID: string,
+    data: Buffer,
+    mime: string,
+    displayName: { generatedStem: string },
+  ): Promise<Reference & { filename: string }>
+  export function write(projectID: string, data: Buffer, mime: string, filename?: string): Promise<Reference>
+  export async function write(
+    projectID: string,
+    data: Buffer,
+    mime: string,
+    displayName?: string | { generatedStem: string },
+  ): Promise<Reference> {
     if (!mime) throw new Error("AttachmentStore.write requires a non-empty mime type")
     const project = Project.get(projectID)
     if (!project) throw new Error(`AttachmentStore.write: unknown project ${projectID}`)
     const sha = crypto.createHash("sha256").update(data).digest("hex")
-    const ext = extensionFor(mime, filename)
+    const ext = extensionFor(mime, typeof displayName === "string" ? displayName : undefined)
+    // Generated captures reuse their source label for many different frames.
+    // User-supplied filenames retain their original spelling.
+    const filename = typeof displayName === "object"
+      ? contentAddressedDisplayFilename(`${displayName.generatedStem}.${ext}`, sha)
+      : displayName
     const name = `${sha}.${ext}`
     const dir = storageDir(project.worktree)
     await fs.mkdir(dir, { recursive: true })

@@ -154,15 +154,14 @@ async function resolveComputerConfig(override?: Config.Info): Promise<ComputerUs
   return ComputerUseConfigSchema.parse(raw)
 }
 
-async function persistScreenshot(base64: string, label: string) {
+async function persistScreenshot(base64: string) {
   const bytes = Buffer.from(base64, "base64")
   const image = readModelImageDimensions(bytes)
   if (!image) throw new ComputerUseError("COMPUTER_BACKEND_ERROR", "Driver returned an unrecognized screenshot format.")
   const mime = `image/${image.format}`
-  const filename = `${label}.${AttachmentStore.extensionFor(mime)}`
-  const ref = await AttachmentStore.write(Instance.project.id, bytes, mime, filename)
+  const ref = await AttachmentStore.write(Instance.project.id, bytes, mime, { generatedStem: "computer" })
   return {
-    attachment: { type: "file" as const, mime: ref.mime, filename, url: ref.url },
+    attachment: { type: "file" as const, mime: ref.mime, filename: ref.filename, url: ref.url },
     sha: ref.sha,
     width: image.width,
     height: image.height,
@@ -526,7 +525,7 @@ export class ComputerUseService {
         }
         const desktop = await this.backend.getDesktopState(entry.sessionId)
         signal.throwIfAborted()
-        const stored = await persistScreenshot(desktop.screenshotBase64, `computer-desktop-${entry.sessionId}`)
+        const stored = await persistScreenshot(desktop.screenshotBase64)
         signal.throwIfAborted()
         const snapshotId = `csnap_${++snapshotSeq}_${stored.sha.slice(0, 8)}`
         const digest = crypto
@@ -602,7 +601,7 @@ export class ComputerUseService {
           ...params.region,
         })
         signal.throwIfAborted()
-        const stored = await persistScreenshot(zoomed.screenshotBase64, `computer-zoom-${params.pid}`)
+        const stored = await persistScreenshot(zoomed.screenshotBase64)
         signal.throwIfAborted()
         const payload = {
           session_id: entry.sessionId,
@@ -657,7 +656,7 @@ export class ComputerUseService {
         .slice(0, 8)}`
 
       const stored = state.screenshotBase64
-        ? await persistScreenshot(state.screenshotBase64, `computer-win-${params.pid}`)
+        ? await persistScreenshot(state.screenshotBase64)
         : undefined
       const version = await versions.observe(key)
       signal.throwIfAborted()
@@ -886,7 +885,7 @@ export class ComputerUseService {
             .digest("hex")
             .slice(0, 8)}`
           const stored = postState.screenshotBase64
-            ? await persistScreenshot(postState.screenshotBase64, `computer-act-${target.pid}`)
+            ? await persistScreenshot(postState.screenshotBase64)
             : undefined
           const version = await versions.observe(key)
           signal.throwIfAborted()

@@ -398,7 +398,9 @@ describe("Desktop execution lifetime", () => {
         }
         const receipt = await service.observe(owner, input, options)
         const file = receipt.attachments![0]!
-        expect(file).toMatchObject({ type: "file", mime: "image/jpeg", filename: "computer-zoom-45191.jpg" })
+        expect(file).toMatchObject({
+          type: "file", mime: "image/jpeg", filename: expect.stringMatching(/^computer-[a-f0-9]{8}\.jpg$/),
+        })
         expect(JSON.parse(receipt.output)).toMatchObject({ width: 73, height: 25, screenshot: { attachmentUrl: file.url } })
         const name = file.url.split("/").at(-1)!
         expect(await AttachmentStore.read(Instance.project.id, name)).toEqual(bytes)

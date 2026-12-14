@@ -1,10 +1,37 @@
 import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs/promises"
+import sharp from "sharp"
 import { Instance } from "@/project/instance"
 import { AttachmentStore } from "@/storage/attachment-store"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
+
+test("generated captures distinguish frames and preserve the original name and bytes on repeat reads", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const projectID = Instance.project.id
+      const frames = await Promise.all(["#009966", "#2244cc"].map((background) =>
+        sharp({ create: { width: 24, height: 16, channels: 3, background } }).png().toBuffer(),
+      ))
+      const capture = (bytes: Buffer) =>
+        AttachmentStore.write(projectID, bytes, "image/png", { generatedStem: "browser" })
+      const receipts = await Promise.all(frames.map(capture))
+      expect(new Set(receipts.map((receipt) => receipt.filename)).size).toBe(2)
+      for (const [index, receipt] of receipts.entries()) {
+        const { name } = AttachmentStore.nameFromUrl(receipt.url)!
+        expect(receipt.filename).toMatch(/^browser-[a-f0-9]{8}\.png$/)
+        expect(await AttachmentStore.readReference(projectID, name)).toMatchObject(receipt)
+        expect(await AttachmentStore.read(projectID, name)).toEqual(frames[index]!)
+        expect(await capture(frames[index]!)).toEqual(receipt)
+      }
+      const upload = await AttachmentStore.write(projectID, frames[0]!, "image/png", "原件.png")
+      expect(upload).toMatchObject({ filename: "原件.png", url: receipts[0]!.url })
+    },
+  })
+})
 
 for (const state of ["intact", "missing", "damaged"] as const) {
   test(`a published ${state} original retains its media receipt through conflict and byte repair`, async () => {

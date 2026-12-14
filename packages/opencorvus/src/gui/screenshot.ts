@@ -180,7 +180,7 @@ async function captureWithDriver(driver: CuaDriverLike, match?: string) {
     typeof stateMeta.screenshot_height === "number" && stateMeta.screenshot_height > 0
       ? stateMeta.screenshot_height
       : target.height
-  const ref = await AttachmentStore.write(Instance.project.id, png, "image/png", `${safeFilename(title)}.png`)
+  const ref = await AttachmentStore.write(Instance.project.id, png, "image/png", { generatedStem: safeFilename(title) })
   return {
     mime: ref.mime,
     filename: ref.filename,
