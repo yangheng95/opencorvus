@@ -304,6 +304,7 @@ async function invokeBridgedTool(
         args: effectiveArgs,
       },
       run,
+      ctx.abort,
     )
     await Plugin.trigger(
       "tool.execute.after",

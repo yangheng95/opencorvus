@@ -536,6 +536,7 @@ function wrapExtraTool(
                 invocationAuthority,
               },
             }),
+            signal,
           )
           const rawMcpResult = result && typeof result === "object" ? MCP.appToolResult(result as object) : undefined
           if (ctx.mcpAppLifecycle) {
@@ -924,7 +925,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
             rawResult,
             runAfterHook: !integrityOwnedReveal,
           })
-        })
+        }, opts.abortSignal)
       },
     })
     const preparedRegistryTool = prepareProviderTool({
@@ -1157,6 +1158,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               }
             },
           }),
+          opts.abortSignal,
         )
       },
     } as AITool
@@ -1203,6 +1205,7 @@ export async function resolveToolSurface(input: ResolveToolSurfaceInput): Promis
               args: persistedInput,
             },
             runMcp,
+            abort,
           )
           await Plugin.trigger(
             "tool.execute.after",

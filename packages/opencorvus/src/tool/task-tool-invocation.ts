@@ -37,6 +37,7 @@ export async function withTaskToolInvocation<T>(
   identity: TaskToolInvocationIdentity,
   executionSurface: ToolExecutionSurface,
   execute: (authority: TaskToolInvocationAuthority) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const authority = Object.freeze({}) as TaskToolInvocationAuthority
   const lifetime = { active: true }
@@ -69,6 +70,7 @@ export async function withTaskToolInvocation<T>(
         args: identity.args,
       },
       () => activeInvocation.run(invocation, () => execute(authority)),
+      signal,
     )
   } finally {
     lifetime.active = false

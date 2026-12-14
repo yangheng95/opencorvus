@@ -14,6 +14,7 @@ import { ProviderError } from "@/provider/error"
 import { fn } from "@/util/fn"
 import { redactInlinePayloads } from "@/util/inline-base64"
 import { Log } from "@/util/log"
+import { awaitWithAbort } from "@/util/abort"
 import { AwaitTimeoutError, withTimeout } from "@/util/await-with-timeout"
 import { createHash } from "node:crypto"
 import { AsyncLocalStorage } from "node:async_hooks"
@@ -168,7 +169,7 @@ export namespace PermissionAuthority {
     ),
   }
 
-  type Waiter = { resolve: () => void; reject: (error: Error) => void }
+  type Waiter = (pause: PermissionPausedError | void) => void
   const exactContinuation = new AsyncLocalStorage<string>()
   const executionContext = new AsyncLocalStorage<{
     request: Request
@@ -179,21 +180,21 @@ export namespace PermissionAuthority {
   const state = createInstanceState(
     async () => {
       reconcileInterruptedAttempts()
-      const waiters = new Map<string, Waiter[]>()
+      const waiters = new Map<string, Set<Waiter>>()
       const recordedPolicySessions = new Set<string>()
       const projectID = Instance.project.id
       const unsubscribe = Bus.subscribe(Event.Terminated, ({ properties }) => {
         if (properties.projectID !== projectID || !waiters.has(properties.requestID)) return
         const settled = decisionFor(properties.requestID)
         if (settled?.id !== properties.ledgerEventID || settled.event_type !== properties.status) return
-        releaseWaiters(waiters, properties.requestID, settled)
+        releaseWaiters(waiters, properties.requestID)
       })
       return { waiters, recordedPolicySessions, unsubscribe }
     },
     async (current) => {
       current.unsubscribe()
       for (const [requestID, waiters] of current.waiters) {
-        for (const waiter of waiters) waiter.reject(new PermissionPausedError(requestID))
+        for (const waiter of waiters) waiter(new PermissionPausedError(requestID))
       }
       current.waiters.clear()
       current.recordedPolicySessions.clear()
@@ -697,21 +698,16 @@ export namespace PermissionAuthority {
     return { settled: result.settled, won: result.won }
   }
 
-  function releaseWaiters(registry: Map<string, Waiter[]>, requestID: string, settled: LedgerRow): number {
-    const waiters = registry.get(requestID) ?? []
+  function releaseWaiters(registry: Map<string, Set<Waiter>>, requestID: string): number {
+    const waiters = registry.get(requestID)
+    if (!waiters) return 0
     registry.delete(requestID)
-    for (const waiter of waiters) {
-      if (["denied", "cancelled", "stale"].includes(settled.event_type)) {
-        waiter.reject(new RejectedError(requestID, settled.reason ?? undefined))
-      } else {
-        waiter.resolve()
-      }
-    }
-    return waiters.length
+    for (const wake of waiters) wake()
+    return waiters.size
   }
 
-  async function releaseDecisionWaiters(request: Request, settled: LedgerRow): Promise<number> {
-    return releaseWaiters((await state()).waiters, request.id, settled)
+  async function releaseDecisionWaiters(request: Request): Promise<number> {
+    return releaseWaiters((await state()).waiters, request.id)
   }
 
   function assertSessionDeletionDeadline(deadline: number | undefined, label: string): void {
@@ -741,12 +737,14 @@ export namespace PermissionAuthority {
 
   async function awaitExecutionSettlement(
     attempt: string,
-    wait: { owner: ProcessLivenessReference } | { deletionDeadline: number | undefined },
+    wait: { owner: ProcessLivenessReference; signal?: AbortSignal } | { deletionDeadline: number | undefined },
   ): Promise<{ outcome: LedgerRow } | { lease: EffectLease }> {
     const end = Date.now() + EFFECT_WAIT_MS
     const deletionDeadline = "deletionDeadline" in wait ? wait.deletionDeadline : undefined
+    const signal = "owner" in wait ? wait.signal : undefined
     let task: McpTask | undefined
     for (;;) {
+      signal?.throwIfAborted()
       assertSessionDeletionDeadline(deletionDeadline, `waiting for Permission execution ${attempt}`)
       const outcome = Database.use(db =>
         db.select().from(PermissionLedgerTable).where(eq(PermissionLedgerTable.outcome_slot, attempt)).get(),
@@ -769,7 +767,9 @@ export namespace PermissionAuthority {
       await new Promise<void>(resolve => {
         const stop = subscribeControlLeaseRelease("effect", attempt, wake)
         const timer = setTimeout(wake, Math.min(remaining, EFFECT_RECHECK_MS))
+        signal?.addEventListener("abort", wake, { once: true })
         function wake() {
+          signal?.removeEventListener("abort", wake)
           clearTimeout(timer)
           stop()
           resolve()
@@ -860,29 +860,27 @@ export namespace PermissionAuthority {
     })
   }
 
-  async function waitForDecision(request: Request): Promise<void> {
+  async function waitForDecision(request: Request, signal?: AbortSignal): Promise<void> {
     const projectDir = Instance.directory
-    const current = await state()
-    const waiting = new Promise<void>((resolve, reject) => {
-      const waiters = current.waiters.get(request.id) ?? []
-      waiters.push({ resolve, reject })
-      current.waiters.set(request.id, waiters)
-    })
-    // Register before publishing so a reply delivered by an event consumer
-    // cannot commit between the durable decision check and waiter creation.
-    const existing = decisionFor(request.id)
-    if (existing) {
-      current.waiters.delete(request.id)
-      if (["denied", "cancelled", "stale"].includes(existing.event_type))
-        throw new RejectedError(request.id, existing.reason ?? undefined)
-      return
-    }
+    const { waiters } = await state()
+    signal?.throwIfAborted()
+    const waiting = Promise.withResolvers<PermissionPausedError | void>()
+    const siblings = waiters.get(request.id) ?? new Set<Waiter>()
+    siblings.add(waiting.resolve)
+    waiters.set(request.id, siblings)
     try {
+      if (decisionFor(request.id)) return
       await Bus.publish(Event.Asked, request)
-    } catch (error) {
-      current.waiters.delete(request.id)
-      throw error
+      notifyPermissionRequest(request, projectDir)
+      const pause = await awaitWithAbort(waiting.promise, signal)
+      if (pause) throw pause
+    } finally {
+      siblings.delete(waiting.resolve)
+      if (!siblings.size && waiters.get(request.id) === siblings) waiters.delete(request.id)
     }
+  }
+
+  function notifyPermissionRequest(request: Request, projectDir: string) {
     void dispatchLifecycleHook({
       name: "permission.request",
       projectDir,
@@ -915,7 +913,6 @@ export namespace PermissionAuthority {
         error: hookError instanceof Error ? hookError.message : String(hookError),
       })
     })
-    return waiting
   }
 
   function isSandboxEscalationDescriptor(descriptor: Pick<InvocationPermissionDescriptor, "providerKind" | "toolName" | "scope">): boolean {
@@ -1026,6 +1023,7 @@ export namespace PermissionAuthority {
       escalationRequiresApproval?: boolean
       workspaceAutoAdmitted?: boolean
     },
+    signal?: AbortSignal,
   ): Promise<LedgerRow> {
     const ruleOutcome =
       ruleContext?.precomputedOutcome ??
@@ -1107,7 +1105,7 @@ export namespace PermissionAuthority {
     if (publication) await publication.retry()
     if (rejectedReason !== undefined) throw new RejectedError(request.id, rejectedReason)
     if (immediate) return immediate
-    await waitForDecision(request)
+    await waitForDecision(request, signal)
     const settled = decisionFor(request.id)
     if (!settled) throw new Error(`Permission request ${request.id} resumed without a durable decision`)
     if (["denied", "cancelled", "stale"].includes(settled.event_type))
@@ -1193,7 +1191,14 @@ export namespace PermissionAuthority {
     return task
   }
 
-  export async function authorizeAndExecute<T>(input: InvocationIdentity, execute: () => Promise<T>): Promise<T> {
+  export async function authorizeAndExecute<T>(
+    input: InvocationIdentity, execute: () => Promise<T>, signal?: AbortSignal,
+  ): Promise<T> {
+    signal?.throwIfAborted()
+    const run = () => {
+      signal?.throwIfAborted()
+      return execute()
+    }
     if (input.projectID !== Instance.project.id) {
       throw new Error(
         `Permission invocation project ${input.projectID} does not match active project ${Instance.project.id}`,
@@ -1227,7 +1232,7 @@ export namespace PermissionAuthority {
         }
         throw new StaleContinuationError(expectedRequestID, "The Tool permission classification changed after restart")
       }
-      return execute()
+      return run()
     }
     const policy = await policyForSession(input, currentConfig)
     const escalationRequiresApproval = requiresExplicitSandboxEscalationApproval(descriptor, policy.mode, currentConfig)
@@ -1432,7 +1437,7 @@ export namespace PermissionAuthority {
       })
       if (publication) await publication.retry()
       if (fastOutcome.kind === "denied") throw new RejectedError(request.id, fastOutcome.reason)
-      if (fastOutcome.kind === "allowed") return execute()
+      if (fastOutcome.kind === "allowed") return run()
     }
 
     const attempt = attemptID(request.id)
@@ -1451,7 +1456,7 @@ export namespace PermissionAuthority {
       precomputedOutcome: ruleOutcome,
       escalationRequiresApproval,
       workspaceAutoAdmitted,
-    })
+    }, signal)
     await afterAuthorizationBeforeExecutionStartForTest?.(request)
     const processOwner = joinProcessLiveness(currentRuntimeOccurrenceID())
     try {
@@ -1487,7 +1492,7 @@ export namespace PermissionAuthority {
       })
       const recovering = !lease
       if (!lease) {
-        const settled = await awaitExecutionSettlement(attempt, { owner: processOwner })
+        const settled = await awaitExecutionSettlement(attempt, { owner: processOwner, signal })
         if ("outcome" in settled) {
           const { event_type, reason } = settled.outcome
           if (event_type === "outcome_unknown") throw new OutcomeUnknownError(attempt)
@@ -1503,11 +1508,15 @@ export namespace PermissionAuthority {
           return resultFromDurable<T>(stored.result)
         }
         lease = settled.lease
+        if (signal?.aborted) {
+          abandonEffectLease(lease)
+          throw signal.reason
+        }
       }
       let result: T
       try {
         result = await executeUnderEffectLease(lease, () =>
-          executionContext.run({ request, attemptID: attempt, recovering }, execute),
+          executionContext.run({ request, attemptID: attempt, recovering }, run),
         )
       } catch (error) {
         const task = currentTaskForAttempt(attempt)
@@ -1564,7 +1573,7 @@ export namespace PermissionAuthority {
     })
     if (publication) await publication.retry()
 
-    const waiterCount = await releaseDecisionWaiters(request, settled)
+    const waiterCount = await releaseDecisionWaiters(request)
     if (wonDecision && !["denied", "cancelled", "stale"].includes(settled.event_type) && waiterCount === 0) {
       await resumeRequest(request)
     }
@@ -1891,7 +1900,7 @@ export namespace PermissionAuthority {
       actor_id: actorID,
       reason,
     })
-    await releaseDecisionWaiters(request, settled)
+    await releaseDecisionWaiters(request)
     return Resolution.parse({ request, decision: decisionFromRow(settled), eventID: settled.id })
   }
 
@@ -2048,7 +2057,7 @@ export namespace PermissionAuthority {
               projectDeletionAdmission: options.projectDeletionAdmission,
               fn: () => {
                 if (Instance.project.id !== owner.projectID) throw new Error(`Permission ${request.id} Project changed`)
-                return releaseDecisionWaiters(request, settled)
+                return releaseDecisionWaiters(request)
               },
             }),
             options.deadline,

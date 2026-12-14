@@ -206,17 +206,25 @@ describe("permission execution physical owners", () => {
         const admitted = Promise.withResolvers<void>()
         let arrivals = 0, writers = 1
         using hook = PermissionAuthority.TestHooks.installAfterAuthorizationBeforeExecutionStart(() => {
-          if (++arrivals === 2) admitted.resolve()
+          if (++arrivals === 3) admitted.resolve()
         })
-        const retry = () => PermissionAuthority.authorizeAndExecute(input, async () => {
+        const retry = (signal?: AbortSignal) => PermissionAuthority.authorizeAndExecute(input, async () => {
           writers++
           expect(PermissionAuthority.requireMcpExecutionContext()).toEqual({ recovering: true, task })
           return result
-        })
+        }, signal)
+        const controller = new AbortController()
+        const cancelled = retry(controller.signal).catch(error => error)
         const waiting = Promise.all([retry(), retry()])
         try {
           await admitted.promise
           await new Promise<void>(resolve => setImmediate(resolve))
+          const reason = new Error("Cancelled one local retry")
+          controller.abort(reason)
+          expect(await cancelled).toBe(reason)
+          expect((await PermissionAuthority.history())[0]).toMatchObject({
+            event_type: "mcp_task_created", metadata: { task },
+          })
         } finally { finish.resolve() }
         expect(await first).toEqual(handback ? "Connection released" : result)
         expect(await waiting).toEqual([result, result])
@@ -300,6 +308,32 @@ async function nextRequest(run: () => Promise<unknown>) {
 }
 
 describe("two-mode permission authority", () => {
+  test("cancelling one approval waiter keeps the same request available to its live sibling", async () => {
+    await using project = await memoryProject()
+    await Instance.provide({ directory: project.path, fn: async () => {
+      await Config.updateProjectPatch({ permission_mode: "ask" })
+      const session = await Session.create({ kind: "assistant", title: "Shared permission waiters" })
+      const input = invocation(session.id, "shared-approval")
+      const controller = new AbortController()
+      const first = await nextRequest(() => PermissionAuthority.authorizeAndExecute(
+        input, async () => "first", controller.signal,
+      ).catch(error => error))
+      const second = await nextRequest(() => PermissionAuthority.authorizeAndExecute(input, async () => "second"))
+      expect(second.request).toEqual(first.request)
+      const reason = new Error("Local caller cancelled")
+      controller.abort(reason)
+      expect(await first.execution).toBe(reason)
+      expect(await PermissionAuthority.list()).toEqual([second.request])
+      await PermissionAuthority.reply({ requestID: second.request.id, decision: "allow_once",
+        actorID: "operator", autoReply: false })
+      expect(await second.execution).toBe("second")
+      expect((await PermissionAuthority.history()).map(row => row.event_type)).toEqual([
+        "execution_succeeded", "execution_started", "allowed_once", "requested",
+      ])
+      Database.use(validateCurrentPermissionLedger)
+    } })
+  }, 30_000)
+
   test("uses Full access when permission mode is omitted", async () => {
     expect(Config.Info.parse({}).permission_mode).toBe("full_access")
     await using project = await memoryProject()

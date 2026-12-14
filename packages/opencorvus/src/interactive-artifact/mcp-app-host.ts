@@ -349,6 +349,7 @@ async function callTool(input: {
             timeout: input.timeout,
             signal: input.signal,
           }),
+        input.signal,
       ),
     )
     const materialized = await materializeMcpToolResult({
