@@ -261,7 +261,7 @@ describe("AgentLoop business-agnostic microkernel", () => {
   })
 
   test("executeStep publishes the owned predictive compaction decision for an oversized message payload", async () => {
-    const msgs = [userMessage("msg_u_big", "x".repeat(40_000))]
+    const msgs = [userMessage("msg_anchor", "Start the review"), userMessage("msg_u_big", "x".repeat(40_000))]
     let predictiveCompactionAssistantID: string | undefined
 
     const adapter: TurnStepAdapter = {

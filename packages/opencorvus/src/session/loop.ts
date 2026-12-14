@@ -952,7 +952,6 @@ export namespace SessionLoop {
           return {
             assistantMessageID: processor.message.id,
             tools,
-            admitTurn: ensureTurnAdmitted,
             async buildPrompt({ maxStepsPrompt, extraSystemBlocks }) {
               await Plugin.trigger("experimental.chat.messages.transform", {}, { messages: stepInput.msgs })
 
@@ -983,8 +982,7 @@ export namespace SessionLoop {
 
               // Prepare runtime context changes as visible, append-only `TextPart(kind="context",
               // source="system")` entries on the turn's still-mutable user message.
-              // Persistence is deferred to `ensureTurnAdmitted()` so pre-admission
-              // predictive compaction never leaves phantom rows or event-log entries.
+              // Commit these parts only after the prepared request passes its budget check.
               pendingMemoryBaselineCommit = undefined
               pendingRuntimeContextParts = []
               const lastUserWithParts = stepInput.msgs.find((msg) => msg.info.id === stepInput.lastUser.id)
@@ -1217,11 +1215,9 @@ export namespace SessionLoop {
                 systemLabels: initialSystemLabels,
                 diagnosticSystem: runtimeSystemMode === "complete" ? initialSystem : undefined,
                 modelMessages: await Message.toModelMessages(projectedMessages, input.model),
-                maxOutputTokens: ProviderTransform.maxOutputTokens(input.model),
               }
             },
             async executeProviderStep({ system, systemLabels, diagnosticSystem, modelMessages, tools: stepTools, toolChoice, beforeRequest }) {
-              await ensureTurnAdmitted()
               const disposition = await processor.process(
                 {
                   config: turnConfig.config,
@@ -1244,7 +1240,7 @@ export namespace SessionLoop {
                   runtimeSystemMode,
                   onUsageRecorded: captureSessionUsageHook(stepInput.sessionID),
                 },
-                { beforeRequest },
+                { beforeRequest, admit: ensureTurnAdmitted },
               )
               return {
                 disposition,
@@ -1267,12 +1263,6 @@ export namespace SessionLoop {
                   })
                   return
                 case "predictive_compaction":
-                  if (turnAdmitted && !openTaskRootAssistant && !taskRootPrepared.taskRootActivation) {
-                    await Session.removeMessage({
-                      sessionID: stepInput.sessionID,
-                      messageID: event.assistantMessageID,
-                    })
-                  }
                   await SessionCompaction.create({
                     sessionID: stepInput.sessionID,
                     source: stepInput.lastUser,

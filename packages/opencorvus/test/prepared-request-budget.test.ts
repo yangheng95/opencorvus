@@ -8,6 +8,8 @@ import { Provider } from "../src/provider/provider"
 import { Instance } from "../src/project/instance"
 import { Session } from "../src/session"
 import { MessageStore } from "../src/session/message-store"
+import { ProviderActivityOutcomeTable, ProviderActivityRequestTable } from "../src/session/session.sql"
+import { Database, eq } from "../src/storage/db"
 import { SessionPrompt } from "../src/session/prompt"
 import { SessionProcessor } from "../src/session/processor"
 import { SystemPrompt } from "../src/session/system"
@@ -152,6 +154,61 @@ test("the final output reservation admits and streams the same prepared request"
     expect(requests).toEqual([expect.objectContaining({ model: target.modelID, stream: true, max_tokens: 20_000 })])
   })
 })
+
+function providerOutcomes(messageID: string) {
+  return Database.use((db) => db.select({ data: ProviderActivityOutcomeTable.data })
+    .from(ProviderActivityRequestTable)
+    .innerJoin(ProviderActivityOutcomeTable, eq(ProviderActivityOutcomeTable.request_id, ProviderActivityRequestTable.id))
+    .where(eq(ProviderActivityRequestTable.assistant_message_id, messageID)).all().map((row) => row.data))
+}
+
+test("a preparation retry admits the original input and settles one activity for the successful send", async () => {
+  await withProvider({ context: 120_000, output: 16_000, budget: 100_000, threshold: 0.9 }, async ({ requests }) => {
+    const session = await Session.create({ kind: "assistant", title: "Retry during preparation" })
+    let attempts = 0
+    using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output) => {
+      if (name === "chat.params" && ++attempts === 1) throw new Error("ECONNRESET")
+      return output
+    })
+    const reply = await SessionPrompt.prompt({
+      sessionID: session.id, agent: "chat", author: "user", model: target,
+      parts: [{ type: "text", text: "Continue after retry." }],
+    })
+    const history = await Session.messages({ sessionID: session.id })
+    expect(history.map(({ info }) => info)).toMatchObject([
+      { role: "user" },
+      { role: "assistant", id: reply.info.id, acceptedInputMessageIDs: [history[0]!.info.id], finish: "stop" },
+    ])
+    expect(providerOutcomes(reply.info.id)).toMatchObject([{ outcome: "done", attempt_count: 2 }])
+    expect(requests).toMatchObject([{ model: target.modelID, stream: true }])
+  })
+}, 60_000)
+
+test("the final request admits a single protected input up to its actual capacity", async () => {
+  await withProvider({ context: 120_000, output: 100_000, budget: 120_000, threshold: 0.9 }, async ({ requests }) => {
+    using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, params: any) => {
+      if (name === "chat.params") params.maxOutputTokens = 20_000
+      return params
+    })
+    const send = async (size: number) => {
+      const session = await Session.create({ kind: "assistant", title: "First input " + size })
+      return SessionPrompt.prompt({
+        sessionID: session.id, agent: "chat", author: "user", model: target,
+        parts: [{ type: "text", text: "Read this. " + "abc ".repeat(size) }],
+      })
+    }
+    // One input fits below the final threshold, the other above it but within capacity.
+    for (const size of [73_000, 80_000]) {
+      const reply = await send(size)
+      expect(reply.info).toMatchObject({ role: "assistant", finish: "stop" })
+      expect(providerOutcomes(reply.info.id)).toMatchObject([{ outcome: "done", attempt_count: 1 }])
+    }
+    expect(requests.map((request) => request.max_tokens)).toEqual([20_000, 20_000])
+    expect((await send(94_000)).info).toMatchObject({
+      role: "assistant", finish: "error", error: { name: "PromptBudgetOverflowError", data: { usableBudget: 100_000 } },
+    })
+  })
+}, 90_000)
 
 async function preparedTurn(project: string) {
   const session = await Session.create({ kind: "assistant", title: "Prepared stream" })

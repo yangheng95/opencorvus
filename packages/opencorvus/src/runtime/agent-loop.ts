@@ -10,6 +10,7 @@ import { isCompletedReplyToUserMessage, isSettledReplyToUserMessage } from "@/se
 import MAX_STEPS from "@/session/prompt/max-steps.txt"
 import {
   alreadyCompactedPromptBudgetError,
+  compactionAnchorIndex,
   estimateTurnRequestBudget,
   hasCompletedCompactionForSource,
   hasPostCompactionMaterialForSource,
@@ -232,8 +233,6 @@ export type TurnStepPrompt = {
   modelMessages: ModelMessage[]
   /** Labeled source blocks retained for diagnostics only. */
   diagnosticSystem?: string[]
-  /** Optional model max output tokens used for pre-admission predictive budget evaluation. */
-  maxOutputTokens?: number
 }
 
 export type TurnStepExecutionResult = {
@@ -258,13 +257,6 @@ export type PreparedTurnStep = {
     maxStepsPrompt: string | undefined
     extraSystemBlocks: readonly { label: string; text: string }[] | undefined
   }) => Promise<TurnStepPrompt>
-  /**
-   * Optional persistence admission hook invoked only after pre-admission
-   * predictive prompt-budget evaluation succeeds, preventing phantom blank
-   * `assistantMessage` DB inserts/deletes and orphan `SessionEventLog` rows
-   * when predictive compaction triggers.
-   */
-  admitTurn?: () => Promise<void>
   executeProviderStep: (input: {
     system: string[]
     systemLabels: string[]
@@ -394,104 +386,51 @@ export namespace AgentLoop {
           ? "none"
           : undefined
 
-      const sameBudgetRequest = (a: LLM.PreparedRequest, b: LLM.PreparedRequest): boolean => {
-        if (a.maxOutputTokens !== b.maxOutputTokens) return false
-        if (a.system.length !== b.system.length) return false
-        for (let i = 0; i < a.system.length; i += 1) {
-          if (a.system[i] !== b.system[i]) return false
-        }
-        if (a.messages.length !== b.messages.length) return false
-        for (let i = 0; i < a.messages.length; i += 1) {
-          if (a.messages[i] !== b.messages[i]) return false
-        }
-        const aKeys = Object.keys(a.tools)
-        const bKeys = Object.keys(b.tools)
-        if (aKeys.length !== bKeys.length) return false
-        for (let i = 0; i < aKeys.length; i += 1) {
-          const key = aKeys[i]!
-          if (bKeys[i] !== key || a.tools[key] !== b.tools[key]) return false
-        }
-        return true
-      }
-
       const requestState: {
         final?: { budget: ReturnType<typeof estimateTurnRequestBudget>; contextBudget: ContextBudget.Request }
-        preAdmissionSnapshot?: {
-          request: LLM.PreparedRequest
-          budget: ReturnType<typeof estimateTurnRequestBudget>
-        }
         decision?: { kind: "compact" } | { kind: "stop"; error: NonNullable<Message.Assistant["error"]> }
       } = {}
       const deferWithError = (error: NonNullable<Message.Assistant["error"]>) => {
         requestState.decision = { kind: "stop", error }
         return false
       }
-      const evaluateRequestBudget = (
-        request: LLM.PreparedRequest,
-        phase: "pre-admission" | "final",
-      ): boolean => {
-        const budget =
-          phase === "final" &&
-          requestState.preAdmissionSnapshot &&
-          sameBudgetRequest(requestState.preAdmissionSnapshot.request, request)
-            ? requestState.preAdmissionSnapshot.budget
-            : estimateTurnRequestBudget({
-                system: request.system,
-                modelMessages: request.messages,
-                tools: request.tools,
-                maxOutputTokens: request.maxOutputTokens,
-              })
+      const beforeRequest = async (request: LLM.PreparedRequest) => {
+        const budget = estimateTurnRequestBudget({
+          system: request.system,
+          modelMessages: request.messages,
+          tools: request.tools,
+          maxOutputTokens: request.maxOutputTokens,
+        })
         const predictiveBudget = request.contextBudget
-        if (phase === "pre-admission") {
-          requestState.preAdmissionSnapshot = {
-            request: {
-              system: [...request.system],
-              messages: [...request.messages],
-              tools: { ...request.tools },
-              maxOutputTokens: request.maxOutputTokens,
-              contextBudget: predictiveBudget,
-            },
-            budget,
-          }
-        } else {
-          requestState.final = { budget, contextBudget: predictiveBudget }
-          log.info("context-diagnostics", {
-            step: input.step,
-            providerID: turnConfig.model.providerID,
-            modelID: turnConfig.model.id,
-            contextLimit: turnConfig.model.limit.context,
-            catalogInputLimit: turnConfig.model.limit.input,
-            catalogOutputLimit: turnConfig.model.limit.output,
-            effectiveOutputLimit: budget.effectiveOutputLimit,
-            systemPromptParts: request.system.length,
-            systemChars: budget.systemChars,
-            systemTokensEst: budget.systemTokensEst,
-            toolCount: budget.toolCount,
-            toolNames: budget.toolNames,
-            messageCount: request.messages.length,
-            userMsgCount: budget.userMsgCount,
-            assistantMsgCount: budget.assistantMsgCount,
-            messagePayloadChars: budget.messagePayloadChars,
-            toolSchemaChars: budget.toolSchemaChars,
-            totalContentChars: budget.totalContentChars,
-            contentTokensEst: budget.contentTokensEst,
-            mediaCount: budget.mediaCount,
-            mediaCounts: budget.mediaCounts,
-            mediaTokensEst: budget.mediaTokensEst,
-            toolCallCount: budget.toolCallCount,
-            totalTokensEst: budget.totalTokensEst,
-          })
-        }
+        requestState.final = { budget, contextBudget: predictiveBudget }
+        log.info("context-diagnostics", {
+          step: input.step,
+          providerID: turnConfig.model.providerID,
+          modelID: turnConfig.model.id,
+          contextLimit: turnConfig.model.limit.context,
+          catalogInputLimit: turnConfig.model.limit.input,
+          catalogOutputLimit: turnConfig.model.limit.output,
+          effectiveOutputLimit: budget.effectiveOutputLimit,
+          systemPromptParts: request.system.length,
+          systemChars: budget.systemChars,
+          systemTokensEst: budget.systemTokensEst,
+          toolCount: budget.toolCount,
+          toolNames: budget.toolNames,
+          messageCount: request.messages.length,
+          userMsgCount: budget.userMsgCount,
+          assistantMsgCount: budget.assistantMsgCount,
+          messagePayloadChars: budget.messagePayloadChars,
+          toolSchemaChars: budget.toolSchemaChars,
+          totalContentChars: budget.totalContentChars,
+          contentTokensEst: budget.contentTokensEst,
+          mediaCount: budget.mediaCount,
+          mediaCounts: budget.mediaCounts,
+          mediaTokensEst: budget.mediaTokensEst,
+          toolCallCount: budget.toolCallCount,
+          totalTokensEst: budget.totalTokensEst,
+        })
 
-        if (!predictiveBudget.auto) {
-          if (phase === "final") {
-            log.warn("predictive-compaction-skipped-no-budget", {
-              step: input.step,
-              providerID: turnConfig.model.providerID,
-              modelID: turnConfig.model.id,
-            })
-          }
-        } else {
+        if (predictiveBudget.auto) {
           const ratio = turnConfig.toolSchemaBudgetRatio ?? parseToolSchemaBudgetRatio()
           let decision = predictiveCompactionDecision({
             totalTokensEst: budget.totalTokensEst,
@@ -514,11 +453,18 @@ export namespace AgentLoop {
             decision = { kind: "compact" }
           }
 
+          if (decision.kind === "compact" && compactionAnchorIndex(input.msgs) < 0) {
+            // The first user message must remain verbatim. Pressure alone
+            // cannot schedule a summary when there is nothing after it.
+            decision = predictiveBudget.hasExplicitCap && budget.totalTokensEst > predictiveBudget.usableBudget
+              ? { kind: "fail-prompt-budget", reason: "nothing-to-compress" }
+              : { kind: "skip" }
+          }
+
           if (decision.kind === "fail-tool-schema") {
             if (!predictiveBudget.hasExplicitCap) {
               log.warn("predictive-compaction-advisory-passthrough", {
                 step: input.step,
-                phase,
                 reason: "tool-schema-over-budget",
                 toolSchemaChars: budget.toolSchemaChars,
                 toolSchemaTokensEst: budget.toolSchemaTokensEst,
@@ -529,7 +475,6 @@ export namespace AgentLoop {
             } else {
               log.error("predictive-compaction-fail-tool-schema", {
                 step: input.step,
-                phase,
                 toolSchemaChars: budget.toolSchemaChars,
                 toolSchemaTokensEst: budget.toolSchemaTokensEst,
                 usableBudget: predictiveBudget.usableBudget,
@@ -559,7 +504,6 @@ export namespace AgentLoop {
             if (!predictiveBudget.hasExplicitCap) {
               log.warn("predictive-compaction-advisory-passthrough", {
                 step: input.step,
-                phase,
                 reason: decision.reason,
                 totalTokensEst: budget.totalTokensEst,
                 limit: predictiveBudget.limit,
@@ -574,7 +518,6 @@ export namespace AgentLoop {
             } else {
               log.error("predictive-compaction-fail-prompt-budget", {
                 step: input.step,
-                phase,
                 reason: decision.reason,
                 totalTokensEst: budget.totalTokensEst,
                 limit: predictiveBudget.limit,
@@ -611,7 +554,6 @@ export namespace AgentLoop {
             const topPayloadParts = summarizeModelMessagePayloads(request.messages)
             log.warn("predictive-compaction-triggered", {
               step: input.step,
-              phase,
               totalTokensEst: budget.totalTokensEst,
               limit: predictiveBudget.limit,
               threshold: predictiveBudget.threshold,
@@ -627,7 +569,6 @@ export namespace AgentLoop {
               if (!predictiveBudget.hasExplicitCap) {
                 log.warn("predictive-compaction-advisory-passthrough", {
                   step: input.step,
-                  phase,
                   reason: "already-compacted-estimate-over-limit",
                   totalTokensEst: budget.totalTokensEst,
                   limit: predictiveBudget.limit,
@@ -658,53 +599,15 @@ export namespace AgentLoop {
           }
         }
 
-        if (phase === "final") {
-          request.recordValidatedBudget?.({
-            totalTokensEst: budget.totalTokensEst,
-            systemTokensEst: budget.systemTokensEst,
-            toolSchemaTokensEst: budget.toolSchemaTokensEst,
-            messagePayloadTokensEst: budget.messagePayloadTokensEst,
-            mediaTokensEst: budget.mediaTokensEst,
-          })
-        }
-
+        request.recordValidatedBudget?.({
+          totalTokensEst: budget.totalTokensEst,
+          systemTokensEst: budget.systemTokensEst,
+          toolSchemaTokensEst: budget.toolSchemaTokensEst,
+          messagePayloadTokensEst: budget.messagePayloadTokensEst,
+          mediaTokensEst: budget.mediaTokensEst,
+        })
         return true
       }
-
-      if (prepared.admitTurn) {
-        const maxOutputTokens = prompt.maxOutputTokens ?? turnConfig.model.limit.output
-        const preAdmissionAllowed = evaluateRequestBudget(
-          {
-            system,
-            messages: modelMessages,
-            tools,
-            maxOutputTokens,
-            contextBudget: ContextBudget.forRequest({
-              config: turnConfig.config,
-              model: turnConfig.model,
-              effectiveOutputTokens: maxOutputTokens,
-            }),
-          },
-          "pre-admission",
-        )
-        if (!preAdmissionAllowed) {
-          input.abort.throwIfAborted()
-          const decision = requestState.decision
-          if (!decision) throw new Error("A pre-admission deferred step must carry its owned budget decision")
-          if (decision.kind === "stop") {
-            await prepared.onTermination({ kind: "budget_error", error: decision.error })
-            return "stop"
-          }
-          await prepared.onTermination({
-            kind: "predictive_compaction",
-            assistantMessageID: prepared.assistantMessageID,
-          })
-          return "continue"
-        }
-        await prepared.admitTurn()
-      }
-
-      const beforeRequest = async (request: LLM.PreparedRequest) => evaluateRequestBudget(request, "final")
 
       const result = await prepared.executeProviderStep({
         system,

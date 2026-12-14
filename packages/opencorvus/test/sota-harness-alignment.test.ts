@@ -370,10 +370,7 @@ describe("SOTA Harness Alignment Contracts", () => {
           model: ref,
           parts: [{ type: "text", text: "Continue with follow-up." }],
         })
-        expect(reply.info.role).toBe("assistant")
-        if (reply.info.role === "assistant") {
-          expect(reply.info.error).toBeUndefined()
-        }
+        expect(reply.info).toMatchObject({ role: "assistant", finish: "stop", time: { completed: expect.any(Number) } })
         expect(streamCount).toBe(2)
 
         // Exact event log when predictive compaction_request is scheduled transitions directly from the 4th `user_input`

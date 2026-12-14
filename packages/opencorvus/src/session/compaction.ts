@@ -23,7 +23,7 @@ import { resolveAgentModel } from "@/agent/model"
 import { ContextBudget } from "./context-budget"
 import { RequestBudget } from "./request-budget"
 import { CompactionHandoff } from "./compaction-handoff"
-import { completedCompactionForSource } from "@/runtime/turn-budget"
+import { compactionAnchorIndex, completedCompactionForSource } from "@/runtime/turn-budget"
 import { CompactionCoverage } from "./compaction-coverage"
 import { CompactionRetainedUsers } from "./compaction-retained-users"
 import { InstructionPrompt } from "./instruction"
@@ -1304,11 +1304,11 @@ export namespace SessionCompaction {
     overflow: boolean
   }): Promise<SelectedCompactionInput> {
     const limit = input.config.compaction?.tail_turns ?? ContextBudget.DEFAULT_TAIL_TURNS
-    const firstUserIdx = input.messages.findIndex((msg) => msg.info.role === "user")
+    const firstUserIdx = compactionAnchorIndex(input.messages)
     if (firstUserIdx < 0) return { head: [] }
     const anchor_id = input.messages[firstUserIdx].info.id
     const head = input.messages.slice(firstUserIdx + 1)
-    const complete: SelectedCompactionInput = head.length ? { anchor_id, head } : { head: [] }
+    const complete: SelectedCompactionInput = { anchor_id, head }
     if (input.overflow || limit <= 0) return complete
     const budget = ContextBudget.preserveRecent({ config: input.config, model: input.model })
     const all = turns(input.messages)

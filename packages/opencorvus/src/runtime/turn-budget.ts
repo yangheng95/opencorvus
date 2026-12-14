@@ -390,6 +390,12 @@ export function lastRequestTokenUsage(message: Message.WithParts): Message.Assis
   return undefined
 }
 
+/** A summary can replace only history after the first user message. */
+export function compactionAnchorIndex(messages: readonly Message.WithParts[]) {
+  const first = messages.findIndex((message) => message.info.role === "user")
+  return first < messages.length - 1 ? first : -1
+}
+
 export function completedCompactionForSource(
   messages: Message.WithParts[],
   sourceUserMessageID: string,

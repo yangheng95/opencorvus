@@ -1087,11 +1087,18 @@ export namespace SessionProcessor {
       },
       async process(
         streamInput: LLM.StreamInput,
-        options?: { beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean> },
+        options?: {
+          beforeRequest: (request: LLM.PreparedRequest) => Promise<boolean>
+          admit?: () => Promise<void>
+        },
       ) {
         log.info("process")
         needsCompaction = false
         let requestDeferred = false
+        // Retries share a single acceptance. A request deferred for compaction
+        // leaves the user input and its runtime context available to the next step.
+        let admission: Promise<void> | undefined
+        const admit = () => admission ??= options?.admit?.()
         const activity = (await EngineConfig.get()).activity
         const idleMs = activity.session_llm_idle_ms
         const canonicalActivityErrors = new Map<unknown, NonNullable<Message.Assistant["error"]>>()
@@ -1272,6 +1279,10 @@ export namespace SessionProcessor {
               const failedAttempt = event.attempt - 1
               const scope = attemptScopes.get(failedAttempt)
               if (!scope) return
+              if (options?.admit && !admission) {
+                attemptScopes.delete(failedAttempt)
+                return
+              }
               await reasoningPublisher.settle()
               await settleStreamedPartFlush()
               await discardPendingToolInputDrafts("Provider activity retried before validated Tool input")
@@ -1435,6 +1446,7 @@ export namespace SessionProcessor {
               | undefined
             let lastStepKey: string | undefined
             let lastAttemptNumber = 0
+            let pendingStart: Extract<LLMActivityEvent, { type: "started" }> | undefined
 
             // Single authoritative provider step (multi-step continuation is owned exclusively
             // by AgentLoop via persisted SQLite messages and Message.toModelMessages).
@@ -1556,6 +1568,14 @@ export namespace SessionProcessor {
                   if (!send) {
                     requestDeferred = true
                     return
+                  }
+                  await admit()
+                  run.signal.throwIfAborted()
+                  // The activity also covers preparation. Persist its actual
+                  // start once, after acceptance and before the first send.
+                  if (pendingStart) {
+                    recordProviderActivityEvent(input.assistantMessage.id, pendingStart)
+                    pendingStart = undefined
                   }
                   const stream = await request.start()
 
@@ -2070,7 +2090,10 @@ export namespace SessionProcessor {
                   await closeOpenParts(run.signal)
                 },
                 (event: LLMActivityEvent) => {
-                  recordProviderActivityEvent(input.assistantMessage.id, event)
+                  if (event.type === "started") pendingStart = event
+                  if (event.type === "terminal" && !pendingStart) {
+                    recordProviderActivityEvent(input.assistantMessage.id, event)
+                  }
                   // Translate retry events directly into SessionStatus retry
                   // updates. The activity runner is the single source of
                   // truth for "I tried, hit a transient class, will retry
@@ -2346,6 +2369,9 @@ export namespace SessionProcessor {
               }
           } catch (e: any) {
             abortSpeculativeExecutions()
+            // A terminal preparation error still needs a real assistant and
+            // its accepted inputs before publishing the failure.
+            await admit()
             // withLLMActivity rethrows LLMActivityError only after exhausting
             // its retry budget or hitting a non-retryable class (or as
             // LLMActivityAbortedError on external_abort). The processor sees

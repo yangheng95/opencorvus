@@ -740,7 +740,7 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
     expect(est1.chars).toBeGreaterThan(0)
     expect(est1.tokensEst).toBeGreaterThan(0)
 
-    // Verify AgentLoop.executeStep reuses the exact pre-admission RequestBudget estimate when final request is unchanged
+    // Price the final prepared request once and forward that estimate to the stream.
     const budgetSpy = spyOn(RequestBudget, "estimateModelMessagePayload")
     const recordedBudgets: number[] = []
     try {
@@ -778,13 +778,11 @@ describe("SOTA Harness P0+P1 Overhaul", () => {
             return {
               assistantMessageID: "msg_a_budget",
               tools: sampleTools,
-              async admitTurn() {},
               async buildPrompt() {
                 return {
                   system: sharedSystem,
                   systemLabels: ["core"],
                   modelMessages: sharedMessages,
-                  maxOutputTokens: modelA.limit.output,
                 }
               },
               async executeProviderStep({ beforeRequest, system, modelMessages, tools }) {

@@ -36,6 +36,7 @@ export function withPreparedProcessorStep(run: (input: LLM.StreamInput) => Retur
   return async (input, options) => {
     if (options && !(await options.beforeRequest(localPreparedRequest(input)))) return "deferred"
     input.abort.throwIfAborted()
+    await options?.admit?.()
     return run(input)
   }
 }

@@ -200,6 +200,8 @@ system、语言与 system/parameter hooks、实际授权 Tool schema、消息及
 `LLM.stream` 是同一实现的 prepare→start 简写；start 捕获本次结果，只有 start 才记录真实
 Provider 请求并调用流式 SDK（Software Development Kit，软件开发工具包），每步最终容量复核继续生效。
 不得用调用方尚未组合完整的 system 或 catalog 默认 output cap 作第二套预测预算。
+仅按最终准备结果判断一次，放行之后再接纳助手消息、用户上下文与投递批次。活动的真实开始事件在首次发送之前绑定到已接纳的助手消息，重试共用该活动，完成时写入配对结果。准备时决定压缩的请求没有实际发送，直接保留原始输入。
+首条用户消息必须原样保留。其后没有可替换的历史时，单纯达到自动压缩阈值不能产生摘要请求。超出明确配置的可用容量返回预算错误。人工摘要仍要求真实材料或可复用摘要。
 Processor 在原 activity/attempt 内准备并移交纯预算判断；需要摘要或明确预算失败时返回 deferred，
 由原循环消费既有压缩控制或 typed error，不制造模型回复、空流或 Provider 失败。准备期间的真实
 取消优先沿原错误终态收敛。固定 system/schema 已超过触发线时，明确返回不可恢复的预算错误；
