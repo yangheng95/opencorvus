@@ -62,7 +62,9 @@ function latestUser(sessionID: string) {
 /** Ready frontiers are facts, never process-local spinner state. */
 export function goalContinuationFrontier(owner: GoalOwner): string | undefined {
   const scopeIDs = goalScopeSessionIDs(owner, "execution_or_inbox")
-  if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id))) return undefined
+  // A claimed input still belongs to the user while its message is being prepared.
+  if (scopeIDs.some((id) => SessionPromptOwner.activeExecution(id) || SessionInbox.hasPending(id, { includeClaim: true })))
+    return undefined
   if (owner.kind === "task") {
     if ((pendingInteractionCounts([owner.id]).get(owner.id) ?? 0) > 0) return undefined
     if (listCurrentTaskWaits({ taskID: owner.id, limit: 1 }).length) return undefined

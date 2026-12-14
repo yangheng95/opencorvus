@@ -5,7 +5,7 @@ import { Bus } from "@/bus"
 import { BusEvent } from "@/bus/bus-event"
 import { Identifier } from "@/id/id"
 import { UserInputProvenance } from "@/memory/user-input-provenance"
-import { Database, and, asc, desc, eq, sql } from "@/storage/db"
+import { Database, and, asc, desc, eq, ne, sql, type SQL } from "@/storage/db"
 import { canonicalJSONValue } from "@/util/canonical-digest"
 import {
   SessionInboxEventTable,
@@ -430,7 +430,7 @@ export namespace SessionInbox {
     }
   }
 
-  function readEvents(db: Database.TxOrDb, sessionID: string) {
+  function readEvents(db: Database.TxOrDb, sessionID: string, filter?: SQL) {
     const event = SessionInboxEventTable
     const item = SessionInboxItemTable
     return db
@@ -444,7 +444,7 @@ export namespace SessionInbox {
         eq(item.session_id, event.session_id),
         eq(item.id, sql`json_extract(${event.payload}, '$.itemID')`),
       ))
-      .where(eq(event.session_id, sessionID))
+      .where(and(eq(event.session_id, sessionID), filter))
       .orderBy(asc(event.seq))
       .all()
   }
@@ -576,13 +576,23 @@ export namespace SessionInbox {
     return { sessionID, view: view(sessionID), updatedAt: Date.now() }
   }
 
-  export function hasPending(sessionID: string): boolean {
-    const current = Database.transaction((db) => readPositions(db, sessionID))
-    return current.nextTurn.length > 0 || current.nextStep.length > 0
+  // Edits affect content and version, never lane or claim membership. Keep the
+  // partial replay private so its revision cannot be used for writes or views.
+  function membership(sessionID: string) {
+    return Database.use((db) => {
+      const events = readEvents(db, sessionID, ne(SessionInboxEventTable.kind, "edited"))
+      const { nextTurn, nextStep, activeClaim } = readPositions(db, sessionID, events)
+      return { pending: nextTurn.length + nextStep.length, steers: nextStep.length, activeClaim }
+    })
+  }
+
+  export function hasPending(sessionID: string, options?: { includeClaim?: boolean }): boolean {
+    const { pending, activeClaim } = membership(sessionID)
+    return pending > 0 || (options?.includeClaim === true && activeClaim !== undefined)
   }
 
   export function hasPendingNextStep(sessionID: string): boolean {
-    return Database.transaction((db) => readPositions(db, sessionID).nextStep.length > 0)
+    return membership(sessionID).steers > 0
   }
 
   export type NewItemAdmission = (db: Database.TxOrDb, state: ProjectionState<Position>) => void
@@ -1005,8 +1015,7 @@ export namespace SessionInbox {
    * Safe to call on startup, resume, or before reading/claiming.
    */
   export function recoverDeadOwnerClaim(sessionID: string): boolean {
-    const observedState = state(sessionID)
-    const claim = observedState.activeClaim
+    const claim = membership(sessionID).activeClaim
     if (!claim) return false
     const observedOwner = SessionPromptOwner.observeCurrent(sessionID)
     const ownerGoneOrDifferent =
@@ -1042,8 +1051,8 @@ export namespace SessionInbox {
   }
 
   /** Re-publish the current view (e.g., when transitioning into parked state after Stop). */
-  export function publishCurrentView(sessionID: string, options?: { activeExecution?: boolean }): View {
-    const currentView = view(sessionID, options)
+  export function publishCurrentView(sessionID: string): View {
+    const currentView = view(sessionID)
     publishView(currentView)
     return currentView
   }

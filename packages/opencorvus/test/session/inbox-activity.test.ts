@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { Database as SQLite } from "bun:sqlite"
 import { Database } from "@/storage/db"
-import { SessionInboxItemTable } from "@/session/session.sql"
+import { SessionInboxEventTable, SessionInboxItemTable } from "@/session/session.sql"
 import { Bus } from "@/bus"
 import { Identifier } from "@/id/id"
 import { ensureMissionSession } from "@/mission/session"
@@ -58,6 +58,41 @@ test("queue replay reads the pending and claimed originals and restores the late
       const returned = SessionInbox.returnClaim({ sessionID, claimID: active.claim.claimID, reason: "interrupted" })!
       expect(returned.nextTurn.map((entry) => SessionInbox.literalText(entry.parts))).toEqual([text, "pending"])
       expect(enqueue("removed")).toMatchObject({ item: { id: past.item.id }, deduplicated: true, position: -1 })
+    },
+  })
+})
+
+test("scheduling decodes the events that determine lane membership and recovery keeps the edit", async () => {
+  await using project = await memoryProject()
+  await Instance.provide({
+    directory: project.path,
+    fn: async () => {
+      const { id: sessionID } = await Session.create({ kind: "assistant", title: "Edited correction" })
+      const queued = SessionInbox.enqueue({ sessionID, lane: "next_step", parts: [{ type: "text", text: "first" }] })
+      const itemID = queued.item.id
+      SessionInbox.edit({ sessionID, itemID, expectedText: "first", text: "updated" })
+      SessionInbox.edit({ sessionID, itemID, expectedText: "updated", text: "final" })
+      {
+        const events: unknown[] = []
+        const column = SessionInboxEventTable.payload
+        const decode = column.mapFromDriverValue.bind(column)
+        using _read = spyOn(column, "mapFromDriverValue").mockImplementation((raw) => {
+          const payload = decode(raw)
+          events.push(payload)
+          return payload
+        })
+        expect(SessionInbox.hasPendingNextStep(sessionID)).toBe(true)
+        expect(events).toEqual([{ itemID, lane: "next_step" }])
+      }
+      {
+        using owner = holdPromptOwner(sessionID)
+        const result = SessionInbox.claim({ sessionID, ownerGeneration: owner.generation, target: "next_step" })
+        expect(result?.claim.items).toMatchObject([{ id: itemID, textPreview: "final" }])
+      }
+      expect(SessionInbox.recoverDeadOwnerClaim(sessionID)).toBe(true)
+      expect(SessionInbox.view(sessionID)).toMatchObject({
+        revision: 5, nextTurn: [{ id: itemID, textPreview: "final" }], parked: true,
+      })
     },
   })
 })

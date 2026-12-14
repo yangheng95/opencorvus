@@ -130,6 +130,9 @@ Session ownership and usage include the entire scope. Continuation checks
 traverse that same tree, then inspect sessions with a prompt owner and an
 unfinished assistant, or with inbox events. Only the existing live-owner check
 and queue reducer decide whether execution or queued input is pending.
+A claimed input retains priority over new goal continuations until admission.
+The same check applies at planning and when committing a previously planned turn.
+Returning the claim restores the input to the queue with its original priority.
 The global scan groups the latest explicitly active goal owners by their Session
 directory. It checks those owners under independent Project identity, using the
 same read-only reconciliation plan as delivery. Each plan reads goal and latest

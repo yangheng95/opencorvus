@@ -32,11 +32,13 @@ import {
   continuousGoalSystem,
   inheritedContinuousGoal,
   goalScopeSessionIDs,
+  planGoalContinuation,
   requestGoalContinuation,
   projectGoalOwners,
 } from "@/continuous-goal/store"
 import { ContinuousGoalRoutes } from "@/server/routes/continuous-goal"
 import {
+  admitGoalContinuation,
   goalContinuationFrontier,
   goalContinuationIdentity,
   projectGoalExecutionCandidates,
@@ -45,6 +47,7 @@ import {
 import { serverErrorResponse } from "@/server/error-handler"
 import { ContinuousGoalTools } from "@/tool/continuous-goal"
 import { Tool } from "@/tool/tool"
+import { holdPromptOwner } from "./fixture/session-prompt-owner"
 import { memoryProject, resetMemoryDatabase } from "./fixture/memory"
 
 afterEach(resetMemoryDatabase)
@@ -162,6 +165,33 @@ describe("durable continuous goal contracts", () => {
         expect(await reconcileContinuousGoal(owner)).toBe("waiting")
         expect(SessionInbox.clear({ sessionID: leaf.id }).removedCount).toBe(1)
         expect(goalContinuationFrontier(owner)).toBe("start")
+      },
+    })
+  })
+
+  test.each(["owner", "descendant"])("a claimed %s input makes a preplanned goal turn wait", async (scope) => {
+    await using project = await memoryProject()
+    await Instance.provide({
+      directory: project.path,
+      fn: async () => {
+        const root = await Session.create({ kind: "assistant" })
+        const child = scope === "owner" ? root : await Session.create({ kind: "assistant", parentID: root.id })
+        const other = await Session.create({ kind: "assistant" })
+        const owner = goalOwnerForAgent(root.id)
+        const goal = createContinuousGoal(owner, { requestID: "create", objective: "Respect human input" }, "user")
+        const planned = planGoalContinuation(goal, goalContinuationFrontier(owner)!)
+        using lease = holdPromptOwner(child.id)
+        const queued = SessionInbox.enqueue({ sessionID: child.id, parts: [{ type: "text", text: "User correction" }] })
+        const claimed = SessionInbox.claim({ sessionID: child.id, ownerGeneration: lease.generation, target: "next_turn" })!
+        expect(claimed.claim.items.map((item) => item.id)).toEqual([queued.item.id])
+        expect(errorCode(() => Database.immediateTransaction(() => admitGoalContinuation(owner, goal, planned))))
+          .toBe("revision_conflict")
+        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+        expect(goalContinuationFrontier(goalOwnerForAgent(other.id))).toBe("start")
+        SessionInbox.returnClaim({ sessionID: child.id, claimID: claimed.claim.claimID, reason: "interrupted" })
+        expect(await reconcileContinuousGoal(owner)).toBe("waiting")
+        SessionInbox.remove({ sessionID: child.id, itemID: queued.item.id })
+        expect(goalContinuationFrontier(owner)).toBe(planned.frontier)
       },
     })
   })

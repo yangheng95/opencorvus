@@ -87,8 +87,7 @@ export async function settleInboxOnLoopExit(input: {
 }): Promise<void> {
   if (!isInboxEligibleSession(input.session)) return
   const sessionID = input.session.id
-  const inbox = SessionInbox.state(sessionID)
-  if (!inbox.activeClaim && !inbox.nextTurn.length && !inbox.nextStep.length) {
+  if (!SessionInbox.hasPending(sessionID, { includeClaim: true })) {
     SessionInbox.clearPostCancelWakeLatch(sessionID)
     return
   }
