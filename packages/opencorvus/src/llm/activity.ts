@@ -27,7 +27,7 @@
  */
 
 import { Identifier } from "@/id/id"
-import { withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
+import { transportErrorFacts, withStreamActivity, type StreamActivityMonitor } from "@/util/stream-activity"
 import { APICallError } from "ai"
 import { ProviderError } from "@/provider/error"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
@@ -418,6 +418,7 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
     return "stream_protocol"
   }
   if (
+    transportErrorFacts(err).code !== undefined ||
     /ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|ENOTFOUND|ECONNREFUSED|getaddrinfo|socket connection was closed unexpectedly/i.test(
       message,
     )
@@ -440,7 +441,7 @@ function classify(err: unknown, ctx: ClassifyContext, seen = new Set<unknown>())
  * identical later request can plausibly survive. `unknown` is deliberately
  * absent. It is the fall-through for errors this classifier did not recognize,
  * and every genuine transient provider failure above already has an explicit
- * branch (HTTP status, transport error text, abort cause marker) — so what
+ * branch (HTTP status, transport error code or text, abort cause marker) — so what
  * actually lands in `unknown` is overwhelmingly the Host's own deterministic
  * invariants, which a retry replays byte for byte. Treating those as transient
  * turned one deterministic conflict into five attempts with backoff, and the

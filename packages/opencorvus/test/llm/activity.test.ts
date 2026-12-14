@@ -423,18 +423,23 @@ describe("LLM semantic activity", () => {
       cause,
     })
     const network = new Error("The socket connection was closed unexpectedly")
+    const reset = Object.assign(new Error("connection reset"), { code: "ECONNRESET" })
     const cyclic = wrap(undefined)
     Object.defineProperty(cyclic, "cause", { value: cyclic })
     expect([
       network,
       wrap(wrap(network)),
-      wrap(network, 404),
+      reset,
+      wrap(wrap(Object.assign(new TypeError("response interrupted"), { code: "UND_ERR_BODY_TIMEOUT" }))),
+      Object.assign(new Error("写入中断"), { code: "EPIPE" }),
+      wrap(reset, 404),
       wrap(new HostProcessingFaultError("Canonical write refused")),
       wrap({ type: "error", error: { type: "provider_error", message: "Provider rejected completion" } }),
       wrap(new Error("Unclassified response condition")),
       cyclic,
     ].map((error) => DefaultLLMActivityPolicy.classify(error, {}))).toEqual([
-      "network", "network", "client_4xx", "host_fault", "provider_stream_error", "unknown", "unknown",
+      "network", "network", "network", "network", "network",
+      "client_4xx", "host_fault", "provider_stream_error", "unknown", "unknown",
     ])
   })
 

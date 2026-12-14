@@ -888,3 +888,11 @@
 - 修复后同样三种长输入，84690 和 91690 各执行一次参数钩子并以 20000 发起一次流式请求，均留存用户和正常结束的助手消息。105690 超实际容量 100000，返回并保存 PromptBudgetOverflowError。普通准备异常保留助手真实错误；钩子期间停止返回 ExecutionCancellationError 并保留未接纳的原用户输入。模拟 ECONNRESET 后，独立重试用例显示钩子执行两次，本机服务收到一次请求，存储一条 done、attempt_count=2 的配对记录，助手接纳原输入。原错误文本 connection reset 与实际 ECONNRESET 的分类不同，重试实验以现有活动分类识别的错误完成。
 - 核验。预算、准备与主循环 35 项，最终估算次数及压缩前真实事件顺序 2 项，跨进程请求记录、重试、摘要完整性与尾部恢复 41 项，Task 真实入口、权限与取消 24 项，队列交接 4 项，物理准备中断与跨进程摘要、死亡接管 4 项全部通过。增加准备重试的持久回归后重跑流式文件 8 项通过。第 108、109 轮重新检查并推送成功。
 - 最新后端类型、docs:check、架构索引、控制租约与数据库迁移检查通过。下一轮跟进同一个连接错误在结构化错误码和英文消息下分类不同的现象。
+
+## 第一百一十一轮 Recall 与计划：连接错误的实际重试与消息记录
+
+- 续首段要求，ee93e3253 已提交。沿上轮控制实验复核 06-provider、task-control-plane、activity、stream-activity、Message.fromError、ProviderError、processor、真实传输观察、流中恢复与诊断用例。全仓查 transportErrorFacts、isTransientTransportErrorCode、STREAM_ERROR_CODES、ECONNRESET、EPIPE、UND_ERR_BODY_TIMEOUT、DefaultLLMActivityPolicy.classify、withLLMActivity、APICallError 及 c9d463b6b、735c0d5f3 等历史。无委托。
+- 实际隔离流式回放。参数钩子抛出带 code=ECONNRESET、文案 connection reset 的异常，只执行 1 次准备，请求 0，助手保存 APIError。改为值为 ECONNRESET 的文案则执行 2 次准备，真实请求 1，响应成功。独立调用 Message 与重试策略确认，带结构码的连接重置、响应体超时和 EPIPE 都投影 retryable=true，运行器却为 unknown、不可重试。真实关闭的本机临时服务产生 ECONNREFUSED，文案被识别，作为正向对照。
+- 原因是传输诊断和消息投影读错误码，实际执行只用消息文本的一部分匹配。计划复用现有只取自身数据属性的 transportErrorFacts 及同一错误码集合，让消息、诊断、重试策略共享结构化语义。保留服务端类型和状态、明确取消、主机错误、证书、流协议及已有文本错误的独立优先级，检查嵌套 SDK 调用、已有工具效果、同一活动内的恢复与结果。范围覆盖共用活动的模型调用，不修改重试次数、退避、任务调度、数据结构、界面、外部服务或发布。
+- 复用 transportErrorFacts 的自身数据属性读取并直接调用已有错误码集合判断，删除重复类型断言和消息边界单独读取。重放不含错误码的原始英文消息和相同 code，准备从 1 次失败变成 2 次后成功。服务收到 1 次流式请求，库内为原用户、1 条完成助手、done 且 attempt_count=2。准备前用户取消与非网络错误分别维持 ExecutionCancellationError 和助手 UnknownError。实际本机连接拒绝、三种结构码和嵌套调用的活动策略均为 network、可重试，与消息事实一致。活动、输入准备、工具执行后恢复、取消与诊断 28 项及特殊错误映射 1 项通过。
+- 传输诊断、真实本机拒绝和取消 5 项、服务超时和证书策略 1 项及后端类型、文档、架构、控制租约和数据库迁移检查通过。第 110 轮已确认推送至上游。

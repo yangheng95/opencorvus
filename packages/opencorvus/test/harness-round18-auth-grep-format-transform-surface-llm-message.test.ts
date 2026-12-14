@@ -178,7 +178,10 @@ describe("Harness Round 18: Auth Stat Cache, Grep Abort/Single-Pass Redaction, F
     expect(isTransientTransportErrorCode("ETIMEDOUT")).toBe(true)
     expect(isTransientTransportErrorCode("UND_ERR_HEADERS_TIMEOUT")).toBe(true)
     expect(isTransientTransportErrorCode("EPIPE")).toBe(true)
-    expect(isTransientTransportErrorCode("ENOENT")).toBe(false)
+    const opaqueCode = Object.defineProperty(new Error("opaque transport"), "code", {
+      get() { throw new Error("code is not a data property") },
+    })
+    expect(Message.fromError(opaqueCode, { providerID: "openai" })).toMatchObject({ name: "UnknownError" })
 
     const resetErr = Object.assign(new Error("socket hang up"), { code: "ECONNRESET", syscall: "read" })
     const resetMapped = Message.fromError(resetErr, { providerID: "openai" })

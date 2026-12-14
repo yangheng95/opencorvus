@@ -167,7 +167,9 @@ test("a preparation retry admits the original input and settles one activity for
     const session = await Session.create({ kind: "assistant", title: "Retry during preparation" })
     let attempts = 0
     using hook = spyOn(Plugin, "trigger").mockImplementation(async (name, _input, output) => {
-      if (name === "chat.params" && ++attempts === 1) throw new Error("ECONNRESET")
+      if (name === "chat.params" && ++attempts === 1) {
+        throw Object.assign(new Error("connection reset"), { code: "ECONNRESET" })
+      }
       return output
     })
     const reply = await SessionPrompt.prompt({

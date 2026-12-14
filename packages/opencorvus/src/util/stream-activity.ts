@@ -110,7 +110,7 @@ export function isTransientTransportErrorCode(code: unknown): code is TransportE
 
 export type TransportErrorFacts = Readonly<{
   type: "Error" | "TypeError" | "RangeError" | "SyntaxError" | "ReferenceError" | "URIError" | "EvalError" | "DOMException" | "unknown"
-  code?: (typeof STREAM_ERROR_CODES)[number]
+  code?: TransportErrorCode
 }>
 
 export type ReadableStreamErrorFacts = TransportErrorFacts & Readonly<{
@@ -130,13 +130,8 @@ export function transportErrorFacts(error: unknown): TransportErrorFacts {
       : error instanceof Error ? "Error" : "unknown"
     const descriptor = error !== null && (typeof error === "object" || typeof error === "function")
       ? Object.getOwnPropertyDescriptor(error, "code") : undefined
-    const rawCode = descriptor && "value" in descriptor && typeof descriptor.value === "string"
-      ? descriptor.value
-      : undefined
-    const code = rawCode && STREAM_ERROR_CODE_SET.has(rawCode)
-      ? (rawCode as (typeof STREAM_ERROR_CODES)[number])
-      : undefined
-    return { type, ...(code ? { code } : {}) }
+    const code: unknown = descriptor && "value" in descriptor ? descriptor.value : undefined
+    return isTransientTransportErrorCode(code) ? { type, code } : { type }
   } catch {
     return { type: "unknown" }
   }

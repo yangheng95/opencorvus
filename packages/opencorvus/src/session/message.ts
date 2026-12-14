@@ -17,7 +17,7 @@ import { fn } from "@/util/fn"
 import { ProviderError } from "@/provider/error"
 import { ProviderAuthRequiredError } from "@/provider/auth-required-error"
 import { safeStringify } from "@/util/log-safety"
-import { isTransientTransportErrorCode } from "@/util/stream-activity"
+import { transportErrorFacts } from "@/util/stream-activity"
 import type { Provider } from "@/provider/provider"
 import { decodeDataUrlBase64Bytes, decodeTextBytes } from "./text-mime"
 import { attachmentNameFromUrl } from "@opencorvus-ai/transport-protocol"
@@ -1835,8 +1835,7 @@ export namespace Message {
     // contract. A matching name alone does not imply a toObject method exists.
     const canonical = AssistantErrorSchema.safeParse(e)
     if (canonical.success) return AssistantErrorSchema.parse(ProviderError.redactSensitiveProviderValue(canonical.data))
-    const errnoCode =
-      e !== null && typeof e === "object" && "code" in e ? (e as NodeJS.ErrnoException).code : undefined
+    const { code: errnoCode } = transportErrorFacts(e)
     switch (true) {
       case e instanceof ExecutionCancellationError:
         return new Message.AbortedError(
@@ -1870,7 +1869,7 @@ export namespace Message {
           },
           { cause: e },
         ).toObject()
-      case isTransientTransportErrorCode(errnoCode): {
+      case errnoCode !== undefined: {
         const sysErr = e as NodeJS.ErrnoException
         const message =
           errnoCode === "ECONNRESET"
