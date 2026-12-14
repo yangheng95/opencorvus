@@ -1865,7 +1865,16 @@ export namespace SessionLoop {
                 const runRuntimeContractTurn = shouldRunRuntimeContractTurn(sessionID)
                 activeRunRuntimeContractTurn = runRuntimeContractTurn
                 const currentRuntimeContract = SessionRuntimeContractStore.get(sessionID)
-                if (!msgs.some((message) => message.info.role === "user")) {
+                // An early interrupt may leave a direct user message without
+                // an assistant. A new inbox start answers the new input with
+                // that history, just as a direct submission would.
+                const tail = msgs.at(-1)?.info
+                const hasUser = tail?.role === "user" || msgs.some((message) => message.info.role === "user")
+                const startsWithQueuedInput =
+                  drainInbox && !needsReentry && currentStep === 0 && !attachedTargets.size && !deliver.length &&
+                  tail?.role === "user" && !tail.deliveryLane && !tail.extra?.wake_reason &&
+                  !isStructuredOutputEnforcementMessage(tail)
+                if (!hasUser || startsWithQueuedInput) {
                   if (
                     await tryAdmitNextTurnInbox({
                       session,
@@ -1880,7 +1889,7 @@ export namespace SessionLoop {
                     surfaceCache.clear()
                     return { kind: "continue", resetStep: true }
                   }
-                  return { kind: "break", result: { type: "stop", finalized: false } }
+                  if (!hasUser) return { kind: "break", result: { type: "stop", finalized: false } }
                 }
                 const { lastUser, lastAssistant, lastFinished, lastFinishedRequestTokens } = collectLoopState(msgs)
                 assertOrchestratorWakeInputBinding({

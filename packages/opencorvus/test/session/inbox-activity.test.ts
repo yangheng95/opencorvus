@@ -271,7 +271,7 @@ test("an early clear preserves only the passive input submitted after the interr
   })
 })
 
-test("an asynchronous direct receipt can be interrupted before the first model step", async () => {
+test("an early stop preserves direct history and the next queued input owns the reply", async () => {
   await withInboxModel(async (model, provider) => {
     const session = await Session.create({ kind: "assistant", title: "Interrupt direct input" })
     const port = SessionHarnessDriver.open(session.id)
@@ -284,6 +284,16 @@ test("an asynchronous direct receipt can be interrupted before the first model s
       expect(await port.snapshot()).toMatchObject({ busy: false, pendingInboxCount: 0 })
       expect((await Session.messages({ sessionID: session.id })).map((message) => message.info.id))
         .toEqual([sent.detail?.messageID])
+
+      const queued = await port.submit({ type: "steer", lane: "next_turn", text: "new input", wakeup: true, model })
+      await SessionInboxRunner.waitForDrainForTest(session.id)
+      const history = await Session.messages({ sessionID: session.id })
+      expect(history.map((row) => row.info.role)).toEqual(["user", "user", "assistant"])
+      expect(history[1]!.info).toMatchObject({ extra: { sessionInboxItemID: queued.detail?.itemID } })
+      expect(history[2]!.info).toMatchObject({
+        parentID: history[1]!.info.id, acceptedInputMessageIDs: [sent.detail?.messageID, history[1]!.info.id], finish: "stop",
+      })
+      expect(provider.promptRequests()).toHaveLength(1)
     } finally {
       clearInterval(release)
     }
