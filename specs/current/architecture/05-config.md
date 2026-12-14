@@ -59,7 +59,7 @@ experimental: auto_question · disable_paste_summary
 >
 > **Locale contract**：顶级 `locale: "en-US" | "zh-CN"` 是 operator-selected system language，用于 assistant replies 和 Prompt 语言策略。**这是行为类设置**（影响 LLM 回复语言 + SDK 透传），属 Layer 1，**不**属 Overlay UI 偏好的 `locale`（后者由当前 host 的 Overlay Settings 文档持久化，仅控制前端 UI 文案）。
 >
-> **Browser & Computer runtime contract**：原生 Browser Use 与 Computer Use 由顶层 `browser`（`BrowserUseConfigSchema`）与 `computer`（`ComputerUseConfigSchema`）配置，并在 Overlay 设置页「浏览器与桌面」中直接编辑与持久化。`browser.mode` 默认 `"isolated"`（零个人凭据暴露、默认启用 SSRF/Loopback/私网拦截），支持显式切换 `"attached_chrome"` 或 `"cdp_endpoint"`，禁止跨模式静默降级；`computer.default_capture_scope` 默认 `"auto"`（窗口优先非抢占模式），OpenCorvus 随应用分发固定版本的 `@trycua/cua-driver` 并在 Host 进程内直连原生驱动，不依赖外部 VM、daemon、Python 或 `PATH` 可执行文件。既有项目配置若包含遗留 `mcp.browser` / `mcp.computer` 内置条目，Canonical Config Loader 在解析源层与有效配置时幂等迁移至顶层 `browser` / `computer` 并移除遗留键，不保留双源或兼容运行时。
+> **Browser & Computer runtime contract**：原生 Browser Use 与 Computer Use 由顶层 `browser`（`BrowserUseConfigSchema`）与 `computer`（`ComputerUseConfigSchema`）配置，并在 Overlay 设置页「浏览器与桌面」中直接编辑与持久化。`browser.mode` 默认 `"isolated"`（零个人凭据暴露、默认启用 SSRF/Loopback/私网拦截），支持显式切换 `"attached_chrome"` 或 `"cdp_endpoint"`，禁止跨模式静默降级；`computer.default_capture_scope` 默认 `"auto"`（窗口优先非抢占模式），OpenCorvus 随应用分发固定版本的 `@trycua/cua-driver` 并在 Host 进程内直连原生驱动，不依赖外部 VM、daemon、Python 或 `PATH` 可执行文件。配置加载器在合并每一源层前，将 `mcp.browser` / `mcp.computer` 的旧内置启动命令和无外部服务归属的禁用简写迁移为顶层 `browser.enabled` / `computer.enabled`，同层显式原生开关优先。其他同名本地或远程服务保留在 `mcp`，项目层的禁用简写作用于继承到的同名外部服务。只读快照仅投影迁移结果。显式保存时，在原文件写入锁内先将已识别的旧字段移至原生配置，再应用本次补丁并原子写入。清除开关即可恢复上层值。
 >
 > **已删除 schema 字段**：以下旧 schema 字段已删除，不再存在：
 >

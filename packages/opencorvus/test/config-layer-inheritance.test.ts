@@ -81,6 +81,80 @@ describe.serial("declared configuration layers and effective defaults", () => {
     })
   }
 
+  test("same-name external MCP commands survive an unrelated project edit", async () => {
+    await using project = await memoryProject()
+    const mcp = {
+      browser: { type: "local", command: ["acme", "mcp", "browser"], enabled: false, timeout: 4000 },
+      computer: { type: "local", command: ["vendor", "start", "/custom/mcp/computer/stdio.ts"], enabled: false },
+    }
+    await source(project.path, { mcp })
+    await Instance.provide({ directory: project.path, fn: async () => {
+      expect((await Config.getProject()).mcp).toEqual(mcp)
+      await Config.updateProjectPatch({ username: "external-services" })
+      expect(await Config.getProject()).toMatchObject({ mcp, username: "external-services" })
+      expect((await Config.snapshotForProject(project.path)).mcp).toEqual(mcp)
+    } })
+  })
+
+  test("a project disables inherited external MCP services while native tools retain their own settings", async () => {
+    await using project = await memoryProject()
+    const browser = { type: "local" as const, command: ["custom", "serve"], enabled: true }
+    const computer = { type: "remote" as const, url: "https://example.invalid/mcp", transport: "streamable-http" as const, enabled: true }
+    await source(project.path, { mcp: { browser: { enabled: false }, computer: { enabled: false } } })
+    const config = await Config.snapshotForProject(project.path, {
+      browser: { enabled: true }, computer: { enabled: true }, mcp: { browser, computer },
+    })
+    expect(config).toMatchObject({
+      browser: { enabled: true }, computer: { enabled: true },
+      mcp: { browser: { ...browser, enabled: false }, computer: { ...computer, enabled: false } },
+    })
+  })
+
+  test("legacy built-ins fill only missing native switches for packaged and source projects", async () => {
+    await using project = await memoryProject()
+    const mcp = {
+      browser: { type: "local", command: ["C:\\OpenCorvus\\opencorvus.exe", "mcp", "browser"], enabled: false },
+      computer: { type: "local", command: ["/opt/bun", "/repo/src/mcp/computer/stdio.ts"], enabled: false },
+    }
+    await source(project.path, { browser: { mode: "isolated" }, computer: { agent_cursor: false }, mcp })
+    expect(await Config.snapshotForProject(project.path)).toMatchObject({
+      browser: { enabled: false, mode: "isolated" }, computer: { enabled: false, agent_cursor: false },
+    })
+    await source(project.path, { browser: { enabled: true }, computer: { enabled: true }, mcp })
+    expect(await Config.snapshotForProject(project.path)).toMatchObject({
+      browser: { enabled: true }, computer: { enabled: true },
+    })
+  })
+
+  test("clearing a migrated switch on the first edit restores the global value", async () => {
+    await fs.writeFile(globalFile, JSON.stringify({ ...baseline, browser: { enabled: true }, computer: { enabled: true } }))
+    Config.global.reset()
+    await using project = await memoryProject()
+    const service = { type: "local", command: ["vendor", "serve"], enabled: false }
+    const legacy = {
+      browser: { enabled: false },
+      computer: { type: "local", command: ["opencorvus", "mcp", "computer"], enabled: false },
+      reports: service,
+    }
+    const file = await source(project.path, "// Project settings\n" + JSON.stringify({ mcp: legacy }))
+    await Instance.provide({ directory: project.path, fn: async () => {
+      expect(await Config.getProject()).toMatchObject({ browser: { enabled: false }, computer: { enabled: false } })
+      await Config.updateProjectPatch({ browser: { enabled: null } })
+      const written = await fs.readFile(file, "utf8")
+      expect(written).toContain("// Project settings")
+      const parsed = await ConfigPaths.parseText(written, file) as Config.Source
+      expect(parsed.mcp).toEqual({ reports: service })
+      expect(parsed.computer).toEqual({ enabled: false })
+      expect(await Config.snapshotForProject(project.path)).toMatchObject({
+        browser: { enabled: true }, computer: { enabled: false },
+      })
+      await Config.updateProjectPatch({ computer: { enabled: null } })
+      expect(await Config.snapshotForProject(project.path)).toMatchObject({
+        browser: { enabled: true }, computer: { enabled: true },
+      })
+    } })
+  })
+
   test("partial nested objects preserve the actual inherited question, memory and terminal values", async () => {
     await using project = await memoryProject()
     await source(project.path, {

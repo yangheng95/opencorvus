@@ -13,6 +13,7 @@ import fs from "fs/promises"
 import { lazy } from "../util/lazy"
 import { NamedError } from "@opencorvus-ai/util/error"
 import { DurablePublicationStore } from "@opencorvus-ai/util/durable-publication"
+import { isBunExecutable } from "@opencorvus-ai/util/node-runtime"
 import { Flag } from "../flag/flag"
 import { Auth } from "../auth"
 import { parseEnvJson } from "./parse-env-json"
@@ -793,37 +794,40 @@ export namespace Config {
     return ext.length ? file.slice(0, -ext.length) : file
   }
 
-  function migrateLegacyBuiltinMcp(value: Record<string, unknown>): Record<string, unknown> {
-    const rawMcp = value.mcp
-    if (!isRecord(rawMcp)) return value
-    let nextMcp: Record<string, unknown> | undefined
-    const next: Record<string, unknown> = { ...value }
+  const legacyBuiltinKinds = ["browser", "computer"] as const
 
-    for (const kind of ["browser", "computer"] as const) {
-      if (!Object.hasOwn(rawMcp, kind)) continue
-      const entry = rawMcp[kind]
-      const isLegacyDisabled = isRecord(entry) && entry.type === undefined && entry.enabled === false
-      const isLegacyBuiltinLocal =
-        isRecord(entry) &&
-        entry.type === "local" &&
-        Array.isArray(entry.command) &&
-        ((entry.command.length >= 2 &&
-          entry.command[entry.command.length - 2] === "mcp" &&
-          entry.command[entry.command.length - 1] === kind) ||
-          (kind === "computer" &&
-            entry.command.some((arg) => typeof arg === "string" && arg.replaceAll("\\", "/").endsWith("mcp/computer/stdio.ts"))))
-      if (!isLegacyDisabled && !isLegacyBuiltinLocal) continue
-
-      nextMcp ??= { ...rawMcp }
-      delete nextMcp[kind]
-      if (next[kind] === undefined) {
-        const enabled = isLegacyDisabled ? false : entry.enabled !== false
-        next[kind] = { enabled }
-      }
+  function legacyBuiltinCommand(kind: (typeof legacyBuiltinKinds)[number], command: string[]): boolean {
+    const [executable, argument, target] = command
+    if (!executable || !argument) return false
+    const bun = isBunExecutable(executable)
+    if (command.length === 2 && kind === "computer" && bun) {
+      return path.win32.isAbsolute(argument) && argument.replaceAll("\\", "/").endsWith("/src/mcp/computer/stdio.ts")
     }
+    if (command.length !== 3 || argument !== "mcp" || target !== kind) return false
+    const name = path.win32.basename(executable).toLowerCase()
+    return name === "opencorvus" || name === "opencorvus.exe" || (kind === "browser" && bun)
+  }
 
-    if (nextMcp) next.mcp = nextMcp
-    return next
+  function migrateLegacyBuiltinMcp(value: Record<string, unknown>, base: Info): Record<string, unknown> {
+    const mcp = value.mcp
+    if (!isRecord(mcp)) return value
+    let nextMcp: Record<string, unknown> | undefined
+    const next = { ...value }
+    for (const kind of legacyBuiltinKinds) {
+      const entry = mcp[kind]
+      if (!isRecord(entry)) continue
+      // A project can disable an inherited external server with the same shorthand.
+      const disabled = entry.enabled === false && Object.keys(entry).length === 1 && !base.mcp?.[kind]
+      if (!disabled) {
+        const local = McpLocal.safeParse(entry)
+        if (!local.success || !legacyBuiltinCommand(kind, local.data.command)) continue
+      }
+      nextMcp ??= { ...mcp }
+      delete nextMcp[kind]
+      const native = value[kind]
+      if (native === undefined || isRecord(native)) next[kind] = { enabled: entry.enabled !== false, ...native }
+    }
+    return nextMcp ? { ...next, mcp: nextMcp } : value
   }
 
   async function loadCommand(dir: string) {
@@ -1991,8 +1995,7 @@ export namespace Config {
   export type Source = DeclaredFields<z.input<typeof Info>>
 
   function parseEffectiveConfig(value: unknown, source: string): Info {
-    const migrated = isRecord(value) ? migrateLegacyBuiltinMcp(value) : value
-    const expanded = isRecord(migrated) ? applySecurityPresetOverlay(migrated, migrated) : migrated
+    const expanded = isRecord(value) ? applySecurityPresetOverlay(value, value) : value
     const parsed = Info.safeParse(expanded)
     if (parsed.success) return parsed.data
     throw new InvalidError({ path: source, issues: parsed.error.issues })
@@ -2010,7 +2013,7 @@ export namespace Config {
   function parseSourceLayer(value: unknown, source: string, base: Info = Info.parse({})): Source {
     // Normalize each declared array as its own value. Extension-list accumulation
     // belongs to the actual layer merge, not the source's writable projection.
-    const migratedValue = isRecord(value) ? migrateLegacyBuiltinMcp(value) : value
+    const migratedValue = isRecord(value) ? migrateLegacyBuiltinMcp(value, base) : value
     const effective = parseEffectiveConfig(isRecord(migratedValue) ? mergeDeep(base, migratedValue) : migratedValue, source)
     return declaredValues(migratedValue, effective) as Source
   }
@@ -2812,6 +2815,16 @@ export namespace Config {
     return migrateLegacyConversationCapabilitiesConfig(parseConfigData(text, filepath)).config as Source
   }
 
+  // Apply only the moves made by the layer projection, preserving unrelated authored text.
+  function canonicalBuiltinText(text: string, source: Source, projected: Source): string {
+    for (const kind of legacyBuiltinKinds) {
+      if (!source.mcp?.[kind] || projected.mcp?.[kind]) continue
+      text = patchJsonc(text, null, ["mcp", kind])
+      if (source[kind]?.enabled === undefined) text = patchJsonc(text, projected[kind]?.enabled, [kind, "enabled"])
+    }
+    return text
+  }
+
   async function migrateCanonicalConfigText(text: string, filepath: string) {
     const parsed = await ConfigPaths.parseText(text, filepath)
     const legacyCaps = migrateLegacyConversationCapabilitiesConfig(parsed)
@@ -2961,13 +2974,16 @@ export namespace Config {
       })
 
       const normalize = async (source: Source) => parseSourceLayer(source, filepath, await hooks.resolve(source))
-      const existing = await normalize(parseConfig(before, filepath))
+      const authored = parseConfig(before, filepath)
+      const existing = await normalize(authored)
+      // A null patch must clear the migrated switch, including on the first edit.
+      const canonical = canonicalBuiltinText(before, authored, existing)
       const appliedPatch = typeof config === "function" ? await config(existing) : config
       const literalField = hooks.literalField
       const expectedLiteral = literalField === undefined
         ? undefined
         : mergeWithNullDelete(
-            await ConfigPaths.parseText(before, filepath),
+            await ConfigPaths.parseText(canonical, filepath),
             JSON.parse(JSON.stringify(appliedPatch)),
           )[literalField]
       const prepare = async (text: string) => {
@@ -2977,14 +2993,16 @@ export namespace Config {
           throw cause
         })
         const source = candidate.source as Source
-        if (literalField !== undefined && !isDeepStrictEqual(source[literalField], expectedLiteral)) {
+        const merged = await normalize(source)
+        const updated = canonicalBuiltinText(candidate.text, source, merged)
+        if (literalField !== undefined && (updated !== candidate.text || !isDeepStrictEqual(source[literalField], expectedLiteral))) {
           throw new LiteralPatchProjectionError()
         }
-        return { text: candidate.text, merged: await normalize(source) }
+        return { text: updated, merged }
       }
 
       if (filepath.endsWith(".jsonc")) {
-        let candidate = await prepare(patchJsonc(before, appliedPatch))
+        let candidate = await prepare(patchJsonc(canonical, appliedPatch))
         if (Object.keys(candidate.merged).length > 0 && !candidate.merged.$schema) {
           const updated = applyEdits(
             candidate.text,
