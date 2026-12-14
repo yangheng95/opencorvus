@@ -1361,7 +1361,7 @@ Computer Use 作为 `ExtensionHost` 的一等原生扩展（`src/computer-use/ex
   - `computer_discover`（只读零弹窗列出窗口 `list_windows`、应用 `list_apps`、桌面无障碍概览 `desktop_tree`，并标注自控与敏感应用拦截原因）
   - `computer_observe`（`mode: "window"` 基于 Windows UIA / macOS AX / Linux AT-SPI2 返回结构化控件树、`element_token`、Z-Order 遮挡报告与增量 AX Diff；`mode: "zoom"` 返回原生分辨率局部放大图；`mode: "desktop"` 需先经 `escalate_desktop`）
   - 整窗、局部放大、全桌面与动作回读按原始图片字节识别 PNG、JPEG 或 WebP 及实际像素尺寸。保持驱动原件和对应媒体类型，由附件存储统一提供扩展名、摘要与资源地址。局部放大的输入区域是窗口截图坐标 `x1, y1, x2, y2`，驱动可能增加边距，输出尺寸以实际图片为准。
-  - 窗口观察的 `max_elements` 限制遍历节点数，`max_depth` 限制深度。查询仅缩小树文本，不重排原生控件索引。有限或降级观察附 `coverage`，指明本次范围和实际驱动降级原因。控件样本覆盖已遍历的可操作控件，有限观察及降级回读不作为下次完整树的增量基线。
+  - 窗口观察的 `max_elements` 限制遍历节点数，`max_depth` 限制深度。`element_count` 和原生控件索引保留本次遍历范围。查询缩小树和结构化样本，`coverage.sample_scope` 为 `query_tree` 时只取树中编号对应的真实控件。未查询的观察和动作回读从全部遍历控件中取样。两种样本均按原生顺序保留至多 120 项，动作校验使用完整快照。有限或降级观察附 `coverage`，指明本次范围和实际驱动降级原因，不作为下次完整树的增量基线。
   - 窗口列表的 `z_index` 越大越靠前，驱动无法提供时保持 `null`。桌面坐标命中和同等匹配的截图候选共用这一顺序，未知层级的候选也可能在前。截图无法唯一选择时报告歧义。观察的遮挡比例按确定在前的窗口交集取并集。缺少目标、无法确定可见面积或重叠窗口次序不明时使用 `state: "unknown"` 和 `covered_ratio: null`。驱动健康、窗口发现和可获取截图是不同能力，尤其在 Linux 上应分别确认。
   - 平台报告、面板截图和桌面服务通过同一个动态导入加载原生驱动。编译产物按可执行程序旁的 `package.json` 解析原生包的 `import` 入口，使用与 `require` 共同的物理解析起点。模块可加载只说明依赖可用。Linux 请求图片时读取驱动的 `screen_capture_capability`，明确失败时用 `COMPUTER_BACKEND_ERROR` 返回原始能力诊断。纯控件观察独立可用。只有该能力和 `wayland_backend` 同时明确失败时，复用物理服务进程内首次失败报告并标明 `observed_at_ms` 和 `valid_until: process_restart`。修复显示环境后，重启该服务进程重新检测。面板单次截图在操作完成或失败时均释放持有的驱动。
   - `computer_act`（有序批处理动作组，优先用控件及受支持的后台投递，`set_value` 直接接受进程号、控件和值。支持 `snapshot_id` / `observation_digest` 过期校验 `STALE_OBSERVATION`、物理桌面锁串行化与执行后自动回传增量观测）

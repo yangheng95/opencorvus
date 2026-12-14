@@ -388,6 +388,47 @@ describe("Desktop execution lifetime", () => {
     })
   })
 
+  test("query samples use native row indices from the whole walk and preserve the action handle", async () => {
+    const { service, request, backend } = await attached()
+    const get = backend.getWindowState
+    const controls = Array.from({ length: 130 }, (_, i) => ({
+      element_index: i, element_token: `ctrl_${i}`, role: "Button",
+    }))
+    const field = { element_index: 1705, element_token: "selected-field", role: "Edit" }
+    backend.getWindowState = async (input) => ({
+      ...await get(input),
+      tree_markdown: '- Window "Notes [3]"\n  - [128] Button "Parent"\n    - [1705] Edit "Editor"\n  - Text "See [90]"',
+      elements: [...controls, field],
+    })
+    try {
+      const result = await service.observe(owner, {
+        ...target, session_id: request.session_id, mode: "window", query: "Editor", include_screenshot: false, diff: true,
+      }, options)
+      const header = JSON.parse(result.output.split("\n\n")[0]!)
+      expect(header.coverage).toMatchObject({ tree_query: "Editor", sample_scope: "query_tree" })
+      expect(header.element_count).toBe(131)
+      expect(header.elements_sample).toEqual([controls[128], field])
+      const receipt = await service.act(owner, {
+        ...request, snapshot_id: header.snapshot_id, return_observe: "tree",
+        actions: [{ ...action, element_index: field.element_index, element_token: field.element_token }],
+      }, options)
+      const completed = JSON.parse(receipt.output.split("\n\n")[0]!)
+      expect(completed.ok).toBe(true)
+      expect(completed.observe.elements_sample).toEqual(controls.slice(0, 120))
+
+      backend.getWindowState = get
+      const label = await service.observe(owner, {
+        ...target, session_id: request.session_id, mode: "window", query: "Ready", include_screenshot: false, diff: true,
+      }, options)
+      expect(JSON.parse(label.output.split("\n\n")[0]!)).toMatchObject({
+        snapshot_kind: "full", element_count: 2, elements_sample: [],
+        coverage: { tree_query: "Ready", sample_scope: "query_tree" },
+      })
+    } finally {
+      await service.disposeAll()
+    }
+  })
+
   test("a limited or degraded window observation reports coverage and starts a fresh full comparison", async () => {
     const { service, request, backend, observe } = await attached()
     const get = backend.getWindowState

@@ -57,10 +57,33 @@ interface WindowObservation {
   elements: RawWindowState["elements"]
 }
 
+const WINDOW_CONTROL_SAMPLE_LIMIT = 120
+
+function windowControlSample(state: RawWindowState, query?: string) {
+  if (!query) return state.elements.slice(0, WINDOW_CONTROL_SAMPLE_LIMIT)
+
+  // The driver filters the tree, but retains indices from its entire walk.
+  // Only a numbered row can select a real control from this snapshot. Never
+  // parse a handle from display text or renumber a filtered result.
+  const indices = new Set<number>()
+  for (const row of state.tree_markdown.matchAll(/^[ \t]*- \[(\d+)\](?=[ \t]|$)/gm)) {
+    indices.add(Number(row[1]))
+  }
+  const sample: RawWindowState["elements"] = []
+  for (const control of state.elements) {
+    if (typeof control.element_index !== "number" || !indices.has(control.element_index)) continue
+    sample.push(control)
+    if (sample.length === WINDOW_CONTROL_SAMPLE_LIMIT) break
+  }
+  return sample
+}
+
 function observationCoverage(state: RawWindowState, request?: ComputerObserveParams) {
   if (!state.degraded && !request?.query && !request?.max_elements && !request?.max_depth) return undefined
   return {
-    ...(request?.query ? { tree_query: request.query, elements_scope: "all_walked_controls" } : {}),
+    ...(request?.query ? {
+      tree_query: request.query, elements_scope: "all_walked_controls", sample_scope: "query_tree",
+    } : {}),
     ...(request?.max_elements ? { max_nodes: request.max_elements } : {}),
     ...(request?.max_depth ? { max_depth: request.max_depth } : {}),
     ...(state.degraded ? { degraded: true, degraded_reason: state.degradedReason } : {}),
@@ -657,7 +680,7 @@ export class ComputerUseService {
         occlusion,
         ...(coverage ? { coverage } : {}),
         element_count: state.elements.length,
-        elements_sample: state.elements.slice(0, 120),
+        elements_sample: windowControlSample(state, params.query),
         ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
       }
 
@@ -878,7 +901,7 @@ export class ComputerUseService {
             snapshot_kind: diffResult.kind,
             ...(coverage ? { coverage } : {}),
             element_count: postState.elements.length,
-            elements_sample: postState.elements.slice(0, 120),
+            elements_sample: windowControlSample(postState),
             ...(stored ? { screenshot: { attachmentUrl: stored.attachment.url, sha: stored.sha, width: stored.width, height: stored.height } } : {}),
           }
           postObserveBody = wrapUntrustedDesktopContent({
