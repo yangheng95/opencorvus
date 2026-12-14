@@ -224,16 +224,16 @@ function nonEmptyString(input: unknown) {
 }
 
 async function callerUserAttachmentRefs(ctx: Tool.Context) {
-  const assistant = await MessageStore.get({ sessionID: ctx.sessionID, messageID: ctx.messageID })
-  if (assistant.info.role !== "assistant" || !assistant.info.parentID) {
+  const assistant = MessageStore.info({ sessionID: ctx.sessionID, messageID: ctx.messageID })
+  if (assistant.role !== "assistant" || !assistant.parentID) {
     throw new Error(`panel tool call ${ctx.callID} has no exact caller user message`)
   }
   const user = await MessageStore.get({
     sessionID: ctx.sessionID,
-    messageID: assistant.info.parentID,
+    messageID: assistant.parentID,
   })
   if (user.info.role !== "user") {
-    throw new Error(`panel tool call ${ctx.callID} parent ${assistant.info.parentID} is not a user message`)
+    throw new Error(`panel tool call ${ctx.callID} parent ${assistant.parentID} is not a user message`)
   }
   return user.parts
     .filter((part): part is Message.FilePart => part.type === "file")
@@ -518,7 +518,7 @@ async function resolvePanelTaskCreator(actor: string, ctx: Tool.Context) {
   if (!parsed.success) {
     throw new Error(`panel.create_task is not permitted for non-author actor ${actor}.`)
   }
-  const toolIdentity = await requirePanelToolIdentity(ctx, "create_task")
+  const { toolIdentity } = await requirePanelInvocation(ctx, "create_task")
   return parsed.data === "mission"
     ? {
         actor: parsed.data,
@@ -597,7 +597,7 @@ async function panelMutationIdentity(
     throw new Error(`panel.${operation} panel_ui authority requires a server-created panel-ui-request context.`)
   }
   const cancellationActor = panelCancellationActor(actor)
-  const toolIdentity = await requirePanelToolIdentity(ctx, operation)
+  const { toolIdentity } = await requirePanelInvocation(ctx, operation)
   if (cancellationActor === "control_agent") {
     const requestID = nonEmptyString(controlContext(ctx).requestID)
     if (!requestID) {
@@ -625,7 +625,7 @@ async function panelMutationIdentity(
   }
 }
 
-async function requirePanelToolIdentity(
+async function requirePanelInvocation(
   ctx: Tool.Context,
   operation:
     | "cancel_task"
@@ -650,27 +650,18 @@ async function requirePanelToolIdentity(
     sessionID: ctx.sessionID,
     projectID: Instance.project.id,
   })
-  const message = await MessageStore.get({
-    sessionID: ctx.sessionID,
-    messageID: ctx.messageID,
-  })
-  if (message.info.role !== "assistant") {
+  const { info, toolPart } = MessageStore.toolInvocation({ sessionID: ctx.sessionID, messageID: ctx.messageID, callID })
+  if (info.role !== "assistant") {
     throw new Error(`panel.${operation} message ${ctx.messageID} is not an assistant message.`)
   }
-  const parts = message.parts.filter(
-    (part): part is Message.ToolPart =>
-      part.type === "tool" && part.callID === callID && part.tool === `panel_${operation}`,
-  )
-  if (parts.length !== 1) {
+  if (toolPart?.tool !== `panel_${operation}`) {
     throw new Error(
-      `panel.${operation} requires one persisted panel ToolPart for message=${ctx.messageID} call=${callID}; found ${parts.length}.`,
+      `panel.${operation} requires one persisted panel ToolPart for message=${ctx.messageID} call=${callID}; found 0.`,
     )
   }
   return {
-    sessionID: ctx.sessionID,
-    messageID: ctx.messageID,
-    toolCallID: callID,
-    toolPartID: parts[0].id,
+    callerMessageID: info.parentID,
+    toolIdentity: { sessionID: ctx.sessionID, messageID: ctx.messageID, toolCallID: callID, toolPartID: toolPart.id },
   }
 }
 
@@ -690,7 +681,7 @@ function requireMissionTaskSemanticTitle(input: unknown): string {
 
 function panelCreationMetadata(input: {
   operation: "wake_mission" | "wake_work"
-  toolIdentity: Awaited<ReturnType<typeof requirePanelToolIdentity>>
+  toolIdentity: Awaited<ReturnType<typeof requirePanelInvocation>>["toolIdentity"]
   params: unknown
   callerUserMessageID: string
 }) {
@@ -1019,17 +1010,6 @@ export async function recoverPanelCreationToolPart(input: {
   }
 }
 
-async function requirePanelToolCallerUserMessageID(ctx: Tool.Context): Promise<string> {
-  const message = await MessageStore.get({
-    sessionID: ctx.sessionID,
-    messageID: ctx.messageID,
-  })
-  if (message.info.role !== "assistant") {
-    throw new Error(`panel.wake_mission requires an assistant tool-call message: ${ctx.messageID}`)
-  }
-  return message.info.parentID
-}
-
 async function replayMissionCallerFileParts(input: {
   callerSession: Session.Info
   callerMessageID: string
@@ -1151,7 +1131,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
             : reviewedTaskArtifactObservationBeforePanelAction({
                 sessionID: ctx.sessionID,
                 assistantMessageID: ctx.messageID,
-                toolPartID: (await requirePanelToolIdentity(ctx, "query_task_artifacts")).toolPartID,
+                toolPartID: (await requirePanelInvocation(ctx, "query_task_artifacts")).toolIdentity.toolPartID,
                 taskID,
               })
           references.set(taskID, observation)
@@ -1159,7 +1139,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
             requirePanelArtifactContinuationBeforeQuery({
               sessionID: ctx.sessionID,
               assistantMessageID: ctx.messageID,
-              toolPartID: (await requirePanelToolIdentity(ctx, "query_task_artifacts")).toolPartID,
+              toolPartID: (await requirePanelInvocation(ctx, "query_task_artifacts")).toolIdentity.toolPartID,
               taskID,
               observation,
               cursor: query.cursor,
@@ -1192,7 +1172,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           throw new Error(`panel.read_task_artifact is only available to a real Mission.`)
         }
         const mission = await requireMissionSession(ctx.sessionID)
-        const toolPartID = (await requirePanelToolIdentity(ctx, "read_task_artifact")).toolPartID
+        const toolPartID = (await requirePanelInvocation(ctx, "read_task_artifact")).toolIdentity.toolPartID
         const references = new Map(
           params.reads.map((transport) => {
             EngineService.requireMissionArtifactInspectionSource(transport.taskID, {
@@ -1280,7 +1260,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         const reviewedObservation = reviewedTaskArtifactObservationBeforePanelAction({
           sessionID: ctx.sessionID,
           assistantMessageID: ctx.messageID,
-          toolPartID: (await requirePanelToolIdentity(ctx, "read_task_dispatch_evidence")).toolPartID,
+          toolPartID: (await requirePanelInvocation(ctx, "read_task_dispatch_evidence")).toolIdentity.toolPartID,
           taskID,
         })
         assertCurrentTaskArtifactObservation(taskID, reviewedObservation, "panel.read_task_dispatch_evidence")
@@ -1317,7 +1297,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         const reviewedObservation = reviewedTaskArtifactObservationBeforePanelAction({
           sessionID: ctx.sessionID,
           assistantMessageID: ctx.messageID,
-          toolPartID: (await requirePanelToolIdentity(ctx, "read_task_message")).toolPartID,
+          toolPartID: (await requirePanelInvocation(ctx, "read_task_message")).toolIdentity.toolPartID,
           taskID,
         })
         assertCurrentTaskArtifactObservation(taskID, reviewedObservation, "panel.read_task_message")
@@ -1478,7 +1458,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           throw new Error(`panel.complete_mission is only available to a real Mission.`)
         }
         const mission = await requireMissionSession(ctx.sessionID)
-        const identity = await requirePanelToolIdentity(ctx, "complete_mission")
+        const { toolIdentity: identity } = await requirePanelInvocation(ctx, "complete_mission")
         const currentObservationByTaskID = requireMissionCurrentSettledChildObservations({
           mission,
           taskIDs: params.task_acceptances.map((acceptance) => acceptance.task_id),
@@ -1526,7 +1506,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           throw new Error("panel.block_mission is only available to a real Mission")
         }
         const mission = await requireMissionSession(ctx.sessionID)
-        const identity = await requirePanelToolIdentity(ctx, "block_mission")
+        const { toolIdentity: identity } = await requirePanelInvocation(ctx, "block_mission")
         const currentObservationByTaskID = requireMissionCurrentSettledChildObservations({
           mission,
           taskIDs: params.task_reviews.map((review) => review.task_id),
@@ -1701,8 +1681,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         if (!isRightSidebarConversationSession(callerSession)) {
           throw new Error(`panel.wake_mission requires a right-sidebar conversation: ${ctx.sessionID}`)
         }
-        const toolIdentity = await requirePanelToolIdentity(ctx, "wake_mission")
-        const callerMessageID = await requirePanelToolCallerUserMessageID(ctx)
+        const { toolIdentity, callerMessageID } = await requirePanelInvocation(ctx, "wake_mission")
         const callerFileParts = await replayMissionCallerFileParts({ callerSession, callerMessageID })
         const decision = await requestConversationHandoff(ctx, "Mission", params.reason)
         if (decision) return decision
@@ -1806,8 +1785,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
         if (callerExperience !== "chat") {
           throw new Error(`panel.wake_work requires a Chat caller, found ${callerExperience ?? "unknown"}.`)
         }
-        const toolIdentity = await requirePanelToolIdentity(ctx, "wake_work")
-        const callerMessageID = await requirePanelToolCallerUserMessageID(ctx)
+        const { toolIdentity, callerMessageID } = await requirePanelInvocation(ctx, "wake_work")
         const callerFileParts = await replayMissionCallerFileParts({ callerSession, callerMessageID })
         const decision = await requestConversationHandoff(ctx, "Work", params.reason)
         if (decision) return decision
@@ -1890,7 +1868,7 @@ export const PanelTool = Tool.define<ReturnType<typeof panelActionSchemaForAgent
           throw new Error(`panel.${params.action} is only available to a real Mission.`)
         }
         const mission = await requireMissionSession(ctx.sessionID)
-        const identity = await requirePanelToolIdentity(ctx, params.action)
+        const { toolIdentity: identity } = await requirePanelInvocation(ctx, params.action)
         const observation = reviewedTaskArtifactObservationBeforePanelAction({
           sessionID: ctx.sessionID,
           assistantMessageID: ctx.messageID,

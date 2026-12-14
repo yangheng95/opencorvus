@@ -98,6 +98,13 @@ test("a settled invocation leaves its message available for the remaining accept
         try {
           expect(outcome).toBe("resumed")
           expect(after.info).toEqual(before.info)
+          const active = MessageStore.toolInvocation({ ...identity, callID: request.toolCallID })
+          const settled = MessageStore.toolInvocation({ ...identity, callID: first.callID })
+          expect(active.info).toEqual(before.info)
+          expect(active.toolPart).toMatchObject({ callID: request.toolCallID, state: { status: "running" } })
+          expect(settled.toolPart).toMatchObject({ id: first.part.id, state: { status: "completed", output: first.result.output } })
+          expect(MessageStore.info({ sessionID: identity.sessionID, messageID: first.assistant.parentID }))
+            .toMatchObject({ role: "user", id: first.assistant.parentID })
           expect(after.parts.find((part) => part.type === "tool" && part.callID === request.toolCallID)).toMatchObject({
             state: { status: "running" },
           })

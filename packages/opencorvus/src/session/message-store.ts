@@ -765,15 +765,31 @@ export namespace MessageStore {
     },
   )
 
-  function read(db: Database.TxOrDb, input: { sessionID: string; messageID: string }): Message.WithParts {
+  const messageIdentity = z.object({
+    sessionID: Identifier.schema("session"),
+    messageID: Identifier.schema("message"),
+  })
+
+  function readInfo(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>): Message.Info {
     const row = db.select().from(MessageTable)
       .where(and(eq(MessageTable.id, input.messageID), eq(MessageTable.session_id, input.sessionID))).get()
     if (!row) throw new NotFoundError({ message: `Message not found: ${input.messageID}` })
-    const parts = partsByMessageIDsInTransaction(db, [row.id], new Map([[row.id, row.session_id]])).get(row.id) ?? []
-    return {
-      info: { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info,
-      parts,
-    }
+    return { ...row.data, id: row.id, sessionID: row.session_id } as Message.Info
+  }
+
+  export const info = fn(messageIdentity, input => Database.use(db => readInfo(db, input)))
+
+  export const toolInvocation = fn(messageIdentity.extend({ callID: z.string() }), input =>
+    Database.transaction(db => ({
+      info: readInfo(db, input),
+      toolPart: toolPartByCall(input),
+    })),
+  )
+
+  function read(db: Database.TxOrDb, input: z.infer<typeof messageIdentity>): Message.WithParts {
+    const info = readInfo(db, input)
+    const parts = partsByMessageIDsInTransaction(db, [info.id], new Map([[info.id, info.sessionID]])).get(info.id) ?? []
+    return { info, parts }
   }
 
   export function getInTransaction(db: Database.TxOrDb, input: { sessionID: string; messageID: string }) {
@@ -781,13 +797,5 @@ export namespace MessageStore {
     return read(db, input)
   }
 
-  export const get = fn(
-    z.object({
-      sessionID: Identifier.schema("session"),
-      messageID: Identifier.schema("message"),
-    }),
-    async (input): Promise<Message.WithParts> => {
-      return Database.use((db) => read(db, input))
-    },
-  )
+  export const get = fn(messageIdentity, async input => Database.use(db => read(db, input)))
 }

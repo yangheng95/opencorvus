@@ -63,18 +63,15 @@ export type PermissionContinuationDependencies = {
 
 const log = Log.create({ service: "session.permission-continuation" })
 
-async function permissionInvocation(request: PermissionAuthority.Request) {
-  const persistedAssistant = await MessageStore.get({
+function permissionInvocation(request: PermissionAuthority.Request) {
+  const { info: assistant, toolPart } = MessageStore.toolInvocation({
     sessionID: request.sessionID,
     messageID: request.messageID,
+    callID: request.toolCallID,
   })
-  if (persistedAssistant.info.role !== "assistant") {
+  if (assistant.role !== "assistant") {
     throw new Error(`Permission continuation ${request.id} message ${request.messageID} is not an assistant message`)
   }
-  const assistant = persistedAssistant.info
-  const toolPart = persistedAssistant.parts.find(
-    (part): part is Message.ToolPart => part.type === "tool" && part.callID === request.toolCallID,
-  )
   if (!toolPart) {
     throw new Error(`Permission continuation ${request.id} has no persisted ToolPart ${request.toolCallID}`)
   }
@@ -96,15 +93,15 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     session: Session.Info,
     abort: AbortSignal,
   ): Promise<PermissionContinuationOutcome> {
-    const { assistant, toolPart } = await permissionInvocation(request)
+    const { assistant, toolPart } = permissionInvocation(request)
     if (toolPart.state.status === "error") return "unresumable"
     if (!assistant.parentID) {
       throw new Error(`Permission continuation ${request.id} assistant has no parent user message`)
     }
     if (toolPart.state.status === "completed") return "resumed"
     if (await recoverCompletedToolResult(toolPart)) return "resumed"
-    const persistedUser = await MessageStore.get({ sessionID: request.sessionID, messageID: assistant.parentID })
-    if (persistedUser.info.role !== "user") {
+    const persistedUser = MessageStore.info({ sessionID: request.sessionID, messageID: assistant.parentID })
+    if (persistedUser.role !== "user") {
       throw new Error(`Permission continuation ${request.id} parent ${assistant.parentID} is not a user message`)
     }
     const config = await EffectiveConfig.effective({ sessionID: request.sessionID })
@@ -127,7 +124,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     })
     const messages = await Session.messages({ sessionID: request.sessionID })
     const recoveredStructuredOutput = deps.structuredOutputReservation({
-      format: persistedUser.info.format,
+      format: persistedUser.format,
       model,
       assistantMessageID: assistant.id,
       onSuccess(output) {
@@ -158,21 +155,21 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       session,
       agent: messageIdentity.runtime,
       config,
-      includeMcpTools: persistedUser.info.includeMcpTools,
+      includeMcpTools: persistedUser.includeMcpTools,
     })
     const tools = await deps.resolveTools({
       agent: messageIdentity.runtime,
       agentID: messageIdentity.agentID,
       model,
       session,
-      tools: persistedUser.info.tools,
-      includeMcpTools: persistedUser.info.includeMcpTools,
+      tools: persistedUser.tools,
+      includeMcpTools: persistedUser.includeMcpTools,
       processor,
-      extra: persistedUser.info.extra,
+      extra: persistedUser.extra,
       messages,
       config,
       harnessGrants: continuationGrants,
-      occurrenceID: persistedUser.info.id,
+      occurrenceID: persistedUser.id,
       reservedProviderTools: recoveredStructuredOutput ? [recoveredStructuredOutput] : undefined,
     })
     const recoveredTool = tools[request.toolName]
@@ -245,7 +242,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
     if (request.projectID !== Instance.project.id || session.projectID !== request.projectID) {
       throw new Error(`Permission continuation ${request.id} belongs to a different Project`)
     }
-    const initial = await permissionInvocation(request)
+    const initial = permissionInvocation(request)
     if (
       initial.assistant.time.completed !== undefined &&
       (initial.toolPart.state.status === "completed" || initial.toolPart.state.status === "error")
@@ -260,7 +257,7 @@ export function createPermissionContinuationRunner(deps: PermissionContinuationD
       const { recoverMissionProcessSession } = await import("@/mission/process-recovery")
       const recovery = await recoverMissionProcessSession(session.id)
       if (recovery.status === "live" || recovery.status === "owned") return "live"
-      const recovered = await permissionInvocation(request)
+      const recovered = permissionInvocation(request)
       return PermissionAuthority.resumeExactContinuation(request, async () => {
         if (recovered.toolPart.state.status === "completed") return "resumed"
         if (recovered.toolPart.state.status === "error") return "unresumable"
